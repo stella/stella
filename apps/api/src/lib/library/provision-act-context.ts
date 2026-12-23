@@ -22,7 +22,10 @@ import type {
   WorkIdentifier,
 } from "@stll/legal-atlas/provision-citation-profile";
 import type { AdmittedProfile } from "@stll/legal-atlas/provision-citation-profiles";
-import { resolveActCitation } from "@stll/legal-atlas/provision-citation-resolve";
+import {
+  resolveActCitation,
+  sharedActNameSince,
+} from "@stll/legal-atlas/provision-citation-resolve";
 import { regExpEscape } from "@stll/text-normalize";
 
 /** An act's identity across the spellings of its collection. */
@@ -32,7 +35,11 @@ type ProvisionActContext =
   /** Nothing beside the reference names an act. */
   | { type: "unnamed" }
   /** The act the caller asked about is named beside the reference. */
-  | { type: "scope_act" }
+  | {
+      type: "scope_act";
+      /** Since when the name means it, where an older act bore it before. */
+      nameSharedSince: string | null;
+    }
   /** Another act is named, or an act that cannot be told. */
   | { type: "other_act" };
 
@@ -43,7 +50,21 @@ export type ReadProvisionReference = {
   text: string;
   unit: SectionUnit;
   context: ProvisionActContext;
+  /**
+   * Where the number of its act stands when nothing but the act's noun comes
+   * between (`§ 12 odst. 1 zákona č. …`); null where a list goes on.
+   */
+  actNumberStart: number | null;
+  /** Whether an act named before it may govern it (`OZ § 12`). */
+  followsAct: boolean;
+  /**
+   * The list it shares its act with, itself alone where it stands in none:
+   * what is said before the first or after the last is said of every one.
+   */
+  list: { start: number; end: number };
 };
+
+type UnlistedReference = Omit<ReadProvisionReference, "list">;
 
 type ReadProvisionActContextsOptions = {
   text: string;
@@ -71,6 +92,8 @@ const WORD_END = String.raw`(?![\p{L}\p{N}])`;
 const NAME_END = String.raw`(?!\p{L})`;
 const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
 const GAZETTE_NUMBER = String.raw`(?<number>\d{1,5})\s?\/\s?(?<year>\d{4})`;
+/** What may introduce an act's number: `č.`, `čís.`. */
+const NUMBER_SIGN = String.raw`(?:\p{L}{1,3}\.\s*)?`;
 /** `AbC`, `ABC`, `AbcDe`: a word no sentence capitalises this way. */
 const CAPITAL_ABBREVIATION = String.raw`\p{Lu}[\p{L}\p{N}]*\p{Lu}[\p{L}\p{N}]*${WORD_END}`;
 /** `a. b. c.`, `abc. def.`, `z. o v. m.`: abbreviated words in a row. */
@@ -136,13 +159,19 @@ type ActNameReader = {
   knownFolded: RegExp;
   /** `zákona`, `vyhlášky`, `řádu`: the noun an act's name is built on. */
   head: RegExp;
+  /** The noun alone, or nothing, between a reference and its act's number. */
+  actNoun: RegExp;
   /** Any later head: past it another act may be meant. */
   laterHead: RegExp;
   gazette: RegExp;
+  /** The number printed against a name: `občanského zákoníku č. …`. */
+  numberOfName: RegExp;
   unknownAbbreviation: RegExp;
   /** `§ 12 cizího ABC`: an abbreviation an adjective sets apart. */
   qualifiedAbbreviation: RegExp;
   amendment: RegExp;
+  /** `novelizace`, `doplněn`: an act number after it changed the provision. */
+  amendingWord: RegExp;
   beforeKnownExact: RegExp;
   beforeKnownFolded: RegExp;
   beforeTitle: RegExp;
@@ -240,6 +269,24 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
   const gazette = String.raw`${GAZETTE_NUMBER}\s*${collections}`;
   const lead = String.raw`\s*,?\s*(?:${WORD}\s+){0,2}?`;
   const adjective = adjectiveSource(profile, spellings);
+  // What may stand between a name and its number: `OSŘ (č. …`, `OSŘ, zákon
+  // č. …`. The head agrees with the name or stands in the nominative; in any
+  // other case (`změněného zákonem č. …`) the number is another act's.
+  const abbreviatedHeads = anyOf(
+    profile.titleHeads
+      .flatMap(({ forms }) => forms.filter((form) => form.endsWith(".")))
+      .map(regExpEscape),
+  );
+  const apposedHeads = anyOf(
+    profile.titleHeads
+      .flatMap(({ nominative, forms }) => [
+        nominative,
+        forms.at(1) ?? nominative,
+      ])
+      .map(regExpEscape),
+  );
+  const nameToNumber = String.raw`\s*(?:[,([]\s*)*(?:(?:${apposedHeads}${WORD_END}|${abbreviatedHeads})\s*)?`;
+  const changedHead = String.raw`${adjective}\s+${heads}${WORD_END}`;
   // `OSŘ v § 12`, `OSŘ (§ 12`, `OSŘ, § 12`.
   const joined = String.raw`[\s,(]*(?:\p{L}{1,2}\s+)?$`;
   return {
@@ -268,8 +315,13 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
       String.raw`^${lead}(?:${adjective}\s+${connectors}\s+${adjective}\s+)?(?<head>${heads})${WORD_END}(?<rest>[^]*)`,
       "iu",
     ),
+    actNoun: new RegExp(String.raw`\s*(?:${heads}${WORD_END}\s*)?`, "iuy"),
     laterHead: new RegExp(`,|${WORD_START}${heads}${WORD_END}`, "iu"),
     gazette: new RegExp(gazette, "iu"),
+    numberOfName: new RegExp(
+      String.raw`^${nameToNumber}${NUMBER_SIGN}${gazette}`,
+      "iu",
+    ),
     unknownAbbreviation: new RegExp(
       String.raw`^\s*(?<name>${CAPITAL_ABBREVIATION}|${DOTTED_ABBREVIATION}|\p{L}{1,6}\.\s?\p{L}{1,2}(?=[),;]))${NOT_DOCKET}(?<rest>[^]*)`,
       "u",
@@ -280,6 +332,14 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
     ),
     amendment: new RegExp(
       String.raw`^\s*,?\s*${anyOf(profile.versionGrammar.amendmentPrefixes.map(spellingSource))}`,
+      "iu",
+    ),
+    // `novelizovaného zákona č. …` is the changed act itself. With more of
+    // its name between (`novelizovaného občanského zákoníku č. …`) it is so
+    // where nothing but its head precedes the number, or the end of a text
+    // cut before it. A `zák.` set apart by nothing may be the changing act.
+    amendingWord: new RegExp(
+      String.raw`${WORD_START}(?!${changedHead}|(?:${adjective}\s+)+${changedHead}(?:\s+(?!${heads}${WORD_END})\p{L}+)*?(?!\s*${abbreviatedHeads})${nameToNumber}(?:$|${WORD_START}${NUMBER_SIGN}\d))${anyOf(profile.versionGrammar.amendmentStems.map(regExpEscape))}[\p{L}\p{M}]*`,
       "iu",
     ),
     beforeKnownExact: new RegExp(
@@ -339,7 +399,10 @@ const readerFor = (profile: AdmittedProfile): ActNameReader => {
 };
 
 const UNNAMED = { type: "unnamed" } as const satisfies ProvisionActContext;
-const SCOPE_ACT = { type: "scope_act" } as const satisfies ProvisionActContext;
+const SCOPE_ACT = {
+  type: "scope_act",
+  nameSharedSince: null,
+} as const satisfies ProvisionActContext;
 const OTHER_ACT = { type: "other_act" } as const satisfies ProvisionActContext;
 
 const isScope = (scope: ScopeWork | null, work: ScopeWork): boolean =>
@@ -362,6 +425,9 @@ type NameOptions = ActNameOptions & {
   name: string;
 };
 
+const withoutSpaces = (name: string): string =>
+  name.replaceAll(/\s/gu, "").toLowerCase();
+
 /** A name the profile knows; one it reads as two acts is not the scope's. */
 const knownContext = ({
   name,
@@ -369,9 +435,23 @@ const knownContext = ({
   scope,
   citedOn,
 }: NameOptions): ProvisionActContext => {
+  const printed = withoutSpaces(name);
+  const written = profile.sharedNameGrammar.inLegalWriting.find(
+    ({ spellings, citedFrom }) =>
+      citedFrom <= citedOn &&
+      spellings.some((spelling) => withoutSpaces(spelling) === printed),
+  );
+  if (written !== undefined) {
+    return isScope(scope, written.identifier)
+      ? { type: "scope_act", nameSharedSince: written.citedFrom }
+      : OTHER_ACT;
+  }
   const act = resolveActCitation({ text: name, profile, citedOn });
   return act.status === "resolved" && isScope(scope, act.work)
-    ? SCOPE_ACT
+    ? {
+        type: "scope_act",
+        nameSharedSince: sharedActNameSince({ text: name, profile, citedOn }),
+      }
     : OTHER_ACT;
 };
 
@@ -380,6 +460,15 @@ const isCapitalCaption = (printed: string, besideCapitals: boolean): boolean =>
   printed === printed.toUpperCase() &&
   !printed.includes(".") &&
   (printed.length > CAPTION_ABBREVIATION_MAX || besideCapitals);
+
+/** The number tells which of the acts that bore a name is meant. */
+const numberedNameContext = ({
+  numbered,
+  ...options
+}: NameOptions & { numbered: RegExpExecArray | null }): ProvisionActContext =>
+  numbered === null
+    ? knownContext(options)
+    : gazetteContext(numbered, options.scope);
 
 type AfterOptions = ActNameOptions & {
   reader: ActNameReader;
@@ -451,6 +540,17 @@ const contextAfter = ({
   const breakAt = after.search(CLAUSE_BREAK);
   const clause = breakAt === -1 ? after : after.slice(0, breakAt + 1);
 
+  const changed = changedActContext({
+    ...options,
+    reader,
+    clause,
+    mayCaption,
+    separated,
+  });
+  if (changed !== null) {
+    return changed;
+  }
+
   if (mayCaption && /^\s*\p{Lu}/u.test(clause)) {
     return captionContext({ ...options, reader, clause });
   }
@@ -469,7 +569,11 @@ const contextAfter = ({
     name !== undefined &&
     known[0].length - name.length <= headStart
   ) {
-    return knownContext({ ...options, name });
+    return numberedNameContext({
+      ...options,
+      name,
+      numbered: reader.numberOfName.exec(clause.slice(known[0].length)),
+    });
   }
   const gazette = reader.gazette.exec(clause);
   if (head !== null) {
@@ -505,6 +609,45 @@ const contextAfter = ({
     : UNNAMED;
 };
 
+type ChangedActOptions = Omit<AfterOptions, "after"> & { clause: string };
+
+/**
+ * The act a clause says was changed, where its number is the changing act's;
+ * null where the clause names no change. The changed act may be named before
+ * the word (`§ 12 OSŘ ve znění …`) or after it (`novelou OSŘ č. …`).
+ */
+const changedActContext = ({
+  reader,
+  clause,
+  ...options
+}: ChangedActOptions): ProvisionActContext | null => {
+  const amending = reader.amendingWord.exec(clause);
+  const numbered = reader.gazette.exec(clause);
+  if (
+    amending === null ||
+    numbered === null ||
+    amending.index >= numbered.index
+  ) {
+    return null;
+  }
+  const before = contextAfter({
+    ...options,
+    reader,
+    after: clause.slice(0, amending.index),
+  });
+  if (before.type !== "unnamed") {
+    return before;
+  }
+  const between = clause.slice(
+    amending.index + amending[0].length,
+    numbered.index,
+  );
+  const name = (
+    reader.knownExact.exec(between) ?? reader.knownFolded.exec(between)
+  )?.groups?.["name"];
+  return name === undefined ? UNNAMED : knownContext({ ...options, name });
+};
+
 const contextBefore = ({
   reader,
   before,
@@ -536,15 +679,51 @@ const contextBefore = ({
     : UNNAMED;
 };
 
-/** The end of what continues a reference, and whether it ended open. */
-const readContinuation = (
-  { continuation, joiningWord }: ActNameReader,
-  text: string,
-  from: number,
-): { end: number; separated: boolean } => {
+/** Whether the words up to an act's number make it the act that changed them. */
+export const namesAmendingAct = (
+  between: string,
+  profile: AdmittedProfile,
+): boolean => readerFor(profile).amendingWord.test(between);
+
+/** Whether a name closes the reference before and another opens the next. */
+const namesSecondAct = (reader: ActNameReader, between: string): boolean => {
+  const own =
+    reader.knownExact.exec(between) ?? reader.knownFolded.exec(between);
+  const next =
+    reader.beforeKnownExact.exec(between) ??
+    reader.beforeKnownFolded.exec(between);
+  return own !== null && next !== null && next.index >= own[0].length;
+};
+
+type ReadContinuationOptions = {
+  reader: Pick<ActNameReader, "continuation" | "joiningWord">;
+  text: string;
+  from: number;
+  /**
+   * The next reference. Reading stops once it is reached: past it the words
+   * are read for that one, and a long list would be read again for each item.
+   */
+  until: number;
+};
+
+/**
+ * The end of what continues a reference, whether it ended open, and whether a
+ * word that is no connector stands in it (`§ 12, dříve 13`).
+ */
+const readContinuation = ({
+  reader: { continuation, joiningWord },
+  text,
+  from,
+  until,
+}: ReadContinuationOptions): {
+  end: number;
+  separated: boolean;
+  hasOtherWord: boolean;
+} => {
   let end = from;
   let separated = false;
-  while (true) {
+  let hasOtherWord = false;
+  while (end < until) {
     continuation.lastIndex = end;
     const match = continuation.exec(text);
     if (
@@ -558,12 +737,13 @@ const readContinuation = (
         break;
       }
       end += joined[0].length;
+      hasOtherWord = true;
       continue;
     }
     separated = match.groups?.["joint"] !== undefined;
     end += match[0].length;
   }
-  return { end, separated };
+  return { end, separated, hasOtherWord };
 };
 
 /** A number that goes on as an ordinal, a date, a fraction or a docket. */
@@ -650,7 +830,7 @@ const readListItems = ({
   unit,
   limit,
   context,
-}: ListItemsOptions): ReadProvisionReference[] => {
+}: ListItemsOptions): UnlistedReference[] => {
   const { section, subsection, letter, point } = match.groups ?? {};
   let path: ReferenceLevels = {
     section: section ?? "",
@@ -679,7 +859,7 @@ const readListItems = ({
       : found;
   };
 
-  const items: ReadProvisionReference[] = [];
+  const items: UnlistedReference[] = [];
   let cursor = match.index + match[0].length;
   while (true) {
     const deeper = readAt(deeperLevel, cursor);
@@ -710,6 +890,8 @@ const readListItems = ({
         text: printed(),
         unit,
         context: isMisread ? OTHER_ACT : context,
+        actNumberStart: null,
+        followsAct: false,
       });
     } else if (last !== undefined) {
       last.end = end;
@@ -734,6 +916,10 @@ export const readProvisionActContexts = ({
   const matches = [...text.matchAll(reader.reference)];
   const contexts: ProvisionActContext[] = matches.map(() => UNNAMED);
 
+  const actNumberStarts: (number | null)[] = matches.map(() => null);
+  /** Whether nothing but connectors joins a reference to the next one. */
+  const isListedWithNext: boolean[] = matches.map(() => false);
+
   // Right to left: an act named after a list governs the references in it.
   for (let index = matches.length - 1; index >= 0; index -= 1) {
     const match = matches[index];
@@ -742,10 +928,21 @@ export const readProvisionActContexts = ({
     }
     const next = matches[index + 1];
     const from = match.index + match[0].length;
-    const { end, separated } = readContinuation(reader, text, from);
+    const { end, separated, hasOtherWord } = readContinuation({
+      reader,
+      text,
+      from,
+      until: next?.index ?? text.length,
+    });
     if (next !== undefined && end >= next.index) {
       contexts[index] = contexts[index + 1] ?? UNNAMED;
+      isListedWithNext[index] = !hasOtherWord;
       continue;
+    }
+    if (!separated) {
+      reader.actNoun.lastIndex = end;
+      reader.actNoun.test(text);
+      actNumberStarts[index] = reader.actNoun.lastIndex;
     }
     const after = text.slice(
       end,
@@ -772,7 +969,8 @@ export const readProvisionActContexts = ({
   let previousEnd = 0;
   let previous: ProvisionActContext = UNNAMED;
   let previousIsNamed = false;
-  return matches.flatMap((match, index) => {
+  let previousHasOwnName = false;
+  const references = matches.map((match, index): UnlistedReference[] => {
     const between = text.slice(
       Math.max(previousEnd, match.index - NAME_WINDOW),
       match.index,
@@ -784,7 +982,12 @@ export const readProvisionActContexts = ({
       clauseStart === undefined
         ? between
         : between.slice(clauseStart.index + clauseStart[0].length);
-    const continued = readContinuation(reader, text, previousEnd);
+    const continued = readContinuation({
+      reader,
+      text,
+      from: previousEnd,
+      until: match.index,
+    });
     const isJoined =
       continued.end >= match.index ||
       (!continued.separated &&
@@ -797,9 +1000,19 @@ export const readProvisionActContexts = ({
       reader.afterListConnector.test(between);
     const named = contexts[index] ?? UNNAMED;
     let context: ProvisionActContext = named;
+    const preceding = contextBefore({ ...options, reader, before });
     if (context.type === "unnamed") {
-      context = contextBefore({ ...options, reader, before });
+      context = preceding;
     }
+    // In `§ 5 OZ, § 12` the name before closes the reference before; in
+    // `§ 5 OZ, jakož i OSŘ § 12` a second one stands between them.
+    const followsAct =
+      preceding.type !== "unnamed" &&
+      !(
+        previousHasOwnName &&
+        clauseStart === undefined &&
+        !namesSecondAct(reader, between)
+      );
     if (
       context.type === "unnamed" &&
       previous.type === "other_act" &&
@@ -811,6 +1024,7 @@ export const readProvisionActContexts = ({
     previousEnd = match.index + match[0].length;
     previous = context;
     previousIsNamed = named.type === "other_act";
+    previousHasOwnName = named.type !== "unnamed";
     const unit =
       reader.sectionTerms.get((match.groups?.["term"] ?? "").toLowerCase()) ??
       "section";
@@ -824,9 +1038,30 @@ export const readProvisionActContexts = ({
       context,
     });
     return [
-      { start: match.index, end: previousEnd, text: match[0], unit, context },
+      {
+        start: match.index,
+        end: previousEnd,
+        text: match[0],
+        unit,
+        context,
+        actNumberStart: actNumberStarts[index] ?? null,
+        followsAct,
+      },
       ...items,
     ];
+  });
+
+  let list: ReadProvisionReference["list"] | null = null;
+  return references.flatMap((listed, index) => {
+    const own = {
+      start: listed.at(0)?.start ?? 0,
+      end: listed.at(-1)?.end ?? 0,
+    };
+    // One object for the whole list: its end moves on with each reference.
+    const shared = isListedWithNext[index - 1] === true ? (list ?? own) : own;
+    shared.end = own.end;
+    list = shared;
+    return listed.map((reference) => ({ ...reference, list: shared }));
   });
 };
 

@@ -113,7 +113,12 @@ export const readOwnedFileDelivery = async ({
       key = fileComparisonObjectKey({ organizationId, uploadId });
     } else {
       workspaceId = source.workspaceId;
-      if (workspaceId !== null && !accessibleWorkspaceIds.has(workspaceId)) {
+      if (
+        (workspaceId !== null && !accessibleWorkspaceIds.has(workspaceId)) ||
+        source.requiredWorkspaceIds.some(
+          (id) => !accessibleWorkspaceIds.has(id),
+        )
+      ) {
         return Result.err(unavailable());
       }
       key = source.key;

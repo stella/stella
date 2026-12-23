@@ -23,7 +23,7 @@ import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import { sendRefusal } from "@/state/chat-attachments";
-import type { SendRefusal } from "@/state/chat-attachments";
+import type { ServerSendRefusal } from "@/state/chat-attachments";
 import { shownFileOf } from "@/state/chat-messages";
 import type { ChatEntry, ShownFile } from "@/state/chat-messages";
 
@@ -195,7 +195,7 @@ const isEditErrorCode = (code: string): code is ChatMessageEditErrorCode =>
   Object.hasOwn(EDIT_REFUSALS, code);
 
 /** What the form says of an edit the server did not take. */
-export type EditNotice = EditRefusal | SendRefusal;
+export type EditNotice = EditRefusal | ServerSendRefusal;
 
 /**
  * Why the server did not take the edit: the edit's own refusal when the

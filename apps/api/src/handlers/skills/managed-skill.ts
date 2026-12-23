@@ -1,26 +1,29 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { agentSkills } from "@/api/db/schema";
-import type { AgentSkillScope } from "@/api/db/schema";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
+import { agentSkillDrafts, agentSkills } from "@/api/db/schema";
+import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
+import { canManageSkill, skillEditAccess } from "@/api/lib/agent-skills/access";
 import type { SkillBinding } from "@/api/lib/agent-skills/binding";
+import {
+  skillConflict,
+  workingCopyVersion,
+} from "@/api/lib/agent-skills/copy-version";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
+import {
+  requireReadableSkill,
+  skillNotFound,
+} from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 type SkillManagementAction = "edit" | "delete";
 
-const SKILL_MANAGEMENT_PERMISSION = {
-  edit: "update",
-  delete: "delete",
-} as const satisfies Record<SkillManagementAction, "update" | "delete">;
-
 type RequireSkillManagerOptions = {
   skill: SkillBinding & {
+    origin: AgentSkillOrigin;
     scope: AgentSkillScope;
     userId: string;
   };
@@ -29,20 +32,32 @@ type RequireSkillManagerOptions = {
   action: SkillManagementAction;
 };
 
+const mayManage = ({
+  action,
+  ...access
+}: RequireSkillManagerOptions): boolean => {
+  switch (action) {
+    case "edit":
+      return skillEditAccess(access) !== "none";
+    case "delete":
+      return canManageSkill({ ...access, spends: "delete" });
+    default:
+      action satisfies never;
+      return panic("Unhandled skill management action");
+  }
+};
+
 export const requireSkillManager = ({
   skill,
   memberRole,
   userId,
   action,
 }: RequireSkillManagerOptions): Result<void, HandlerError> => {
-  if (
-    canManageSkill({
-      skill,
-      memberRole,
-      userId,
-      spends: SKILL_MANAGEMENT_PERMISSION[action],
-    })
-  ) {
+  const readable = requireReadableSkill(skill, userId);
+  if (Result.isError(readable)) {
+    return readable;
+  }
+  if (mayManage({ action, memberRole, skill, userId })) {
     return Result.ok(undefined);
   }
   return Result.err(
@@ -60,7 +75,7 @@ export type LoadManagedSkillOptions = Omit<
   RequireSkillManagerOptions,
   "skill"
 > & {
-  expectedUpdatedAt?: string;
+  expectedCopyVersion?: string;
   safeDb: SafeDb;
   skillId: SafeId<"agentSkill">;
   organizationId: SafeId<"organization">;
@@ -69,7 +84,7 @@ export type LoadManagedSkillOptions = Omit<
 /** Load a skill of the caller's organization that the caller may manage. */
 export const loadManagedSkill = async ({
   safeDb,
-  expectedUpdatedAt,
+  expectedCopyVersion,
   skillId,
   organizationId,
   ...access
@@ -82,13 +97,18 @@ export const loadManagedSkill = async ({
             boundClientId: agentSkills.boundClientId,
             boundWorkspaceId: agentSkills.boundWorkspaceId,
             id: agentSkills.id,
-            updatedAt: agentSkills.updatedAt,
+            draftWrites: agentSkillDrafts.copyWrites,
             origin: agentSkills.origin,
             scope: agentSkills.scope,
             userId: agentSkills.userId,
+            skillWrites: agentSkills.copyWrites,
             slug: agentSkills.slug,
           })
           .from(agentSkills)
+          .leftJoin(
+            agentSkillDrafts,
+            eq(agentSkillDrafts.skillId, agentSkills.id),
+          )
           .where(
             and(
               eq(agentSkills.id, skillId),
@@ -100,16 +120,20 @@ export const loadManagedSkill = async ({
     );
     const skill = rows.at(0);
     if (!skill) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Skill not found" }),
-      );
+      return Result.err(skillNotFound());
     }
     yield* requireSkillManager({ skill, ...access });
     // Give stale paths and duplicate uploads the same recovery as stale text.
     // The writer repeats this comparison under the parent lock.
-    if (expectedUpdatedAt !== undefined) {
+    if (expectedCopyVersion !== undefined) {
       yield* requireEditableSkillOrigin(skill.origin);
-      const conflict = skillConflict(skill.updatedAt, expectedUpdatedAt);
+      const conflict = skillConflict(
+        workingCopyVersion({
+          draftWrites: skill.draftWrites ?? 0,
+          skillWrites: skill.skillWrites,
+        }),
+        expectedCopyVersion,
+      );
       if (conflict) {
         return Result.err(conflict);
       }

@@ -197,6 +197,12 @@
       "externalMcpDescription": "Saadetakse ainult selle tööriistakutse jaoks vajalik teave.",
       "externalMcpQuestion": "Kas stella tohib selle päringu saata teenusepakkujale {provider}?",
       "externalMcpToolQuestion": "Kas stella tohib käivitada tööriista „{tool}“ teenuses {provider}?",
+      "memory": {
+        "noMatter": "Ei salvestata: sellel vestlusel pole toimikut",
+        "onlyYou": "Minu märkused, nähtavad ainult teile",
+        "replaces": "Asendab",
+        "savedIn": "Salvestuskoht"
+      },
       "searchAllPastChatsDescription": "Otsitakse ka teie vestlustest, mis puudutavad teisi toimikuid.",
       "searchAllPastChatsQuestion": "Kas otsida kõigist teie vestlustest?",
       "uploadedDocumentPlaceholder": "(üles laaditud dokument)"
@@ -210,6 +216,7 @@
       "noAnswer": "Vastus puudub",
       "noOptionsSelected": "Ühtegi valikut ei ole märgitud.",
       "placeholder": "Teie vastus",
+      "replyPlaceholder": "Vastake või valige ülal sobiv variant",
       "rerun": "Käivita siit uuesti",
       "submit": "Esita vastused",
       "waitsForOthers": "Ootab teie ülejäänud vastuseid"
@@ -621,7 +628,7 @@
     },
     "makeSkill": {
       "command": "Loo sellest vestlusest oskus",
-      "drafted": "Oskuse mustand on valmis. Vaata see üle ja lülita siis sisse.",
+      "drafted": "Oskuse mustand on valmis. Vaata see üle ja avalda siis.",
       "drafting": "Koostan sellest vestlusest oskuse mustandit…",
       "emptyThread": "Saada esmalt sõnum, seejärel saab vestlusest oskuse luua.",
       "failed": "Sellest vestlusest ei õnnestunud oskust luua",
@@ -789,6 +796,16 @@
     "removeSuggestion": "(eemalda)",
     "renameThread": "Nimeta vestlus ümber",
     "renameUnavailableEmptyThread": "Saada esmalt sõnum, seejärel saab vestluse ümber nimetada.",
+    "replyKept": {
+      "answerUnconfirmed": "Teie vastus võis kohale jõuda. Enne uuesti saatmist vaadake vestlust.",
+      "messageRefused": "Teie valikud saadeti, kuid sõnumit mitte",
+      "messageUnconfirmed": "Agent ei pruukinud teie sõnumit kätte saada. Enne uuesti saatmist vaadake tema vastust.",
+      "notSent": "Teie vastust ei saadetud. Proovige uuesti.",
+      "partialNotTaken": "See stella desktopi versioon võtab vastu ainult vastused kõigile küsimustele korraga. Uuendage stella desktopi või vastake kaardil igale küsimusele.",
+      "questionClosed": "See küsimus ei ole enam avatud, seetõttu teie vastust ei saadetud.",
+      "secretInCard": "Kaart küsib salajast teavet. Sisestage see kaardile; teie sõnumit ei saadetud.",
+      "tooLong": "Teie sõnum on sellele küsimusele vastamiseks liiga pikk. Lühendage seda ja saatke uuesti."
+    },
     "requestSecret": {
       "checkingTarget": "Kontrollin ühenduse üksikasju…",
       "confirmReceiptOnly": "Kinnitage, et konnektorile saadetakse ainult kinnitus.",
@@ -1312,6 +1329,10 @@
     "commentFromEarlierRevision": "Kirjutatud varasema versiooni kohta",
     "comments": "Kommentaarid",
     "commentsEmpty": "Kommenteerimiseks vali tekst.",
+    "deleteProposal": "Kustuta ettepanek",
+    "deleteProposalConsequence": "Koos sellega kustutatakse ka selle kommentaarid. Seda toimingut ei saa tagasi võtta.",
+    "deleteProposalTitle": "Kas kustutada see ettepanek?",
+    "exitFullScreen": "Välju täisekraanist",
     "namesFound": "Leitud nimed: {names}",
     "noNames": "Kontroll lõpetatud. Nimesid ei leitud.",
     "noRevisions": "Versioone veel pole",

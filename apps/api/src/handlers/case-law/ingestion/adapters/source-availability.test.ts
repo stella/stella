@@ -16,7 +16,12 @@ import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 import { ADAPTER_MODULES } from "./adapter-registry-lazy";
-import { resetPublisherGateFixtures } from "./publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  resetPublisherGateFixtures,
+} from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 

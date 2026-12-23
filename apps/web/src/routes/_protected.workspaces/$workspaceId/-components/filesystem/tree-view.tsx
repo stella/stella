@@ -49,6 +49,7 @@ import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
 import { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
 import { InlineEdit } from "@/components/inline-edit";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
+import { isPageEscape } from "@/components/page-escape";
 import { ActiveEditBadge } from "@/components/workspaces/active-edit-badge";
 import { resolveAncestorIds } from "@/components/workspaces/copy-to-matter-dialog.logic";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
@@ -488,7 +489,15 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   useHotkey(useEffectiveHotkey("selectAll"), () => selectAll(allVisibleIds), {
     ignoreInputs: true,
   });
-  useHotkey("Escape", clearSelection, { ignoreInputs: true });
+  useHotkey(
+    "Escape",
+    (event) => {
+      if (isPageEscape(event)) {
+        clearSelection();
+      }
+    },
+    { ignoreInputs: true },
+  );
 
   const rowsViewportRef = useRef<HTMLDivElement>(null);
   const rowVirtualizer = useVirtualizer({

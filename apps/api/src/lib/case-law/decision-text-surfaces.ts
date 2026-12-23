@@ -151,6 +151,13 @@ export const DECISION_TEXT_SURFACES = [
     reason:
       "The stored search copies (search documents, preview passages, engine index documents) and the modules that write them: a copy exists until its projection erases or rebuilds it, so a query can still match the decision. Every path that serves a copy reads the decision row to hydrate it and drops the excerpt there (search-results, search-preview); no serving path reads a copy without that row.",
   },
+  {
+    key: "search-expansion-dictionary",
+    state: "expected-open",
+    modules: ["lib/legal-search/expansion-vocabulary.ts"],
+    reason:
+      "Word forms that widen a query, counted over the shown texts: the dictionary names no decision, and a word enters it only when at least LOWEST_MIN_DOCUMENT_FREQUENCY decisions hold it (scripts/build-expansion-dictionary.ts). Words of a decision no longer shown leave the counts with the next build.",
+  },
 ] as const satisfies readonly DecisionTextSurface[];
 
 type RegisteredSurface = (typeof DECISION_TEXT_SURFACES)[number];
@@ -271,6 +278,7 @@ export const DECISION_TEXT_PROCESSING_MODULES = [
   "handlers/case-law/polarity/recheck.ts",
   "lib/case-law/analysis-store-core.ts",
   "lib/case-law/corpus-ast-census.ts",
+  "lib/case-law/portal-document.ts",
   "lib/case-law/public-subject.ts",
   "lib/legal-search/deferred-document-state.ts",
   "lib/legal-search/refused-copy-reopen.ts",

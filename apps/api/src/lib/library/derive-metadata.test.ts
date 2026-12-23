@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  cutoffOfNewEdition,
   deriveLibraryFileMetadata,
+  groupLibraryImport,
   planLibraryImport,
-  validateIsbnChecksum,
 } from "@/api/lib/library/derive-metadata";
+import { validateIsbnChecksum } from "@/api/lib/library/isbn";
 
 const buildStoredZip = (entries: Record<string, string>): Uint8Array => {
   const encoder = new TextEncoder();
@@ -132,24 +134,9 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
       }),
     ];
 
-    const plan = planLibraryImport({
-      files,
-      existingWorks: [
-        {
-          workId: "w-1",
-          title: "Existing Book",
-          authors: [],
-          primaryActEli: null,
-          editions: [
-            {
-              editionId: "e-1",
-              editionLabel: "1st edition",
-              isbn: null,
-              sourceSha256Hex: "a".repeat(64),
-            },
-          ],
-        },
-      ],
+    const plan = planLibraryImport(groupLibraryImport(files), {
+      suggestedTargets: [{ kind: "new_work" }],
+      workTitleBySha256: new Map([["a".repeat(64), "Existing Book"]]),
     });
 
     expect(plan.recommendedMode).toBe("one_book");
@@ -221,9 +208,9 @@ test("states only the year and edition the book states", () => {
       bytes,
       openingText,
     });
-    const [group] = planLibraryImport({
-      files: [file],
-      existingWorks: [],
+    const [group] = planLibraryImport(groupLibraryImport([file]), {
+      suggestedTargets: [{ kind: "new_work" }],
+      workTitleBySha256: new Map(),
     }).groups;
     return {
       year: group?.publicationYear,
@@ -298,4 +285,35 @@ test("states only the year and edition the book states", () => {
     year: 2028,
     edition: null,
   });
+});
+
+describe("the day of the law of a new edition", () => {
+  const files = [
+    { lawAsOf: { type: "not_stated" as const } },
+    { lawAsOf: { type: "day" as const, day: "2091-01-01" } },
+    { lawAsOf: { type: "day" as const, day: "2092-01-01" } },
+  ];
+
+  test("is the one asked for, and none where the person leaves it open", () => {
+    expect(cutoffOfNewEdition("2090-01-01", files)).toBe("2090-01-01");
+    expect(cutoffOfNewEdition(null, files)).toBeNull();
+  });
+
+  test("is otherwise the first its files state", () => {
+    expect(cutoffOfNewEdition(undefined, files)).toBe("2091-01-01");
+    expect(cutoffOfNewEdition(undefined, files.slice(0, 1))).toBeNull();
+  });
+});
+
+test("the authors a file states are proposed as they would be stored", () => {
+  const { authors } = deriveLibraryFileMetadata({
+    filename: "Book.pdf",
+    format: "pdf",
+    sha256Hex: "a".repeat(64),
+    byteSize: 0,
+    bytes: new Uint8Array(),
+    openingText: "",
+    pdfInfo: { author: "Jana \u202EVymyšlená\u202C; \u2066\u2069" },
+  });
+  expect(authors?.value).toEqual(["Jana Vymyšlená"]);
 });

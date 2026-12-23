@@ -15,6 +15,7 @@ import {
   BACKGROUND_ACTION_KIND,
   QUEUED_ACTION_KIND,
 } from "../apps/api/src/lib/rate-limit/action-kinds";
+import { NAMED_WINDOWS } from "../apps/desktop/src/mainview/named-windows";
 import {
   CORE_WORKFLOW,
   REQUIRED_EVIDENCE,
@@ -42,7 +43,7 @@ const files = (pattern: string) =>
 
 const reference = "packages/cli/src/generated/tool-reference.json";
 const settings = "apps/desktop/src/mainview/settings-pages.ts";
-const windows = "apps/desktop/src/mainview/main.tsx";
+const windows = "apps/desktop/src/mainview/named-windows.ts";
 const coverage = "docs/capability-coverage.md";
 
 export const writeInventory = (
@@ -178,7 +179,7 @@ const modelActionReport = (
   return lines;
 };
 
-const inventory = (details: boolean) => {
+export const workflowInventory = (details: boolean) => {
   const lines = [
     "# Workflow inventory",
     "Source references only. Missing bindings can have other tests. No test results are inferred.",
@@ -223,7 +224,7 @@ const inventory = (details: boolean) => {
       REQUIRED_EVIDENCE[tag].join(" → "),
     ].join(" | ");
   });
-  section("Browser outcomes · apps/web/e2e/core/workflows.ts", core);
+  section("Browser outcomes · apps/web/e2e/core/areas", core);
   lines.push(
     `${String(
       specs.length,
@@ -278,14 +279,9 @@ const inventory = (details: boolean) => {
       (match) => match.at(1) ?? panic("Missing inventory capture"),
     ),
   );
-  section(
-    `Desktop named window branches · ${windows}`,
-    [...read(windows).matchAll(/windowLabel === "([^"]+)"/gu)].map(
-      (match) => match.at(1) ?? panic("Missing inventory capture"),
-    ),
-  );
+  section(`Desktop named windows · ${windows}`, [...NAMED_WINDOWS]);
   lines.push(
-    `The default App window is separate. ${String(
+    `The Settings window is separate. ${String(
       files("apps/desktop/tests/browser/**/*.spec.ts").length,
     )} desktop browser specs. apps/desktop/tests/settings-navigation.dom.test.tsx covers navigation, not each operation.`,
   );
@@ -370,5 +366,5 @@ if (import.meta.main) {
   if (!Bun.argv.includes("--report")) {
     panic("Usage: bun scripts/workflow-inventory.ts --report [--details]");
   }
-  process.stdout.write(inventory(Bun.argv.includes("--details")));
+  process.stdout.write(workflowInventory(Bun.argv.includes("--details")));
 }

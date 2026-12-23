@@ -20,8 +20,10 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import {
   decodeSitemapShardBody,
-  sitemapShardFileFreshSql,
+  SITEMAP_SHARD_BUILDS,
+  sitemapShardFileServableSql,
 } from "@/api/lib/case-law/sitemap-shard-file";
+import type { SitemapShardBuilds } from "@/api/lib/case-law/sitemap-shard-file";
 import {
   getShardConditions,
   renderSitemapShardBody,
@@ -115,14 +117,16 @@ type SitemapShardKey = Pick<
 
 /**
  * The listed shard a request names, with its range and size, and the stored
- * body of its file when that was rendered for the row as it is now and no
- * change to its month waits for a recount (`sitemapShardFileFreshSql`): one
- * primary-key probe of each snapshot and one of the change log's month key.
- * Exported for the plan contract.
+ * body of its file when that was rendered for the row as it is now, by one of
+ * `builds` that answers as this one does, and no change to its month waits for
+ * a recount (`sitemapShardFileServableSql`): one primary-key probe of each
+ * snapshot and one of the change log's month key. Exported for the plan
+ * contract.
  */
 export const listedShardFileQuery = (
   tx: CaseLawPublicReadTransaction,
   { bucket, country, month, year }: SitemapShardKey,
+  builds: SitemapShardBuilds,
 ) =>
   tx
     .select({
@@ -136,7 +140,11 @@ export const listedShardFileQuery = (
     .from(caseLawSitemapShards)
     .leftJoin(
       caseLawSitemapShardFiles,
-      sitemapShardFileFreshSql(caseLawSitemapShardFiles, caseLawSitemapShards),
+      sitemapShardFileServableSql(
+        caseLawSitemapShardFiles,
+        caseLawSitemapShards,
+        builds,
+      ),
     )
     .where(
       and(
@@ -238,7 +246,9 @@ export const listSitemapShardDecisionsHandler = async (
   // The file rendered for the listed shard answers in one short read, so it
   // holds no schema lane, as no other short public read does.
   const listed = (
-    await caseLawDb(async (tx) => await listedShardFileQuery(tx, key))
+    await caseLawDb(
+      async (tx) => await listedShardFileQuery(tx, key, SITEMAP_SHARD_BUILDS),
+    )
   ).at(0);
   if (listed === undefined) {
     return status(404, { message: "Not Found" });

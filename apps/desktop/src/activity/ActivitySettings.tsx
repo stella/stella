@@ -6,15 +6,8 @@ import { panic } from "better-result";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPopup,
-  DialogTitle,
-} from "@stll/ui/dialog";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { ShieldAlertIcon } from "@stll/ui/icons";
 import {
@@ -89,6 +82,7 @@ import {
   hasConsentToWithdraw,
 } from "./billing-draft-logic";
 import { useBillingDraftSettings } from "./billing-draft-settings";
+import type { BillingDraftSettings } from "./billing-draft-settings";
 import type { DraftConsentStatus } from "./billing-draft-transport";
 import {
   CAPTURE_MODES,
@@ -135,7 +129,9 @@ type RunCommand = (
   command: ActivitySettingsCommand,
   args?: Record<string, unknown>,
   onSuccess?: () => void,
-  onFailure?: () => void,
+  /** Told why, or null when another dialog or the page already says it;
+   *  answers whether it shows the message, or the page does. */
+  onFailure?: (message: string | null) => "shown" | "page",
 ) => void;
 
 const CAPTURE_MODE_LABEL_KEYS = {
@@ -534,7 +530,7 @@ const CaptureModeList = ({
         effectiveCaptureMode(settings, identifier),
       ]),
     ),
-    settings,
+    { version: settings },
   );
   const keep = (app: ActivityAppExclusion) =>
     setKept((previous) =>
@@ -575,7 +571,10 @@ const CaptureModeList = ({
           }
           send(following, after, settle);
         },
-        () => settle(false),
+        () => {
+          settle(false);
+          return "page";
+        },
       );
     };
     change(
@@ -652,7 +651,10 @@ const CaptureModeList = ({
             "activity_set_scoped_exclusion",
             { app: rule.app, keyword: rule.keyword, enabled },
             onSuccess,
-            onFailure,
+            () => {
+              onFailure();
+              return "page";
+            },
           )
         }
         rules={settings.scopedExclusions}
@@ -965,6 +967,31 @@ const ActivityDialogView = ({
 }: ActivityDialogViewProps) => {
   const t = useTranslations("activity");
   const format = useFormatter();
+  const run = async (
+    command: ActivitySettingsCommand,
+    args: Record<string, unknown>,
+  ) =>
+    await new Promise<DestructiveConfirmOutcome>((resolve) => {
+      onCommand(
+        command,
+        args,
+        () => resolve("done"),
+        (message) => {
+          resolve(message === null ? "keep-open" : { type: "failed", message });
+          return "shown";
+        },
+      );
+    });
+  const shared = {
+    cancelLabel: t("cancel"),
+    describeFailure: () => t("errorUpdate"),
+    onOpenChange: (open: boolean) => {
+      if (!open) {
+        onClose();
+      }
+    },
+    open: true,
+  };
   if (deletionStatus === "incompatible") {
     return null;
   }
@@ -973,39 +1000,42 @@ const ActivityDialogView = ({
       return null;
     case "deleteDay":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("deleteDay")}
+          key={dialog.type}
           description={t("deleteDayConfirmation", {
             date: format.dateTime(calendarDate(dialog.date), {
               dateStyle: "long",
             }),
           })}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand("activity_delete_day", { date: dialog.date }, onClose)
+          onConfirm={async () =>
+            await run("activity_delete_day", { date: dialog.date })
           }
           title={t("deleteDay")}
         />
       );
     case "excludeApp":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          key={dialog.type}
           confirmLabel={t("deleteHistory")}
           description={t("excludeAppConfirmation", { name: dialog.app.name })}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand(
-              "activity_exclude_app",
-              { ...dialog.app, history: "delete" },
-              onClose,
-            )
+          onConfirm={async () =>
+            await run("activity_exclude_app", {
+              ...dialog.app,
+              history: "delete",
+            })
           }
-          onKeep={() =>
-            onCommand(
-              "activity_exclude_app",
-              { ...dialog.app, history: "keep" },
-              onClose,
-            )
-          }
+          alternative={{
+            label: t("keepHistory"),
+            onConfirm: async () =>
+              await run("activity_exclude_app", {
+                ...dialog.app,
+                history: "keep",
+              }),
+          }}
           title={
             <span className="flex items-center gap-2">
               <ActivitySourceIcon
@@ -1019,73 +1049,71 @@ const ActivityDialogView = ({
       );
     case "deleteOtherAccountHistory":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("deleteOtherAccountHistory")}
+          key={dialog.type}
           description={t("deleteOtherAccountHistoryConfirmation", {
             days: dialog.days,
           })}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand(
-              "activity_delete_other_account_history",
-              { recovery: "preserve" },
-              onClose,
-            )
+          onConfirm={async () =>
+            await run("activity_delete_other_account_history", {
+              recovery: "preserve",
+            })
           }
           title={t("deleteOtherAccountHistory")}
         />
       );
     case "eraseMissingKeyAll":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("deleteAll")}
+          key={dialog.type}
           description={t("missingKeyEraseConfirmation")}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand(
-              "activity_delete_all",
-              { recovery: "discardMissingKey" },
-              onClose,
-            )
+          onConfirm={async () =>
+            await run("activity_delete_all", { recovery: "discardMissingKey" })
           }
           title={t("deleteAll")}
         />
       );
     case "eraseUnreadableAll":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("unreadableEraseAction")}
+          key={dialog.type}
           description={t("unreadableEraseConfirmation")}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand(
-              "activity_delete_all",
-              { recovery: "discardUnreadable" },
-              onClose,
-            )
+          onConfirm={async () =>
+            await run("activity_delete_all", { recovery: "discardUnreadable" })
           }
           title={t("unreadableEraseAction")}
         />
       );
     case "eraseUnrecoverableOtherAccounts":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("deleteOtherAccountHistory")}
+          key={dialog.type}
           description={t("unrecoverableOtherHistoryConfirmation")}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand(
-              "activity_delete_other_account_history",
-              { recovery: "discardUnrecoverable" },
-              onClose,
-            )
+          onConfirm={async () =>
+            await run("activity_delete_other_account_history", {
+              recovery: "discardUnrecoverable",
+            })
           }
           title={t("deleteOtherAccountHistory")}
         />
       );
     case "deleteAll":
       return (
-        <ConfirmDialog
+        <DestructiveConfirm
+          {...shared}
+          confirmLabel={t("deleteAll")}
+          key={dialog.type}
           description={t("deleteAllConfirmation")}
-          onClose={onClose}
-          onConfirm={() =>
-            onCommand("activity_delete_all", { recovery: "preserve" }, onClose)
+          onConfirm={async () =>
+            await run("activity_delete_all", { recovery: "preserve" })
           }
           title={t("deleteAll")}
         />
@@ -1094,56 +1122,6 @@ const ActivityDialogView = ({
       dialog satisfies never;
       return panic("Unhandled activity dialog");
   }
-};
-
-type ConfirmDialogProps = {
-  confirmLabel?: string;
-  onKeep?: () => void;
-  description: string;
-  onClose: () => void;
-  onConfirm: () => void;
-  title: ReactNode;
-};
-
-const ConfirmDialog = ({
-  confirmLabel,
-  onKeep,
-  description,
-  onClose,
-  onConfirm,
-  title,
-}: ConfirmDialogProps) => {
-  const t = useTranslations("activity");
-  return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-      open
-    >
-      <DialogPopup className="max-w-sm" showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose render={<Button type="button" variant="ghost" />}>
-            {t("cancel")}
-          </DialogClose>
-          {onKeep ? (
-            <Button onClick={onKeep} variant="outline">
-              {t("keepHistory")}
-            </Button>
-          ) : null}
-          <Button onClick={onConfirm} variant="destructive">
-            {confirmLabel ?? t("delete")}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
 };
 
 /** Holds the Activity tab's shape while its access or settings load: the
@@ -1170,6 +1148,11 @@ export const ActivitySettingsPane = () => {
 
   const runCommand: RunCommand = (command, args, onSuccess, onFailure) => {
     const commandArgs = args ?? {};
+    const fail = (message: string) => {
+      if (onFailure?.(message) !== "shown") {
+        setError(message);
+      }
+    };
     const deletionStatus =
       view.type === "ready" ? view.settings.deletionStatus : "unavailable";
     const confirmedRecoveryErase =
@@ -1192,8 +1175,7 @@ export const ActivitySettingsPane = () => {
         (command === "activity_exclude_app" &&
           commandArgs["history"] === "delete"))
     ) {
-      setError(t(BLOCKED_DELETION_NOTICE[deletionStatus]));
-      onFailure?.();
+      fail(t(BLOCKED_DELETION_NOTICE[deletionStatus]));
       return;
     }
     setError(null);
@@ -1203,7 +1185,6 @@ export const ActivitySettingsPane = () => {
         return undefined;
       })
       .catch((error: unknown) => {
-        onFailure?.();
         reportSettingsError(
           DESKTOP_TELEMETRY_OPERATIONS.activityUpdate,
           DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
@@ -1212,16 +1193,19 @@ export const ActivitySettingsPane = () => {
         const failure = deletionFailure(error);
         switch (failure) {
           case "incompatible":
+            onFailure?.(null);
             setDialog({ type: "closed" });
             setError(t("incompatibleActivity"));
             return;
           case "keyMissing":
           case "unreadable":
             if (command === "activity_delete_other_account_history") {
+              onFailure?.(null);
               setDialog({ type: "eraseUnrecoverableOtherAccounts" });
               return;
             }
             if (command === "activity_delete_all") {
+              onFailure?.(null);
               setDialog({
                 type:
                   failure === "unreadable"
@@ -1230,16 +1214,16 @@ export const ActivitySettingsPane = () => {
               });
               return;
             }
-            setError(t("errorUpdate"));
+            fail(t("errorUpdate"));
             return;
           case "pendingBatch":
-            setError(t("pendingActivityProtected"));
+            fail(t("pendingActivityProtected"));
             return;
           case "unavailable":
-            setError(t("errorRead"));
+            fail(t("errorRead"));
             return;
           case null:
-            setError(t("errorUpdate"));
+            fail(t("errorUpdate"));
             return;
           default:
             failure satisfies never;
@@ -1361,36 +1345,34 @@ export const ActivitySettingsPane = () => {
  * withdraws it.
  * Withdrawing stays possible whenever consent exists, even where the firm
  * has drafting off; it applies in this window at once and is sent again
- * until the server confirms it. Where managed policy turns drafts off, the
- * row says so and only withdrawing remains.
+ * until the server confirms it. The row is always there: while the settings
+ * are read, or where the choice does not apply, it is greyed out and says so.
  */
 const BillingDraftConsentSettings = () => {
   const t = useTranslations("activity");
   const { settings, setConsent, setPreference } = useBillingDraftSettings(true);
-  // A read that failed is said, not hidden as a choice that does not apply.
-  if (settings.type === "failed") {
+  const ids = settingsRowIds(AI_DRAFTS_ROW_ID);
+  if (settings.type !== "ready" || aiDraftsChoice(settings) === "notOffered") {
     return (
       <SettingsRow
-        description={t("billingDraftsUnavailable")}
+        description={t(lockedDraftsLine(settings))}
+        disabled
+        id={AI_DRAFTS_ROW_ID}
         title={t("billingDraftsTitle")}
-      />
+      >
+        <Switch
+          aria-describedby={ids.description}
+          aria-labelledby={ids.label}
+          checked={false}
+          disabled
+          id={ids.control}
+        />
+      </SettingsRow>
     );
   }
-  if (settings.type !== "ready") {
-    return null;
-  }
   const managed = settings.policy === "managedOff";
-  if (aiDraftsChoice(settings) === "notOffered") {
-    return managed ? (
-      <SettingsRow
-        description={t("billingDraftsManaged")}
-        title={t("billingDraftsTitle")}
-      />
-    ) : null;
-  }
   const { consent, preference } = settings;
   const { checked, disabled } = draftConsentSwitch(consent);
-  const ids = settingsRowIds(AI_DRAFTS_ROW_ID);
   return (
     <>
       <SettingsRow
@@ -1463,6 +1445,26 @@ const AI_DRAFTS_ROW_ID = "activity-ai-drafts";
 /** A withdrawal applies here at once, before the server confirms it. */
 const isWithdrawing = (consent: DraftConsentStatus) =>
   consent === "pending-withdrawal" || consent === "withdrawal-unconfirmed";
+
+/** Why the drafts switch cannot be used, or what drafts do while the settings
+ *  are still being read. */
+const lockedDraftsLine = (settings: BillingDraftSettings) => {
+  switch (settings.type) {
+    case "loading":
+    case "unavailable":
+      return "billingDraftsGranted";
+    // A read that failed is said, not shown as a choice that does not apply.
+    case "failed":
+      return "billingDraftsUnavailable";
+    case "ready":
+      return settings.policy === "managedOff"
+        ? "billingDraftsManaged"
+        : "billingDraftsOff";
+    default:
+      settings satisfies never;
+      return panic("Unknown stella AI draft settings.");
+  }
+};
 
 /** What drafts do while consent is in this state. */
 const draftsLine = (consent: DraftConsentStatus) => {

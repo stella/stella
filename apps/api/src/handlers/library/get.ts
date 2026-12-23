@@ -14,6 +14,11 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { withContributors } from "@/api/lib/library/contributors";
+import {
+  LIBRARY_EDITION_COLUMNS,
+  LIBRARY_WORK_COLUMNS,
+} from "@/api/lib/library/library-columns";
 
 import { libraryWorkParamsSchema } from "./schemas";
 
@@ -47,7 +52,7 @@ const getLibraryWork = createSafeRootHandler(
     const data = yield* Result.await(
       safeDb(async (tx) => {
         const [work] = await tx
-          .select()
+          .select(LIBRARY_WORK_COLUMNS)
           .from(libraryWorks)
           .where(
             and(
@@ -61,9 +66,9 @@ const getLibraryWork = createSafeRootHandler(
           return null;
         }
 
-        const { rows: editions } = await readCapped(
+        const editionsRead = await readCapped(
           tx
-            .select()
+            .select(LIBRARY_EDITION_COLUMNS)
             .from(libraryEditions)
             .where(
               and(
@@ -74,13 +79,23 @@ const getLibraryWork = createSafeRootHandler(
             .orderBy(desc(libraryEditions.createdAt)),
           MAX_EDITIONS_PER_WORK,
         );
+        const editions =
+          editionsRead.type === "complete"
+            ? editionsRead.rows
+            : editionsRead.shown;
 
         if (editions.length === 0) {
-          return { work, editions: [], revisions: [], jobs: [] };
+          return {
+            work,
+            editions: [],
+            editionsTruncated: false,
+            revisions: [],
+            jobs: [],
+          };
         }
 
         const editionIds = editions.map((edition) => edition.id);
-        const { rows: revisions } = await readCapped(
+        const revisionsRead = await readCapped(
           tx
             .select()
             .from(libraryRevisions)
@@ -94,7 +109,7 @@ const getLibraryWork = createSafeRootHandler(
           MAX_REVISIONS_PER_WORK,
         );
 
-        const { rows: jobs } = await readCapped(
+        const jobsRead = await readCapped(
           tx
             .select()
             .from(libraryIngestionJobs)
@@ -108,7 +123,19 @@ const getLibraryWork = createSafeRootHandler(
           MAX_JOBS_PER_WORK,
         );
 
-        return { work, editions, revisions, jobs };
+        return {
+          work,
+          editions,
+          editionsTruncated:
+            editionsRead.type === "partial" ||
+            revisionsRead.type === "partial" ||
+            jobsRead.type === "partial",
+          revisions:
+            revisionsRead.type === "complete"
+              ? revisionsRead.rows
+              : revisionsRead.shown,
+          jobs: jobsRead.type === "complete" ? jobsRead.rows : jobsRead.shown,
+        };
       }),
     );
 
@@ -145,7 +172,9 @@ const getLibraryWork = createSafeRootHandler(
     }
 
     return Result.ok({
-      ...data.work,
+      ...withContributors(data.work),
+      /** Whether the book has editions, revisions or imports beyond the read. */
+      editionsTruncated: data.editionsTruncated,
       editions: data.editions.map((edition) => ({
         ...edition,
         revisions: arrayOrEmpty(revisionsByEdition.get(edition.id)),

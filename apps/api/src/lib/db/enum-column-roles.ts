@@ -43,6 +43,8 @@ export const ENUM_COLUMN_ROLES = {
   agent_skills: {
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
+    // A library item takes no transitions; publish-draft.ts alone moves it.
+    publication: ATTRIBUTE,
     scope: ATTRIBUTE,
   },
   ai_execution_records: {
@@ -275,6 +277,9 @@ export const ENUM_COLUMN_ROLES = {
   // Any recorded decision may replace another (a conflict later waived); the
   // decision path still moves it through the transition owner, with a
   // revision in the predicate.
+  citation_style_user_choices: {
+    style: ATTRIBUTE,
+  },
   conflict_checks: {
     decision: ATTRIBUTE,
     outcome: ATTRIBUTE,
@@ -668,7 +673,9 @@ export const ENUM_COLUMN_ROLES = {
   library_citation_occurrences: {
     act_context_basis: ATTRIBUTE,
     evidence: ATTRIBUTE,
+    origin: ATTRIBUTE,
     relation: ATTRIBUTE,
+    resolution_reason: ATTRIBUTE,
     target_kind: ATTRIBUTE,
     temporal_basis: ATTRIBUTE,
   },
@@ -851,6 +858,10 @@ export const ENUM_COLUMN_ROLES = {
     kind: ATTRIBUTE,
     origin: ATTRIBUTE,
     severity: ATTRIBUTE,
+  },
+  skill_blind_tests: {
+    contaminations: ATTRIBUTE,
+    error_code: ATTRIBUTE,
   },
   skill_builds: {
     book_use: ATTRIBUTE,

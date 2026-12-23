@@ -37,8 +37,10 @@ import { panic } from "better-result";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { readPublisherText } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { parseFormex } from "@stll/case-law-parsers/eu-ecj-formex";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -60,11 +62,13 @@ import { withPublisherPartSourceKey } from "@/api/handlers/case-law/ingestion/pi
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { encodeGzipJson } from "@/api/lib/gzip-json";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 
 import {
   formatProvenance,
   provenancePathOf,
 } from "../src/tests/fixture-provenance";
+import { fetchAtPublisherPace } from "./fetch-at-publisher-pace";
 import { seedId } from "./seed-utils";
 
 /**
@@ -197,9 +201,12 @@ SELECT DISTINCT ?manifestation WHERE {
   FILTER(STR(?type) = "fmx4")
 }`.trim();
 
-  const response = await fetch(SPARQL_URL, {
+  const response = await readPublisherText(SPARQL_URL, {
+    adapterKey: ADAPTER_KEYS.EU_ECJ,
+    fetchStage: "listing",
     method: "POST",
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    timeoutMs: FETCH_TIMEOUT_MS,
     headers: {
       Accept: "application/sparql-results+json",
       "Content-Type": "application/x-www-form-urlencoded",
@@ -208,20 +215,21 @@ SELECT DISTINCT ?manifestation WHERE {
     body: new URLSearchParams({ query }).toString(),
   });
 
-  if (!response.ok) {
+  if (response.type !== "present") {
     return undefined;
   }
 
-  const payload: unknown = await response.json();
+  const payload: unknown = JSON.parse(response.value);
   const uri = firstManifestationUri(payload);
   if (uri === undefined) {
     return undefined;
   }
 
-  const read = await readEcjFormexCapture(
+  const read = await readEcjFormexCapture({
+    publisherGate: getPublisherRequestGate(),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     uri,
-    AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  );
+  });
   if (read.isErr()) {
     throw read.error;
   }
@@ -329,9 +337,12 @@ const fetchPortalPage = async (
     return { outcome: "no-url" };
   }
 
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  // Not the publisher client: the status of a refusal is reported.
+  const response = await fetchAtPublisherPace({
+    url: new URL(url),
     headers: { "User-Agent": INGESTION_USER_AGENT },
+    timeoutMs: FETCH_TIMEOUT_MS,
+    fetchPage: fetch,
   });
   // The portal answers an automated request with a challenge page under
   // a success status, so the container, not the status, is what says a
@@ -379,6 +390,7 @@ const recordParserFixtures = async (
       continue;
     }
     const decisions = await readDecisionsByCelex({
+      publisherGate: getPublisherRequestGate(),
       celexNumbers: [celex],
       languages,
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS * languages.length),
@@ -506,11 +518,12 @@ const recordNotice = async ({
   cellarLanguage,
   stem,
 }: NoticeCapture): Promise<void> => {
-  const captured = await readEcjNoticeCapture(
+  const captured = await readEcjNoticeCapture({
     celex,
     cellarLanguage,
-    AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  );
+    publisherGate: getPublisherRequestGate(),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
   if (captured.isErr()) {
     throw captured.error;
   }
@@ -589,6 +602,7 @@ const recordSeedFixture = async (): Promise<void> => {
 
   for (const { celex, languages } of SEED_CORPUS) {
     const decisions = await readDecisionsByCelex({
+      publisherGate: getPublisherRequestGate(),
       celexNumbers: [celex],
       languages,
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS * languages.length),
@@ -649,7 +663,10 @@ const recordFixtures = async () => {
 };
 
 if (import.meta.main) {
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  registerSharedPublisherGate();
+  const { ingestionDb } = await openCaseLawReadOnlySession({
+    reads: "interactive",
+  });
   await withPublisherPartSourceKey(
     ingestionDb,
     ADAPTER_KEYS.EU_ECJ,

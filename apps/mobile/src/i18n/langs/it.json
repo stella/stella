@@ -122,6 +122,7 @@
       "title": "Modifica messaggio"
     },
     "elsewhereBrowser": "Questo passaggio viene eseguito nel tuo browser sul tuo computer, tramite l’estensione stella. Apri lì questa conversazione in stella per completarlo.",
+    "elsewhereComputer": "Questo passaggio viene da un’esecuzione sul tuo computer già terminata, quindi non è più possibile rispondere. Fermalo, poi invia un nuovo messaggio.",
     "elsewhereConnector": "Questo passaggio connette un’app. Per sicurezza, le app si connettono in stella sul tuo computer, non nell’app.",
     "elsewhereReview": "Controlla le modifiche proposte nell’editor dei documenti. Poi torna qui e aggiorna la chat.",
     "elsewhereSecret": "Questo passaggio richiede una chiave. Per sicurezza, le chiavi si aggiungono in stella sul tuo computer, non nell’app.",
@@ -295,6 +296,7 @@
     "questionDismiss": "Ignora e interrompi",
     "questionOwnWords": "Scrivi la tua risposta",
     "questionPlaceholder": "La tua risposta",
+    "questionReplyPlaceholder": "Rispondi o scegli un'opzione qui sopra",
     "questionSecretPlaceholder": "La tua risposta resta nascosta",
     "questionSelectAll": "Seleziona tutto",
     "questionShowOptions": "Mostra opzioni",
@@ -328,6 +330,14 @@
     "reasoning": "Traccia del ragionamento",
     "refreshChat": "Aggiorna chat",
     "removeAttachment": "Rimuovi {name}",
+    "replyKept": {
+      "answerUnconfirmed": "La tua risposta potrebbe essere arrivata. Controlla la conversazione prima di inviarla di nuovo.",
+      "notSent": "La tua risposta non è stata inviata. Riprova.",
+      "partialNotTaken": "Questa versione di stella desktop accetta solo le risposte a tutte le domande insieme. Aggiorna stella desktop o rispondi a ogni domanda nella scheda.",
+      "questionClosed": "Questa domanda non è più aperta, quindi la tua risposta non è stata inviata.",
+      "secretInCard": "Una scheda chiede un dato segreto. Inseriscilo nella scheda; il tuo messaggio non è stato inviato.",
+      "tooLong": "Il tuo messaggio è troppo lungo per rispondere a questa domanda. Accorcialo e invialo di nuovo."
+    },
     "resend": "Invia di nuovo",
     "retry": "Riprova",
     "runBanner": {
@@ -338,6 +348,7 @@
     "runsLoadFailed": "Non è stato possibile verificare quali conversazioni sono in attesa di te.",
     "scanDocument": "Scansiona un documento",
     "search": "Cerca nelle chat",
+    "secretAnswer": "Risposta nascosta",
     "sections": {
       "earlier": "Precedenti",
       "needsYou": "In attesa di te",
@@ -426,10 +437,12 @@
       "notTaken": "L’agente non ha potuto ricevere il tuo messaggio proprio ora.",
       "queuedMessageChanged": "Il messaggio è cambiato o ha lasciato la coda, quindi non è stato consegnato all’agente.",
       "runFull": "L’agente non può ricevere altri messaggi in questo momento.",
-      "turnNotRunning": "L’agente non sta lavorando in questo momento."
+      "turnNotRunning": "L’agente non sta lavorando in questo momento.",
+      "unconfirmed": "L’agente potrebbe non aver ricevuto il tuo messaggio. Controlla la sua risposta prima di inviarlo di nuovo."
     },
     "stepCount": "{count, plural, one {# passaggio} many {# passaggi} other {# passaggi}}",
     "stop": "Ferma",
+    "stopFailed": "Non è stato possibile fermare la risposta. Riprova.",
     "submitAnswers": "Invia risposte",
     "takePhoto": "Scatta una foto",
     "threadLoadFailed": "Non è stato possibile caricare questa conversazione.",
@@ -1183,6 +1196,7 @@
     "dictationEnabled": "Dettatura su questo dispositivo",
     "dictationEnabledHint": "Mostra il pulsante del microfono nella casella dei messaggi su questo dispositivo.",
     "dictationLearnedDelete": "Elimina ciò che stella ha imparato",
+    "dictationLearnedDeleteMessage": "Tutte le correzioni apprese dalle tue modifiche vengono eliminate, comprese quelle ancora in apprendimento. L’operazione non può essere annullata.",
     "dictationLearnedEmpty": "Nessuna correzione appresa finora.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Quando correggi due volte nello stesso modo la grafia di una parola o di un nome dettato, stella lo scrive così nelle dettature successive. Sincronizzato con i tuoi altri dispositivi; solo tu puoi vederle.",
@@ -1245,7 +1259,6 @@
       "failed": "L’accesso non si è concluso. Riprova.",
       "unreachable": "Nessun server stella ha risposto a questo indirizzo."
     },
-    "headline": "Chiarezza per ogni caso.",
     "options": "Opzioni di accesso",
     "serverDescription": "L’app accede a stella. Indica un altro server solo se la tua organizzazione ne gestisce uno proprio.",
     "serverLabel": "Indirizzo del server",
@@ -1375,6 +1388,8 @@
     "changeFailed": "Non è stato possibile modificare il timer. Riprova.",
     "description": "A che cosa stai lavorando?",
     "discard": "Scarta",
+    "discardMessage": "Questo rimuove il timer e il tempo registrato senza salvare una registrazione del tempo.",
+    "discardTitle": "Eliminare questo timer?",
     "emptyDescription": "Avvia un timer con + e salvalo come registrazione del tempo quando hai finito.",
     "emptyTitle": "Nessun timer",
     "loadFailed": "Non è stato possibile caricare i tuoi timer.",

@@ -225,6 +225,9 @@ export const LIMITS = {
   reformatRoleBlockIdMaxLength: 64,
   /** Role decisions one reformat call may carry. */
   reformatRoleDecisionsMax: 500,
+  /** Checked under the collection tree's lock when one is created or moved. */
+  libraryCollectionsPerOrganization: 500,
+  libraryCollectionsPerWork: 100,
   /** One export or import may carry an entire organization’s library. */
   clausesPerOrganization: 500,
   clausesPageSizeDefault: 50,
@@ -422,6 +425,12 @@ export const LIMITS = {
   // An invoice read returns every payment, voided ones included.
   invoicePaymentsPerInvoice: 200,
   exportRowLimit: 10_000,
+  /** Rows one statement of a complete time entry export fetches. */
+  timeEntryExportPageRows: 5000,
+  /** What one time entry export takes of `documentBytesInFlight`. A PDF of a
+   *  full matter peaks near 190 MiB, about six times this, the same ratio the
+   *  budget is sized for. */
+  timeEntryExportBytesInFlight: 32 * 1024 * 1024,
   /** One reader's highlights and comments on one decision or statute
    *  version, read whole when the reader opens the document. */
   readerAnnotationsPageSizeDefault: 100,
@@ -440,7 +449,6 @@ export const LIMITS = {
   // an anchor up to the limit above) beside two digests; its maximal encoding
   // is under 900 characters.
   decisionReaderCursorMaxChars: 1024,
-  exportPdfRowLimit: 5000,
   /** Hard cap on rows (contracts) a single view-to-report export may span.
    *  A DD report drafts per-contract AI narrative, so the row count bounds
    *  the metered model calls; exceeding it at enqueue/build time is a typed
@@ -597,11 +605,6 @@ export const LIMITS = {
    *  organization. Reaching it rejects the deletion rather than dropping the
    *  remainder: an unrecorded page is an object nothing can name again. */
   organizationStorageTeardownPagesMax: 1000,
-  /** Source pixels (width × height) the thumbnail pipeline will decode. The
-   *  encoded file size does not bound the work: a small file can declare a
-   *  surface of any size, so the budget is checked against the header
-   *  dimensions before the surface is allocated. */
-  imageDerivativeSourcePixelsMax: 40_000_000,
   /** Canvas pixels of a tiled HEIF photo (a grid, as phones write) whose
    *  preview is decoded tile by tile straight into the page image, so its
    *  memory is one tile plus `pdfRenderImagePixelsMax`, whatever the canvas.

@@ -10,6 +10,10 @@
 import type * as React from "react";
 
 import type { LucideIcon } from "../../icons";
+import type {
+  DescribeFailure,
+  DestructiveConfirmOutcome,
+} from "../destructive-confirm-dialog";
 
 /* ── Descriptors ─────────────────────────────────────────────────────────── */
 
@@ -51,6 +55,8 @@ type RowConfirmation = {
   description: string;
   confirmLabel: string;
   cancelLabel: string;
+  /** Says why a rejected action failed. */
+  describeFailure: DescribeFailure;
   /** The word the person types to confirm. */
   confirmation: string;
   inputLabel: string;
@@ -106,7 +112,7 @@ type RowAction = {
       kind: "destructive";
       label: string;
       confirm: RowConfirmation;
-      onConfirm: () => unknown;
+      onConfirm: () => Promise<DestructiveConfirmOutcome>;
     }
 );
 

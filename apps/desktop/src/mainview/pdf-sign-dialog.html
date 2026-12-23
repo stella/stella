@@ -4,244 +4,8 @@
     <meta charset="UTF-8" />
     <meta content="width=device-width, initial-scale=1.0" name="viewport" />
     <title>stella desktop</title>
-    <style>
-      * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-      }
-      body {
-        background: #1c1c1e;
-        color: #f5f5f7;
-        display: flex;
-        font-family:
-          -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-        overflow: hidden;
-        justify-content: center;
-        -webkit-user-select: none;
-        user-select: none;
-      }
-      .window-drag-region {
-        height: 28px;
-        inset: 0 0 auto;
-        position: fixed;
-        z-index: 1;
-      }
-      .dialog {
-        flex-shrink: 0;
-        padding: 56px 24px 20px;
-        width: 100%;
-      }
-      .mark {
-        align-items: center;
-        background: #2c2c2e;
-        border: 1px solid #48484a;
-        border-radius: 12px;
-        color: #f5f5f7;
-        display: flex;
-        height: 48px;
-        justify-content: center;
-        margin: 0 auto 18px;
-        width: 48px;
-      }
-      .mark svg {
-        height: 25px;
-        width: 24px;
-      }
-      .title {
-        font-size: 16px;
-        font-weight: 600;
-        line-height: 1.35;
-        margin-bottom: 8px;
-        text-align: center;
-      }
-      .subtitle {
-        color: #a1a1a6;
-        font-size: 13px;
-        line-height: 1.45;
-        margin-bottom: 18px;
-        text-align: center;
-      }
-      .details {
-        background: #2c2c2e;
-        border: 1px solid #3a3a3c;
-        border-radius: 8px;
-        display: grid;
-        gap: 10px;
-        margin-bottom: 16px;
-        padding: 12px;
-      }
-      .label {
-        color: #8e8e93;
-        display: block;
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
-        margin-bottom: 3px;
-        text-transform: uppercase;
-      }
-      .value {
-        color: #f5f5f7;
-        display: block;
-        font-size: 12px;
-        line-height: 1.4;
-        overflow-wrap: anywhere;
-      }
-      .picker {
-        display: block;
-        margin-bottom: 18px;
-      }
-      .identity-details {
-        color: #a1a1a6;
-        display: block;
-        font-size: 11px;
-        line-height: 1.4;
-        margin-top: 6px;
-        overflow-wrap: anywhere;
-      }
-      .token-panel {
-        display: grid;
-        gap: 8px;
-        margin-bottom: 18px;
-      }
-      .token-prompt,
-      .notice-text {
-        color: #a1a1a6;
-        font-size: 12px;
-        line-height: 1.45;
-        overflow-wrap: anywhere;
-      }
-      .pin-warning {
-        color: #ff9f0a;
-        font-size: 12px;
-        line-height: 1.45;
-      }
-      .pin-warning[data-tone="error"] {
-        color: #ff453a;
-      }
-      .notices {
-        display: grid;
-        gap: 10px;
-        margin-bottom: 18px;
-      }
-      .notice {
-        align-items: center;
-        background: #2c2c2e;
-        border: 1px solid #3a3a3c;
-        border-radius: 8px;
-        display: flex;
-        gap: 10px;
-        padding: 10px 12px;
-      }
-      .notice-text {
-        flex: 1;
-      }
-      .notice button {
-        flex: none;
-        font-size: 12px;
-        padding: 6px 10px;
-      }
-      select,
-      input {
-        background: #2c2c2e;
-        border: 1px solid #3a3a3c;
-        border-radius: 8px;
-        color: #f5f5f7;
-        font-family: inherit;
-        font-size: 13px;
-        padding: 8px 10px;
-        width: 100%;
-      }
-      input {
-        -webkit-user-select: text;
-        user-select: text;
-      }
-      .status {
-        font-size: 13px;
-        line-height: 1.45;
-        margin-bottom: 18px;
-        text-align: center;
-      }
-      .status[data-tone="error"] {
-        color: #ff453a;
-      }
-      .status[data-tone="success"] {
-        color: #30d158;
-      }
-      .status-detail {
-        color: #a1a1a6;
-        display: block;
-        font-size: 11px;
-        margin-top: 4px;
-        -webkit-user-select: text;
-        user-select: text;
-      }
-      .actions {
-        display: flex;
-        gap: 10px;
-      }
-      button {
-        border: none;
-        border-radius: 8px;
-        cursor: pointer;
-        flex: 1;
-        font-size: 14px;
-        font-weight: 500;
-        padding: 10px 16px;
-        transition: opacity 0.15s;
-      }
-      button:hover {
-        opacity: 0.86;
-      }
-      button:active {
-        opacity: 0.72;
-      }
-      button:disabled {
-        cursor: default;
-        opacity: 0.5;
-      }
-      .cancel {
-        background: #2c2c2e;
-        border: 1px solid #3a3a3c;
-        color: #f5f5f7;
-      }
-      .sign {
-        background: #0a84ff;
-        color: #fff;
-      }
-      [hidden] {
-        display: none !important;
-      }
-      @media (prefers-color-scheme: light) {
-        body {
-          background: #f2f2f7;
-          color: #1c1c1e;
-        }
-        .mark,
-        .details,
-        .notice,
-        .cancel,
-        select,
-        input {
-          background: #fff;
-          border-color: #d1d1d6;
-          color: #1c1c1e;
-        }
-        .subtitle,
-        .label,
-        .identity-details,
-        .token-prompt,
-        .notice-text {
-          color: #636366;
-        }
-        .pin-warning {
-          color: #c93400;
-        }
-        .value {
-          color: #1c1c1e;
-        }
-      }
-    </style>
+    <script src="/prepaint-theme.js"></script>
+    <link href="./static-dialog.css" rel="stylesheet" />
   </head>
   <body>
     <div
@@ -250,49 +14,16 @@
       data-tauri-drag-region
     ></div>
     <main class="dialog">
-      <div class="mark">
-        <svg
-          aria-hidden="true"
-          fill="currentColor"
-          viewBox="0 0 40 41"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path
-            d="M6.58 11.3 16.69 5.05a5.9 5.9 0 0 1 6.62.01l14.68 9.07V9.26L25.52 1.55A11.8 11.8 0 0 0 20 0c-1.97 0-3.88.54-5.53 1.56L4.37 7.81A9.3 9.3 0 0 0 0 15.61a9.3 9.3 0 0 0 4.37 7.8l3.26 2.02-.01.01 11.15 6.9c.14.09.27.16.39.2.68.26 1.42.19 2.03-.19l9.59-5.93.1-.07 2.07-1.28-2.82-1.72-1.1-.69-9.02 5.56-.41-.24-13.01-8.05a5.57 5.57 0 0 1-2.41-4.31c0-1.79.88-3.36 2.41-4.3Z"
-          />
-          <path
-            d="M33.34 29.25 23.24 35.5a5.9 5.9 0 0 1-6.63-.01L1.94 26.43v4.86l12.47 7.71a11.8 11.8 0 0 0 5.52 1.55c1.97 0 3.88-.54 5.53-1.56l10.1-6.25a9.3 9.3 0 0 0 4.37-7.8 9.3 9.3 0 0 0-4.37-7.8l-3.26-2.02.01-.01-11.15-6.9a1.6 1.6 0 0 0-.39-.2 1.64 1.64 0 0 0-2.03.19l-9.59 5.93-.1.07-2.07 1.28 2.82 1.72 1.1.69 9.02-5.56.41.24 13.01 8.05a5.57 5.57 0 0 1 2.41 4.31c0 1.79-.88 3.36-2.41 4.3Z"
-          />
-        </svg>
-      </div>
-      <h1 class="title" id="title"></h1>
-      <p class="subtitle" id="subtitle"></p>
-      <div class="details">
-        <p>
-          <span class="label" id="documentLabel"></span>
-          <span class="value" id="documentName"></span>
-        </p>
-        <p>
-          <span class="label" id="versionLabel"></span>
-          <span class="value" id="versionNumber"></span>
-        </p>
-        <p>
-          <span class="label" id="workspaceLabel"></span>
-          <span class="value" id="workspaceName"></span>
-        </p>
-        <p>
-          <span class="label" id="serverLabel"></span>
-          <span class="value" id="apiOrigin"></span>
-        </p>
-        <p>
-          <span class="label" id="appearanceLabel"></span>
-          <span class="value" id="appearance"></span>
-        </p>
-      </div>
+      <div class="document-mark" id="documentMark"></div>
+      <img alt="" class="document-page" hidden id="documentPage" />
+      <p class="question" id="title"></p>
+      <h1 class="document-name" id="documentName"></h1>
+      <p class="document-matter" id="workspaceName"></p>
       <label class="picker" hidden id="picker">
         <span class="label" id="certificateLabel"></span>
-        <select id="identities"></select>
-        <span class="identity-details" dir="auto" id="identityDetails"></span>
+        <span class="select select-large"
+          ><select id="identities"></select
+        ></span>
       </label>
       <div class="token-panel" hidden id="tokenPanel">
         <p class="token-prompt" dir="auto" id="tokenPrompt"></p>
@@ -310,18 +41,45 @@
       </div>
       <div class="notices" hidden id="notices"></div>
       <p class="status" hidden id="status"></p>
+      <details class="more" id="more">
+        <summary id="moreLabel"></summary>
+        <div class="more-content">
+          <p hidden id="issuerRow">
+            <span class="label" id="issuerLabel"></span>
+            <span class="value" dir="auto" id="identityDetails"></span>
+          </p>
+          <p>
+            <span class="label" id="versionLabel"></span>
+            <span class="value" id="versionNumber"></span>
+          </p>
+          <p>
+            <span class="label" id="appearanceLabel"></span>
+            <span class="value" id="appearance"></span>
+          </p>
+          <p>
+            <span class="label" id="serverLabel"></span>
+            <span class="value" id="apiOrigin"></span>
+          </p>
+          <p class="more-note" id="subtitle"></p>
+        </div>
+      </details>
       <div class="actions">
-        <button class="cancel" hidden id="rescanBtn"></button>
-        <button class="cancel" id="cancelBtn"></button>
-        <button class="sign" hidden id="signBtn"></button>
+        <button data-variant="secondary" hidden id="rescanBtn"></button>
+        <button data-variant="secondary" id="cancelBtn"></button>
+        <button data-variant="primary" hidden id="signBtn"></button>
       </div>
     </main>
     <script type="module">
       import { installNativeContextMenuPolicy } from "../shared/native-context-menu";
+      import { styleDialogButtons } from "./static-dialog-buttons";
+      import { drawDocumentMark } from "./static-dialog-mark";
 
       installNativeContextMenuPolicy(document);
+      styleDialogButtons();
+      drawDocumentMark("documentMark", "pdf");
     </script>
     <script type="module">
+      import { styleDialogButton } from "./static-dialog-buttons";
       import { fitStaticDialog } from "./static-dialog-fit.js";
       // Everything the dialog renders arrives in the URL hash, set by Rust
       // when it opens the window: the certificates to choose from, the
@@ -358,9 +116,9 @@
       };
 
       setText("title", strings.pdfSignTitle);
-      setText("documentLabel", strings.pdfSignDocument);
       setText("versionLabel", strings.pdfSignVersion);
-      setText("workspaceLabel", strings.pdfSignMatter);
+      setText("moreLabel", strings.pdfSignDetails);
+      setText("issuerLabel", strings.pdfSignIssuer);
       setText("serverLabel", strings.pdfSignServer);
       setText("appearanceLabel", strings.pdfSignAppearance);
       const stampPage = params.get("stampPage");
@@ -391,6 +149,29 @@
         node.dir = "auto";
         node.textContent = value || "";
       }
+
+      // The first page takes the PDF mark's place once it is there; without
+      // one, or with one that does not draw, the mark stays.
+      const showDocumentPage = async () => {
+        if (!window.__TAURI_INTERNALS__) {
+          return;
+        }
+        const page = element("documentPage");
+        try {
+          const source =
+            await window.__TAURI_INTERNALS__.invoke("pdf_sign_preview");
+          if (!source) {
+            return;
+          }
+          page.src = source;
+          await page.decode();
+          page.hidden = false;
+          element("documentMark").hidden = true;
+        } catch {
+          page.removeAttribute("src");
+        }
+      };
+      void showDocumentPage();
 
       const status = element("status");
       // `detail`, when given, is a code for support: shown small, beneath the
@@ -432,7 +213,7 @@
         dateStyle: "medium",
         timeZone: "UTC",
       });
-      const describeIdentity = (identity) => {
+      const certificateFacts = (identity) => {
         const parts = [];
         if (identity.token && identity.token.label) {
           parts.push(
@@ -443,7 +224,7 @@
           );
         }
         if (identity.issuer) {
-          parts.push(`${strings.pdfSignIssuer || ""} ${identity.issuer}`);
+          parts.push(identity.issuer);
         }
         const expires = new Date(`${identity.expiresOn}T00:00:00Z`);
         if (!Number.isNaN(expires.getTime())) {
@@ -452,6 +233,16 @@
           );
         }
         return parts.join(" · ");
+      };
+      // Two certificates of one holder, as after a renewal, are told apart
+      // in the picker itself; a name of its own stands alone.
+      const identityName = (identity) => {
+        const namesakes = listing.identities.filter(
+          ({ label }) => label === identity.label,
+        );
+        return namesakes.length > 1
+          ? `${identity.label} · ${certificateFacts(identity)}`
+          : identity.label;
       };
       const selectedIdentity = () =>
         listing.identities.find(
@@ -510,7 +301,8 @@
       let shownIdentityId = null;
       const showIdentityDetails = () => {
         const selected = selectedIdentity();
-        setText("identityDetails", selected ? describeIdentity(selected) : "");
+        setText("identityDetails", selected ? certificateFacts(selected) : "");
+        element("issuerRow").hidden = !selected;
         setText(
           "subtitle",
           selected && selected.token
@@ -552,7 +344,8 @@
             notice.vendor,
           );
           const download = document.createElement("button");
-          download.className = "cancel";
+          download.dataset.variant = "secondary";
+          styleDialogButton(download);
           download.textContent = strings.pdfSignDownloadDriver || "";
           download.addEventListener("click", () => {
             respondToNotice(notice.driverId).catch(() => undefined);
@@ -563,11 +356,27 @@
         element("notices").hidden = listing.driverNotices.length === 0;
       };
 
-      element("identities").addEventListener("change", showIdentityDetails);
+      // Until the user picks one or types a PIN for it, the first certificate
+      // is offered: Rust lists the one used last first.
+      let pickedByUser = false;
+      element("identities").addEventListener("change", () => {
+        pickedByUser = true;
+        showIdentityDetails();
+      });
       element("pin").addEventListener("input", updateSignEnabled);
 
-      // A re-listing keeps the user's choice when that certificate is still
-      // there.
+      // Scanning the cards again is the way on when no certificate is
+      // offered; with one to sign with, it waits among the details.
+      const placeRescan = (ready) => {
+        const button = element("rescanBtn");
+        if (ready) {
+          document.querySelector(".more-content").append(button);
+        } else {
+          document.querySelector(".actions").prepend(button);
+        }
+      };
+      // A re-listing keeps the user's own choice while that certificate is
+      // still there.
       const renderListing = () => {
         const ready = listing.state === "ready";
         const select = element("identities");
@@ -576,20 +385,26 @@
           ...listing.identities.map((identity) => {
             const option = document.createElement("option");
             option.value = identity.id;
-            option.textContent = identity.label;
+            option.textContent = identityName(identity);
             return option;
           }),
         );
-        if (listing.identities.some((identity) => identity.id === chosen)) {
+        const keepsChoice = pickedByUser || element("pin").value !== "";
+        if (
+          keepsChoice &&
+          listing.identities.some((identity) => identity.id === chosen)
+        ) {
           select.value = chosen;
         }
         element("picker").hidden = !ready;
+        placeRescan(ready);
         element("signBtn").hidden = !ready;
         if (ready) {
           element("status").hidden = true;
           showIdentityDetails();
         } else {
           setText("subtitle", "");
+          element("issuerRow").hidden = true;
           element("tokenPanel").hidden = true;
           if (listing.state === "noIdentities") {
             showStatus(wording("pdfSignNoIdentities"), "error");

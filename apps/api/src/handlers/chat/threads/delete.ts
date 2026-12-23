@@ -140,7 +140,6 @@ const deleteThread = createSafeRootHandler(
                 .where(
                   and(
                     eq(userFiles.threadId, params.threadId),
-                    eq(userFiles.userId, user.id),
                     cursor === null ? undefined : gt(userFiles.id, cursor),
                   ),
                 )

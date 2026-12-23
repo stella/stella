@@ -1,4 +1,6 @@
 ---
+import { BRAND_CLAIM } from "@stll/brand/claim";
+
 import {
   connectLinks,
   isExternal,
@@ -44,13 +46,8 @@ const legalLinks = [
 
 <footer class="footer-shell relative overflow-hidden">
   <div
-    id="footer-gradient-light"
-    class="footer-art footer-art-light pointer-events-none absolute"
-    aria-hidden="true"
-  ></div>
-  <div
-    id="footer-gradient-dark"
-    class="footer-art footer-art-dark pointer-events-none absolute"
+    id="footer-glass"
+    class="footer-art pointer-events-none absolute"
     aria-hidden="true"
   ></div>
   <div class="relative z-10 mx-auto max-w-300 px-6 pb-5 pt-12 sm:pb-8 sm:pt-20">
@@ -103,7 +100,7 @@ const legalLinks = [
         ))}
       </nav>
       <p class="font-display text-base font-medium" style="color: var(--foreground)">
-        {t("footer.clarity")}
+        {BRAND_CLAIM[locale]}
       </p>
     </div>
   </div>
@@ -116,7 +113,7 @@ const legalLinks = [
 
   .footer-art {
     inset: -12%;
-    transition: opacity 500ms ease;
+    opacity: 0.38;
     /* The art box extends 12% past the footer on every side, so the
        overflow clip lands at 12 / 124 ≈ 9.7% of this element's height.
        Dissolve the artwork to transparent above that point so no hard
@@ -129,19 +126,7 @@ const legalLinks = [
     mask-image: linear-gradient(to bottom, transparent 9.7%, var(--color-black) 38%);
   }
 
-  .footer-art-light {
-    opacity: 0.38;
-  }
-
-  .footer-art-dark {
-    opacity: 0;
-  }
-
-  :global(.dark) .footer-art-light {
-    opacity: 0;
-  }
-
-  :global(.dark) .footer-art-dark {
+  :global(.dark) .footer-art {
     opacity: 0.3;
   }
 

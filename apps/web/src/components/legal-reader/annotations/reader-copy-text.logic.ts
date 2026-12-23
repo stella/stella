@@ -1,19 +1,26 @@
 import { panic } from "better-result";
 
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
-
-import { readerSpansParagraphs } from "@/components/legal-reader/annotations/reader-annotation-target";
-import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
+import { NATIONAL_CITATION_STYLE } from "@stll/citations/citation-style";
+import type {
+  ActiveCitationStyle,
+  CitationStyleName,
+} from "@stll/citations/citation-style";
+import { jurisdictionQuotationMarks } from "@stll/citations/national-decision";
+import {
+  citationStyleChoice,
+  citePrimarySource,
+} from "@stll/citations/primary-citation";
+import type { PrimarySource } from "@stll/citations/primary-citation";
 import {
   punctuateCitation,
   selectionCopyText,
-} from "@/components/selection-toolbar-copy.logic";
-import type { SelectionCopyText } from "@/components/selection-toolbar-copy.logic";
-import {
-  formatDecisionCitation,
-  jurisdictionQuotationMarks,
-} from "@/features/case-law/citation-format";
-import { formatStatuteCitation } from "@/lib/statutes/statute-format";
+} from "@stll/citations/quoted-copy";
+import type { SelectionCopyText } from "@stll/citations/quoted-copy";
+
+import { readerSpansParagraphs } from "@/components/legal-reader/annotations/reader-annotation-target";
+import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
+import { parseDecisionDate } from "@/lib/decision-date";
 
 /** Chrome that must never leak into a quotation. */
 const QUOTE_CHROME_SELECTOR = "[data-reader-chrome], .reader-note-ref";
@@ -42,72 +49,85 @@ export const cleanSelectionText = (range: Range): string => {
     .trim();
 };
 
-/** The citation a copied quotation carries. */
-export const readerTargetCitation = ({
-  locator,
-  spans,
-  target,
-}: {
+type ReaderPassage = {
   locator: string | null;
   /** The paragraphs the passage covers, first one first. */
   spans: readonly { blockAnchorId: string }[];
   target: ReaderAnnotationTarget;
-}) => {
+};
+
+const primarySourceOf = ({
+  locator,
+  spans,
+  target,
+}: ReaderPassage): PrimarySource => {
   switch (target.type) {
-    case "decision": {
-      const citation = formatDecisionCitation({
+    case "decision":
+      return {
+        type: "decision",
         caseNumber: target.caseNumber,
         caseNumberType: target.caseNumberType,
         country: target.country,
         court: target.court,
-        decisionDate: target.decisionDate,
+        decisionDate: parseDecisionDate(target.decisionDate),
         decisionType: target.decisionType,
         ecli: target.ecli,
         name: target.name,
         paragraph: readerSpansParagraphs({ spans, target }),
         pincite: locator,
-      });
-      return citation === null ? null : punctuateCitation(citation);
-    }
-    case "statute": {
-      return punctuateCitation(
-        formatStatuteCitation({
-          eli: target.eli,
-          provision: locator,
-          title: target.title,
-          versionValidFrom: target.versionValidFrom,
-        }),
-      );
-    }
-    default: {
+      };
+    case "statute":
+      return {
+        type: "statute",
+        country: target.country,
+        documentType: target.documentType,
+        eli: target.eli,
+        provision: locator,
+        title: target.officialTitle,
+        versionValidFrom: target.versionValidFrom,
+      };
+    default:
       target satisfies never;
       return panic(`Unhandled reader target: ${String(target)}`);
-    }
   }
 };
 
+/** The passage's citation in the national form, whatever style is in use. */
+export const readerTargetCitation = (passage: ReaderPassage) => {
+  const citation = citePrimarySource(
+    primarySourceOf(passage),
+    NATIONAL_CITATION_STYLE,
+  );
+  return citation === null ? null : punctuateCitation(citation);
+};
+
+/** The styles offered beside the passage's copy; null where none matters. */
+export const readerStyleChoice = (
+  passage: ReaderPassage,
+  active: ActiveCitationStyle<CitationStyleName>,
+) => citationStyleChoice(primarySourceOf(passage), active);
+
 type CopyTextOptions = {
   mode: ReaderCopyMode;
-  selected: {
-    cleanText: string;
-    locator: string | null;
-    spans: readonly { blockAnchorId: string }[];
-  };
+  selected: Omit<ReaderPassage, "target"> & { cleanText: string };
+  style: CitationStyleName;
   target: ReaderAnnotationTarget;
 };
 
 export const copyTextFor = ({
   mode,
-  selected,
+  selected: { cleanText, ...place },
+  style,
   target,
-}: CopyTextOptions): SelectionCopyText =>
-  selectionCopyText({
-    citation: readerTargetCitation({
-      locator: selected.locator,
-      spans: selected.spans,
-      target,
-    }),
+}: CopyTextOptions): SelectionCopyText => {
+  const citation = citePrimarySource(
+    primarySourceOf({ ...place, target }),
+    style,
+  );
+  return selectionCopyText({
+    citation: citation === null ? null : punctuateCitation(citation),
     marks: jurisdictionQuotationMarks(target.country),
     mode,
-    quote: selected.cleanText,
+    quote: cleanText,
   });
+};

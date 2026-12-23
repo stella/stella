@@ -3,9 +3,16 @@ import type * as v from "valibot";
 
 import type { contactDetailsWireSchema } from "./contact-details";
 import type { ApiValidationIssue } from "./error";
-import type { InvalidRequestBody } from "./handler-refusal";
+import type {
+  HandlerErrorStatusCode,
+  InvalidRequestBody,
+} from "./handler-refusal";
 import type { JsonValue } from "./json-value";
-import type { BrowserOperations, WireAnswer } from "./operations";
+import type {
+  bindBrowserOperations,
+  BrowserOperations,
+  WireAnswer,
+} from "./operations";
 
 type Id = string & { readonly brand: unique symbol };
 
@@ -42,3 +49,27 @@ expectTypeOf<
 expectTypeOf<
   InvalidRequestBody["issues"][number]
 >().toEqualTypeOf<ApiValidationIssue>();
+
+// Include the framework's validation and refusal answers in the same check
+// as feature successes. A status exposed only on one side would be undecodable.
+type Bound = ReturnType<typeof bindBrowserOperations>[number];
+type AtPath<Tree, Path extends string> = Path extends `/${infer Rest}`
+  ? AtPath<Tree, Rest>
+  : Path extends `${infer Key}/${infer Rest}`
+    ? Key extends keyof Tree
+      ? AtPath<Tree[Key], Rest>
+      : never
+    : Path extends keyof Tree
+      ? Tree[Path]
+      : never;
+type PublishedStatus<Op extends Bound> = keyof AtPath<
+  BrowserOperations<{ probe: true }>,
+  `${Op["path"]}/${Lowercase<Op["method"]>}/response`
+>;
+type RuntimeStatus<Op extends Bound> =
+  HandlerErrorStatusCode | keyof Op["wire"];
+type StatusDrift<Op extends Bound> = Op extends Bound
+  ? | Exclude<PublishedStatus<Op>, RuntimeStatus<Op>>
+    | Exclude<RuntimeStatus<Op>, PublishedStatus<Op>>
+  : never;
+expectTypeOf<StatusDrift<Bound>>().toEqualTypeOf<never>();

@@ -7,7 +7,9 @@ export type QueryPerfTenantProfileId = (typeof QUERY_PERF_PROFILES)[number];
 export type QueryPerfProfileId =
   | QueryPerfTenantProfileId
   | "calendar"
+  | "citation_window"
   | "corpus"
+  | "global_search"
   | "redaction"
   | "request"
   | "search_score"

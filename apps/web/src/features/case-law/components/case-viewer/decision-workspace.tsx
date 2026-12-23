@@ -11,7 +11,6 @@ import type { DecisionDocumentState } from "@stll/decision-reader/decision-body-
 import { prepareDecisionProvisionCards } from "@stll/decision-reader/decision-text";
 import type { DecisionProvisionCard } from "@stll/decision-reader/decision-text";
 import { decisionCaseName } from "@stll/decision-reader/decision-text.logic";
-import { ReaderAiLabel } from "@stll/decision-reader/reader-ai-label";
 import {
   READER_BREADCRUMB_CLEARANCE,
   scrollReaderToBlock,
@@ -132,6 +131,7 @@ import type { PublicCaseLawDecision } from "@/features/case-law/public-decision"
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useHeldDecisionAnchors } from "@/features/case-law/use-held-decision-anchors";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 import { useReaderProvisionMode } from "@/hooks/use-reader-provision-mode";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -214,9 +214,8 @@ type DecisionWorkspaceBaseProps = {
 };
 
 /**
- * A reader without an account, or a member whose AI gate (in the member chunk)
- * has not arrived yet. The layer is named and offered where it would be drawn
- * instead of being hidden, and the account is asked for on the run.
+ * A reader without an account. The layer is named and offered where it would
+ * be drawn instead of being hidden, and the account is asked for on the run.
  *
  * Nothing is read here: the public decision payload deliberately carries no
  * persisted analysis (`case-law-public-route-invariants.test.ts`, "public
@@ -229,11 +228,13 @@ type DecisionWorkspaceBaseProps = {
  */
 type GatedDecisionWorkspaceProps = DecisionWorkspaceBaseProps & {
   aiMode: typeof DECISION_AI_MODE.gated;
-  /**
-   * Opens the account gate. Absent while a member's AI gate loads: the
-   * column then names the layer without offering a run nobody owns yet.
-   */
-  onRequestAnalysis?: (() => void) | undefined;
+  /** Opens the account gate. */
+  onRequestAnalysis: () => void;
+};
+
+/** A member whose session or AI gate (in the member chunk) is still loading. */
+type PendingDecisionWorkspaceProps = DecisionWorkspaceBaseProps & {
+  aiMode: typeof DECISION_AI_MODE.pending;
 };
 
 type EnabledDecisionWorkspaceProps = DecisionWorkspaceBaseProps & {
@@ -242,7 +243,9 @@ type EnabledDecisionWorkspaceProps = DecisionWorkspaceBaseProps & {
 };
 
 export type DecisionWorkspaceProps =
-  EnabledDecisionWorkspaceProps | GatedDecisionWorkspaceProps;
+  | EnabledDecisionWorkspaceProps
+  | GatedDecisionWorkspaceProps
+  | PendingDecisionWorkspaceProps;
 
 /** What the margin's source filter means for the reader's own marks. */
 /** A decision without a parsed body has no blocks to range over. */
@@ -415,13 +418,34 @@ const ReaderPanelToggle = ({
   );
 };
 
-export const DecisionWorkspace = (props: DecisionWorkspaceProps) => {
+/**
+ * Counts the members a mounted reader has been handed on from. A session that
+ * answers after the text is on screen says who has been reading all along, so
+ * the reader stays; only a member leaving (a sign-out, another organization)
+ * starts a clean one.
+ */
+const useReaderTenure = () => {
   const user = useMaybeAuthenticatedUser();
+  const member =
+    user === null ? null : `${user.activeOrganizationId}:${user.id}`;
+  const [prevMember, setPrevMember] = useState(member);
+  const [tenure, setTenure] = useState(0);
+  if (prevMember !== member) {
+    setPrevMember(member);
+    if (prevMember !== null) {
+      setTenure(tenure + 1);
+    }
+  }
+  return tenure;
+};
+
+export const DecisionWorkspace = (props: DecisionWorkspaceProps) => {
+  const tenure = useReaderTenure();
   return (
     <WebReaderProvider>
       <DecisionWorkspaceContent
         {...props}
-        key={`${user?.activeOrganizationId ?? "guest"}:${user?.id ?? "guest"}:${props.decisionId}`}
+        key={`${tenure}:${props.decisionId}`}
       />
     </WebReaderProvider>
   );
@@ -571,19 +595,20 @@ const provisionMarginItems = (
 
 type AnswerLanguageBlockerOptions = {
   mode: DecisionWorkspaceProps["aiMode"];
-  signedIn: boolean;
   savingLanguage: boolean;
   busy: boolean;
 };
 
 const answerLanguageBlockerKey = ({
   mode,
-  signedIn,
   savingLanguage,
   busy,
 }: AnswerLanguageBlockerOptions) => {
+  if (mode === DECISION_AI_MODE.pending) {
+    return "common.loading";
+  }
   if (mode === DECISION_AI_MODE.gated) {
-    return signedIn ? "common.loading" : "chat.toolCall.signInToContinue";
+    return "chat.toolCall.signInToContinue";
   }
   if (savingLanguage) {
     return "common.saving";
@@ -596,7 +621,11 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   // Paragraphs past a head are resolved and checked once the whole
   // decision is on screen, never against the head alone.
   const wholeShown = props.rest.type === "complete";
-  const signedIn = useMaybeAuthenticatedUser() !== null;
+  // Only an arrived gate may run AI; the runs below know no third state.
+  const generationMode =
+    props.aiMode === DECISION_AI_MODE.enabled
+      ? DECISION_AI_MODE.enabled
+      : DECISION_AI_MODE.gated;
   // The citation strip's own summary, already cached for this decision: a
   // later-treatment note is drawn only once it shows a later citing decision.
   // The strip reports a failed read; here it only keeps the note hidden.
@@ -651,7 +680,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   const navigate = useNavigate();
   const answers = useReaderAnswers({
     decisionId,
-    generationMode: props.aiMode,
+    generationMode,
     documentLanguage: decision.language,
   });
   const explainLanguageMenu = useExplainLanguageMenu({
@@ -766,7 +795,6 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     const busy = answers.busyAnswerIds.has(answer.id);
     const languageBlockerKey = answerLanguageBlockerKey({
       mode: props.aiMode,
-      signedIn,
       savingLanguage: answers.isSavingLanguage,
       busy,
     });
@@ -793,7 +821,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
           }
         />
       ) : undefined,
-      generationMode: props.aiMode,
+      generationMode,
       active: answers.activeAnswerId === answer.id,
       openRevision: answers.openRevision,
       busy:
@@ -807,8 +835,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
         ),
       onRegenerate: () =>
         detached(answers.regenerate(answer.id), "reader-answer.regenerate"),
-      onDelete: () =>
-        detached(answers.remove(answer.id), "reader-answer.delete"),
+      onDelete: async () => await answers.remove(answer.id),
       onVisibility: (visibility) =>
         detached(
           answers.setVisibility(answer.id, visibility),
@@ -930,7 +957,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       decisionUpdatedAt: decision.updatedAt,
       documentReady: ast !== null,
       textAllowsDerivedAi: decision.aiUse.text,
-      mode: props.aiMode,
+      mode: generationMode,
     });
   const generate = async () => {
     if (!ensureAIAvailable) {
@@ -977,6 +1004,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   const resolvedLandingAnchorId =
     paragraphLanding.type === "anchor" ? paragraphLanding.anchorId : undefined;
   const landingRoute = `${decisionId}#${initialAnchorId ?? ""}#${landingSessionId ?? ""}#${landingTargetKey(paragraphLanding)}`;
+  const hydrated = useHydrated();
   const [landingAnchorId, setLandingAnchorId] = useState(
     resolvedLandingAnchorId,
   );
@@ -1180,7 +1208,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       )}
       <GuestAnnotationPrompt count={annotations.guestCount} />
       <OrphanedAnnotationsNotice
-        onRemove={annotations.removeOrphaned}
+        removal={{ type: "undoable", run: annotations.removeOrphaned }}
         orphaned={shownOrphans(annotations.orphaned, wholeShown)}
       />
       <h1 className="sr-only" data-slot="decision-title">
@@ -1308,6 +1336,10 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                   data-reader-notes-column=""
                   className={cn(
                     DECISION_NOTES_COLUMN_CLASS_NAME,
+                    // Notes arrive and move after the text is on screen. A
+                    // browser that anchored the scroll position to one of
+                    // them would scroll the text along with it.
+                    "[overflow-anchor:none]",
                     visitorOffer !== undefined && "cursor-pointer",
                   )}
                   onClick={
@@ -1432,7 +1464,6 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                       exists and that signing in opens it. */}
                   {showAiNotes &&
                     props.aiMode === "gated" &&
-                    props.onRequestAnalysis !== undefined &&
                     analysisState.status === "idle" && (
                       <NarrowGatedAnalysisInvitation
                         onRequest={props.onRequestAnalysis}
@@ -1456,7 +1487,8 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                       provisions.expandProvisions &&
                       answerPlacement === "inline"
                     }
-                    landingAnchorId={landingAnchorId}
+                    // The server never sees the fragment that names it.
+                    landingAnchorId={hydrated ? landingAnchorId : undefined}
                     onAnnotationActivate={activateMark}
                     notesByAnchorId={
                       answerPlacement === "inline"
@@ -1593,33 +1625,10 @@ const NarrowGatedAnalysisInvitation = ({
 /**
  * The analysis column's offer before a run. A visitor also sees example
  * notes in the margin beside the text (`exampleNoteAnchors`); this box says
- * what a free account unlocks. Without a handler the column only names the
- * layer, which is what a member's loading shell needs.
+ * what a free account unlocks.
  */
-const GatedAnalysisInvitation = ({
-  onRequest,
-}: {
-  onRequest?: (() => void) | undefined;
-}) => {
+const GatedAnalysisInvitation = ({ onRequest }: { onRequest: () => void }) => {
   const t = useTranslations();
-
-  if (onRequest === undefined) {
-    return (
-      <div
-        aria-label={t("caseLaw.notesFilter.ai")}
-        className="mx-2 mt-8 flex justify-center"
-        data-slot="gated-analysis-invitation"
-        role="region"
-      >
-        <span className="text-muted-foreground text-xs">
-          <ReaderAiLabel
-            context="caseLaw"
-            label={t("caseLaw.notesFilter.ai")}
-          />
-        </span>
-      </div>
-    );
-  }
 
   return (
     <div

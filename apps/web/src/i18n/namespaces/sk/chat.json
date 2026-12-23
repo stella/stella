@@ -197,6 +197,12 @@
       "externalMcpDescription": "Odošlú sa iba informácie potrebné pre tento dotaz.",
       "externalMcpQuestion": "Môže stella odoslať tento dotaz do {provider}?",
       "externalMcpToolQuestion": "Môže stella spustiť nástroj „{tool}“ v {provider}?",
+      "memory": {
+        "noMatter": "Neuloží sa: tento chat nemá spis",
+        "onlyYou": "Moje poznámky, vidíte ich len vy",
+        "replaces": "Nahrádza",
+        "savedIn": "Uloží sa do"
+      },
       "searchAllPastChatsDescription": "Prehľadajú sa aj vaše chaty k iným spisom.",
       "searchAllPastChatsQuestion": "Prehľadať všetky vaše chaty?",
       "uploadedDocumentPlaceholder": "(nahraný dokument)"
@@ -210,6 +216,7 @@
       "noAnswer": "Bez odpovede",
       "noOptionsSelected": "Nie sú vybraté žiadne možnosti, ktorých výber možno zrušiť.",
       "placeholder": "Vaša odpoveď",
+      "replyPlaceholder": "Odpovedzte alebo vyberte možnosť vyššie",
       "rerun": "Spustiť znovu odtiaľto",
       "submit": "Odoslať odpovede",
       "waitsForOthers": "Čaká na vaše ďalšie odpovede"
@@ -621,7 +628,7 @@
     },
     "makeSkill": {
       "command": "Vytvoriť zručnosť z tejto konverzácie",
-      "drafted": "Návrh zručnosti je pripravený. Skontrolujte ho a potom ho zapnite.",
+      "drafted": "Návrh zručnosti je pripravený. Skontrolujte ho a potom ho zverejnite.",
       "drafting": "Pripravuje sa návrh zručnosti z tejto konverzácie…",
       "emptyThread": "Najprv odošlite správu, potom bude možné z konverzácie vytvoriť zručnosť.",
       "failed": "Z tejto konverzácie sa nepodarilo vytvoriť zručnosť",
@@ -789,6 +796,16 @@
     "removeSuggestion": "(odstrániť)",
     "renameThread": "Premenovať konverzáciu",
     "renameUnavailableEmptyThread": "Najprv odošlite správu, potom bude možné konverzáciu premenovať.",
+    "replyKept": {
+      "answerUnconfirmed": "Odpoveď možno dorazila. Skôr než ju pošlete znova, pozrite si konverzáciu.",
+      "messageRefused": "Vaše voľby sa odoslali, správa však nie",
+      "messageUnconfirmed": "Agent možno vašu správu nedostal. Skôr než ju pošlete znova, pozrite si jeho odpoveď.",
+      "notSent": "Odpoveď sa neodoslala. Skúste to znova.",
+      "partialNotTaken": "Táto verzia stella desktop prijíma len odpovede na všetky otázky naraz. Aktualizujte stella desktop alebo odpovedzte na každú otázku na karte.",
+      "questionClosed": "Táto otázka už nie je otvorená, preto sa odpoveď neodoslala.",
+      "secretInCard": "Karta žiada o tajný údaj. Zadajte ho na karte; vaša správa sa neodoslala.",
+      "tooLong": "Správa je na odpoveď na túto otázku príliš dlhá. Skráťte ju a odošlite znova."
+    },
     "requestSecret": {
       "checkingTarget": "Overujú sa podrobnosti konektora…",
       "confirmReceiptOnly": "Potvrďte, že konektor má dostať iba potvrdenie.",
@@ -1312,6 +1329,10 @@
     "commentFromEarlierRevision": "Napísané k staršej revízii",
     "comments": "Komentáre",
     "commentsEmpty": "Komentár pridáte označením textu.",
+    "deleteProposal": "Odstrániť návrh",
+    "deleteProposalConsequence": "Spolu s ním sa odstránia aj jeho komentáre. Túto akciu nie je možné vrátiť.",
+    "deleteProposalTitle": "Odstrániť tento návrh?",
+    "exitFullScreen": "Ukončiť zobrazenie na celú obrazovku",
     "namesFound": "Nájdené mená a názvy: {names}",
     "noNames": "Kontrola mien a názvov nič nenašla",
     "noRevisions": "Zatiaľ žiadne revízie",

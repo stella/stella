@@ -21,6 +21,11 @@ import {
 import { HttpStatusResponse } from "@/api/http/status";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  CORPUS_ENGINE_REQUEST_KIND,
+  emptyCorpusEngineTally,
+  runWithCorpusEngineTally,
+} from "@/api/lib/legal-search/corpus-engine-answer";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
 import type { LogRecord } from "@/api/lib/observability/logger";
@@ -48,6 +53,13 @@ const PHRASING_RECORDS = new Set([
  */
 const WORK_FIELDS = [
   "engineRequests",
+  "scanEngineRequests",
+  "highlightEngineRequests",
+  "facetsEngineRequests",
+  "pageWordsEngineRequests",
+  "countsEngineRequests",
+  "coverageEngineRequests",
+  "otherEngineRequests",
   "rounds",
   "highlightRounds",
   "passagesScanned",
@@ -128,61 +140,69 @@ const pageOf = (query: string, hits: ReturnType<typeof hitFor>[]) => ({
  */
 const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
   const n = query.length;
-  reportCaseLawSearchCompleted({
-    candidatesHydrated: 10 * n,
-    candidatesShared: n,
-    termCountsShared: 0,
-    candidatesRanked: 20 * n,
-    candidatesProbed: 5 * n,
-    country: "CZE",
-    db: {
-      reads: n,
-      msByRead: {
-        alternates: 1.2,
-        candidates: 3 * n + 0.4,
-        courtWeights: 0.6,
-        identity: 0,
-        page: n + 0.3,
-        servingGeneration: 0.8,
-        sourceRegistry: 1.5,
+  const engine = emptyCorpusEngineTally();
+  for (const [index, kind] of Object.values(
+    CORPUS_ENGINE_REQUEST_KIND,
+  ).entries()) {
+    engine[kind].requests = n + index;
+  }
+  const report = () =>
+    reportCaseLawSearchCompleted({
+      candidatesHydrated: 10 * n,
+      candidatesShared: n,
+      termCountsShared: 0,
+      candidatesRanked: 20 * n,
+      candidatesProbed: 5 * n,
+      country: "CZE",
+      db: {
+        reads: n,
+        msByRead: {
+          alternates: 1.2,
+          candidates: 3 * n + 0.4,
+          courtWeights: 0.6,
+          identity: 0,
+          page: n + 0.3,
+          servingGeneration: 0.8,
+          sourceRegistry: 1.5,
+        },
       },
-    },
-    earlyStopped: false,
-    engineRequests: n + 1,
-    facetCache: { hits: 0, misses: 0 },
-    facetMs: 0,
-    hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
-    hitsReturned,
-    highlightRounds: 1,
-    rankedCountsEarlyReads: 0,
-    rankedCountsStart: "none",
-    indexMs: 5,
-    pageRowsRead: hitsReturned,
-    partialPass: false,
-    passagesScanned: 100 * n,
-    queryClass: "term",
-    roundCapHit: false,
-    rounds: n % 3,
-    time: {
-      stages: {
-        filterScope: 0,
-        servingTarget: 1,
-        provisionScope: 0,
-        courtWeights: 0,
-        identity: 0,
-        resolve: n,
-        scanAndFacets: 7,
-        pageRows: 2,
-        pageDetails: 1 + (n % 4),
-        postScan: 0,
+      earlyStopped: false,
+      engineRequests: n + 1,
+      facetCache: { hits: 0, misses: 0 },
+      facetMs: 0,
+      hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
+      hitsReturned,
+      highlightRounds: 1,
+      rankedCountsEarlyReads: 0,
+      rankedCountsStart: "none",
+      indexMs: 5,
+      pageRowsRead: hitsReturned,
+      partialPass: false,
+      passagesScanned: 100 * n,
+      queryClass: "term",
+      roundCapHit: false,
+      rounds: n % 3,
+      time: {
+        stages: {
+          filterScope: 0,
+          servingTarget: 1,
+          provisionScope: 0,
+          courtWeights: 0,
+          identity: 0,
+          resolve: n,
+          scanAndFacets: 7,
+          pageRows: 2,
+          pageDetails: 1 + (n % 4),
+          postScan: 0,
+        },
+        arms: { alternatesMs: 1, pageWordsMs: n % 4, countsMs: 0, topUpMs: 0 },
+        admissionQueuedMs: 0,
+        admissionWaitSumMs: n % 2,
+        unattributedMs: 1,
       },
-      arms: { alternatesMs: 1, pageWordsMs: n % 4, countsMs: 0, topUpMs: 0 },
-      admissionQueuedMs: 0,
-      admissionWaitSumMs: n % 2,
-      unattributedMs: 1,
-    },
-    totalMs: 9,
-  });
+      totalMs: 9,
+    });
+  runWithCorpusEngineTally(engine, report);
 };
 
 /**

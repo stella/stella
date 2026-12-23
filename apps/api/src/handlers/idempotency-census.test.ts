@@ -67,9 +67,17 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "PATCH /v1/library/editions/:editionId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/library/editions/:editionId/annotations/:annotationId": {
     type: "non-replay",
     reason: "current-state",
+  },
+  "POST /v1/invoice-reports/monthly/export": {
+    type: "non-replay",
+    reason: "read",
   },
   "POST /v1/library/collections": {
     type: "non-replay",
@@ -95,6 +103,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "external-effect",
   },
   "POST /v1/library/imports/uploads/inspect": {
+    type: "non-replay",
+    reason: "read",
+  },
+  "POST /v1/library/title-pages/extract": {
     type: "non-replay",
     reason: "read",
   },
@@ -356,11 +368,19 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "credential",
   },
+  "DELETE /v1/skill-blind-tests/:testId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/skills/:skillId": {
     type: "non-replay",
     reason: "current-state",
   },
   "DELETE /v1/skills/:skillId/comments/:commentId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/skills/:skillId/draft": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1041,6 +1061,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organization-settings/my-citation-style": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organization-settings/practice-jurisdictions": {
     type: "non-replay",
     reason: "current-state",
@@ -1266,6 +1290,22 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "authorization-in-handler",
   },
+  "POST /v1/skill-blind-tests": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/skill-blind-tests/:testId/decisions": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/skill-blind-tests/:testId/run-again": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/skill-blind-tests/:testId/stop": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/skill-builds": {
     type: "non-replay",
     reason: "current-state",
@@ -1293,6 +1333,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/skills/:skillId/proposals/suggest-improvements": {
     type: "non-replay",
     reason: "authorization-in-handler",
+  },
+  "POST /v1/skills/:skillId/publish": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "POST /v1/skills/:skillId/resources": {
     type: "non-replay",
@@ -1609,6 +1653,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "PUT /v1/sharepoint/enablement": {
     type: "non-replay",
     reason: "credential",
+  },
+  "PUT /v1/skill-blind-tests/:testId/points": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "PUT /v1/skills/:skillId/proposals/:proposalId/base": {
     type: "non-replay",

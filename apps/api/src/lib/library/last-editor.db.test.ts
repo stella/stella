@@ -12,6 +12,7 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  agentSkillDrafts,
   agentSkills,
   clauses,
   playbookDefinitions,
@@ -252,12 +253,19 @@ describe("a person's change records them as the last editor", () => {
       contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           description: "Edited by its owner",
         },
       }),
     );
-    expect((await editorOf(agentSkills, skillId))?.updatedBy).toBe(ids.userA1);
+    // An unpublished change names its editor on the draft; the list keeps
+    // showing who last changed what everybody gets.
+    expect((await editorOf(agentSkills, skillId))?.updatedBy).toBe(ids.userA2);
+    const [draft] = await testDb
+      .select({ textUpdatedBy: agentSkillDrafts.textUpdatedBy })
+      .from(agentSkillDrafts)
+      .where(eq(agentSkillDrafts.skillId, skillId));
+    expect(draft?.textUpdatedBy).toBe(ids.userA1);
   });
 });
 
@@ -308,7 +316,7 @@ describe("library timestamps and editor attribution", () => {
       contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           enabled: false,
           invocation: "manual",
         },
@@ -333,7 +341,7 @@ describe("library timestamps and editor attribution", () => {
       contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           enabled: true,
           description: "Edited by its owner",
         },

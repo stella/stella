@@ -51,6 +51,7 @@ import {
   acquireChatRuntime,
   showReadChatMessages,
 } from "@/features/chat/chat-runtime-registry";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import {
   applyChatModelChange,
@@ -140,6 +141,7 @@ test("retains answer revisions when hydrating and refreshing the live runtime", 
     edited: false,
   } as const satisfies PersistedChatMessage;
   const runtime = createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
     context: undefined,
     initialMessages: [originalAnswer],
@@ -1494,6 +1496,7 @@ describe("chat runtime", () => {
       );
     });
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -1564,6 +1567,7 @@ describe("chat runtime", () => {
       ]),
     );
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -1641,6 +1645,7 @@ describe("chat runtime", () => {
       source: "@doc kind=other locale=en page=A4\n@title Power of attorney",
     };
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [
@@ -1748,6 +1753,7 @@ describe("chat runtime", () => {
         ),
     );
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [pendingMessage],
@@ -1802,6 +1808,7 @@ describe("chat runtime", () => {
       ]),
     );
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [pendingMessage],
@@ -1862,6 +1869,7 @@ describe("chat runtime", () => {
         ),
     );
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [pendingMessage],
@@ -1941,6 +1949,7 @@ describe("chat runtime", () => {
       const failed = Promise.withResolvers<undefined>();
       const errors: Error[] = [];
       const runtime = createChatRuntime({
+        approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
         context: undefined,
         initialMessages: [
@@ -2042,6 +2051,7 @@ describe("chat runtime", () => {
       ]);
     });
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [pendingMessage],
@@ -2125,6 +2135,7 @@ describe("chat runtime", () => {
     });
 
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: { getSendMode: () => CHAT_SEND_MODE.anonymized },
       initialMessages: [],
@@ -2207,6 +2218,7 @@ describe("chat runtime", () => {
     });
 
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [
@@ -2267,6 +2279,7 @@ describe("chat runtime", () => {
     );
 
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -2326,6 +2339,7 @@ describe("chat runtime", () => {
     );
 
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -2402,6 +2416,7 @@ describe("chat runtime", () => {
     });
 
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -2471,6 +2486,7 @@ describe("chat runtime", () => {
     });
 
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -2642,6 +2658,7 @@ describe("chat runtime", () => {
     });
 
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -2829,6 +2846,7 @@ describe("chat runtime", () => {
     });
     const errors: Error[] = [];
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -2899,6 +2917,7 @@ describe("chat runtime", () => {
       });
       const errors: Error[] = [];
       const runtime = createChatRuntime({
+        approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
         context: undefined,
         initialMessages: [],
@@ -3010,6 +3029,7 @@ describe("chat runtime", () => {
     const errors: Error[] = [];
     let reloads = 0;
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -3108,6 +3128,7 @@ describe("chat runtime", () => {
     const errors: Error[] = [];
     let reloads = 0;
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -3283,6 +3304,7 @@ describe("chat runtime", () => {
       ]);
     });
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -3498,6 +3520,7 @@ describe("chat runtime", () => {
         ]);
       });
       const runtime = createChatRuntime({
+        approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
         context: undefined,
         initialMessages: [],
@@ -3628,6 +3651,7 @@ describe("chat runtime", () => {
       ]);
     });
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -3713,6 +3737,7 @@ describe("chat runtime", () => {
     });
     const reported: Error[] = [];
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -3750,6 +3775,7 @@ describe("chat runtime", () => {
       type: "tool-call",
     });
     const rebuilt = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: serverTranscript,
@@ -3826,6 +3852,7 @@ describe("chat runtime", () => {
         globalThis.fetch = createFetchMock(async () => response(threadId));
         const reported: Error[] = [];
         const runtime = createChatRuntime({
+          approvalCeiling: UNREAD_APPROVAL_CEILING,
           activeTurnId: null,
           context: undefined,
           initialMessages: [],
@@ -3869,6 +3896,7 @@ describe("chat runtime", () => {
     );
     const reported: unknown[] = [];
     const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -3907,6 +3935,7 @@ describe("chat runtime identity across query refetch", () => {
   // distinct runtime identities.
   const buildFetched = (estimatedTokens: number) => ({
     chat: createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -4002,7 +4031,7 @@ describe("acquireChatRuntime reconcile", () => {
     overrides: Partial<ChatThreadFetched> = {},
   ): ChatThreadFetched => ({
     access: { type: "owner", sharing: "private" },
-    authorship: { type: "private" },
+    authorship: { type: "owner" },
     activeTurnId: null,
     attachedFiles: { fileCount: 0, files: [] },
     forkProvenance: { type: "none" },

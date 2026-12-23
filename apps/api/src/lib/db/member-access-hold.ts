@@ -1,5 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 
+import type { PermissionInput } from "@stll/permissions";
+
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -8,6 +10,12 @@ import {
   lockMatterAccessWorkspaceRows,
   lockMemberAccessRow,
 } from "@/api/lib/db/aggregate-lock";
+import { isMemberRole } from "@/api/lib/member-roles";
+import {
+  type AuthorizedMemberRole,
+  hasMemberPermission,
+  withCurrentMemberRole,
+} from "@/api/lib/permission-authorization";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 import { roleReachesMatterSql } from "@/api/lib/workspaces/matter-visibility";
 import { visibleWorkspaceSql } from "@/api/lib/workspaces/visible-workspace-sql";
@@ -18,6 +26,8 @@ type HoldMemberAccessOptions = {
   /** Matters the transaction's work depends on; empty for organization-only
    *  work. */
   workspaceIds: readonly SafeId<"workspace">[];
+  /** When set, only matters where this operation is still authorized count. */
+  permission?: { authority: AuthorizedMemberRole; required: PermissionInput };
 };
 
 export type MemberAccessHold =
@@ -40,12 +50,26 @@ export type MemberAccessHold =
  */
 export const holdMemberAccessOnTx = async (
   tx: Transaction,
-  { organizationId, userId, workspaceIds }: HoldMemberAccessOptions,
+  { organizationId, userId, workspaceIds, permission }: HoldMemberAccessOptions,
 ): Promise<MemberAccessHold> => {
   const scope = { tx, organizationId, userId, mode: "share" } as const;
   const organizationMember = await lockMemberAccessRow(scope);
   if (organizationMember === undefined) {
     return { type: "not-member" };
+  }
+  if (
+    permission &&
+    (!isMemberRole(organizationMember.role) ||
+      !hasMemberPermission(
+        withCurrentMemberRole({
+          authority: permission.authority,
+          role: organizationMember.role,
+          billingAccess: organizationMember.billingAccess,
+        }),
+        permission.required,
+      ))
+  ) {
+    return { type: "held", workspaceIds: [] };
   }
   const requested = [...new Set(workspaceIds)];
   if (requested.length === 0) {

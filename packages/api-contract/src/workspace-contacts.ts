@@ -23,3 +23,22 @@ export const MATTER_CONTACT_CAPACITY_CODE = {
   reached: "matter_contact_capacity_reached",
   exceeded: "matter_contact_capacity_exceeded",
 } as const;
+
+export const CONTACT_EMAIL_TYPES = ["work", "personal", "other"] as const;
+
+export const CONTACT_PHONE_TYPES = [
+  "mobile",
+  "office",
+  "home",
+  "fax",
+  "other",
+] as const;
+
+export const CONTACT_ADDRESS_TYPES = [
+  "office",
+  "mailing",
+  "billing",
+  "service",
+  "home",
+  "other",
+] as const;

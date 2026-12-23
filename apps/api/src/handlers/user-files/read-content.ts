@@ -53,18 +53,12 @@ const readUserFileContent = createSafeRootHandler(
               workspaceId: chatThreads.workspaceId,
             })
             .from(userFiles)
-            .innerJoin(
-              chatThreads,
-              and(
-                eq(chatThreads.id, userFiles.threadId),
-                eq(chatThreads.userId, userFiles.userId),
-              ),
-            )
+            .innerJoin(chatThreads, eq(chatThreads.id, userFiles.threadId))
             .where(
               and(
                 eq(userFiles.id, fileId),
-                // Read with its thread: by the thread's owner, who uploaded it, and
-                // by whoever a share of the thread covers.
+                // Read with its thread, whoever of its members uploaded it: by the
+                // thread's owner and by whoever a share of the thread covers.
                 readableChatThreadPredicate({
                   organizationId: activeOrganizationId,
                   userId: user.id,

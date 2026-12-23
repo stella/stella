@@ -38,6 +38,7 @@
     "@stll/anonymize-data": "catalog:",
     "@stll/anonymize-wasm": "catalog:",
     "@stll/api-contract": "workspace:*",
+    "@stll/brand": "workspace:*",
     "@stll/clipboard": "workspace:*",
     "@stll/folio-react": "catalog:",
     "@stll/locales": "workspace:*",

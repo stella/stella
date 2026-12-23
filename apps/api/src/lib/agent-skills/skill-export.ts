@@ -1,9 +1,8 @@
 import { Result } from "better-result";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import {
   SKILL_EXPORT_TOO_LARGE_CODE,
-  SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+  type SkillState,
 } from "@stll/api-contract";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -17,15 +16,19 @@ import type {
   SkillPackageSource,
 } from "@stll/skills/package";
 
-import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { originalFromColumns } from "@/api/lib/agent-skills/resource-originals";
 import type { SkillResourceOriginal } from "@/api/lib/agent-skills/resource-originals";
 import { renderSkillFile } from "@/api/lib/agent-skills/skill-file";
+import {
+  readSkillCopy,
+  readSkillFolderFiles,
+  requireReadableSkill,
+  type SkillFileSelection,
+} from "@/api/lib/agent-skills/skill-folder";
+import type { SkillUse } from "@/api/lib/agent-skills/skill-publication";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
 import { readTenantS3ArrayBuffer } from "@/api/lib/s3-presign";
 
 const UTF8_ENCODER = new TextEncoder();
@@ -125,11 +128,10 @@ const skillTooLargeToExport = () =>
 type LoadedSkillPackage = SkillPackageSource & {
   /** Files kept with their original bytes, by their path in the skill. */
   originals: readonly { original: SkillResourceOriginal; path: string }[];
+  /** Whether the skill was ever published. */
+  publication: SkillUse["publication"];
   resourceCount: number;
 };
-
-type SkillFileSelection =
-  { folder: string } | { resourceIds: readonly SafeId<"agentSkillResource">[] };
 
 /**
  * One skill as the package it exports to, read in one transaction under the
@@ -144,53 +146,16 @@ export const loadSkillPackageSource = async (
     organizationId,
     skillId,
     selection,
+    state = "published",
     userId,
   }: {
     organizationId: SafeId<"organization">;
     skillId: SafeId<"agentSkill">;
     selection?: SkillFileSelection;
+    state?: SkillState;
     userId: SafeId<"user">;
   },
 ): Promise<Result<LoadedSkillPackage, HandlerError>> => {
-  const skill = (
-    await tx
-      .select({
-        body: agentSkills.body,
-        command: agentSkills.command,
-        compatibility: agentSkills.compatibility,
-        description: agentSkills.description,
-        invocation: agentSkills.invocation,
-        license: agentSkills.license,
-        metadata: agentSkills.metadata,
-        name: agentSkills.name,
-        scope: agentSkills.scope,
-        slug: agentSkills.slug,
-        userId: agentSkills.userId,
-        version: agentSkills.version,
-      })
-      .from(agentSkills)
-      .where(
-        and(
-          eq(agentSkills.id, skillId),
-          eq(agentSkills.organizationId, organizationId),
-        ),
-      )
-      .limit(1)
-  ).at(0);
-  // The row policy already hides another member's private skill; the check
-  // keeps the answer the same if a policy ever widens.
-  if (
-    skill === undefined ||
-    (skill.scope === "private" && skill.userId !== userId)
-  ) {
-    return Result.err(
-      new HandlerError({
-        code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
-        status: 404,
-        message: "Skill not found",
-      }),
-    );
-  }
   // Bounded by the per-skill file cap; a package must never drop a file
   // silently, so a skill past it is refused below. Each file's text and its
   // original come from the same row read, so an edit committing during the
@@ -199,38 +164,29 @@ export const loadSkillPackageSource = async (
     selection && "resourceIds" in selection
       ? [...new Set(selection.resourceIds)]
       : undefined;
-  const folder =
-    selection && "folder" in selection ? `${selection.folder}/` : undefined;
-  const filter = ids ? inArray(agentSkillResources.id, ids) : undefined;
-  const read = await readBounded(
-    tx
-      .select({
-        content: agentSkillResources.content,
-        mediaType: agentSkillResources.originalMediaType,
-        path: agentSkillResources.path,
-        s3Key: agentSkillResources.originalS3Key,
-        sha256: agentSkillResources.originalSha256,
-        sizeBytes: agentSkillResources.originalSizeBytes,
-      })
-      .from(agentSkillResources)
-      .where(
-        and(
-          eq(agentSkillResources.skillId, skillId),
-          filter,
-          folder
-            ? sql`starts_with(${agentSkillResources.path}, ${folder})`
-            : undefined,
-        ),
-      )
-      .orderBy(asc(agentSkillResources.path)),
-    LIMITS.agentSkillResourcesPerSkill,
+  const copy = await readSkillCopy(
+    tx,
+    { organizationId, skillId, state },
+    async ({ skill }) => {
+      const readable = requireReadableSkill(skill, userId);
+      if (Result.isError(readable)) {
+        return readable;
+      }
+      const files = await readSkillFolderFiles(tx, {
+        selection,
+        skillId,
+        state,
+      });
+      return files.mapError(skillTooLargeToExport);
+    },
   );
-  if (read.type === "overflow") {
-    return Result.err(skillTooLargeToExport());
+  if (Result.isError(copy)) {
+    return copy;
   }
+  const { contents, skill } = copy.value;
   if (
     selection &&
-    (!read.rows.length || (ids && read.rows.length !== ids.length))
+    (!contents.length || (ids && contents.length !== ids.length))
   ) {
     return Result.err(
       new HandlerError({
@@ -240,10 +196,15 @@ export const loadSkillPackageSource = async (
       }),
     );
   }
-  const rows = read.rows.map(({ content, path, ...columns }) => ({
-    content,
-    original: originalFromColumns(columns),
-    path,
+  const rows = contents.map((file) => ({
+    content: file.content,
+    original: originalFromColumns({
+      mediaType: file.originalMediaType,
+      s3Key: file.originalS3Key,
+      sha256: file.originalSha256,
+      sizeBytes: file.originalSizeBytes,
+    }),
+    path: file.path,
   }));
   const packageBytes = rows.reduce(
     (total, { content, original }) =>
@@ -279,6 +240,7 @@ export const loadSkillPackageSource = async (
     command: skill.command,
     displayName: skill.name,
     originals: kept,
+    publication: skill.publication,
     resourceCount: rows.length,
     resources,
     skillMd: renderSkillFile({

@@ -1,7 +1,8 @@
+import { useState } from "react";
+
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
 import { DownloadIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import {
@@ -14,28 +15,22 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 
+import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { toBrowserApiUrl } from "@/lib/api-origins";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
+
+import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
+import { MonthlyReportDialog } from "./monthly-report-dialog";
 
 /** The formats the export endpoint accepts. */
 type InvoiceExportFormat = Parameters<
   ReturnType<typeof api.invoices>["export"]["post"]
 >[0]["format"];
-
-// Product and standard names read the same in every language.
-const PRODUCT_NAMES = {
-  pohoda: "POHODA (XML)",
-  money_s3: "Money S3 (XML)",
-  flexibee: "ABRA Flexi (XML)",
-  ledes_1998b: "LEDES 1998B",
-  ubl: "UBL 2.1 (EN 16931)",
-} as const;
 
 type FormatLabel = TranslationKey | { name: string };
 
@@ -91,6 +86,7 @@ export const InvoiceExportMenu = ({
   invoiceId,
 }: InvoiceExportMenuProps) => {
   const t = useTranslations();
+  const [monthlyOpen, setMonthlyOpen] = useState(false);
   const messageLocale = useMessageLocale();
   const analytics = useAnalytics();
   const exportFile = useMutation({
@@ -106,14 +102,7 @@ export const InvoiceExportMenu = ({
           },
           { headers: { "Accept-Language": messageLocale } },
         );
-      // The download URL serves the file as an attachment.
-      const { downloadUrl } = unwrapApiResponse(response);
-      const link = document.createElement("a");
-      link.href = toBrowserApiUrl(downloadUrl);
-      link.rel = "noopener";
-      document.body.append(link);
-      link.click();
-      link.remove();
+      downloadInvoiceFile(unwrapApiResponse(response).downloadUrl);
     },
     onError: (error, format) => {
       analytics.captureError(error, {
@@ -125,42 +114,55 @@ export const InvoiceExportMenu = ({
   });
 
   return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <Button
-            aria-busy={exportFile.isPending}
-            disabled={exportFile.isPending}
-            disabledReason={t("common.preparing")}
-            size="sm"
-            variant="outline"
-          />
-        }
-      >
-        {exportFile.isPending ? (
-          <Loader label={t("billing.invoices.export.exporting")} size="sm" />
-        ) : (
-          <DownloadIcon className="size-3.5" />
-        )}
-        {t("clauses.export")}
-      </MenuTrigger>
-      <MenuPopup className="min-w-64">
-        {FORMAT_GROUPS.map((group, index) => (
-          <MenuGroup key={group.labelKey}>
-            {index > 0 && <MenuSeparator />}
-            <MenuGroupLabel>{t(group.labelKey)}</MenuGroupLabel>
-            {group.formats.map(([format, label]) => (
-              <MenuItem
-                disabled={exportFile.isPending}
-                key={format}
-                onClick={() => exportFile.mutate(format)}
-              >
-                {typeof label === "string" ? t(label) : label.name}
+    <>
+      <Menu>
+        <MenuTrigger
+          render={
+            <InvoiceActionButton
+              aria-busy={exportFile.isPending}
+              disabled={exportFile.isPending}
+              disabledReason={t("common.preparing")}
+              size="sm"
+              variant="outline"
+            />
+          }
+        >
+          {exportFile.isPending ? (
+            <Loader label={t("billing.invoices.export.exporting")} size="sm" />
+          ) : (
+            <DownloadIcon className="size-3.5" />
+          )}
+          {t("clauses.export")}
+        </MenuTrigger>
+        <MenuPopup className="min-w-64">
+          {invoiceId === undefined && (
+            <>
+              <MenuItem onClick={() => setMonthlyOpen(true)}>
+                {t("billing.accountant.title")}
               </MenuItem>
-            ))}
-          </MenuGroup>
-        ))}
-      </MenuPopup>
-    </Menu>
+              <MenuSeparator />
+            </>
+          )}
+          {FORMAT_GROUPS.map((group, index) => (
+            <MenuGroup key={group.labelKey}>
+              {index > 0 && <MenuSeparator />}
+              <MenuGroupLabel>{t(group.labelKey)}</MenuGroupLabel>
+              {group.formats.map(([format, label]) => (
+                <MenuItem
+                  disabled={exportFile.isPending}
+                  key={format}
+                  onClick={() => exportFile.mutate(format)}
+                >
+                  {typeof label === "string" ? t(label) : label.name}
+                </MenuItem>
+              ))}
+            </MenuGroup>
+          ))}
+        </MenuPopup>
+      </Menu>
+      {monthlyOpen && (
+        <MonthlyReportDialog onClose={() => setMonthlyOpen(false)} />
+      )}
+    </>
   );
 };

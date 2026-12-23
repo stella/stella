@@ -44,7 +44,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const openDialog = () => {
+const openDialog = (kind: "payment" | "refund") => {
   const changes: boolean[] = [];
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
@@ -77,6 +77,7 @@ const openDialog = () => {
             }}
           >
             <RecordPaymentDialog
+              kind={kind}
               {...props}
               open={open}
               invoiceId={invoiceId}
@@ -102,6 +103,7 @@ const openDialog = () => {
 
 test.each([
   { scenario: "same" },
+  { scenario: "refund" },
   { scenario: "reopen" },
   { scenario: "changed" },
   { scenario: "invoice" },
@@ -134,7 +136,13 @@ test.each([
     );
     const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
     try {
-      const { changes, replaceInvoice, replaceTenant, reopen } = openDialog();
+      const { changes, replaceInvoice, replaceTenant, reopen } = openDialog(
+        scenario === "refund" ? "refund" : "payment",
+      );
+      const labels =
+        scenario === "refund"
+          ? messages.billing.refunds
+          : messages.billing.invoices.payments;
       const reference = () =>
         screen.getByRole("textbox", { name: messages.common.reference });
       const submit = () => {
@@ -146,7 +154,7 @@ test.each([
         );
         fireEvent.click(
           screen.getByRole("button", {
-            name: messages.billing.invoices.payments.record,
+            name: labels.record,
           }),
         );
       };
@@ -158,13 +166,13 @@ test.each([
       await waitFor(() => {
         expect(toast).toHaveBeenCalledWith(
           expect.objectContaining({
-            title: messages.billing.invoices.payments.unconfirmed,
+            title: labels.unconfirmed,
           }),
         );
         expect(
           screen
             .getByRole("button", {
-              name: messages.billing.invoices.payments.record,
+              name: labels.record,
             })
             .hasAttribute("disabled"),
         ).toBe(false);
@@ -202,7 +210,11 @@ test.each([
       }
       const first = calls.at(0);
       const second = calls.at(1);
-      if (scenario === "same" || scenario === "reopen") {
+      if (
+        scenario === "same" ||
+        scenario === "refund" ||
+        scenario === "reopen"
+      ) {
         expect(second).toEqual(first);
       } else {
         expect(second?.key).not.toBe(first?.key);
@@ -247,6 +259,8 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
     currency: "USD",
     paidAmount: cents(13_500),
     outstandingAmount: cents(0),
+    documentType: "invoice",
+    refundLimit: null,
     payments: [deposit, settlement],
   } satisfies Detail;
   const reopened = {
@@ -254,6 +268,8 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
     currency: "USD",
     paidAmount: deposit.amount,
     outstandingAmount: settlement.amount,
+    documentType: "invoice",
+    refundLimit: null,
     payments: [deposit, receipt],
   } satisfies Detail;
 
@@ -310,11 +326,8 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
         formatCurrencyAmount(detail.outstandingAmount, detail.currency),
       );
   const confirmSettlement = async () => {
-    const row = screen.getByRole("row", { name: /Settlement/u });
-    fireEvent.click(within(row).getByRole("button", { name: labels.void }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: messages.common.confirm }),
-    );
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: labels.void }));
   };
   const expected = {
     method: "POST",
@@ -333,20 +346,23 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
       </QueryClientProvider>,
     );
     await screen.findByText(balance(paid));
+    const row = screen.getByRole("row", { name: /Settlement/u });
+    fireEvent.click(within(row).getByRole("button", { name: labels.void }));
     await confirmSettlement();
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "error",
-          title: messages.common.somethingWentWrong,
-        }),
-      ),
+    // The question stays open with the refusal, for the same payment.
+    const refused = await screen.findByRole("alertdialog");
+    expect((await within(refused).findByRole("alert")).textContent).toBe(
+      messages.common.somethingWentWrong,
     );
+    expect(toast).not.toHaveBeenCalled();
     expect(writes).toEqual([expected]);
     await waitFor(() => expect(reads).toEqual([path, path]));
     expect(screen.getByText(balance(paid))).toBeTruthy();
     await confirmSettlement();
     await screen.findByText(balance(reopened));
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog") === null).toBe(true),
+    );
     expect(writes).toEqual([expected, expected]);
     expect(reads).toEqual([path, path, path]);
     expect(screen.getByRole("button", { name: labels.record })).toBeTruthy();

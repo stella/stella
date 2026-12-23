@@ -66,7 +66,7 @@ const setup = (role: string) => {
           canManage={false}
           comments={comments}
           currentRevisionId={revisionId}
-          onDelete={() => {}}
+          onDelete={async () => "done"}
           onToggleResolved={() => {}}
           userId="author"
         />

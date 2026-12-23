@@ -1,0 +1,5 @@
+{
+  "metric": "api-lib-top-level-entries",
+  "delta": 1,
+  "reason": "lib/skill-blind-tests owns the blind test of a skill on a matter: its own table, run queue, model steps and eligibility. It reads a saved skill and a matter's documents, so neither lib/agent-skills (saved skills) nor lib/skill-builds (build records) owns it."
+}

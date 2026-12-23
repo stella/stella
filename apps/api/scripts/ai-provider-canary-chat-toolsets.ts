@@ -109,8 +109,10 @@ const ownSkillContext: ActiveChatSkillContext = {
   requiredTools: ["validate_skill_package", "save_skill_package"],
   resources: [{ path: "references/canary.md" }],
   source: "installed",
+  state: "published",
+  unpublishedChanges: false,
   toolName: "provider-schema-canary",
-  updatedAt: "2026-03-01T10:00:00.000Z",
+  copyVersion: "working-1.0",
   version: null,
 };
 

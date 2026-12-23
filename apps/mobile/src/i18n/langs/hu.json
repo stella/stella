@@ -122,6 +122,7 @@
       "title": "Üzenet szerkesztése"
     },
     "elsewhereBrowser": "Ez a lépés a számítógépe böngészőjében fut, a stella bővítményen keresztül. A befejezéshez nyissa meg ott ezt a beszélgetést a stella alkalmazásban.",
+    "elsewhereComputer": "Ez a lépés egy olyan futtatásból származik a számítógépén, amely már véget ért, ezért nem lehet rá válaszolni. Állítsa le, majd küldjön új üzenetet.",
     "elsewhereConnector": "Ez a lépés egy alkalmazást kapcsol össze. Biztonsági okból az alkalmazásokat a számítógépen, a stella alkalmazásban lehet összekapcsolni, nem a mobilalkalmazásban.",
     "elsewhereReview": "Ellenőrizze a javasolt módosításokat a dokumentumszerkesztőben. Ezután térjen vissza ide, és frissítse a beszélgetést.",
     "elsewhereSecret": "Ehhez a lépéshez kulcs kell. Biztonsági okból a kulcsokat a számítógépen, a stella alkalmazásban lehet hozzáadni, nem a mobilalkalmazásban.",
@@ -295,6 +296,7 @@
     "questionDismiss": "Elvetés és leállítás",
     "questionOwnWords": "Saját válasz",
     "questionPlaceholder": "Az Ön válasza",
+    "questionReplyPlaceholder": "Válaszoljon, vagy válasszon a fenti lehetőségek közül",
     "questionSecretPlaceholder": "Az Ön válasza rejtve marad",
     "questionSelectAll": "Összes kijelölése",
     "questionShowOptions": "Lehetőségek megjelenítése",
@@ -328,6 +330,14 @@
     "reasoning": "Érvelés",
     "refreshChat": "Beszélgetés frissítése",
     "removeAttachment": "{name} eltávolítása",
+    "replyKept": {
+      "answerUnconfirmed": "Lehet, hogy a válasza megérkezett. Mielőtt újra elküldi, nézze meg a beszélgetést.",
+      "notSent": "A válasza nem lett elküldve. Próbálja újra.",
+      "partialNotTaken": "A stella desktop ezen verziója csak az összes kérdésre adott választ fogadja el egyszerre. Frissítse a stella desktopot, vagy válaszoljon a kártya minden kérdésére.",
+      "questionClosed": "Ez a kérdés már nincs nyitva, ezért a válasza nem lett elküldve.",
+      "secretInCard": "Egy kártya titkos adatot kér. Adja meg a kártyán; az üzenete nem lett elküldve.",
+      "tooLong": "Az üzenete túl hosszú ahhoz, hogy erre a kérdésre válaszoljon. Rövidítse le, majd küldje el újra."
+    },
     "resend": "Újraküldés",
     "retry": "Újrapróbálás",
     "runBanner": {
@@ -338,6 +348,7 @@
     "runsLoadFailed": "Nem sikerült ellenőrizni, mely beszélgetések várnak Önre.",
     "scanDocument": "Dokumentum szkennelése",
     "search": "Csevegések keresése",
+    "secretAnswer": "Rejtett válasz",
     "sections": {
       "earlier": "Korábban",
       "needsYou": "Önre várnak",
@@ -426,10 +437,12 @@
       "notTaken": "Az ügynök most nem tudta fogadni az üzenetét.",
       "queuedMessageChanged": "Az üzenet időközben megváltozott vagy már nincs a sorban, ezért az ügynök nem kapta meg.",
       "runFull": "Az ügynök most nem fogad több üzenetet.",
-      "turnNotRunning": "Az ügynök jelenleg nem dolgozik."
+      "turnNotRunning": "Az ügynök jelenleg nem dolgozik.",
+      "unconfirmed": "Lehet, hogy az ügynök nem kapta meg az üzenetét. Mielőtt újra elküldi, nézze meg a válaszát."
     },
     "stepCount": "{count, plural, one {# lépés} other {# lépés}}",
     "stop": "Leállítás",
+    "stopFailed": "A választ nem sikerült leállítani. Próbálja újra.",
     "submitAnswers": "Válaszok elküldése",
     "takePhoto": "Fénykép készítése",
     "threadLoadFailed": "Ezt a beszélgetést nem sikerült betölteni.",
@@ -1183,6 +1196,7 @@
     "dictationEnabled": "Diktálás ezen az eszközön",
     "dictationEnabledHint": "Megjeleníti a mikrofon gombot az üzenetmezőben ezen az eszközön.",
     "dictationLearnedDelete": "A stella által tanultak törlése",
+    "dictationLearnedDeleteMessage": "A javításaiból tanult összes javítás törlődik, a még tanulás alatt lévők is. Ez nem vonható vissza.",
     "dictationLearnedEmpty": "Még nincs tanult javítás.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Ha egy diktált szó vagy név írásmódját kétszer ugyanúgy javítja, a stella a későbbi diktálásokban úgy írja. Szinkronizálódik a többi eszközével; csak Ön láthatja.",
@@ -1245,7 +1259,6 @@
       "failed": "A bejelentkezés nem fejeződött be. Próbálja újra.",
       "unreachable": "Ezen a címen nem válaszolt stella szerver."
     },
-    "headline": "Tisztán látás minden ügyben.",
     "options": "Bejelentkezési beállítások",
     "serverDescription": "Az alkalmazás a stella szolgáltatásba jelentkezik be. Másik szervert csak akkor adjon meg, ha a szervezete sajátot üzemeltet.",
     "serverLabel": "Szervercím",
@@ -1375,6 +1388,8 @@
     "changeFailed": "Az időzítőt nem sikerült módosítani. Próbálja újra.",
     "description": "Min dolgozik?",
     "discard": "Elvetés",
+    "discardMessage": "Ez eltávolítja az időzítőt és a rögzített időt időbejegyzés mentése nélkül.",
+    "discardTitle": "Elveti ezt az időzítőt?",
     "emptyDescription": "Indítson időzítőt a + gombbal, és a végén mentse időbejegyzésként.",
     "emptyTitle": "Nincsenek időzítők",
     "loadFailed": "Az időzítőit nem sikerült betölteni.",

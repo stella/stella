@@ -28,19 +28,24 @@ import {
   ManualTimeEntryForm,
   type ManualTimeEntryValues,
 } from "@/components/billing/manual-time-entry-form";
-import { changedTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
+import {
+  changedTimeEntryValues,
+  emptyTimeEntryValues,
+} from "@/components/billing/manual-time-entry.logic";
 import {
   timeEntryActionLabel,
   timeEntryNarrativeExcerpt,
 } from "@/components/billing/time-entry-copy.logic";
-import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
+import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
+import { useMissingRateMessage } from "@/components/billing/use-time-entry-rate";
+import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
 import {
   useCreateTimeEntry,
@@ -53,6 +58,7 @@ import {
   timeEntrySuggestionsOptions,
   timeEntrySummaryOptions,
 } from "@/lib/workspaces/queries/time-entries";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 import { TimeSuggestionsLane } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/time-suggestions-lane";
 
 import {
@@ -62,26 +68,32 @@ import {
 } from "./personal-timesheet-day.pending";
 
 type PersonalTimesheetDayProps = {
-  canCreateTimeEntry: boolean;
   workspaceId: string;
   date: string;
+  /** Why time cannot be logged on the day; null when it can. */
+  logTimeRefusal: string | null;
 };
 
 type DayDialog =
   | { type: "closed" }
   | { type: "create" }
   /** The values the form opened with: a live update must not look edited. */
-  | { type: "edit"; id: string; opened: ManualTimeEntryValues }
+  | {
+      type: "edit";
+      id: string;
+      opened: ManualTimeEntryValues;
+      recorded: RecordedDay;
+    }
   | { type: "accept"; suggestion: TimeEntrySuggestion; narrative: string };
 
 export const PersonalTimesheetDay = ({
-  canCreateTimeEntry,
   workspaceId,
   date,
+  logTimeRefusal,
 }: PersonalTimesheetDayProps) => {
   const tBilling = useTranslations("billing");
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("errors");
+  const t = useTranslations();
   const timezoneId = Temporal.Now.timeZoneId();
   const userId = useAuthenticatedUser().id;
   const [dialog, setDialog] = useState<DayDialog>({ type: "closed" });
@@ -122,15 +134,20 @@ export const PersonalTimesheetDay = ({
   const deleteEntry = useDeleteTimeEntry();
   const decideSuggestion = useDecideTimeSuggestion();
 
+  const missingRateMessage = useMissingRateMessage();
   const reportFailure = (
     error: unknown,
     fingerprintKey: ExceptionFingerprintKey,
   ) => {
+    if (isTimeEntryRateRequired(error)) {
+      notifyUserProblem("expected", missingRateMessage);
+      return;
+    }
     getAnalytics().captureError(error, {
       fingerprintKey,
       scope: { type: "handler", handlerId: fingerprintKey },
     });
-    notifyUserError(error, tErrors("actionFailed"));
+    notifyUserError(error, t(quickEntryRefusalKey(error)));
   };
 
   // Each in-flight decision stays disabled until its own request settles, so
@@ -255,13 +272,7 @@ export const PersonalTimesheetDay = ({
         };
       case "create":
       case "closed":
-        return {
-          dateWorked: date,
-          durationMinutes: 0,
-          narrative: "",
-          narrativeLanguage: null,
-          billable: false,
-        };
+        return emptyTimeEntryValues(date);
       default:
         dialog satisfies never;
         return panic("Unhandled timesheet dialog state");
@@ -273,8 +284,8 @@ export const PersonalTimesheetDay = ({
       actions={
         canCreate && (
           <Button
-            disabled={!canCreateTimeEntry}
-            disabledReason={tBilling("time.selectEligibleWorkDate")}
+            disabled={logTimeRefusal !== null}
+            disabledReason={logTimeRefusal}
             onClick={() => setDialog({ type: "create" })}
             size="sm"
           >
@@ -285,7 +296,7 @@ export const PersonalTimesheetDay = ({
       }
       summary={formatMinutes(summary.totalMinutes)}
     >
-      {canCreate && canCreateTimeEntry && suggestions.items.length > 0 && (
+      {canCreate && logTimeRefusal === null && suggestions.items.length > 0 && (
         <TimeSuggestionsLane
           activeMinutes={suggestions.activeMinutes}
           busyFingerprints={busySuggestions}
@@ -343,6 +354,10 @@ export const PersonalTimesheetDay = ({
                               narrative: entry.narrative,
                               narrativeLanguage: entry.narrativeLanguage,
                               billable: entry.billable,
+                            },
+                            recorded: {
+                              dateWorked: entry.dateWorked,
+                              timezoneId: entry.timezoneId,
                             },
                           })
                         }
@@ -422,8 +437,8 @@ export const PersonalTimesheetDay = ({
           <span>{tBilling("noEntries")}</span>
           {canCreate && (
             <Button
-              disabled={!canCreateTimeEntry}
-              disabledReason={tBilling("time.selectEligibleWorkDate")}
+              disabled={logTimeRefusal !== null}
+              disabledReason={logTimeRefusal}
               onClick={() => setDialog({ type: "create" })}
               variant="outline"
             >
@@ -445,6 +460,8 @@ export const PersonalTimesheetDay = ({
           <DialogPanel className="flex flex-col gap-4">
             <DialogTitle>{dialogTitle}</DialogTitle>
             <ManualTimeEntryForm
+              recordedDay={dialog.type === "edit" ? dialog.recorded : null}
+              timezoneId={timezoneId}
               dateLocked={dialog.type === "accept"}
               defaultValues={formDefaults}
               onCancel={() => setDialog({ type: "closed" })}

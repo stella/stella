@@ -1,6 +1,11 @@
 import { and, eq } from "drizzle-orm";
 
-import { BILLING_STATUS, entities, expenses } from "@/api/db/schema";
+import {
+  BILLING_STATUS,
+  entities,
+  expenses,
+  workspaces,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import {
@@ -13,6 +18,7 @@ const seedExpenses = async ({
   organizationId,
   workspaceId,
   userId,
+  memberId,
   scopedRead,
   readEvents,
   context,
@@ -78,7 +84,37 @@ const seedExpenses = async ({
         events: await readEvents(tx),
       };
     });
-  return { context, read, expenseId, neighborId, userId, draft };
+  const makeMemberLead = async () => {
+    await db
+      .update(workspaces)
+      .set({ leadUserId: memberId })
+      .where(eq(workspaces.id, workspaceId));
+  };
+  const approve = async (id: typeof expenseId) => {
+    await db
+      .update(expenses)
+      .set({ status: BILLING_STATUS.APPROVED })
+      .where(eq(expenses.id, id));
+  };
+  const recordAsMember = async () => {
+    const id = createSafeId<"expense">();
+    await db
+      .insert(expenses)
+      .values({ ...draft, id, userId: memberId, workspaceId, organizationId });
+    return id;
+  };
+  return {
+    context,
+    read,
+    recordAsMember,
+    expenseId,
+    neighborId,
+    userId,
+    memberId,
+    draft,
+    makeMemberLead,
+    approve,
+  };
 };
 
 export const withExpenseWorkflow = async (

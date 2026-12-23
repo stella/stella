@@ -197,6 +197,12 @@
       "externalMcpDescription": "Tiks nosūtīta tikai šim rīka izsaukumam nepieciešamā informācija.",
       "externalMcpQuestion": "Vai stella drīkst nosūtīt šo pieprasījumu uz {provider}?",
       "externalMcpToolQuestion": "Vai stella drīkst palaist rīku “{tool}” pakalpojumā {provider}?",
+      "memory": {
+        "noMatter": "Netiks saglabāts: šai tērzēšanai nav lietas",
+        "onlyYou": "Manas piezīmes, redzamas tikai jums",
+        "replaces": "Aizstāj",
+        "savedIn": "Saglabāšanas vieta"
+      },
       "searchAllPastChatsDescription": "Tiks meklēts arī jūsu tērzēšanās par citām lietām.",
       "searchAllPastChatsQuestion": "Meklēt visās jūsu tērzēšanās?",
       "uploadedDocumentPlaceholder": "(augšupielādēts dokuments)"
@@ -210,6 +216,7 @@
       "noAnswer": "Nav atbildes",
       "noOptionsSelected": "Nav atlasītu opciju, kuru atlasi varētu atcelt.",
       "placeholder": "Jūsu atbilde",
+      "replyPlaceholder": "Atbildiet vai izvēlieties variantu augstāk",
       "rerun": "Palaist no šejienes vēlreiz",
       "submit": "Iesniegt atbildes",
       "waitsForOthers": "Gaida pārējās jūsu atbildes"
@@ -621,7 +628,7 @@
     },
     "makeSkill": {
       "command": "Izveidot prasmi no šīs sarunas",
-      "drafted": "Prasmes melnraksts ir gatavs. Pārskatiet to un pēc tam ieslēdziet.",
+      "drafted": "Prasmes melnraksts ir gatavs. Pārskatiet to un pēc tam publicējiet.",
       "drafting": "Gatavo prasmes melnrakstu no šīs sarunas…",
       "emptyThread": "Vispirms nosūtiet ziņu, pēc tam no sarunas varēs izveidot prasmi.",
       "failed": "No šīs sarunas neizdevās izveidot prasmi",
@@ -789,6 +796,16 @@
     "removeSuggestion": "(noņemt)",
     "renameThread": "Pārdēvēt sarunu",
     "renameUnavailableEmptyThread": "Vispirms nosūtiet ziņu, pēc tam sarunu varēs pārdēvēt.",
+    "replyKept": {
+      "answerUnconfirmed": "Jūsu atbilde, iespējams, ir saņemta. Pirms sūtāt vēlreiz, pārbaudiet sarunu.",
+      "messageRefused": "Jūsu izvēles tika nosūtītas, bet ziņa ne",
+      "messageUnconfirmed": "Aģents, iespējams, nesaņēma jūsu ziņu. Pirms sūtāt vēlreiz, pārbaudiet tā atbildi.",
+      "notSent": "Jūsu atbilde netika nosūtīta. Mēģiniet vēlreiz.",
+      "partialNotTaken": "Šī stella desktop versija pieņem tikai atbildes uz visiem jautājumiem uzreiz. Atjauniniet stella desktop vai atbildiet uz katru kartītes jautājumu.",
+      "questionClosed": "Šis jautājums vairs nav atvērts, tāpēc jūsu atbilde netika nosūtīta.",
+      "secretInCard": "Kartīte prasa slepenu informāciju. Ievadiet to kartītē; jūsu ziņa netika nosūtīta.",
+      "tooLong": "Jūsu ziņa ir pārāk gara, lai atbildētu uz šo jautājumu. Saīsiniet to un nosūtiet vēlreiz."
+    },
     "requestSecret": {
       "checkingTarget": "Tiek pārbaudīta savienotāja informācija…",
       "confirmReceiptOnly": "Apstipriniet, ka savienotājam jāsaņem tikai apliecinājums.",
@@ -1312,6 +1329,10 @@
     "commentFromEarlierRevision": "Rakstīts par agrāku versiju",
     "comments": "Komentāri",
     "commentsEmpty": "Atlasiet tekstu, lai to komentētu.",
+    "deleteProposal": "Dzēst priekšlikumu",
+    "deleteProposalConsequence": "Kopā ar to tiek dzēsti arī tā komentāri. Šo darbību nevar atsaukt.",
+    "deleteProposalTitle": "Vai dzēst šo priekšlikumu?",
+    "exitFullScreen": "Iziet no pilnekrāna režīma",
     "namesFound": "Atrastie vārdi un nosaukumi: {names}",
     "noNames": "Pārbaude pabeigta. Vārdi un nosaukumi nav atrasti.",
     "noRevisions": "Vēl nav versiju",

@@ -1,7 +1,8 @@
 import type { OnboardingSnapshot } from "./onboarding-types";
 
 export type StepProps = {
-  onBack: () => void;
+  /** The first step has none. */
+  onBack: (() => void) | undefined;
   onContinue: () => void;
   snapshot: OnboardingSnapshot;
 };

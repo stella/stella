@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { Fragment, useRef } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -11,11 +11,18 @@ import {
   resolveDocumentAnchor,
 } from "@stll/legal-ast/document-ast";
 import { provisionBlocks } from "@stll/legal-ast/provision-preview";
+import {
+  anchorsRead,
+  printedWordings,
+} from "@stll/legal-ast/provision-wording";
+import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { LEGAL_TEXT_CLASS_NAME } from "@stll/ui/prose";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
+import { PrintedWordingRange } from "@/features/statutes/components/printed-wording-range";
+import { versionAnchors } from "@/features/statutes/provision-reading";
 import { statuteOptions } from "@/features/statutes/queries/statutes";
 import { forceReflow } from "@/lib/utils";
 
@@ -31,8 +38,10 @@ const READER_STYLE = {
 } as const;
 
 type ProvisionWordingProps = {
-  /** The provision heading's anchor. */
+  /** The provision's number. */
   anchorId: string;
+  /** Which of its wordings is shown. */
+  wording: ProvisionWordingChoice;
   documentId: string;
   /** The subdivision to bring into view and flash; the heading by default. */
   highlightAnchorId: string | undefined;
@@ -48,6 +57,7 @@ export const ProvisionWording = ({
   anchorId,
   documentId,
   highlightAnchorId,
+  wording,
 }: ProvisionWordingProps) => {
   const t = useTranslations();
   const containerRef = useRef<HTMLElement>(null);
@@ -65,12 +75,26 @@ export const ProvisionWording = ({
           blocks: ast.blocks,
           scheme: statuteAnchorSchemeFor(statute.country),
         };
-  const blocks = read === null ? null : provisionBlocks(read, anchorId);
-  const requestedTarget = highlightAnchorId ?? anchorId;
-  const target =
-    read === null
+  const applied =
+    statute === undefined || read === null
       ? null
-      : (resolveDocumentAnchor(read, requestedTarget)?.anchorId ?? null);
+      : versionAnchors({ blocks: read.blocks, version: statute, wording });
+  const provision = applied === null ? null : applied(anchorId);
+  const shown =
+    read === null || provision === null
+      ? []
+      : printedWordings(provision).flatMap((printed) => {
+          const owned = provisionBlocks(read, printed.anchorId);
+          return owned === null ? [] : [{ ...printed, blocks: owned }];
+        });
+  const blocks =
+    shown.length === 0 ? null : shown.flatMap((printed) => printed.blocks);
+  const target =
+    read === null || applied === null
+      ? null
+      : (anchorsRead(applied(highlightAnchorId ?? anchorId))
+          .map((anchor) => resolveDocumentAnchor(read, anchor))
+          .find((block) => block !== null)?.anchorId ?? null);
   const ready = blocks !== null && blocks.length > 0;
 
   useExternalSyncEffect(() => {
@@ -121,16 +145,26 @@ export const ProvisionWording = ({
         ref={containerRef}
         style={READER_STYLE}
       >
-        {blocks.map((block) => (
-          <BlockRenderer
-            activeMatchIndex={NO_ACTIVE_MATCH}
-            anchorPresentation="embedded"
-            block={block}
-            key={block.id}
-            rangesByPieceId={NO_RANGES}
-            statuteAnchors={statuteAnchors}
-            variant="statute"
-          />
+        {shown.map((printed) => (
+          <Fragment key={printed.anchorId}>
+            {provision?.type === "undetermined" && (
+              <PrintedWordingRange
+                date={printed.wording?.date ?? null}
+                type={printed.wording?.type ?? null}
+              />
+            )}
+            {printed.blocks.map((block) => (
+              <BlockRenderer
+                activeMatchIndex={NO_ACTIVE_MATCH}
+                anchorPresentation="embedded"
+                block={block}
+                key={block.id}
+                rangesByPieceId={NO_RANGES}
+                statuteAnchors={statuteAnchors}
+                variant="statute"
+              />
+            ))}
+          </Fragment>
         ))}
       </article>
     </SourceLinkPolicyProvider>

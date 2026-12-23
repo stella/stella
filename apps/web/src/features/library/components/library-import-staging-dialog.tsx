@@ -1,12 +1,11 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import {
-  LIBRARY_PUBLICATION_YEAR_MAX,
-  LIBRARY_PUBLICATION_YEAR_MIN,
-} from "@stll/api-contract/library";
+import { LIBRARY_PUBLICATION_PLACE_MAX_LENGTH } from "@stll/api-contract/library";
+import { contributorsOfAuthorNames } from "@stll/api-contract/library-contributors";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import {
@@ -14,20 +13,13 @@ import {
   DialogClose,
   DialogDescription,
   DialogFooter,
+  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import {
-  AlertTriangleIcon,
-  ArrowDownIcon,
-  ArrowUpIcon,
-  FileTextIcon,
-  LibraryIcon,
-  SparklesIcon,
-  XIcon,
-} from "@stll/ui/icons";
+import { AlertTriangleIcon, LibraryIcon, SparklesIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -42,19 +34,45 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { isMarkdownBook } from "@/features/library/book-files";
+import { ContributorsField } from "@/features/library/components/contributors-field";
+import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
 import {
-  libraryEditionNames,
-  type NamedEditionSummary,
-} from "@/features/library/library-edition-name";
+  type ChosenLibraryWork,
+  LibraryWorkChoice,
+} from "@/features/library/components/library-work-choice";
+import { StagingPartsSection } from "@/features/library/components/staging-parts-section";
+import { StatedLinksReport } from "@/features/library/components/stated-links-report";
+import { TitlePageProposal } from "@/features/library/components/title-page-proposal";
+import {
+  contributorsOfRows,
+  rowsOf,
+} from "@/features/library/contributors.logic";
+import type { ContributorRow } from "@/features/library/contributors.logic";
+import { readPublicationYear } from "@/features/library/entered-year";
+import { importFailureMessage } from "@/features/library/import-failure";
+import { libraryEditionNames } from "@/features/library/library-edition-name";
 import {
   formatMetadataSourceLabel,
   formatStatuteEliChip,
 } from "@/features/library/library-presentation";
+import {
+  libraryImportLinksOptions,
+  type LibraryImportTarget,
+  libraryWorkOptions,
+} from "@/features/library/library-queries";
+import {
+  reportAfterFailedCheck,
+  type StatedLinkFile,
+} from "@/features/library/stated-link-file";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
+import { optionalArray } from "@/lib/arrays";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
@@ -62,6 +80,8 @@ export type StagedImportPreview = {
   files: File[];
   /** Dropped files the library cannot read, left out of `files`. */
   skippedNames: string[];
+  /** What becomes of the links to the law each file states. */
+  statedLinks: StatedLinkFile[];
   plan: {
     recommendedMode: "one_book" | "separate_books" | "attach_existing_edition";
     totalFiles: number;
@@ -72,6 +92,7 @@ export type StagedImportPreview = {
       authors: string[];
       editionLabel: string | null;
       publicationYear: number | null;
+      editorialCutoffDate: string | null;
       publisher: string | null;
       isbn: string | null;
       language: string | null;
@@ -110,15 +131,11 @@ export type StagedImportPreview = {
   };
 };
 
-type ExistingWorkSummary = {
-  id: string;
-  title: string;
-  editions: NamedEditionSummary[];
-};
-
 type LibraryImportStagingDialogProps = {
+  organizationId: string;
   preview: StagedImportPreview | null;
-  existingWorks: readonly ExistingWorkSummary[];
+  /** No book to add an edition or parts to. */
+  isLibraryEmpty: boolean;
   targetCollectionId?: string | null;
   onClose: () => void;
   onCommitted: () => Promise<void>;
@@ -157,181 +174,61 @@ const StagingSkippedFiles = ({ names }: { names: readonly string[] }) => {
   );
 };
 
-const StagingPartsSection = ({
-  parts,
-  warnings,
-  onMovePart,
-  onRenamePart,
-  onRemovePart,
-}: {
-  parts: readonly StagedPartItem[];
-  warnings: readonly { kind: string; message: string }[];
-  onMovePart: (index: number, delta: -1 | 1) => void;
-  onRenamePart: (index: number, nextLabel: string) => void;
-  onRemovePart: (index: number) => void;
-}) => {
-  const t = useTranslations();
-  const format = useFormatter();
-
-  return (
-    <>
-      {warnings.length > 0 ? (
-        <div className="bg-muted/40 flex flex-col gap-1 rounded-md border px-3 py-2 text-xs">
-          {warnings.slice(0, 4).map((warning) => (
-            <div
-              key={`${warning.kind}:${warning.message}`}
-              className="flex items-center gap-1.5"
-            >
-              <AlertTriangleIcon className="text-muted-foreground size-3.5 shrink-0" />
-              <span>{warning.message}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium">
-            {t("internalLibrary.partsHeading")} ({format.number(parts.length)})
-          </span>
-          <span className="text-muted-foreground text-2xs">
-            {t("internalLibrary.partsOrderHint")}
-          </span>
-        </div>
-        <div className="rounded-md border">
-          <ScrollArea className="max-h-56">
-            <ul className="divide-y">
-              {parts.map((part, index) => (
-                <li
-                  key={`${part.logicalPartId}:${part.filename}`}
-                  className="flex items-center gap-2 px-3 py-2 text-xs"
-                >
-                  <FileTextIcon className="text-muted-foreground size-3.5 shrink-0" />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <Input
-                      aria-label={t("internalLibrary.partTitlePlaceholder")}
-                      onChange={(event) =>
-                        onRenamePart(index, event.target.value)
-                      }
-                      placeholder={t("internalLibrary.partTitlePlaceholder")}
-                      size="sm"
-                      value={part.partLabel}
-                    />
-                    <TruncatedText className="text-muted-foreground text-2xs">
-                      {part.filename}
-                    </TruncatedText>
-                    {part.warnings.length > 0 ? (
-                      <div className="mt-0.5 flex flex-wrap gap-1">
-                        {part.warnings.map((w) => (
-                          <Badge key={`${w.kind}:${w.message}`}>
-                            {w.message}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <Button
-                      aria-label={t("internalLibrary.partsOrderHint")}
-                      disabled={index === 0}
-                      disabledReason={
-                        index === 0
-                          ? t("internalLibrary.partsOrderHint")
-                          : undefined
-                      }
-                      onClick={() => onMovePart(index, -1)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <ArrowUpIcon className="size-3" />
-                    </Button>
-                    <Button
-                      aria-label={t("internalLibrary.partsOrderHint")}
-                      disabled={index === parts.length - 1}
-                      disabledReason={
-                        index === parts.length - 1
-                          ? t("internalLibrary.partsOrderHint")
-                          : undefined
-                      }
-                      onClick={() => onMovePart(index, 1)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <ArrowDownIcon className="size-3" />
-                    </Button>
-                    <Button
-                      aria-label={t("common.delete")}
-                      disabled={parts.length <= 1}
-                      disabledReason={
-                        parts.length <= 1
-                          ? t("internalLibrary.partsOrderHint")
-                          : undefined
-                      }
-                      onClick={() => onRemovePart(index)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <XIcon className="size-3" />
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </ScrollArea>
-        </div>
-      </div>
-    </>
-  );
-};
-
 const StagingMetadataFields = ({
   mode,
   titleSource,
   title,
-  authorsInput,
+  people,
+  titlePage,
   primaryActEli,
   statuteChip,
   editionLabel,
   publicationYear,
   lawAsOf,
   publisher,
+  publicationPlace,
   isbn,
   onTitleChange,
-  onAuthorsChange,
+  onPeopleChange,
   onPrimaryActEliChange,
   onEditionLabelChange,
   onPublicationYearChange,
   onLawAsOfChange,
   onPublisherChange,
+  onPlaceChange,
   onIsbnChange,
 }: {
   mode: ImportMode;
   titleSource: string;
   title: string;
-  authorsInput: string;
+  people: readonly ContributorRow[];
+  /** The proposal read from the file's first pages. */
+  titlePage: ReactNode;
   primaryActEli: string;
   statuteChip: string | null;
   editionLabel: string;
   publicationYear: string;
   lawAsOf: string | null;
   publisher: string;
+  publicationPlace: string;
   isbn: string;
   onTitleChange: (val: string) => void;
-  onAuthorsChange: (val: string) => void;
+  onPeopleChange: (people: readonly ContributorRow[]) => void;
   onPrimaryActEliChange: (val: string) => void;
   onEditionLabelChange: (val: string) => void;
   onPublicationYearChange: (val: string) => void;
   onLawAsOfChange: (val: string | null) => void;
   onPublisherChange: (val: string) => void;
+  onPlaceChange: (val: string) => void;
   onIsbnChange: (val: string) => void;
 }) => {
   const t = useTranslations();
   const titleInputId = useId();
-  const authorsInputId = useId();
   const editionInputId = useId();
   const yearInputId = useId();
   const lawAsOfLabelId = useId();
   const publisherInputId = useId();
+  const placeInputId = useId();
   const isbnInputId = useId();
   const eliInputId = useId();
 
@@ -357,18 +254,14 @@ const StagingMetadataFields = ({
               value={title}
             />
           </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={authorsInputId}>
-              {t("internalLibrary.authorsLabel")}
-            </Label>
-            <Input
-              id={authorsInputId}
-              onChange={(e) => onAuthorsChange(e.target.value)}
-              placeholder={t("internalLibrary.authorsPlaceholder")}
-              value={authorsInput}
+          <div className="flex min-w-0 flex-col gap-2 sm:col-span-2">
+            <ContributorsField
+              onPeopleChange={onPeopleChange}
+              people={people}
             />
+            {titlePage}
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 sm:col-span-2">
             <Label htmlFor={eliInputId}>
               {t("internalLibrary.primaryStatuteLabel")}
               {statuteChip ? ` (${statuteChip})` : ""}
@@ -432,6 +325,18 @@ const StagingMetadataFields = ({
           />
         </div>
         <div className="flex flex-col gap-1">
+          <Label htmlFor={placeInputId}>
+            {t("internalLibrary.placeLabel")}
+          </Label>
+          <Input
+            id={placeInputId}
+            maxLength={LIBRARY_PUBLICATION_PLACE_MAX_LENGTH}
+            onChange={(e) => onPlaceChange(e.target.value)}
+            placeholder={t("internalLibrary.optionalPlaceholder")}
+            value={publicationPlace}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
           <Label htmlFor={isbnInputId}>{t("internalLibrary.isbnLabel")}</Label>
           <Input
             id={isbnInputId}
@@ -445,12 +350,53 @@ const StagingMetadataFields = ({
   );
 };
 
+/** The chosen book with its editions, the one added last first. */
+const useTargetWorkView = (
+  organizationId: string,
+  targetWork: ChosenLibraryWork | null,
+) =>
+  queryView(
+    useQuery({
+      ...libraryWorkOptions(organizationId, targetWork?.id ?? ""),
+      enabled: targetWork !== null,
+    }),
+  );
+
+type ImportDestinationOptions = {
+  organizationId: string;
+  opened: Pick<InitialStagingState, "chosenEditionId" | "targetWork">;
+};
+
+/** The book and the edition the files go to when they make no new book. */
+const useImportDestination = ({
+  organizationId,
+  opened,
+}: ImportDestinationOptions) => {
+  const [targetWork, setTargetWork] = useState(opened.targetWork);
+  const [chosenEditionId, setChosenEditionId] = useState(
+    opened.chosenEditionId,
+  );
+  const view = useTargetWorkView(organizationId, targetWork);
+  const latest = view.type === "items" ? view.items.editions.at(0) : undefined;
+  return {
+    targetWork,
+    chosenEditionId,
+    targetEditionId: chosenEditionId ?? latest?.id ?? null,
+    chooseEdition: setChosenEditionId,
+    chooseWork: (work: ChosenLibraryWork) => {
+      setTargetWork(work);
+      setChosenEditionId(null);
+    },
+  };
+};
+
 const StagingDestinationSection = ({
   mode,
   partsCount,
-  existingWorks,
+  isLibraryEmpty,
+  organizationId,
   suggestedTarget,
-  targetWorkId,
+  targetWork,
   targetEditionId,
   onModeChange,
   onTargetWorkChange,
@@ -458,27 +404,30 @@ const StagingDestinationSection = ({
 }: {
   mode: ImportMode;
   partsCount: number;
-  existingWorks: readonly ExistingWorkSummary[];
+  isLibraryEmpty: boolean;
+  organizationId: string;
   suggestedTarget: StagedImportPreview["plan"]["groups"][number]["suggestedTarget"];
-  targetWorkId: string;
-  targetEditionId: string;
+  targetWork: ChosenLibraryWork | null;
+  targetEditionId: string | null;
   onModeChange: (mode: ImportMode) => void;
-  onTargetWorkChange: (workId: string) => void;
+  onTargetWorkChange: (work: ChosenLibraryWork) => void;
   onTargetEditionChange: (editionId: string) => void;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const selectedWorkForAppend = existingWorks.find(
-    (w) => w.id === targetWorkId,
-  );
+  const groupName = useId();
+  const emptyReasonId = useId();
+  const targetWorkInputId = useId();
+  const targetView = useTargetWorkView(organizationId, targetWork);
+  const editions = targetView.type === "items" ? targetView.items.editions : [];
 
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <span className="text-xs font-medium">
+      <fieldset className="flex min-w-0 flex-col">
+        <legend className="mb-2 text-xs font-medium">
           {t("internalLibrary.destinationLabel")}
-        </span>
-        <div className="grid grid-cols-3 gap-2">
+        </legend>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {(
             [
               {
@@ -503,66 +452,63 @@ const StagingDestinationSection = ({
               },
             ] as const
           ).map((option) => {
-            const isDisabled =
-              option.id !== "new_work" && existingWorks.length === 0;
+            const isDisabled = option.id !== "new_work" && isLibraryEmpty;
             return (
-              <Button
-                key={option.id}
-                className="h-auto w-full flex-col items-start text-start"
-                disabled={isDisabled}
-                disabledReason={
-                  isDisabled ? t("internalLibrary.empty") : undefined
-                }
-                layout="wrap"
-                onClick={() => onModeChange(option.id)}
-                variant={mode === option.id ? "secondary" : "outline"}
-              >
-                <span className="text-foreground text-xs font-medium">
-                  {option.title}
+              <Label key={option.id} variant="choice-card">
+                <input
+                  aria-describedby={isDisabled ? emptyReasonId : undefined}
+                  checked={mode === option.id}
+                  className="accent-primary mt-0.5 size-4 shrink-0"
+                  disabled={isDisabled}
+                  name={groupName}
+                  onChange={() => onModeChange(option.id)}
+                  type="radio"
+                  value={option.id}
+                />
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-xs font-medium">{option.title}</span>
+                  <span className="text-muted-foreground text-2xs">
+                    {option.hint}
+                  </span>
                 </span>
-                <span className="text-muted-foreground text-2xs font-normal">
-                  {option.hint}
-                </span>
-              </Button>
+              </Label>
             );
           })}
         </div>
+        {isLibraryEmpty ? (
+          <p className="text-muted-foreground mt-2 text-xs" id={emptyReasonId}>
+            {t("internalLibrary.empty")}
+          </p>
+        ) : null}
         {suggestedTarget.kind !== "new_work" ? (
-          <p className="text-muted-foreground text-xs">
+          <p className="text-muted-foreground mt-2 text-xs">
             {t("internalLibrary.suggestedMatch", {
               reason: suggestedTarget.reason,
             })}
           </p>
         ) : null}
-      </div>
+      </fieldset>
 
-      {mode !== "new_work" && existingWorks.length > 0 ? (
+      {mode !== "new_work" && !isLibraryEmpty ? (
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium">
+            <Label className="text-xs font-medium" htmlFor={targetWorkInputId}>
               {t("internalLibrary.existingWorkLabel")}
-            </span>
-            <Select
-              onValueChange={(nextWorkId) => {
-                if (typeof nextWorkId === "string") {
-                  onTargetWorkChange(nextWorkId);
-                }
-              }}
-              value={targetWorkId}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup>
-                {existingWorks.map((work) => (
-                  <SelectItem key={work.id} value={work.id}>
-                    {work.title}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
+            </Label>
+            <LibraryWorkChoice
+              id={targetWorkInputId}
+              onChange={onTargetWorkChange}
+              organizationId={organizationId}
+              value={targetWork}
+            />
           </div>
-          {mode === "append_parts" && selectedWorkForAppend ? (
+          {mode === "append_parts" && targetView.type === "error" ? (
+            <QueryViewFeedback
+              message={t("common.unexpectedError")}
+              view={targetView}
+            />
+          ) : null}
+          {mode === "append_parts" && editions.length > 0 ? (
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium">
                 {t("internalLibrary.targetEditionLabel")}
@@ -580,7 +526,7 @@ const StagingDestinationSection = ({
                 </SelectTrigger>
                 <SelectPopup>
                   {libraryEditionNames({
-                    editions: selectedWorkForAppend.editions,
+                    editions,
                     notStated: t("internalLibrary.editionNotStated"),
                     formatDate: (date, options) =>
                       format.dateTime(date, options),
@@ -599,34 +545,17 @@ const StagingDestinationSection = ({
   );
 };
 
-type EnteredYear =
-  { type: "unknown" } | { type: "year"; year: number } | { type: "invalid" };
-
-const readPublicationYear = (entered: string): EnteredYear => {
-  const text = entered.trim();
-  if (text === "") {
-    return { type: "unknown" };
-  }
-  const year = /^\d{4}$/u.test(text)
-    ? parseIntegerToken(text, {
-        sign: "unsigned",
-        min: LIBRARY_PUBLICATION_YEAR_MIN,
-        max: LIBRARY_PUBLICATION_YEAR_MAX,
-      }).unwrapOr(null)
-    : null;
-  return year === null ? { type: "invalid" } : { type: "year", year };
-};
-
 type BuildManifestArgs = {
   mode: ImportMode;
-  targetWorkId: string;
-  targetEditionId: string;
+  targetWorkId: string | null;
+  targetEditionId: string | null;
   title: string;
-  authorsInput: string;
+  people: readonly ContributorRow[];
   editionLabel: string;
   publicationYear: string;
   lawAsOf: string | null;
   publisher: string;
+  publicationPlace: string;
   isbn: string;
   primaryActEli: string;
   initialGroup: StagedImportPreview["plan"]["groups"][number] | null;
@@ -638,24 +567,22 @@ const buildImportCommitManifest = ({
   targetWorkId,
   targetEditionId,
   title,
-  authorsInput,
+  people,
   editionLabel,
   publicationYear,
   lawAsOf,
   publisher,
+  publicationPlace,
   isbn,
   primaryActEli,
   initialGroup,
   parts,
 }: BuildManifestArgs) => {
   const year = readPublicationYear(publicationYear);
-  const authors = authorsInput
-    .split(",")
-    .map((a) => a.trim())
-    .filter((a) => a.length > 0);
   const trimmedTitle = title.trim();
   const trimmedEdition = editionLabel.trim();
   const trimmedPublisher = publisher.trim();
+  const trimmedPlace = publicationPlace.trim();
   const trimmedIsbn = isbn.trim();
   const trimmedEli = primaryActEli.trim();
 
@@ -668,12 +595,13 @@ const buildImportCommitManifest = ({
       ? { editionId: toSafeId<"libraryEdition">(targetEditionId) }
       : {}),
     ...(trimmedTitle.length > 0 ? { title: trimmedTitle } : {}),
-    authors,
+    contributors: contributorsOfRows(people),
     workKind: "commentary" as const,
     ...(trimmedEdition.length > 0 ? { editionLabel: trimmedEdition } : {}),
     publicationYear: year.type === "year" ? year.year : null,
     editorialCutoffDate: lawAsOf,
     publisher: trimmedPublisher.length > 0 ? trimmedPublisher : null,
+    publicationPlace: trimmedPlace.length > 0 ? trimmedPlace : null,
     isbn: trimmedIsbn.length > 0 ? trimmedIsbn : null,
     language: initialGroup?.language ?? null,
     jurisdiction: initialGroup?.jurisdiction ?? null,
@@ -690,97 +618,261 @@ const buildImportCommitManifest = ({
 type InitialStagingState = {
   initialGroup: StagedImportPreview["plan"]["groups"][number] | null;
   title: string;
-  authorsInput: string;
+  people: readonly ContributorRow[];
   editionLabel: string;
   publicationYear: string;
+  lawAsOf: string | null;
   publisher: string;
+  publicationPlace: string;
   isbn: string;
   primaryActEli: string;
   mode: ImportMode;
-  targetWorkId: string;
-  targetEditionId: string;
+  targetWork: ChosenLibraryWork | null;
+  /** Null until one is chosen: then it is the book's latest. */
+  chosenEditionId: string | null;
   parts: StagedPartItem[];
 };
 
+type StagedDraft = Omit<InitialStagingState, "initialGroup">;
+
+/** Equal for two drafts whose every field is equal. */
+const draftKey = (draft: StagedDraft) =>
+  JSON.stringify(
+    Object.entries(draft).toSorted(([left], [right]) =>
+      left < right ? -1 : 1,
+    ),
+  );
+
 const buildInitialStagingState = (
   preview: StagedImportPreview | null,
-  existingWorks: readonly ExistingWorkSummary[],
 ): InitialStagingState => {
   const initialGroup = preview?.plan.groups.at(0) ?? null;
-  const fallbackWork = existingWorks.at(0);
   if (!initialGroup) {
     return {
       initialGroup: null,
       title: "",
-      authorsInput: "",
+      people: rowsOf([]),
       editionLabel: "",
       publicationYear: "",
+      lawAsOf: null,
       publisher: "",
+      publicationPlace: "",
       isbn: "",
       primaryActEli: "",
       mode: "new_work",
-      targetWorkId: fallbackWork?.id ?? "",
-      targetEditionId: fallbackWork?.editions.at(0)?.id ?? "",
+      targetWork: null,
+      chosenEditionId: null,
       parts: [],
     };
   }
   const target = initialGroup.suggestedTarget;
-  const defaultWorkId =
-    target.kind === "new_edition" || target.kind === "append_parts"
-      ? target.workId
-      : (fallbackWork?.id ?? "");
-  const defaultEditionId =
-    target.kind === "append_parts"
-      ? target.editionId
-      : (fallbackWork?.editions.at(0)?.id ?? "");
 
   return {
     initialGroup,
     title: initialGroup.suggestedTitle,
-    authorsInput: initialGroup.authors.join(", "),
+    // The file names people as whole strings; the person confirms any split.
+    people: rowsOf(contributorsOfAuthorNames(initialGroup.authors)),
     editionLabel: initialGroup.editionLabel ?? "",
     publicationYear:
       initialGroup.publicationYear === null
         ? ""
         : String(initialGroup.publicationYear),
+    lawAsOf: initialGroup.editorialCutoffDate,
     publisher: initialGroup.publisher ?? "",
+    publicationPlace: "",
     isbn: initialGroup.isbn ?? "",
     primaryActEli: initialGroup.primaryActEli ?? "",
     mode: target.kind,
-    targetWorkId: defaultWorkId,
-    targetEditionId: defaultEditionId,
+    // Nothing matched: the person says which book, so files never go into one
+    // that was only first in the list.
+    targetWork:
+      target.kind === "new_work"
+        ? null
+        : { id: target.workId, title: target.workTitle },
+    chosenEditionId: target.kind === "append_parts" ? target.editionId : null,
     parts: initialGroup.parts,
   };
 };
 
-export const LibraryImportStagingDialog = ({
+const importTargetOf = ({
+  mode,
+  targetEditionId,
+  lawAsOf,
+}: Pick<InitialStagingState, "lawAsOf" | "mode"> & {
+  targetEditionId: string | null;
+}): LibraryImportTarget | null => {
+  if (mode !== "append_parts") {
+    return { type: "new_edition", editorialCutoffDate: lawAsOf };
+  }
+  return targetEditionId === null
+    ? null
+    : {
+        type: "existing_edition",
+        editionId: toSafeId<"libraryEdition">(targetEditionId),
+      };
+};
+
+const isSameTarget = (
+  left: LibraryImportTarget,
+  right: LibraryImportTarget | null,
+): boolean => JSON.stringify(left) === JSON.stringify(right);
+
+type ImportLinksArgs = {
+  organizationId: string;
+  preview: StagedImportPreview | null;
+  initialTarget: LibraryImportTarget | null;
+  /** Null until the edition is chosen: the links stay as inspected. */
+  target: LibraryImportTarget | null;
+  parts: readonly StagedPartItem[];
+};
+
+/** The links of the files that stay in the import, checked for its edition. */
+const useImportLinks = ({
+  organizationId,
   preview,
-  existingWorks,
+  initialTarget,
+  target,
+  parts,
+}: ImportLinksArgs) => {
+  const inspected = optionalArray(preview?.statedLinks);
+  const isInspected = target === null || isSameTarget(target, initialTarget);
+  const query = useQuery(
+    libraryImportLinksOptions({
+      organizationId,
+      files: inspected.flatMap(({ fileIndex }) => {
+        const file = preview?.files[fileIndex];
+        return file === undefined ? [] : [file];
+      }),
+      target: target ?? { type: "new_edition", editorialCutoffDate: null },
+      enabled: !isInspected,
+    }),
+  );
+  const remaining = new Set(parts.map(({ fileIndex }) => fileIndex));
+  // Only the links are read again; which file is which stays as inspected.
+  const files = inspected
+    .map((file, index): StatedLinkFile => {
+      if (isInspected) {
+        return file;
+      }
+      return {
+        ...file,
+        report: query.isError
+          ? reportAfterFailedCheck(file.report)
+          : (query.data?.at(index)?.report ?? file.report),
+      };
+    })
+    .filter(({ fileIndex }) => remaining.has(fileIndex));
+  return {
+    files,
+    status:
+      !isInspected && query.isPending
+        ? ("checking" as const)
+        : ("checked" as const),
+  };
+};
+
+/** Whether the book or the edition the files go to is still to be chosen. */
+const lacksDestination = (
+  mode: ImportMode,
+  targetWork: ChosenLibraryWork | null,
+  targetEditionId: string | null,
+): boolean =>
+  (mode === "new_edition" && targetWork === null) ||
+  (mode === "append_parts" && targetEditionId === null);
+
+type CommitLibraryImportOptions = {
+  /** The collection a new book joins; null for none. */
+  collectionId: string | null;
+  files: StagedImportPreview["files"];
+  manifest: ReturnType<typeof buildImportCommitManifest>;
+};
+
+const commitLibraryImport = async ({
+  collectionId,
+  files,
+  manifest,
+}: CommitLibraryImportOptions) => {
+  const filesPayload = files.length === 1 && files[0] ? files[0] : files;
+
+  const committed = await invokeCapability(
+    "library.imports.create",
+    async (request) =>
+      unwrapApiResponse(
+        await api.library.imports.commit.post(
+          {
+            manifestJson: JSON.stringify(manifest),
+            files: filesPayload,
+          },
+          request,
+        ),
+      ),
+  );
+  if (
+    collectionId !== null &&
+    "workId" in committed &&
+    typeof committed.workId === "string"
+  ) {
+    const importedWorkId = committed.workId;
+    await invokeCapability(
+      "library.works.collections.update",
+      async (request) =>
+        unwrapApiResponse(
+          await api.library
+            .works({ workId: toSafeId<"libraryWork">(importedWorkId) })
+            .collections.put(
+              {
+                collectionIds: [toSafeId<"libraryCollection">(collectionId)],
+              },
+              request,
+            ),
+        ),
+    );
+  }
+  return committed;
+};
+
+export const LibraryImportStagingDialog = ({
+  organizationId,
+  preview,
+  isLibraryEmpty,
   targetCollectionId = null,
   onClose,
   onCommitted,
 }: LibraryImportStagingDialogProps) => {
   const t = useTranslations();
-  const initial = buildInitialStagingState(preview, existingWorks);
-  const { initialGroup } = initial;
+  const [initial] = useState(() => buildInitialStagingState(preview));
+  const { initialGroup, ...openedDraft } = initial;
 
   const [title, setTitle] = useState(initial.title);
-  const [authorsInput, setAuthorsInput] = useState(initial.authorsInput);
+  const [people, setPeople] = useState(initial.people);
   const [editionLabel, setEditionLabel] = useState(initial.editionLabel);
   const [publicationYear, setPublicationYear] = useState(
     initial.publicationYear,
   );
-  // No file says it, so the person does or it stays unknown.
-  const [lawAsOf, setLawAsOf] = useState<string | null>(null);
+  // A file seldom says it, so the person does or it stays unknown.
+  const [lawAsOf, setLawAsOf] = useState(initial.lawAsOf);
   const [publisher, setPublisher] = useState(initial.publisher);
+  const [publicationPlace, setPublicationPlace] = useState(
+    initial.publicationPlace,
+  );
   const [isbn, setIsbn] = useState(initial.isbn);
   const [primaryActEli, setPrimaryActEli] = useState(initial.primaryActEli);
   const [mode, setMode] = useState<ImportMode>(initial.mode);
-  const [targetWorkId, setTargetWorkId] = useState(initial.targetWorkId);
-  const [targetEditionId, setTargetEditionId] = useState(
-    initial.targetEditionId,
-  );
+  const { targetWork, chosenEditionId, targetEditionId, ...destination } =
+    useImportDestination({ organizationId, opened: initial });
   const [parts, setParts] = useState(initial.parts);
+  const afterPartsRef = useRef<HTMLDivElement>(null);
+
+  const importLinks = useImportLinks({
+    organizationId,
+    preview,
+    initialTarget: importTargetOf({
+      ...initial,
+      targetEditionId: initial.chosenEditionId,
+    }),
+    target: importTargetOf({ mode, targetEditionId, lawAsOf }),
+    parts,
+  });
 
   const commitMutation = useResourceMutation({
     resource: {
@@ -794,63 +886,26 @@ export const LibraryImportStagingDialog = ({
       }
       const manifest = buildImportCommitManifest({
         mode,
-        targetWorkId,
+        targetWorkId: targetWork?.id ?? null,
         targetEditionId,
         title,
-        authorsInput,
+        people,
         editionLabel,
         publicationYear,
         lawAsOf,
         publisher,
+        publicationPlace,
         isbn,
         primaryActEli,
         initialGroup,
         parts,
       });
 
-      const filesPayload =
-        preview.files.length === 1 && preview.files[0]
-          ? preview.files[0]
-          : preview.files;
-
-      const committed = await invokeCapability(
-        "library.imports.create",
-        async (request) =>
-          unwrapApiResponse(
-            await api.library.imports.commit.post(
-              {
-                manifestJson: JSON.stringify(manifest),
-                files: filesPayload,
-              },
-              request,
-            ),
-          ),
-      );
-      if (
-        targetCollectionId !== null &&
-        mode === "new_work" &&
-        "workId" in committed &&
-        typeof committed.workId === "string"
-      ) {
-        const importedWorkId = committed.workId;
-        await invokeCapability(
-          "library.works.collections.update",
-          async (request) =>
-            unwrapApiResponse(
-              await api.library
-                .works({ workId: toSafeId<"libraryWork">(importedWorkId) })
-                .collections.put(
-                  {
-                    collectionIds: [
-                      toSafeId<"libraryCollection">(targetCollectionId),
-                    ],
-                  },
-                  request,
-                ),
-            ),
-        );
-      }
-      return committed;
+      return await commitLibraryImport({
+        collectionId: mode === "new_work" ? targetCollectionId : null,
+        files: preview.files,
+        manifest,
+      });
     },
     onSuccess: async (result) => {
       if (!result) {
@@ -870,6 +925,8 @@ export const LibraryImportStagingDialog = ({
           new Error(parseError ?? t("common.unexpectedError")),
           t("common.unexpectedError"),
         );
+      } else if (result.statedLinks.type === "not_stored") {
+        stellaToast.warning(t("internalLibrary.statedLinksNotStored"));
       } else if (parseStatus === "incomplete") {
         stellaToast.warning(title.trim() || t("internalLibrary.title"));
       } else {
@@ -878,7 +935,7 @@ export const LibraryImportStagingDialog = ({
       onClose();
     },
     onError: (error) => {
-      notifyUserError(error, t("common.unexpectedError"));
+      notifyUserError(error, t(importFailureMessage(error)));
     },
   });
 
@@ -886,21 +943,30 @@ export const LibraryImportStagingDialog = ({
     return null;
   }
 
-  const movePart = (index: number, delta: -1 | 1) => {
-    const target = index + delta;
-    if (target < 0 || target >= parts.length) {
-      return;
-    }
+  const dirty =
+    draftKey(openedDraft) !==
+    draftKey({
+      title,
+      people,
+      editionLabel,
+      publicationYear,
+      lawAsOf,
+      publisher,
+      publicationPlace,
+      isbn,
+      primaryActEli,
+      mode,
+      targetWork,
+      chosenEditionId,
+      parts,
+    });
+
+  const movePart = (from: number, to: number) => {
     setParts((current) => {
-      const next = [...current];
-      const item = next[index];
-      const other = next[target];
-      if (!item || !other) {
-        return current;
-      }
-      next[index] = other;
-      next[target] = item;
-      return next;
+      const moved = current.at(from);
+      return moved === undefined
+        ? current
+        : current.toSpliced(from, 1).toSpliced(to, 0, moved);
     });
   };
 
@@ -909,12 +975,25 @@ export const LibraryImportStagingDialog = ({
   };
 
   const statuteChip = formatStatuteEliChip(primaryActEli);
+  const firstPart = parts.at(0);
+  const firstFile =
+    firstPart === undefined ? undefined : preview.files[firstPart.fileIndex];
   const yearInvalid =
     mode !== "append_parts" &&
     readPublicationYear(publicationYear).type === "invalid";
+  const hasUnreadableBook = importLinks.files.some(
+    ({ report }) => report.type === "unreadable",
+  );
+  const isTargetMissing = lacksDestination(mode, targetWork, targetEditionId);
   const commitDisabledReason = () => {
     if (commitMutation.isPending) {
       return t("internalLibrary.importing");
+    }
+    if (hasUnreadableBook) {
+      return t("internalLibrary.bookUnreadable");
+    }
+    if (isTargetMissing) {
+      return t("internalLibrary.existingWorkLabel");
     }
     return yearInvalid
       ? t("internalLibrary.yearLabel")
@@ -931,6 +1010,7 @@ export const LibraryImportStagingDialog = ({
       open
     >
       <DialogPopup className="max-w-3xl">
+        <DialogFormState dirty={dirty} submitting={commitMutation.isPending} />
         <DialogHeader>
           <div className="flex items-center gap-2">
             <SparklesIcon className="text-primary size-4" />
@@ -946,47 +1026,8 @@ export const LibraryImportStagingDialog = ({
         <DialogPanel>
           <div className="flex flex-col gap-5">
             <StagingSkippedFiles names={preview.skippedNames} />
-            <StagingDestinationSection
-              existingWorks={existingWorks}
-              mode={mode}
-              onModeChange={setMode}
-              onTargetEditionChange={setTargetEditionId}
-              onTargetWorkChange={(nextWorkId) => {
-                setTargetWorkId(nextWorkId);
-                const matched = existingWorks.find((w) => w.id === nextWorkId);
-                setTargetEditionId(matched?.editions.at(0)?.id ?? "");
-              }}
-              partsCount={parts.length}
-              suggestedTarget={initialGroup.suggestedTarget}
-              targetEditionId={targetEditionId}
-              targetWorkId={targetWorkId}
-            />
-
-            {mode !== "append_parts" ? (
-              <StagingMetadataFields
-                authorsInput={authorsInput}
-                editionLabel={editionLabel}
-                isbn={isbn}
-                lawAsOf={lawAsOf}
-                mode={mode}
-                onAuthorsChange={setAuthorsInput}
-                onEditionLabelChange={setEditionLabel}
-                onIsbnChange={setIsbn}
-                onLawAsOfChange={setLawAsOf}
-                onPrimaryActEliChange={setPrimaryActEli}
-                onPublicationYearChange={setPublicationYear}
-                onPublisherChange={setPublisher}
-                onTitleChange={setTitle}
-                primaryActEli={primaryActEli}
-                publicationYear={publicationYear}
-                publisher={publisher}
-                statuteChip={statuteChip}
-                title={title}
-                titleSource={initialGroup.titleSource}
-              />
-            ) : null}
-
             <StagingPartsSection
+              followingRef={afterPartsRef}
               onMovePart={movePart}
               onRemovePart={removePart}
               onRenamePart={(idx, nextLabel) => {
@@ -999,6 +1040,68 @@ export const LibraryImportStagingDialog = ({
               parts={parts}
               warnings={initialGroup.warnings}
             />
+            <div className="flex flex-col gap-5" ref={afterPartsRef}>
+              {parts.some(({ filename }) => isMarkdownBook(filename)) ? null : (
+                <ConvertSourceRow />
+              )}
+              <StatedLinksReport
+                files={importLinks.files}
+                status={importLinks.status}
+              />
+              <StagingDestinationSection
+                isLibraryEmpty={isLibraryEmpty}
+                mode={mode}
+                onModeChange={setMode}
+                onTargetEditionChange={destination.chooseEdition}
+                onTargetWorkChange={destination.chooseWork}
+                organizationId={organizationId}
+                partsCount={parts.length}
+                suggestedTarget={initialGroup.suggestedTarget}
+                targetEditionId={targetEditionId}
+                targetWork={targetWork}
+              />
+
+              {mode !== "append_parts" ? (
+                <StagingMetadataFields
+                  people={people}
+                  publicationPlace={publicationPlace}
+                  titlePage={
+                    firstFile === undefined ? null : (
+                      <TitlePageProposal
+                        file={firstFile}
+                        onUse={(proposal) => {
+                          if (proposal.contributors.length > 0) {
+                            setPeople(rowsOf(proposal.contributors));
+                          }
+                          if (proposal.publicationPlace !== null) {
+                            setPublicationPlace(proposal.publicationPlace);
+                          }
+                        }}
+                      />
+                    )
+                  }
+                  editionLabel={editionLabel}
+                  isbn={isbn}
+                  lawAsOf={lawAsOf}
+                  mode={mode}
+                  onPeopleChange={setPeople}
+                  onPlaceChange={setPublicationPlace}
+                  onEditionLabelChange={setEditionLabel}
+                  onIsbnChange={setIsbn}
+                  onLawAsOfChange={setLawAsOf}
+                  onPrimaryActEliChange={setPrimaryActEli}
+                  onPublicationYearChange={setPublicationYear}
+                  onPublisherChange={setPublisher}
+                  onTitleChange={setTitle}
+                  primaryActEli={primaryActEli}
+                  publicationYear={publicationYear}
+                  publisher={publisher}
+                  statuteChip={statuteChip}
+                  title={title}
+                  titleSource={initialGroup.titleSource}
+                />
+              ) : null}
+            </div>
           </div>
         </DialogPanel>
 
@@ -1011,6 +1114,8 @@ export const LibraryImportStagingDialog = ({
               commitMutation.isPending ||
               parts.length === 0 ||
               yearInvalid ||
+              hasUnreadableBook ||
+              isTargetMissing ||
               (mode === "new_work" && title.trim().length === 0)
             }
             disabledReason={commitDisabledReason()}

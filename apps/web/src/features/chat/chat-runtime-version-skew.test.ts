@@ -13,6 +13,7 @@ import {
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import { createManualScheduler } from "@/features/chat/chat-runtime-scheduler.test-support";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -163,6 +164,7 @@ const readTurn = async (events: readonly StreamEvent[]): Promise<Turn> => {
   const errors: Error[] = [];
   const scheduler = createManualScheduler();
   const runtime = createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
     context: undefined,
     initialMessages: [],

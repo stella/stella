@@ -290,14 +290,17 @@ test.each([
     answerLeave(answer, memberships);
     const completed = mount();
     await confirmLeaving();
-    await waitFor(() =>
-      answer === "lost"
-        ? expect(toastTitles()).toHaveLength(1)
-        : expect(screen.getByRole("alert").textContent).toContain(
-            messages.errors.actionFailed,
-          ),
-    );
-    expect(toastTitles()).not.toContain(messages.admin.organizationLeft);
+    const alert = await screen.findByRole("alert");
+    if (answer === "lost") {
+      expect(screen.getByRole("alertdialog").contains(alert)).toBe(true);
+    } else {
+      // A refusal ends the question, and the section says why.
+      expect(alert.textContent).toContain(messages.errors.actionFailed);
+      await waitFor(() =>
+        expect(screen.queryByRole("alertdialog") === null).toBe(true),
+      );
+    }
+    expect(toastTitles()).toEqual([]);
     expect(completed()).toBe(0);
   },
 );

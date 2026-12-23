@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -21,6 +22,8 @@ import {
   apiDeclarationCacheInputs,
   emitApiTypecheckDeclarations,
   missingDeclarationCacheInputs,
+  moduleTargetReader,
+  readApiModule,
   regenerateApiDeclarationSurface,
   typescriptModuleReferences,
   writeApiDeclarationSurface,
@@ -848,4 +851,50 @@ test("reads a JSON module in the program as referencing nothing", () => {
       "/repo/src/index.ts",
     ),
   ).toEqual({ imports: new Set(["./a", "./b"]), dynamic: true });
+});
+
+test("a module is read once per text and again after any edit", () => {
+  const file = "/repo/apps/api/src/reader-fixture.ts";
+  const plain = 'export { value } from "./first";';
+  const first = readApiModule(file, plain);
+  expect(readApiModule(file, plain)).toBe(first);
+  expect([...first.imports]).toEqual(["./first"]);
+  expect(first.runtimeBoundary).toBe(false);
+  // The same name with other text must not keep the earlier answer.
+  const boundary = readApiModule(
+    file,
+    'import { routes } from "@/api/http/route"; export const all = routes(); void import(all);',
+  );
+  expect([...boundary.imports]).toEqual(["@/api/http/route"]);
+  expect(boundary).toMatchObject({ dynamic: true, runtimeBoundary: true });
+  // A module may share its name with a property every object has.
+  expect(
+    readApiModule(file, 'import { value } from "./constructor"; void value;')
+      .runtimeBoundary,
+  ).toBe(false);
+  // The same text under another name is another module.
+  expect(
+    readApiModule("/repo/apps/api/src/lib/auth.ts", plain).runtimeBoundary,
+  ).toBe(true);
+});
+
+test("a specifier is resolved once per directory, including a miss", async () => {
+  const asked: string[] = [];
+  const target = import.meta.path;
+  const read = moduleTargetReader({
+    resolveModuleName: async (specifier, directory) => {
+      asked.push(`${directory} ${specifier}`);
+      return await Promise.resolve(
+        specifier === "./here"
+          ? { resolvedModule: { resolvedFileName: target } }
+          : {},
+      );
+    },
+  });
+  for (let round = 0; round < 2; round += 1) {
+    expect(await read("./here", "/a")).toBe(realpathSync(target));
+    expect(await read("./here", "/b")).toBe(realpathSync(target));
+    expect(await read("./missing", "/a")).toBeUndefined();
+  }
+  expect(asked).toEqual(["/a ./here", "/b ./here", "/a ./missing"]);
 });

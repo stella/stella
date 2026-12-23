@@ -122,6 +122,7 @@
       "title": "Rediģēt ziņu"
     },
     "elsewhereBrowser": "Šis solis darbojas jūsu datora pārlūkā, ar stella paplašinājumu. Lai to pabeigtu, atveriet šo sarunu tur, stella.",
+    "elsewhereComputer": "Šī darbība ir no izpildes jūsu datorā, kas jau ir beigusies, tāpēc uz to nevar atbildēt. Apturiet to un nosūtiet jaunu ziņojumu.",
     "elsewhereConnector": "Šis solis pievieno lietotni. Drošības dēļ lietotnes pievieno stella datorā, nevis lietotnē.",
     "elsewhereReview": "Pārskatiet ierosinātās izmaiņas dokumentu redaktorā. Pēc tam atgriezieties šeit un atsvaidziniet sarunu.",
     "elsewhereSecret": "Šim solim nepieciešama atslēga. Drošības dēļ atslēgas pievieno stella datorā, nevis lietotnē.",
@@ -295,6 +296,7 @@
     "questionDismiss": "Noraidīt un apturēt",
     "questionOwnWords": "Rakstīt savu",
     "questionPlaceholder": "Jūsu atbilde",
+    "questionReplyPlaceholder": "Atbildiet vai izvēlieties variantu augstāk",
     "questionSecretPlaceholder": "Jūsu atbilde paliks paslēpta",
     "questionSelectAll": "Atlasīt visus",
     "questionShowOptions": "Rādīt iespējas",
@@ -328,6 +330,14 @@
     "reasoning": "Argumentācija",
     "refreshChat": "Atsvaidzināt sarunu",
     "removeAttachment": "Noņemt {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Jūsu atbilde, iespējams, ir saņemta. Pirms sūtāt vēlreiz, pārbaudiet sarunu.",
+      "notSent": "Jūsu atbilde netika nosūtīta. Mēģiniet vēlreiz.",
+      "partialNotTaken": "Šī stella desktop versija pieņem tikai atbildes uz visiem jautājumiem uzreiz. Atjauniniet stella desktop vai atbildiet uz katru kartītes jautājumu.",
+      "questionClosed": "Šis jautājums vairs nav atvērts, tāpēc jūsu atbilde netika nosūtīta.",
+      "secretInCard": "Kartīte prasa slepenu informāciju. Ievadiet to kartītē; jūsu ziņa netika nosūtīta.",
+      "tooLong": "Jūsu ziņa ir pārāk gara, lai atbildētu uz šo jautājumu. Saīsiniet to un nosūtiet vēlreiz."
+    },
     "resend": "Nosūtīt vēlreiz",
     "retry": "Mēģināt vēlreiz",
     "runBanner": {
@@ -338,6 +348,7 @@
     "runsLoadFailed": "Neizdevās pārbaudīt, kuras sarunas gaida jūs.",
     "scanDocument": "Skenēt dokumentu",
     "search": "Meklēt tērzēšanas",
+    "secretAnswer": "Atbilde ir paslēpta",
     "sections": {
       "earlier": "Agrāk",
       "needsYou": "Gaida jūs",
@@ -426,10 +437,12 @@
       "notTaken": "Aģents pašlaik nevarēja pieņemt jūsu ziņu.",
       "queuedMessageChanged": "Ziņa ir mainīta vai vairs nav rindā, tāpēc aģents to nesaņēma.",
       "runFull": "Aģents pašlaik nevar pieņemt vairāk ziņu.",
-      "turnNotRunning": "Aģents pašlaik nestrādā."
+      "turnNotRunning": "Aģents pašlaik nestrādā.",
+      "unconfirmed": "Aģents, iespējams, nesaņēma jūsu ziņu. Pirms sūtāt vēlreiz, pārbaudiet tā atbildi."
     },
     "stepCount": "{count, plural, zero {# soļu} one {# solis} other {# soļi}}",
     "stop": "Apturēt",
+    "stopFailed": "Atbildi neizdevās apturēt. Mēģiniet vēlreiz.",
     "submitAnswers": "Iesniegt atbildes",
     "takePhoto": "Uzņemt fotoattēlu",
     "threadLoadFailed": "Šo sarunu neizdevās ielādēt.",
@@ -1183,6 +1196,7 @@
     "dictationEnabled": "Diktēšana šajā ierīcē",
     "dictationEnabledHint": "Parāda mikrofona pogu ziņojuma laukā šajā ierīcē.",
     "dictationLearnedDelete": "Dzēst stella apgūto",
+    "dictationLearnedDeleteMessage": "Tiek dzēsti visi no jūsu labojumiem apgūtie labojumi, arī tie, kas vēl tiek apgūti. Šo darbību nevar atsaukt.",
     "dictationLearnedEmpty": "Vēl nekas nav apgūts.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Ja diktēta vārda vai nosaukuma rakstību divreiz izlabojat vienādi, stella turpmākajos diktējumos to rakstīs tā. Tiek sinhronizēts ar jūsu citām ierīcēm; to redzat tikai jūs.",
@@ -1245,7 +1259,6 @@
       "failed": "Pieslēgšanās netika pabeigta. Mēģiniet vēlreiz.",
       "unreachable": "Šajā adresē neatbildēja neviens stella serveris."
     },
-    "headline": "Skaidrība ikvienā lietā.",
     "options": "Pierakstīšanās iespējas",
     "serverDescription": "Lietotne pierakstās stella. Norādiet citu serveri tikai tad, ja jūsu organizācijai ir savs.",
     "serverLabel": "Servera adrese",
@@ -1375,6 +1388,8 @@
     "changeFailed": "Taimeri neizdevās mainīt. Mēģiniet vēlreiz.",
     "description": "Pie kā strādājat?",
     "discard": "Atmest",
+    "discardMessage": "Tas noņems taimeri un tā reģistrēto laiku, nesaglabājot laika ierakstu.",
+    "discardTitle": "Atmest šo taimeri?",
     "emptyDescription": "Sāciet taimeri ar + un beigās saglabājiet to kā laika ierakstu.",
     "emptyTitle": "Nav taimeru",
     "loadFailed": "Jūsu taimerus neizdevās ielādēt.",

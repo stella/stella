@@ -10,6 +10,11 @@ import * as v from "valibot";
 
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
 import type { ChatLocalRunToolNamedBy } from "@stll/api-contract/chat-local-run-request";
+import {
+  spelledOutName,
+  spelledOutText,
+  spelledOutValue,
+} from "@stll/api-contract/chat-local-run-shown-text";
 import { chatLocalRunApprovalMessage } from "@stll/api-contract/chat-local-run-tool";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import {
@@ -27,7 +32,6 @@ import type {
   AskedAction,
   TouchedPath,
 } from "./approval-paths";
-import { spelledOutName, spelledOutText, spelledOutValue } from "./shown-text";
 import type { HarnessStepOutput } from "./step-output";
 
 type DesktopRunnerApprovalDecision =
@@ -142,6 +146,12 @@ export type HarnessToolCall = {
   id: string;
   name: string;
   input: unknown;
+  /**
+   * Set where the stella server serves the call, whatever its name: decided
+   * by the server the harness named (`mcpToolCall`), so it holds for a tool
+   * this build does not know. Absent for a connector's tool and a native step.
+   */
+  servedBy?: "stella";
   /**
    * What the harness asked of a native tool whose record leaves it out, such
    * as the file a read opened. It stays in this process: only the skill filter

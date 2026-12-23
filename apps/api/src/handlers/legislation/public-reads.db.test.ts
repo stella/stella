@@ -39,27 +39,34 @@ import {
   listStatutesHandler,
 } from "@/api/handlers/legislation/list";
 import { readProvisionHistoryHandler } from "@/api/handlers/legislation/provision-history";
+import { createResolveStatutes } from "@/api/handlers/legislation/public-resolve";
 import { resolveStatutesHandler } from "@/api/handlers/legislation/resolve";
 import {
   readLegislationShelf,
   readLegislationShelfHandler,
 } from "@/api/handlers/legislation/shelf";
 import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
+import { createHttpApp } from "@/api/http/app";
+import { routes } from "@/api/http/route";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { PAGINATION_CURSOR_MAX_CHARS } from "@/api/lib/custom-schema";
 import { refreshLegislationFacetCounts } from "@/api/lib/legal-search/legislation-facet-refresh";
+import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type {
+  LegislationPublicReadDb,
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
+import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
 } from "@/api/lib/pagination";
 import { legalDayFromToday } from "@/api/tests/helpers/legal-day";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
+import { serveForTest } from "@/api/tests/helpers/test-server";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -75,7 +82,7 @@ const readLegislationFacets = async (
 // one that only opens in the future.
 
 let client: Awaited<ReturnType<typeof createTestPglite>> | undefined;
-let legislationDb: LegislationReadDb;
+let legislationDb: LegislationPublicReadDb;
 let shelfDb: LegislationReadDb;
 let shelfClient: Awaited<ReturnType<typeof createTestPglite>> | undefined;
 let historyDb: LegislationReadDb;
@@ -500,7 +507,7 @@ beforeAll(
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- embedded role transaction stands in for LegislationReadTransaction
             await read(tx as unknown as LegislationReadTransaction),
         );
-    legislationDb = readDb(db);
+    legislationDb = Object.assign(readDb(db), legislationPublicReadDb);
 
     // The shelf owns a separate fixture so both suites exercise an admitted
     // country without changing the listing's cursor ordering.
@@ -1982,6 +1989,33 @@ describe("batched point-in-time statute resolve", () => {
         statute: expect.objectContaining({ id: labourCode, country: "CZE" }),
       }),
     ]);
+  });
+
+  // The route declares a read, so the test database refuses any write it makes.
+  test("the public route answers the batch and only reads", async () => {
+    await using server = serveForTest(
+      createHttpApp({
+        routes: routes({
+          "/law/statutes/resolve": {
+            POST: createResolveStatutes(legislationDb),
+          },
+        }),
+        middleware: [errorBoundary],
+      }),
+    );
+    const response = await server.fetch(
+      new Request("http://localhost/law/statutes/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          works: [{ country: "CZE", eli: civilCode, asOf: "2021-01-01" }],
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      items: [{ statute: { id: civilCodeCurrent } }],
+    });
   });
 
   test("an empty batch answers empty", async () => {

@@ -22,6 +22,10 @@ import {
   CASE_LAW_SOURCE_ROWS_BOUND,
   CASE_LAW_SOURCE_ROWS_INVARIANT,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  getPublisherRequestGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { printError } from "@stll/errors";
 
 import { caseLawSources } from "@/api/db/schema";
@@ -32,6 +36,7 @@ import {
   SOURCE_REPORT_FEATURE,
   sourceRegistryMembership,
 } from "@/api/lib/legal-search/source-registry-membership";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { getSourceTotal } from "@/api/scripts/adapter-health-publisher";
 import {
   CHECKED_FIELDS,
@@ -43,9 +48,14 @@ import {
   stuckSyncIssue,
 } from "@/api/scripts/adapter-stuck";
 
+// An importer keeps the gate its own process registered.
+if (import.meta.main) {
+  registerSharedPublisherGate();
+}
+
 // This tool only reads; the read-only session makes that a property of every
 // transaction rather than a promise, and takes no maintenance lane.
-const { rootDb } = await openCaseLawReadOnlySession();
+const { rootDb } = await openCaseLawReadOnlySession({ reads: "whole-table" });
 // ── Types ───────────────────────────────────────────────
 
 type FieldCoverage = {
@@ -100,12 +110,12 @@ type AdapterReport = {
     pct: number;
   };
 
-  /** Search index coverage. */
+  /** Postgres search projection coverage; null where no provider searches it. */
   searchIndex: {
     indexed: number;
     notIndexed: number;
     pct: number;
-  };
+  } | null;
 
   /** Citation stats. */
   citations: {
@@ -236,9 +246,30 @@ const parseFieldCoverage = (
 
 // ── Main ────────────────────────────────────────────────
 
+const searchIndexCoverage = (
+  indexed: number | null,
+  total: number,
+): AdapterReport["searchIndex"] =>
+  indexed === null
+    ? null
+    : {
+        indexed,
+        notIndexed: total - indexed,
+        pct: total > 0 ? Math.round((indexed / total) * 1000) / 10 : 0,
+      };
+
+const searchIndexIssue = (
+  coverage: AdapterReport["searchIndex"],
+  total: number,
+): string | null =>
+  coverage !== null && total > 100 && coverage.pct < 90
+    ? `Search index gap: ${coverage.pct}% indexed`
+    : null;
+
 const buildReport = async (
   windowHours: number,
   scope: ReportScope,
+  publisherGate: RegisteredPublisherGate,
 ): Promise<HealthReport> => {
   const now = new Date();
   const sinceDate = new Date(now.getTime() - windowHours * 3_600_000);
@@ -263,19 +294,15 @@ const buildReport = async (
       sourceId: source.id,
       sinceDate,
     });
-    const remoteTotalOutcome = await getSourceTotal(
-      source.adapterKey,
-      undefined,
-      source.reportedTotal,
-    );
+    const remoteTotalOutcome = await getSourceTotal(source.adapterKey, {
+      publisherGate,
+      recordedTotal: source.reportedTotal,
+    });
     const remoteTotal =
       remoteTotalOutcome.status === "ok" ? remoteTotalOutcome.total : null;
     const total = metrics.total;
     const inserted = metrics.inserted;
-    const si = {
-      indexed: metrics.indexed,
-      notIndexed: total - metrics.indexed,
-    };
+    const searchIndex = searchIndexCoverage(metrics.indexed, total);
     const cit = {
       total: metrics.citationTotal,
       resolved: metrics.citationResolved,
@@ -333,11 +360,9 @@ const buildReport = async (
       issues.push(`Low fulltext coverage: ${ftPct}%`);
     }
 
-    const siTotal = si.indexed + si.notIndexed;
-    const siPct =
-      siTotal > 0 ? Math.round((si.indexed / siTotal) * 1000) / 10 : 0;
-    if (total > 100 && siPct < 90) {
-      issues.push(`Search index gap: ${siPct}% indexed`);
+    const searchIndexGap = searchIndexIssue(searchIndex, total);
+    if (searchIndexGap !== null) {
+      issues.push(searchIndexGap);
     }
 
     if (!source.enabled && total > 0) {
@@ -387,11 +412,7 @@ const buildReport = async (
         withoutFulltext,
         pct: ftPct,
       },
-      searchIndex: {
-        indexed: si.indexed,
-        notIndexed: si.notIndexed,
-        pct: siPct,
-      },
+      searchIndex,
       citations: {
         total: cit.total,
         resolved: cit.resolved,
@@ -470,10 +491,10 @@ const formatTable = (report: HealthReport): string => {
     lines.push(
       `  Decisions: ${a.totalDecisions.toLocaleString()}${remoteSuffix} | Growth: +${a.growth.inserted.toLocaleString()} (${a.growth.perHour}/h)`,
     );
+    const searchPart =
+      a.searchIndex === null ? "" : ` | Search: ${a.searchIndex.pct}%`;
     lines.push(
-      `  Fulltext: ${a.fulltext.pct}%` +
-        ` | Search: ${a.searchIndex.pct}%` +
-        ` | Citations: ${a.citations.total.toLocaleString()}` +
+      `  Fulltext: ${a.fulltext.pct}%${searchPart} | Citations: ${a.citations.total.toLocaleString()}` +
         ` (${a.citations.resolutionPct}% resolved)`,
     );
     lines.push(
@@ -517,7 +538,11 @@ if (import.meta.main) {
   const windowHours = parseWindowArg(args);
 
   try {
-    const report = await buildReport(windowHours, parseReportScope(args));
+    const report = await buildReport(
+      windowHours,
+      parseReportScope(args),
+      getPublisherRequestGate(),
+    );
 
     if (jsonMode) {
       console.log(JSON.stringify(report, null, 2));

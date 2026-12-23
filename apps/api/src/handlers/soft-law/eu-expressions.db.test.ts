@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { Buffer } from "node:buffer";
 
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+
 import { stellaPublicLawReader } from "@/api/db/rls";
 import {
   softLawDocumentLocators,
@@ -166,6 +168,7 @@ if (!databaseUrl || !enabled) {
           extractions: Readonly<Record<string, ExtractionState>>,
         ) =>
           await runSoftLawIngestion({
+            publisherGate: getPublisherRequestGate(),
             sourceId,
             adapter: {
               ...adapter(
@@ -293,6 +296,7 @@ if (!databaseUrl || !enabled) {
           extraction?: ExtractionState,
         ) =>
           await runSoftLawIngestion({
+            publisherGate: getPublisherRequestGate(),
             sourceId,
             adapter: { ...adapter(entries, extraction), key: adapterKey },
             scopedDb: async (work) => await db.transaction(work),

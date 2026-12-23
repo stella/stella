@@ -633,6 +633,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:fetch"],
   },
   {
+    path: "apps/web/src/tear/chat-question-answers.tear.ts",
+    class: "package-owned-client",
+    reason:
+      "Replaces the page's fetch with the model's server for one run; it sends none.",
+    transports: ["global:fetch"],
+  },
+  {
     path: "apps/web/src/testing/dom-network-guard.ts",
     class: "package-owned-client",
     reason:
@@ -883,6 +890,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     reason:
       "Sends Docker API requests over the configured Unix socket with existing cancellation deadlines.",
     transports: ["global:fetch"],
+  },
+  {
+    path: "packages/agent-engine/src/harness/stella-tools.ts",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Reads the tool list of the run's own stella MCP server through the sidecar's loopback proxy.",
+    transports: ["module:@stll/fetch"],
   },
   {
     path: "packages/agent-engine/src/sidecar/attachments.ts",

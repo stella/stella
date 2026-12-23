@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 
 import { SELLER_LOGO_INVALID_REASON } from "@stll/api-contract/seller-logo";
+import { readImageHeader } from "@stll/pdf-engine/image-header";
 
-import { readImageHeader } from "@/api/lib/files/image-header";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 import { prepareSellerLogo } from "./prepare-logo";

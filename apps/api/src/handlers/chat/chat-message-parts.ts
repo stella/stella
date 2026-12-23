@@ -2479,30 +2479,10 @@ export const mergeAnonRestorations = (
   return { conflicts, restorations: { pairs } };
 };
 
-const isChatMessageMetadataEmpty = (metadata: ChatMessageMetadata): boolean =>
-  metadata.activeDraftContext === undefined &&
-  metadata.anonRestorations === undefined &&
-  metadata.answerQuotes === undefined &&
-  metadata.skillLawNotices === undefined &&
-  metadata.pendingLawSkillIds === undefined &&
-  metadata.contextNotice === undefined &&
-  metadata.localFilesUndone === undefined &&
-  metadata.localRunContext === undefined &&
-  metadata.localRunModel === undefined &&
-  metadata.localRunFilesNotShared === undefined &&
-  metadata.localRunRequests === undefined &&
-  metadata.localRunNotices === undefined &&
-  metadata.mentions === undefined &&
-  metadata.refContext === undefined &&
-  metadata.refEncoding === undefined &&
-  metadata.resumeSnapshot === undefined &&
-  metadata.serverProvenance === undefined &&
-  metadata.sourceDocuments === undefined &&
-  metadata.turnOutcome === undefined &&
-  metadata.turnSpend === undefined &&
-  metadata.turnTiming === undefined &&
-  metadata.turnModel === undefined &&
-  metadata.usage === undefined;
+/** Whether `metadata` says nothing: a message is then kept without any. */
+export const isChatMessageMetadataEmpty = (
+  metadata: ChatMessageMetadata,
+): boolean => Object.values(metadata).every((value) => value === undefined);
 
 const stringifyToolPayload = (value: unknown): unknown => JSON.stringify(value);
 

@@ -9,6 +9,7 @@ import {
   agentSkills,
   RESERVED_AGENT_SKILL_COMMANDS,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   loadManagedSkill,
@@ -16,36 +17,47 @@ import {
 } from "@/api/handlers/skills/managed-skill";
 import { tSkillInvocation } from "@/api/handlers/skills/skill-invocation-schema";
 import { uniqueSlug } from "@/api/handlers/skills/slug";
-import type { SkillSlug } from "@/api/handlers/skills/slug";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { AuditedSkillBody } from "@/api/lib/agent-skills/audited-body";
+import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import {
-  prepareSkillCitations,
-  rewriteSkillCitations,
-} from "@/api/lib/agent-skills/citations";
-import { skillContentHashAfter } from "@/api/lib/agent-skills/content-hash";
+  expectedCopyVersionSchema,
+  skillConflict,
+} from "@/api/lib/agent-skills/copy-version";
+import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import {
+  publishSkillFolder,
+  skillNameTaken,
+} from "@/api/lib/agent-skills/publish-draft";
+import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
+import {
+  type SkillTextChanges,
+  type WorkingSkillFolder,
+  writeSkillFolder,
+} from "@/api/lib/agent-skills/skill-folder-write";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import {
-  withAggregateRowQuery,
-  withAggregateSavepoint,
-} from "@/api/lib/db/aggregate-lock";
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  type AuditRecorder,
+} from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
+import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { includes } from "@/api/lib/type-guards";
-import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const updateSkillParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
 });
 
 const updateSkillBodySchema = v.object({
-  expectedUpdatedAt: expectedUpdatedAtSchema,
+  expectedCopyVersion: expectedCopyVersionSchema,
   enabled: v.optional(v.boolean()),
   invocation: v.optional(tSkillInvocation()),
   name: v.optional(displayNameSchema({ maxLength: 64 })),
@@ -76,17 +88,20 @@ const updateSkillBodySchema = v.object({
 
 const config = {
   effect: "write",
-  contract: "replace",
+  // Only the fields sent change. New text is written over the copy it was
+  // typed into, compared under the skill's lock; a switch that changes no text
+  // is not.
+  contract: "patch",
   aggregateMutation: { type: "aggregate", aggregates: ["agentSkill"] },
-  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
+    "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. " +
     "Change an agent skill: enable or disable it, set its invocation (`auto`: " +
     "the assistant may use it on its own; `manual`: only when the user " +
     "invokes it), or edit its name, description, instruction body, version, " +
     "or slash command. Pass command as null to clear it; at least one field " +
     "is required. Enabling, disabling and the invocation work on any skill " +
-    "you may manage, but editing the content of a bundled skill is refused. " +
+    "you may manage, apply at once and return the copyVersion you sent, but editing the content of a bundled skill is refused. " +
+    "Edits of a published skill go to its draft until skills.publish; enabling an unpublished skill publishes it. " +
     "A rename derives a new unique slug from the " +
     "name; a command already taken in the organization is a 409.",
   permissions: { agentSkill: ["update"] },
@@ -100,18 +115,6 @@ const config = {
   params: updateSkillParamsSchema,
   body: updateSkillBodySchema,
 } satisfies HandlerConfig;
-
-type SkillUpdateFields = {
-  body?: string;
-  contentHash?: string;
-  description?: string;
-  enabled?: boolean;
-  invocation?: AgentSkillInvocation;
-  name?: string;
-  slug?: SkillSlug;
-  version?: string | null;
-  command?: string | null;
-};
 
 type SkillUpdateChange<T> = { old: T; new: T };
 
@@ -148,8 +151,10 @@ type SkillUpdateBody = {
 };
 
 type SkillUpdateDiff = {
-  updates: SkillUpdateFields;
   changes: SkillUpdateChanges;
+  /** Settings of the skill itself: they apply at once, never in a draft. */
+  control: { enabled?: boolean; invocation?: AgentSkillInvocation };
+  text: SkillTextChanges;
 };
 
 const validateRequestedCommand = (
@@ -182,24 +187,25 @@ const buildSkillUpdateDiff = (
   body: SkillUpdateBody,
   existing: SkillUpdateExisting,
 ): SkillUpdateDiff => {
-  const updates: SkillUpdateFields = {};
+  const control: SkillUpdateDiff["control"] = {};
+  const text: SkillTextChanges = {};
   const changes: SkillUpdateChanges = {};
 
   if (body.enabled !== undefined && body.enabled !== existing.enabled) {
-    updates.enabled = body.enabled;
+    control.enabled = body.enabled;
     changes.enabled = { old: existing.enabled, new: body.enabled };
   }
   if (
     body.invocation !== undefined &&
     body.invocation !== existing.invocation
   ) {
-    updates.invocation = body.invocation;
+    control.invocation = body.invocation;
     changes.invocation = { old: existing.invocation, new: body.invocation };
   }
   if (body.name !== undefined && body.name !== existing.name) {
     const slug = uniqueSlug(body.name);
-    updates.name = body.name;
-    updates.slug = slug;
+    text.name = body.name;
+    text.slug = slug;
     changes.name = { old: existing.name, new: body.name };
     changes.slug = { old: existing.slug, new: slug };
   }
@@ -207,30 +213,144 @@ const buildSkillUpdateDiff = (
     body.description !== undefined &&
     body.description !== existing.description
   ) {
-    updates.description = body.description;
+    text.description = body.description;
     changes.description = {
       old: existing.description,
       new: body.description,
     };
   }
   if (body.body !== undefined && body.body !== existing.body) {
-    updates.body = body.body;
+    text.body = body.body;
     changes.body = {
       old: auditedSkillBody(existing.body),
       new: auditedSkillBody(body.body),
     };
   }
   if (body.version !== undefined && body.version !== existing.version) {
-    updates.version = body.version;
+    text.version = body.version;
     changes.version = { old: existing.version, new: body.version };
   }
   if (body.command !== undefined && body.command !== existing.command) {
-    updates.command = body.command;
+    text.command = body.command;
     changes.command = { old: existing.command, new: body.command };
   }
 
-  return { updates, changes };
+  return { changes, control, text };
 };
+
+type SaveSkillUpdateOptions = SkillUpdateDiff & {
+  editorId: SafeId<"user">;
+  folder: WorkingSkillFolder;
+  prepared: Awaited<ReturnType<typeof prepareSkillCitations>> | undefined;
+  recordAuditEvent: AuditRecorder;
+};
+
+const saveSkillUpdate = async (
+  tx: Transaction,
+  {
+    changes,
+    control,
+    editorId,
+    folder,
+    prepared,
+    recordAuditEvent,
+    text,
+  }: SaveSkillUpdateOptions,
+): Promise<Result<void, HandlerError>> => {
+  const skillId = folder.published.id;
+  const { slug } = folder.published;
+  const { enabled, invocation, ...textChanges } = changes;
+  // Turning on a skill nobody has published yet publishes it, after the
+  // text this call saves with it.
+  const publishes =
+    control.enabled === true && folder.published.publication === "unpublished";
+  const settings = publishes ? { ...control, enabled: undefined } : control;
+  let current = folder;
+  if (settings.enabled !== undefined || settings.invocation !== undefined) {
+    const [row] = await tx
+      .update(agentSkills)
+      .set({
+        enabled: settings.enabled,
+        invocation: settings.invocation,
+        updatedBy: editorId,
+      })
+      .where(eq(agentSkills.id, skillId))
+      .returning();
+    const published = row ?? panic("Locked skill disappeared during update");
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+      resourceId: skillId,
+      changes: {
+        ...(enabled === undefined || publishes ? {} : { enabled }),
+        ...(invocation === undefined ? {} : { invocation }),
+      },
+      metadata: { slug },
+    });
+    current = { ...folder, published };
+  }
+  const saved = await writeSkillFolder(tx, current, {
+    audit: {
+      action: AUDIT_ACTION.UPDATE,
+      changes: textChanges,
+      metadata: {
+        slug:
+          folder.published.publication === "unpublished"
+            ? (text.slug ?? slug)
+            : slug,
+      },
+    },
+    changes: {
+      text: {
+        ...text,
+        // A SKILL.md saved to the draft may carry its own invocation; the
+        // setting made here replaces it.
+        ...(control.invocation === undefined
+          ? {}
+          : { invocation: control.invocation }),
+      },
+    },
+    editorId,
+    prepared,
+    recordAuditEvent,
+  });
+  if (Result.isError(saved)) {
+    return saved;
+  }
+  if (publishes) {
+    const released = await publishSkillFolder(tx, current, {
+      editorId,
+      onConflict: "refuse",
+      prepared: undefined,
+      recordAuditEvent,
+    });
+    if (Result.isError(released)) {
+      return released;
+    }
+  }
+  return Result.ok(undefined);
+};
+
+/** What the caller holds after the save, and when the skill last changed. */
+const savedSkillState = async (
+  tx: Transaction,
+  options: {
+    /** The caller's own version, when they need not have read the text. */
+    heldVersion: string | null;
+    organizationId: SafeId<"organization">;
+    skillId: SafeId<"agentSkill">;
+  },
+) =>
+  (
+    await readSkillFolder(tx, {
+      organizationId: options.organizationId,
+      skillId: options.skillId,
+      state: "draft",
+    })
+  ).map(({ copyVersion, skill }) => ({
+    copyVersion: options.heldVersion ?? copyVersion,
+    updatedAt: skill.updatedAt,
+  }));
 
 const updateSkill = createSafeRootHandler(
   config,
@@ -284,35 +404,31 @@ const updateSkill = createSafeRootHandler(
         : await prepareSkillCitations(body.body);
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
-        const acquisition = await withAggregateRowQuery({
-          aggregate: "agentSkill",
-          id: {
-            id: params.skillId,
-            organizationId: session.activeOrganizationId,
-          },
-          tx,
-          mode: "update",
-          select: (lockTx) => lockTx.select().from(agentSkills),
+        const locked = await lockSkillFolder(tx, {
+          organizationId: session.activeOrganizationId,
+          skillId: params.skillId,
         });
-        const existing = acquisition.rows.at(0);
-        if (!existing) {
-          return Result.err(
-            new HandlerError({ status: 404, message: "Skill not found" }),
-          );
+        if (Result.isError(locked)) {
+          return locked;
         }
-        const conflict = enforceWritePrecondition({
-          type: "updatedAt",
-          field: "expectedUpdatedAt",
-          storedUpdatedAt: existing.updatedAt,
-          expectedUpdatedAt: body.expectedUpdatedAt,
-          resource: "Skill",
-          recovery: "editor",
-        });
+        const folder = locked.value;
+        // Turning a skill on or off, or choosing its invocation, changes no
+        // text: it needs no read of the unpublished changes, unless it
+        // replaces one of them or publishes the skill for the first time.
+        const changesCopy =
+          hasMetadataEdit ||
+          (body.invocation !== undefined &&
+            folder.draft?.fields.invocation !== undefined) ||
+          (body.enabled === true &&
+            folder.published.publication === "unpublished");
+        const conflict = changesCopy
+          ? skillConflict(folder.copyVersion, body.expectedCopyVersion)
+          : null;
         if (conflict) {
           return Result.err(conflict);
         }
         const manager = requireSkillManager({
-          skill: existing,
+          skill: folder.published,
           memberRole,
           userId: user.id,
           action: "edit",
@@ -321,76 +437,53 @@ const updateSkill = createSafeRootHandler(
           return manager;
         }
         if (hasMetadataEdit) {
-          const editable = requireEditableSkillOrigin(existing.origin);
+          const editable = requireEditableSkillOrigin(folder.published.origin);
           if (Result.isError(editable)) {
             return editable;
           }
         }
 
-        const { updates, changes } = buildSkillUpdateDiff(body, existing);
-        if (Object.keys(updates).length === 0) {
-          return Result.ok(existing.updatedAt);
-        }
-
-        if (
-          updates.body !== undefined ||
-          updates.description !== undefined ||
-          updates.name !== undefined ||
-          updates.version !== undefined
-        ) {
-          updates.contentHash = await skillContentHashAfter(tx, {
+        const { changes, control, text } = buildSkillUpdateDiff(
+          body,
+          folder.skill,
+        );
+        const answer = async (answerTx: Transaction) =>
+          await savedSkillState(answerTx, {
+            heldVersion: changesCopy ? null : body.expectedCopyVersion,
+            organizationId: session.activeOrganizationId,
             skillId: params.skillId,
-            patch: updates,
           });
+        if (Object.keys(changes).length === 0) {
+          return await answer(tx);
         }
 
         const written = await Result.tryPromise(async () =>
-          withAggregateSavepoint(tx, async (innerTx) => {
-            const rows = await innerTx
-              .update(agentSkills)
-              .set({ ...updates, updatedBy: user.id })
-              .where(eq(agentSkills.id, params.skillId))
-              .returning({ updatedAt: agentSkills.updatedAt });
-            if (updates.body !== undefined && prepared !== undefined) {
-              await rewriteSkillCitations(innerTx, {
-                organizationId: session.activeOrganizationId,
-                skillId: params.skillId,
+          transactionResult(
+            async (run) => await withAggregateSavepoint(tx, run),
+            async (innerTx: Transaction) =>
+              await saveSkillUpdate(innerTx, {
+                changes,
+                control,
+                editorId: user.id,
+                folder,
                 prepared,
-              });
-            }
-            await recordAuditEvent(innerTx, {
-              action: AUDIT_ACTION.UPDATE,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: params.skillId,
-              changes,
-              metadata: { slug: updates.slug ?? existing.slug },
-            });
-            return (
-              rows.at(0)?.updatedAt ??
-              panic("Locked skill disappeared during update")
-            );
-          }),
+                recordAuditEvent,
+                text,
+              }),
+          ),
         );
-        if (
-          written.isErr() &&
-          !isPgError(written.error.cause, PG_ERROR.UNIQUE_VIOLATION)
-        ) {
+        if (written.isOk()) {
+          return Result.isError(written.value)
+            ? written.value
+            : await answer(tx);
+        }
+        if (!isPgError(written.error.cause, PG_ERROR.UNIQUE_VIOLATION)) {
           abortTransaction(written.error.cause);
         }
-        return written.mapError(
-          () =>
-            new HandlerError({
-              status: 409,
-              message:
-                typeof body.command === "string"
-                  ? `A skill with command "/${body.command}" already exists`
-                  : "A skill with the same name already exists",
-            }),
-        );
+        return Result.err(skillNameTaken(body.command ?? folder.skill.command));
       }),
     );
-    const updatedAt = yield* outcome;
-    return Result.ok({ id: params.skillId, updatedAt });
+    return Result.ok({ id: params.skillId, ...(yield* outcome) });
   },
 );
 

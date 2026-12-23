@@ -1,0 +1,42 @@
+{
+  "name": "@stll/citations",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Legal citations: decisions, statutes and literature formatted by one typed engine",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./citation-source": "./src/citation-source.ts",
+    "./citation-style": "./src/citation-style.ts",
+    "./citation-text": "./src/citation-text.ts",
+    "./format-citation": "./src/format-citation.ts",
+    "./national-decision": "./src/national-decision.ts",
+    "./national-statute": "./src/national-statute.ts",
+    "./primary-citation": "./src/primary-citation.ts",
+    "./quotation": "./src/quotation.ts",
+    "./quoted-copy": "./src/quoted-copy.ts"
+  },
+  "scripts": {
+    "clean": "git clean -xdf .cache .turbo node_modules",
+    "test": "bun test",
+    "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
+    "lint": "cd ../.. && bun scripts/lint.ts packages/citations",
+    "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/citations"
+  },
+  "dependencies": {
+    "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
+    "@stll/legal-ast": "workspace:*",
+    "@stll/locales": "workspace:*",
+    "@stll/time": "0.5.2",
+    "better-result": "catalog:"
+  },
+  "devDependencies": {
+    "@stll/property-testing": "workspace:*",
+    "@stll/typescript-config": "workspace:*",
+    "bun-types": "catalog:",
+    "fast-check": "catalog:"
+  }
+}

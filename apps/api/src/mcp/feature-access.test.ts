@@ -137,6 +137,7 @@ const contextFor = (
       refRegistry: createChatRefRegistry(),
       toolDefectMemo: createChatToolDefectMemo(),
       pinServerValidatedWorkspaceId: () => true,
+      withheldToolNames: [],
     }),
   );
   return { context, scopedDb, writeTools };

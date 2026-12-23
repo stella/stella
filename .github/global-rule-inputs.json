@@ -270,6 +270,7 @@
     "scripts/prove-unchanged-parser-output.ts",
     "scripts/publish-manifest.test.ts",
     "scripts/published-export-guards.test.ts",
+    "scripts/publisher-gate-scripts.test.ts",
     "scripts/pull-base-images.test.sh",
     "scripts/queue-authority.ts",
     "scripts/ratchet-derived-totals.test.ts",

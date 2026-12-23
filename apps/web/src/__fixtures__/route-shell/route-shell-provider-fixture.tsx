@@ -300,6 +300,8 @@ const installFixtureNetwork = () => {
     documentProcessingMode: "off",
     matterNumberPattern: "{year}/{number}",
     documentNamePattern: null,
+    citationStyle: null,
+    myCitationStyle: null,
     matterNumberPadding: 3,
     matterNumberingEnabled: true,
     notificationDetailsHidden: false,
@@ -416,7 +418,7 @@ const installFixtureNetwork = () => {
         if (new URL(url).searchParams.get("allowMissingThread") === "true") {
           return Response.json({
             access: { type: "owner" as const, sharing: "private" as const },
-            authorship: { type: "private" as const },
+            authorship: { type: "owner" as const },
             activeSkill: null,
             activeTurnId: null,
             activeTurnSteering: "not_steerable",

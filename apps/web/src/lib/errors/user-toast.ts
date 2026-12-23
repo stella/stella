@@ -58,6 +58,11 @@ type UserErrorToastOptions = Omit<
 };
 
 type WriteFailureOptions = UserErrorToastOptions & {
+  /**
+   * Shows the message in place; false leaves it to a toast. Notices with a step
+   * of their own, such as signing in again, stay toasts.
+   */
+  showInPlace?: (message: string) => boolean;
   /** A missing reply can mean a committed write. Avoid generic retry advice. */
   unconfirmedWriteMessage?: string;
 };
@@ -192,6 +197,7 @@ export const notifyUserError = <Cause>(
     feature,
     occurrence,
     routeTemplate,
+    showInPlace,
     toastId,
     unconfirmedWriteMessage,
     ...options
@@ -257,6 +263,12 @@ export const notifyUserError = <Cause>(
     }
     return false;
   }
+  if (showInPlace?.(title) === true) {
+    if (toastId !== undefined) {
+      stellaToast.close(toastId);
+    }
+    return true;
+  }
   // A provider refusal adds its setup fix; its own wording stays out of sight.
   const setupCode = providerDiagnosticFromThrown(error)?.code ?? null;
   const toast = {
@@ -277,6 +289,24 @@ export const notifyUserError = <Cause>(
   }
   stellaToast.add(toast);
   return true;
+};
+
+/**
+ * What `notifyUserError` would say, for the open dialog that shows it instead,
+ * or null when the failure raised a notice with a step of its own.
+ */
+export const describeUserError = <Cause>(
+  error: Cause & NamedCause<Cause>,
+  fallback: string,
+): string | null => {
+  const shown: string[] = [];
+  notifyUserError<Cause>(error, fallback, {
+    showInPlace: (message) => {
+      shown.push(message);
+      return true;
+    },
+  });
+  return shown.at(0) ?? null;
 };
 
 /**

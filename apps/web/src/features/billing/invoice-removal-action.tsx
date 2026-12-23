@@ -13,6 +13,7 @@ import {
 } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogDescription,
@@ -27,13 +28,13 @@ import { Trash2Icon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
-import { ConfirmAction } from "@/features/billing/confirm-action";
+import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { localISODate } from "@/lib/local-iso-date";
 import { toSafeId } from "@/lib/safe-id";
@@ -75,6 +76,31 @@ export const InvoiceRemovalAction = ({
   invoice,
   workspaceId,
 }: InvoiceRemovalProps) => {
+  const [correctingId, setCorrectingId] = useState<string | null>(null);
+  return (
+    <>
+      <InvoiceRemovalButton
+        invoice={invoice}
+        onCorrect={() => setCorrectingId(invoice.id)}
+        workspaceId={workspaceId}
+      />
+      {/* Outlives its button: a read that shows the correction already made
+          must not close the dialog before it opens the new draft. */}
+      <CorrectInvoiceDialog
+        invoice={invoice}
+        onClose={() => setCorrectingId(null)}
+        open={correctingId === invoice.id}
+        workspaceId={workspaceId}
+      />
+    </>
+  );
+};
+
+const InvoiceRemovalButton = ({
+  invoice,
+  onCorrect,
+  workspaceId,
+}: InvoiceRemovalProps & { onCorrect: () => void }) => {
   const { removal } = invoice;
   switch (removal.type) {
     case "deletable-draft":
@@ -89,9 +115,7 @@ export const InvoiceRemovalAction = ({
         />
       );
     case "correct-only":
-      return (
-        <CorrectInvoiceAction invoice={invoice} workspaceId={workspaceId} />
-      );
+      return <CorrectInvoiceButton onCorrect={onCorrect} />;
     case "blocked":
       return null;
     default:
@@ -147,8 +171,13 @@ const deleteBody = (
 const useDeleteInvoice = ({
   invoice,
   workspaceId,
+  errorOwner,
   onDeleted,
-}: InvoiceRemovalProps & { onDeleted?: () => void }) => {
+}: InvoiceRemovalProps & {
+  /** A confirmation shows the failure itself. */
+  errorOwner: "toast" | "dialog";
+  onDeleted?: () => void;
+}) => {
   const t = useTranslations();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -192,27 +221,45 @@ const useDeleteInvoice = ({
         params: { workspaceId },
       });
     },
-    onError: (error) => notifyUserError(error, t("common.somethingWentWrong")),
+    onError: (error) => {
+      if (errorOwner === "toast") {
+        notifyUserError(error, t("common.somethingWentWrong"));
+      }
+    },
   });
 };
 
 const DeleteDraftAction = ({ invoice, workspaceId }: InvoiceRemovalProps) => {
   const t = useTranslations();
   const canDelete = usePermissions({ invoice: ["delete"] });
-  const remove = useDeleteInvoice({ invoice, workspaceId });
+  const remove = useDeleteInvoice({
+    invoice,
+    workspaceId,
+    errorOwner: "dialog",
+  });
   if (!canDelete) {
     return null;
   }
   return (
-    <ConfirmAction
+    <DestructiveConfirm
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("billing.invoices.removal.deleteInvoice")}
       description={t("billing.invoices.confirmDelete")}
-      onConfirm={() => remove.mutate({ type: "draft" })}
-    >
-      <Button size="sm" variant="destructive">
-        <Trash2Icon className="size-3.5" />
-        {t("common.delete")}
-      </Button>
-    </ConfirmAction>
+      describeFailure={(error) =>
+        describeUserError(error, t("common.somethingWentWrong"))
+      }
+      onConfirm={async () => {
+        await remove.mutateAsync({ type: "draft" });
+        return "done";
+      }}
+      title={t("billing.invoices.deleteDraftTitle")}
+      trigger={
+        <InvoiceActionButton size="sm" variant="destructive">
+          <Trash2Icon className="size-3.5" />
+          {t("common.delete")}
+        </InvoiceActionButton>
+      }
+    />
   );
 };
 
@@ -229,10 +276,14 @@ const DeleteIssuedInvoiceAction = ({
   }
   return (
     <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="destructive">
+      <InvoiceActionButton
+        onClick={() => setOpen(true)}
+        size="sm"
+        variant="destructive"
+      >
         <Trash2Icon className="size-3.5" />
         {t("billing.invoices.removal.deleteInvoice")}
-      </Button>
+      </InvoiceActionButton>
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogPopup className="max-w-md">
           {open && (
@@ -262,7 +313,12 @@ const DeleteIssuedInvoiceForm = ({
   const ids = useId();
   const [reason, setReason] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
-  const remove = useDeleteInvoice({ invoice, workspaceId, onDeleted: onClose });
+  const remove = useDeleteInvoice({
+    invoice,
+    workspaceId,
+    errorOwner: "toast",
+    onDeleted: onClose,
+  });
   const sent = removal.type === "deletable-sent-non-vat";
   const number = removal.invoiceNumber ?? invoice.invoiceNumber ?? "";
   const missing = (() => {
@@ -355,35 +411,41 @@ const DeleteIssuedInvoiceForm = ({
   );
 };
 
-const CorrectInvoiceAction = ({
-  invoice,
-  workspaceId,
-}: InvoiceRemovalProps) => {
+const CorrectInvoiceButton = ({ onCorrect }: { onCorrect: () => void }) => {
   const t = useTranslations();
-  const [open, setOpen] = useState(false);
   const canCreate = usePermissions({ invoice: ["create"] });
-  if (!canCreate) {
-    return null;
-  }
-  return (
-    <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
-        {t("billing.invoices.removal.correctInvoice")}
-      </Button>
-      <Dialog onOpenChange={setOpen} open={open}>
-        <DialogPopup className="max-w-md">
-          {open && (
-            <CorrectInvoiceForm
-              invoice={invoice}
-              onClose={() => setOpen(false)}
-              workspaceId={workspaceId}
-            />
-          )}
-        </DialogPopup>
-      </Dialog>
-    </>
-  );
+  return canCreate ? (
+    <InvoiceActionButton onClick={onCorrect} size="sm" variant="outline">
+      {t("billing.invoices.removal.correctInvoice")}
+    </InvoiceActionButton>
+  ) : null;
 };
+
+const CorrectInvoiceDialog = ({
+  invoice,
+  open,
+  onClose,
+  workspaceId,
+}: InvoiceRemovalProps & { open: boolean; onClose: () => void }) => (
+  <Dialog
+    onOpenChange={(next) => {
+      if (!next) {
+        onClose();
+      }
+    }}
+    open={open}
+  >
+    <DialogPopup className="max-w-md">
+      {open && (
+        <CorrectInvoiceForm
+          invoice={invoice}
+          onClose={onClose}
+          workspaceId={workspaceId}
+        />
+      )}
+    </DialogPopup>
+  </Dialog>
+);
 
 const CorrectInvoiceForm = ({
   invoice,

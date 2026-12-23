@@ -179,6 +179,7 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
 
     const runId = Bun.randomUUIDv7();
     const { token } = await mintAgentRunToken({
+      kind: "desktop_chat",
       organizationId,
       runId,
       userId,
@@ -219,7 +220,12 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
       listed.toSorted(),
     );
     const prompt = buildGlobalPromptParts({
-      promptTarget: { type: "local_run", webSearch: "unasked", skillTools },
+      promptTarget: {
+        type: "local_run",
+        webSearch: "unasked",
+        stellaWrites: "asks",
+        skillTools,
+      },
       userContext: null,
     }).fullPrompt;
     expect(

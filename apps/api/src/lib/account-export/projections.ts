@@ -1,4 +1,6 @@
 import type {
+  agentSkillDraftFiles,
+  agentSkillDrafts,
   agentSkillResources,
   agentSkillRevisions,
   agentSkills,
@@ -9,6 +11,7 @@ import type {
   chatMessages,
   chatQueuedMessages,
   chatThreads,
+  citationStyleUserChoices,
   dictationLearnedFixes,
   legalReaderAnnotations,
   legalReaderAnswerMessages,
@@ -62,6 +65,7 @@ type AccountExportProjectionSignatures = {
   agent_skills: (
     row: typeof agentSkills.$inferSelect,
     resources: (typeof agentSkillResources.$inferSelect)[],
+    draft: SkillDraftExport | null,
   ) => unknown;
   agent_skill_revisions: (
     row: typeof agentSkillRevisions.$inferSelect,
@@ -89,6 +93,9 @@ type AccountExportProjectionSignatures = {
     organizationId: SafeId<"organization">,
     row: typeof dictationLearnedFixes.$inferSelect,
   ) => Promise<unknown>;
+  citation_style_user_choices: (
+    row: typeof citationStyleUserChoices.$inferSelect,
+  ) => unknown;
   template_lookup_format_user_defaults: (
     row: typeof templateLookupFormatUserDefaults.$inferSelect,
   ) => unknown;
@@ -97,6 +104,12 @@ type AccountExportProjectionSignatures = {
   ) => unknown;
   // The archive path is derived from the persisted id, never a filename.
   user_files: (row: typeof userFiles.$inferSelect) => { archivePath: string };
+};
+
+/** A private skill's unpublished changes, exported beside its row. */
+type SkillDraftExport = {
+  files: (typeof agentSkillDraftFiles.$inferSelect)[];
+  row: typeof agentSkillDrafts.$inferSelect;
 };
 
 /**

@@ -48,6 +48,10 @@ import {
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import {
+  LIBRARY_COLLECTION_LIMIT_REACHED_CODE,
+  LIBRARY_TITLE_PAGE_UNREADABLE_CODE,
+} from "@stll/api-contract/library";
+import {
   MATTER_STEWARD_HANDOVER_REQUIRED_CODE,
   MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE,
 } from "@stll/api-contract/matter-visibility";
@@ -102,16 +106,34 @@ import {
 } from "@/lib/errors/localization";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 
-export class APIError extends TaggedError(API_ERROR_TAG)<{
+type APIErrorFields = {
   code?: string | undefined;
   status: number;
   message: string;
   rawMessage?: string | undefined;
   details?: Record<string, unknown> | undefined;
   providerDiagnostic?: ProviderDiagnostic | undefined;
+  /**
+   * Set when no usable answer arrived. The status is then 0, except that a
+   * `protocol` failure keeps the status a proxy refused with.
+   */
   transportKind?: ApiTransportError["kind"] | undefined;
   cause?: unknown;
-}> {}
+};
+
+export class APIError extends TaggedError(API_ERROR_TAG)<APIErrorFields> {
+  constructor(fields: APIErrorFields) {
+    super(fields);
+    const { status, transportKind } = fields;
+    if (
+      transportKind !== undefined &&
+      transportKind !== "protocol" &&
+      status !== 0
+    ) {
+      panic(`A request without an answer has no status, got ${String(status)}`);
+    }
+  }
+}
 
 /** The server may have applied the write before its reply was lost. */
 export const isUnconfirmedWriteError = (
@@ -249,8 +271,15 @@ export const deletedOrGone = async <T>(
     throw error;
   });
 
+/** The status a proxy refused with, when its answer was not the API's own. */
+const protocolRefusalStatus = (cause: unknown): number | undefined =>
+  ApiProtocolFailure.is(cause) && cause.httpStatus >= CLIENT_ERROR_STATUS
+    ? cause.httpStatus
+    : undefined;
+
 export const toAPIError = (error: ToAPIErrorProps): APIError => {
   if (error.kind !== undefined) {
+    const refusalStatus = protocolRefusalStatus(error.cause);
     const t = getCoreTranslator();
     let message: string;
     switch (error.kind) {
@@ -261,7 +290,10 @@ export const toAPIError = (error: ToAPIErrorProps): APIError => {
         message = t("transportErrors.timeout");
         break;
       case "protocol":
-        message = t("errors.api.unknown");
+        message =
+          refusalStatus === undefined
+            ? t("errors.api.unknown")
+            : localizeAPIError({ status: refusalStatus });
         break;
       case "aborted":
         message = "Request aborted";
@@ -271,7 +303,7 @@ export const toAPIError = (error: ToAPIErrorProps): APIError => {
         panic("Unknown API transport kind", error.kind);
     }
     return new APIError({
-      status: error.status,
+      status: refusalStatus ?? error.status,
       transportKind: error.kind,
       cause: error.cause,
       message,
@@ -611,12 +643,19 @@ const CODE_ERROR_KEYS = {
   [CLAUSE_DIRECTIVES_INVALID_CODE]: "errors.apiCodes.clauseDirectivesInvalid",
   [CLAUSE_LIMIT_ERROR_CODE]: "clauses.limitReached",
   [CATEGORY_LIMIT_REACHED_CODE]: "templates.categoryLimitReached",
+  [LIBRARY_COLLECTION_LIMIT_REACHED_CODE]:
+    "internalLibrary.collectionLimitReached",
   [CATEGORY_NOT_FOUND_ERROR_CODE]: "templates.categoryMissing",
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   access_denied: "errors.apiCodes.accessDenied",
+  vat_rate_missing: "errors.apiCodes.vatRateMissing",
   advance_deducted: "billing.invoices.deduction.advanceDeducted",
   advance_deduction_refused: "billing.invoices.deduction.refused",
+  invoice_transition_unavailable:
+    "errors.apiCodes.invoiceTransitionUnavailable",
+  invoice_refund_unavailable: "billing.refunds.unavailable",
+  invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:
     "billing.invoices.deduction.exportUnsupported",
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",
@@ -654,6 +693,8 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.legalSourceEntityLimitReached",
   legal_source_file_property_missing:
     "errors.apiCodes.legalSourceFilePropertyMissing",
+  [LIBRARY_TITLE_PAGE_UNREADABLE_CODE]:
+    "errors.apiCodes.libraryTitlePageUnreadable",
   [LETTERHEAD_NOT_APPLIED_CODE]: "errors.apiCodes.letterheadNotApplied",
   mcp_oauth_binding_invalid: "errors.apiCodes.mcpOAuthBindingInvalid",
   mcp_authorization_approval_required:

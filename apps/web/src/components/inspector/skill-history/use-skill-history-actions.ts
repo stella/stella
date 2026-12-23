@@ -5,13 +5,14 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useLatestCallback } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
@@ -23,7 +24,7 @@ import type {
   SkillProposalDecision,
   SkillProposalStatus,
 } from "./skill-history.logic";
-import { useSkillWrites } from "./use-skill-writes";
+import { useProposalWrites } from "./use-proposal-writes";
 
 // The comment endpoint stores the quoted source alongside the offsets so the
 // comment survives the text moving on; it is capped server-side.
@@ -69,7 +70,7 @@ const reviewedProposalKeys = (
 
 const proposalPatch = (
   skillId: string,
-  write: ReturnType<typeof useSkillWrites>,
+  write: ReturnType<typeof useProposalWrites>,
   report: (error: Parameters<typeof toAPIError>[0]) => void,
 ) => {
   const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
@@ -161,15 +162,15 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     invalidateComments();
   };
 
-  const deleteComment = async (commentId: string) => {
+  const deleteComment = async (
+    commentId: string,
+  ): Promise<DestructiveConfirmOutcome> => {
     const response = await skill
       .comments({ commentId: toSafeId<"agentSkillComment">(commentId) })
       .delete();
-    if (response.error) {
-      report(response.error);
-      return;
-    }
+    unwrapApiResponse(response);
     invalidateComments();
+    return "done";
   };
 
   const { suggestImprovements, suggestingImprovements } =
@@ -195,7 +196,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     return response.data.id;
   };
 
-  const write = useSkillWrites(
+  const write = useProposalWrites(
     options.proposal?.id ?? skillId,
     options.proposal?.updatedAt,
   );
@@ -220,15 +221,15 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     );
   };
 
-  const deleteProposal = async (proposalId: string) => {
+  const deleteProposal = async (
+    proposalId: string,
+  ): Promise<DestructiveConfirmOutcome> => {
     const response = await skill
       .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
       .delete();
-    if (response.error) {
-      report(response.error);
-      return;
-    }
+    unwrapApiResponse(response);
     invalidateProposals();
+    return "done";
   };
 
   const [baseConflictProposalId, setBaseConflictProposalId] = useState<
@@ -302,7 +303,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 type ProposalDecisionWritesOptions = {
   baseConflictProposalId: string | null;
   onBaseConflict: (proposalId: string) => void;
-  write: ReturnType<typeof useSkillWrites>;
+  write: ReturnType<typeof useProposalWrites>;
   invalidate: (queryKey: readonly unknown[]) => void;
   options: SkillHistoryActionsOptions;
   report: (error: Parameters<typeof toAPIError>[0]) => void;

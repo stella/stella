@@ -428,6 +428,7 @@ import {
   rankedCursorTarget,
   rankedHitTerms,
   rankedMatch,
+  rankedPageHoldingEveryWord,
   type RankedSearchPlan,
   rankedSearchShape,
   readRankedPageWords,
@@ -4387,12 +4388,19 @@ const rankedCountsPlanOf = ({
  * How a count read enters the engine queue: at once (`enterNow`, today's path),
  * or, for counts started early, only into an idle slot (`startCountsBesideScan`).
  */
-type IdleOnlyEntry = <TRead>(enter: () => Promise<TRead>) => Promise<TRead>;
+type IdleOnlyEntry = <TRead>(
+  enter: () => Promise<TRead>,
+  /** The searches the entering request carries. */
+  searches: number,
+) => Promise<TRead>;
 
 const enterNow: IdleOnlyEntry = async (enter) => await enter();
 
-/** The reads that start at the plan: the scan's first and the counts' first. */
-const EARLY_COUNTS_READS = 2;
+/**
+ * The requests that start at the plan, by the searches each carries: the
+ * scan's first and the counts' first.
+ */
+const EARLY_COUNTS_REQUESTS = [1, 1] as const;
 
 /**
  * The ranked counts of a call of one phrasing start with the scan instead of
@@ -4410,7 +4418,7 @@ const EARLY_COUNTS_READS = 2;
  * counts when the queue is full of other callers' reads.
  *
  * And an early count read never queues: each one enters only when the queue
- * has a free slot and nobody waiting at that moment (`idleOnly`); otherwise
+ * has its slots free and nobody waiting at that moment (`idleOnly`); otherwise
  * it waits until the counts are due, where they start today, and goes the
  * way it goes today. Early counts only ever use capacity nobody waits for.
  */
@@ -4427,20 +4435,20 @@ export const startCountsBesideScan = <T>({
     idleOnly: IdleOnlyEntry,
   ) => (signal: AbortSignal) => Promise<T>;
   scanEntered: Promise<undefined>;
-  hasRoom: (reads: number) => boolean;
+  hasRoom: (requests: readonly number[]) => boolean;
   /** Told of each count read that entered an idle slot before it was due. */
   onEarlyRead?: (() => void) | undefined;
 }) =>
   plan !== null &&
   caseLawSearchCallPhrasings() === 1 &&
-  hasRoom(EARLY_COUNTS_READS)
+  hasRoom(EARLY_COUNTS_REQUESTS)
     ? startBoundedRequestStep(
         async (signal, due) => {
           await settledOrStopped(scanEntered, signal);
-          const idleOnly: IdleOnlyEntry = async (enter) => {
-            // Checked and entered in one turn: nothing can take the slot
+          const idleOnly: IdleOnlyEntry = async (enter, searches) => {
+            // Checked and entered in one turn: nothing can take the slots
             // between them.
-            if (hasRoom(1)) {
+            if (hasRoom([searches])) {
               onEarlyRead?.();
             } else {
               await settledOrStopped(due, signal);
@@ -5457,13 +5465,14 @@ const answerCorpusIndexSearch = async (
     (rankedPlan: RankedSearchPlan, idleOnly: IdleOnlyEntry = enterNow) =>
     async (stepSignal: AbortSignal) =>
       await readRankedTermDecisionCounts({
-        aggregate: async (input) =>
+        aggregateBatch: async (input) =>
           await idleOnly(
             async () =>
               await corpusEngineReads(
                 serving.cluster,
                 CORPUS_ENGINE_REQUEST_KIND.counts,
-              ).aggregate(input),
+              ).aggregateBatch(input),
+            input.aggregations.length,
           ),
         observer,
         signal: stepSignal,
@@ -5484,7 +5493,7 @@ const answerCorpusIndexSearch = async (
     plan: countsPlan,
     read: readRankedCounts,
     scanEntered: scanEntered.promise,
-    hasRoom: (count) => corpusSearchHasRoomFor(serving.cluster, count),
+    hasRoom: (requests) => corpusSearchHasRoomFor(serving.cluster, requests),
     onEarlyRead: () => {
       trace.rankedCountsEarlyReads += 1;
     },
@@ -5788,6 +5797,7 @@ const answerCorpusIndexSearch = async (
           NO_HIT_TERMS,
         matchOf: rankedMatch,
         hitOrder: pageOrder,
+        holdingEveryWord: 0,
       });
     }
     const revisionField = requireCorpusIndexManifest("case_law", generation)
@@ -5837,6 +5847,7 @@ const answerCorpusIndexSearch = async (
           matchOf: rankedMatch,
           // The partial pass appends after the full matches.
           hitOrder: PASSAGE_HIT_ORDER,
+          holdingEveryWord: 0,
         };
       });
     }
@@ -5860,6 +5871,14 @@ const answerCorpusIndexSearch = async (
       termsOf: rankedHitTerms({ plan: rankedPlan, words, pinnedIds }),
       matchOf: rankedMatch,
       hitOrder: CASE_LAW_RANKED_HIT_ORDER,
+      holdingEveryWord: rankedPageHoldingEveryWord({
+        plan: rankedPlan,
+        words,
+        scanned: wordHits.map(({ id }) => ({
+          id,
+          revision: revisionById.get(id),
+        })),
+      }),
     }));
   };
   // The language alternates (Postgres) and the page's words (the engine) need
@@ -6073,10 +6092,10 @@ const answerCorpusIndexSearch = async (
   // is exactly the hits it showed.
   const readCounts = async (stepSignal: AbortSignal) => {
     const counts = await readTermDecisionCounts({
-      aggregate: corpusEngineReads(
+      aggregateBatch: corpusEngineReads(
         serving.cluster,
         CORPUS_ENGINE_REQUEST_KIND.counts,
-      ).aggregate,
+      ).aggregateBatch,
       observer,
       signal: stepSignal,
       indexId,
@@ -6109,6 +6128,12 @@ const answerCorpusIndexSearch = async (
       return ANSWER_PART_NOT_DUE;
     }
     if (rankedPlan !== null) {
+      // A page of decisions that all hold every word proves that at least
+      // `limit` do. The count answers null there and the reader is shown no
+      // number, so skipping it shows the same.
+      if (pageWords.holdingEveryWord >= limit) {
+        return ANSWER_PART_NOT_DUE;
+      }
       // Under the same sub-budget as the passage path's counts: they only
       // explain a short page, so they never hold the page past it.
       if (earlyCounts !== null) {

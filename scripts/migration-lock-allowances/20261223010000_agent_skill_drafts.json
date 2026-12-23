@@ -1,0 +1,9 @@
+{
+  "add-column": "Two columns with constant defaults are added to the existing agent_skills: a catalog-only change without a table rewrite. Its ACCESS EXCLUSIVE lock is held to the end of the transaction; acquisition is limited to 1s and each statement to 5s.",
+  "add-constraint": "Both CHECKs on the existing agent_skills are added NOT VALID, so no row is scanned; an online migration validates them after COMMIT.",
+  "create-table-references": "The two new tables are empty, so attaching the foreign keys scans no row; the existing organization, user, agent_skills and agent_skill_resources are locked for it under the 1s lock timeout.",
+  "row-level-security": "ENABLE and FORCE apply only to the two tables this migration creates empty.",
+  "create-policy": "Every policy created is on one of the two tables this migration creates empty.",
+  "alter-policy": "Changes the insert policy of the existing buffer_object_cleanup_intents: catalog metadata only, no row is read. Its ACCESS EXCLUSIVE lock is taken by the last statement, under the 1s lock timeout.",
+  "create-trigger": "Five triggers are on the two new empty tables. One is added to the existing agent_skills, which the transaction has already locked, and one to the existing agent_skill_resources; neither reads a row, and the lock wait is limited to 1s."
+}

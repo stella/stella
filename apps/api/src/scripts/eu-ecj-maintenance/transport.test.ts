@@ -1,4 +1,3 @@
-import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { Result } from "better-result";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
@@ -8,8 +7,10 @@ import {
 } from "@stll/case-law-adapters/publisher-policy";
 import { fetchPublisher } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import { listEcjWindowVariants } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import { registerSharedPublisherGate } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import {
   CONSECUTIVE_PUBLISHER_FAILURE_LIMIT,
   createMaintenanceBudget,
@@ -21,6 +22,8 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import responses from "./__fixtures__/cellar-http.json";
+
+registerSharedPublisherGate();
 
 const publisher = createTestFetch();
 afterEach(() => publisher.restore());
@@ -100,7 +103,12 @@ describe("EU maintenance recorded publisher transport", () => {
       ),
     );
     await run(async () => {
-      const window = { dateFrom: "2024-01-18", dateTo: "2024-01-18", signal };
+      const window = {
+        dateFrom: "2024-01-18",
+        dateTo: "2024-01-18",
+        publisherGate: getPublisherRequestGate(),
+        signal,
+      };
       const first = await listEcjWindowVariants(window);
       expect(first).toHaveLength(2);
       expect(await listEcjWindowVariants(window)).toEqual(first);

@@ -5,6 +5,7 @@ import {
   type AdapterKey,
   MAX_CYCLE_MS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
+import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { createReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
 import { handlerErrorContext } from "@stll/errors/exception-context";
@@ -44,10 +45,10 @@ import {
 import { Temporal } from "@stll/time";
 
 import { caseLawIngestionEvents } from "@/api/db/schema";
-import { corpusStorageMode } from "@/api/env-base";
 import {
   getAdapter,
   listDeferredDocumentDrains,
+  registerSharedPublisherGate,
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
@@ -652,6 +653,11 @@ type CycleBounds = {
   maxDecisions?: number | undefined;
 };
 
+type CycleOptions = CycleBounds & {
+  /** The gate the process registered; every cycle's page requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
+};
+
 type CycleAttempt =
   | { type: "drained" }
   | { type: "lease_busy" }
@@ -661,7 +667,7 @@ type CycleAttempt =
 const runOneCycle = async (
   adapterKey: AdapterKey,
   name: string,
-  bounds: CycleBounds = {},
+  { publisherGate, ...bounds }: CycleOptions,
 ): Promise<CycleAttempt> => {
   const initialCursor =
     adapterKey === ADAPTER_KEYS.CZ_REGIONAL ? daysAgoCursor(7) : null;
@@ -692,6 +698,7 @@ const runOneCycle = async (
         },
         runPipeline: async () =>
           await runIngestionPipeline({
+            publisherGate,
             source,
             sourceLease,
             scopedDb: ingestionDb,
@@ -784,7 +791,10 @@ const runOneCycle = async (
  * catching all errors so it never crashes.
  */
 
-const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
+const runAdapterLoop = async (
+  { adapterKey, name }: SourceDef,
+  publisherGate: RegisteredPublisherGate,
+) =>
   await withExceptionScope({ type: "ingestion", adapterKey }, async () => {
     /** The failure run for backoff; not reset by the alert threshold. */
     let failureRun: FailureRun = NO_FAILURE_RUN;
@@ -826,7 +836,7 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
           attempt = await runWithHardDeadline(
             adapterKey,
             CYCLE_HARD_DEADLINE_MS,
-            async () => await runOneCycle(adapterKey, name),
+            async () => await runOneCycle(adapterKey, name, { publisherGate }),
           );
         } finally {
           inFlightCycles.delete(adapterKey);
@@ -962,6 +972,7 @@ export const runSelectedCaseLawSources = async (
   selection: RunnableSelection,
   { maxPages, maxDecisions }: CycleBounds,
 ): Promise<number> => {
+  const publisherGate = registerSharedPublisherGate();
   drainOnSigterm();
   switch (selection.type) {
     case "manual": {
@@ -976,6 +987,7 @@ export const runSelectedCaseLawSources = async (
       const attempt = await runOneCycle(source.key, source.name, {
         maxPages,
         maxDecisions,
+        publisherGate,
       });
       if (attempt.type !== "ran") {
         return 0;
@@ -1002,7 +1014,7 @@ export const runSelectedCaseLawSources = async (
 
   const adapterLoops: Promise<void>[] = [];
   for (const source of selection.cycles) {
-    adapterLoops.push(runAdapterLoop(source));
+    adapterLoops.push(runAdapterLoop(source, publisherGate));
   }
 
   // Health loop: heartbeat + S3 credential refresh.
@@ -1045,15 +1057,9 @@ export const runSelectedCaseLawSources = async (
   // semaphore with bounded concurrency and a generous statement
   // timeout so long texts don't block other work.
   const searchIndexLoop = (async () => {
-    // Gated on storage, not on the legal-search provider: global search
-    // reads case_law_search_documents directly whatever LEGAL_SEARCH_PROVIDER
-    // is set to, so this projection has consumers under every provider. What
-    // ends it is canonical storage, where a new row carries no Postgres text
-    // to project. Rows created meanwhile stay pending, and the backfill
-    // catches them up if the mode is ever rolled back.
-    if (corpusStorageMode() === "canonical") {
-      return;
-    }
+    // The backfill decides whether the provider searches this projection:
+    // under one that does not it finds nothing, and the poll settles at its
+    // idle interval.
     let pollMs = SEARCH_INDEX_INTERVAL_MS;
     let reportedParkedCount = -1;
     while (true) {
@@ -1368,9 +1374,9 @@ export const runSelectedCaseLawSources = async (
   // Legislation pg-fts projection loop (mirrors searchIndexLoop). The
   // corpus daemon maintains both families' search projections.
   const legislationSearchIndexLoop = (async () => {
-    // Ungated, unlike its case-law sibling: legislation stays dual-write by
-    // scope decision, so its rows always carry the text this projection
-    // needs and it must always keep building.
+    // The backfill decides whether the provider reads this projection: under
+    // one that does not it finds nothing, and the poll settles at its idle
+    // interval.
     let pollMs = SEARCH_INDEX_INTERVAL_MS;
     while (true) {
       if (isDraining()) {
@@ -1473,6 +1479,7 @@ export const runSelectedCaseLawSources = async (
                 BACKFILL_HARD_DEADLINE_MS,
                 async () =>
                   await processDocument({
+                    publisherGate,
                     onDocumentObservation,
                     decisionId: decision.id,
                     scopedDb: backfillDb,
@@ -1580,6 +1587,7 @@ export const runSelectedCaseLawSources = async (
               : turnAtMs - previousTurnAtMs;
           previousTurnAtMs = turnAtMs;
           const outcome = await runReconciliationWorkUnit({
+            publisherGate,
             adapterKey,
             sourceId: source.id,
             reconciliation,

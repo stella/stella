@@ -145,13 +145,10 @@ export const composerDraftOfParts = (
 };
 
 /**
- * The text a running turn can be handed for a message of `parts`: text alone,
- * sent raw (a turn on the computer is never anonymized), and no longer than
- * the steer takes. It is the composer's HTML, as a send carries it; the API
- * reads it as it reads a sent message before the turn is handed it. `null`
- * for any other message, which only goes as a message of its own.
+ * The composer's HTML of a message of `parts` that is text alone, sent raw;
+ * `null` for any other message, which only goes as a message of its own.
  */
-const steerableTextOfParts = ({
+const rawTextOfParts = ({
   parts,
   sendMode,
 }: {
@@ -165,8 +162,21 @@ const steerableTextOfParts = ({
   const text = draft.html.trim();
   return draft.pastedTexts.length === 0 &&
     parts.every(isTextPart) &&
-    text !== "" &&
-    text.length <= DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH
+    text !== ""
+    ? text
+    : null;
+};
+
+/**
+ * The text a running turn can be handed for a message of `parts`: raw text (a
+ * turn on the computer is never anonymized) no longer than the steer takes.
+ * The API reads it as it reads a sent message before the turn is handed it.
+ */
+const steerableTextOfParts = (
+  message: Parameters<typeof rawTextOfParts>[0],
+): string | null => {
+  const text = rawTextOfParts(message);
+  return text !== null && text.length <= DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH
     ? text
     : null;
 };
@@ -176,6 +186,17 @@ const isTextPart = (part: unknown): boolean =>
   part !== null &&
   "type" in part &&
   (part.type === "text" || isChatPastedTextPart(part));
+
+/** `rawTextOfParts` of a message the member sends now, however long: what
+ *  takes it says whether it is too long. */
+export const rawMessageText = (
+  message: ChatUserMessageInput,
+  options: ChatSendMessageOptions | undefined,
+): string | null =>
+  rawTextOfParts({
+    parts: messagePartsOf(message),
+    sendMode: options?.body?.sendMode,
+  });
 
 /** `steerableTextOfParts` of a message the member sends now. */
 export const steerableMessageText = (

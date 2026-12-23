@@ -1,11 +1,16 @@
-import { type ReactElement, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactElement,
+  useRef,
+  useState,
+} from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLinkProps, useNavigate } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import type { ReaderAnnotationVisibility } from "@stll/api-contract/legal-reader-annotations";
 import { isUuid } from "@stll/api-contract/safe-id";
 import type {
   AnnotationAnchorSource,
@@ -19,7 +24,6 @@ import type { ReaderMarkRange } from "@stll/decision-reader/reader-search";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { hasReplacementCharacter } from "@stll/legal-ast/page-furniture";
-import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import {
@@ -28,58 +32,54 @@ import {
   useLatestCallback,
 } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
-import { Form } from "@stll/ui/form";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CopyFromMenuIcon,
-  GlobeIcon,
   InfoIcon,
-  LinkIcon,
   ListTreeIcon,
-  LockIcon,
   Maximize2Icon,
-  MessageSquareTextIcon,
   Minimize2Icon,
   SearchIcon,
-  SparklesIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "@stll/ui/sheet";
-import { Textarea } from "@stll/ui/textarea";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { typedCharacter } from "@stll/ui/typed-character";
 import { cn } from "@stll/ui/utils";
 
-import { BlockingFields } from "@/components/blocking-form";
 import { useCopyControl } from "@/components/copy-control";
-import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
+import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations/orphaned-annotations-notice";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { LEGAL_READER_LAYOUT_CLASS_NAME } from "@/components/legal-reader/legal-reader-controls.pending";
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
 import { ReaderParagraphsPending } from "@/components/legal-reader/reader-text.pending";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
+import { isPageEscape } from "@/components/page-escape";
 import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { useCommentSubmission } from "@/components/selection-comment";
-import { MarkColorSwatches } from "@/components/selection-toolbar-marks";
+import { bookCopyText } from "@/features/library/components/book-copy-menu";
+import type { CopiedPassage } from "@/features/library/components/book-copy-menu";
 import {
   LibraryReaderInspector,
   type ReaderInspectorTab,
 } from "@/features/library/components/library-reader-inspector";
 import { LibraryReadingCanvas } from "@/features/library/components/library-reading-canvas";
 import { LibrarySectionText } from "@/features/library/components/library-section-text";
+import { LibrarySelectionBar } from "@/features/library/components/library-selection-bar";
 import {
   buildLibraryReaderTextAnchors,
   useOpenLibraryCitation,
 } from "@/features/library/library-citation-anchors";
+import { placeLibraryMarks } from "@/features/library/library-mark-placement.logic";
 import {
   libraryPageRange,
+  pageRangeText,
   resolveLibraryPassage,
   selectedLibraryPages,
 } from "@/features/library/library-passage";
+import type { LibraryPages } from "@/features/library/library-passage";
 import {
   libraryEditionOptions,
   libraryEditionSearchOptions,
@@ -99,7 +99,7 @@ import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useFindSurface } from "@/lib/find-owner";
-import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
+import { useCitationStyles } from "@/lib/organization/use-citation-style";
 import { queryView } from "@/lib/query-view.logic";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { readStoredJson, writeStoredJson } from "@/lib/stored-json";
@@ -137,31 +137,12 @@ const buildShardMatchRanges = (
   return { rangesByPieceId, totalMatches: matchCount };
 };
 
-const FloatingSelectionToolbar = ({
-  selection,
-  annotations: { isCreating, createComment, createHighlight },
-  onCompose,
-  onCopyCitation,
-  copyControl,
+const ReaderSelectionBar = ({
   sectionId,
-  onAskAi,
-  onDismiss,
-}: {
-  selection: FloatingSelectionState;
-  annotations: Pick<
-    ReturnType<typeof useLibrarySectionAnnotations>,
-    "isCreating" | "createComment" | "createHighlight"
-  >;
-  onCompose: () => void;
-  onCopyCitation: () => void;
-  copyControl: ReturnType<typeof useCopyControl>;
+  ...bar
+}: Omit<ComponentProps<typeof LibrarySelectionBar>, "href"> & {
   sectionId: string;
-  onAskAi: () => void;
-  onDismiss: () => void;
 }) => {
-  const t = useTranslations();
-  const [visibility, setVisibility] =
-    useState<ReaderAnnotationVisibility>("private");
   const params = routeApi.useParams({
     select: ({ workId, editionId }) => ({ workId, editionId }),
   });
@@ -170,164 +151,10 @@ const FloatingSelectionToolbar = ({
     params,
     search: {
       section: sectionId,
-      passage: selection.anchors.at(0)?.blockAnchorId,
+      passage: bar.selection.anchors.at(0)?.blockAnchorId,
     },
   });
-  const commentOpen = selection.mode === "comment";
-  const [commentBody, setCommentBody] = useState("");
-
-  const submission = useCommentSubmission({
-    body: commentBody,
-    busy: isCreating,
-    save: async (body) =>
-      createComment({ body, visibility, spans: selection.anchors }),
-    onClose: onDismiss,
-  });
-  const top = Math.max(56, selection.rect.top - 48);
-  const left =
-    window.innerWidth < 480
-      ? window.innerWidth / 2
-      : Math.max(230, Math.min(window.innerWidth - 230, selection.rect.left));
-
-  return (
-    <div
-      className="bg-popover text-popover-foreground fixed z-50 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-md border shadow-lg"
-      onMouseDown={(event) => {
-        if (!(
-          event.target instanceof HTMLTextAreaElement ||
-          event.target instanceof HTMLInputElement
-        )) {
-          event.preventDefault();
-        }
-      }}
-      role="toolbar"
-      style={{ top, left }}
-      tabIndex={-1}
-    >
-      <BlockingFields pending={submission.pending}>
-        <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
-          {!commentOpen && (
-            <>
-              <MarkColorSwatches
-                onPick={(color) => {
-                  if (!isCreating) {
-                    createHighlight({
-                      color,
-                      visibility,
-                      spans: selection.anchors,
-                    });
-                    onDismiss();
-                  }
-                }}
-              />
-
-              <div className="bg-border mx-1 h-4 w-px" />
-
-              <Button onClick={onCompose} size="xs" variant="ghost">
-                <MessageSquareTextIcon className="size-3.5" />
-                {t("internalLibrary.noteAction")}
-              </Button>
-
-              <Button onClick={onCopyCitation} size="xs" variant="ghost">
-                <CopyFromMenuIcon className="size-3.5" />
-                {t("internalLibrary.citeAction")}
-              </Button>
-
-              {href ? (
-                <Button
-                  aria-label={t("common.copyLink")}
-                  onClick={() => {
-                    detached(
-                      copyControl.copy(
-                        new URL(href, window.location.origin).href,
-                      ),
-                      "library.copy-passage-link",
-                    );
-                    onDismiss();
-                  }}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <LinkIcon className="size-3.5" />
-                </Button>
-              ) : null}
-              <CapabilityAction action={{ capability: "ai" }}>
-                {(capabilityProps) => (
-                  <Button
-                    onClick={onAskAi}
-                    size="xs"
-                    variant="ghost"
-                    {...capabilityProps}
-                  >
-                    <SparklesIcon className="size-3.5" />
-                    {t("internalLibrary.askAiAction")}
-                  </Button>
-                )}
-              </CapabilityAction>
-            </>
-          )}
-
-          <Button
-            aria-label={t("internalLibrary.toggleAnnotationVisibility")}
-            onClick={() =>
-              setVisibility((prev) =>
-                prev === "shared" ? "private" : "shared",
-              )
-            }
-            size="xs"
-            variant="ghost"
-          >
-            {visibility === "shared" ? (
-              <GlobeIcon className="size-3.5" />
-            ) : (
-              <LockIcon className="size-3.5" />
-            )}
-          </Button>
-        </div>
-
-        {commentOpen ? (
-          <div className="w-72 border-t p-2.5">
-            <Form density="compact" layout="stack" onSubmit={submission.submit}>
-              <Textarea
-                autoFocus
-                onChange={(event) => setCommentBody(event.target.value)}
-                placeholder={t("internalLibrary.commentPlaceholder")}
-                rows={2}
-                value={commentBody}
-              />
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-muted-foreground text-2xs">
-                  {visibility === "shared"
-                    ? t("internalLibrary.visibleToOrgHint")
-                    : t("internalLibrary.privateNoteHint")}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    onClick={onDismiss}
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                  <Button
-                    disabled={
-                      submission.pending || commentBody.trim().length === 0
-                    }
-                    disabledReason={t("internalLibrary.commentPlaceholder")}
-                    size="xs"
-                    type="submit"
-                  >
-                    {t("common.save")}
-                  </Button>
-                </div>
-              </div>
-            </Form>
-          </div>
-        ) : null}
-      </BlockingFields>
-    </div>
-  );
+  return <LibrarySelectionBar {...bar} href={href} />;
 };
 
 type TocNode = {
@@ -911,14 +738,16 @@ const useLibraryReaderTextAnchors = ({
   organizationId,
   editionId,
   sectionId,
-  annotationItems,
+  annotations,
   activeBlocks,
+  isTextLoaded,
 }: {
   organizationId: string;
   editionId: string;
   sectionId: string | null;
-  annotationItems: ReturnType<typeof useLibrarySectionAnnotations>["items"];
+  annotations: ReturnType<typeof useLibrarySectionAnnotations>;
   activeBlocks: Block[];
+  isTextLoaded: boolean;
 }) => {
   const { openStatute, openDecision } = useOpenLibraryCitation();
   const citationsQuery = useQuery({
@@ -935,14 +764,11 @@ const useLibraryReaderTextAnchors = ({
       ? optionalArray(citationsView.items.occurrences)
       : [];
 
-  const placement =
-    activeBlocks.length > 0
-      ? placeReaderMarks(
-          annotationItems,
-          activeBlocks.flatMap(readerAnchorPiecesOf),
-        )
-      : { placed: [], orphaned: [] };
-  const annotationSources: AnnotationAnchorSource[] = placement.placed.map(
+  const marks = placeLibraryMarks(
+    annotations.items,
+    isTextLoaded ? activeBlocks : null,
+  );
+  const annotationSources: AnnotationAnchorSource[] = marks.placed.map(
     (item) => ({
       blockAnchorId: item.blockAnchorId,
       color: item.color,
@@ -955,13 +781,23 @@ const useLibraryReaderTextAnchors = ({
     }),
   );
 
-  return buildLibraryReaderTextAnchors({
-    blocks: activeBlocks,
-    annotations: annotationSources,
-    occurrences,
-    onOpenStatute: openStatute,
-    onOpenDecision: openDecision,
-  });
+  return {
+    placedAnnotations: marks.placed,
+    unplacedNotice: (
+      <OrphanedAnnotationsNotice
+        className="mb-6 rounded-md border font-sans"
+        orphaned={marks.orphaned}
+        removal={{ type: "permanent", run: annotations.deleteAnnotation }}
+      />
+    ),
+    annotationAnchorsByPieceId: buildLibraryReaderTextAnchors({
+      blocks: activeBlocks,
+      annotations: annotationSources,
+      occurrences,
+      onOpenStatute: openStatute,
+      onOpenDecision: openDecision,
+    }),
+  };
 };
 
 const isEditableKeyboardTarget = (target: EventTarget | null): boolean => {
@@ -994,7 +830,9 @@ const useReaderKeyboardShortcuts = ({
 }) => {
   const handleKeyDown = useLatestCallback((event: KeyboardEvent) => {
     if (event.key === "Escape") {
-      onEscape();
+      if (isPageEscape(event)) {
+        onEscape();
+      }
       return;
     }
     if (isEditableKeyboardTarget(event.target)) {
@@ -1027,32 +865,6 @@ const useReaderKeyboardShortcuts = ({
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [handleKeyDown]);
-};
-
-const formatSelectionCitation = ({
-  anchors,
-  authors,
-  workTitle,
-  editionLabel,
-  sectionTitle,
-  pageLabel,
-}: {
-  anchors: readonly SelectionAnchor[];
-  authors: readonly string[];
-  workTitle: string;
-  editionLabel: string | null;
-  sectionTitle: string | null;
-  pageLabel: string | null;
-}): string => {
-  const quote = anchors.map((a) => a.quote).join(" ");
-  const sourceParts = [
-    authors.length > 0 ? authors.join(", ") : null,
-    workTitle,
-    editionLabel,
-    sectionTitle,
-    pageLabel,
-  ].filter((item): item is string => item !== null && item.length > 0);
-  return `"${quote}" (${sourceParts.join(", ")})`;
 };
 
 const useLibraryReaderSectionSelection = ({
@@ -1314,8 +1126,22 @@ const useReaderPassage = ({
 }) => {
   const t = useTranslations();
   const pages = optionalArray(section?.pageProvenance);
-  const formatPages = (page: string | null) =>
-    page === null ? null : t("common.page", { page });
+  const formatPages = (cited: LibraryPages | null): string | null => {
+    if (cited === null) {
+      return null;
+    }
+    switch (cited.type) {
+      case "printed":
+        return t("common.page", { page: pageRangeText(cited.range) });
+      case "pdf":
+        return t("internalLibrary.pdfPage", {
+          page: pageRangeText(cited.range),
+        });
+      default:
+        cited.type satisfies never;
+        return panic("Unhandled page numbering");
+    }
+  };
   const target =
     passage && selected && section
       ? resolveLibraryPassage({
@@ -1334,15 +1160,13 @@ const useReaderPassage = ({
   return {
     target,
     pageLabel: formatPages(libraryPageRange(pages)),
-    selectionPageLabel:
+    selectionPages:
       selection && section
-        ? formatPages(
-            selectedLibraryPages({
-              pages,
-              blocks: section.blocks,
-              anchors: selection.anchors,
-            }),
-          )
+        ? selectedLibraryPages({
+            pages,
+            blocks: section.blocks,
+            anchors: selection.anchors,
+          })
         : null,
     notices: (
       <>
@@ -1367,55 +1191,30 @@ const useReaderPassage = ({
   };
 };
 
-const buildSelectionCitationHandlers = ({
-  selectionState,
-  authors,
-  workTitle,
-  editionLabel,
-  sectionTitle,
-  pageLabel,
-  copyControl,
-  dismissSelection,
-}: {
-  selectionState: FloatingSelectionState | null;
-  authors: readonly string[];
-  workTitle: string;
-  editionLabel: string | null;
-  sectionTitle: string | null;
-  pageLabel: string | null;
-  copyControl: ReturnType<typeof useCopyControl>;
-  dismissSelection: () => void;
-}) => {
-  const buildCitation = () =>
-    selectionState
-      ? formatSelectionCitation({
-          anchors: selectionState.anchors,
-          authors,
-          workTitle,
-          editionLabel,
-          sectionTitle,
-          pageLabel,
-        })
-      : null;
+const quoteOf = (selection: FloatingSelectionState): string =>
+  selection.anchors.map(({ quote }) => quote).join(" ");
 
+const askAiAbout = (passage: CopiedPassage, sectionTitle: string) => {
+  // The pages alone do not say which section the words come from.
+  const lines = [
+    bookCopyText(passage, "quoteWithCitation").plain,
+    sectionTitle,
+  ];
+  openPublicLawChat({
+    label: passage.book.work.title,
+    prompt: lines.filter((line) => line !== "").join("\n\n"),
+  });
+};
+
+/** The search field's text, and the query it asks once typing pauses. */
+const useReaderSearchText = () => {
+  const [searchInput, setSearchInput] = useState("");
+  const typed = searchInput.trim();
+  const delayedQuery = useDebouncedValue(typed, SEARCH_DELAY_MS);
   return {
-    copySelectedCitation: () => {
-      const formatted = buildCitation();
-      if (formatted) {
-        detached(
-          copyControl.copy(formatted),
-          "library.copy-selection-citation",
-        );
-        dismissSelection();
-      }
-    },
-    askAiAboutSelection: () => {
-      const formatted = buildCitation();
-      if (formatted) {
-        openPublicLawChat({ label: workTitle, prompt: formatted });
-        dismissSelection();
-      }
-    },
+    searchInput,
+    setSearchInput,
+    submittedQuery: typed === delayedQuery ? delayedQuery : "",
   };
 };
 
@@ -1424,6 +1223,8 @@ const MemberLibraryReaderPage = () => {
   const copyControl = useCopyControl({ confirmation: "toast" });
   const user = useAuthenticatedUser();
   const organizationId = user.activeOrganizationId;
+  const ownStyles = useCitationStyles();
+  const citationStyle = ownStyles?.literature.style ?? null;
   const editionId = routeApi.useParams({
     select: (params) => params.editionId,
   });
@@ -1447,11 +1248,8 @@ const MemberLibraryReaderPage = () => {
   const [jumpQuery, setJumpQuery] = useState("");
   const [jumpIndex, setJumpIndex] = useState(0);
 
-  const [searchInput, setSearchInput] = useState("");
+  const { searchInput, setSearchInput, submittedQuery } = useReaderSearchText();
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
-  const delayedQuery = useDebouncedValue(searchInput.trim(), SEARCH_DELAY_MS);
-  const submittedQuery =
-    searchInput.trim() === delayedQuery ? delayedQuery : "";
 
   const {
     selectionState,
@@ -1529,11 +1327,12 @@ const MemberLibraryReaderPage = () => {
     selection: selectionState,
   });
 
-  const annotationAnchorsByPieceId = useLibraryReaderTextAnchors({
+  const textAnchors = useLibraryReaderTextAnchors({
     organizationId,
     editionId,
     sectionId: activeSectionId,
-    annotationItems: sectionAnnotations.items,
+    annotations: sectionAnnotations,
+    isTextLoaded: sectionQuery.data !== undefined,
     activeBlocks,
   });
 
@@ -1570,17 +1369,16 @@ const MemberLibraryReaderPage = () => {
   const clampedMatchIndex =
     totalMatches > 0 ? activeMatchIndex % totalMatches : 0;
 
-  const { copySelectedCitation, askAiAboutSelection } =
-    buildSelectionCitationHandlers({
-      selectionState,
-      authors: work.authors,
-      workTitle: work.title,
-      editionLabel: edition.editionLabel,
-      sectionTitle: sectionQuery.data?.title ?? null,
-      pageLabel: passage.selectionPageLabel,
-      copyControl,
-      dismissSelection,
-    });
+  const citedPassage: CopiedPassage = {
+    book: { edition, work },
+    pages: passage.selectionPages,
+    quote: selectionState === null ? "" : quoteOf(selectionState),
+    style: citationStyle,
+  };
+  const askAiAboutSelection = () => {
+    askAiAbout(citedPassage, sectionQuery.data?.title ?? "");
+    dismissSelection();
+  };
 
   const searchHits = optionalArray(searchQuery.data?.items);
   const showLeftRail = leftOpen && !focusMode;
@@ -1668,13 +1466,15 @@ const MemberLibraryReaderPage = () => {
           className={cn("min-w-0 flex-1", LEGAL_READER_LAYOUT_CLASS_NAME)}
         >
           {selectionState && activeSectionId ? (
-            <FloatingSelectionToolbar
+            <ReaderSelectionBar
+              articleRef={readerArticleRef}
               copyControl={copyControl}
+              passage={citedPassage}
               sectionId={activeSectionId}
               annotations={sectionAnnotations}
               onAskAi={askAiAboutSelection}
+              onChooseStyle={ownStyles?.choose}
               onCompose={compose}
-              onCopyCitation={copySelectedCitation}
               onDismiss={dismissSelection}
               selection={selectionState}
             />
@@ -1689,8 +1489,11 @@ const MemberLibraryReaderPage = () => {
             query={submittedQuery}
           >
             {passage.notices}
+            {textAnchors.unplacedNotice}
             <LibraryReaderArticle
-              annotationAnchorsByPieceId={annotationAnchorsByPieceId}
+              annotationAnchorsByPieceId={
+                textAnchors.annotationAnchorsByPieceId
+              }
               articleRef={readerArticleRef}
               blocks={optionalArray(sectionQuery.data?.blocks)}
               clampedMatchIndex={clampedMatchIndex}
@@ -1715,11 +1518,12 @@ const MemberLibraryReaderPage = () => {
         >
           <LibraryReaderInspector
             activeTab={inspectorTab}
-            annotations={sectionAnnotations.items}
+            citationStyle={citationStyle}
+            annotations={textAnchors.placedAnnotations}
             currentUserId={user.id}
             edition={edition}
             editionId={editionId}
-            onDeleteAnnotation={(id) => sectionAnnotations.deleteAnnotation(id)}
+            onDeleteAnnotation={sectionAnnotations.deleteAnnotation}
             onJumpToBlock={(id) => {
               closeDrawer();
               jumpToBlock(id);

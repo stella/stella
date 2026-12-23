@@ -193,9 +193,9 @@ jobs:
           node scripts/x.mjs
           node scripts/x.mjs --again
       - name: Run on Bun
-        run: bun scripts/x.mjs && bunx --bun --no-install wxt prepare
+        run: bun scripts/x.mjs && bunx --bun --no-install astro check
       - name: Fetch
-        run: bunx --no-install wxt prepare
+        run: bunx --no-install astro check
   windows:
     runs-on: windows-2025
     steps:
@@ -206,7 +206,7 @@ jobs:
     ".github/workflows/fixture.yml:7 job check: Set up Node setup-node node",
     ".github/workflows/fixture.yml:11 job check: Run node node",
     ".github/workflows/fixture.yml:12 job check: Run node node",
-    ".github/workflows/fixture.yml:16 job check: Fetch wxt node",
+    ".github/workflows/fixture.yml:16 job check: Fetch astro node",
   ]);
 });
 

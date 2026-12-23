@@ -316,6 +316,9 @@ export type EntityActionsButtonProps = {
   ref?: Ref<HTMLButtonElement>;
   /** Popup side against the button. */
   side?: "bottom" | "left" | "right" | "top";
+  /** `sm` stands as high as the small buttons beside it; an action row sizes
+   *  the button itself. */
+  size?: "sm" | "xs";
 };
 
 /**
@@ -327,6 +330,7 @@ export const EntityActionsButton = ({
   disabledReason,
   ref,
   side = "bottom",
+  size = "xs",
 }: EntityActionsButtonProps) => {
   const context = use(EntityActionsContext);
   const rowDensity = useActionRowDensity();
@@ -338,6 +342,11 @@ export const EntityActionsButton = ({
   if (context.actions.length === 0) {
     return null;
   }
+  let className = size === "xs" ? "size-6" : undefined;
+  if (rowDensity !== null) {
+    // In an action row the row sizes it, like the row's other items.
+    className = actionRowControlClass(rowDensity);
+  }
   return (
     <Menu>
       <MenuTrigger
@@ -345,14 +354,11 @@ export const EntityActionsButton = ({
         render={
           <Button
             aria-label={context.label}
-            // In an action row the row sizes it, like the row's other items.
-            className={
-              rowDensity === null ? "size-6" : actionRowControlClass(rowDensity)
-            }
+            className={className}
             {...(rowDensity === null ? {} : { "data-ui-row-item": "" })}
             disabled={disabledReason !== undefined}
             disabledReason={disabledReason}
-            size={rowDensity === null ? "icon-xs" : "xs"}
+            size={rowDensity === null ? (`icon-${size}` as const) : "xs"}
             tooltip={rowDensity === null ? undefined : context.label}
             variant="muted"
           >

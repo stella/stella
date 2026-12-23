@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Delete the note on {step}",
       "browserSiteDeleteNotes": "Delete notes",
       "browserSiteDeleteNotesFor": "Delete the notes for {site}",
+      "browserSiteDeleteNotesTitle": "Delete the notes for {site}?",
+      "browserSiteNoteDelete": "Delete note",
+      "browserSiteNoteDeleteTitle": "Delete the note on {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Fixed",
         "works": "Works"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Remove {site}",
       "browserSiteRemoveApproval": "Remove approval",
       "browserSiteRemoveApprovalAndNotes": "Remove approval and notes",
+      "browserSiteRemoveApprovalAndNotesTitle": "Remove the approval and notes for {site}?",
       "browserSitesDescription": "Websites chat's browser works on. On an allowed website its actions run without asking; research notes record how a website works so chat does not relearn it each time.",
       "browserSitesTitle": "Websites",
       "cliDescription": "Install the stella command-line client and sign in to script matters, documents, and templates from a terminal.",
@@ -820,6 +824,7 @@
         "seller_profile": "seller profile",
         "service_oauth_client": "service OAuth client",
         "signal": "signal",
+        "skill_blind_test": "skill test",
         "statute_annotation": "statute annotation",
         "style_set": "style set",
         "template": "template",
@@ -859,6 +864,17 @@
         "firm": "Firm guidelines",
         "ledes": "Electronic billing (LEDES)",
         "title": "AI billing drafts"
+      },
+      "citationStyle": {
+        "description": "The style citations are copied in.",
+        "example": "Example:",
+        "styles": {
+          "cz": "Czech style (ISO 690)",
+          "eu": "EU institutions style",
+          "national": "National style",
+          "oscola": "British style (OSCOLA)"
+        },
+        "title": "Citation style"
       },
       "connections": {
         "noneOffered": "SharePoint and OneDrive are not set up for this installation. Ask whoever runs it to set them up."
@@ -1004,6 +1020,9 @@
           "scimDescription": "Your identity provider can add and remove members according to its groups. This is optional.",
           "scimGenerateToken": "Generate token",
           "scimRevokeToken": "Revoke",
+          "scimRevokeTokenConsequence": "Your identity provider can no longer sync members with it. This cannot be undone.",
+          "scimRevokeTokenNamed": "Revoke token",
+          "scimRevokeTokenTitle": "Revoke the SCIM token {token}?",
           "scimSetUp": "Set up SCIM",
           "scimTitle": "Automatic member management (SCIM)",
           "scimTokenCreated": "SCIM token created",

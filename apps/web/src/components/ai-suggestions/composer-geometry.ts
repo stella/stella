@@ -35,3 +35,35 @@ export const DOCKED_COMPOSER_INSET_START_CLASS =
 export const DOCKED_COMPOSER_CLEARANCE = {
   "data-docked-composer-clearance": "",
 } as const;
+
+/**
+ * Marks a scrolling page that shows a file. While the file fills the page the
+ * docked composer stands at the page's end and sticks to its bottom edge, on a
+ * ground of its own, so the text scrolls above it and never runs under it. The
+ * marked page then has to give its column at least its own height, or a short
+ * file would end above the bottom edge.
+ */
+export const pageDockedComposer = (isFilled: boolean) =>
+  ({
+    "data-page-docked-composer": isFilled ? "docked" : "inline",
+  }) as const;
+
+/**
+ * Tells the marked page how tall its composer's bar is, at whatever height the
+ * instruction gives it, so text brought into view stops above it. A callback
+ * ref of the bar.
+ */
+export const publishPageComposerHeight = (bar: HTMLElement | null) => {
+  const page = bar?.closest("[data-page-docked-composer]");
+  if (!bar || !(page instanceof HTMLElement)) {
+    return undefined;
+  }
+  const observer = new ResizeObserver(() => {
+    page.style.setProperty("--page-composer-height", `${bar.offsetHeight}px`);
+  });
+  observer.observe(bar);
+  return () => {
+    observer.disconnect();
+    page.style.removeProperty("--page-composer-height");
+  };
+};

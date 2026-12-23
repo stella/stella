@@ -171,6 +171,10 @@
       "types": "./src/provision-preview.ts",
       "import": "./src/provision-preview.ts"
     },
+    "./provision-wording": {
+      "types": "./src/provision-wording.ts",
+      "import": "./src/provision-wording.ts"
+    },
     "./projection-digest": {
       "types": "./src/projection-digest.ts",
       "import": "./src/projection-digest.ts"

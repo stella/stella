@@ -4,7 +4,6 @@ import { cents } from "@stll/money";
 
 import { INVOICE_ATTACHMENT } from "@/api/db/schema";
 import {
-  ATTACHED_ENTRY_LINE_VAT,
   attachedEntryLineDrafts,
   hoursQuantity,
   readInvoiceDocumentLines,
@@ -12,6 +11,12 @@ import {
   timeEntryLineDraft,
 } from "@/api/lib/billing/invoice-lines";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+
+const NO_VAT = {
+  vatRateBps: 0,
+  vatTreatment: "not_vat_payer",
+  exemptionReason: null,
+} as const;
 
 describe("hoursQuantity", () => {
   test.each([
@@ -39,7 +44,7 @@ test("legacy invoice totals and entry line drafts use the same no-charge disposi
     noCharge: true,
     invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,
   };
-  expect(timeEntryLineDraft(entry, ATTACHED_ENTRY_LINE_VAT)).toMatchObject({
+  expect(timeEntryLineDraft(entry, NO_VAT)).toMatchObject({
     quantity: "1",
     description: "Courtesy work",
     unitPrice: 0,
@@ -92,7 +97,7 @@ describe("attachedEntryLineDrafts", () => {
         expense("00000000-0000-7000-8000-00000000000b", "2025-02-10"),
         expense("00000000-0000-7000-8000-00000000000a", "2025-01-15"),
       ],
-      vat: ATTACHED_ENTRY_LINE_VAT,
+      vat: NO_VAT,
     });
     expect(drafts.map(({ description }) => description)).toEqual([
       "00000000-0000-7000-8000-000000000004",

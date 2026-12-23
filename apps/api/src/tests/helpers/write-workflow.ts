@@ -9,6 +9,7 @@ import { unwrapStatus } from "@/api/http/status";
 import { isRecord } from "@/api/lib/type-guards";
 
 import type { StoredDelivery } from "./verify-stored-delivery";
+import type { ExpectedUploadSlot } from "./verify-upload-slot";
 
 type Subject<Input> = { handler: (input: Input) => unknown };
 type Refusal = {
@@ -73,8 +74,16 @@ type Attempt<Input, Replay = "same-success" | "stored-response" | Refusal> =
   { retry: Input; replay?: never } | { retry: () => Input; replay: Replay };
 
 type CreatedResponse = {
+  /** The key of the created ID, or of its row for `readStoredRows`. */
   idKey: string;
+  /** The property holding the created record, or a list of just it. */
+  idIn?: string;
   expected: (id: string) => unknown;
+  /** The answer holds whole rows: their generated columns, by response key. */
+  readStoredRows?: (
+    id: string,
+  ) => Promise<Record<string, Record<string, unknown>>>;
+  readStoredFileId?: (entityId: string) => Promise<string>;
   readStoredFieldId?: (entityId: string) => Promise<string>;
   /** The size of the generated file, whose bytes differ per run. */
   readStoredSizeBytes?: (id: string) => Promise<number>;
@@ -95,6 +104,7 @@ type Scenario<Input> = {
   | (Attempt<Input> & {
       success: unknown;
       delivery?: never;
+      uploadSlot?: never;
       after: unknown;
       created?: never;
       createdResponse?: never;
@@ -111,9 +121,24 @@ type Scenario<Input> = {
       createdResponse?: never;
       createdPair?: never;
       seededIds?: never;
+      uploadSlot?: never;
+    }
+  | {
+      /** The answer reserves an upload; `after` is the state once it is used. */
+      uploadSlot: ExpectedUploadSlot;
+      retry: Input;
+      replay?: never;
+      delivery?: never;
+      success?: never;
+      after: unknown;
+      created?: never;
+      createdResponse?: never;
+      createdPair?: never;
+      seededIds?: never;
     }
   | (Attempt<Input, "stored-response"> & {
       delivery?: never;
+      uploadSlot?: never;
       created?: never;
       createdResponse?: never;
       createdPair: {
@@ -126,6 +151,7 @@ type Scenario<Input> = {
     })
   | (Attempt<Input, "stored-response"> & {
       delivery?: never;
+      uploadSlot?: never;
       createdPair?: never;
       created: (id: string) => unknown;
       createdResponse?: CreatedResponse;
@@ -134,9 +160,33 @@ type Scenario<Input> = {
       after?: never;
     })
 );
+/** The created ID an answer names, or the one of the row it holds. */
+const createdIdIn = (
+  value: unknown,
+  { idKey, inRow }: { idKey: string; inRow: boolean },
+): unknown => {
+  const named = isRecord(value) ? value[idKey] : undefined;
+  return inRow && isRecord(named) ? named["id"] : named;
+};
+
 type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
 ) => Promise<void>;
+
+const createdRecordOf = (
+  answer: unknown,
+  { idIn }: { idIn?: string | undefined } = {},
+) => {
+  if (idIn === undefined) {
+    return answer;
+  }
+  const held = isRecord(answer) ? answer[idIn] : undefined;
+  if (!Array.isArray(held)) {
+    return held;
+  }
+  const records: readonly unknown[] = held;
+  return records.length === 1 ? records[0] : undefined;
+};
 
 /** The expected answer completed with the values the database and the file
  *  store generated, each read back by ID. */
@@ -150,6 +200,25 @@ const withStoredFields = async ({
   id: string;
 }) => {
   let response = declared;
+  if (createdResponse.readStoredRows) {
+    const stored = await createdResponse.readStoredRows(id);
+    ok(
+      Object.keys(stored).length > 0,
+      "expected the columns of a returned row",
+    );
+    ok(isRecord(response), "expected an answer of rows");
+    const rows = new Map(Object.entries(response));
+    for (const [key, columns] of Object.entries(stored)) {
+      const row = rows.get(key);
+      ok(isRecord(row), `the answer has no row ${key}`);
+      ok(
+        Object.keys(columns).every((column) => !(column in row)),
+        "omit the generated columns from the static response",
+      );
+      rows.set(key, { ...row, ...columns });
+    }
+    response = Object.fromEntries(rows);
+  }
   if (createdResponse.readStoredFieldId) {
     ok(
       isRecord(response) && !("fieldId" in response),
@@ -161,6 +230,18 @@ const withStoredFields = async ({
       "expected a distinct persisted field ID",
     );
     response = { ...response, fieldId };
+  }
+  if (createdResponse.readStoredFileId) {
+    ok(
+      isRecord(response) && !("fileId" in response),
+      "omit the generated file ID",
+    );
+    const fileId = await createdResponse.readStoredFileId(id);
+    ok(
+      isUuid(fileId) && fileId !== id && fileId !== response["fieldId"],
+      "expected a distinct persisted file ID",
+    );
+    response = { ...response, fileId };
   }
   if (createdResponse.readStoredSizeBytes) {
     ok(
@@ -217,6 +298,26 @@ const snapshotDelivery = (delivery: StoredDelivery | undefined) => {
   return { ...structuredClone(expectation), readContents };
 };
 
+/** What follows the address an answer hands out to the file behind it. */
+const addressVerifier = (
+  delivery: StoredDelivery | undefined,
+  uploadSlot: ExpectedUploadSlot | undefined,
+): ((value: unknown) => Promise<void>) | undefined => {
+  const expectedDelivery = snapshotDelivery(delivery);
+  if (expectedDelivery) {
+    return async (value) => {
+      const { verifyStoredDelivery } = await import("./verify-stored-delivery");
+      await verifyStoredDelivery(value, expectedDelivery);
+    };
+  }
+  return uploadSlot === undefined
+    ? undefined
+    : async (value) => {
+        const { verifyUploadSlot } = await import("./verify-upload-slot");
+        await verifyUploadSlot(value, uploadSlot);
+      };
+};
+
 const observeAttempt = async <Input>(
   run: Subject<Input>["handler"],
   input: Input,
@@ -262,6 +363,7 @@ export const verifyWrite = async <Input>(
       replay,
       success,
       delivery,
+      uploadSlot,
       after,
       created,
       createdPair,
@@ -282,6 +384,7 @@ export const verifyWrite = async <Input>(
       const secondProbe = "<second-generated-id>";
       const idKey = createdPair?.keys[0] ?? createdResponse?.idKey ?? "id";
       const secondKey = createdPair?.keys[1];
+      const inRow = createdResponse?.readStoredRows !== undefined;
       const responseFor = (id: string, second: string) => {
         if (secondKey !== undefined) {
           return { [idKey]: id, [secondKey]: second };
@@ -296,7 +399,7 @@ export const verifyWrite = async <Input>(
       };
       // A handler can mutate a fixture by reference. Freeze the expected
       // projections before either invocation can change the oracle.
-      const expectedDelivery = snapshotDelivery(delivery);
+      const verifyAddress = addressVerifier(delivery, uploadSlot);
       const expected = structuredClone({
         before,
         seededIds: new Set(seededIds),
@@ -347,11 +450,12 @@ export const verifyWrite = async <Input>(
       const result = unwrapStatus(await run(first));
       if (created || createdPair) {
         const { value } = result;
+        const record = createdRecordOf(value, createdResponse);
         ok(
-          isRecord(value) && Object.hasOwn(value, idKey),
+          isRecord(record) && Object.hasOwn(record, idKey),
           "missing generated ID",
         );
-        const id = value[idKey];
+        const id = createdIdIn(record, { idKey, inRow });
         ok(typeof id === "string" && isUuid(id), "expected a generated UUID");
         ok(
           result.code === undefined ||
@@ -363,13 +467,17 @@ export const verifyWrite = async <Input>(
           expected.response,
           "creation response oracle changed",
         );
+        const expectedRecord = createdRecordOf(
+          expected.response,
+          createdResponse,
+        );
         ok(
-          isRecord(expected.response) && expected.response[idKey] === probe,
+          createdIdIn(expectedRecord, { idKey, inRow }) === probe,
           "expected response must include the returned ID",
         );
         let second = secondProbe;
         if (secondKey !== undefined) {
-          const candidate = value[secondKey];
+          const candidate = record[secondKey];
           ok(
             typeof candidate === "string" && isUuid(candidate),
             "expected a second generated UUID",
@@ -419,11 +527,9 @@ export const verifyWrite = async <Input>(
             value: response,
           };
         }
-      } else if (expectedDelivery) {
-        const { verifyStoredDelivery } =
-          await import("./verify-stored-delivery");
+      } else if (verifyAddress) {
         deepStrictEqual(result.code, undefined);
-        await verifyStoredDelivery(result.value, expectedDelivery);
+        await verifyAddress(result.value);
       } else {
         deepStrictEqual(result, expected.success);
       }

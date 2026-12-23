@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import type { OrganizationSsoDomainSummary } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import {
@@ -30,7 +31,7 @@ import {
   verifyOrgSsoDomain,
 } from "@/features/sso/sso-api";
 import { useTextSubmission } from "@/hooks/use-text-submission";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
@@ -72,19 +73,17 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
         type: "success",
       });
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
   });
 
   const pendingDomains = domains.filter(
     (domain) => domain.status === "pending",
   );
 
-  const confirmDeleteDomain = async () => {
+  const confirmDeleteDomain = async (): Promise<DestructiveConfirmOutcome> => {
     if (pendingDelete !== null) {
       await deleteDomainMutation.mutateAsync(pendingDelete.id);
     }
+    return "done";
   };
 
   return (
@@ -151,13 +150,16 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
         confirmation={pendingDeleteDomain}
         confirmLabel={t("common.remove")}
         description={pendingDeleteDomain}
+        describeFailure={(error) =>
+          describeUserError(error, t("errors.actionFailed"))
+        }
         inputLabel={t("admin.deleteTypeToConfirm", {
           name: pendingDeleteDomain,
         })}
         loading={deleteDomainMutation.isPending}
         onConfirm={confirmDeleteDomain}
         onOpenChange={(open) => {
-          if (!open && !deleteDomainMutation.isPending) {
+          if (!open) {
             setPendingDelete(null);
           }
         }}

@@ -1677,8 +1677,9 @@ export const TOOLING_ENV_KEYS = new Set([
   // agent engine's installed-CLI suites are required instead of skipped.
   "STELLA_REAL_HARNESS_CLIS",
   // The desktop's stand-in harness holder (a re-run of its own test binary)
-  // takes its folder, socket and log file from the test that starts it.
+  // takes its folder, socket, log file and process id from the test that starts it.
   "STAND_IN_DIR",
+  "STAND_IN_PARENT",
   // The pre-push signature check reads the registered signing keys from this
   // folder instead of the GitHub account (its tests).
   "SIGNING_KEYS_DIR",
@@ -1888,6 +1889,8 @@ export const TOOLING_ENV_KEYS = new Set([
   // Exact-base CI rehearsal: loopback URL for the separate disposable clean cluster.
   "CLEAN_DATABASE_URL",
   "CODEX_API_KEY",
+  // Core journeys verdict: where the merged report leaves it for the report step.
+  "CORE_VERDICT_FILE",
   "DEV_API_PROXY_TARGET",
   "DEV_LINKED_PACKAGE_ROOTS",
   // Nightly issue reporter: suppress writes while exercising failure reporting.
@@ -2142,6 +2145,9 @@ export const TOOLING_ENV_KEYS = new Set([
   // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.
   "SEARCH_SCORE_OUTPUT",
   "SEARCH_SCORE_ONLY",
+  // The matter search scorecard: where it writes its numbers, and its last, largest step.
+  "GLOBAL_SEARCH_SCORE_OUTPUT",
+  "GLOBAL_SEARCH_SCORE_FULL",
   // The search timing mode (`search-timing.test.ts`): on, where it writes, its label,
   // engine delay, repeats, and concurrent callers.
   "SEARCH_TIMING",
@@ -2235,7 +2241,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "TEST_QUARANTINED",
   "TEST_RESOLVER_ERROR",
   "TEST_UPSTREAM_BLOCKED",
-  "WXT_STELLA_ORIGINS",
+  "STELLA_EXTENSION_ORIGINS",
   // The Outlook add-in build bakes these origins, the provider name, support
   // link and version into its bundle and manifest
   // (apps/outlook/scripts/render-manifest.ts), records the release's upload

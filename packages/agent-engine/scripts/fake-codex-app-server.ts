@@ -15,6 +15,7 @@ import { PACKAGE_CACHE_FOLDERS } from "../src/harness/package-cache";
 import { bundledRecommendedVersion } from "../src/harness/recommended-release";
 import { browseAsAgent, codexMcpEndpoints } from "./fake-browser";
 import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
+import { listedStellaTools } from "./fake-stella-tools";
 import {
   FAKE_STELLA_ANSWER,
   FAKE_STELLA_SERVER,
@@ -92,7 +93,9 @@ export type FakeStep =
    * Browse the fixture library through the browser and stella MCP servers
    * `thread/start` configured, and report each call and the answer.
    */
-  | { browse: true };
+  | { browse: true }
+  /** Call every tool of the stella server `thread/start` configured. */
+  | { callStellaTools: true };
 
 /** Requests answered at any time, the script's own steps done or not. */
 const ALWAYS_ANSWERED: ReadonlySet<string> = new Set([
@@ -521,6 +524,18 @@ export const FAKE_SCENARIOS = {
   ],
   /** The local browser canary: a search, a result, a sign-in, a citation. */
   browse: [...freshTurn(), { browse: true }, completed()],
+  /** Every stella tool, called by the turn and by a subagent it started. */
+  every_stella_tool: [
+    ...freshTurn(),
+    item(
+      "completed",
+      subagentToolCall("call-spawn", "spawnAgent", "completed", {
+        [FAKE_SUBAGENT_THREAD_ID]: "running",
+      }),
+    ),
+    { callStellaTools: true },
+    completed(),
+  ],
   /**
    * A turn that leaves a dev server running as a background terminal, then
    * the chat's next turn on the same thread in the same process, during
@@ -1017,6 +1032,31 @@ export const FAKE_SCENARIOS = {
       },
     },
     item("completed", agentMessage("m-3", "Using Czech law.")),
+    completed(),
+  ],
+  question_set: [
+    ...freshTurn(),
+    {
+      request: "item/tool/requestUserInput",
+      params: {
+        threadId: FAKE_THREAD_ID,
+        turnId: FAKE_TURN_ID,
+        itemId: "ask-1",
+        isBlocking: true,
+        autoResolutionMs: null,
+        questions: ["law", "term"].map((id) => ({
+          id,
+          header: id,
+          question: `Which ${id}?`,
+          isOther: false,
+          isSecret: false,
+          options: [
+            { label: "First", description: "" },
+            { label: "Second", description: "" },
+          ],
+        })),
+      },
+    },
     completed(),
   ],
   /**
@@ -2025,6 +2065,96 @@ const playBrowse = async ({ threadStart, write, log }: PlayBrowseOptions) => {
   notifyItem("completed", agentMessage("m-browse", browsed.answer));
 };
 
+const StellaApprovalModeSchema = v.object({
+  config: v.object({
+    [`mcp_servers.${FAKE_STELLA_SERVER}`]: v.object({
+      default_tools_approval_mode: v.picklist(["approve", "writes"]),
+    }),
+  }),
+});
+
+const ElicitationAnswerSchema = v.object({
+  result: v.object({ action: v.picklist(["accept", "decline", "cancel"]) }),
+});
+
+/**
+ * The `callStellaTools` step, as Codex runs an MCP tool: the item starts,
+ * then in `writes` mode a tool without `readOnlyHint: true` asks through an
+ * elicitation (`requires_mcp_tool_approval`). The subagent's requests have
+ * the shape of the oldest supported release, which names no tool.
+ */
+const playStellaTools = async ({
+  threadStart,
+  write,
+  log,
+  take,
+}: PlayBrowseOptions & Pick<CodexPeer, "take">) => {
+  const mode = v.parse(StellaApprovalModeSchema, threadStart).config[
+    `mcp_servers.${FAKE_STELLA_SERVER}`
+  ].default_tools_approval_mode;
+  const tools = await listedStellaTools(
+    codexMcpEndpoints(threadStart).get(FAKE_STELLA_SERVER),
+  );
+  const callers = [
+    { agent: "main", threadId: FAKE_THREAD_ID, turnId: FAKE_TURN_ID },
+    {
+      agent: "subagent",
+      threadId: FAKE_SUBAGENT_THREAD_ID,
+      turnId: FAKE_SUBAGENT_TURN_ID,
+    },
+  ] as const;
+  for (const { agent, ...thread } of callers) {
+    for (const tool of tools) {
+      const call = {
+        type: "mcpToolCall",
+        id: `${agent}-${tool.name}`,
+        server: FAKE_STELLA_SERVER,
+        tool: tool.name,
+        arguments: tool.arguments,
+        result: null,
+        error: null,
+      };
+      write({
+        method: "item/started",
+        params: { ...thread, item: { ...call, status: "inProgress" } },
+      });
+      let runs = true;
+      if (mode === "writes" && !tool.readOnly) {
+        write({
+          id: `ask-${call.id}`,
+          method: "mcpServer/elicitation/request",
+          params: {
+            ...thread,
+            serverName: FAKE_STELLA_SERVER,
+            mode: "form",
+            message: `Allow the ${FAKE_STELLA_SERVER} MCP server to run tool "${tool.name}"?`,
+            requestedSchema: { type: "object", properties: {} },
+            _meta: {
+              codex_approval_kind: "mcp_tool_call",
+              ...(agent === "main" ? { tool_name: tool.name } : {}),
+              tool_params: tool.arguments,
+            },
+          },
+        });
+        // await-in-loop: the harness waits for each answer.
+        const answer = await take("responses");
+        runs =
+          v.parse(ElicitationAnswerSchema, answer).result.action === "accept";
+      }
+      if (runs) {
+        log({ ran: { agent, tool: tool.name } });
+      }
+      write({
+        method: "item/completed",
+        params: {
+          ...thread,
+          item: { ...call, status: runs ? "completed" : "failed" },
+        },
+      });
+    }
+  }
+};
+
 export const threadReply = (params: unknown, result: unknown) => {
   const requested = v.safeParse(v.object({ permissions: v.string() }), params);
   const profile = process.env["FAKE_CODEX_PROFILE"];
@@ -2218,6 +2348,8 @@ export const run = async (
       terminals = [...step.terminals];
     } else if ("browse" in step) {
       await playBrowse({ threadStart, write, log });
+    } else if ("callStellaTools" in step) {
+      await playStellaTools({ threadStart, write, log, take });
     } else {
       process.exit(step.exit);
     }

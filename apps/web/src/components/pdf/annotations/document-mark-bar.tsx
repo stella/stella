@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
@@ -9,6 +9,7 @@ import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { AddCommentIcon, Trash2Icon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import { DOCUMENT_MARK_BOX_ATTRIBUTE } from "@/components/pdf/annotations/document-mark-boxes";
 import type {
@@ -26,6 +27,7 @@ import type { SelectionToolbarAnchor } from "@/components/selection-toolbar.logi
 import Tooltip from "@/components/tooltip";
 import { UserIdentity } from "@/components/user-avatar";
 import { detached } from "@/lib/detached";
+import { detachedUserAction } from "@/lib/errors/user-toast";
 
 /**
  * One mark’s boxes are contiguous siblings. Include every line so the
@@ -149,6 +151,7 @@ export const DocumentMarkBar = ({
   rootRef: RefObject<HTMLElement | null>;
 }) => {
   const t = useTranslations();
+  const [deleting, setDeleting] = useState(false);
   const { doc, geometry } = useMarkAnchor(rootRef, mark);
   if (geometry === null) {
     return null;
@@ -234,10 +237,14 @@ export const DocumentMarkBar = ({
                 <Button
                   aria-label={removeLabel}
                   onClick={() => {
-                    detached(
-                      marks.remove(mark.id),
-                      "document-annotations.remove",
-                    );
+                    if (mark.kind === "comment") {
+                      setDeleting(true);
+                      return;
+                    }
+                    detachedUserAction(marks.remove(mark.id), {
+                      context: "document-annotations.remove",
+                      failureMessage: t("legalReader.annotations.deleteFailed"),
+                    });
                     onClose();
                   }}
                   size="icon-xs"
@@ -247,6 +254,16 @@ export const DocumentMarkBar = ({
             >
               <Trash2Icon className="size-3.5" />
             </Tooltip>
+            <DeleteCommentConfirm
+              failureFallback={t("legalReader.annotations.deleteFailed")}
+              onConfirm={async () => {
+                await marks.remove(mark.id);
+                onClose();
+                return "done";
+              }}
+              onOpenChange={setDeleting}
+              open={deleting}
+            />
           </>
         ) : null}
       </div>

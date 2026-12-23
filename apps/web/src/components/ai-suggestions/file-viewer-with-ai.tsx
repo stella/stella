@@ -15,6 +15,7 @@ import {
 } from "./file-viewer-with-ai-config";
 import type { FileChatOverlayActivation } from "./file-viewer-with-ai-config";
 import type { FileViewerWithAIProps } from "./file-viewer-with-ai.impl";
+import { SkillFileComposerLoading } from "./skill-file-composer-loading";
 
 // The actual implementation pulls in `host.tsx`, `file-chat-overlay.tsx`,
 // and ultimately `@stll/folio-react`'s AI-suggestion helpers
@@ -50,6 +51,7 @@ const ACTIVATION_FLOATS_COMPOSER = {
   active: true,
   deferred: false,
   gated: true,
+  pending: true,
 } as const satisfies Record<FileChatOverlayActivation, boolean>;
 
 export const FileViewerWithAI = ({
@@ -67,8 +69,6 @@ export const FileViewerWithAI = ({
   docxEditable,
   docxEditSafety,
   docxEditorRef,
-  docxComments,
-  onDocxCommentsChange,
   presets,
   requestDocxEditMode,
   children,
@@ -140,6 +140,9 @@ export const FileViewerWithAI = ({
             />
           </FileChatOverlayBoundary>
         )}
+        {overlayActivation === FILE_CHAT_OVERLAY_ACTIVATION.pending && (
+          <DockedComposerPending surface="chat" />
+        )}
         {overlayIsActive && (
           <FileChatOverlayBoundary
             area="file-chat-overlay"
@@ -150,7 +153,13 @@ export const FileViewerWithAI = ({
               setLazyFileChatOverlayHost(() => createLazyFileChatOverlayHost());
             }}
             overlayKey={overlayKey}
-            pending={<DockedComposerPending surface="chat" />}
+            pending={
+              activeSkillFile === undefined ? (
+                <DockedComposerPending surface="chat" />
+              ) : (
+                <SkillFileComposerLoading path={activeSkillFile.path} />
+              )
+            }
           >
             <FileReviewBarEntity value={fileReviewBar?.props.entityId ?? null}>
               <LazyFileChatOverlayHost
@@ -160,7 +169,6 @@ export const FileViewerWithAI = ({
                 activeFile={activeFile}
                 activeLegal={activeLegal}
                 chatThreadId={activeChatThreadId}
-                docxComments={docxComments}
                 docxEditable={docxEditable}
                 docxEditSafety={docxEditSafety}
                 docxEditorRef={docxEditorRef}
@@ -170,7 +178,6 @@ export const FileViewerWithAI = ({
                   onChatThreadIdChange?.(threadId);
                 }}
                 onActiveDraftChatBound={onActiveDraftChatBound}
-                onDocxCommentsChange={onDocxCommentsChange}
                 presets={presets}
                 requestDocxEditMode={requestDocxEditMode}
                 workspaceId={workspaceId}

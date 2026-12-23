@@ -6,26 +6,22 @@ import { useTranslations } from "use-intl";
 
 import { READER_COPY_MODES } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
+import type { SelectionCopyText } from "@stll/citations/quoted-copy";
 import { Button } from "@stll/ui/button";
-import {
-  ChevronDownIcon,
-  CopyFromMenuIcon,
-  SparklesIcon,
-} from "@stll/ui/icons";
+import { SparklesIcon } from "@stll/ui/icons";
 import { OVERLAY_LAYER_CLASS_NAMES } from "@stll/ui/overlay-layer";
 import { MenuPreviewLayout, PreviewPane } from "@stll/ui/preview-pane";
 import { SplitButton } from "@stll/ui/split-button";
 import { cn } from "@stll/ui/utils";
 
-import {
-  CopyControlFeedback,
-  useCopyControlLabel,
-} from "@/components/copy-control";
 import type { CopyControlState } from "@/components/copy-control";
+import {
+  COPY_TRIGGER_SELECTOR,
+  CopySplitButton,
+} from "@/components/copy-split-button";
 import { readerCopyMenuBox } from "@/components/legal-reader/annotations/reader-copy-menu.logic";
 import type { ReaderCopyMenuBox } from "@/components/legal-reader/annotations/reader-copy-menu.logic";
-import { previewQuotation } from "@/components/legal-reader/citation-copy.logic";
-import type { SelectionCopyText } from "@/components/selection-toolbar-copy.logic";
+import { previewQuotation } from "@/components/legal-reader/quotation-preview.logic";
 import { detached } from "@/lib/detached";
 import {
   CapabilityAction,
@@ -33,11 +29,14 @@ import {
 } from "@/lib/organization/feature-access/capability-actions";
 
 const MENU_ESTIMATED_HEIGHT_PX = 200;
+// The style line with its list open.
+const STYLE_LINE_HEIGHT_PX = 150;
 // Room for the options and a readable preview beside them.
 const MENU_MIN_WIDTH_PX = 416;
 
 type SelectionCopyMenuProps = {
-  modes?: readonly ReaderCopyMode[];
+  /** What the surface offers, the format Copy itself writes first. */
+  modes?: readonly [ReaderCopyMode, ...ReaderCopyMode[]];
   /** The bar the menu opens from, for placement and the focus return. */
   barRef: RefObject<HTMLDivElement | null>;
   /** The bar's Copy, which also confirms the reader's own copy. */
@@ -49,13 +48,15 @@ type SelectionCopyMenuProps = {
   onOpenChange: (open: boolean) => void;
   open: boolean;
   quote: string;
+  /** The style the citation is written in, at the foot of the preview. */
+  styleLine?: ReactNode;
   /** The copy each choice writes for these words. */
   textFor: (mode: ReaderCopyMode, quote: string) => SelectionCopyText;
 };
 
 /**
- * Copy, with a menu of citation formats each previewed as the reader hovers
- * or focuses it. Nothing in it moves focus on press, so the selection the
+ * Copy in the first format, beside a menu of them all, each previewed as the
+ * reader hovers or focuses it. Nothing in it moves focus on press, so the selection the
  * choices quote survives the click.
  */
 export const SelectionCopyMenu = ({
@@ -67,47 +68,27 @@ export const SelectionCopyMenu = ({
   onOpenChange,
   open,
   quote,
+  styleLine,
   textFor,
 }: SelectionCopyMenuProps) => {
   const t = useTranslations();
-  const [previewMode, setPreviewMode] = useState<ReaderCopyMode | null>(null);
+  // What Copy itself writes, until another format is pointed at.
+  const [first] = modes;
+  const [previewMode, setPreviewMode] = useState<ReaderCopyMode>(first);
   // Preserve the text selection while positioning the portaled menu in the
   // viewport; open upward when the space below the trigger cannot fit it.
   const [menuBox, setMenuBox] = useState<ReaderCopyMenuBox | null>(null);
   const previewQuote = previewQuotation(quote);
-  const copyLabel = useCopyControlLabel(copy);
+  const copyIn = (mode: ReaderCopyMode) => {
+    detached(copy.copy(textFor(mode, quote)), "selection-toolbar.copy");
+    onOpenChange(false);
+  };
 
   return (
-    <div className="relative">
-      <Button
-        aria-label={copyLabel}
-        data-copy-trigger=""
-        onClick={(event) => {
-          const barRect = barRef.current?.getBoundingClientRect();
-          const view = event.currentTarget.ownerDocument.defaultView;
-          if (barRect !== undefined && view !== null) {
-            setMenuBox(
-              readerCopyMenuBox({
-                bar: barRect,
-                menuHeight: MENU_ESTIMATED_HEIGHT_PX,
-                menuWidth: MENU_MIN_WIDTH_PX,
-                viewport: {
-                  height: view.innerHeight,
-                  width: view.innerWidth,
-                },
-              }),
-            );
-          }
-          setPreviewMode(null);
-          onOpenChange(!open);
-        }}
-        size="sm"
-        variant="ghost"
-      >
-        <CopyControlFeedback control={copy} icon={CopyFromMenuIcon} />
-        <ChevronDownIcon className="size-3" />
-      </Button>
-      {open &&
+    <CopySplitButton
+      control={copy}
+      menu={
+        open &&
         doc !== null &&
         createPortal(
           <div
@@ -123,8 +104,8 @@ export const SelectionCopyMenu = ({
                 // The menu's width is set from the toolbar, so the pane
                 // gets what the options leave. A citation longer than the
                 // box scrolls inside it rather than losing its last lines.
-                <PreviewPane className="w-full" overflow="scroll">
-                  {previewMode !== null && (
+                <>
+                  <PreviewPane className="w-full" overflow="scroll">
                     <p className="text-foreground text-2xs leading-snug whitespace-pre-wrap">
                       {textFor(previewMode, previewQuote).segments.map(
                         (segment) =>
@@ -139,8 +120,9 @@ export const SelectionCopyMenu = ({
                           ),
                       )}
                     </p>
-                  )}
-                </PreviewPane>
+                  </PreviewPane>
+                  {styleLine}
+                </>
               }
               previewWidth="remaining"
             >
@@ -151,15 +133,11 @@ export const SelectionCopyMenu = ({
                   variant="plain"
                   key={copyMode}
                   onClick={() => {
-                    detached(
-                      copy.copy(textFor(copyMode, quote)),
-                      "selection-toolbar.copy",
-                    );
-                    onOpenChange(false);
+                    copyIn(copyMode);
                     // The option unmounts with the menu; keep keyboard
-                    // focus on the trigger that now shows the confirmation.
+                    // focus on the button that now shows the confirmation.
                     barRef.current
-                      ?.querySelector<HTMLElement>("[data-copy-trigger]")
+                      ?.querySelector<HTMLElement>(COPY_TRIGGER_SELECTOR)
                       ?.focus();
                   }}
                   onFocus={() => setPreviewMode(copyMode)}
@@ -173,8 +151,31 @@ export const SelectionCopyMenu = ({
             </MenuPreviewLayout>
           </div>,
           doc.body,
-        )}
-    </div>
+        )
+      }
+      modes={modes}
+      onCopy={copyIn}
+      onOpenChange={(next) => {
+        const barRect = barRef.current?.getBoundingClientRect();
+        const view = doc?.defaultView;
+        if (barRect !== undefined && view) {
+          setMenuBox(
+            readerCopyMenuBox({
+              bar: barRect,
+              menuHeight:
+                MENU_ESTIMATED_HEIGHT_PX +
+                (styleLine === undefined ? 0 : STYLE_LINE_HEIGHT_PX),
+              menuWidth: MENU_MIN_WIDTH_PX,
+              viewport: { height: view.innerHeight, width: view.innerWidth },
+            }),
+          );
+        }
+        setPreviewMode(first);
+        onOpenChange(next);
+      }}
+      open={open}
+      surface="hosted"
+    />
   );
 };
 
@@ -213,6 +214,7 @@ const ExplainSplitButton = ({
   const t = useTranslations();
   return (
     <SplitButton
+      variant="ghost"
       menu={menu.popup}
       menuDisabledReason={menu.disabledReason}
       menuLabel={menu.label}
@@ -220,7 +222,6 @@ const ExplainSplitButton = ({
       primaryContent="text"
       primaryDisabledReason={disabledReason}
       primaryLabel={t("readerAnswers.explain")}
-      size="sm"
     >
       <SparklesIcon className="size-3.5" />
       {t("readerAnswers.explain")}

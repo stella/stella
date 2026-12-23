@@ -13,6 +13,7 @@ import {
   readHungarianLawParts,
   readHungarianProvision,
 } from "@stll/api-contract/magyar-kozlony-designation";
+import type { ProvisionWordingOnDay } from "@stll/api-contract/provision-wording-on-day";
 import {
   isPublicCountry,
   PUBLIC_COUNTRY_CAPABILITIES,
@@ -78,7 +79,11 @@ import {
   readDocumentRootPreviewHandler,
   readProvisionPreviewHandler,
 } from "@/api/handlers/legislation/provision-preview";
-import { wordingBasis } from "@/api/lib/legal-search/legal-answer-basis";
+import {
+  undeterminedWordingMessage,
+  undeterminedWordingMiss,
+  wordingBasis,
+} from "@/api/lib/legal-search/legal-answer-basis";
 import { versionStandingOn } from "@/api/lib/legal-search/legislation-validity-window";
 import { readNamedLegislationWorks } from "@/api/lib/legal-search/legislation-work-names";
 import {
@@ -578,6 +583,11 @@ type CitedProvisionRead =
       section: string;
       preview: Extract<ProvisionPreviewRead, { blocks: unknown }>;
     }
+  /** The act prints the provision, but in no wording for the day. */
+  | {
+      type: "undetermined";
+      read: Extract<ProvisionWordingOnDay, { status: "undetermined" }>;
+    }
   /** Every candidate was looked up in the wording's structure. */
   | { type: "absent" }
   /** The wording gave no structure to look in. */
@@ -624,14 +634,19 @@ const readCitedProvision = async (
       ? await readCitedProvision(rest, options)
       : { type: "unchecked", basis };
   }
-  const { citedAnchor } = provision;
-  return citedAnchor === undefined ||
+  if (preview.wordingOnDay.status === "undetermined") {
+    return { type: "undetermined", read: preview.wordingOnDay };
+  }
+  // The preview names the unit by the anchor of the wording it read, which a
+  // provision printed in two wordings files apart from its number.
+  const citedAnchorId = preview.citedAnchorId ?? provision.citedAnchor;
+  return citedAnchorId === undefined ||
     preview.blocks.some(
       ({ anchorId }) =>
-        anchorId === citedAnchor ||
+        anchorId === citedAnchorId ||
         anchorEndsWithPath(options.anchorScheme, {
           anchor: anchorId,
-          tail: citedAnchor,
+          tail: citedAnchorId,
         }),
     )
     ? { type: "found", section: provision.section, preview }
@@ -758,6 +773,33 @@ const openedWorks = (
   }
 };
 
+type UndeterminedWordingOptions = {
+  asOf: string;
+  documentId: string;
+  eli: string;
+  read: Extract<ProvisionWordingOnDay, { status: "undetermined" }>;
+};
+
+/** The act prints the provision, but in no wording for the day. */
+const undeterminedWording = ({
+  asOf,
+  documentId,
+  eli,
+  read: { printed, reason },
+}: UndeterminedWordingOptions) =>
+  ({
+    status: "not_found",
+    reason: undeterminedWordingMiss(reason),
+    basis: {
+      read: "provision",
+      scope: eli,
+      sourceDocument: documentId,
+      asOf,
+      completeness: "complete",
+    },
+    hint: undeterminedWordingMessage({ day: asOf, reason, printed }),
+  }) as const satisfies WorkResolveResponse;
+
 const createLawResolver =
   (grammar: LawGrammar) =>
   async (
@@ -840,6 +882,7 @@ const createLawResolver =
               documentId: expression.id,
               anchor,
               citedAnchor,
+              asOf,
               legislationDb,
             }),
         });
@@ -848,6 +891,7 @@ const createLawResolver =
       ): Promise<CitedProvisionRead> => {
         const preview = await readRootPreview({
           documentId: expression.id,
+          asOf,
           legislationDb,
         });
         return "blocks" in preview
@@ -892,6 +936,13 @@ const createLawResolver =
             basis: { ...found.basis, scope: eli, asOf },
             hint: "The provision was not checked in this wording. Read its text with read_statute.",
           };
+        case "undetermined":
+          return undeterminedWording({
+            asOf,
+            documentId: expression.id,
+            eli,
+            read: found.read,
+          });
         case "absent": {
           const basis = {
             read: "provision",

@@ -125,7 +125,9 @@
     "contacts.deleteContact",
     "contacts.emailTypes.other",
     "contacts.emailTypes.personal",
+    "contacts.fields.firstName",
     "contacts.fields.vatPayerUnknown",
+    "contacts.importStudio.fields.first_name",
     "contacts.importStudio.stepUpload",
     "contacts.phoneTypes.other",
     "contacts.search",
@@ -176,6 +178,9 @@
     "internalLibrary.chooseFiles",
     "internalLibrary.commentariesTab",
     "internalLibrary.contentsTab",
+    "internalLibrary.contributors.firstName",
+    "internalLibrary.contributors.people",
+    "internalLibrary.contributors.surname",
     "internalLibrary.filterShared",
     "internalLibrary.importing",
     "internalLibrary.jurisdictionLabel",
@@ -260,8 +265,10 @@
     "settings.organization.anonymization.labelPickerEmpty",
     "settings.organization.anonymization.labelPickerPlaceholder",
     "settings.organization.anonymization.title",
+    "settings.organization.auditLogsPerformerPeople",
     "settings.organization.auditResourceKinds.property",
     "settings.organization.practiceJurisdictions",
+    "settings.organization.sso.wizard.attributeSurname",
     "settings.organization.usageStatusCancelled",
     "skillHistory.comments",
     "skillHistory.reject",
@@ -742,6 +749,11 @@
     "internalLibrary.collectionsHeading": [
       "fr"
     ],
+    "internalLibrary.contributors.roles.editor": [
+      "cs",
+      "es",
+      "sk"
+    ],
     "internalLibrary.filterPrivate": [
       "it"
     ],
@@ -768,6 +780,30 @@
     ],
     "internalLibrary.optionalPlaceholder": [
       "de"
+    ],
+    "knowledge.agentSkills.blindTests.kindConclusion": [
+      "fr"
+    ],
+    "knowledge.agentSkills.blindTests.pointLabel": [
+      "fr"
+    ],
+    "knowledge.agentSkills.blindTests.stellaVerdict": [
+      "ar",
+      "cs",
+      "de",
+      "es",
+      "et",
+      "hu",
+      "it",
+      "lt",
+      "lv",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
+    "knowledge.agentSkills.blindTests.title": [
+      "de",
+      "fr"
     ],
     "knowledge.agentSkills.create.countryWithEu": [
       "cs",

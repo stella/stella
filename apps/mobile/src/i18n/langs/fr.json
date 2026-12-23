@@ -122,6 +122,7 @@
       "title": "Modifier le message"
     },
     "elsewhereBrowser": "Cette étape s’exécute dans votre navigateur sur votre ordinateur, via l’extension stella. Ouvrez cette conversation dans stella sur celui-ci pour la terminer.",
+    "elsewhereComputer": "Cette étape vient d’une exécution sur votre ordinateur qui est terminée : il n’est plus possible d’y répondre. Arrêtez-la, puis envoyez un nouveau message.",
     "elsewhereConnector": "Cette étape connecte une app. Par sécurité, les apps se connectent dans stella sur votre ordinateur, pas dans l’app.",
     "elsewhereReview": "Vérifiez les modifications proposées dans l’éditeur de documents. Revenez ensuite ici et actualisez la conversation.",
     "elsewhereSecret": "Cette étape nécessite une clé. Par sécurité, les clés s’ajoutent dans stella sur votre ordinateur, pas dans l’app.",
@@ -295,6 +296,7 @@
     "questionDismiss": "Ignorer et arrêter",
     "questionOwnWords": "Écrire la vôtre",
     "questionPlaceholder": "Votre réponse",
+    "questionReplyPlaceholder": "Répondez ou choisissez une option ci-dessus",
     "questionSecretPlaceholder": "Votre réponse reste masquée",
     "questionSelectAll": "Tout sélectionner",
     "questionShowOptions": "Afficher les options",
@@ -328,6 +330,14 @@
     "reasoning": "Raisonnement",
     "refreshChat": "Actualiser la conversation",
     "removeAttachment": "Retirer {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Votre réponse est peut-être arrivée. Vérifiez la conversation avant de la renvoyer.",
+      "notSent": "Votre réponse n’a pas été envoyée. Réessayez.",
+      "partialNotTaken": "Cette version de stella desktop n’accepte que des réponses à toutes les questions à la fois. Mettez à jour stella desktop ou répondez à chaque question de la carte.",
+      "questionClosed": "Cette question n’est plus ouverte, votre réponse n’a donc pas été envoyée.",
+      "secretInCard": "Une carte demande une information secrète. Saisissez-la dans la carte ; votre message n’a pas été envoyé.",
+      "tooLong": "Votre message est trop long pour répondre à cette question. Raccourcissez-le, puis renvoyez-le."
+    },
     "resend": "Renvoyer",
     "retry": "Réessayer",
     "runBanner": {
@@ -338,6 +348,7 @@
     "runsLoadFailed": "Impossible de vérifier quelles conversations attendent votre réponse.",
     "scanDocument": "Numériser un document",
     "search": "Rechercher des conversations",
+    "secretAnswer": "Réponse masquée",
     "sections": {
       "earlier": "Plus ancien",
       "needsYou": "En attente de votre réponse",
@@ -426,10 +437,12 @@
       "notTaken": "L’agent n’a pas pu prendre votre message pour le moment.",
       "queuedMessageChanged": "Le message a changé ou n’est plus dans la file d’attente, l’agent ne l’a donc pas reçu.",
       "runFull": "L’agent ne peut pas accepter d’autres messages pour le moment.",
-      "turnNotRunning": "L’agent ne travaille pas en ce moment."
+      "turnNotRunning": "L’agent ne travaille pas en ce moment.",
+      "unconfirmed": "L’agent n’a peut-être pas reçu votre message. Vérifiez sa réponse avant de le renvoyer."
     },
     "stepCount": "{count, plural, one {# étape} other {# étapes} many {# étapes}}",
     "stop": "Arrêter",
+    "stopFailed": "La réponse n’a pas pu être arrêtée. Réessayez.",
     "submitAnswers": "Envoyer les réponses",
     "takePhoto": "Prendre une photo",
     "threadLoadFailed": "Cette conversation n’a pas pu être chargée.",
@@ -1183,6 +1196,7 @@
     "dictationEnabled": "Dictée sur cet appareil",
     "dictationEnabledHint": "Affiche le bouton du microphone dans le champ de message sur cet appareil.",
     "dictationLearnedDelete": "Supprimer ce que stella a appris",
+    "dictationLearnedDeleteMessage": "Toutes les corrections apprises de vos modifications sont supprimées, y compris celles en cours d’apprentissage. Cette action est irréversible.",
     "dictationLearnedEmpty": "Aucune correction apprise pour l’instant.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Quand vous corrigez deux fois de la même façon l’orthographe d’un mot ou d’un nom dicté, stella l’écrit ainsi dans les dictées suivantes. Synchronisé avec vos autres appareils ; vous seul pouvez le voir.",
@@ -1245,7 +1259,6 @@
       "failed": "La connexion n’a pas abouti. Réessayez.",
       "unreachable": "Aucun serveur stella n’a répondu à cette adresse."
     },
-    "headline": "La clarté pour chaque affaire.",
     "options": "Options de connexion",
     "serverDescription": "L’application se connecte à stella. N’indiquez un autre serveur que si votre organisation exploite le sien.",
     "serverLabel": "Adresse du serveur",
@@ -1375,6 +1388,8 @@
     "changeFailed": "Le minuteur n’a pas pu être modifié. Réessayez.",
     "description": "Sur quoi travaillez-vous ?",
     "discard": "Abandonner",
+    "discardMessage": "Cela supprime le chronomètre et le temps enregistré sans créer de saisie de temps.",
+    "discardTitle": "Supprimer ce chronomètre ?",
     "emptyDescription": "Démarrez un minuteur avec + et enregistrez-le comme saisie de temps une fois terminé.",
     "emptyTitle": "Aucun minuteur",
     "loadFailed": "Vos minuteurs n’ont pas pu être chargés.",

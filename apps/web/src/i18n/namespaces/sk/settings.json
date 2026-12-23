@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Odstrániť poznámku ku kroku {step}",
       "browserSiteDeleteNotes": "Odstrániť poznámky",
       "browserSiteDeleteNotesFor": "Odstrániť poznámky k webu {site}",
+      "browserSiteDeleteNotesTitle": "Odstrániť poznámky k webu {site}?",
+      "browserSiteNoteDelete": "Odstrániť poznámku",
+      "browserSiteNoteDeleteTitle": "Odstrániť poznámku ku kroku {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Opravené",
         "works": "Funguje"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Odobrať {site}",
       "browserSiteRemoveApproval": "Odobrať povolenie",
       "browserSiteRemoveApprovalAndNotes": "Odobrať povolenie aj poznámky",
+      "browserSiteRemoveApprovalAndNotesTitle": "Odobrať povolenie aj poznámky k webu {site}?",
       "browserSitesDescription": "Weby, s ktorými pracuje prehliadač chatu. Na povolenom webe jeho akcie prebiehajú bez pýtania; výskumné poznámky zachytávajú, ako web funguje, aby sa ho chat nemusel zakaždým učiť znova.",
       "browserSitesTitle": "Weby",
       "cliDescription": "Nainštalujte si príkazový riadok stella a prihláste sa, aby ste mohli z terminálu skriptovať spisy, dokumenty a vzory.",
@@ -820,6 +824,7 @@
         "seller_profile": "profil predajcu",
         "service_oauth_client": "klient služby OAuth",
         "signal": "signál",
+        "skill_blind_test": "test zručnosti",
         "statute_annotation": "anotácia právneho predpisu",
         "style_set": "súprava štýlov",
         "template": "vzor",
@@ -859,6 +864,17 @@
         "firm": "Pravidlá kancelárie",
         "ledes": "Elektronická fakturácia (LEDES)",
         "title": "AI návrhy výkazov práce"
+      },
+      "citationStyle": {
+        "description": "Štýl, v ktorom sa kopírujú citácie.",
+        "example": "Ukážka:",
+        "styles": {
+          "cz": "Český štýl (ISO 690)",
+          "eu": "Štýl inštitúcií EÚ",
+          "national": "Národný štýl",
+          "oscola": "Britský štýl (OSCOLA)"
+        },
+        "title": "Citačný štýl"
       },
       "connections": {
         "noneOffered": "SharePoint a OneDrive nie sú pre túto inštaláciu nastavené. Požiadajte toho, kto ju spravuje, aby ich nastavil."
@@ -1004,6 +1020,9 @@
           "scimDescription": "Váš poskytovateľ identity môže pridávať a odoberať členov podľa svojich skupín. Je to voliteľné.",
           "scimGenerateToken": "Vygenerovať token",
           "scimRevokeToken": "Odvolať",
+          "scimRevokeTokenConsequence": "Poskytovateľ identity s ním už nebude môcť synchronizovať členov. Túto akciu nie je možné vrátiť.",
+          "scimRevokeTokenNamed": "Odvolať token",
+          "scimRevokeTokenTitle": "Odvolať token SCIM {token}?",
           "scimSetUp": "Nastaviť SCIM",
           "scimTitle": "Automatická správa členov (SCIM)",
           "scimTokenCreated": "Token SCIM bol vytvorený",

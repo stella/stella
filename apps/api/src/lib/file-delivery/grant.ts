@@ -42,6 +42,8 @@ const ownedFileSchema = v.strictObject({
     v.strictObject({
       type: v.literal("stored"),
       workspaceId: v.nullable(v.string()),
+      // Every further matter the reader needs access to; empty when none.
+      requiredWorkspaceIds: v.array(v.pipe(v.string(), v.uuid())),
       key: v.string(),
       keyspace: v.picklist(["tenant", "exports"]),
     }),

@@ -1207,24 +1207,6 @@
       }
     },
     {
-      "id": "GET /v1/time-entries/:workspaceId/export/csv",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/time-entries/:workspaceId/export/ledes",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/time-entries/:workspaceId/export/pdf",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/time-entries/:workspaceId/suggestions",
       "reason": {
         "type": "awaits-read-scenario"
@@ -2105,6 +2087,12 @@
       }
     },
     {
+      "id": "DELETE /v1/skill-blind-tests/:testId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/skills/:skillId",
       "reason": {
         "type": "awaits-write-harness"
@@ -2387,6 +2375,27 @@
       }
     },
     {
+      "id": "GET /v1/time-entries/:workspaceId/export/csv",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/time-entries/:workspaceId/export/ledes",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/time-entries/:workspaceId/export/pdf",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
       "id": "GET /v1/user-files/:fileId/content",
       "reason": {
         "type": "awaits-write-harness",
@@ -2586,6 +2595,12 @@
     },
     {
       "id": "PATCH /v1/library/collections/:collectionId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PATCH /v1/library/editions/:editionId",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -3619,6 +3634,12 @@
       }
     },
     {
+      "id": "POST /v1/invoice-reports/monthly/export",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/invoices/:workspaceId/:invoiceId/corrections",
       "reason": {
         "type": "awaits-write-harness"
@@ -3680,6 +3701,12 @@
     },
     {
       "id": "POST /v1/library/imports/uploads/commit",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/library/title-pages/extract",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4002,6 +4029,12 @@
       }
     },
     {
+      "id": "POST /v1/organization-settings/my-citation-style",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/organization-settings/practice-jurisdictions",
       "reason": {
         "type": "awaits-write-harness"
@@ -4115,6 +4148,12 @@
     },
     {
       "id": "POST /v1/pdf-signing-sessions/:sessionId/certificate",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/pdf-signing-sessions/:sessionId/preview",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4325,6 +4364,30 @@
     },
     {
       "id": "POST /v1/signals/requests",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests/:testId/decisions",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests/:testId/run-again",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests/:testId/stop",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -5233,6 +5296,12 @@
     },
     {
       "id": "PUT /v1/sharepoint/enablement",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/skill-blind-tests/:testId/points",
       "reason": {
         "type": "awaits-write-harness"
       }

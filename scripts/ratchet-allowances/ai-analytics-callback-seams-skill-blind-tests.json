@@ -1,0 +1,5 @@
+{
+  "metric": "ai-analytics-callback-seams",
+  "delta": 1,
+  "reason": "The comparison steps report a failed structured generation through the analytics callbacks that also meter it, as every generateTanStackObjectForTask caller does."
+}

@@ -164,6 +164,20 @@ export const brandPersistedListVerificationRunId = (
 ): SafeId<"legalListVerificationRun"> =>
   toSafeId<"legalListVerificationRun">(runId);
 
+export const brandPersistedSkillBlindTestId = (
+  testId: string,
+): SafeId<"skillBlindTest"> => toSafeId<"skillBlindTest">(testId);
+
+/** A book id read back from a page cursor, checked to be a UUID. */
+export const brandValidatedLibraryWorkCursorId = (
+  workId: string,
+): SafeId<"libraryWork"> => toSafeId<"libraryWork">(workId);
+
+/** An edition id the import matcher read from the edition's own row. */
+export const brandPersistedLibraryEditionId = (
+  editionId: string,
+): SafeId<"libraryEdition"> => toSafeId<"libraryEdition">(editionId);
+
 export const brandPersistedDocumentReviewRunId = (
   runId: string,
 ): SafeId<"documentReviewRun"> => toSafeId<"documentReviewRun">(runId);

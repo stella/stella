@@ -8,14 +8,8 @@ import type { ModelBenchmarkMeasurement } from "./benchmark-frontier";
  * whole catalog (`benchmark-frontier.ts`) so clients never ship the rate table
  * or the snapshot.
  */
-import {
-  MODEL_BENCHMARK_SOURCES,
-  MODEL_UNRATED_REASON,
-} from "./benchmark-sources";
-import type {
-  ModelBenchmarkRating,
-  ModelUnratedReason,
-} from "./benchmark-sources";
+import { MODEL_BENCHMARK_SOURCES } from "./benchmark-sources";
+import type { ModelBenchmarkRating } from "./benchmark-sources";
 import { MODEL_BENCHMARK_RATINGS } from "./benchmarks.gen";
 import { getModelRate } from "./index";
 import type { OfferedBYOKModelId } from "./index";
@@ -30,13 +24,10 @@ export {
   MODEL_BENCHMARK_SOURCES,
   MODEL_BENCHMARK_SOURCE_URL,
   MODEL_BENCHMARK_SPLIT,
-  MODEL_UNRATED_REASON,
-  MODEL_UNRATED_REASONS,
 } from "./benchmark-sources";
 export type {
   ModelBenchmarkRating,
   ModelBenchmarkSourceModelId,
-  ModelUnratedReason,
 } from "./benchmark-sources";
 export {
   MODEL_BENCHMARK_PUBLISH_DATE,
@@ -90,12 +81,3 @@ export const getModelBenchmarkMeasurements = (
           ];
     },
   );
-
-const MODEL_UNRATED_REASON_BY_ID: Readonly<
-  Partial<Record<OfferedBYOKModelId, ModelUnratedReason>>
-> = MODEL_UNRATED_REASON;
-
-/** Why an offered model has no exact Text Arena row; `null` when it has one. */
-export const getModelUnratedReason = (
-  modelId: OfferedBYOKModelId,
-): ModelUnratedReason | null => MODEL_UNRATED_REASON_BY_ID[modelId] ?? null;

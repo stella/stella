@@ -102,10 +102,12 @@ import {
   announcedAwaitedSteps,
   recordAwaitedSteps,
 } from "@/api/lib/desktop-runner/step-contents";
+import { approveToolGrant } from "@/api/lib/desktop-runner/tool-grants";
 import {
   brandPersistedChatThreadId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
+import type { AgentRunKind } from "@/api/mcp/agent-run-token";
 
 /**
  * The gateway's persistence. Postgres is the truth for what a desktop holds:
@@ -245,10 +247,15 @@ type ClaimSessionOptions = {
   limits: Pick<DesktopRunnerLimits, "maxRunnersPerAccount">;
 };
 
+/** Only a run a chat turn started has a chat; a second opinion has none. */
+const tokenKindOf = (chatThreadId: string | null): AgentRunKind =>
+  chatThreadId === null ? "standalone" : "desktop_chat";
+
 type HeldRun = {
   readonly runId: string;
   readonly state: DesktopRunnerRunState;
   readonly ackSeq: number;
+  readonly tokenKind: AgentRunKind;
   readonly workspaceIds: readonly SafeId<"workspace">[];
 };
 
@@ -554,6 +561,7 @@ export const claimRunnerSession = async (
           runId: runs.runId,
           state: runs.state,
           ackSeq: runs.ackSeq,
+          chatThreadId: runs.chatThreadId,
           workspaceIds: runs.workspaceIds,
         })
         .from(runs)
@@ -581,8 +589,9 @@ export const claimRunnerSession = async (
           ? null
           : { sessionId: existing.sessionId, instanceId: existing.instanceId },
       retired,
-      held: held.map((row) => ({
+      held: held.map(({ chatThreadId, ...row }) => ({
         ...row,
+        tokenKind: tokenKindOf(chatThreadId),
         workspaceIds: row.workspaceIds.map(brandPersistedWorkspaceId),
       })),
       clearedBackgroundTasks: existing?.heldBackgroundTasks === true,
@@ -1702,6 +1711,7 @@ export type PendingCommand = {
   readonly runId: string;
   readonly kind: DesktopRunnerCommandKind;
   readonly payload: unknown;
+  readonly tokenKind: AgentRunKind;
   readonly workspaceIds: readonly SafeId<"workspace">[];
 };
 
@@ -1736,6 +1746,7 @@ export const readPendingCommands = async (
       runId: desktopRunnerCommands.runId,
       kind: desktopRunnerCommands.kind,
       payload: desktopRunnerCommands.payload,
+      chatThreadId: runs.chatThreadId,
       workspaceIds: runs.workspaceIds,
     })
     .from(desktopRunnerCommands)
@@ -1764,8 +1775,9 @@ export const readPendingCommands = async (
   }
   return {
     type: "current",
-    commands: rows.map(({ workspaceIds, ...row }) => ({
+    commands: rows.map(({ chatThreadId, workspaceIds, ...row }) => ({
       ...row,
+      tokenKind: tokenKindOf(chatThreadId),
       workspaceIds: workspaceIds.map(brandPersistedWorkspaceId),
     })),
   };
@@ -2279,6 +2291,8 @@ type InsertCommandOptions = {
 
 export type AnsweredRequest = {
   requestId: string;
+  /** Whether the answer lets the one call its card asked about run. */
+  approvesCall: boolean;
   askedBy: Exclude<DesktopRunnerEventType, "run.finished">;
 };
 
@@ -2393,6 +2407,12 @@ export const insertRunCommand = async (
     ]);
     if (inserted.length === 0) {
       return { type: "duplicate" };
+    }
+    if (options.answers?.approvesCall === true) {
+      await approveToolGrant(tx, {
+        runId,
+        requestId: options.answers.requestId,
+      });
     }
     return {
       type: "queued",
@@ -3046,6 +3066,8 @@ export type ChatRunForRequest = {
   readonly askedBy: DesktopRunnerEventType;
   /** That message as the desktop sent it. */
   readonly request: unknown;
+  /** Its harness last reported `partial_answers`. */
+  readonly takesPartialAnswers: boolean;
 };
 
 /**
@@ -3056,8 +3078,8 @@ export type ChatRunForRequest = {
 export const readChatRunForRequest = async (
   db: Pick<DesktopRunnerDb, "select">,
   { owner, chat, requestId }: ChatRunForRequestOptions,
-): Promise<ChatRunForRequest | null> =>
-  (
+): Promise<ChatRunForRequest | null> => {
+  const row = (
     await db
       .select({
         runId: runs.runId,
@@ -3067,6 +3089,7 @@ export const readChatRunForRequest = async (
         chatReadSeq: runs.chatReadSeq,
         askedBy: desktopRunnerEvents.type,
         request: desktopRunnerEvents.message,
+        harnesses: runner.harnesses,
       })
       .from(runs)
       .innerJoin(
@@ -3074,6 +3097,15 @@ export const readChatRunForRequest = async (
         and(
           eq(desktopRunnerEvents.runId, runs.runId),
           eq(desktopRunnerEvents.requestId, requestId),
+        ),
+      )
+      .leftJoin(
+        runner,
+        and(
+          eq(runner.userId, runs.userId),
+          eq(runner.organizationId, runs.organizationId),
+          eq(runner.desktopId, runs.desktopId),
+          eq(runner.deviceJkt, runs.deviceJkt),
         ),
       )
       .where(
@@ -3085,7 +3117,22 @@ export const readChatRunForRequest = async (
         ),
       )
       .limit(1)
-  ).at(0) ?? null;
+  ).at(0);
+  if (row === undefined) {
+    return null;
+  }
+  const { harnesses, ...run } = row;
+  const report =
+    harnesses === null
+      ? undefined
+      : storedHarnessReports(harnesses).find(({ id }) => id === run.harness);
+  return {
+    ...run,
+    takesPartialAnswers:
+      report?.state === DESKTOP_RUNNER_HARNESS_STATE.ready &&
+      report.capabilities.includes("partial_answers"),
+  };
+};
 
 /**
  * How run `runId` reported request `requestId` closed

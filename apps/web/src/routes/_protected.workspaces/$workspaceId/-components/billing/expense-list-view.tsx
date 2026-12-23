@@ -122,9 +122,8 @@ export const ExpenseListView = ({
     });
   };
 
-  const handleDelete = (id: string) => {
-    deleteExpense.mutate({ workspaceId, id });
-  };
+  const handleDelete = async (id: string) =>
+    await deleteExpense.mutateAsync({ workspaceId, id });
 
   return (
     <ExpenseListFrame

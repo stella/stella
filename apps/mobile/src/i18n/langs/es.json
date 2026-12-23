@@ -122,6 +122,7 @@
       "title": "Editar mensaje"
     },
     "elsewhereBrowser": "Este paso se ejecuta en tu navegador del ordenador, mediante la extensión de stella. Abre esta conversación allí en stella para terminarlo.",
+    "elsewhereComputer": "Este paso viene de una ejecución en tu ordenador que ya ha terminado, así que no se puede responder. Detenlo y envía un mensaje nuevo.",
     "elsewhereConnector": "Este paso conecta una app. Por seguridad, las apps se conectan en stella en tu ordenador, no en la app.",
     "elsewhereReview": "Revisa los cambios propuestos en el editor de documentos. Luego vuelve aquí y actualiza el chat.",
     "elsewhereSecret": "Este paso necesita una clave. Por seguridad, las claves se añaden en stella en tu ordenador, no en la app.",
@@ -295,6 +296,7 @@
     "questionDismiss": "Descartar y detener",
     "questionOwnWords": "Escribir la tuya",
     "questionPlaceholder": "Tu respuesta",
+    "questionReplyPlaceholder": "Responde o elige una opción arriba",
     "questionSecretPlaceholder": "Tu respuesta permanece oculta",
     "questionSelectAll": "Seleccionar todo",
     "questionShowOptions": "Mostrar opciones",
@@ -328,6 +330,14 @@
     "reasoning": "Razonamiento",
     "refreshChat": "Actualizar chat",
     "removeAttachment": "Quitar {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Es posible que tu respuesta haya llegado. Revisa la conversación antes de volver a enviarla.",
+      "notSent": "Tu respuesta no se envió. Inténtalo de nuevo.",
+      "partialNotTaken": "Esta versión de stella desktop solo acepta respuestas a todas las preguntas a la vez. Actualiza stella desktop o responde a cada pregunta de la tarjeta.",
+      "questionClosed": "Esta pregunta ya no está abierta, así que tu respuesta no se envió.",
+      "secretInCard": "Una tarjeta pide un dato secreto. Introdúcelo en la tarjeta; tu mensaje no se envió.",
+      "tooLong": "Tu mensaje es demasiado largo para responder a esta pregunta. Acórtalo y vuelve a enviarlo."
+    },
     "resend": "Reenviar",
     "retry": "Reintentar",
     "runBanner": {
@@ -338,6 +348,7 @@
     "runsLoadFailed": "No se pudo comprobar qué conversaciones esperan su respuesta.",
     "scanDocument": "Escanear un documento",
     "search": "Buscar chats",
+    "secretAnswer": "Respuesta oculta",
     "sections": {
       "earlier": "Anteriores",
       "needsYou": "Esperan su respuesta",
@@ -426,10 +437,12 @@
       "notTaken": "El agente no pudo aceptar tu mensaje en este momento.",
       "queuedMessageChanged": "El mensaje cambió o ya no está en la cola, así que el agente no lo recibió.",
       "runFull": "El agente no puede aceptar más mensajes ahora.",
-      "turnNotRunning": "El agente no está trabajando ahora."
+      "turnNotRunning": "El agente no está trabajando ahora.",
+      "unconfirmed": "Es posible que el agente no haya recibido tu mensaje. Revisa su respuesta antes de volver a enviarlo."
     },
     "stepCount": "{count, plural, one {# paso} other {# pasos} many {# pasos}}",
     "stop": "Detener",
+    "stopFailed": "No se pudo detener la respuesta. Vuelve a intentarlo.",
     "submitAnswers": "Enviar respuestas",
     "takePhoto": "Hacer una foto",
     "threadLoadFailed": "No se pudo cargar esta conversación.",
@@ -1183,6 +1196,7 @@
     "dictationEnabled": "Dictado en este dispositivo",
     "dictationEnabledHint": "Muestra el botón del micrófono en el cuadro de mensaje en este dispositivo.",
     "dictationLearnedDelete": "Borrar lo que aprendió stella",
+    "dictationLearnedDeleteMessage": "Se borran todas las correcciones aprendidas de tus cambios, también las que aún se están aprendiendo. Esta acción no se puede deshacer.",
     "dictationLearnedEmpty": "Aún no se ha aprendido ninguna corrección.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Cuando corriges dos veces igual la ortografía de una palabra o un nombre dictados, stella los escribe así en los siguientes dictados. Se sincroniza con tus otros dispositivos; solo tú puedes verlo.",
@@ -1245,7 +1259,6 @@
       "failed": "El inicio de sesión no se completó. Inténtalo de nuevo.",
       "unreachable": "Ningún servidor stella respondió en esta dirección."
     },
-    "headline": "Claridad en cada caso.",
     "options": "Opciones de inicio de sesión",
     "serverDescription": "La aplicación inicia sesión en stella. Indica otro servidor solo si tu organización tiene uno propio.",
     "serverLabel": "Dirección del servidor",
@@ -1375,6 +1388,8 @@
     "changeFailed": "No se pudo cambiar el temporizador. Inténtelo de nuevo.",
     "description": "¿En qué está trabajando?",
     "discard": "Descartar",
+    "discardMessage": "Esto elimina el temporizador y el tiempo registrado sin guardar un registro de tiempo.",
+    "discardTitle": "¿Descartar este temporizador?",
     "emptyDescription": "Inicie un temporizador con + y guárdelo como registro de tiempo al terminar.",
     "emptyTitle": "No hay temporizadores",
     "loadFailed": "No se pudieron cargar sus temporizadores.",

@@ -30,15 +30,22 @@ test.afterEach(async ({ page }) => {
 
 const STEP: OnboardingSnapshot = {
   activityAvailable: true,
+  clipboardAvailable: true,
   activityPermissions: ["accessibility"],
   dictationAvailable: true,
   dictationPermissions: ["microphone", "accessibility"],
-  documentApp: null,
   linked: true,
   mode: { type: "tour" },
   step: "dictation",
   steps: [...ONBOARDING_STEPS],
   trayLocation: null,
+  trayMenu: [],
+  menuBarIcons: {
+    battery: null,
+    controlCenter: null,
+    search: null,
+    wifi: null,
+  },
 };
 
 /** Dictation on, the speech model still to download, stella AI offered. */
@@ -52,9 +59,6 @@ const setup = en.onboarding.dictationSetup;
 const SCREENS = [
   { name: "microphone", title: setup.microphone.title },
   { name: "transcription", title: setup.transcription.title },
-  { name: "app", title: setup.app.title },
-  { name: "context", title: setup.context.title },
-  { name: "words", title: setup.words.title },
 ] as const;
 
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
@@ -101,9 +105,9 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(
         page.locator(`[data-dictation-screen=${screen.name}]`),
       ).toBeVisible();
-      await expect(page.locator("[aria-current=step]")).toHaveText(
-        setup.screens[screen.name],
-      );
+      await expect(
+        page.locator("[data-slot=step][aria-current=step]"),
+      ).toHaveText(setup.screens[screen.name]);
       await expectFits(page);
     });
   }
@@ -116,16 +120,15 @@ for (const scheme of ["light", "dark"] as const) {
         ...DICTATION,
         cleanupComputerMiss: null,
         destination: "cloud",
+        destinationChosen: true,
       },
       language: "en",
       platform: "mac",
       scheme,
     });
-    await continueTo(page, setup.app.title);
+    await continueTo(page, setup.transcription.title);
 
-    await expect(
-      page.getByText(en.dictation.cleanupPlace.computerDescription),
-    ).toBeVisible();
+    await expect(page.getByText(setup.cleanup.computer)).toBeVisible();
     await expectFits(page);
   });
 
@@ -137,6 +140,7 @@ for (const scheme of ["light", "dark"] as const) {
         ...DICTATION,
         cloudModel: "elevenlabs-direct/scribe-v3",
         destination: "cloud",
+        destinationChosen: true,
       },
       language: "en",
       platform: "mac",
@@ -182,7 +186,7 @@ for (const platform of [
   });
 }
 
-test("the microphone screen tests the microphone and says whether it hears you", async ({
+test("once allowed, the microphone can be chosen and tested, and says whether it hears you", async ({
   page,
 }) => {
   await openOnboardingWindow(page, STEP, {
@@ -191,7 +195,9 @@ test("the microphone screen tests the microphone and says whether it hears you",
     platform: "mac",
     scheme: "light",
   });
-  const card = page.locator("[data-microphone-choice]");
+  const card = page.locator("[data-permission=microphone]");
+  await expect(card.getByRole("combobox")).toHaveCount(0);
+  await card.getByRole("button", { name: en.settings.permissionAllow }).click();
   await expect(card.getByRole("combobox")).toHaveText(
     "System default (AirPods Pro 3)",
   );
@@ -220,6 +226,12 @@ test("the microphone screen tests the microphone and says whether it hears you",
     card.getByRole("meter", { name: en.dictation.microphone.level }),
   ).toBeVisible();
   await expectFits(page);
+
+  // The name comes back with the test's end, to choose another one.
+  await card
+    .getByRole("button", { name: en.dictation.microphone.stopTest })
+    .click();
+  await expect(card.getByRole("combobox")).toBeVisible();
 });
 
 test("the transcription choice writes the destination Settings reads", async ({
@@ -232,22 +244,130 @@ test("the transcription choice writes the destination Settings reads", async ({
     scheme: "light",
   });
   await continueTo(page, setup.transcription.title);
+  const destinations = async () =>
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "dictation_set_destination",
+    );
+  const cloud = page.getByRole("radio", {
+    name: setup.transcription.cloudTitle,
+  });
+  const local = page.getByRole("radio", {
+    name: setup.transcription.localTitle,
+  });
+  // stella AI is suggested; nothing is saved by showing it.
+  await expect(cloud).toBeChecked();
+  expect(await destinations()).toEqual([]);
+
+  await local.check();
+  await expect(local).toBeChecked();
+  await cloud.check();
+  await expect(cloud).toBeChecked();
+
+  await expect.poll(destinations).toEqual([
+    { args: { destination: "local" }, command: "dictation_set_destination" },
+    { args: { destination: "cloud" }, command: "dictation_set_destination" },
+  ]);
+});
+
+const LABELLED_MODEL = {
+  displayName: "Scribe",
+  id: "elevenlabs-direct/scribe",
+  provider: "ElevenLabs",
+};
+
+test("a model outside the region is not suggested, and says so once chosen", async ({
+  page,
+}) => {
+  await openOnboardingWindow(page, STEP, {
+    cloudModels: {
+      defaultModelId: null,
+      models: [{ ...LABELLED_MODEL, outsideRegion: true, retainsData: false }],
+      unavailable: null,
+    },
+    dictation: DICTATION,
+    language: "en",
+    platform: "mac",
+    scheme: "light",
+  });
+  await continueTo(page, setup.transcription.title);
+  await expect(page.getByRole("radio", { checked: true })).toHaveValue("local");
 
   await page
     .getByRole("radio", { name: setup.transcription.cloudTitle })
     .check();
 
-  await expect(page.getByText(en.dictation.destination.model)).toBeVisible();
-  expect(
-    (await tauriInvocations(page)).filter(
-      ({ command }) => command === "dictation_set_destination",
-    ),
-  ).toEqual([
-    { args: { destination: "cloud" }, command: "dictation_set_destination" },
-  ]);
+  await expect(
+    page.getByText(en.dictation.destination.outsideRegion, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(LABELLED_MODEL.provider, { exact: true }),
+  ).toBeVisible();
+  await expectFits(page);
 });
 
-test("without stella AI for the account the transcription screen offers no choice", async ({
+test("stella AI waits until its models are read", async ({ page }) => {
+  await openOnboardingWindow(page, STEP, {
+    // Never answered: the list stays on its way.
+    cloudModels: "pending",
+    dictation: { ...DICTATION, destination: "cloud", destinationChosen: true },
+    language: "en",
+    platform: "mac",
+    scheme: "light",
+  });
+  await continueTo(page, setup.transcription.title);
+  const cloud = page.getByRole("radio", {
+    name: setup.transcription.cloudTitle,
+  });
+  const primary = page.locator("[data-step-action=primary]");
+  await expect(primary).toBeDisabled();
+
+  await page
+    .getByRole("radio", { name: setup.transcription.localTitle })
+    .check();
+  await expect(cloud).toBeDisabled();
+  await expect(primary).toBeEnabled();
+});
+
+test("a model whose provider keeps the audio is used only once it is picked", async ({
+  page,
+}) => {
+  await openOnboardingWindow(page, STEP, {
+    cloudModels: {
+      defaultModelId: LABELLED_MODEL.id,
+      models: [{ ...LABELLED_MODEL, outsideRegion: false, retainsData: true }],
+      unavailable: null,
+    },
+    dictation: DICTATION,
+    language: "en",
+    platform: "mac",
+    scheme: "light",
+  });
+  await continueTo(page, setup.transcription.title);
+  await expect(page.getByRole("radio", { checked: true })).toHaveValue("local");
+
+  await page
+    .getByRole("radio", { name: setup.transcription.cloudTitle })
+    .check();
+
+  const primary = page.locator("[data-step-action=primary]");
+  await expect(primary).toBeDisabled();
+  await page
+    .getByRole("combobox", { name: en.dictation.destination.model })
+    .click();
+  await page.getByRole("option", { name: LABELLED_MODEL.displayName }).click();
+  await expect(primary).toBeEnabled();
+  await expect(
+    page.getByText(
+      en.dictation.destination.retainsDataTitle.replace(
+        "{provider}",
+        () => LABELLED_MODEL.provider,
+      ),
+    ),
+  ).toBeVisible();
+  await expectFits(page);
+});
+
+test("without stella AI for the account the transcription screen offers this computer alone", async ({
   page,
 }) => {
   await openOnboardingWindow(page, STEP, {
@@ -258,7 +378,10 @@ test("without stella AI for the account the transcription screen offers no choic
   });
   await continueTo(page, setup.transcription.titleLocal);
 
-  await expect(page.getByRole("radio")).toHaveCount(0);
-  await expect(page.getByText(setup.transcription.cloudTitle)).toHaveCount(0);
+  await expect(page.getByRole("radio")).toHaveCount(1);
+  // The picture beside the step names stella AI; the choice must not.
+  await expect(
+    page.locator("main").getByText(setup.transcription.cloudTitle),
+  ).toHaveCount(0);
   await expectFits(page);
 });

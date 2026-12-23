@@ -114,7 +114,7 @@ const apply = readApplyFlag(USAGE);
 // read-only session makes that a property of the connection, not a promise.
 const { ingestionDb, rootDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession();
+  : await openCaseLawReadOnlySession({ reads: "paged" });
 const limit = flagInteger({
   fallback: DEFAULT_LIMIT,
   name: "limit",

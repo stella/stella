@@ -108,6 +108,7 @@
       "DataTable",
       "DatePickerPopover",
       "DestructiveActionConfirmation",
+      "DestructiveConfirm",
       "DestructiveConfirmDialog",
       "DetailsGrid",
       "DetailsItem",
@@ -590,6 +591,7 @@
       "OpenAILogoIcon",
       "XLogoIcon"
     ],
+    "./brand-opening": ["BrandOpening"],
     "./breadcrumb": [
       "Breadcrumb",
       "BreadcrumbEllipsis",
@@ -607,6 +609,15 @@
       "ButtonTextRun",
       "buttonAccessibleDisabledClass",
       "buttonVariants"
+    ],
+    "./button-classes": [
+      "BUTTON_BASE_CLASS",
+      "BUTTON_DEFAULT_SIZE",
+      "BUTTON_FACE_SIZE_CLASS_NAMES",
+      "BUTTON_LAYOUT_CLASS_NAMES",
+      "BUTTON_PRIMARY_STATE_CLASS",
+      "BUTTON_SIZE_CLASS_NAMES",
+      "BUTTON_VARIANT_CLASS_NAMES"
     ],
     "./calendar-primitives": [
       "CalendarCell",
@@ -785,7 +796,10 @@
       "DestructiveActionConfirmation",
       "useDestructiveActionConfirmation"
     ],
-    "./components/destructive-confirm-dialog": ["DestructiveConfirmDialog"],
+    "./components/destructive-confirm-dialog": [
+      "DestructiveConfirm",
+      "DestructiveConfirmDialog"
+    ],
     "./components/dialog": [
       "DIALOG_MOBILE_LAYOUT",
       "DIALOG_SIZE_CLASS_NAMES",
@@ -1083,7 +1097,8 @@
       "SplitButtonFace",
       "SwitchFace",
       "TabsFace",
-      "buttonFaceClassName"
+      "buttonFaceClassName",
+      "splitButtonClasses"
     ],
     "./control-size": ["CONTROL_SIZE", "CONTROL_SIZES"],
     "./copy-button": [
@@ -1136,7 +1151,10 @@
       "DestructiveActionConfirmation",
       "useDestructiveActionConfirmation"
     ],
-    "./destructive-confirm-dialog": ["DestructiveConfirmDialog"],
+    "./destructive-confirm-dialog": [
+      "DestructiveConfirm",
+      "DestructiveConfirmDialog"
+    ],
     "./details-grid": ["DetailsGrid", "DetailsItem"],
     "./details-list-face": ["DetailsListFace", "DetailsListItemFace"],
     "./dialog": [
@@ -1175,6 +1193,12 @@
     "./document-mark": [
       "DOCUMENT_MARK_KINDS",
       "DocumentMark",
+      "isDocumentMarkKind"
+    ],
+    "./document-mark-artwork": [
+      "DOCUMENT_MARKS",
+      "DOCUMENT_MARK_KINDS",
+      "GRADIENT_REFERENCE",
       "isDocumentMarkKind"
     ],
     "./editable-target": ["isEditableEventTarget"],
@@ -1221,6 +1245,8 @@
     "./file-input": ["FileInput"],
     "./file-picker": ["openFilePicker"],
     "./file-size": ["formatFileSize", "getFileSizeDisplay"],
+    "./fluted-glass": ["FlutedGlass"],
+    "./fluted-glass-artwork": ["flutedGlassImageUrl", "flutedGlassSvg"],
     "./form": ["Form"],
     "./frame": [
       "Frame",
@@ -1272,6 +1298,7 @@
       "AtSignIcon",
       "BanIcon",
       "BanknoteIcon",
+      "BatteryFullIcon",
       "BellIcon",
       "BlocksIcon",
       "BoldIcon",
@@ -1516,6 +1543,7 @@
       "UsersIcon",
       "VideoIcon",
       "WavesIcon",
+      "WifiIcon",
       "WindIcon",
       "WorkflowIcon",
       "WrapTextIcon",
@@ -1991,6 +2019,7 @@
       "useSidebarInlineSize",
       "useSidebarLayout"
     ],
+    "./sidebar-preview-frame": ["SidebarPreviewFrame"],
     "./sidebar-sizing": ["SIDEBAR_WIDTH_ICON_PX", "SIDEBAR_WIDTH_PX"],
     "./sideways-scroller": [
       "SIDEWAYS_SCROLLER_ATTRIBUTE",
@@ -2002,6 +2031,7 @@
     "./status-mark": ["StatusMark"],
     "./stella-mark": ["StellaMark"],
     "./stella-wordmark": ["StellaWordmarkLatin"],
+    "./step-progress": ["StepProgress"],
     "./steps": ["Step", "Steps"],
     "./swap-text": ["SwapText"],
     "./switch": ["Switch", "SwitchField"],
@@ -2390,10 +2420,12 @@
     "DropdownMenuTrigger.appearance": ["caption", "default"],
     "EntityActionsButton.align": ["center", "end", "start"],
     "EntityActionsButton.side": ["bottom", "left", "right", "top"],
+    "EntityActionsButton.size": ["sm", "xs"],
     "Field.density": ["default", "snug"],
     "Field.layout": ["inline", "stack"],
     "FieldFace.density": ["default", "snug"],
     "FieldFace.layout": ["inline", "stack"],
+    "FlutedGlass.variant": ["calm", "heavy"],
     "Form.density": ["compact", "default", "snug"],
     "Form.layout": ["inline", "sections", "stack"],
     "FormFace.density": ["compact", "default", "snug"],
@@ -2428,6 +2460,7 @@
     "LandingRowIcon.tone": ["matter", "muted"],
     "ListGroupTitle.tone": ["default", "destructive"],
     "ListItem.layout": ["inline", "wrap"],
+    "ListItem.surface": ["chosen", "current", "plain", "pressable"],
     "ListItemDescription.variant": ["code", "paragraph", "text"],
     "ListItemMedia.variant": ["icon", "initial"],
     "ListItemSkeleton.trailing": ["text"],
@@ -2510,6 +2543,7 @@
     "SegmentedIconToggleFace.size": ["compact", "touch"],
     "SelectRow.presentation": ["menu", "segmented"],
     "SelectTrigger.align": ["center", "start"],
+    "SelectTrigger.variant": ["field", "text"],
     "SettingsPanel.inset": ["flush", "padded"],
     "SettingsRow.depth": ["nested", "top"],
     "SettingsRow.interaction": ["label", "none"],
@@ -2535,13 +2569,15 @@
     "SidebarMenuButton.size": ["default", "lg", "rail", "sm"],
     "SidebarMenuButton.variant": ["default", "outline"],
     "SidebarMenuSubButton.size": ["md", "sm"],
+    "SidebarPreviewFrame.active": ["chat", "matters"],
     "SortDirectionIcon.direction": ["asc", "desc"],
     "SortableHead.align": ["center", "end", "start"],
     "SortableHead.sortDirection": ["asc", "desc"],
     "SortableHeadFace.align": ["center", "end", "start"],
     "SortableHeadFace.sortDirection": ["asc", "desc"],
     "SplitButton.size": ["md", "sm"],
-    "SplitButton.surface": ["menu", "popover"],
+    "SplitButton.surface": ["hosted", "menu", "popover"],
+    "SplitButton.variant": ["ghost", "outline"],
     "SplitButtonFace.size": ["md", "sm"],
     "StatusMark.status": ["done", "failed", "pending", "running"],
     "Step.status": ["completed", "current", "upcoming"],

@@ -3,18 +3,17 @@ set -euo pipefail
 
 dmg_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$dmg_dir/../../.." && pwd)
-onboarding_gradient="$repo_root/apps/web/public/branding/onboarding-gradient-light.svg"
 arrow_overlay="$dmg_dir/background.svg"
 wordmark="$repo_root/apps/landing/public/brand/stella-wordmark.svg"
 
-for command_name in rsvg-convert ffmpeg; do
+for command_name in bun rsvg-convert ffmpeg; do
   if ! command -v "$command_name" >/dev/null 2>&1; then
     echo "error: $command_name is required to render the DMG background" >&2
     exit 1
   fi
 done
 
-for source_file in "$onboarding_gradient" "$arrow_overlay" "$wordmark"; do
+for source_file in "$arrow_overlay" "$wordmark"; do
   if [[ ! -f "$source_file" ]]; then
     echo "error: source asset not found: $source_file" >&2
     exit 1
@@ -27,6 +26,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
+glass="$render_dir/glass.svg"
+bun "$repo_root/scripts/brand-glass-images.ts" --print > "$glass"
+
 render_background() {
   local width=$1
   local height=$2
@@ -38,7 +40,7 @@ render_background() {
   local scale=$((width / 660))
 
   rsvg-convert --width "$width" --height "$height" \
-    "$onboarding_gradient" --output "$gradient_png"
+    "$glass" --output "$gradient_png"
   rsvg-convert --width "$width" --height "$height" \
     "$arrow_overlay" --output "$overlay_png"
 

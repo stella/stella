@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Ištrinti žingsnio {step} pastabą",
       "browserSiteDeleteNotes": "Ištrinti pastabas",
       "browserSiteDeleteNotesFor": "Ištrinti svetainės {site} pastabas",
+      "browserSiteDeleteNotesTitle": "Ištrinti svetainės {site} pastabas?",
+      "browserSiteNoteDelete": "Ištrinti pastabą",
+      "browserSiteNoteDeleteTitle": "Ištrinti žingsnio {step} pastabą?",
       "browserSiteNoteKinds": {
         "fixed": "Pataisyta",
         "works": "Veikia"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Pašalinti {site}",
       "browserSiteRemoveApproval": "Pašalinti leidimą",
       "browserSiteRemoveApprovalAndNotes": "Pašalinti leidimą ir pastabas",
+      "browserSiteRemoveApprovalAndNotesTitle": "Pašalinti svetainės {site} leidimą ir pastabas?",
       "browserSitesDescription": "Svetainės, kuriose dirba pokalbio naršyklė. Leistinoje svetainėje jos veiksmai vykdomi neklausiant; tyrimo pastabos aprašo, kaip svetainė veikia, kad pokalbiui nereikėtų jos mokytis kaskart iš naujo.",
       "browserSitesTitle": "Svetainės",
       "cliDescription": "Įdiekite stella komandinės eilutės klientą ir prisijunkite, kad iš terminalo galėtumėte scenarijais valdyti bylas, dokumentus ir šablonus.",
@@ -820,6 +824,7 @@
         "seller_profile": "pardavėjo profilis",
         "service_oauth_client": "paslaugos OAuth klientas",
         "signal": "signalas",
+        "skill_blind_test": "įgūdžio testas",
         "statute_annotation": "teisės akto anotacija",
         "style_set": "stilių rinkinys",
         "template": "šablonas",
@@ -859,6 +864,17 @@
         "firm": "Kontoros gairės",
         "ledes": "Elektroninis sąskaitų išrašymas (LEDES)",
         "title": "DI atsiskaitymo juodraščiai"
+      },
+      "citationStyle": {
+        "description": "Stilius, kuriuo kopijuojamos citatos.",
+        "example": "Pavyzdys:",
+        "styles": {
+          "cz": "Čekiškas stilius (ISO 690)",
+          "eu": "ES institucijų stilius",
+          "national": "Nacionalinis stilius",
+          "oscola": "Britiškas stilius (OSCOLA)"
+        },
+        "title": "Citavimo stilius"
       },
       "connections": {
         "noneOffered": "SharePoint ir OneDrive šiame diegime nesukonfigūruoti. Paprašykite diegimą prižiūrinčio asmens juos sukonfigūruoti."
@@ -1004,6 +1020,9 @@
           "scimDescription": "Jūsų tapatybės teikėjas gali pridėti ir šalinti narius pagal savo grupes. Tai neprivaloma.",
           "scimGenerateToken": "Generuoti raktą",
           "scimRevokeToken": "Atšaukti",
+          "scimRevokeTokenConsequence": "Jūsų tapatybės teikėjas nebegalės juo sinchronizuoti narių. Šio veiksmo negalima atšaukti.",
+          "scimRevokeTokenNamed": "Atšaukti raktą",
+          "scimRevokeTokenTitle": "Atšaukti SCIM raktą {token}?",
           "scimSetUp": "Nustatyti SCIM",
           "scimTitle": "Automatinis narių valdymas (SCIM)",
           "scimTokenCreated": "SCIM raktas sukurtas",

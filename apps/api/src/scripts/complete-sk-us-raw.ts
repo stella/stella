@@ -1,5 +1,3 @@
-// Paces the publisher requests against live ingestion through the shared gate.
-import "@/api/lib/rate-limit/publisher-request-gate";
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
@@ -33,6 +31,7 @@ import {
   writeCaseLawRawPayload,
   writeSourceBinary,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,
@@ -61,6 +60,9 @@ import {
   requiredFlagValue,
 } from "@/api/scripts/repair-flags";
 
+// Paces the publisher requests against live ingestion through the shared gate.
+registerSharedPublisherGate();
+
 const USAGE =
   "complete-sk-us-raw.ts --checkpoint <path> [--dry-run|--apply] [--limit 200] [--page 200]";
 rejectUnknownFlags({ known: ["checkpoint", "limit", "page"], usage: USAGE });
@@ -73,7 +75,7 @@ const STATEMENT_TIMEOUT_MS = 15_000;
 const ROW_EVENT = "sk_us_raw_row";
 const { ingestionDb } = apply
   ? await enterCaseLawMaintenanceLane()
-  : await openCaseLawReadOnlySession();
+  : await openCaseLawReadOnlySession({ reads: "paged" });
 // Reads run under the ingestion role as well as the write: a scoped login
 // that is not the tables' owner sees case-law rows only through that role's
 // policy, so it needs no grants of its own.

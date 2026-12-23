@@ -1,6 +1,6 @@
 import type { ProvisionPlacementFailureReason } from "@stll/api-contract/provision-placement";
 import {
-  pickVersionAt,
+  pickCitedVersion,
   versionCoversDate,
 } from "@stll/api-contract/statute-version";
 
@@ -42,7 +42,7 @@ export const resolveProvisionDocument = ({
   if (versionCoversDate(statute, asOf)) {
     return { status: "placed", document: statute };
   }
-  const document = pickVersionAt(versions, asOf);
+  const document = pickCitedVersion(versions, asOf);
   if (document !== null) {
     return { status: "placed", document };
   }

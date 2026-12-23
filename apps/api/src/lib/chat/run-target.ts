@@ -1,13 +1,17 @@
+import { Result } from "better-result";
 import * as v from "valibot";
 
 import {
+  approvalModeWithin,
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOWEST_APPROVAL_CEILING,
   chatCloudRunTarget,
   type ChatHarnessContextUsage,
   chatLocalRunContextSchema,
   type ChatLocalRunTarget,
   chatLocalRunTargetSchema,
   type ChatRunTarget,
+  isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
@@ -80,21 +84,38 @@ export const chatRunTargetOf = ({
  * message, a script) gets the thread's computer rather than stella's models.
  * A send that asks for the agent sandbox has named where it runs, which is
  * never the thread's computer.
+ *
+ * The thread's permission level was picked under the ceiling of its day. A
+ * send that names no level cannot lower it, so the turn runs at the most the
+ * organization allows now. A level a send names is its own to keep to: one
+ * above the ceiling is refused (`resolveChatLocalRun`).
  */
-export const turnRunTarget = ({
+export const turnRunTarget = async <E>({
   agentSandboxRequested,
+  readApprovalCeiling,
   requested,
   thread,
 }: {
   agentSandboxRequested: boolean;
+  /** Read only for a level some organizations do not allow. */
+  readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
   requested: ChatRunTarget | undefined;
   /** The thread's stored target; cloud for a thread the send creates. */
   thread: ChatRunTarget;
-}): ChatRunTarget => {
+}): Promise<Result<ChatRunTarget, E>> => {
   if (requested !== undefined) {
-    return requested;
+    return Result.ok(requested);
   }
-  return agentSandboxRequested ? CHAT_CLOUD_RUN_TARGET : thread;
+  if (agentSandboxRequested) {
+    return Result.ok(CHAT_CLOUD_RUN_TARGET);
+  }
+  if (isApprovalModeWithin(thread.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
+    return Result.ok(thread);
+  }
+  return (await readApprovalCeiling()).map((ceiling) => ({
+    ...thread,
+    approvals: approvalModeWithin({ mode: thread.approvals, ceiling }),
+  }));
 };
 
 /** Whether two run targets send turns to the same place in the same way. */

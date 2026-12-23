@@ -5,11 +5,17 @@ defaults:
     shell: bash
 
 on:
+  # Names the scheduled workflows whose last due run never started, after the
+  # nightly ones are due. It runs on a schedule itself, so it says nothing
+  # when GitHub starts no scheduled run at all, or drops this one.
+  schedule:
+    - cron: "37 8 * * *"
   # Deliberate delivery test after configuring or rotating webhook credentials.
   workflow_dispatch:
   workflow_run:
     workflows:
       - Nightly Full Test
+      - Core journeys
       - Nightly Full Typecheck
       - Nightly Property Tests
       - Route matter scale
@@ -21,6 +27,7 @@ on:
       - Journey canary
       - Playbook journey
       - Case-law search probe
+      - Case-law fixture freshness
       - User journeys
       - Model Catalog Upstream Check
       # Not scheduled, but unattended: a failed publication leaves the
@@ -90,16 +97,19 @@ jobs:
     # this repository, started by this repository's own events.
     if: >-
       github.event_name == 'workflow_dispatch'
+      || github.event_name == 'schedule'
       || ((contains(fromJSON('["failure", "startup_failure", "timed_out"]'), github.event.workflow_run.conclusion)
       || (github.event.workflow_run.conclusion == 'cancelled'
       && contains(fromJSON('[".github/workflows/publish-npm.yml", ".github/workflows/release-tag.yml", ".github/workflows/release.yml", ".github/workflows/release-health.yml", ".github/workflows/release-desktop.yml"]'), github.event.workflow_run.path)))
       && github.event.workflow_run.head_repository.full_name == github.repository
-      && contains(fromJSON('[".github/workflows/nightly-test.yml", ".github/workflows/nightly-typecheck.yml", ".github/workflows/nightly-property-test.yml", ".github/workflows/ai-provider-canary.yml", ".github/workflows/mcp-canary.yml", ".github/workflows/agent-sandbox-canary.yml", ".github/workflows/desktop-release-canary.yml", ".github/workflows/landing-canary.yml", ".github/workflows/journey-canary.yml", ".github/workflows/playbook-journey.yml", ".github/workflows/case-law-search-probe.yml", ".github/workflows/user-journeys.yml", ".github/workflows/model-catalog-check.yml", ".github/workflows/deploy-landing.yml", ".github/workflows/deploy-outlook-addin.yml", ".github/workflows/dependency-audit.yml", ".github/workflows/mirror-ci-service-images.yml", ".github/workflows/publish-npm.yml", ".github/workflows/release-npm-catch-up.yml", ".github/workflows/release-tag.yml", ".github/workflows/release.yml", ".github/workflows/release-rehearsal.yml", ".github/workflows/release-health.yml", ".github/workflows/release-desktop.yml", ".github/workflows/deploy-staging.yml", ".github/workflows/api-test-memory.yml", ".github/workflows/audit-branch-protection.yml", ".github/workflows/audit-image.yml", ".github/workflows/auth-md-spec-check.yml", ".github/workflows/autofix-generated-conflicts.yml", ".github/workflows/bundle-size-nightly.yml", ".github/workflows/cancel-stale-merge-groups.yml", ".github/workflows/catalogue-upstream.yml", ".github/workflows/codeql.yml", ".github/workflows/dated-waiver-healing.yml", ".github/workflows/dependency-malware-nightly.yml", ".github/workflows/local-run-e2e.yml", ".github/workflows/main-heavy.yml", ".github/workflows/main-pr-depth.yml", ".github/workflows/migration-restamp-armed.yml", ".github/workflows/mobile-release-plan.yml", ".github/workflows/network-baseline-record.yml", ".github/workflows/provenance-nightly.yml", ".github/workflows/route-scale-nightly.yml", ".github/workflows/provider-request-schemas-check.yml", ".github/workflows/quarantine-prune.yml", ".github/workflows/railway-smoke.yml", ".github/workflows/railway-template-source.yml", ".github/workflows/ratchet-allowances-prune.yml", ".github/workflows/refresh-upstream-pins.yml", ".github/workflows/release-pr.yml", ".github/workflows/safe-chain-cache.yml", ".github/workflows/scorecard.yml", ".github/workflows/security-txt-guard.yml", ".github/workflows/sync-branch-protection.yml", ".github/workflows/typecheck-base.yml", ".github/workflows/flaky-test-quarantine.yml"]'), github.event.workflow_run.path)
+      && contains(fromJSON('[".github/workflows/nightly-test.yml", ".github/workflows/core-journeys.yml", ".github/workflows/nightly-typecheck.yml", ".github/workflows/nightly-property-test.yml", ".github/workflows/ai-provider-canary.yml", ".github/workflows/mcp-canary.yml", ".github/workflows/agent-sandbox-canary.yml", ".github/workflows/desktop-release-canary.yml", ".github/workflows/landing-canary.yml", ".github/workflows/journey-canary.yml", ".github/workflows/playbook-journey.yml", ".github/workflows/case-law-search-probe.yml", ".github/workflows/case-law-fixture-freshness.yml", ".github/workflows/user-journeys.yml", ".github/workflows/model-catalog-check.yml", ".github/workflows/deploy-landing.yml", ".github/workflows/deploy-outlook-addin.yml", ".github/workflows/dependency-audit.yml", ".github/workflows/mirror-ci-service-images.yml", ".github/workflows/publish-npm.yml", ".github/workflows/release-npm-catch-up.yml", ".github/workflows/release-tag.yml", ".github/workflows/release.yml", ".github/workflows/release-rehearsal.yml", ".github/workflows/release-health.yml", ".github/workflows/release-desktop.yml", ".github/workflows/deploy-staging.yml", ".github/workflows/api-test-memory.yml", ".github/workflows/audit-branch-protection.yml", ".github/workflows/audit-image.yml", ".github/workflows/auth-md-spec-check.yml", ".github/workflows/autofix-generated-conflicts.yml", ".github/workflows/bundle-size-nightly.yml", ".github/workflows/cancel-stale-merge-groups.yml", ".github/workflows/catalogue-upstream.yml", ".github/workflows/codeql.yml", ".github/workflows/dated-waiver-healing.yml", ".github/workflows/dependency-malware-nightly.yml", ".github/workflows/local-run-e2e.yml", ".github/workflows/main-heavy.yml", ".github/workflows/main-pr-depth.yml", ".github/workflows/migration-restamp-armed.yml", ".github/workflows/mobile-release-plan.yml", ".github/workflows/network-baseline-record.yml", ".github/workflows/provenance-nightly.yml", ".github/workflows/route-scale-nightly.yml", ".github/workflows/provider-request-schemas-check.yml", ".github/workflows/quarantine-prune.yml", ".github/workflows/railway-smoke.yml", ".github/workflows/railway-template-source.yml", ".github/workflows/ratchet-allowances-prune.yml", ".github/workflows/refresh-upstream-pins.yml", ".github/workflows/release-pr.yml", ".github/workflows/safe-chain-cache.yml", ".github/workflows/scorecard.yml", ".github/workflows/security-txt-guard.yml", ".github/workflows/sync-branch-protection.yml", ".github/workflows/typecheck-base.yml", ".github/workflows/flaky-test-quarantine.yml"]'), github.event.workflow_run.path)
       && (contains(fromJSON('["push", "schedule", "workflow_dispatch", "workflow_run", "deployment_status", "delete", "status"]'), github.event.workflow_run.event)
       || (github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.path == '.github/workflows/release-npm-catch-up.yml')))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Three steps of 2 minutes each and the checkout fit, so a slow lookup
+    # never costs the alert.
+    timeout-minutes: 8
     permissions:
       actions: read
       statuses: read
@@ -112,9 +122,11 @@ jobs:
           path: .gh-retry
           persist-credentials: false
           sparse-checkout: |
+            .github/workflows
             package.json
             scripts/gh-retry.sh
             scripts/main-heavy-alert-kind.mjs
+            scripts/missed-schedules.ts
           sparse-checkout-cone-mode: false
 
       - name: Preserve GitHub API tooling across source checkouts
@@ -201,6 +213,11 @@ jobs:
               return 1
             }
           }
+          # A red core journey is reported every night until it is fixed.
+          if [[ "$RUN_PATH" == .github/workflows/core-journeys.yml ]]; then
+            echo "send=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "$RUN_CONCLUSION" == cancelled ]]; then
             supersession=0
             superseded_by_newer_run || supersession=$?
@@ -265,11 +282,12 @@ jobs:
             *) echo "send=true" >> "$GITHUB_OUTPUT" ;;
           esac
 
-      - name: Setup Bun for the failure classification
+      - name: Setup Bun for the alert scripts
         continue-on-error: true
         if: >-
-          github.event_name == 'workflow_run'
-          && github.event.workflow_run.path == '.github/workflows/main-heavy.yml'
+          github.event_name == 'schedule'
+          || (github.event_name == 'workflow_run'
+          && github.event.workflow_run.path == '.github/workflows/main-heavy.yml')
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         timeout-minutes: 2
         with:
@@ -293,6 +311,36 @@ jobs:
             bun .gh-retry/scripts/main-heavy-alert-kind.mjs "$RUN_URL" "$RUN_ID")
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
 
+      # The verdict job annotates its run with the journey names. Without that
+      # annotation the alert says so and still goes out.
+      - name: Read the failed journeys
+        id: journeys
+        continue-on-error: true
+        timeout-minutes: 2
+        if: >-
+          github.event_name == 'workflow_run'
+          && github.event.workflow_run.path == '.github/workflows/core-journeys.yml'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          echo "detail=No verdict was recorded" >> "$GITHUB_OUTPUT"
+          check_run=$(bash "$GH_RETRY_SCRIPT" api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" |
+            jq -er '[.jobs[] | select(.name == "Verdict") | .check_run_url] | first')
+          [[ "$check_run" == "https://api.github.com/repos/${GITHUB_REPOSITORY}/check-runs/"* ]]
+          detail=$(bash "$GH_RETRY_SCRIPT" api "$check_run/annotations?per_page=100" |
+            jq -er '[.[] | select(.title == "Core journeys") | .message] | first | gsub("[\r\n]+"; " ")')
+          echo "detail=$detail" >> "$GITHUB_OUTPUT"
+
+      - name: Find scheduled runs that never started
+        id: schedules
+        if: github.event_name == 'schedule'
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun .gh-retry/scripts/missed-schedules.ts .gh-retry/.github/workflows
+
       - name: Send failure alert
         timeout-minutes: 2
         # A failed decision pages instead of staying silent.
@@ -300,17 +348,19 @@ jobs:
           !cancelled()
           && (github.event_name == 'workflow_dispatch'
           || steps.outage.outputs.send == 'true'
+          || steps.schedules.outputs.send == 'true'
           || failure())
         env:
           WEBHOOK_URL: ${{ secrets.SCHEDULED_ALERTS_WEBHOOK_URL }}
           WEBHOOK_TOKEN: ${{ secrets.SCHEDULED_ALERTS_WEBHOOK_TOKEN }}
           WEBHOOK_HEADERS: ${{ secrets.SCHEDULED_ALERTS_WEBHOOK_HEADERS }}
-          ALERT_KIND: ${{ github.event_name == 'workflow_dispatch' && 'Alert delivery test' || github.event.workflow_run.conclusion == 'cancelled' && 'Cancelled release run' || steps.classification.outputs.kind || 'Failed workflow' }}
+          ALERT_KIND: ${{ github.event_name == 'workflow_dispatch' && 'Alert delivery test' || steps.schedules.outputs.send == 'true' && 'Schedule check' || github.event_name == 'schedule' && 'Failed schedule check' || github.event.workflow_run.conclusion == 'cancelled' && 'Cancelled release run' || steps.classification.outputs.kind || 'Failed workflow' }}
           WORKFLOW_NAME: ${{ github.event.workflow_run.name || github.workflow }}
           RUN_URL: ${{ github.event.workflow_run.html_url || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           RUN_EVENT: ${{ github.event.workflow_run.event || github.event_name }}
+          DETAIL: ${{ steps.journeys.outputs.detail || steps.schedules.outputs.detail }}
         run: |
           if [ -z "$WEBHOOK_URL" ]; then
             echo "::error::scheduled-run alert webhook URL is not configured"
@@ -331,7 +381,7 @@ jobs:
             echo "::error::scheduled-run alert webhook credentials are not configured"
             exit 1
           fi
-          jq -n --arg text "$ALERT_KIND: $WORKFLOW_NAME (event: $RUN_EVENT, branch: $HEAD_BRANCH, head sha: $HEAD_SHA). Run: $RUN_URL" '{text: $text}' |
+          jq -n --arg text "$ALERT_KIND: $WORKFLOW_NAME (event: $RUN_EVENT, branch: $HEAD_BRANCH, head sha: $HEAD_SHA).${DETAIL:+ $DETAIL.} Run: $RUN_URL" '{text: $text}' |
             curl --fail-with-body -sS -X POST \
               -H "content-type: application/json" \
               "${header_args[@]}" \

@@ -122,7 +122,10 @@ import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-de
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { findTranscriptViolations } from "@/api/tests/helpers/provider-request-transcript";
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -560,13 +563,13 @@ export const createApprovalHarness = ({
           closeClients: close,
           sourceTools: sources.lazyExternalTools ?? {},
         }),
-        tools: {
+        tools: asTestConnectorTools({
           ...sources.lazyExternalTools,
           [APPROVAL_TOOL_NAME]: createApprovalTool(),
           ...(withDirectRefTool
             ? { [DIRECT_REF_TOOL_NAME]: directRefTool }
             : {}),
-        },
+        }),
       });
     },
     loadWebSearchProviders: async () =>
@@ -926,6 +929,8 @@ export const createApprovalHarness = ({
           `http://localhost/v1/chat/threads/${threadId}/turns/${turnId}/cancel`,
           { method: "POST" },
         ),
+        // Stopping another member's turn is audited.
+        recordAuditEvent: async () => await Promise.resolve(),
         route:
           "/v1/chat/threads/:threadId/turns/:turnId/cancel" satisfies ApiRoutePath,
         safeDb,

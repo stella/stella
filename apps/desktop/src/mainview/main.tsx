@@ -1,4 +1,5 @@
-import { lazy, StrictMode, Suspense, useRef, useState } from "react";
+import { StrictMode, useRef, useState } from "react";
+import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root as ReactRoot } from "react-dom/client";
 
@@ -9,7 +10,7 @@ import { panic } from "better-result";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { TooltipProvider } from "@stll/ui/tooltip";
 
-import ClipboardApp from "../clipboard/ClipboardApp";
+import { CLIPBOARD_WINDOW_CLASS } from "../clipboard/clipboard-window-class";
 import { installClipsCopyRouting } from "../clipboard/clips-copy-routing";
 import {
   applyDocumentLanguage,
@@ -38,26 +39,66 @@ import {
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
-import App from "./App";
+import type { NamedWindow } from "./named-windows";
 import "./index.css";
 
 const REACT_ROOT_KEY = Symbol.for("legal.stella.desktop.react-root");
-const ClipboardEditorWindow = lazy(
-  async () => import("../clipboard/ClipboardEditor"),
-);
-const ActivityApp = lazy(async () => import("../activity/ActivityApp"));
-const OnboardingApp = lazy(async () => import("../onboarding/OnboardingApp"));
-const TranscribeApp = lazy(async () => import("../transcribe/TranscribeApp"));
+const PAGE_FRAME = "bg-background min-h-dvh";
 
-const AccessibilityGuideApp = lazy(
-  async () => import("../onboarding/AccessibilityGuideApp"),
-);
-const DictationNoticeApp = lazy(async () => import("./DictationNoticeApp"));
-const DictationPreviewApp = lazy(
-  async () => import("../dictation/DictationPreviewApp"),
-);
-const DictationFixApp = lazy(
-  async () => import("../dictation/DictationFixApp"),
+type WindowScreen = {
+  load: () => Promise<{ default: ComponentType }>;
+  /** The class of the empty page shown while the screen's code loads. */
+  frame: string | null;
+};
+
+const SETTINGS_SCREEN: WindowScreen = {
+  load: async () => import("./App"),
+  frame: PAGE_FRAME,
+};
+
+const NAMED_WINDOW_SCREENS: Record<NamedWindow, WindowScreen> = {
+  clipboard: {
+    load: async () => import("../clipboard/ClipboardApp"),
+    // The mark keeps the window's own material on show.
+    frame: `${CLIPBOARD_WINDOW_CLASS} min-h-dvh`,
+  },
+  "clipboard-editor": {
+    load: async () => import("../clipboard/ClipboardEditor"),
+    frame: `clipboard-editor-window ${PAGE_FRAME}`,
+  },
+  activity: {
+    load: async () => import("../activity/ActivityApp"),
+    frame: PAGE_FRAME,
+  },
+  onboarding: {
+    load: async () => import("../onboarding/OnboardingApp"),
+    frame: PAGE_FRAME,
+  },
+  transcribe: {
+    load: async () => import("../transcribe/TranscribeApp"),
+    frame: PAGE_FRAME,
+  },
+  "accessibility-guide": {
+    load: async () => import("../onboarding/AccessibilityGuideApp"),
+    frame: null,
+  },
+  "dictation-notice": {
+    load: async () => import("./DictationNoticeApp"),
+    frame: null,
+  },
+  "dictation-preview": {
+    load: async () => import("../dictation/DictationPreviewApp"),
+    frame: null,
+  },
+  "dictation-fix": {
+    load: async () => import("../dictation/DictationFixApp"),
+    frame: null,
+  },
+};
+
+/** The screen of every window but Settings, by window label. */
+const WINDOW_SCREENS: ReadonlyMap<string, WindowScreen> = new Map(
+  Object.entries(NAMED_WINDOW_SCREENS),
 );
 
 const isReactRoot = (value: unknown): value is ReactRoot =>
@@ -71,7 +112,7 @@ const isReactRoot = (value: unknown): value is ReactRoot =>
 const initialLanguage = getPreferredLanguage();
 applyDocumentLanguage(initialLanguage);
 
-const Root = () => {
+const Root = ({ Screen }: { Screen: ComponentType }) => {
   const appearance = useAppliedDesktopAppearance(telemetryWindow);
 
   const [language, setLanguage] = useState(initialLanguage);
@@ -139,70 +180,12 @@ const Root = () => {
     }),
   );
 
-  const windowLabel = getCurrentWindow().label;
-  let content = <App />;
-  if (windowLabel === "clipboard") {
-    content = <ClipboardApp />;
-  } else if (windowLabel === "activity") {
-    content = (
-      <Suspense fallback={<main className="bg-background min-h-dvh" />}>
-        <ActivityApp />
-      </Suspense>
-    );
-  } else if (windowLabel === "accessibility-guide") {
-    content = (
-      <Suspense fallback={null}>
-        <AccessibilityGuideApp />
-      </Suspense>
-    );
-  } else if (windowLabel === "dictation-notice") {
-    content = (
-      <Suspense fallback={null}>
-        <DictationNoticeApp />
-      </Suspense>
-    );
-  } else if (windowLabel === "dictation-fix") {
-    content = (
-      <Suspense fallback={null}>
-        <DictationFixApp />
-      </Suspense>
-    );
-  } else if (windowLabel === "dictation-preview") {
-    content = (
-      <Suspense fallback={null}>
-        <DictationPreviewApp />
-      </Suspense>
-    );
-  } else if (windowLabel === "onboarding") {
-    content = (
-      <Suspense fallback={<main className="bg-background min-h-dvh" />}>
-        <OnboardingApp />
-      </Suspense>
-    );
-  } else if (windowLabel === "transcribe") {
-    content = (
-      <Suspense fallback={<main className="bg-background min-h-dvh" />}>
-        <TranscribeApp />
-      </Suspense>
-    );
-  } else if (windowLabel === "clipboard-editor") {
-    content = (
-      <Suspense
-        fallback={
-          <main className="clipboard-editor-window bg-background min-h-dvh" />
-        }
-      >
-        <ClipboardEditorWindow />
-      </Suspense>
-    );
-  }
-
   return (
     <StrictMode>
       <TooltipProvider>
         <DesktopIntlProvider language={language} messages={messages}>
           <DesktopAppearanceProvider value={appearance}>
-            {content}
+            <Screen />
           </DesktopAppearanceProvider>
         </DesktopIntlProvider>
       </TooltipProvider>
@@ -250,7 +233,18 @@ const removeClipsCopyRouting = installClipsCopyRouting({
   },
 });
 
+const windowScreen =
+  WINDOW_SCREENS.get(getCurrentWindow().label) ?? SETTINGS_SCREEN;
 const existingRoot: unknown = Reflect.get(rootElement, REACT_ROOT_KEY);
+if (!isReactRoot(existingRoot) && windowScreen.frame !== null) {
+  // React clears it with its first render.
+  const frame = document.createElement("main");
+  frame.className = windowScreen.frame;
+  rootElement.replaceChildren(frame);
+}
+// The pre-paint background stands in for the stylesheet, loaded by now, and
+// would cover a window that shows its own material.
+document.documentElement.style.removeProperty("background-color");
 const reactRoot = isReactRoot(existingRoot)
   ? existingRoot
   : createRoot(rootElement, {
@@ -280,7 +274,22 @@ const reactRoot = isReactRoot(existingRoot)
       },
     });
 Reflect.set(rootElement, REACT_ROOT_KEY, reactRoot);
-reactRoot.render(<Root />);
+// Loaded before the first render, not through `lazy`: React keeps a screen back
+// for 300 ms once it has shown a `Suspense` fallback.
+windowScreen
+  .load()
+  .then(({ default: Screen }) => {
+    reactRoot.render(<Root Screen={Screen} />);
+    return undefined;
+  })
+  .catch((error: unknown) => {
+    reportDesktopError({
+      code: DESKTOP_TELEMETRY_ERROR_CODES.reactUncaught,
+      detail: describeError(error),
+      operation: DESKTOP_TELEMETRY_OPERATIONS.render,
+      window: telemetryWindow,
+    });
+  });
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {

@@ -197,6 +197,12 @@
       "externalMcpDescription": "Verranno inviate solo le informazioni necessarie per questa chiamata allo strumento.",
       "externalMcpQuestion": "stella può inviare questa richiesta a {provider}?",
       "externalMcpToolQuestion": "stella può eseguire «{tool}» in {provider}?",
+      "memory": {
+        "noMatter": "Non verrà salvato: questa chat non ha una pratica",
+        "onlyYou": "Le mie note, visibili solo a te",
+        "replaces": "Sostituisce",
+        "savedIn": "Salvato in"
+      },
       "searchAllPastChatsDescription": "Questa ricerca include anche le tue chat su altre pratiche.",
       "searchAllPastChatsQuestion": "Cercare in tutte le tue chat?",
       "uploadedDocumentPlaceholder": "(documento caricato)"
@@ -210,6 +216,7 @@
       "noAnswer": "Nessuna risposta",
       "noOptionsSelected": "Non ci sono opzioni selezionate da deselezionare.",
       "placeholder": "La tua risposta",
+      "replyPlaceholder": "Rispondi o scegli un'opzione qui sopra",
       "rerun": "Riesegui da qui",
       "submit": "Invia risposte",
       "waitsForOthers": "In attesa delle altre risposte"
@@ -621,7 +628,7 @@
     },
     "makeSkill": {
       "command": "Crea una skill da questa conversazione",
-      "drafted": "Bozza della skill pronta. Controllala, poi attivala.",
+      "drafted": "Bozza della skill pronta. Controllala, poi pubblicala.",
       "drafting": "Creazione della bozza di una skill da questa conversazione…",
       "emptyThread": "Invia prima un messaggio: solo dopo si potrà creare una skill dalla conversazione.",
       "failed": "Non è stato possibile creare una skill da questa conversazione",
@@ -697,7 +704,7 @@
         "providerDefault": "Predefinito",
         "xhigh": "Molto alto"
       },
-      "newModel": "Nuovi",
+      "newModel": "Nuovo",
       "premiumCost": "Costo insolitamente alto",
       "recommendedHelpDescription": "Nessun altro modello utilizzabile è allo stesso tempo più economico e meglio valutato. I modelli troppo recenti per essere valutati sono contrassegnati come Nuovo. Qualità: <link>{benchmark} di LMArena</link> ({licence}); costo: prezzi di listino.",
       "recommendedHelpLabel": "Informazioni sui modelli consigliati",
@@ -789,6 +796,16 @@
     "removeSuggestion": "(rimuovi)",
     "renameThread": "Rinomina conversazione",
     "renameUnavailableEmptyThread": "Invia prima un messaggio, poi la conversazione potrà essere rinominata.",
+    "replyKept": {
+      "answerUnconfirmed": "La tua risposta potrebbe essere arrivata. Controlla la conversazione prima di inviarla di nuovo.",
+      "messageRefused": "Le tue scelte sono state inviate, ma il messaggio no",
+      "messageUnconfirmed": "L’agente potrebbe non aver ricevuto il tuo messaggio. Controlla la sua risposta prima di inviarlo di nuovo.",
+      "notSent": "La tua risposta non è stata inviata. Riprova.",
+      "partialNotTaken": "Questa versione di stella desktop accetta solo le risposte a tutte le domande insieme. Aggiorna stella desktop o rispondi a ogni domanda nella scheda.",
+      "questionClosed": "Questa domanda non è più aperta, quindi la tua risposta non è stata inviata.",
+      "secretInCard": "Una scheda chiede un dato segreto. Inseriscilo nella scheda; il tuo messaggio non è stato inviato.",
+      "tooLong": "Il tuo messaggio è troppo lungo per rispondere a questa domanda. Accorcialo e invialo di nuovo."
+    },
     "requestSecret": {
       "checkingTarget": "Verifica dei dettagli del connettore…",
       "confirmReceiptOnly": "Conferma che il connettore deve ricevere solo una ricevuta.",
@@ -1312,6 +1329,10 @@
     "commentFromEarlierRevision": "Scritto su una revisione precedente",
     "comments": "Commenti",
     "commentsEmpty": "Seleziona il testo nel corpo per commentarlo.",
+    "deleteProposal": "Elimina proposta",
+    "deleteProposalConsequence": "I relativi commenti vengono eliminati insieme. Questa azione non può essere annullata.",
+    "deleteProposalTitle": "Eliminare questa proposta?",
+    "exitFullScreen": "Esci da schermo intero",
     "namesFound": "Nomi trovati: {names}",
     "noNames": "Verifica completata, nessun nome trovato",
     "noRevisions": "Nessuna revisione",

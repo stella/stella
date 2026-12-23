@@ -30,11 +30,14 @@ export const checkPaymentAmount = ({
   input,
   currency,
   outstandingAmount,
+  unconfirmedAmount,
   locale,
 }: {
   input: string;
   currency: string;
   outstandingAmount: number;
+  /** The amount of a sent request whose outcome is unknown; 0 when none is. */
+  unconfirmedAmount: number;
   locale: string;
 }): PaymentAmountCheck => {
   const parsed = parseLocaleMinorUnits({ amount: input, currency, locale });
@@ -47,7 +50,7 @@ export const checkPaymentAmount = ({
     return { type: "not_positive" };
   }
   const amount = parsed.value;
-  return amount > outstandingAmount
+  return amount > outstandingAmount && amount !== unconfirmedAmount
     ? { type: "more_than_outstanding" }
     : { type: "ok", amount };
 };

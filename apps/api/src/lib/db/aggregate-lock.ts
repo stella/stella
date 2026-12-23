@@ -102,7 +102,6 @@ import {
   organizationFileUsage,
   organizationSettings,
   pdfSigningSessions,
-  pendingUploads,
   properties,
   requestIdempotencyReceipts,
   sellerProfiles,
@@ -152,7 +151,6 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
-import { outsideRetainedMatters } from "@/api/lib/workspaces/legal-holds/retained-matters";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
 import type { AggregateIdentities } from "./aggregate-lock-entries/identities.gen";
@@ -4963,6 +4961,8 @@ export const lockInvoiceInStatus = async (
       status: invoices.status,
       documentType: invoices.documentType,
       billingMode: invoices.billingMode,
+      buyerCountry: invoices.buyerCountry,
+      buyerVatId: invoices.buyerVatId,
       flatFeeAmount: invoices.flatFeeAmount,
       originalInvoiceId: invoices.originalInvoiceId,
       finalizedAt: invoices.finalizedAt,
@@ -5813,7 +5813,8 @@ type LibraryWorkLock = {
   workId: SafeId<"libraryWork">;
 };
 
-const lockLibraryWork = async (
+/** Serializes changes of one book, its editions included, on its row. */
+export const lockLibraryWork = async (
   tx: Transaction,
   { organizationId, workId }: LibraryWorkLock,
 ) => {
@@ -5873,6 +5874,40 @@ export const lockLibraryWorkForRemoval = async (
     .from(libraryEditions)
     .where(inWork)
     .for("update");
+};
+
+type LibraryEditionLock = {
+  organizationId: SafeId<"organization">;
+  editionId: SafeId<"libraryEdition">;
+};
+
+// The revisions before their edition, as removal and publication take them.
+export const lockLibraryEdition = async (
+  tx: Transaction,
+  { organizationId, editionId }: LibraryEditionLock,
+) => {
+  await tx
+    .select({ id: libraryRevisions.id })
+    .from(libraryRevisions)
+    .where(
+      and(
+        eq(libraryRevisions.editionId, editionId),
+        eq(libraryRevisions.organizationId, organizationId),
+      ),
+    )
+    .for("update");
+  const [edition] = await tx
+    .select({ activeRevisionId: libraryEditions.activeRevisionId })
+    .from(libraryEditions)
+    .where(
+      and(
+        eq(libraryEditions.id, editionId),
+        eq(libraryEditions.organizationId, organizationId),
+      ),
+    )
+    .limit(1)
+    .for("update");
+  return edition ?? null;
 };
 
 type LockCaseLawSourceIngestionLeaseOptions = {
@@ -7111,39 +7146,6 @@ export const lockFileChatThreadLinks = async ({
     ? links.rows
     : panic("More file chat links than unique keys they could share");
 };
-
-/** In-flight upload cancellation keeps content belonging to held matters. */
-export const lockAccountDeletionPendingUploads = async ({
-  tx,
-  currentUserId,
-  retainedWorkspaceIds,
-}: {
-  tx: Transaction;
-  currentUserId: string;
-  retainedWorkspaceIds: readonly SafeId<"workspace">[];
-}) =>
-  await tx
-    .select({
-      declaredMime: pendingUploads.declaredMime,
-      id: pendingUploads.id,
-      organizationId: pendingUploads.organizationId,
-      purpose: pendingUploads.purpose,
-      purposeData: pendingUploads.purposeData,
-      status: pendingUploads.status,
-      workspaceId: pendingUploads.workspaceId,
-    })
-    .from(pendingUploads)
-    .where(
-      and(
-        eq(pendingUploads.userId, currentUserId),
-        outsideRetainedMatters(
-          pendingUploads.workspaceId,
-          retainedWorkspaceIds,
-        ),
-        sql`${pendingUploads.status} <> 'finalized'`,
-      ),
-    )
-    .for("update");
 
 const caseLawProjectionCanonicalColumns = (
   decisions: typeof caseLawDecisions,

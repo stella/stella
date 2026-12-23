@@ -140,9 +140,11 @@ mod local_window;
 mod logging;
 mod managed_policy;
 mod marker_file;
+mod menu_bar_icons;
 mod onboarding;
 mod outcome_page;
 mod pdf_signing;
+mod permission_icons;
 mod permissions;
 mod pin_transport;
 mod pkcs11_module_setting;
@@ -302,6 +304,7 @@ pub fn run() {
     .manage::<ClipboardAppState>(Arc::clone(&clipboard_manager))
     .manage(clipboard_window::ClipboardEditorSessions::default())
     .manage(clipboard_window::ClipboardStartupTrace::default())
+    .manage(clipboard_window::ClipboardWindowStage::default())
     .manage(clipboard_window::ClipboardWindowSession::default())
     .manage(dictation::DictationState::load())
     .manage(app_window::AppWindows::default())
@@ -391,6 +394,7 @@ pub fn run() {
       if reveal_clipboard_on_launch {
         clipboard_window::show_on_launch(&handle);
       }
+      clipboard_window::prepare_after_launch(&handle);
 
       if let Some(installation) = harness_installation::HarnessInstallation::open_default() {
         app.manage(installation);

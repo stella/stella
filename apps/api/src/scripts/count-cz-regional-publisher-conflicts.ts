@@ -26,6 +26,7 @@ await runScriptWithErrorOutput(async () => {
         );
   const signal = AbortSignal.timeout(PAGE_TIMEOUT_MS);
   const { ingestionDb } = await openCaseLawReadOnlySession({
+    reads: "interactive",
     boundedRead: {
       signal,
       laneWaitMs: READ_TIMEOUT_MS,

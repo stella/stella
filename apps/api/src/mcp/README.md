@@ -126,6 +126,36 @@ are dropped, and every other tool keeps its schema while its scope is remapped
 to the paired anonymized scope. Adding a tool without an anonymization decision
 is therefore a compile error, and the two surfaces cannot silently diverge.
 
+## Which tools a credential is served
+
+A surface publishes one tool list. A run of a coding agent (`agent_run`
+credential) can be served more: a tool declares it with `agentRunSurface` on
+its registry entry, and `isToolServed` (`gateway/mode-policy.ts`) is the one
+rule that listing, calls, scope hints and feature checks apply
+(`getServedMcpToolDefinition`). It grants no scope: the credential still needs
+the tool's own.
+
+## The chat a call belongs to
+
+A tool whose answer depends on the chat reads `resolveMcpChatFacts`
+(`chat-facts.ts`): the chat's matters and context mode, set by the server and
+never taken from tool input. A cloud chat passes its own; a run's are read
+through the run its credential names. A client connected from outside stella has
+no chat, so the handler decides what it gets. `search_memory` answers such a
+client with firm memories and the member's own that no matter's content fed,
+never with a matter's.
+
+## Calls the member approves one by one
+
+A write tool with `memberApproval: "required"` runs only when the member
+approved that call on a card stella showed. A cloud chat's approval policy asks
+before the tool runs. A run on the member's computer reaches the tool over MCP,
+so `admitAgentRunCall` (`agent-run-calls.ts`) uses the approval the server
+recorded for the call, once; at a level that asks for nothing it passes, and
+the handler decides what such a run may do. No surface lists the tool to a
+client connected from outside stella, which has no card to show. `remember` is
+such a tool.
+
 ## Handlers never see the mode; the egress pipeline is central
 
 `McpToolHandler` has no `mode` parameter. A handler returns either a finished
@@ -361,8 +391,9 @@ instructions length. It stores no totals: the tool count, the per-part sums,
 the size of the `tools/list` array, and the largest description, input schema
 and output schema are derived from the rows, so changes to different tools
 touch different lines. It measures the unfiltered static first-party registry,
-an upper bound for the first-party tools any session is served; the skill and
-connector tools the gateway adds per organization are not included.
+an upper bound for the first-party tools a client connected from outside is
+served; what an agent run is served beyond it (`agentRunSurface`), and the skill
+and connector tools the gateway adds per organization, are not included.
 `registry-quality.test.ts` fails when a derived total moves past its tolerance
 in either direction or the set of tools changes. From `apps/api`,
 `bun run mcp:surface-baseline --write` rewrites the file, so a pull request

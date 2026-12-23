@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Supprimer la note sur {step}",
       "browserSiteDeleteNotes": "Supprimer les notes",
       "browserSiteDeleteNotesFor": "Supprimer les notes pour {site}",
+      "browserSiteDeleteNotesTitle": "Supprimer les notes pour {site} ?",
+      "browserSiteNoteDelete": "Supprimer la note",
+      "browserSiteNoteDeleteTitle": "Supprimer la note sur {step} ?",
       "browserSiteNoteKinds": {
         "fixed": "Corrigé",
         "works": "Fonctionne"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Retirer {site}",
       "browserSiteRemoveApproval": "Retirer l'autorisation",
       "browserSiteRemoveApprovalAndNotes": "Retirer l'autorisation et les notes",
+      "browserSiteRemoveApprovalAndNotesTitle": "Retirer l’autorisation et les notes pour {site} ?",
       "browserSitesDescription": "Sites web sur lesquels travaille le navigateur de la discussion. Sur un site autorisé, ses actions s'exécutent sans demander ; les notes de recherche consignent le fonctionnement d'un site pour que la discussion n'ait pas à le réapprendre à chaque fois.",
       "browserSitesTitle": "Sites web",
       "cliDescription": "Installez le client en ligne de commande stella et connectez-vous pour scripter dossiers, documents et modèles depuis un terminal.",
@@ -820,6 +824,7 @@
         "seller_profile": "profil du vendeur",
         "service_oauth_client": "client OAuth de service",
         "signal": "signalement",
+        "skill_blind_test": "test de compétence",
         "statute_annotation": "annotation législative",
         "style_set": "jeu de styles",
         "template": "modèle",
@@ -859,6 +864,17 @@
         "firm": "Directives du cabinet",
         "ledes": "Facturation électronique (LEDES)",
         "title": "Brouillons de facturation par IA"
+      },
+      "citationStyle": {
+        "description": "Le style dans lequel les citations sont copiées.",
+        "example": "Exemple :",
+        "styles": {
+          "cz": "Style tchèque (ISO 690)",
+          "eu": "Style des institutions de l’UE",
+          "national": "Style national",
+          "oscola": "Style britannique (OSCOLA)"
+        },
+        "title": "Style de citation"
       },
       "connections": {
         "noneOffered": "SharePoint et OneDrive ne sont pas configurés pour cette installation. Demandez à la personne qui la gère de les configurer."
@@ -1004,6 +1020,9 @@
           "scimDescription": "Votre fournisseur d'identité peut ajouter et retirer des membres en fonction de ses groupes. Cette option est facultative.",
           "scimGenerateToken": "Générer un jeton",
           "scimRevokeToken": "Révoquer",
+          "scimRevokeTokenConsequence": "Votre fournisseur d’identité ne pourra plus synchroniser les membres avec ce jeton. Cette action est irréversible.",
+          "scimRevokeTokenNamed": "Révoquer le jeton",
+          "scimRevokeTokenTitle": "Révoquer le jeton SCIM {token} ?",
           "scimSetUp": "Configurer SCIM",
           "scimTitle": "Gestion automatique des membres (SCIM)",
           "scimTokenCreated": "Jeton SCIM créé",

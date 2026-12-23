@@ -41,6 +41,7 @@ export {
   passthroughId,
   publicUrl,
   projectionBranch,
+  textWithRefs,
 } from "./projection-fields";
 export type { ChatProjectionSchema } from "./projection-fields";
 export type { ChatRefKind as RegistryRefKind } from "@/api/lib/chat/ref-registry";
@@ -174,6 +175,7 @@ const annotationSchema = v.variant("role", [
   v.strictObject({ role: v.literal("passthroughId") }),
   v.strictObject({ role: v.literal("publicUrl") }),
   v.strictObject({ role: v.literal("contentText") }),
+  v.strictObject({ role: v.literal("textWithRefs") }),
   v.strictObject({ role: v.literal("strip") }),
   v.strictObject({ role: v.literal("json") }),
 ]);
@@ -496,6 +498,7 @@ const buildMediationLists = (
         break;
       }
       case "json":
+      case "textWithRefs":
       case "contentText": {
         break;
       }
@@ -1020,6 +1023,11 @@ const projectField = ({
         // so it is masked in place and the rest of the text is kept.
         return typeof value === "string" ? maskUuids(value) : value;
       }
+      case "textWithRefs": {
+        return typeof value === "string"
+          ? maskUuids(ctx.refRegistry.hydrateAssistantTextRefs(value))
+          : value;
+      }
       case "json": {
         const segment = Array.isArray(value) ? `${key}[]` : key;
         return scrubUnenumerated(ctx, value, [...segments, segment]);
@@ -1184,7 +1192,8 @@ export type ProjectForChatOptions<TPayload> = {
  *    `strippedField` leaves are omitted, `chatRef`/`chatEntityRef` leaves are
  *    hydrated into chat refs (entity workspaces resolved per their declared
  *    `EntityWorkspaceSource`, always against the raw parsed snapshot),
- *    `passthroughId` leaves pass through, and ids inside `contentText`
+ *    `passthroughId` leaves pass through, stella's own links inside
+ *    `textWithRefs` leaves become refs, and ids left inside them, `contentText`
  *    leaves and `unenumeratedJson` strings are masked.
  * 3. The terminal invariant, enforced in the same walk: no UUID survives at
  *    any position a `passthroughId` annotation does not license. The schema

@@ -186,7 +186,7 @@ describe("a selected range's card", () => {
   test("sets the entry's start and end to the minute and creates exactly that time", async () => {
     const { accepted } = renderCard();
     const accept = testing.screen.getByRole("button", {
-      name: new RegExp(messages.accept, "u"),
+      name: new RegExp(messages.review.createEntry, "u"),
     });
 
     await choose(messages.entryStart, "Minute", "03");
@@ -213,7 +213,7 @@ describe("a selected range's card", () => {
     const end = testing.screen.getByRole("group", { name: messages.entryEnd });
     expect(end.getAttribute("aria-describedby")).toBe(error.id);
     const accept = testing.screen.getByRole("button", {
-      name: new RegExp(messages.accept, "u"),
+      name: new RegExp(messages.review.createEntry, "u"),
     });
     expect(accept.getAttribute("aria-disabled")).toBe("true");
     await testing.act(async () => {
@@ -276,7 +276,7 @@ describe("time on the matter from another computer or the web", () => {
     await testing.act(async () => {
       testing.fireEvent.click(
         testing.screen.getByRole("button", {
-          name: new RegExp(messages.accept, "u"),
+          name: new RegExp(messages.review.createEntry, "u"),
         }),
       );
     });
@@ -615,7 +615,7 @@ describe("a failed draft", () => {
   test("a matter drafting refused cannot get an entry from the card either", async () => {
     const { calls } = await renderAssist({ kind: "refused", type: "failed" });
     const accept = testing.screen.getByRole("button", {
-      name: new RegExp(messages.accept, "u"),
+      name: new RegExp(messages.review.createEntry, "u"),
     });
     expect(accept.getAttribute("aria-disabled")).toBe("true");
     await testing.act(async () => {
@@ -631,7 +631,7 @@ describe("a failed draft", () => {
     });
     expect(testing.screen.getByText(messages.aiDraftUnavailable)).toBeDefined();
     const accept = testing.screen.getByRole("button", {
-      name: new RegExp(messages.accept, "u"),
+      name: new RegExp(messages.review.createEntry, "u"),
     });
     expect(accept.getAttribute("aria-disabled")).not.toBe("true");
     await testing.act(async () => {
@@ -790,6 +790,6 @@ describe("a draft in place", () => {
     const apply = testing.within(proposal).getByRole("button", {
       name: messages.aiApplyChange,
     });
-    expect(apply.textContent).not.toContain(messages.accept);
+    expect(apply.textContent).not.toContain(messages.review.createEntry);
   });
 });

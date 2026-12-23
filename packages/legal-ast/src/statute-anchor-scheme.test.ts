@@ -324,6 +324,7 @@ describe("Sejm ELI anchors", () => {
         "arti_720_1-para_2-text_1",
         "zal_1-arti_2-pint_22a-text_1",
         "arti_5-table_1-table-text_1",
+        "arti_22ł-pass_1-margin_1",
         "arti_385_1-para_1",
       ].map((anchor) => wordingOwnerAnchor(PL_SEJM_ANCHORS, anchor)),
     ).toEqual([
@@ -331,6 +332,7 @@ describe("Sejm ELI anchors", () => {
       "arti_720_1-para_2",
       "zal_1-arti_2-pint_22a",
       "arti_5",
+      "arti_22ł-pass_1",
       null,
     ]);
   });

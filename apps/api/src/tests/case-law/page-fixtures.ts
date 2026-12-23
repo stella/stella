@@ -4,7 +4,7 @@
  * when they count as due for re-recording.
  *
  * Age is a fact about the calendar, not about a change, so no pull request
- * checks it: the nightly run reports fixtures past `PAGE_FIXTURE_MAX_AGE_DAYS`
+ * checks it: a daily run reports fixtures past `PAGE_FIXTURE_MAX_AGE_DAYS`
  * (`scripts/case-law-fixture-freshness.ts`), and they are re-recorded with
  * `update-adapter-fixtures.ts`.
  */

@@ -90,6 +90,7 @@ import {
   SCREENING_COVERAGE_TRANSITIONS,
 } from "@/api/lib/lists/sanctions/monitoring-transition-specs";
 import { RECORDING_TRANSCRIPTION_TRANSITIONS } from "@/api/lib/recording-transcription/transitions";
+import { SKILL_BLIND_TEST_TRANSITIONS } from "@/api/lib/skill-blind-tests/transitions";
 import { DOCUMENT_NAMING_TRANSITIONS } from "@/api/lib/uploads/document-naming/transitions";
 import { MATTER_DEADLINE_TRANSITIONS } from "@/api/lib/workspaces/deadlines/transitions";
 import { WORKSPACE_TRANSITIONS } from "@/api/lib/workspaces/status-transition";
@@ -839,6 +840,12 @@ export const TRANSITIONS = {
         "targetProvisionAnchor",
         "targetDecisionId",
         "targetReferenceLabel",
+        // An EU link is resolved with a reason, most detected citations are
+        // unresolved without one: the origin and the act decide, not the state.
+        "resolutionReason",
+        "statedAddress",
+        // The day is kept whether or not the wording confirmed the citation.
+        "appliedOn",
       ],
     },
   }),
@@ -858,8 +865,10 @@ export const TRANSITIONS = {
       stateIndependentColumns: [
         "editionLabel",
         "publicationYear",
+        "publicationPlace",
         "publisher",
         "isbn",
+        "isbnKey",
         "primaryActEliOverride",
         "editorialCutoffDate",
         "activeRevisionId",
@@ -930,6 +939,7 @@ export const TRANSITIONS = {
   sharepointSyncConflicts: SHAREPOINT_SYNC_CONFLICT_TRANSITIONS,
   sharepointOAuthState: { unmanaged: UNMANAGED_REASONS.antiForgery },
   signals: { unmanaged: UNMANAGED_REASONS.userWorkflow },
+  skillBlindTests: SKILL_BLIND_TEST_TRANSITIONS,
   softLawDocumentLocators: { unmanaged: UNMANAGED_REASONS.projection },
   softLawDocuments: { unmanaged: UNMANAGED_REASONS.projection },
   softLawIngestionAttempts: { unmanaged: UNMANAGED_REASONS.workerRun },

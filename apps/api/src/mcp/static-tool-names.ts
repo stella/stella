@@ -78,6 +78,8 @@ export const MCP_STATIC_TOOL_NAMES = [
   "delete_reader_annotation",
   "read_site_notes",
   "save_site_notes",
+  "search_memory",
+  "remember",
   "list_time_entries",
   "save_time_entry",
   "delete_time_entry",

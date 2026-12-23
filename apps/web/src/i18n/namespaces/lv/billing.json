@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Avansa rēķini",
+      "changed": "Summas ir mainījušās. Pirms lejupielādes pārbaudiet atjaunināto pārskatu.",
+      "download": "Lejupielādēt ZIP",
+      "fallback": "Ja piegādes datums nav norādīts, izmanto rēķina datumu.",
+      "large": "Pārskats ir pārāk liels. Eksportējiet katru lietu atsevišķi.",
+      "noImport": "Bez grāmatvedības importa",
+      "outstanding": "Atlikums par šiem dokumentiem",
+      "received": "Saņemtie maksājumi",
+      "refunded": "Atmaksāts",
+      "scope": "Visas pieejamās lietas. Maksājumiem un atmaksām izmanto to veikšanas datumu.",
+      "title": "Mēneša eksports grāmatvedībai",
+      "unsupported": "Dažus dokumentus nevar importēt šajā formātā. Lejupielādējiet failu bez grāmatvedības importa."
+    },
     "addEntry": "Pievienot ierakstu",
     "amount": "Summa",
     "amountMustBePositive": "Summai jābūt lielākai par nulli",
@@ -70,6 +84,7 @@
       "codeLabelField": "Etiķete",
       "codePlaceholder": "L110",
       "createCode": "Izveidot kodu",
+      "deleteCode": "Dzēst kodu",
       "inactive": "Neaktīvs",
       "labelPlaceholder": "Izpēte",
       "manageCodes": "Pārvaldīt kodus",
@@ -97,6 +112,8 @@
         "travel": "Ceļojums"
       },
       "dateIncurred": "Rašanās datums",
+      "deleteConsequence": "Izdevums {amount} apmērā tiks dzēsts. Šo darbību nevar atsaukt.",
+      "deleteExpense": "Dzēst izdevumu",
       "descriptionPlaceholder": "Aprakstiet izdevumu…",
       "invoiceDescription": "Rēķina apraksts",
       "markup": "Uzcenojums (%)",
@@ -145,6 +162,7 @@
       "issueFailed": "Melnraksts tika saglabāts, bet rēķinu neizdevās izrakstīt.",
       "issueInvoice": "Izrakstīt rēķinu",
       "issuedTitle": "Rēķins {number} izrakstīts",
+      "issuedWithoutNumberTitle": "Rēķins izrakstīts",
       "lines": "Rēķina rindas",
       "loggedHours": "reģistrētas {hours} h",
       "noCharge": "Bez maksas",
@@ -238,6 +256,7 @@
         "title": "Ieskaitīt samaksātos avansus",
         "tooMany": "Samaksāto avansu ir vairāk, nekā šis logs parāda."
       },
+      "deleteDraftTitle": "Vai dzēst šo rēķina melnrakstu?",
       "dueDate": "Apmaksas termiņš",
       "editInvoice": "Rediģēt rēķinu",
       "export": {
@@ -291,6 +310,7 @@
         "title": "Maksājumi",
         "unconfirmed": "Šis maksājums, iespējams, jau ir reģistrēts. Pirms mēģināt vēlreiz, pārbaudiet šī rēķina maksājumus.",
         "void": "Anulēt maksājumu",
+        "voidTitle": "Vai anulēt maksājumu {amount} apmērā?",
         "voided": "Anulēts"
       },
       "removal": {
@@ -314,6 +334,10 @@
         "sentAcknowledge": "Es saprotu, ka klients šo rēķinu jau ir saņēmis"
       },
       "removeEntries": "Noņemt ierakstus",
+      "removeEntryConsequence": "Reģistrētais laiks vai izdevums paliek, un to var iekļaut rēķinā vēlreiz.",
+      "removeLine": "Noņemt rindu",
+      "removeLineTitle": "Vai noņemt \"{description}\" no rēķina?",
+      "removeRecordedLineConsequence": "Reģistrētais laiks vai izdevums paliek, un to var iekļaut rēķinā vēlreiz. Šajā rindā veiktās izmaiņas tiks zaudētas.",
       "send": "Sūtīt",
       "sendByEmail": "Sūtīt pa e-pastu",
       "sending": {
@@ -352,6 +376,8 @@
         "sentPartial": "Rēķins nosūtīts, bet uz šīm adresēm to neizdevās piegādāt: {addresses}",
         "title": "Sūtīt rēķinu {number}"
       },
+      "statusOutOfDate": "Izmaiņas ir veiktas, bet šī lapa nav atjaunināta",
+      "statusUnconfirmed": "Rēķina statusu neizdevās apstiprināt",
       "statuses": {
         "draft": "Melnraksts",
         "finalized": "Pabeigts",
@@ -362,7 +388,9 @@
       "totalAmount": "Kopējā summa",
       "totalEntries": "{count, plural, zero {# ierakstu} one {# ieraksts} other {# ieraksti}}",
       "unsavedLineEdits": "Pirms apstiprināšanas saglabājiet vai atiestatiet nesaglabātās rindu izmaiņas.",
-      "void": "Anulēt"
+      "void": "Anulēt",
+      "voidInvoice": "Anulēt rēķinu",
+      "voidTitle": "Vai anulēt šo rēķinu?"
     },
     "loading": "Ielādē…",
     "markBillableSelected": "Atzīmēt kā apmaksājamus",
@@ -403,27 +431,36 @@
       "title": "Numuru sērijas"
     },
     "quickEntry": {
+      "editWindowLimit": "Laiku var reģistrēt ne vairāk kā {days, plural, zero {# dienas} one {# dienu} other {# dienas}} atpakaļ (agrākais datums: {date}). Par agrākiem datumiem vērsieties pie administratora.",
       "entrySaved": "Laika ieraksts saglabāts",
       "expenseSaved": "Izdevums saglabāts",
       "expenseTitle": "Pievienot izdevumu",
       "futureDate": "Izvēlieties šodienu vai agrāku datumu.",
       "invalidDate": "Izvēlieties derīgu darba datumu.",
+      "lockedThroughLimit": "Laiks ir bloķēts līdz {date} (ieskaitot). Izvēlieties vēlāku datumu.",
       "minimumUnit": "Laiks tiek noapaļots uz augšu līdz minimālajai norēķinu vienībai.",
       "narrativeRequired": "Pirms laika saglabāšanas pievienojiet aprakstu.",
-      "outsideEditWindow": "Šis datums ir ārpus rediģēšanas termiņa.",
+      "outsideEditWindow": "Šis datums ir ārpus rediģēšanas termiņa. Lūdziet administratoram veikt izmaiņas.",
       "periodLocked": "Šis mēnesis ir bloķēts.",
       "positiveDurationRequired": "Ievadiet ilgumu, kas ir lielāks par nulli.",
       "rateReadFailed": "Pirms saglabāšanas mēģiniet vēlreiz ielādēt norēķinu likmi.",
+      "recordedInLockedPeriod": "Šis mēnesis ir bloķēts. Lūdziet administratoram to atbloķēt.",
+      "recordedOutsideWindow": "Šis ieraksts ir vecāks par {days, plural, zero {# dienām} one {# dienu} other {# dienām}}, tāpēc jūs nevarat to mainīt vai pārvietot uz citu dienu. Lūdziet to izdarīt administratoram.",
       "saveAndAddExpense": "Saglabāt un pievienot izdevumu",
       "saveAndNew": "Saglabāt un pievienot vēl vienu",
       "viewDay": "Skatīt dienu"
     },
     "rates": {
       "addRate": "Pievienot likmi",
+      "askForRate": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt vai reģistrējiet laiku kā neapmaksājamu.",
       "createRateCard": "Izveidot likmju sarakstu",
       "createRateTable": "Izveidot likmju tabulu",
       "defaultRate": "Noklusējuma likme",
+      "deleteRate": "Dzēst likmi",
+      "deleteRateCard": "Dzēst likmju sarakstu",
+      "deleteRateConsequence": "Likme: {rate}, spēkā no {date}. Šo darbību nevar atsaukt.",
       "deleteRateTable": "Dzēst likmju tabulu",
+      "deleteRateTableConsequence": "{count, plural, =0 {Tajā nav likmju.} zero {Kopā ar to tiks dzēstas # likmes.} one {Kopā ar to tiks dzēsta # likme.} other {Kopā ar to tiks dzēstas # likmes.}} Šo darbību nevar atsaukt.",
       "editRateTable": "Rediģēt likmju tabulu",
       "effectiveFrom": "Spēkā no",
       "effectiveRateRequired": "Šai lietai, personai un datumam nav noteikta spēkā esoša likme. Pievienojiet likmi vai reģistrējiet laiku kā neapmaksājamu.",
@@ -462,6 +499,19 @@
         "organization": "No komandas likmju saraksta"
       },
       "tableNamePlaceholder": "piem. Standarta 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Summa atkal tiks uzskaitīta kā neatmaksāta.",
+      "date": "Atmaksas datums",
+      "empty": "Nav reģistrētu atmaksu",
+      "record": "Reģistrēt atmaksu",
+      "summary": "Atmaksāts {amount}",
+      "title": "Atmaksas",
+      "unavailable": "Pārbaudiet, vai atmaksas datums nav agrāks par kredītrēķina izrakstīšanas datumu un summa nepārsniedz atmaksājamo atlikumu.",
+      "unconfirmed": "Pirms atkārtota mēģinājuma pārbaudiet vēsturi. Atmaksa, iespējams, jau reģistrēta.",
+      "void": "Anulēt atmaksu",
+      "voidFirst": "Pirms šī maksājuma anulēšanas anulējiet saistītos atmaksas ierakstus.",
+      "voidTitle": "Vai anulēt atmaksu {amount} apmērā?"
     },
     "revertToDraft": "Atgriezt kā melnrakstu",
     "savedNarratives": {
@@ -506,6 +556,9 @@
       "logoSet": "Logotips iestatīts. Tas tiek drukāts šī profila rēķinu augšdaļā.",
       "registerEntry": "Ieraksts reģistrā",
       "registrationId": "Reģistrācijas numurs",
+      "removeLogo": "Noņemt logotipu",
+      "removeLogoConsequence": "Fails tiks dzēsts. Lai atkal izmantotu logotipu, augšupielādējiet to vēlreiz.",
+      "removeLogoTitle": "Vai noņemt rēķinu logotipu?",
       "replaceLogo": "Aizstāt logotipu",
       "replyEmail": "E-pasts atbildēm",
       "setDefault": "Iestatīt kā noklusējumu",
@@ -541,9 +594,6 @@
       "privacyNote": "Šos ieteikumus redzat tikai jūs. Nekas netiek reģistrēts, kamēr to nepieņemat.",
       "title": "Ieteikumi, balstoti uz jūsu aktivitāti",
       "unnamedRecord": "Lietas ieraksts"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Izvēlieties darba datumu, kurā var pievienot jaunus laika ierakstus."
     },
     "timeEntry": {
       "checkRate": "Pārbaudiet stundas likmi un valūtu."

@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
 import config from "../../oxlint.config.ts";
+import type { OwnershipEntry } from "../../scripts/ownership-types.ts";
 import { OWNERSHIP } from "../../scripts/ownership.ts";
 import {
   isRecord,
@@ -952,7 +953,7 @@ describe.serial("checked operation ownership", () => {
     "checked-operation-execution",
     "file-reservation-evidence",
     "file-reservation-checks",
-    "model-operation-callers",
+    "model-request-send-mode",
   ]) {
     test(`${id} confines execution to checking owners`, async () => {
       const entry = OWNERSHIP.find((candidate) => candidate.id === id);
@@ -974,6 +975,7 @@ describe.serial("checked operation ownership", () => {
         "apps/api/src/handlers/example/unchecked.ts",
         "apps/api/src/mcp/unchecked.ts",
         "apps/api/src/lib/scheduler/tasks/unchecked.ts",
+        "apps/api/evals/unchecked.ts",
         ...entry.owner,
       ];
       const linesBySource = await lintRuleAcrossFiles(
@@ -987,7 +989,7 @@ describe.serial("checked operation ownership", () => {
         Object.fromEntries(
           sourcePaths.map((sourcePath, index) => [
             sourcePath,
-            index < 3 ? [1, 2, 3, 4] : [],
+            index < 4 ? [1, 2, 3, 4] : [],
           ]),
         ),
       );
@@ -1252,3 +1254,35 @@ test.each([{ id: "git-tracked-paths" }, { id: "git-objects" }])(
     expect(workspaceFiles.filter((file) => !holdsOwner(file))).toEqual([]);
   },
 );
+
+describe("open subpaths of a confined package", () => {
+  const entry = {
+    id: "engine",
+    capability: "Engine",
+    owner: ["packages/engine/"],
+    summary: "Engine",
+    enforcement: {
+      kind: "import",
+      specifiers: ["@stll/engine"],
+      open: ["@stll/engine/limits"],
+      allowed: [],
+    },
+  } as const satisfies OwnershipEntry;
+
+  test("admits the listed subpath and nothing below or beside it", async () => {
+    const source = [
+      'import { MAX } from "@stll/engine/limits";',
+      'import { open } from "@stll/engine";',
+      'import { edit } from "@stll/engine/editor";',
+      'import { inner } from "@stll/engine/limits/inner";',
+      'const limits = await import("@stll/engine/limits");',
+      'const editor = await import("@stll/engine/editor");',
+    ].join("\n");
+    expect(
+      await lintSingleRule("confine-owner", source, {
+        ruleOptions: { entries: [entry] },
+        sourcePath: "apps/api/src/lib/example.ts",
+      }),
+    ).toEqual([2, 3, 4, 6]);
+  });
+});

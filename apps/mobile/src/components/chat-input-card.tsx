@@ -8,7 +8,7 @@ import { useTranslations } from "use-intl";
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import {
   ASK_USER_SELECTION,
-  type AskUserAnswer,
+  type AskUserOutput,
   type AskUserQuestion,
   askUserSelectionOf,
 } from "@stll/api-contract/chat-ask-user";
@@ -29,6 +29,7 @@ import {
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
   localRunAnswersOf,
   localRunOptionLayout,
+  localRunPickedOptionsOf,
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
   toggleLocalRunOption,
@@ -61,9 +62,11 @@ import type { AccessTokenSource } from "@/connection/session";
 import { compileDraftDocument } from "@/state/chat-documents";
 import {
   allowedWithGrant,
+  askCardDrafts,
   draftsOfAsk,
   grantableApproval,
   pendingInputKey,
+  questionCardPicks,
   unsentStepWords,
 } from "@/state/chat-pending-input";
 import type {
@@ -75,6 +78,7 @@ import type {
   PendingInput,
 } from "@/state/chat-pending-input";
 import { chatWebUrl } from "@/state/chat-references";
+import { cancelChatTurn } from "@/state/chat-stream";
 
 /**
  * Sends the answer to what a turn waits for. `onNotTaken` runs when the turn
@@ -92,9 +96,9 @@ export type InputNotice = "failed" | "alreadyAnswered";
  * What a paused turn waits for, answered from the phone: the calls it asks
  * to run (allowed once, for the conversation, always, or denied), the
  * model's clarifying questions, the drafts it wrote, which the phone
- * compiles, or the question a coding agent on the person's computer asked.
- * A step only another place can take says which place and why. `busy`
- * holds the card while an answer is on its way.
+ * compiles. A step only another place can take says which place and why; one
+ * nothing can take any more offers to stop the turn. `busy` holds the card
+ * while an answer is on its way.
  */
 export const ChatInputCard = ({
   busy,
@@ -104,6 +108,7 @@ export const ChatInputCard = ({
   pending,
   source,
   threadId,
+  turnId,
 }: {
   busy: boolean;
   notice: InputNotice | undefined;
@@ -112,6 +117,8 @@ export const ChatInputCard = ({
   pending: PendingInput | null;
   source: AccessTokenSource;
   threadId: string;
+  /** The turn that waits, or `null` when the thread has none working. */
+  turnId: string | null;
 }) => {
   const t = useTranslations("chat");
   const link = useTranslations("link");
@@ -119,6 +126,23 @@ export const ChatInputCard = ({
   const [refreshing, startRefresh] = useTransition();
   const refresh = () => {
     startRefresh(async () => {
+      if (!(await onRefresh())) {
+        Alert.alert(t("threadLoadFailed"));
+      }
+    });
+  };
+  const stop = (waitingTurnId: string) => {
+    startRefresh(async () => {
+      const stopped = await cancelChatTurn({
+        fetch,
+        source,
+        threadId,
+        turnId: waitingTurnId,
+      });
+      if (Result.isError(stopped)) {
+        Alert.alert(t("stopFailed"));
+        return;
+      }
       if (!(await onRefresh())) {
         Alert.alert(t("threadLoadFailed"));
       }
@@ -153,6 +177,18 @@ export const ChatInputCard = ({
         ) : null}
         <Text>{t(ELSEWHERE_NOTES[pending.reason])}</Text>
         <View className="flex-row flex-wrap gap-2">
+          {pending.reason === "computer" && turnId !== null ? (
+            <Button
+              disabled={busy || refreshing}
+              loading={refreshing}
+              onPress={() => {
+                stop(turnId);
+              }}
+              size="sm"
+            >
+              {t("stop")}
+            </Button>
+          ) : null}
           {pending.reason === "review" || pending.reason === "other" ? (
             <Button
               disabled={busy || refreshing}
@@ -183,24 +219,15 @@ export const ChatInputCard = ({
         // An earlier pause was answered already; this is the one after it.
         <Text variant="caption">{t("alreadyAnswered")}</Text>
       ) : null}
-      {pending.type === "steps" ? (
-        <StepsCard
-          busy={busy}
-          // A new pause starts with nothing entered; the same one keeps it.
-          key={pendingInputKey(pending)}
-          onAnswer={onAnswer}
-          pending={pending}
-          source={source}
-          threadId={threadId}
-        />
-      ) : (
-        <QuestionCard
-          busy={busy}
-          key={pendingInputKey(pending)}
-          onAnswer={onAnswer}
-          pause={pending.pause}
-        />
-      )}
+      <StepsCard
+        busy={busy}
+        // A new pause starts with nothing entered; the same one keeps it.
+        key={pendingInputKey(pending)}
+        onAnswer={onAnswer}
+        pending={pending}
+        source={source}
+        threadId={threadId}
+      />
       {notice === "failed" ? (
         <Text variant="error">{t("answerSendFailed")}</Text>
       ) : null}
@@ -212,6 +239,7 @@ export const ChatInputCard = ({
 const ELSEWHERE_NOTES = {
   browser: "elsewhereBrowser",
   secret: "elsewhereSecret",
+  computer: "elsewhereComputer",
   connector: "elsewhereConnector",
   other: "elsewhereUnreadable",
   review: "elsewhereReview",
@@ -255,7 +283,7 @@ const StepsCard = ({
       questions,
       draftsOfAsk(drafts, interruptId),
     );
-    return answers === null ? [] : [[interruptId, answers] as const];
+    return answers === null ? [] : [[interruptId, { answers }] as const];
   });
   const decided = approvals.every(({ interruptId }) =>
     Object.hasOwn(allowed, interruptId),
@@ -263,13 +291,24 @@ const StepsCard = ({
   const complete = decided && asked.length === asks.length;
   const loneApproval = approvals.length === 1 && asks.length === 0;
   const markSent = useKeepUnsentWords(unsentStepWords(asks, drafts));
+  // A message that answers the questions takes the options picked here too.
+  useExternalSyncEffect(() => {
+    const unshare = asks.map(({ interruptId }) =>
+      askCardDrafts.share(interruptId, draftsOfAsk(drafts, interruptId)),
+    );
+    return () => {
+      for (const stop of unshare) {
+        stop();
+      }
+    };
+  }, [asks, drafts]);
 
   const send = (decisions: Readonly<Record<string, boolean>>) => {
     onAnswer(
       {
         type: "steps",
         allowed: decisions,
-        asked: Object.fromEntries<readonly AskUserAnswer[]>(asked),
+        asked: Object.fromEntries<AskUserOutput>(asked),
         documents: compiledDocuments(documents, t("documentFailed")),
       },
       markSent(),
@@ -381,7 +420,7 @@ const StepsCard = ({
 };
 
 /** Each draft compiled as the web compiles it, by its interrupt. */
-const compiledDocuments = (
+export const compiledDocuments = (
   documents: readonly PendingDocument[],
   failedMessage: string,
 ): Record<string, unknown> =>
@@ -677,6 +716,15 @@ export const QuestionCard = ({
   >({});
   const { questions } = pause;
   const markSent = useKeepUnsentWords(unsentOwnWords(questions, drafts));
+  // A message that answers the question takes the options picked here too.
+  useExternalSyncEffect(
+    () =>
+      questionCardPicks.share(
+        pause.interruptId,
+        localRunPickedOptionsOf(questions, drafts),
+      ),
+    [drafts, pause.interruptId, questions],
+  );
   const send = (answers: Record<string, string[]> | null) => {
     onAnswer({ type: "question", answers }, markSent());
   };

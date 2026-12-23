@@ -49,6 +49,8 @@ export const isReplayCrawlerKey = (key: ReplaySourceKey): key is AdapterKey =>
 // Enrolment is a reviewed code change, never an environment override.
 export const REPLAY_ENROLMENT = {
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: { mode: "off" },
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: { mode: "off" },
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: { mode: "off" },
   [ADAPTER_KEYS.COE_ECHR]: { mode: "off" },
   [ADAPTER_KEYS.CZ_REGIONAL]: { mode: "dry-run", dailyBudget: 50_000 },
   [ADAPTER_KEYS.CZ_NS]: { mode: "dry-run", dailyBudget: 30_000 },

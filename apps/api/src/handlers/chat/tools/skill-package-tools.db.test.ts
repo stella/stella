@@ -98,6 +98,12 @@ const skillIdOf = (output: ToolOutput): SafeId<"agentSkill"> => {
     : panic(`Expected a skillId in ${JSON.stringify(output)}`);
 };
 
+/** What a save hands the next one: the skill and the version it left. */
+const nextSave = (output: ToolOutput) => ({
+  expectedCopyVersion: output["copyVersion"],
+  skillId: skillIdOf(output),
+});
+
 /** What a call that must fail threw; bun-types declares `.rejects` void. */
 const refusal = async (call: Promise<unknown>): Promise<unknown> =>
   await rejectionOf(call);
@@ -141,7 +147,7 @@ describe("save_skill_package", () => {
     const second = await runTool({
       toolName: SAVE_SKILL_PACKAGE_TOOL_NAME,
       input: {
-        skillId,
+        ...nextSave(first),
         resources: [{ path: "references/remedies.md", content: "Damages." }],
       },
     });
@@ -156,7 +162,7 @@ describe("save_skill_package", () => {
     const third = await runTool({
       toolName: SAVE_SKILL_PACKAGE_TOOL_NAME,
       input: {
-        skillId,
+        ...nextSave(second),
         resources: [
           { path: "references/formation.md", content: "Offer, acceptance." },
           { path: "references/extra.md", content: "Extra." },
@@ -169,7 +175,10 @@ describe("save_skill_package", () => {
     });
     const fourth = await runTool({
       toolName: SAVE_SKILL_PACKAGE_TOOL_NAME,
-      input: { skillId, deletePaths: ["references/extra.md", "absent.md"] },
+      input: {
+        ...nextSave(third),
+        deletePaths: ["references/extra.md", "absent.md"],
+      },
     });
     expect(fourth).toMatchObject({ deleted: ["references/extra.md"] });
     expect(await storedResources(skillId)).toEqual([
@@ -202,7 +211,7 @@ describe("save_skill_package", () => {
     const refused = await runTool({
       toolName: SAVE_SKILL_PACKAGE_TOOL_NAME,
       input: {
-        skillId,
+        ...nextSave(created),
         skillMd: "---\nname: Not A Name\ndescription: x\n---\nBody",
         resources: [{ path: "references/Formation.md", content: "Clash." }],
       },
@@ -225,6 +234,40 @@ describe("save_skill_package", () => {
       .from(agentSkills)
       .where(eq(agentSkills.id, skillId));
     expect(row?.name).toBe("refused-contracts");
+  });
+
+  test("saves only over the version the chat read", async () => {
+    const created = await runTool({
+      toolName: SAVE_SKILL_PACKAGE_TOOL_NAME,
+      input: {
+        skillMd: skillMd("versioned-contracts"),
+        resources: [{ path: "references/formation.md", content: "Offer." }],
+      },
+    });
+    const skillId = skillIdOf(created);
+    const save = async (version: Record<string, unknown>, content: string) =>
+      await runTool({
+        toolName: SAVE_SKILL_PACKAGE_TOOL_NAME,
+        input: {
+          skillId,
+          ...version,
+          resources: [{ path: "references/formation.md", content }],
+        },
+      });
+    const read = { expectedCopyVersion: created["copyVersion"] };
+    // Someone else edits the skill after the chat read it.
+    expect(await save(read, "Acceptance.")).toMatchObject({ status: "saved" });
+    for (const version of [{}, read]) {
+      const refused = await refusal(save(version, "Overwritten."));
+      expect(refused).toBeInstanceOf(ChatToolError);
+      expect(refused).toMatchObject({
+        kind: "invalid-input",
+        message: expect.stringContaining("load-skill"),
+      });
+    }
+    expect(await storedResources(skillId)).toEqual([
+      { content: "Acceptance.", path: "references/formation.md" },
+    ]);
   });
 
   test("continues a skill of the same name instead of creating a second", async () => {
@@ -274,7 +317,7 @@ describe("save_skill_package", () => {
           toolName: SAVE_SKILL_PACKAGE_TOOL_NAME,
           userId: ids.userA2,
           input: {
-            skillId,
+            ...nextSave(created),
             resources: [{ path: "references/formation.md", content: "x" }],
           },
         }),

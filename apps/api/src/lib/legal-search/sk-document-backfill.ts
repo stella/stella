@@ -1,3 +1,4 @@
+// parser-output-unchanged: callers hand over the registered publisher gate; an answer parses as before.
 // parser-output-unchanged: only the post-store measurement sees the header evidence.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: retain fetched PDF bodies and settle their raw pointers; parsing is unchanged.
@@ -65,13 +66,21 @@ import {
   type PublisherPageError,
   readPublisherBytesPage,
 } from "@stll/case-law-ingestion-core/publisher-page";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { unreadPublisherError } from "@stll/case-law-ingestion-core/publisher-response";
 import {
   isLiveReadRefusal,
   type ReadOutcome,
   type ReadUnavailableCause,
 } from "@stll/case-law-ingestion-core/read-outcome";
-import { isUnreadablePdfError } from "@stll/case-law-parsers/sk-courts";
+import {
+  isUnreadablePdfError,
+  NO_SK_OMITTED_LINES,
+  type SkOmittedLines,
+} from "@stll/case-law-parsers/sk-courts";
 import { sanitizeErrorForOutput } from "@stll/errors";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
@@ -251,7 +260,7 @@ export type SkDocumentFetch = (
  */
 export type SkDocumentRetentionCheck = (input: {
   readonly decision: PendingDocument & StoredDecisionHeader;
-  readonly omittedMetadataRows: readonly string[];
+  readonly omittedLines: SkOmittedLines;
   /** The PDF bytes the document was parsed from. */
   readonly pdfBytes: Uint8Array;
   readonly blocks: Block[];
@@ -1825,6 +1834,8 @@ export type DecisionDocumentOutcome =
 export const DOCUMENT_FETCH_BUDGET_MS = 60_000;
 
 export type FetchDecisionDocumentOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   rawStorage?: SkDocumentRawStorage | undefined;
   onDocumentObservation?: DocumentStageObserver | undefined;
   decisionId: SafeId<"caseLawDecision">;
@@ -1884,7 +1895,7 @@ const challengePageRefusal = (
 type ParsedDocument = {
   type: "parsed";
   document: BackfilledDocument | undefined;
-  omittedMetadataRows: readonly string[];
+  omittedLines: SkOmittedLines;
 };
 
 type ParseFetchedDocumentResult =
@@ -1905,11 +1916,11 @@ const parseReadableDocument = async (
   bytes: Uint8Array,
 ): Promise<ReadableDocumentParse> => {
   assertPdfBody(bytes);
-  let omittedMetadataRows: readonly string[] = [];
+  let omittedLines = NO_SK_OMITTED_LINES;
   const parsed = await Result.tryPromise({
     try: async () =>
-      await parsePendingDocument(decision, bytes, (rows) => {
-        omittedMetadataRows = rows;
+      await parsePendingDocument(decision, bytes, (omitted) => {
+        omittedLines = omitted;
       }),
     catch: (error) => error,
   });
@@ -1921,7 +1932,7 @@ const parseReadableDocument = async (
   }
   return parsed.value.isErr()
     ? { type: "failed", error: parsed.value.error }
-    : { type: "parsed", document: parsed.value.value, omittedMetadataRows };
+    : { type: "parsed", document: parsed.value.value, omittedLines };
 };
 
 /**
@@ -2103,7 +2114,11 @@ const settleFetchedDocument = async ({
           };
     }
     case "absent":
-      return { type: "parsed", document: undefined, omittedMetadataRows: [] };
+      return {
+        type: "parsed",
+        document: undefined,
+        omittedLines: NO_SK_OMITTED_LINES,
+      };
     case "refused":
       return {
         type: "settled",
@@ -2295,7 +2310,7 @@ const processClaimedDocument = async ({
   if (fetched.type === "document") {
     checkRetention({
       decision,
-      omittedMetadataRows: parsed.omittedMetadataRows,
+      omittedLines: parsed.omittedLines,
       pdfBytes: fetched.bytes,
       blocks: document.documentAst.blocks,
     });
@@ -2347,8 +2362,9 @@ const ownedDocumentOperation = async <T>({
  */
 export const fetchDecisionDocument = async (
   options: FetchDecisionDocumentOptions,
-): Promise<DecisionDocumentOutcome> =>
-  await withDocumentStageObserver({
+): Promise<DecisionDocumentOutcome> => {
+  assertRegisteredPublisherGate(options.publisherGate);
+  return await withDocumentStageObserver({
     source: ADAPTER_KEYS.SK_COURTS,
     observe: options.onDocumentObservation,
     execute: async () =>
@@ -2400,6 +2416,7 @@ export const fetchDecisionDocument = async (
       }
     },
   });
+};
 
 export const claimDocumentFetch = async (
   decisionId: SafeId<"caseLawDecision">,

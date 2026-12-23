@@ -58,7 +58,7 @@ const PLAN = planRankedSearch(
 /** Whether the counts started beside the scan, inside a call of these phrasings. */
 const startedIn = async (
   queries: string[] | null,
-  hasRoom: (reads: number) => boolean = () => true,
+  hasRoom: (requests: readonly number[]) => boolean = () => true,
 ) => {
   let started = 0;
   const read = () => async () => {
@@ -261,7 +261,7 @@ describe("the room the early counts need in the engine queue", () => {
     "%s (%i held): the counts start early: %p",
     async (_name, held, early) => {
       const gate = await queueWith(held);
-      expect(gate.hasRoomFor(2)).toBe(early);
+      expect(gate.hasRoomFor([1, 1])).toBe(early);
       expect(await startedIn(["zástava hypotéka"], gate.hasRoomFor)).toEqual({
         early,
         started: early ? 1 : 0,
@@ -273,7 +273,7 @@ describe("the room the early counts need in the engine queue", () => {
     const gate = await queueWith(3);
     const waiting = gate.acquire({ waitLimit: new AbortController().signal });
     expect(gate.stats().queued).toBe(1);
-    expect(gate.hasRoomFor(0)).toBe(false);
+    expect(gate.hasRoomFor([])).toBe(false);
     expect(await startedIn(["zástava hypotéka"], gate.hasRoomFor)).toEqual({
       early: false,
       started: 0,
@@ -388,7 +388,7 @@ const drain = async (turns = 20): Promise<void> => {
 
 describe("an early count read never queues", () => {
   /** A three-slot queue, the counts' reads through `idleOnly`, and what entered when. */
-  const countsOnIdleSlots = async () => {
+  const countsOnIdleSlots = async (searches = 1) => {
     const gate = createCorpusSearchAdmission({ slots: 3 });
     const never = new AbortController().signal;
     const events: string[] = [];
@@ -402,12 +402,15 @@ describe("an early count read never queues", () => {
             read: (_plan, idleOnly) => async () =>
               await idleOnly(async () => {
                 events.push("counts entered");
-                const slot = await gate.acquire({ waitLimit: never });
+                const slot = await gate.acquire({
+                  searches,
+                  waitLimit: never,
+                });
                 if (slot.type === "admitted") {
                   slot.release();
                 }
                 return 0;
-              }),
+              }, searches),
             scanEntered: scanEntered.promise,
             hasRoom: gate.hasRoomFor,
             onEarlyRead: () => {
@@ -445,6 +448,38 @@ describe("an early count read never queues", () => {
     expect(run.early.reads).toBe(0);
     run.counts?.[Symbol.dispose]();
   });
+
+  test.each([
+    { searches: 1, held: 2, early: true },
+    { searches: 2, held: 1, early: true },
+    { searches: 2, held: 2, early: false },
+    // A batch takes every slot at most, however many searches it carries.
+    { searches: 5, held: 0, early: true },
+    { searches: 5, held: 1, early: false },
+  ])(
+    "a request of $searches searches beside $held held slots enters early: $early",
+    async ({ early, held, searches }) => {
+      const run = await countsOnIdleSlots(searches);
+      const slots = await Promise.all(
+        Array.from(
+          { length: held },
+          async () => await run.gate.acquire({ waitLimit: run.never }),
+        ),
+      );
+      run.scanEntered.resolve(undefined);
+      await drain();
+      expect(run.events).toEqual(early ? ["counts entered"] : []);
+      expect(run.early.reads).toBe(early ? 1 : 0);
+      for (const slot of slots) {
+        if (slot.type === "admitted") {
+          slot.release();
+        }
+      }
+      await run.counts?.settle({ budgetMs: 1000 });
+      expect(run.events).toEqual(["counts entered"]);
+      run.counts?.[Symbol.dispose]();
+    },
+  );
 
   test("with an idle slot when it would enter, it enters at once", async () => {
     const run = await countsOnIdleSlots();

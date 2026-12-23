@@ -72,12 +72,19 @@ export type TableChartDecisionCaller = typeof decideMany<
   Record<string, ChoiceQuestion>
 >;
 
+/** `planTableChart` adds the completion, whose session spans the chunks. */
+type WithoutCompletion<TGeneration> = TGeneration extends unknown
+  ? Omit<TGeneration, "completion">
+  : never;
+
 type TableChartDecisionOptions = Pick<
   Parameters<typeof decideMany>[0],
   "orgAIConfig" | "abortSignal" | "usageMetering"
 > & {
   /** The org generative fallback; customer tables never leave admission. */
-  generation: Extract<DecisionGenerationOptions, { dataClass: "customer" }>;
+  generation: WithoutCompletion<
+    Extract<DecisionGenerationOptions, { dataClass: "customer" }>
+  >;
 };
 
 /** Where a chart's decisions run: the member's computer or the cloud. */

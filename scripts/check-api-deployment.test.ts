@@ -21,6 +21,29 @@ import { evaluate } from "./github-expression";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/**
+ * Runs `check` on every case in groups of four. Each case starts a shell: one
+ * after another they near the time limit, and all at once they would crowd a
+ * small runner.
+ */
+const checkInGroups = async <Case, Checked>(
+  cases: readonly Case[],
+  check: (value: Case) => Promise<Checked>,
+): Promise<Checked[]> => {
+  const atOnce = 4;
+  const checked: Checked[] = [];
+  for (let start = 0; start < cases.length; start += atOnce) {
+    checked.push(
+      ...(await Promise.all(
+        cases
+          .slice(start, start + atOnce)
+          .map(async (value) => await check(value)),
+      )),
+    );
+  }
+  return checked;
+};
+
 type WorkflowStep = { run: string; env: Record<string, unknown> };
 
 /** A workflow `${{ … }}` expression, as the parsed YAML holds it. */
@@ -146,7 +169,8 @@ describe("API deployment health receipt", () => {
     *) return 1 ;;
   esac
 }; export -f gh`;
-      const result = Bun.spawnSync(["bash", "-c", `${gh}\n${script}`], {
+      const shell = Bun.spawn(["bash", "-c", `${gh}\n${script}`], {
+        stderr: "pipe",
         env: {
           ...process.env,
           GITHUB_OUTPUT: outputPath,
@@ -176,11 +200,16 @@ describe("API deployment health receipt", () => {
               : JSON.stringify({ workflow_runs: newer.toReversed() }),
         },
       });
+      const [exitCode, , stderr] = await Promise.all([
+        shell.exited,
+        shell.stdout.text(),
+        shell.stderr.text(),
+      ]);
       const calls = (await Bun.file(callsPath).text())
         .split("\n")
         .filter((call) => call !== "");
       const label = `${conclusion} of ${workflow} (${event}) after ${JSON.stringify(history)}`;
-      expect(result.exitCode, `${label}: ${result.stderr.toString()}`).toBe(0);
+      expect(exitCode, `${label}: ${JSON.stringify(stderr)}`).toBe(0);
       // Each lookup is one filtered page; the step never walks a history.
       expect(
         calls.filter((call) => call.includes("--paginate")),
@@ -421,7 +450,7 @@ describe("API deployment health receipt", () => {
       { message: "The operation was canceled." },
       { message: "The run was canceled by @someone." },
     ]);
-    for (const { label, jobs, annotations, unreadable: unreadableCase } of [
+    const cases = [
       {
         label: "other annotations",
         jobs: cancelledJobs,
@@ -470,25 +499,28 @@ describe("API deployment health receipt", () => {
       jobs: unknown;
       annotations: string | undefined;
       unreadable?: boolean;
-    }[]) {
-      for (const history of [["success"], ["failure"]]) {
+    }[];
+    await checkInGroups(
+      cases.flatMap((value) =>
+        ["success", "failure"].map((previous) => ({ ...value, previous })),
+      ),
+      async ({ label, jobs, annotations, unreadable = false, previous }) => {
         const outage = await detectOutage({
           conclusion: "cancelled",
-          history,
+          history: [previous],
           jobs,
           annotations,
           newer: [sameWork()],
         });
-        const unreadable = unreadableCase === true;
         // An unreadable record pages without consulting the outage history;
         // a readable cancel without a supersession follows that history.
-        expect(outage.send, `${label} after ${history.join(",")}`).toBe(
-          unreadable || history[0] === "success",
+        expect(outage.send, `${label} after ${previous}`).toBe(
+          unreadable || previous === "success",
         );
         expect(outage.readsNewer, label).toBe(false);
         expect(outage.readsHistory, label).toBe(!unreadable);
-      }
-    }
+      },
+    );
     // A failure in a step that passed in the previous failed run is new and
     // alerts; the same failed step again is the continuing outage.
     const failedJobs = (...steps: string[]) => ({
@@ -542,6 +574,94 @@ describe("API deployment health receipt", () => {
     expect(continuing.send).toBe(false);
   });
 
+  test("core journeys report every red night", async () => {
+    for (const history of [[], ["success"], ["failure", "failure"]]) {
+      const outage = await detectOutage({
+        conclusion: "failure",
+        history,
+        jobs: { jobs: [] },
+        workflow: "core-journeys.yml",
+        event: "schedule",
+      });
+      expect(outage.send, JSON.stringify(history)).toBe(true);
+    }
+  });
+
+  test("the core journeys alert names the journeys, or says there is no verdict", async () => {
+    const steps = workflowSteps(
+      await alertWorkflow(),
+      "scheduled-run-alerts.yml",
+    );
+    const read = steps.find(({ run }) => run.includes("Core journeys"))?.run;
+    const send = steps.find(({ run }) => run.includes("$WEBHOOK_URL"))?.run;
+    if (read === undefined || send === undefined) {
+      expect.unreachable("alerts require a journeys and a send step");
+    }
+    const verdictJob = {
+      jobs: [
+        { name: "Journeys (part 1)", check_run_url: checkRun(1) },
+        { name: "Verdict", check_run_url: checkRun(2) },
+      ],
+    };
+    const missing = "No verdict was recorded";
+    const message = "Failed: docx-close. Flaky: chat-rename";
+    const annotations = [
+      { title: "", message: "Process completed with exit code 1." },
+      { title: "Core journeys", message },
+    ];
+    for (const { jobs, found, detail } of [
+      { jobs: verdictJob, found: annotations, detail: message },
+      { jobs: verdictJob, found: annotations.slice(0, 1), detail: missing },
+      { jobs: { jobs: [] }, found: annotations, detail: missing },
+    ]) {
+      const directory = mkdtempSync(path.join(tmpdir(), "journeys-alert-"));
+      try {
+        const output = path.join(directory, "output");
+        const env = {
+          ...process.env,
+          GH_RETRY_SCRIPT: path.resolve(import.meta.dir, "gh-retry.sh"),
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: "stella/stella",
+          RUN_ID: "42",
+          TEST_JOBS: JSON.stringify(jobs),
+          TEST_ANNOTATIONS: JSON.stringify(found),
+        };
+        const gh = `gh() {
+  case "$*" in
+    *"/runs/42/jobs"*) printf '%s' "$TEST_JOBS" ;;
+    *"/check-runs/2/annotations"*) printf '%s' "$TEST_ANNOTATIONS" ;;
+    *) return 1 ;;
+  esac
+}; export -f gh`;
+        Bun.spawnSync(["bash", "-c", `${gh}\n${read}`], { env });
+        // The runner keeps the last value written for an output.
+        const written = readFileSync(output, "utf-8").trim().split("\n").at(-1);
+        expect(written).toBe(`detail=${detail}`);
+        const sent = Bun.spawnSync(
+          ["bash", "-c", `curl() { cat; }; export -f curl\n${send}`],
+          {
+            env: {
+              ...env,
+              ALERT_KIND: "Failed workflow",
+              DETAIL: detail,
+              HEAD_BRANCH: "main",
+              HEAD_SHA: RUN_SHA,
+              RUN_EVENT: "schedule",
+              RUN_URL: "https://example.test/run",
+              WEBHOOK_HEADERS: "",
+              WEBHOOK_TOKEN: "token",
+              WEBHOOK_URL: "https://example.test/hook",
+              WORKFLOW_NAME: "Core journeys",
+            },
+          },
+        );
+        expect(sent.stdout.toString()).toContain(`). ${detail}. Run: `);
+      } finally {
+        rmSync(directory, { force: true, recursive: true });
+      }
+    }
+  });
+
   test("a failed decision step still sends", async () => {
     const workflow: unknown = await alertWorkflow();
     const jobs = isRecord(workflow) ? workflow["jobs"] : undefined;
@@ -557,19 +677,26 @@ describe("API deployment health receipt", () => {
     if (typeof condition !== "string") {
       expect.unreachable("alerts require a send condition");
     }
-    const sends = (decision: string, failed: boolean) =>
-      evaluate(condition, {
-        values: {
-          "github.event_name": "workflow_run",
-          "steps.outage.outputs.send": decision,
-        },
-        status: { always: true, cancelled: false, failure: failed },
-      });
-    expect(sends("", true)).toBe(true);
-    expect(sends("false", true)).toBe(true);
-    expect(sends("true", false)).toBe(true);
-    expect(sends("false", false)).toBe(false);
-    expect(sends("", false)).toBe(false);
+    // Each event has one deciding step; the other is skipped and says nothing.
+    for (const [event, deciding, skipped] of [
+      ["workflow_run", "outage", "schedules"],
+      ["schedule", "schedules", "outage"],
+    ] as const) {
+      const sends = (decision: string, failed: boolean) =>
+        evaluate(condition, {
+          values: {
+            "github.event_name": event,
+            [`steps.${deciding}.outputs.send`]: decision,
+            [`steps.${skipped}.outputs.send`]: "",
+          },
+          status: { always: true, cancelled: false, failure: failed },
+        });
+      expect(sends("", true), event).toBe(true);
+      expect(sends("false", true), event).toBe(true);
+      expect(sends("true", false), event).toBe(true);
+      expect(sends("false", false), event).toBe(false);
+      expect(sends("", false), event).toBe(false);
+    }
   });
 
   test("every variable an alert step reads is bound, manual runs included", async () => {
@@ -635,7 +762,7 @@ describe("API deployment health receipt", () => {
       PROOF_ENVIRONMENT: "ready",
     };
     const cases = [
-      { outcomes: success, state: "success" },
+      { label: "all green", outcomes: success, state: "success" },
       ...[
         "WEB_SMOKE",
         "RESPONSE_POLICY",
@@ -645,28 +772,40 @@ describe("API deployment health receipt", () => {
         "MOCK_JOURNEYS",
       ].flatMap((smoke) =>
         ["failure", "skipped", ""].map((outcome) => ({
+          label: `${smoke}="${outcome}"`,
           outcomes: { ...success, [smoke]: outcome },
           state: "failure",
         })),
       ),
-      { outcomes: { ...success, JOB_STATUS: "cancelled" }, state: "failure" },
+      {
+        label: 'JOB_STATUS="cancelled"',
+        outcomes: { ...success, JOB_STATUS: "cancelled" },
+        state: "failure",
+      },
       ...["PROOF_READINESS", "PROOF_ENVIRONMENT"].flatMap((gate) =>
         ["", "environment-unavailable", "environment-interrupted"].map(
           (outcome) => ({
+            label: `${gate}="${outcome}"`,
             outcomes: { ...success, [gate]: outcome },
             state: "error",
           }),
         ),
       ),
     ];
-    for (const { outcomes, state } of cases) {
-      const result = Bun.spawnSync(
+    const verdictOf = async ({
+      label,
+      outcomes,
+      state,
+    }: (typeof cases)[number]) => {
+      const shell = Bun.spawn(
         [
           "bash",
           "-c",
           `gh() { cat >/dev/null; }; export -f gh\n${script}\nprintf '%s' "$state"`,
         ],
         {
+          // Inherited, its `::error` lines would annotate the job.
+          stderr: "pipe",
           env: {
             ...process.env,
             ...outcomes,
@@ -682,8 +821,21 @@ describe("API deployment health receipt", () => {
           },
         },
       );
-      expect(result.exitCode, JSON.stringify(outcomes)).toBe(0);
-      expect(result.stdout.toString(), JSON.stringify(outcomes)).toBe(state);
+      const [exitCode, stdout, stderr] = await Promise.all([
+        shell.exited,
+        shell.stdout.text(),
+        shell.stderr.text(),
+      ]);
+      return {
+        actual: { label, exitCode, state: stdout },
+        expected: { label, exitCode: 0, state },
+        stderr: JSON.stringify(stderr),
+      };
+    };
+    const verdicts = await checkInGroups(cases, verdictOf);
+    expect(verdicts).toHaveLength(cases.length);
+    for (const { actual, expected, stderr } of verdicts) {
+      expect(actual, stderr).toEqual(expected);
     }
   });
 

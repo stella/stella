@@ -2,6 +2,7 @@ import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { DICTATION_PREFERENCES_PATH } from "@stll/api-contract/dictation-preferences";
+import { mayHaveReachedServer } from "@stll/api-contract/request-delivery";
 
 import { SignedOutError } from "@/connection/errors";
 import type { TokenError } from "@/connection/errors";
@@ -59,6 +60,14 @@ export const needsConsent = (error: ApiError): boolean =>
   error._tag === "ApiRequestError" && error.insufficientScope === true;
 
 export type ApiError = ApiRequestError | SignedOutError | TokenError;
+
+/**
+ * Whether a request that failed may still have done what it asked
+ * (`mayHaveReachedServer`); one that never went for want of a sign-in did
+ * nothing.
+ */
+export const mayHaveArrived = (error: ApiError): boolean =>
+  error._tag === "ApiRequestError" && mayHaveReachedServer(error.status);
 
 /** One load of a screen's data, stamped with when it returned so rows can say "2 hours ago" without reading the clock while rendering. */
 export type Load<T> = {

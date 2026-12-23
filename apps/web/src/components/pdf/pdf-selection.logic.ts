@@ -1,15 +1,15 @@
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
-
-import { quotationMarksFor } from "@/components/legal-reader/citation-copy.logic";
-import type { SelectedLayerText } from "@/components/pdf/annotations/document-mark-anchor.logic";
+import { quotationMarksFor } from "@stll/citations/quotation";
 import {
   punctuateCitation,
   selectionCopyText,
-} from "@/components/selection-toolbar-copy.logic";
+} from "@stll/citations/quoted-copy";
 import type {
   SelectionCitation,
   SelectionCopyText,
-} from "@/components/selection-toolbar-copy.logic";
+} from "@stll/citations/quoted-copy";
+
+import type { SelectedLayerText } from "@/components/pdf/annotations/document-mark-anchor.logic";
 import { TEXT_LAYER_ATTRIBUTE } from "@/lib/pdf/consts";
 import { selectionPoint } from "@/lib/pdf/viewer-text";
 

@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import type { HarnessRunPolicy } from "../adapter";
 import {
   CLAUDE_PLATFORM_NAMES,
   EffectiveSettingsSchema,
@@ -11,9 +12,9 @@ import {
  * sandbox (on, and refusing to start rather than run without it) and the
  * paths its commands may not write or read; with skills, at every
  * permission level, the rules that keep the file tools out of the skill
- * folders. What it only lets through (`allowWrite`, `allowRead`, the `Read`
- * rules) is left out: where it did not apply, the turn asks or fails more,
- * never less.
+ * folders; wherever stella's writes ask, the rule that asks. What it
+ * only lets through (`allowWrite`, `allowRead`, the `Read` rules) is left
+ * out: where it did not apply, the turn asks or fails more, never less.
  */
 export type ConfiningSettings = {
   sandbox?:
@@ -36,7 +37,18 @@ export type ConfiningSettings = {
         autoAllowBashIfSandboxed?: boolean;
       }
     | undefined;
-  permissions?: { deny: readonly string[] } | undefined;
+  permissions?:
+    | {
+        deny?: readonly string[] | undefined;
+      }
+    | undefined;
+  /** The rules that ask before stella's tools, and the level they are for. */
+  stellaWrites?:
+    | {
+        ask: readonly string[];
+        approvals: HarnessRunPolicy["approvals"];
+      }
+    | undefined;
 };
 
 /** What the agent is told when the network limit is not in effect. */
@@ -81,12 +93,48 @@ const widensNetwork = (
 
 /** Whether `sent` holds anything the CLI must confirm before the turn runs. */
 export const confines = (sent: ConfiningSettings): boolean =>
-  sent.sandbox !== undefined || sent.permissions !== undefined;
+  sent.sandbox !== undefined ||
+  sent.permissions?.deny !== undefined ||
+  sent.stellaWrites !== undefined;
 
 const missing = (
   sent: readonly string[] | undefined,
   held: readonly string[],
 ) => (sent ?? []).some((entry) => !held.includes(entry));
+
+/**
+ * Whether the allow rule `rule` may let a tool of the MCP server that
+ * `serverRule` (`mcp__<server>`) names run unasked: a rule for the server, for
+ * one of its tools, or a wildcard whose fixed start could lead to either.
+ */
+const mayAllowServer = (rule: string, serverRule: string) => {
+  const [name = ""] = rule.split("(", 1);
+  const tools = `${serverRule}__`;
+  const wild = name.indexOf("*");
+  if (wild === -1) {
+    return name === serverRule || name.startsWith(tools);
+  }
+  const start = name.slice(0, wild);
+  return start.startsWith(tools) || tools.startsWith(start);
+};
+
+/**
+ * Whether stella's writes could run unasked. Auto's own check may let one
+ * through, so there the rules must hold. Below it the permission mode asks by
+ * itself, and only an allow rule in effect could pass it.
+ */
+const mayRunUnasked = (
+  { ask, approvals }: NonNullable<ConfiningSettings["stellaWrites"]>,
+  {
+    permissions,
+    allowManagedPermissionRulesOnly,
+  }: v.InferOutput<typeof EffectiveSettingsSchema>,
+) =>
+  (allowManagedPermissionRulesOnly === true || missing(ask, permissions.ask)) &&
+  (approvals === "auto" ||
+    ask.some((serverRule) =>
+      permissions.allow.some((rule) => mayAllowServer(rule, serverRule)),
+    ));
 
 /**
  * Why the settings the CLI reports in effect (its `get_settings` answer, or
@@ -150,7 +198,7 @@ export const settingsNotInEffect = (
     }
   }
   if (
-    sent.permissions !== undefined &&
+    sent.permissions?.deny !== undefined &&
     (allowManagedPermissionRulesOnly === true ||
       missing(sent.permissions.deny, permissions.deny))
   ) {
@@ -160,6 +208,12 @@ export const settingsNotInEffect = (
     return sent.sandbox === undefined
       ? "The harness did not apply the rules that keep it from editing your skills, so the turn did not start. Check the managed settings of the harness on this computer."
       : "The harness did not apply the rules that keep it from editing your skills, so full auto did not start. Choose another permission level, or check the managed settings of the harness on this computer.";
+  }
+  if (
+    sent.stellaWrites !== undefined &&
+    mayRunUnasked(sent.stellaWrites, effective.output)
+  ) {
+    return `The harness did not apply the rule that asks you before it changes data in stella, so ${sent.stellaWrites.approvals} did not start. Choose another permission level, or check the managed settings of the harness on this computer.`;
   }
   return null;
 };

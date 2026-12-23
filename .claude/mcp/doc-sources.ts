@@ -259,10 +259,6 @@ export const DOC_SOURCES = {
     dependencies: ["lucide-react", "lucide-react-native", "lucide-static"],
     url: "https://lucide.dev/llms.txt",
   },
-  WXT: {
-    dependencies: ["wxt"],
-    url: "https://wxt.dev/llms.txt",
-  },
   Yjs: {
     dependencies: ["yjs", "y-protocols"],
     url: "https://docs.yjs.dev/llms.txt",
@@ -1069,14 +1065,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "bysquare",
     explanation:
       "https://raw.githubusercontent.com/xseman/bysquare/master/llms.txt and the typescript/llms.txt path return 404. Use the TypeScript README and API declarations at https://github.com/xseman/bysquare/tree/master/typescript directly; the package is used only as an independent PAY by square decoder in tests.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@myriaddreamin/typst-ts-renderer",
-    explanation:
-      "https://myriad-dreamin.github.io/typst.ts/llms.txt and https://typst.app/llms.txt return 404. Use the typst.ts guide at https://myriad-dreamin.github.io/typst.ts/cookery/ and the Typst reference at https://typst.app/docs/ directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },

@@ -64,8 +64,7 @@
   {
     "id": "apps/api/src/lib/account-deletion-steps.ts::deletePendingUploads",
     "writes": {
-      "delete:pendingUploads": 1,
-      "update:pendingUploads": 1
+      "delete:pendingUploads": 1
     },
     "reason": "Deletion or retention pipeline step; the deletion request and its effect store own the audit trail."
   },
@@ -201,13 +200,6 @@
       "insert:agentRegistration": 1
     },
     "reason": "Authentication or credential bookkeeping; the auth lifecycle owns its own security events."
-  },
-  {
-    "id": "apps/api/src/lib/agent-skills/content-hash.ts::refreshSkillContentHash",
-    "writes": {
-      "update:agentSkills": 1
-    },
-    "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
   },
   {
     "id": "apps/api/src/lib/auth-artifacts.ts::agentDelegation",

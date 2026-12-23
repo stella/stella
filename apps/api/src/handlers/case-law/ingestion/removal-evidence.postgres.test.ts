@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
@@ -101,6 +103,7 @@ if (!databaseUrl || !runPostgresTests) {
     const queueAbsence = async (sourceId: SafeId<"caseLawSource">) => {
       let elapsed = 0;
       const result = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId,
         signal: new AbortController().signal,
@@ -157,6 +160,7 @@ if (!databaseUrl || !runPostgresTests) {
       now?: Date;
     }) =>
       await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId: options.sourceId,
         signal: new AbortController().signal,
@@ -374,6 +378,7 @@ if (!databaseUrl || !runPostgresTests) {
       const remove = removeWithCount(erased);
       const outcomes: unknown[] = [];
       const result = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId,
         signal: new AbortController().signal,

@@ -4,8 +4,10 @@ import type { SQLWrapper } from "drizzle-orm";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { InvoicePaymentMethod } from "@stll/api-contract";
+import { minOf } from "@stll/collections";
 import {
   invoiceAmountDue,
+  invoiceSettlement,
   isInvoiceSettled,
 } from "@stll/invoicing/payment-amounts";
 import { currencyMinorUnitDigits, toMajorUnits } from "@stll/money";
@@ -75,11 +77,59 @@ const ISSUED_CREDIT_NOTE_STATUSES = [
   INVOICE_STATUS.PAID,
 ] as const satisfies readonly InvoiceStatus[];
 
-const creditedAmountSql = (invoiceId: SQLWrapper, organizationId: SQLWrapper) =>
-  sql<number>`(SELECT COALESCE(SUM(ABS(credit_note.total_amount)), 0) FROM public.invoices credit_note WHERE credit_note.original_invoice_id = ${invoiceId} AND credit_note.organization_id = ${organizationId} AND credit_note.document_type = 'credit_note' AND credit_note.status IN (${sql.join(
-    ISSUED_CREDIT_NOTE_STATUSES.map((status) => sql`${status}`),
-    sql`, `,
-  )}))::bigint`.mapWith(Number);
+const issuedCreditsSql = (invoiceId: SQLWrapper, organizationId: SQLWrapper) =>
+  sql`FROM public.invoices credit_note
+    WHERE credit_note.original_invoice_id = ${invoiceId}
+      AND credit_note.organization_id = ${organizationId}
+      AND credit_note.document_type = 'credit_note'
+      AND credit_note.status IN (${sql.join(
+        ISSUED_CREDIT_NOTE_STATUSES.map((status) => sql`${status}`),
+        sql`, `,
+      )})`;
+
+/** Limits a sum of payments to those dated up to a day; no day takes all. */
+const datedThrough = (paidOn: SQLWrapper, through: SQLWrapper | undefined) =>
+  through === undefined ? sql`TRUE` : sql`${paidOn} <= ${through}`;
+
+const refundedOnCredit = (
+  through?: SQLWrapper,
+) => sql`(SELECT COALESCE(SUM(refund.amount), 0)
+  FROM public.invoice_payments refund
+  WHERE refund.invoice_id = credit_note.id
+    AND refund.organization_id = credit_note.organization_id
+    AND refund.voided_at IS NULL
+    AND ${datedThrough(sql`refund.paid_on`, through)})`;
+
+const refundedAmountSql = (invoiceId: SQLWrapper, organizationId: SQLWrapper) =>
+  sql<number>`(SELECT COALESCE(SUM(${refundedOnCredit()}), 0)
+    ${issuedCreditsSql(invoiceId, organizationId)})::bigint`.mapWith(Number);
+
+// The part paid back in cash no longer offsets the original's receipts.
+// Old credit notes could be marked paid without a corresponding receipt.
+// Never make a client pay again for that historical excess.
+const creditedAmountSql = (
+  invoiceId: SQLWrapper,
+  organizationId: SQLWrapper,
+  through?: SQLWrapper,
+) =>
+  sql<number>`(SELECT CASE WHEN refunded = 0 THEN credited ELSE
+      GREATEST(credited - refunded, LEAST(credited,
+        (SELECT ABS(original.total_amount) FROM public.invoices original
+         WHERE original.id = ${invoiceId} AND original.organization_id = ${organizationId}) -
+        (SELECT COALESCE(SUM(receipt.amount), 0) FROM public.invoice_payments receipt
+         WHERE receipt.invoice_id = ${invoiceId} AND receipt.organization_id = ${organizationId}
+           AND receipt.voided_at IS NULL
+           AND ${datedThrough(sql`receipt.paid_on`, through)})))
+    END FROM (SELECT COALESCE(SUM(ABS(credit_note.total_amount)), 0) AS credited,
+      COALESCE(SUM(${refundedOnCredit(through)}), 0) AS refunded
+      ${issuedCreditsSql(invoiceId, organizationId)}) credits)::bigint`.mapWith(
+    Number,
+  );
+
+export const invoiceRefundedAmount = (table: {
+  id: SQLWrapper;
+  organizationId: SQLWrapper;
+}) => refundedAmountSql(table.id, table.organizationId);
 
 /**
  * What the issued credit notes of the outer invoice row take off it. Credit
@@ -206,11 +256,12 @@ const readSettlementAmounts = async (
     invoiceId: SafeId<"invoice">;
     organizationId: SafeId<"organization">;
   },
-): Promise<SettlementAmounts> => {
+): Promise<SettlementAmounts & { refundedAmount: number }> => {
   const rows = await tx
     .select({
       paid: sql<string>`coalesce(sum(${invoicePayments.amount}), 0)`,
       credited: creditedAmountSql(sql`${invoiceId}`, sql`${organizationId}`),
+      refunded: refundedAmountSql(sql`${invoiceId}`, sql`${organizationId}`),
     })
     .from(invoicePayments)
     .where(
@@ -226,6 +277,7 @@ const readSettlementAmounts = async (
       "Invoice payment sum must be a safe nonnegative integer",
     ),
     creditedAmount: row.credited,
+    refundedAmount: row.refunded,
   };
 };
 
@@ -526,6 +578,71 @@ export const settleSentInvoice = async (
     amounts: await readSettlementAmounts(tx, scope),
   });
 
+/** Credit notes share the excess of the same original, even across matters. */
+export const refundableOnOriginal = (
+  original: Parameters<typeof invoiceSettlement>[0],
+) => {
+  const settlement = invoiceSettlement(original);
+  return settlement.kind === "overpaid" ? settlement.refundAmount : 0;
+};
+
+/**
+ * What a refund dated `paidOn` may take of the original's excess: the least
+ * that is free on that day and on each later refund's day, so a refund entered
+ * late never leaves an already recorded one without its receipts.
+ */
+const readRefundableFrom = async (
+  tx: Transaction,
+  {
+    original,
+    organizationId,
+    paidOn,
+  }: {
+    original: Pick<
+      Parameters<typeof invoiceSettlement>[0],
+      "totalAmount" | "status"
+    > & { id: SafeId<"invoice"> };
+    organizationId: SafeId<"organization">;
+    paidOn: string;
+  },
+): Promise<number> => {
+  const invoiceId = sql`${original.id}`;
+  const organization = sql`${organizationId}`;
+  const day = sql`checked.day`;
+  const days = await tx
+    .select({
+      paid: sql<string>`(SELECT COALESCE(SUM(receipt.amount), 0)
+        FROM public.invoice_payments receipt
+        WHERE receipt.invoice_id = ${invoiceId}
+          AND receipt.organization_id = ${organization}
+          AND receipt.voided_at IS NULL
+          AND ${datedThrough(sql`receipt.paid_on`, day)})`,
+      credited: creditedAmountSql(invoiceId, organization, day),
+    })
+    .from(
+      sql`(SELECT ${paidOn}::date AS day
+        UNION
+        SELECT later.paid_on FROM public.invoice_payments later
+        WHERE later.organization_id = ${organization}
+          AND later.voided_at IS NULL
+          AND later.paid_on > ${paidOn}::date
+          AND later.invoice_id IN (SELECT credit_note.id
+            ${issuedCreditsSql(invoiceId, organization)})) checked`,
+    );
+  return minOf(
+    days.map(({ paid, credited }) =>
+      refundableOnOriginal({
+        totalAmount: original.totalAmount,
+        status: original.status,
+        paidAmount: parseIntegerToken(paid, { sign: "unsigned" }).unwrap(
+          "Invoice payment sum must be a safe nonnegative integer",
+        ),
+        creditedAmount: credited,
+      }),
+    ),
+  );
+};
+
 /**
  * Records one payment on a finalized or sent invoice and marks it paid when
  * the payment settles it. Refuses a draft or void invoice, a payment dated after
@@ -602,6 +719,39 @@ export const recordInvoicePayment = async (
       }),
     );
   }
+  if (invoice.documentType === "credit_note") {
+    const invoiceId = invoice.originalInvoiceId;
+    if (invoiceId === null) {
+      return Result.err(invoiceNotFound());
+    }
+    const [original] = await lockOriginalInvoice(tx, {
+      invoiceId,
+      workspaceId: scope.workspaceId,
+    });
+    if (
+      !original ||
+      original.currency !== invoice.currency ||
+      !SETTLEABLE_STATUSES.has(original.status)
+    ) {
+      return Result.err(invoiceNotFound());
+    }
+    const refundable = await readRefundableFrom(tx, {
+      original: { ...original, id: invoiceId },
+      organizationId: scope.organizationId,
+      paidOn: input.paidOn,
+    });
+    if (input.amount > refundable || input.paidOn < invoice.invoiceDate) {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "invoice_refund_unavailable",
+          message:
+            "Refund exceeds the available amount or predates the credit note",
+          hint: `Record up to ${majorAmountText(refundable, invoice.currency)} on or after ${invoice.invoiceDate}.`,
+        }),
+      );
+    }
+  }
   const [payment] = await tx
     .insert(invoicePayments)
     .values({
@@ -656,8 +806,34 @@ export const voidInvoicePayment = async (
   if (!invoice) {
     return Result.err(invoiceNotFound());
   }
-  const { paidAmount: paidBefore, creditedAmount } =
-    await readSettlementAmounts(tx, scope);
+  const {
+    paidAmount: paidBefore,
+    creditedAmount,
+    refundedAmount,
+  } = await readSettlementAmounts(tx, scope);
+  if (
+    invoice.documentType === "credit_note" &&
+    invoice.originalInvoiceId !== null
+  ) {
+    // Serialize a refund reversal with new refunds on sibling credit notes.
+    const [original] = await lockOriginalInvoice(tx, {
+      invoiceId: invoice.originalInvoiceId,
+      workspaceId: scope.workspaceId,
+    });
+    if (!original) {
+      return Result.err(invoiceNotFound());
+    }
+  }
+  if (refundedAmount > 0) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "invoice_receipt_refunded",
+        message: "The invoice has recorded refunds",
+        hint: "Void the related credit note refunds before voiding the receipt.",
+      }),
+    );
+  }
   // Refuse before the write: the deduction guard would otherwise fail the
   // statement itself. The advance row lock above holds the amounts.
   if (invoice.documentType === "advance") {

@@ -281,7 +281,7 @@ const installNativeBoundary = async (
           if (initialMode === "reject-disconnect") {
             throw new TypeError("Deliberate disconnect failure");
           }
-          return undefined;
+          return "erased";
         },
         account_record_use: (args) => {
           activityCount += 1;
@@ -436,6 +436,41 @@ const activateRegistry = async (page: Page, query = "Stella Example") => {
     "registry",
   );
 };
+/** Enter is what sends a query carried over from clip search. */
+const searchRegistry = async (page: Page, query?: string) => {
+  await activateRegistry(page, query);
+  await searchBox(page).press("Enter");
+};
+
+test("a clip search carried into a registry waits until the user asks for it", async ({
+  page,
+}) => {
+  await openClipboard(page);
+  await page.clock.install();
+  await activateRegistry(page, "Privileged");
+  await page.clock.fastForward(5000);
+  expect(await searches(page)).toEqual([]);
+  await expect(searchBox(page)).toHaveAttribute(
+    "placeholder",
+    enMessages.clipboard.registrySearchPlaceholder,
+  );
+  await expect(
+    page.getByText(
+      enMessages.clipboard.registryConfirmSearch
+        .replace("{registry}", () => "\u2068Czech commercial registry\u2069")
+        .replace("{query}", () => "Privileged"),
+    ),
+  ).toBeVisible();
+  await searchBox(page).press("Enter");
+  await expect
+    .poll(async () => await searches(page))
+    .toEqual([
+      {
+        command: "registry_search",
+        args: { query: "Privileged", registry: "ares" },
+      },
+    ]);
+});
 
 test("keeps typed queries local until the external action, including complete identifiers", async ({
   page,
@@ -454,7 +489,7 @@ test("keeps typed queries local until the external action, including complete id
     expect(await searches(page)).toEqual([]);
   }
   await page.clock.resume();
-  await activateRegistry(page);
+  await searchRegistry(page);
   await expect
     .poll(async () => await searches(page))
     .toEqual([
@@ -496,6 +531,7 @@ test("Enter while a registry search is still pending never copies a hidden clipb
   await openClipboard(page, connected(), "defer-first-search");
   await searchBox(page).fill("Privileged");
   await switchScope(page, "ArrowDown");
+  await searchBox(page).press("Enter");
   // The search is asked for but never answered, so Enter lands while the
   // registry has nothing to act on and the clips' matches are only hidden.
   await expect.poll(async () => (await searches(page)).length).toBe(1);
@@ -509,12 +545,28 @@ test("Enter while a registry search is still pending never copies a hidden clipb
   await expect(searchBox(page)).toBeFocused();
 });
 
+test("a search left unanswered can be asked for again after a look at the clips", async ({
+  page,
+}) => {
+  await openClipboard(page, connected(), "defer-first-search");
+  await searchRegistry(page, "Privileged");
+  await expect.poll(async () => (await searches(page)).length).toBe(1);
+  await switchScope(page, "ArrowUp");
+  await switchScope(page, "ArrowDown");
+  await searchBox(page).press("Enter");
+  await expect.poll(async () => (await searches(page)).length).toBe(2);
+  await expect(
+    page.getByRole("heading", { name: "Latest Company" }),
+  ).toBeVisible();
+});
+
 test("keyboard activation retains the input and Enter never copies a hidden clipboard result", async ({
   page,
 }) => {
   await openClipboard(page);
   await searchBox(page).fill("Privileged");
   await switchScope(page, "ArrowDown");
+  await searchBox(page).press("Enter");
   await expect.poll(async () => (await searches(page)).length).toBe(1);
   await searchBox(page).press("Enter");
   expect(
@@ -529,7 +581,7 @@ test("highlights the first registry result and copies it with Enter on the focus
   page,
 }) => {
   await openClipboard(page);
-  await activateRegistry(page, "Privileged");
+  await searchRegistry(page, "Privileged");
   const result = page.locator('[data-registry-result="company-1"]');
   await expect(result).toHaveAttribute("aria-current", "true");
   await expect(result.locator("strong")).toHaveText("ACME PLC");
@@ -561,10 +613,10 @@ test("Enter repeats a search that failed after Enter confirmed it", async ({
   page,
 }) => {
   await openClipboard(page, connected(), "reject-first-two-searches");
-  await activateRegistry(page, "Privileged");
+  await searchRegistry(page, "Privileged");
   const alert = page.getByRole("alert");
   await expect(alert).toHaveText(enMessages.clipboard.registryErrorSearch);
-  // The debounced search failed, so this Enter confirms the query and fails.
+  // The first Enter failed, and so does the second.
   await searchBox(page).press("Enter");
   await expect.poll(async () => (await searches(page)).length).toBe(2);
   // Retried until the second failure has rendered: Enter is inert mid-search.
@@ -580,7 +632,7 @@ test("starts every registry result at the top of its card", async ({
   page,
 }) => {
   await openClipboard(page);
-  await activateRegistry(page, "Privileged");
+  await searchRegistry(page, "Privileged");
   const card = page.locator(
     '[data-registry-result="company-1"] [data-registry-card]',
   );
@@ -597,7 +649,7 @@ test("retains the explicitly requested query across browser sign-in and native f
   page,
 }) => {
   await openClipboard(page, { status: "disconnected" });
-  await activateRegistry(page, "Requested company");
+  await searchRegistry(page, "Requested company");
   await page
     .getByRole("button", {
       name: enMessages.clipboard.registryConnect,
@@ -632,7 +684,7 @@ test("refreshes the connection when the bridge stores a browser handoff", async 
   page,
 }) => {
   await openClipboard(page, { status: "disconnected" });
-  await activateRegistry(page, "Requested company");
+  await searchRegistry(page, "Requested company");
   await page
     .getByRole("button", {
       name: enMessages.clipboard.registryConnect,
@@ -665,7 +717,7 @@ test("retries an unavailable connection from the empty state", async ({
   page,
 }) => {
   await openClipboard(page, connected(), "reject-first-state");
-  await activateRegistry(page, "Requested company");
+  await searchRegistry(page, "Requested company");
   await page
     .getByRole("button", {
       name: enMessages.clipboard.registryRetry,
@@ -687,7 +739,7 @@ test("registry chooser owns its arrow keys and Escape without closing the clipbo
   page,
 }) => {
   await openClipboard(page);
-  await activateRegistry(page);
+  await searchRegistry(page);
   const chooser = page.getByRole("button", {
     name: enMessages.clipboard.registrySelect,
   });
@@ -712,7 +764,7 @@ test("the forward arrow leaves search for the active registry chooser", async ({
   page,
 }) => {
   await openClipboard(page);
-  await activateRegistry(page);
+  await searchRegistry(page);
   const search = searchBox(page);
   const chooser = page.getByRole("button", {
     name: enMessages.clipboard.registrySelect,
@@ -735,7 +787,7 @@ test("switches system themes without animating page colours in unified search", 
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await openClipboard(page);
-  await activateRegistry(page);
+  await searchRegistry(page);
   await page.evaluate(() => {
     const style = document.createElement("style");
     style.textContent = `#theme-transition-probe { background-color: rgb(255, 255, 255); transition: background-color 10s linear; }
@@ -780,7 +832,7 @@ test("coalesces edits after explicit activation and cancels cleared queries with
   page,
 }) => {
   await openClipboard(page);
-  await activateRegistry(page);
+  await searchRegistry(page);
   await expect.poll(async () => (await searches(page)).length).toBe(1);
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
@@ -810,7 +862,7 @@ test("waits for composition to end before sending edited registry queries", asyn
   page,
 }) => {
   await openClipboard(page);
-  await activateRegistry(page);
+  await searchRegistry(page);
   await expect.poll(async () => (await searches(page)).length).toBe(1);
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
@@ -894,7 +946,7 @@ test("ignores an older response after a newer search completes", async ({
   page,
 }) => {
   await openClipboard(page, connected(), "defer-first-search");
-  await activateRegistry(page, "First");
+  await searchRegistry(page, "First");
   await expect.poll(async () => (await searches(page)).length).toBe(1);
   await searchBox(page).fill("Second");
   await expect(
@@ -921,7 +973,7 @@ test("applies saved formatting and copies only the selected registry output", as
   page,
 }) => {
   await openClipboard(page);
-  await activateRegistry(page);
+  await searchRegistry(page);
   const card = page.getByRole("button", { name: /Stella Example s\.r\.o\./u });
   await expect(card).toBeVisible();
   await page.getByRole("button", { name: "Format", exact: true }).click();
@@ -954,7 +1006,7 @@ test("opens the selected company's specification formats from the format menu", 
     defaultRegistryId: "ares",
     registries: [{ id: "ares", name: "Czech commercial registry" }],
   });
-  await activateRegistry(page);
+  await searchRegistry(page);
   await page.getByRole("button", { name: "Format", exact: true }).click();
   await page
     .getByRole("menuitem", {
@@ -987,7 +1039,7 @@ test("labels non-company directory templates as registry results", async ({
       },
     ],
   });
-  await activateRegistry(page);
+  await searchRegistry(page);
   await page.getByRole("button", { name: "Format", exact: true }).click();
   await page
     .getByRole("menuitem", {
@@ -1012,7 +1064,7 @@ for (const language of ["en", "ar"] as const) {
     }) => {
       const messages = language === "ar" ? arMessages : enMessages;
       await openClipboard(page);
-      await activateRegistry(page);
+      await searchRegistry(page);
       const formatMenu = page.getByRole("button", {
         name: messages.clipboard.registryFormat,
         exact: true,
@@ -1155,7 +1207,7 @@ for (const language of ["en", "ar"] as const) {
         expect(layout.registryBottom).toBeLessThanOrEqual(layout.footerBottom);
         expect(layout.scrollHeight).toBeLessThanOrEqual(layout.viewportHeight);
       };
-      await activateRegistry(page, "Privileged");
+      await searchRegistry(page, "Privileged");
       await expect(
         page.getByRole("heading", { name: "Stella Example s.r.o." }),
       ).toBeVisible();
@@ -1165,7 +1217,7 @@ for (const language of ["en", "ar"] as const) {
       page,
     }) => {
       await openClipboard(page);
-      await activateRegistry(page, "Privileged");
+      await searchRegistry(page, "Privileged");
       await expect(
         page.getByRole("heading", { name: "Stella Example s.r.o." }),
       ).toBeVisible();
@@ -1193,7 +1245,7 @@ for (const language of ["en", "ar"] as const) {
             path: test.info().outputPath(`unified-clips-${colorScheme}.png`),
           });
         }
-        await activateRegistry(page, "First");
+        await searchRegistry(page, "First");
         const alert = page.getByRole("alert");
         await expect(alert).toHaveText(messages.clipboard.registryErrorSearch);
         await expect(alert).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -1499,7 +1551,7 @@ for (const language of ["en", "ar"] as const) {
           } else {
             const error =
               surface === "settings"
-                ? "Deliberate disconnect failure"
+                ? messages.settings.errorDisconnectAccount
                 : messages.clipboard.registryErrorConnect;
             if (surface === "settings") {
               await expect(

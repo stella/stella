@@ -22,6 +22,7 @@ import {
 
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -179,6 +180,7 @@ const openLoadedTurn = (
   onError: (error: Error) => void = () => undefined,
 ) =>
   createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
     activeTurnSteering,
     context: undefined,
@@ -375,8 +377,9 @@ test("a message handed to the running turn is always one the page queued, at the
 
     const steering = runtime.steerLocalTurn({
       inputId,
+      run: runtime.currentRun(),
       text: "Only the Prague leases, please.",
-      revision: 3,
+      source: { type: "queued", revision: 3 },
     });
     await server.steerPosted;
     // The queue shows the message until the turn takes it, and the server
@@ -426,8 +429,9 @@ test("words the API refuses to hand the running turn settle the steer at once, a
     expect(
       await runtime.steerLocalTurn({
         inputId: "018f0000-0000-7000-8000-0000000000c2",
+        run: runtime.currentRun(),
         text: "<p></p>",
-        revision: 0,
+        source: { type: "queued", revision: 0 },
       }),
     ).toEqual({ type: "unsettled" });
     expect(runtime.getSnapshot().isLoading).toBe(true);
@@ -766,6 +770,7 @@ describe("a step the run asks the member to approve", () => {
 
       // A finished turn's page rebuilds from the stored thread.
       const rebuilt = createChatRuntime({
+        approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
         context: undefined,
         initialMessages: stored,
@@ -964,6 +969,10 @@ describe("a question the run asks beside its turn", () => {
     [{ type: "expired", expiry: "withdrawn" }, "closed"],
     [{ type: "cancelled" }, "closed"],
     [{ type: "refused", reason: "run_full" }, "not_sent"],
+    [
+      { type: "refused", reason: "partial_answer_not_taken" },
+      "partial_not_taken",
+    ],
   ] as const)("an answer told %o is %s", async (told, delivery) => {
     const { close, runtime, server } = await openAsking(
       questionRequest,

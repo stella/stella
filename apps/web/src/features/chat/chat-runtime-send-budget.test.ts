@@ -13,6 +13,7 @@ import {
   showLocalChatMessages,
   showReadChatMessages,
 } from "@/features/chat/chat-runtime-registry";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { nextChatThreadTick } from "@/features/chat/queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -146,6 +147,7 @@ const sendOnLoadedThread = async (
   const served = installServer();
   const errors: Error[] = [];
   const runtime = createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
     context: undefined,
     initialMessages,
@@ -478,6 +480,7 @@ const openScriptedPage = (
   );
   const errors: Error[] = [];
   const runtime = createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
     context: undefined,
     initialMessages: loadedThread({ messages: 500, toolCalls: 200 }),

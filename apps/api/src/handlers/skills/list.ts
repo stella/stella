@@ -12,6 +12,10 @@ import {
   agentSkills,
   type AgentSkillScope,
 } from "@/api/db/schema";
+import {
+  publishedCopyColumns,
+  publishedCopyVersion,
+} from "@/api/lib/agent-skills/copy-version";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -189,19 +193,22 @@ const listSkills = createSafeRootHandler(
             sourceUrl: agentSkills.sourceUrl,
             contentHash: agentSkills.contentHash,
             enabled: agentSkills.enabled,
+            publication: agentSkills.publication,
             invocation: agentSkills.invocation,
             boundWorkspaceId: agentSkills.boundWorkspaceId,
             boundClientId: agentSkills.boundClientId,
             command: agentSkills.command,
             body: sql<string | null>`
               case
-                when ${agentSkills.command} is not null then ${agentSkills.body}
+                when ${agentSkills.command} is not null
+                  and ${agentSkills.publication} = 'published' then ${agentSkills.body}
                 else null
               end
             `.as("body"),
             userId: agentSkills.userId,
             createdAt: agentSkills.createdAt,
             updatedAt: agentSkills.updatedAt,
+            ...publishedCopyColumns(),
             ...LIBRARY_EDITOR_COLUMNS,
           })
           .from(agentSkills)
@@ -253,8 +260,21 @@ const listSkills = createSafeRootHandler(
         resourceCount: listSkillResources(skill.name).length,
       })),
       installed: installedPage.items.map(
-        ({ updatedById, updatedByName, updatedByImage, ...skill }) => ({
+        ({
+          draftWrites,
+          pending,
+          skillWrites,
+          updatedById,
+          updatedByName,
+          updatedByImage,
+          ...skill
+        }) => ({
           ...skill,
+          copyVersion: publishedCopyVersion({
+            draftWrites,
+            pending,
+            skillWrites,
+          }),
           updatedBy: toLibraryEditor({
             updatedById,
             updatedByName,

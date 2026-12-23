@@ -7,7 +7,7 @@ import type {
   ChatDraft,
   SendRefusal,
 } from "./chat-attachments";
-import { createComposerDrafts } from "./composer-drafts";
+import { createComposerDrafts, DRAFT_TAKEN } from "./composer-drafts";
 import type { ComposerDrafts, ReturnDraft, TakeDraft } from "./composer-drafts";
 
 const attachment = (name: string): ChatAttachment => ({
@@ -25,7 +25,7 @@ function submitDeferred(drafts: ComposerDrafts) {
   const take: TakeDraft = (message, onRefused) => {
     request.resolve(message);
     returned.resolve(onRefused);
-    return true;
+    return DRAFT_TAKEN;
   };
   expect(drafts.submit(drafts.read().active, take, "as-thread")).toBe(true);
   return {
@@ -77,6 +77,19 @@ describe("thread composer handoff", () => {
     });
   }
 
+  test("a draft that is not taken stays in the box and says why, until it changes", () => {
+    const drafts = createComposerDrafts("too long");
+    expect(
+      drafts.submit(drafts.read().active, () => "reply-too-long", "as-thread"),
+    ).toBe(false);
+    expect(drafts.read()).toMatchObject({
+      active: { text: "too long", refusal: "reply-too-long" },
+      pending: [],
+    });
+    drafts.setText("short");
+    expect(drafts.read().active.refusal).toBeUndefined();
+  });
+
   test("binds the unmasked retry to its own unchanged message across out-of-order refusals", async () => {
     const drafts = createComposerDrafts("first");
     const first = submitDeferred(drafts);
@@ -87,12 +100,12 @@ describe("thread composer handoff", () => {
     const sent: string[] = [];
     const send: TakeDraft = ({ text }, _refused, mode) => {
       sent.push(text, mode);
-      return false;
+      return "local-run-not-anonymizable";
     };
     editNext(drafts);
     const allowed = drafts.read().active;
     drafts.submit(allowed, send, "as-written");
-    expect(drafts.read().active).toBe(allowed);
+    expect(drafts.read().active).toEqual(allowed);
     editNext(drafts);
     drafts.submit(allowed, send, "as-written");
     drafts.submit(drafts.read().active, send, "as-written");
@@ -115,9 +128,9 @@ describe("thread composer handoff", () => {
     expect(original.refusal).toBe("local-run-not-anonymizable");
     drafts.setFiles([attachment("replacement.pdf")]);
     expect(drafts.read().active.refusal).toBeUndefined();
-    expect(drafts.submit(drafts.read().active, () => true, "as-written")).toBe(
-      false,
-    );
+    expect(
+      drafts.submit(drafts.read().active, () => DRAFT_TAKEN, "as-written"),
+    ).toBe(false);
   });
 
   for (const text of ["", "shared link"]) {
@@ -150,9 +163,9 @@ describe("thread composer handoff", () => {
       drafts.setFiles([await picker.promise]);
     });
     editNext(drafts);
-    expect(drafts.submit(drafts.read().active, () => true, "as-thread")).toBe(
-      false,
-    );
+    expect(
+      drafts.submit(drafts.read().active, () => DRAFT_TAKEN, "as-thread"),
+    ).toBe(false);
     picker.resolve(attachment("current.pdf"));
     await importing;
     editNext(drafts);

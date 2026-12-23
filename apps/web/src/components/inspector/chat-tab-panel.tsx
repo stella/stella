@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 /**
  * Inspector chat tab — full-fat chat surface backed by the same
  * `/chat` endpoint, persistence layer, and `useChat` runtime as the
@@ -76,12 +76,14 @@ import {
 } from "@/components/chat/docked-composer";
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import {
   boundLegalDocumentLabel,
   chatContextLabel,
   chatTabHeaderLabel,
 } from "@/components/inspector/chat-context-label.logic";
+import { ChatDraftSkillNote } from "@/components/inspector/chat-draft-skill-note";
 import { useDecisionChatPrompts } from "@/components/inspector/decision-chat-prompts";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
@@ -101,6 +103,10 @@ import {
 } from "@/components/require-ai-key";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
+import {
+  type ChatSendDestination,
+  THREAD_MESSAGE,
+} from "@/features/chat/chat-question-reply";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
@@ -167,6 +173,8 @@ type ChatTabPanelProps = {
   onLabelContextMenu: (details: ContextMenuSurfaceOpenEvent) => void;
 };
 
+type SuggestedSkillPrompts = ReturnType<typeof offeredSuggestedSkills>;
+
 const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
   tab.workspaceId === undefined
     ? { scope: "global", threadId: tab.id }
@@ -176,11 +184,32 @@ const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
         workspaceId: tab.workspaceId,
       };
 
-export const ChatTabPanel = ({
+/**
+ * A chat tab: its shell until the messages are in, then the whole chat. Both
+ * offer the same skills, read here: a read of the shell's own would stop with
+ * the shell and start again in the chat.
+ */
+export const ChatTabPanel = (props: ChatTabPanelProps) => {
+  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
+  return (
+    // A boundary of its own, so the thread read of a new tab does not reach
+    // the route's pending view.
+    <Suspense
+      fallback={
+        <ChatTabPanelShell suggestedSkills={suggestedSkills} tab={props.tab} />
+      }
+    >
+      <LoadedChatTabPanel {...props} suggestedSkills={suggestedSkills} />
+    </Suspense>
+  );
+};
+
+const LoadedChatTabPanel = ({
   tab,
   onClose,
   onLabelContextMenu,
-}: ChatTabPanelProps) => {
+  suggestedSkills,
+}: ChatTabPanelProps & { suggestedSkills: SuggestedSkillPrompts }) => {
   // The inspector pane mounts under a workspace route, but the
   // *thread* itself can be either workspace-scoped (chat lives
   // under a matter) or global (chat lives at /chat/$threadId).
@@ -328,7 +357,7 @@ export const ChatTabPanel = ({
     continuePausedTurn,
     resendLatestMessage,
     sendMessage,
-    sendIntentOf,
+    sendDestinationOf,
     queue,
     stop,
     stopPending,
@@ -350,6 +379,7 @@ export const ChatTabPanel = ({
     resolveSecretTarget,
     secretAvailabilityKey,
     handleAskUserSubmit,
+    messageAnswers,
     handleAskUserEditAndRerun,
     startUserMessageEdit,
     holdQueueForMessageEdit,
@@ -385,9 +415,11 @@ export const ChatTabPanel = ({
   });
   const handlePromptSubmit = useLatestCallback(
     async ({
+      destination,
       prompt,
       files,
     }: {
+      destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
@@ -408,7 +440,7 @@ export const ChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value);
+        return await sendMessage(message.value, destination);
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -431,8 +463,13 @@ export const ChatTabPanel = ({
   // attachments come from the same provider as the right-panel
   // chat. Thread ref is shared with `chatThreadOptions` above so
   // drafts persist across tab close/open.
+  const { placeholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    composerPlaceholder,
+  );
   const editorController = useChatEditor({
-    placeholder: composerPlaceholder,
+    placeholder,
     threadRef,
   });
   useDockedComposerFocus({
@@ -451,7 +488,6 @@ export const ChatTabPanel = ({
     await resendLatestMessage({ sendMode: CHAT_SEND_MODE.rawOverride });
   });
 
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
   // A chat about a decision opens on the questions a judgment answers. The
   // suggested skills are the reader's own drafting and review skills, which are
   // about a document they are writing, not one a court handed down.
@@ -625,6 +661,7 @@ export const ChatTabPanel = ({
         return;
       }
       const outcome = await handlePromptSubmit({
+        destination: THREAD_MESSAGE,
         prompt: queuedHtml,
         files: [],
       });
@@ -699,10 +736,9 @@ export const ChatTabPanel = ({
       // their computer opens stella desktop when none is connected. A queued
       // question sent on mount is no gesture, so it never opens it.
       if (!handledReserved) {
-        composerModels.openDesktopForSend(
-          sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
-        );
-        return await handlePromptSubmit({ prompt, files });
+        const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
+        composerModels.openDesktopForSend(destination.intent);
+        return await handlePromptSubmit({ destination, prompt, files });
       }
 
       const newThreadMessage = newThreadMessages.at(0);
@@ -844,6 +880,7 @@ export const ChatTabPanel = ({
           }}
           tab={tab}
         >
+          <ChatDraftSkillNote skill={tabActiveSkill} />
           <Conversation className="min-h-0 flex-1">
             {/* Bottom padding keeps the last messages readable above the
                 floating composer block (veil + pill + status row). */}
@@ -867,9 +904,10 @@ export const ChatTabPanel = ({
                       );
                       detached(
                         editorController.submit(async (draft) => {
-                          composerModels.openDesktopForSend(
-                            sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
+                          const destination = sendDestinationOf(
+                            CHAT_MEMBER_SEND_ACTION.send,
                           );
+                          composerModels.openDesktopForSend(destination.intent);
                           if (!(await ensureAIAvailable())) {
                             return CHAT_SEND_KEPT;
                           }
@@ -881,7 +919,7 @@ export const ChatTabPanel = ({
                             );
                             return CHAT_SEND_KEPT;
                           }
-                          return await sendMessage(message.value);
+                          return await sendMessage(message.value, destination);
                         }),
                         "chat-tab-panel.submit",
                       );
@@ -946,7 +984,7 @@ export const ChatTabPanel = ({
             editorController={editorController}
             emptyPlaceholder={
               <PromptBarPlaceholderContent>
-                {composerPlaceholder}
+                {placeholder}
               </PromptBarPlaceholderContent>
             }
             layout="standalone"
@@ -1209,8 +1247,13 @@ const PromptBarPlaceholder = ({ tab }: { tab: ChatTab }) => {
  * interface immediately and the data hydrates a frame later, no
  * spinner flash, no layout shift.
  */
-export const ChatTabPanelShell = ({ tab }: { tab: ChatTab }) => {
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
+const ChatTabPanelShell = ({
+  suggestedSkills,
+  tab,
+}: {
+  suggestedSkills: SuggestedSkillPrompts;
+  tab: ChatTab;
+}) => {
   const decisionPrompts = useDecisionChatPrompts(tab.activeLegalKey);
   const threadRef = chatTabThreadRef(tab);
   return (

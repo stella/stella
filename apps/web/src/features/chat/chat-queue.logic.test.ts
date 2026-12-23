@@ -9,6 +9,7 @@ import {
   CHAT_SEND_QUEUES_INSTEAD_CODE,
 } from "@stll/api-contract/chat-queue";
 import {
+  CHAT_SEND_WAIT,
   CHAT_TURN_STEERING,
   type ChatThreadSendState,
 } from "@stll/api-contract/chat-send-intent";
@@ -65,10 +66,12 @@ const STATES = {
   waitingSteerable: {
     type: "waiting_on_member",
     steering: CHAT_TURN_STEERING.steerable,
+    wait: CHAT_SEND_WAIT.approval,
   },
   waitingNotSteerable: {
     type: "waiting_on_member",
     steering: CHAT_TURN_STEERING.notSteerable,
+    wait: CHAT_SEND_WAIT.approval,
   },
 } as const satisfies Record<string, ChatThreadSendState>;
 

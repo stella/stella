@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Előlegszámlák",
+      "changed": "Az összegek megváltoztak. Letöltés előtt ellenőrizze a frissített kimutatást.",
+      "download": "ZIP letöltése",
+      "fallback": "Ha nincs teljesítési dátum, a számla kelte számít.",
+      "large": "A kimutatás túl nagy. Exportálja az ügyeket egyenként.",
+      "noImport": "Könyvelési import nélkül",
+      "outstanding": "E bizonylatok fennmaradó összege",
+      "received": "Beérkezett befizetések",
+      "refunded": "Visszatérítve",
+      "scope": "Minden elérhető ügy. A befizetések és visszatérítések saját dátumuk szerint szerepelnek.",
+      "title": "Havi export a könyveléshez",
+      "unsupported": "Egyes bizonylatok nem importálhatók ebben a formátumban. Töltse le a fájlt könyvelési import nélkül."
+    },
     "addEntry": "Bejegyzés hozzáadása",
     "amount": "Összeg",
     "amountMustBePositive": "Az összegnek nullánál nagyobbnak kell lennie",
@@ -70,6 +84,7 @@
       "codeLabelField": "Felirat",
       "codePlaceholder": "L110",
       "createCode": "Kód létrehozása",
+      "deleteCode": "Kód törlése",
       "inactive": "Inaktív",
       "labelPlaceholder": "Kutatás",
       "manageCodes": "Kódok kezelése",
@@ -97,6 +112,8 @@
         "travel": "Utazás"
       },
       "dateIncurred": "Felmerülés dátuma",
+      "deleteConsequence": "A(z) {amount} összegű kiadás törlődik. Ez a művelet nem vonható vissza.",
+      "deleteExpense": "Kiadás törlése",
       "descriptionPlaceholder": "A kiadás leírása…",
       "invoiceDescription": "Számlán szereplő leírás",
       "markup": "Felár (%)",
@@ -145,6 +162,7 @@
       "issueFailed": "A piszkozat elmentve, de a számlát nem sikerült kiállítani.",
       "issueInvoice": "Számla kiállítása",
       "issuedTitle": "A(z) {number} számla kiállítva",
+      "issuedWithoutNumberTitle": "Számla kiállítva",
       "lines": "Számlatételek",
       "loggedHours": "{hours} óra rögzítve",
       "noCharge": "Díjmentes",
@@ -238,6 +256,7 @@
         "title": "Kifizetett előlegek levonása",
         "tooMany": "Több kifizetett előleg van, mint amennyit ez az ablak megjelenít."
       },
+      "deleteDraftTitle": "Törli ezt a számlatervezetet?",
       "dueDate": "Fizetési határidő",
       "editInvoice": "Számla szerkesztése",
       "export": {
@@ -291,6 +310,7 @@
         "title": "Kifizetések",
         "unconfirmed": "Lehet, hogy a fizetést már rögzítettük. Újabb próbálkozás előtt ellenőrizze a számlához tartozó fizetéseket.",
         "void": "Kifizetés sztornózása",
+        "voidTitle": "Sztornózza a(z) {amount} összegű kifizetést?",
         "voided": "Sztornózva"
       },
       "removal": {
@@ -314,6 +334,10 @@
         "sentAcknowledge": "Tudomásul veszem, hogy az ügyfél már megkapta ezt a számlát"
       },
       "removeEntries": "Tételek eltávolítása",
+      "removeEntryConsequence": "A rögzített idő vagy kiadás megmarad, és újra kiszámlázható.",
+      "removeLine": "Tétel eltávolítása",
+      "removeLineTitle": "Eltávolítja a következőt a számláról: „{description}“?",
+      "removeRecordedLineConsequence": "A rögzített idő vagy kiadás megmarad, és újra kiszámlázható. A tételen végzett módosítások elvesznek.",
       "send": "Küldés",
       "sendByEmail": "Küldés e-mailben",
       "sending": {
@@ -352,6 +376,8 @@
         "sentPartial": "Számla elküldve, de ezekre a címekre nem sikerült kézbesíteni: {addresses}",
         "title": "{number} számla küldése"
       },
+      "statusOutOfDate": "A módosítás megtörtént, de ez az oldal nem naprakész",
+      "statusUnconfirmed": "A számla állapotát nem sikerült megerősíteni",
       "statuses": {
         "draft": "Tervezet",
         "finalized": "Véglegesített",
@@ -362,7 +388,9 @@
       "totalAmount": "Végösszeg",
       "totalEntries": "{count, plural, one {# tétel} other {# tétel}}",
       "unsavedLineEdits": "Véglegesítés előtt mentse vagy állítsa vissza a nem mentett tételmódosításokat.",
-      "void": "Érvénytelenítés"
+      "void": "Érvénytelenítés",
+      "voidInvoice": "Számla érvénytelenítése",
+      "voidTitle": "Érvényteleníti ezt a számlát?"
     },
     "loading": "Betöltés…",
     "markBillableSelected": "Számlázhatónak jelöl",
@@ -403,27 +431,36 @@
       "title": "Számsorozatok"
     },
     "quickEntry": {
+      "editWindowLimit": "Idő legfeljebb {days, plural, one {# nappal} other {# nappal}} visszamenőleg rögzíthető (legkorábbi dátum: {date}). Korábbi dátum esetén forduljon a rendszergazdához.",
       "entrySaved": "Időbejegyzés mentve",
       "expenseSaved": "Költség mentve",
       "expenseTitle": "Költség hozzáadása",
       "futureDate": "Válassza a mai napot vagy egy korábbi dátumot.",
       "invalidDate": "Válasszon érvényes munkavégzési dátumot.",
+      "lockedThroughLimit": "Az idő zárolva van (utolsó zárolt nap: {date}). Válasszon későbbi dátumot.",
       "minimumUnit": "Az időt a legkisebb elszámolási egységre kerekítjük felfelé.",
       "narrativeRequired": "Az idő mentése előtt adjon meg egy leírást.",
-      "outsideEditWindow": "Ez a dátum kívül esik a szerkesztési határidőn.",
+      "outsideEditWindow": "Ez a dátum kívül esik a szerkesztési határidőn. Kérje meg a rendszergazdát a módosításra.",
       "periodLocked": "Ez a hónap zárolva van.",
       "positiveDurationRequired": "Adjon meg nullánál nagyobb időtartamot.",
       "rateReadFailed": "Mentés előtt próbálja újra betölteni a díjtételt.",
+      "recordedInLockedPeriod": "Ez a hónap zárolva van. Kérje meg a rendszergazdát a feloldására.",
+      "recordedOutsideWindow": "Ez a bejegyzés több mint {days, plural, one {# napos} other {# napos}}, ezért nem módosíthatja, és nem helyezheti át másik napra. Kérje meg erre a rendszergazdát.",
       "saveAndAddExpense": "Mentés és költség hozzáadása",
       "saveAndNew": "Mentés és új bejegyzés",
       "viewDay": "Nap megtekintése"
     },
     "rates": {
       "addRate": "Díjszabás hozzáadása",
+      "askForRate": "Ehhez az ügyhöz, személyhez és dátumhoz nincs beállítva óradíj. Kérje meg a rendszergazdát a beállítására, vagy rögzítse az időt nem számlázhatóként.",
       "createRateCard": "Díjszabás létrehozása",
       "createRateTable": "Díjtáblázat létrehozása",
       "defaultRate": "Alapdíj",
+      "deleteRate": "Díjtétel törlése",
+      "deleteRateCard": "Díjszabás törlése",
+      "deleteRateConsequence": "Díjtétel: {rate}, érvényes ettől: {date}. Ez a művelet nem vonható vissza.",
       "deleteRateTable": "Díjtáblázat törlése",
+      "deleteRateTableConsequence": "{count, plural, =0 {Nem tartalmaz díjtételt.} one {Vele együtt # díjtétel törlődik.} other {Vele együtt # díjtétel törlődik.}} Ez a művelet nem vonható vissza.",
       "editRateTable": "Díjtáblázat szerkesztése",
       "effectiveFrom": "Érvényes (kezdet)",
       "effectiveRateRequired": "Ehhez az ügyhöz, személyhez és dátumhoz nincs érvényes óradíj. Adjon hozzá óradíjat, vagy rögzítse az időt nem számlázhatóként.",
@@ -462,6 +499,19 @@
         "organization": "A csapat díjszabásából"
       },
       "tableNamePlaceholder": "pl. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Az összeg ismét esedékes lesz.",
+      "date": "Visszatérítés dátuma",
+      "empty": "Nincs rögzített visszatérítés",
+      "record": "Visszatérítés rögzítése",
+      "summary": "Visszatérítve {amount}",
+      "title": "Visszatérítések",
+      "unavailable": "Ellenőrizze, hogy a visszatérítés dátuma nem előzi meg a jóváíró számla keltét, és az összeg nem haladja meg a visszatéríthető egyenleget.",
+      "unconfirmed": "Újabb próbálkozás előtt ellenőrizze az előzményeket. Lehet, hogy a visszatérítést már rögzítették.",
+      "void": "Visszatérítés érvénytelenítése",
+      "voidFirst": "A befizetés érvénytelenítése előtt érvénytelenítse a kapcsolódó visszatérítési bejegyzéseket.",
+      "voidTitle": "Érvényteleníti a(z) {amount} összegű visszatérítést?"
     },
     "revertToDraft": "Visszaállítás tervezetre",
     "savedNarratives": {
@@ -506,6 +556,9 @@
       "logoSet": "Logó beállítva. A profil számláinak tetején jelenik meg.",
       "registerEntry": "Cégjegyzékbejegyzés",
       "registrationId": "Nyilvántartási szám",
+      "removeLogo": "Logó eltávolítása",
+      "removeLogoConsequence": "A fájl törlődik. Ha újra logót szeretne használni, töltse fel ismét.",
+      "removeLogoTitle": "Eltávolítja a számlalogót?",
       "replaceLogo": "Logó cseréje",
       "replyEmail": "E-mail-cím válaszokhoz",
       "setDefault": "Beállítás alapértelmezettként",
@@ -541,9 +594,6 @@
       "privacyNote": "Ezeket csak Ön látja. Semmit nem rögzítünk, amíg el nem fogadja.",
       "title": "Javaslatok a tevékenysége alapján",
       "unnamedRecord": "Ügyirat"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Válasszon olyan munkanapot, amelyhez új időbejegyzéseket adhat hozzá."
     },
     "timeEntry": {
       "checkRate": "Ellenőrizze az óradíjat és a pénznemet."

@@ -191,6 +191,7 @@ const provisionAnchor = ({
           title: "Test Act",
         }).text,
         versionCount: 1,
+        wording: { type: "on_day", day: "2026-06-01" },
         versionValidFrom: "2026-01-01",
       },
       preview: {
@@ -602,6 +603,7 @@ const citationAnchor = ({
         provisionLabel: citation,
         statuteTitle: "Test Act",
         versionCount: 2,
+        wording: { type: "on_day", day: "2026-06-01" },
         versionValidFrom,
       },
       preview: {

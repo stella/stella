@@ -18,7 +18,10 @@ import {
   chatToolExecutor,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
-import type { AskUserAnswer } from "@stll/api-contract/chat-ask-user";
+import type {
+  AskUserAnswer,
+  AskUserPick,
+} from "@stll/api-contract/chat-ask-user";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
@@ -67,7 +70,10 @@ import { normalizeStoredChatToolExecutor } from "@/api/handlers/chat/legacy-tool
 import { UPDATE_ENTITY_FIELDS_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { createOrgTools } from "@/api/handlers/chat/tools/org-tools";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
-import type { PersistedChatMessageContentV3 } from "@/api/handlers/chat/types";
+import type {
+  ChatPart,
+  PersistedChatMessageContentV3,
+} from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createGeneratedDocumentActiveDraftContext } from "@/api/lib/chat/active-draft-context";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
@@ -1310,6 +1316,57 @@ describe("validateMessage", () => {
     }
   });
 
+  test("a stored call under a retired tool name neither blocks nor changes with the turn that continues it", async () => {
+    const gate = {
+      type: "tool-call",
+      id: "gate",
+      name: "mcp__external__gate",
+      arguments: "{}",
+      input: {},
+      state: "approval-requested",
+      approval: { id: "approval-gate", needsApproval: true },
+    } as const;
+    // Written by an earlier release: no current tool type has this name.
+    const stored = asTestRaw<ChatPart>({
+      type: "tool-call",
+      id: "stored-search",
+      name: "search-memory",
+      arguments: '{"query":"memo"}',
+      input: { query: "memo" },
+      state: "complete",
+      output: { query: "memo" },
+    });
+    const content = toPersistedChatMessageContentV3({
+      data: [stored, gate].map(normalizeStoredChatToolExecutor),
+    });
+    const result = await validateMessageWithPersistence({
+      refRegistry: createChatRefRegistry(),
+      message: {
+        id: chatMessageId("msg_retired_tool"),
+        role: "assistant",
+        parts: [
+          stored,
+          {
+            ...gate,
+            state: "approval-responded",
+            approval: { ...gate.approval, approved: true },
+          },
+        ],
+      },
+      persistedMessage: { role: "assistant", content },
+      safeDb: noDbReads,
+      threadId: chatThreadId("thread_retired_tool"),
+      userId: userId("user_retired_tool"),
+      tools: {
+        mcp__external__gate: { name: gate.name, description: "Approval" },
+      },
+    });
+    if (Result.isError(result)) {
+      throw result.error;
+    }
+    expect(result.value.message.parts.at(0)).toMatchObject(stored);
+  });
+
   test("legacy history and continuation keep the same owners across tool registrations", async () => {
     const gate = {
       type: "tool-call",
@@ -1753,8 +1810,9 @@ describe("validateMessage", () => {
       ],
     } as const;
     const validateAnswers = (
-      answers: AskUserAnswer[],
+      answers: (AskUserAnswer | AskUserPick)[],
       callInput: unknown = input,
+      reply?: string,
     ) =>
       validateToolCallParts({
         message: {
@@ -1766,7 +1824,7 @@ describe("validateMessage", () => {
               id: "ask-user-answers",
               input: callInput,
               name: "ask-user",
-              output: { answers },
+              output: reply === undefined ? { answers } : { answers, reply },
               state: "complete",
               metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
               type: "tool-call",
@@ -1817,6 +1875,36 @@ describe("validateMessage", () => {
       expect(refusal([side, documents(["NDA C"])])).toBe(
         "Invalid answers for ask-user: Answer 1 is for a different question.",
       );
+    });
+
+    test("accepts a reply to the whole card with only the options picked beside it", () => {
+      const read = (selected: string[]) => ({
+        index: 0,
+        ...documents(selected),
+      });
+      const tenant = {
+        index: 1,
+        question: side.question,
+        selected: ["Tenant"],
+      };
+      for (const answers of [[], [read(["NDA C"])], [tenant]]) {
+        expect(
+          Result.isOk(validateAnswers(answers, input, "Tenant, only the NDA")),
+        ).toBe(true);
+      }
+      for (const refused of [
+        read(["Lease D"]),
+        { ...tenant, selected: ["Landlord", "Tenant"] },
+        { ...tenant, index: 0 },
+        // Typed words are never an option picked.
+        side,
+        documents(["NDA C"]),
+      ]) {
+        expect(Result.isOk(validateAnswers([refused], input, "Both"))).toBe(
+          false,
+        );
+      }
+      expect(Result.isOk(validateAnswers([], input, "  "))).toBe(false);
     });
 
     test("refuses a question that offers the same option twice", () => {

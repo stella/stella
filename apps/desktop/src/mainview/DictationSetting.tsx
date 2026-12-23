@@ -790,7 +790,7 @@ const DictationReadFailed = ({ onRetry }: { onRetry: () => void }) => {
       <SettingsPageHeader title={t("title")} />
       <div className="flex items-center justify-between gap-4 px-1">
         <p className="text-destructive-foreground text-sm" role="alert">
-          {tSettings("errorReadState")}
+          {t("settingsUnread")}
         </p>
         <Button onClick={onRetry} variant="outline">
           {tSettings("tryAgain")}
@@ -997,11 +997,11 @@ const DictationCleanupSection = ({
   const placed = offersCleanupPlace(snapshot);
   const description = () => {
     if (placed) {
-      return t("cleanup.description");
+      return `${t("cleanup.description")} ${t("cleanup.toldAppKind")}`;
     }
     return snapshot.destination === "cloud"
-      ? t("cleanup.descriptionCloud")
-      : `${t("cleanup.description")} ${t("cleanupPlace.cloudDescription")}`;
+      ? `${t("cleanup.descriptionCloud")} ${t("cleanup.toldAppKind")}`
+      : `${t("cleanup.description")} ${t("cleanup.toldAppKind")} ${t("cleanupPlace.cloudDescription")}`;
   };
 
   return (

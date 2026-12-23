@@ -1,0 +1,148 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { Temporal } from "@stll/time";
+
+import messages from "@/i18n/langs/en.json";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/time" });
+
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
+  await import("@testing-library/react");
+const { QueryClient } = await import("@tanstack/react-query");
+const {
+  openQuickEntryScope,
+  seedTimeEntryForms,
+  serveTimeEntries,
+  TIME_ENTRY_MATTER,
+  TIME_ENTRY_FORMS_CLIENT_CONFIG,
+  TimeEntryFormsHost,
+} = await import("@/__fixtures__/time-entry-forms");
+const { useQuickEntryStore } =
+  await import("@/lib/workspaces/quick-entry-store");
+const { todayIn } = await import("@/components/billing/work-week.logic");
+const { default: QuickEntryDialog } = await import("./quick-entry-dialog");
+
+const originalFetch = globalThis.fetch;
+
+afterEach(async () => {
+  await act(async () => {
+    cleanup();
+    useQuickEntryStore.setState({ dialog: { status: "closed" } });
+  });
+  globalThis.fetch = originalFetch;
+});
+afterAll(unregisterDomEnvironment);
+
+const pickMatter = async (picker: HTMLElement) => {
+  await act(async () => {
+    picker.focus();
+    fireEvent.keyDown(picker, { key: "ArrowDown" });
+  });
+  const option = await screen.findByRole("option", {
+    name: TIME_ENTRY_MATTER.name,
+  });
+  await act(async () => {
+    fireEvent.click(option);
+  });
+};
+
+test("quick entry opens and saves billable, and again for the next entry", async () => {
+  const writes = serveTimeEntries({ entries: [] });
+  useQuickEntryStore.getState().openDialog(openQuickEntryScope);
+  render(
+    <TimeEntryFormsHost
+      client={seedTimeEntryForms(
+        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+      )}
+      messages={messages}
+    >
+      <QuickEntryDialog />
+    </TimeEntryFormsHost>,
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  await pickMatter(dialog.getByLabelText(messages.common.matter));
+  const billable = () =>
+    dialog
+      .getByRole("checkbox", { name: messages.billing.billable })
+      .getAttribute("aria-checked");
+
+  for (const saved of [1, 2]) {
+    expect(billable()).toBe("true");
+    await act(async () => {
+      fireEvent.change(dialog.getByLabelText(messages.billing.minutes), {
+        target: { value: "45" },
+      });
+      fireEvent.change(dialog.getByLabelText(messages.common.description), {
+        target: { value: "Draft notice" },
+      });
+    });
+    const saveAndNew = dialog.getByRole("button", {
+      name: messages.billing.quickEntry.saveAndNew,
+    });
+    await waitFor(() =>
+      expect(saveAndNew.getAttribute("aria-disabled")).toBeNull(),
+    );
+    await act(async () => {
+      fireEvent.click(saveAndNew);
+    });
+    await waitFor(() => expect(writes).toHaveLength(saved));
+    expect(writes.at(-1)).toMatchObject({
+      method: "PUT",
+      body: { billable: true },
+    });
+    await waitFor(() =>
+      expect(dialog.queryByDisplayValue("Draft notice") === null).toBe(true),
+    );
+  }
+});
+
+// 25 hours apart: the two are never on the same calendar day.
+for (const [browser, profile] of [
+  ["Pacific/Kiritimati", "Pacific/Pago_Pago"],
+  ["Pacific/Pago_Pago", "Pacific/Kiritimati"],
+] as const) {
+  test(`quick entry in ${browser} opens on today in the profile zone ${profile}`, async () => {
+    const zone = spyOn(Temporal.Now, "timeZoneId").mockReturnValue(browser);
+    try {
+      const writes = serveTimeEntries({ entries: [] });
+      useQuickEntryStore.getState().openDialog(openQuickEntryScope);
+      render(
+        <TimeEntryFormsHost
+          client={seedTimeEntryForms(
+            new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+          )}
+          messages={messages}
+          timezoneId={profile}
+        >
+          <QuickEntryDialog />
+        </TimeEntryFormsHost>,
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+      await pickMatter(dialog.getByLabelText(messages.common.matter));
+      await act(async () => {
+        fireEvent.change(dialog.getByLabelText(messages.billing.minutes), {
+          target: { value: "45" },
+        });
+        fireEvent.change(dialog.getByLabelText(messages.common.description), {
+          target: { value: "Draft notice" },
+        });
+      });
+      const save = dialog.getByRole("button", { name: messages.common.save });
+      await waitFor(() =>
+        expect(save.getAttribute("aria-disabled")).toBeNull(),
+      );
+      await act(async () => {
+        fireEvent.click(save);
+      });
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes.at(0)?.body).toMatchObject({
+        dateWorked: todayIn(profile),
+        timezoneId: profile,
+      });
+    } finally {
+      zone.mockRestore();
+    }
+  });
+}

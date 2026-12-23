@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { NAMED_WINDOWS } from "../apps/desktop/src/mainview/named-windows";
 import {
   missingBrowserOutcomes,
   missingEvidence,
@@ -8,7 +9,11 @@ import {
   workflowTest,
   writeCapabilities,
 } from "./workflow-evidence";
-import { modelActionInventory, writeInventory } from "./workflow-inventory";
+import {
+  modelActionInventory,
+  workflowInventory,
+  writeInventory,
+} from "./workflow-inventory";
 
 const id = "matters.archive";
 const file = workflowTest(id);
@@ -235,15 +240,18 @@ test("an ordinary registration cannot replace enrolled Postgres coverage", () =>
 });
 
 test("removing an outcome together with its evidence cannot lower the browser floor", () => {
-  const base =
-    '/* @core-comment */ const CORE_WORKFLOW = { edit: "@core-edit", close: "@core-close" }';
+  const base = [
+    'const CORE_WORKFLOW = { ...area.tags }; tag.startsWith("@core-");',
+    '/* @core-comment */ const tags = { edit: "@core-edit" };',
+    'const tags = { close: "@core-close" };',
+  ];
   expect(missingBrowserOutcomes(base, ["@core-edit", "@core-new"])).toEqual([
     "Restore browser outcome @core-close",
   ]);
   expect(
     missingBrowserOutcomes(base, ["@core-close", "@core-edit", "@core-new"]),
   ).toEqual([]);
-  expect(() => missingBrowserOutcomes("", [])).toThrow("No core");
+  expect(() => missingBrowserOutcomes([""], [])).toThrow("No core");
 });
 
 test("model inventory retains indirect work, links background actions and ignores test fixtures", () => {
@@ -431,4 +439,16 @@ test("a different write cannot stand in for an update using the same helper", ()
           : source(path),
     }),
   ).toEqual([]);
+});
+
+// Every section panics when its source yields nothing, so building the report
+// from the repository notices a source that moved.
+test("the detailed report covers the repository's surfaces and every desktop window", () => {
+  const report = workflowInventory(true);
+  const windows = report
+    .split("\n## ")
+    .find((section) => section.startsWith("Desktop named windows"));
+  expect(windows?.match(/^- .+$/gmu)?.join("\n")).toBe(
+    NAMED_WINDOWS.map((label) => `- ${label}`).join("\n"),
+  );
 });

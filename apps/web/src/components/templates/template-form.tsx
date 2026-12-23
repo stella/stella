@@ -778,12 +778,13 @@ const FieldRenderer = ({
     field.inputType ?? (field.kind === "boolean" ? "boolean" : "text");
   const label = field.label ?? field.path;
   const required = field.required ?? field.validation?.required ?? false;
+  const invalid = Boolean(error);
   const handleBlur = () => onBlur?.(field.path);
   const onEdit = onEditField ? () => onEditField(field.path) : undefined;
 
   if (inputType === "boolean" || field.kind === "boolean") {
     return (
-      <Field>
+      <Field invalid={invalid}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Checkbox
@@ -815,7 +816,7 @@ const FieldRenderer = ({
     (selectOptions.length > 0 || field.optionsFrom !== undefined)
   ) {
     return (
-      <Field>
+      <Field invalid={invalid}>
         <FieldLabelRow
           label={label}
           onEdit={onEdit}
@@ -849,7 +850,7 @@ const FieldRenderer = ({
 
   if (inputType === "number") {
     return (
-      <Field>
+      <Field invalid={invalid}>
         <FieldLabelRow
           label={label}
           onEdit={onEdit}
@@ -860,7 +861,11 @@ const FieldRenderer = ({
           // Shown as stored: no grouping (years, registry numbers) and no
           // rounding of the digits the user typed.
           format={{ maximumFractionDigits: 20, useGrouping: false }}
-          inputProps={{ onBlur: handleBlur, placeholder: field.hint }}
+          inputProps={{
+            "aria-invalid": invalid || undefined,
+            onBlur: handleBlur,
+            placeholder: field.hint,
+          }}
           name={field.path}
           onValueChange={(next) =>
             onChange(field.path, next === null ? "" : String(next))
@@ -874,7 +879,7 @@ const FieldRenderer = ({
 
   if (inputType === "date") {
     return (
-      <Field>
+      <Field invalid={invalid}>
         <FieldLabelRow
           label={label}
           onEdit={onEdit}
@@ -899,7 +904,7 @@ const FieldRenderer = ({
   }
 
   return (
-    <Field>
+    <Field invalid={invalid}>
       <FieldLabelRow
         label={label}
         onEdit={onEdit}
@@ -912,6 +917,7 @@ const FieldRenderer = ({
           // a plain text field auto-grows so one "text" type fits any length.
           field.lookup !== undefined ? (
             <Input
+              aria-invalid={invalid || undefined}
               name={field.path}
               onBlur={handleBlur}
               onChange={(e) => onChange(field.path, e.target.value)}
@@ -921,6 +927,7 @@ const FieldRenderer = ({
             />
           ) : (
             <Textarea
+              aria-invalid={invalid || undefined}
               name={field.path}
               onBlur={handleBlur}
               onChange={(e) => onChange(field.path, e.target.value)}

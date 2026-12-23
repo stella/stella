@@ -101,6 +101,7 @@ describe("default MCP purpose-built tool guard", () => {
     expect(advancedOnly.map(({ name }) => name)).toEqual([
       "run_document_review",
       "read_document_review",
+      "search_memory",
       "create_organization",
       ...genericTools,
     ]);

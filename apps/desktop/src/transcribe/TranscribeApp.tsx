@@ -21,6 +21,7 @@ import {
   paragraphsToHtml,
 } from "@stll/transcript/cleanup";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   useExternalSyncEffect,
   useLatestCallback,
@@ -28,11 +29,20 @@ import {
 } from "@stll/ui/effects";
 import { formatFileSize } from "@stll/ui/file-size";
 import {
+  CircleHelpIcon,
   DictateIcon,
+  FileAudioIcon,
   InfoIcon,
   TriangleAlertIcon,
-  WavesIcon,
+  Undo2Icon,
 } from "@stll/ui/icons";
+import {
+  Popover,
+  PopoverDescription,
+  PopoverPopup,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
@@ -113,7 +123,11 @@ import type {
   TranscribeFailure,
   TranscribeSnapshot,
 } from "./transcribe-logic";
-import type { CleanedEditing, RecordingCleanup } from "./TranscribeCleanup";
+import type {
+  CleanedEditing,
+  CleanupForm,
+  RecordingCleanup,
+} from "./TranscribeCleanup";
 import {
   cleanedParts,
   CleanedText,
@@ -945,7 +959,7 @@ const RecordingTile = ({ size }: { size: "large" | "small" }) => (
         : "bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg"
     }
   >
-    <WavesIcon className={size === "large" ? "size-5" : "size-4"} />
+    <FileAudioIcon className={size === "large" ? "size-5" : "size-4"} />
   </div>
 );
 
@@ -1076,20 +1090,19 @@ const ChooseScreen = ({
           />
         ) : null}
         <RecordingTile size="large" />
-        <p className="text-base font-semibold text-balance">
+        <p className="text-3xl font-light tracking-tight text-balance">
           {dragging ? t("drop.release") : t("drop.title")}
         </p>
-        <p className="text-muted-foreground max-w-md text-xs text-pretty">
+        <p className="text-muted-foreground max-w-md text-sm text-pretty">
           {t("drop.description")}
         </p>
-        <div className="relative z-10 flex items-center gap-2">
+        <div className="relative z-10 mt-2 flex items-center gap-2">
           <Button
             disabled={!usable || choosing || startingLive}
             disabledReason={chooseDisabledReason}
             onClick={() => {
               void choose();
             }}
-            size="sm"
           >
             {t("drop.choose")}
           </Button>
@@ -1099,16 +1112,32 @@ const ChooseScreen = ({
               startingLive ? t("live.starting") : destinationDisabledReason
             }
             onClick={onStartLive}
-            size="sm"
             variant="outline"
           >
-            <DictateIcon aria-hidden="true" className="size-3.5" />
+            <DictateIcon aria-hidden="true" />
             {t("drop.record")}
           </Button>
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  aria-label={t("drop.formatsLabel")}
+                  size="icon"
+                  tooltip={t("drop.formatsLabel")}
+                  variant="muted"
+                />
+              }
+            >
+              <CircleHelpIcon aria-hidden="true" />
+            </PopoverTrigger>
+            <PopoverPopup align="center" className="w-72">
+              <PopoverTitle>{t("drop.formatsLabel")}</PopoverTitle>
+              <PopoverDescription>
+                {MAC ? t("drop.formatsMac") : t("drop.formats")}
+              </PopoverDescription>
+            </PopoverPopup>
+          </Popover>
         </div>
-        <p className="text-muted-foreground max-w-md text-xs text-pretty">
-          {MAC ? t("drop.formatsMac") : t("drop.formats")}
-        </p>
         {liveFailed ? (
           <p
             className="text-destructive max-w-md text-xs text-pretty"
@@ -1551,7 +1580,7 @@ const TranscriptLoading = () => (
         <Skeleton className="h-2.5 w-40 rounded-full" />
       </div>
     </div>
-    <div className="grid min-h-0 flex-1 grid-cols-2">
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       {(["raw", "cleaned"] as const).map((pane) => (
         <div
           className="flex flex-col gap-3 border-e px-7 pt-16 last:border-e-0"
@@ -1682,6 +1711,75 @@ const PastScreen = ({
   );
 };
 
+/** Saves a transcript to its matter and reports how far it is. */
+const saveToMatterFolder = async (
+  request: MatterFolderRequest,
+  setSaving: Dispatch<SetStateAction<Saving>>,
+) => {
+  setSaving({ status: "saving", progress: null });
+  // Progress belongs to this save only: heard from before the save starts,
+  // so no stage is missed, and dropped once it answers. Without it the row
+  // says Saving… until then.
+  const stopProgress = await new Promise<() => void>((resolve) => {
+    const stop = subscribeDesktopEvent<unknown>({
+      event: TRANSCRIBE_SAVE_PROGRESS_EVENT,
+      handler: ({ payload }) => {
+        if (isSaveProgress(payload)) {
+          setSaving((current) =>
+            current.status === "saving"
+              ? { status: "saving", progress: payload }
+              : current,
+          );
+        }
+      },
+      onError: () => {
+        resolve(stop);
+      },
+      onSubscribed: () => {
+        resolve(stop);
+      },
+    });
+  });
+  const result = await Result.tryPromise(async () =>
+    invoke<unknown>("transcribe_save_to_matter_folder", { request }),
+  );
+  stopProgress();
+  setSaving(
+    Result.isOk(result) && isSavedFolder(result.value)
+      ? { status: "saved", folder: result.value }
+      : { status: "failed" },
+  );
+};
+
+type RestyleConfirmProps = {
+  onClose: () => void;
+  onConfirm: () => void;
+};
+
+const RestyleConfirm = ({ onClose, onConfirm }: RestyleConfirmProps) => {
+  const t = useTranslations("transcribe");
+  const tClipboardSettings = useTranslations("clipboardSettings");
+  return (
+    <DestructiveConfirm
+      cancelLabel={t("history.cancel")}
+      confirmLabel={t("cleaned.discardEdits")}
+      description={t("cleaned.restyleConfirmation")}
+      describeFailure={() => tClipboardSettings("errorSave")}
+      onConfirm={async () => {
+        onConfirm();
+        return await Promise.resolve("done" as const);
+      }}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      open
+      title={t("cleaned.discardEdits")}
+    />
+  );
+};
+
 /** One transcript: the text beside its cleaned-up version, each with
  *  Copy and Save as, Save to matter, and the status row. */
 const TranscriptView = ({
@@ -1736,6 +1834,8 @@ const TranscriptView = ({
   const title = recordingTitle(fileName);
   const meta = metaParts.filter((part) => part !== null);
   const [copyFormat, setCopyFormat] = useCopyFormat();
+  // The style asked for while the text holds edits it would replace.
+  const [restyle, setRestyle] = useState<CleanupForm | null>(null);
   const cleanedBlocks = editing.blocks;
   const reasons = transcriptActionReasons(
     { hasText, running, saving, cleanup, notCleanedReason },
@@ -1796,39 +1896,7 @@ const TranscriptView = ({
           : null,
       includeAudio,
     };
-    setSaving({ status: "saving", progress: null });
-    // Progress belongs to this save only: heard from before the save starts,
-    // so no stage is missed, and dropped once it answers. Without it the row
-    // says Saving… until then.
-    const stopProgress = await new Promise<() => void>((resolve) => {
-      const stop = subscribeDesktopEvent<unknown>({
-        event: TRANSCRIBE_SAVE_PROGRESS_EVENT,
-        handler: ({ payload }) => {
-          if (isSaveProgress(payload)) {
-            setSaving((current) =>
-              current.status === "saving"
-                ? { status: "saving", progress: payload }
-                : current,
-            );
-          }
-        },
-        onError: () => {
-          resolve(stop);
-        },
-        onSubscribed: () => {
-          resolve(stop);
-        },
-      });
-    });
-    const result = await Result.tryPromise(async () =>
-      invoke<unknown>("transcribe_save_to_matter_folder", { request }),
-    );
-    stopProgress();
-    setSaving(
-      Result.isOk(result) && isSavedFolder(result.value)
-        ? { status: "saved", folder: result.value }
-        : { status: "failed" },
-    );
+    await saveToMatterFolder(request, setSaving);
   };
   return (
     <>
@@ -1856,7 +1924,11 @@ const TranscriptView = ({
           >
             {saving.status === "saving"
               ? t("result.savingToMatter")
-              : t("result.saveToMatter")}
+              : t(
+                  includeAudio
+                    ? "result.saveRecordingToMatter"
+                    : "result.saveToMatter",
+                )}
           </Button>
         )}
       </div>
@@ -1891,7 +1963,7 @@ const TranscriptView = ({
                   <span className="text-muted-foreground w-12 shrink-0 pt-px text-xs tabular-nums">
                     {formatTimestamp(paragraph.startMs)}
                   </span>
-                  <p className="max-w-xl text-sm leading-relaxed text-pretty">
+                  <p className="text-foreground-strong-muted max-w-xl text-sm leading-relaxed text-pretty">
                     {paragraph.text}
                   </p>
                 </div>
@@ -1908,9 +1980,12 @@ const TranscriptView = ({
           aria-labelledby={cleanedTitleId}
           className="flex min-h-0 flex-col"
         >
-          <div className="flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
+          <div className="@container flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
-              <h2 className="text-sm font-semibold" id={cleanedTitleId}>
+              <h2
+                className="shrink-0 text-sm font-semibold whitespace-nowrap"
+                id={cleanedTitleId}
+              >
                 {t("cleaned.title")}
               </h2>
               <TruncatedText
@@ -1922,8 +1997,17 @@ const TranscriptView = ({
               </TruncatedText>
             </div>
             {editing.edited ? (
-              <Button onClick={editing.discard} size="xs" variant="ghost">
-                {t("cleaned.discardEdits")}
+              <Button
+                onClick={editing.discard}
+                size="xs"
+                tooltip={t("cleaned.discardEdits")}
+                variant="ghost"
+              >
+                <Undo2Icon aria-hidden="true" />
+                {/* A narrow pane shows the icon alone. */}
+                <span className="@max-lg:sr-only">
+                  {t("cleaned.discardEdits")}
+                </span>
               </Button>
             ) : null}
             {cleanup.setForm !== null && hasText ? (
@@ -1933,7 +2017,10 @@ const TranscriptView = ({
                 }
                 form={cleanup.form}
                 onChange={(next) => {
-                  editing.discard();
+                  if (editing.edited) {
+                    setRestyle(next);
+                    return;
+                  }
                   cleanup.setForm?.(next);
                 }}
               />
@@ -1965,6 +2052,15 @@ const TranscriptView = ({
           </ScrollArea>
         </section>
       </div>
+      {restyle === null ? null : (
+        <RestyleConfirm
+          onClose={() => setRestyle(null)}
+          onConfirm={() => {
+            editing.discard();
+            cleanup.setForm?.(restyle);
+          }}
+        />
+      )}
       <StatusRow
         actionFailed={actionFailed}
         doneMs={status.doneMs}

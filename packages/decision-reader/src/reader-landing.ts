@@ -72,7 +72,12 @@ const holdPosition = ({
   return release;
 };
 
-/** Lands on the passage and keeps it there while the page settles. */
+/**
+ * Lands on the passage and keeps it there while the page settles. The line is
+ * the one the browser scrolls a followed fragment to by itself, before any
+ * script runs (`scroll-margin-top` in reader.css), so taking over from it on
+ * a server-rendered page moves nothing.
+ */
 export const holdLanding = ({
   article,
   target,
@@ -88,7 +93,7 @@ export const holdLanding = ({
     land: () => {
       target.scrollIntoView({
         behavior: "instant",
-        block: "center",
+        block: "start",
         inline: "nearest",
       });
     },

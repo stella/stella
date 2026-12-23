@@ -1,6 +1,11 @@
 import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { softLawSources } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -18,6 +23,8 @@ import { runSoftLawIngestion } from "./ingestion";
 type SyncSoftLawOptions = {
   authority: RegisteredSoftLawAuthority;
   configuration: SoftLawAdapterConfiguration;
+  /** The gate this process registered; every publisher request waits on it. */
+  publisherGate: RegisteredPublisherGate;
   scopedDb: ScopedDb;
   signal: AbortSignal;
 };
@@ -26,9 +33,11 @@ type SyncSoftLawOptions = {
 export const syncSoftLaw = async ({
   authority,
   configuration,
+  publisherGate,
   scopedDb,
   signal,
 }: SyncSoftLawOptions) => {
+  assertRegisteredPublisherGate(publisherGate);
   const { adapter, descriptor } = SOFT_LAW_ADMISSIONS[authority];
   const configured = await configureSoftLawAdapter(adapter, configuration);
   if (configured.isErr()) {
@@ -74,6 +83,7 @@ export const syncSoftLaw = async ({
     };
   }
   return await runSoftLawIngestion({
+    publisherGate,
     sourceId: registration.value.id,
     adapter: configured.value,
     scopedDb,

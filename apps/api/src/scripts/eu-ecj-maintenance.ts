@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { withPublisherRequestRateLimit } from "@stll/case-law-adapters/publisher-policy";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
 
@@ -36,6 +37,7 @@ import {
   type CaseLawSourceIngestionLease,
   withCaseLawSourceIngestionLease,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import {
   createMaintenanceBudget,
@@ -377,6 +379,7 @@ type RunCommand =
     };
 
 type RunOptions = {
+  publisherGate: RegisteredPublisherGate;
   command: RunCommand;
   signal: AbortSignal;
   deadlineMs: number;
@@ -401,6 +404,7 @@ const readEuSource = async (ingestionDb: CaseLawScriptHandles["ingestionDb"]) =>
 
 const openReadOnlyHandles = async (signal: AbortSignal) =>
   await openCaseLawReadOnlySession({
+    reads: "self-governed",
     boundedRead: {
       signal,
       laneWaitMs: QUERY_TIMEOUT_MS,
@@ -468,7 +472,8 @@ const runWithHandles = async (
   options: RunOptions,
   { rootDb, ingestionDb }: CaseLawScriptHandles,
 ) => {
-  const { command, signal, maxVariants, budget, journal } = options;
+  const { command, publisherGate, signal, maxVariants, budget, journal } =
+    options;
   const health = createScriptBackfillHealthReader({
     db: rootDb,
     tableName: "case_law_decisions",
@@ -506,7 +511,8 @@ const runWithHandles = async (
     signal,
     list: async (window: TipPlan["window"]) => {
       const listed = await Result.tryPromise(
-        async () => await listEcjWindowVariants({ ...window, signal }),
+        async () =>
+          await listEcjWindowVariants({ ...window, publisherGate, signal }),
       );
       if (listed.isErr()) {
         budget.assertOpen();
@@ -549,6 +555,7 @@ const runWithHandles = async (
           sourceId,
           async () =>
             await readDecisionsByCelex({
+              publisherGate,
               celexNumbers: [variant.celex],
               languages: [variant.language],
               signal,
@@ -878,7 +885,10 @@ const journalScope = (command: RunCommand, overrideCooldown: boolean) => {
   };
 };
 
-export const runEuEcjMaintenance = async (args: readonly string[]) => {
+export const runEuEcjMaintenance = async (
+  args: readonly string[],
+  publisherGate: RegisteredPublisherGate,
+) => {
   if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
     console.log(USAGE);
     return 0;
@@ -932,6 +942,7 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
       const result = await Result.tryPromise({
         try: async () =>
           await runMaintenance({
+            publisherGate,
             command,
             signal,
             deadlineMs: options.deadlineMs,
@@ -969,7 +980,10 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
 };
 
 if (import.meta.main) {
+  const publisherGate = registerSharedPublisherGate();
   await runScriptWithErrorOutput(async () =>
-    process.exit(await runEuEcjMaintenance(process.argv.slice(2))),
+    process.exit(
+      await runEuEcjMaintenance(process.argv.slice(2), publisherGate),
+    ),
   );
 }

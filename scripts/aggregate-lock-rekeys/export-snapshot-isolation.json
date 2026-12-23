@@ -1,0 +1,15 @@
+[
+  {
+    "file": "apps/api/src/db/root.ts",
+    "from": "97e5d610eeec30d3f3085a59755f3d2e0b889580b82f1a225589aa501934c321",
+    "to": "62a65968b61173cda084c9eedc65460ffa4ec5a66699439ce822d065ad0858ce",
+    "reason": "The scoped-transaction pool with a first statement now also forwards the caller's transaction config; the same single root transaction, no additional lock acquisition."
+  },
+  {
+    "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
+    "fromFile": "apps/api/src/db/root.ts",
+    "from": "57c8f6dfa3c26235e99334770055285271363d1e7855df269af9afbc08ed30bd",
+    "to": "c5ad77f2472e3fc4366316fa1ad9efac89d357c4e2bc248358a43bb1cdb48d52",
+    "reason": "Each forwards to a pool's own transaction: the wrapper around the scoped pool in db/root.ts is gone (the pool's method is exposed as it is), and the case-law read session wraps the pool it is given to pass one snapshot isolation level at BEGIN; no additional lock acquisition."
+  }
+]

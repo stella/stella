@@ -248,13 +248,18 @@ const rawRlsDb: RootDatabase = createDatabase({
  * isolated from transaction-local role changes, even if a driver
  * ever mishandles connection cleanup after `set_config('role', ...)`.
  * The export only exposes `transaction`, so callers cannot use this
- * pool for non-scoped root-style reads by accident.
+ * pool for non-scoped root-style reads by accident. It is the pool's own
+ * method: a wrapper with fewer parameters would drop the transaction config,
+ * and still be assignable to it.
  */
 export const rlsDb = markRlsDatabase({
-  transaction: async <TResult>(
-    fn: (tx: TransactionOf<typeof rawRlsDb>) => Promise<TResult>,
-  ): Promise<TResult> => await rawRlsDb.transaction(fn),
+  transaction: rawRlsDb.transaction.bind(rawRlsDb),
 });
+
+type TransactionConfig =
+  Parameters<RootDatabase["transaction"]> extends [unknown, ...infer TConfig]
+    ? TConfig
+    : never;
 
 /**
  * The scoped-transaction connection with `before` run first in each
@@ -268,11 +273,15 @@ export const createFencedRlsDatabase = (
   markRlsDatabase({
     transaction: async <TResult>(
       fn: (tx: TransactionOf<typeof rawRlsDb>) => Promise<TResult>,
+      ...config: TransactionConfig
     ): Promise<TResult> =>
-      await rawRlsDb.transaction(async (tx) => {
-        await before(tx);
-        return await fn(tx);
-      }),
+      await rawRlsDb.transaction(
+        async (tx) => {
+          await before(tx);
+          return await fn(tx);
+        },
+        ...config,
+      ),
   });
 
 /** The connection owner supplies only a role-restricted sanctions reader. */

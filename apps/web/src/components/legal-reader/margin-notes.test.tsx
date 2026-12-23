@@ -92,7 +92,7 @@ const ownComment: MarginItem = {
   id: "comment-1",
   kind: "comment",
   mine: true,
-  onDelete: () => undefined,
+  deletion: { type: "undoable", run: () => undefined },
   onToggleVisibility: () => undefined,
   startAnchorId: "p-1",
   targetType: "decision",
@@ -148,6 +148,7 @@ const provision = {
     provisionLabel: "§ 1",
     statuteTitle: "Civil Code",
     versionCount: 1,
+    wording: { type: "on_day", day: "2026-06-01" },
     versionValidFrom: "2014-01-01",
   },
   preview: {

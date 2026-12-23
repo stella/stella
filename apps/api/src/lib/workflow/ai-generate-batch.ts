@@ -467,6 +467,7 @@ export const generateWorkflowData = async ({
 
   const typedPhase = await askSystemOne({
     generation: (plannedProperties) => ({
+      completion: "workflow.table-batch",
       userId: admission.userId,
       dataClass: "customer",
       task: "pdf",

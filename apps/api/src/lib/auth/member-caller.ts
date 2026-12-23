@@ -1,4 +1,5 @@
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
+import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
@@ -73,7 +74,7 @@ export type MemberCaller = {
   };
   readonly featureAccessSnapshot?: FeatureAccessSnapshot;
   readonly scopedDb: ScopedDb;
-  readonly safeDb: SafeDb;
+  readonly safeDb: SnapshotSafeDb;
   /** Resolve non-deleting workspace IDs only when an operation spans matters. */
   readonly getActiveWorkspaceIds: () => Promise<SafeId<"workspace">[]>;
   /** Resolve every accessible workspace only when status metadata is needed. */

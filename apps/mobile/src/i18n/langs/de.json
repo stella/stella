@@ -122,6 +122,7 @@
       "title": "Nachricht bearbeiten"
     },
     "elsewhereBrowser": "Dieser Schritt läuft in Ihrem Browser auf Ihrem Computer, über die stella-Erweiterung. Öffnen Sie diese Unterhaltung dort in stella, um ihn abzuschließen.",
+    "elsewhereComputer": "Dieser Schritt gehört zu einem Lauf auf Ihrem Computer, der beendet ist, und kann nicht mehr beantwortet werden. Stoppen Sie ihn und senden Sie eine neue Nachricht.",
     "elsewhereConnector": "Dieser Schritt verbindet eine App. Aus Sicherheitsgründen werden Apps in stella auf Ihrem Computer verbunden, nicht in der App.",
     "elsewhereReview": "Prüfen Sie die vorgeschlagenen Änderungen im Dokumenteditor. Kehren Sie dann hierher zurück und aktualisieren Sie den Chat.",
     "elsewhereSecret": "Dieser Schritt braucht einen Schlüssel. Aus Sicherheitsgründen werden Schlüssel in stella auf Ihrem Computer hinzugefügt, nicht in der App.",
@@ -295,6 +296,7 @@
     "questionDismiss": "Verwerfen und anhalten",
     "questionOwnWords": "Eigene Antwort",
     "questionPlaceholder": "Ihre Antwort",
+    "questionReplyPlaceholder": "Antworten Sie oder wählen Sie oben eine Option",
     "questionSecretPlaceholder": "Ihre Antwort bleibt verborgen",
     "questionSelectAll": "Alle auswählen",
     "questionShowOptions": "Optionen anzeigen",
@@ -328,6 +330,14 @@
     "reasoning": "Argumentation",
     "refreshChat": "Chat aktualisieren",
     "removeAttachment": "{name} entfernen",
+    "replyKept": {
+      "answerUnconfirmed": "Ihre Antwort ist möglicherweise angekommen. Prüfen Sie die Unterhaltung, bevor Sie sie erneut senden.",
+      "notSent": "Ihre Antwort wurde nicht gesendet. Versuchen Sie es erneut.",
+      "partialNotTaken": "Diese Version von stella desktop nimmt nur vollständige Antworten an. Aktualisieren Sie stella desktop oder beantworten Sie jede Frage auf der Karte.",
+      "questionClosed": "Diese Frage ist nicht mehr offen, daher wurde Ihre Antwort nicht gesendet.",
+      "secretInCard": "Eine Karte fragt nach einer vertraulichen Angabe. Geben Sie sie auf der Karte ein; Ihre Nachricht wurde nicht gesendet.",
+      "tooLong": "Ihre Nachricht ist zu lang, um diese Frage zu beantworten. Kürzen Sie sie und senden Sie sie erneut."
+    },
     "resend": "Erneut senden",
     "retry": "Erneut versuchen",
     "runBanner": {
@@ -338,6 +348,7 @@
     "runsLoadFailed": "Es konnte nicht geprüft werden, welche Unterhaltungen auf Sie warten.",
     "scanDocument": "Dokument scannen",
     "search": "Chats durchsuchen",
+    "secretAnswer": "Antwort verborgen",
     "sections": {
       "earlier": "Früher",
       "needsYou": "Wartet auf Sie",
@@ -426,10 +437,12 @@
       "notTaken": "Der Agent konnte Ihre Nachricht gerade nicht annehmen.",
       "queuedMessageChanged": "Die Nachricht wurde inzwischen geändert oder ist nicht mehr in der Warteschlange, daher hat der Agent sie nicht erhalten.",
       "runFull": "Der Agent nimmt gerade keine weiteren Nachrichten an.",
-      "turnNotRunning": "Der Agent arbeitet gerade nicht."
+      "turnNotRunning": "Der Agent arbeitet gerade nicht.",
+      "unconfirmed": "Der Agent hat Ihre Nachricht möglicherweise nicht erhalten. Prüfen Sie seine Antwort, bevor Sie sie erneut senden."
     },
     "stepCount": "{count, plural, one {# Schritt} other {# Schritte}}",
     "stop": "Stoppen",
+    "stopFailed": "Die Antwort konnte nicht gestoppt werden. Versuchen Sie es erneut.",
     "submitAnswers": "Antworten absenden",
     "takePhoto": "Foto aufnehmen",
     "threadLoadFailed": "Diese Unterhaltung konnte nicht geladen werden.",
@@ -1183,6 +1196,7 @@
     "dictationEnabled": "Diktat auf diesem Gerät",
     "dictationEnabledHint": "Zeigt die Mikrofontaste im Nachrichtenfeld auf diesem Gerät an.",
     "dictationLearnedDelete": "Gelerntes löschen",
+    "dictationLearnedDeleteMessage": "Alle aus Ihren Korrekturen gelernten Änderungen werden gelöscht, auch die noch nicht fertig gelernten. Dies kann nicht rückgängig gemacht werden.",
     "dictationLearnedEmpty": "Noch nichts gelernt.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Wenn Sie die Schreibweise eines diktierten Worts oder Namens zweimal gleich korrigieren, schreibt stella es in späteren Diktaten so. Wird mit Ihren anderen Geräten synchronisiert; nur Sie sehen es.",
@@ -1245,7 +1259,6 @@
       "failed": "Die Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut.",
       "unreachable": "Unter dieser Adresse hat kein stella-Server geantwortet."
     },
-    "headline": "Klarheit für jeden Fall.",
     "options": "Anmeldeoptionen",
     "serverDescription": "Die App meldet sich bei stella an. Geben Sie nur dann einen anderen Server an, wenn Ihre Organisation einen eigenen betreibt.",
     "serverLabel": "Serveradresse",
@@ -1375,6 +1388,8 @@
     "changeFailed": "Der Timer konnte nicht geändert werden. Versuchen Sie es erneut.",
     "description": "Woran arbeiten Sie?",
     "discard": "Verwerfen",
+    "discardMessage": "Dadurch werden der Timer und die erfasste Zeit entfernt, ohne einen Zeiteintrag zu speichern.",
+    "discardTitle": "Diesen Timer verwerfen?",
     "emptyDescription": "Starten Sie einen Timer mit + und speichern Sie ihn danach als Zeiteintrag.",
     "emptyTitle": "Keine Timer",
     "loadFailed": "Ihre Timer konnten nicht geladen werden.",

@@ -15,10 +15,6 @@ import { SOURCE_ARRIVALS_REFRESH_INTERVAL_MS } from "@/api/lib/case-law/source-a
 import type { AggregateIdentities } from "@/api/lib/db/aggregate-lock-entries/identities.gen";
 import type { ScheduledJobReads } from "@/api/lib/db/read-budgets";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
-import {
-  elevenLabsKeepsTranscripts,
-  readElevenLabsDeployment,
-} from "@/api/lib/dictation/elevenlabs-deployment";
 import { resolveEmailEvents } from "@/api/lib/email/deliverability-config";
 import { resolveInboundMailReceiving } from "@/api/lib/email/inbound/receiving-config";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
@@ -124,6 +120,8 @@ import {
   SHAREPOINT_SYNC_POLL,
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import { RECONCILE_SKILL_BLIND_TESTS_TASK } from "@/api/lib/scheduler/tasks/skill-blind-test-reconcile";
+import { SWEEP_SKILL_BLIND_TESTS_TASK } from "@/api/lib/scheduler/tasks/skill-blind-test-retention";
 import { SKILL_LAW_WATCH_TASK } from "@/api/lib/scheduler/tasks/skill-law-watch";
 import { SYNC_SOFT_LAW_TASK } from "@/api/lib/scheduler/tasks/soft-law-sync";
 import { REFRESH_STATUTE_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/statute-sitemap-shard-refresh";
@@ -955,6 +953,7 @@ export const DECLARED_SCHEDULER_JOBS = [
     enabled: usagePolicySeedsConfigured(env.STELLA_USAGE_POLICY_SEEDS),
   },
   {
+    // On every deployment: the queue outlives the settings that filled it.
     description:
       "Delete transcripts ElevenLabs kept for dictation without zero retention",
     id: "dictation.deleteKeptTranscripts.minute",
@@ -962,7 +961,6 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: DELETE_KEPT_TRANSCRIPTS_TASK,
     reads: { budget: "scheduled.dictation.deleteKeptTranscripts" },
-    enabled: elevenLabsKeepsTranscripts(readElevenLabsDeployment()),
   },
   {
     description:
@@ -1008,6 +1006,24 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
     task: FINISH_MATTER_DELETIONS_TASK,
     reads: { budget: "scheduled.legalHolds.finishMatterDeletions" },
+  },
+  {
+    description:
+      "Fail stuck skill blind tests and re-drive the ones no queued job owns anymore",
+    id: "skillBlindTests.reconcileQueuedRuns.fiveMinute",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
+    task: RECONCILE_SKILL_BLIND_TESTS_TASK,
+    reads: { budget: "scheduled.skillBlindTests.reconcileQueuedRuns" },
+  },
+  {
+    description:
+      "Delete skill blind tests past their expiry or without their skill",
+    id: "skillBlindTests.sweepExpired.hourly",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
+    task: SWEEP_SKILL_BLIND_TESTS_TASK,
+    reads: { budget: "scheduled.skillBlindTests.sweepExpired" },
   },
   {
     description: "Delete chat subagent runs past their retention",

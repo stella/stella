@@ -216,10 +216,10 @@
       "law": {"title": 21, "description": 192, "inputSchema": 616, "outputSchema": 842, "annotations": 99, "payloadUtf8Bytes": 2001}
     },
     "preview_cited_provision": {
-      "advanced": {"title": 23, "description": 86, "inputSchema": 705, "outputSchema": 902, "annotations": 101, "payloadUtf8Bytes": 1998},
-      "anonymized": {"title": 23, "description": 86, "inputSchema": 705, "outputSchema": 902, "annotations": 101, "payloadUtf8Bytes": 1998},
-      "default": {"title": 23, "description": 86, "inputSchema": 705, "outputSchema": 902, "annotations": 101, "payloadUtf8Bytes": 1998},
-      "law": {"title": 23, "description": 86, "inputSchema": 705, "outputSchema": 902, "annotations": 101, "payloadUtf8Bytes": 1998}
+      "advanced": {"title": 23, "description": 86, "inputSchema": 849, "outputSchema": 1380, "annotations": 101, "payloadUtf8Bytes": 2620},
+      "anonymized": {"title": 23, "description": 86, "inputSchema": 849, "outputSchema": 1380, "annotations": 101, "payloadUtf8Bytes": 2620},
+      "default": {"title": 23, "description": 86, "inputSchema": 849, "outputSchema": 1380, "annotations": 101, "payloadUtf8Bytes": 2620},
+      "law": {"title": 23, "description": 86, "inputSchema": 849, "outputSchema": 1380, "annotations": 101, "payloadUtf8Bytes": 2620}
     },
     "preview_template_conditions": {
       "advanced": {"title": 27, "description": 448, "inputSchema": 435, "outputSchema": 838, "annotations": 105, "payloadUtf8Bytes": 2014},
@@ -406,6 +406,9 @@
       "anonymized": {"title": 18, "description": 596, "inputSchema": 2431, "outputSchema": 2100, "annotations": 96, "payloadUtf8Bytes": 5389},
       "default": {"title": 18, "description": 596, "inputSchema": 2431, "outputSchema": 2100, "annotations": 96, "payloadUtf8Bytes": 5389},
       "law": {"title": 18, "description": 596, "inputSchema": 2431, "outputSchema": 2100, "annotations": 96, "payloadUtf8Bytes": 5389}
+    },
+    "search_memory": {
+      "advanced": {"title": 21, "description": 397, "inputSchema": 771, "outputSchema": 694, "annotations": 99, "payloadUtf8Bytes": 2125}
     },
     "set_field_value": {
       "advanced": {"title": 15, "description": 299, "inputSchema": 2837, "outputSchema": 315, "annotations": 116, "payloadUtf8Bytes": 3727},

@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from "react";
 
+import { QueryObserver } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
 import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-request";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { maxOf } from "@stll/collections";
 
 import {
@@ -27,6 +29,7 @@ import type {
 import {
   chatRuntimeMessageWriter,
   createChatRuntime,
+  hasChatErrorCode,
   resetChatRequestStateForTests,
 } from "./chat-runtime";
 import type { ChatRouteHandoff, ChatRuntime } from "./chat-runtime";
@@ -36,6 +39,7 @@ import {
   chatThreadOptions,
   invalidateChatThread,
   invalidateChatThreadLists,
+  localRunnersOptions,
   nextChatThreadTick,
 } from "./queries";
 import type { ChatThreadFetched, ChatThreadTick } from "./queries";
@@ -964,6 +968,8 @@ export const acquireChatRuntime = ({
       "chat-queries.invalidate-chat-thread",
     );
   };
+  const localRunners = localRunnersOptions(activeOrganizationId);
+  const { queryKey: localRunnersKey } = localRunners;
   const surface = { current: context };
   const runtime = createChatRuntime({
     activeTurnId: data.activeTurnId,
@@ -972,6 +978,13 @@ export const acquireChatRuntime = ({
     initialMessages: data.messages,
     key,
     onError: (error) => {
+      if (hasChatErrorCode(error, CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit)) {
+        // The ceiling was lowered since it was read; the menu shows it.
+        detached(
+          queryClient.invalidateQueries({ queryKey: localRunnersKey }),
+          "chat-queries.invalidate-approval-ceiling",
+        );
+      }
       if (!isClassifiedRunError(error)) {
         getAnalytics().captureError(error, {
           fingerprintKey: "acquireChatRuntime:failure",
@@ -1004,6 +1017,16 @@ export const acquireChatRuntime = ({
       showedAt(runtime, nextChatThreadTick());
     },
     reloadThread: refreshPersistedThread,
+    approvalCeiling: {
+      read: () => {
+        const state = queryClient.getQueryState(localRunnersKey);
+        return state?.status === "success"
+          ? state.data?.maxApprovals
+          : undefined;
+      },
+      subscribe: (onChange) =>
+        new QueryObserver(queryClient, localRunners).subscribe(onChange),
+    },
     storedRunTarget: data.runTarget,
     turnsStarted,
   });

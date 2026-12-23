@@ -173,6 +173,11 @@ const PARAM_EXEMPTIONS = [
       "The route refuses anything but a UUID; the skill editor owns the state of a skill the organization does not have.",
   },
   {
+    path: "/knowledge/tools_/skills/$skillId_/changes",
+    reason:
+      "The route refuses anything but a UUID; the review page owns the state of a skill the organization does not have.",
+  },
+  {
     path: "/law/$country/cases/$court/$language/$slug",
     reason:
       "Public-law parameters are canonical external slugs handled by the public decision loader.",

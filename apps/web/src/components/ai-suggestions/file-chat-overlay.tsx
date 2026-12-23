@@ -30,7 +30,6 @@ import {
  * extracts and renders accept/reject cards). That work is Phase E.
  */
 import {
-  createEditorRefBridge,
   executeFolioToolCall,
   FOLIO_AGENT_TOOL_NAMES,
 } from "@stll/folio-agents";
@@ -154,12 +153,18 @@ import {
 } from "@/components/chat/create-document-draft-runtime";
 import { DockedComposerPending } from "@/components/chat/docked-composer";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
-import type { DocxComments } from "@/components/docx/app-docx-editor";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
+import { createDocxAgentBridge } from "@/components/docx/docx-agent-bridge";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { getLiveEditor } from "@/components/live-editor";
+import { isPageEscape } from "@/components/page-escape";
 import { useAIKeyGate } from "@/components/require-ai-key";
+import {
+  type ChatSendDestination,
+  THREAD_MESSAGE,
+} from "@/features/chat/chat-question-reply";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
@@ -728,16 +733,6 @@ const defaultFileChatContextMatterIds = (
   }
   return workspaceId === undefined ? NO_CONTEXT_MATTER_IDS : [workspaceId];
 };
-const EMPTY_DOCX_COMMENTS: DocxComments = [];
-
-const normalizeDocxComments = (
-  comments: DocxComments | null | undefined,
-): DocxComments => {
-  if (comments === null || comments === undefined) {
-    return EMPTY_DOCX_COMMENTS;
-  }
-  return comments;
-};
 
 type FileChatOverlayProps = {
   activeSkillFile?: SkillFileContext | undefined;
@@ -780,16 +775,6 @@ type FileChatOverlayProps = {
    */
   docxEditSafety?: DocxEditSafety | undefined;
   requestDocxEditMode?: (() => Promise<DocxEditModeResult>) | undefined;
-  /**
-   * The host's controlled `DocxEditor` `comments` state. The folio-agents
-   * comment tools (`read_comments`, `add_comment`, `reply_comment`,
-   * `resolve_comment`) drive the editor bridge, whose `getComments` reads this
-   * and whose `setComments` calls {@link onDocxCommentsChange}. Undefined on
-   * surfaces that do not wire the round-trip (the comment tools then read/write
-   * an empty list, matching a document with no host comment state).
-   */
-  docxComments?: DocxComments | undefined;
-  onDocxCommentsChange?: ((comments: DocxComments) => void) | undefined;
   /**
    * Invoked when the user explicitly starts a new thread from the
    * overlay UI. Owners should swap the `chatThreadId` they pass in
@@ -834,8 +819,6 @@ export const FileChatOverlay = ({
   docxEditable,
   docxEditSafety,
   docxEditorRef,
-  docxComments,
-  onDocxCommentsChange,
   onNewThread,
   onActiveDraftChatBound,
   presets,
@@ -861,11 +844,9 @@ export const FileChatOverlay = ({
         <ResolvedFileChatOverlay
           activeFile={{ ...activeFile, fileFieldId }}
           draftPersistence={draftPersistence}
-          docxComments={docxComments}
           docxEditable={docxEditable}
           docxEditSafety={docxEditSafety}
           docxEditorRef={docxEditorRef}
-          onDocxCommentsChange={onDocxCommentsChange}
           onNewThread={onNewThread}
           requestDocxEditMode={requestDocxEditMode}
           workspaceId={workspaceId}
@@ -883,11 +864,9 @@ export const FileChatOverlay = ({
         draftPersistence={draftPersistence}
         activeFile={activeFile}
         chatThreadId={chatThreadId}
-        docxComments={docxComments}
         docxEditable={docxEditable}
         docxEditSafety={docxEditSafety}
         docxEditorRef={docxEditorRef}
-        onDocxCommentsChange={onDocxCommentsChange}
         onActiveDraftChatBound={onActiveDraftChatBound}
         onNewThread={onNewThread}
         presets={presets}
@@ -912,12 +891,10 @@ type ResolvedFileChatOverlayProps = Omit<
 
 const ResolvedFileChatOverlay = ({
   activeFile,
-  docxComments,
   docxEditable,
   docxEditSafety,
   docxEditorRef,
   draftPersistence,
-  onDocxCommentsChange,
   onNewThread,
   requestDocxEditMode,
   workspaceId,
@@ -969,12 +946,10 @@ const ResolvedFileChatOverlay = ({
       activeFile={activeFile}
       chatThreadId={fileThreadBinding.threadId}
       draftPersistence={draftPersistence}
-      docxComments={docxComments}
       docxEditable={docxEditable}
       docxEditSafety={docxEditSafety}
       docxEditorRef={docxEditorRef}
       ensureFileThreadPersisted={ensureFileThreadPersisted}
-      onDocxCommentsChange={onDocxCommentsChange}
       onNewThread={onNewThread}
       requestDocxEditMode={requestDocxEditMode}
       workspaceId={workspaceId}
@@ -1206,9 +1181,7 @@ const FileChatOverlayInner = ({
   docxEditable,
   docxEditSafety,
   docxEditorRef,
-  docxComments,
   ensureFileThreadPersisted,
-  onDocxCommentsChange,
   onActiveDraftChatBound,
   onNewThread,
   presets,
@@ -1259,13 +1232,6 @@ const FileChatOverlayInner = ({
   const getContextMatterIds = useLatestCallback(
     () => latestContextMatterIdsRef.current,
   );
-  // Seeded with the shared empty constant instead of normalizing during
-  // render (the initializer would rebuild and discard the value every
-  // render); the layout effect below fills it before anything reads it.
-  const latestDocxCommentsRef = useRef<DocxComments>(EMPTY_DOCX_COMMENTS);
-  useLayoutSyncEffect(() => {
-    latestDocxCommentsRef.current = normalizeDocxComments(docxComments);
-  }, [docxComments]);
   const hasDocxEditSurface =
     (activeFile !== undefined || activeDraft !== undefined) &&
     docxEditorRef !== undefined;
@@ -1553,7 +1519,7 @@ const FileChatOverlayInner = ({
     workAwaitedAtOpen,
     continuePausedTurn,
     resendLatestMessage,
-    sendIntentOf,
+    sendDestinationOf,
     sendMessage,
     queue,
     stop,
@@ -1574,6 +1540,7 @@ const FileChatOverlayInner = ({
     resolveSecretTarget,
     secretAvailabilityKey,
     handleAskUserSubmit,
+    messageAnswers,
     handleAskUserEditAndRerun,
     handleAlwaysAllow,
     handleApproveForRun,
@@ -1615,9 +1582,11 @@ const FileChatOverlayInner = ({
   });
   const handlePromptSubmit = useLatestCallback(
     async ({
+      destination,
       prompt,
       files,
     }: {
+      destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
@@ -1672,7 +1641,7 @@ const FileChatOverlayInner = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      return await sendMessage(message.value, {
+      return await sendMessage(message.value, destination, {
         body: { runTarget: composer.getRunTarget() },
       });
     },
@@ -1705,8 +1674,13 @@ const FileChatOverlayInner = ({
       turnAbandoned,
     });
 
+  const { placeholder, questionPlaceholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    filePlaceholder,
+  );
   const editorController = useChatEditor({
-    placeholder: filePlaceholder,
+    placeholder,
     threadRef,
   });
   // Focus the composer when the user explicitly starts a new thread,
@@ -1764,26 +1738,15 @@ const FileChatOverlayInner = ({
     return false;
   });
 
-  // Build a folio-agents bridge over the live editor ref plus the host's
-  // controlled `comments` state. Both the read-tool auto-run watcher and the
-  // comment-mutation approval handler drive the same bridge, so `read_comments`
-  // sees the same threads `add_comment` / `reply_comment` / `resolve_comment`
-  // write. Returns null before the editor view mounts. The comments ref is
-  // updated synchronously on writes so back-to-back approved mutations compose
-  // before React commits the parent controlled-state update.
+  // The document tools act on the live editor. Null before it mounts.
   const createFolioAgentBridge = useLatestCallback(() => {
-    const ref = docxEditorRef?.current;
-    if (!ref) {
+    const editor = docxEditorRef?.current;
+    if (!editor) {
       return null;
     }
-    return createEditorRefBridge({
-      ref,
+    return createDocxAgentBridge({
       author: userContext.wordEditAuthorName,
-      getComments: () => latestDocxCommentsRef.current,
-      setComments: (comments) => {
-        latestDocxCommentsRef.current = comments;
-        onDocxCommentsChange?.(comments);
-      },
+      editor,
     });
   });
 
@@ -1999,8 +1962,7 @@ const FileChatOverlayInner = ({
         // Read the ref fresh on every call rather than capturing it in a
         // memo: `docxEditorRef.current` can change identity (remount,
         // editor swap) between when this effect schedules the call and
-        // when it actually runs. `read_comments` reads the host's controlled
-        // comment state through the same bridge the mutation tools write.
+        // when it actually runs.
         const bridge = createFolioAgentBridge();
         if (!bridge) {
           await addToolResult({
@@ -2147,7 +2109,7 @@ const FileChatOverlayInner = ({
       return undefined;
     }
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event)) {
         setPanelOpen(false);
       }
     };
@@ -2187,7 +2149,11 @@ const FileChatOverlayInner = ({
             detached(
               editorController.submit(
                 async ({ files, html }) =>
-                  await handlePromptSubmit({ files, prompt: html }),
+                  await handlePromptSubmit({
+                    destination: THREAD_MESSAGE,
+                    files,
+                    prompt: html,
+                  }),
               ),
               "file-chat-overlay.handoff-send",
             );
@@ -2558,8 +2524,9 @@ const FileChatOverlayInner = ({
         },
       });
       if (!handledReserved) {
-        composer.openDesktopForSend(sendIntentOf(CHAT_MEMBER_SEND_ACTION.send));
-        return await handlePromptSubmit({ prompt, files });
+        const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
+        composer.openDesktopForSend(destination.intent);
+        return await handlePromptSubmit({ destination, prompt, files });
       }
 
       const newThreadMessage = newThreadMessages.at(0);
@@ -2760,9 +2727,10 @@ const FileChatOverlayInner = ({
                   ) {
                     return;
                   }
-                  composer.openDesktopForSend(
-                    sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
+                  const destination = sendDestinationOf(
+                    CHAT_MEMBER_SEND_ACTION.send,
                   );
+                  composer.openDesktopForSend(destination.intent);
                   editorController.setContent(composerStoredMarkdown(prompt));
                   detached(
                     editorController.submit(async (draft) => {
@@ -2783,7 +2751,7 @@ const FileChatOverlayInner = ({
                         );
                         return CHAT_SEND_KEPT;
                       }
-                      return await sendMessage(message.value, {
+                      return await sendMessage(message.value, destination, {
                         body: { runTarget: composer.getRunTarget() },
                       });
                     }),
@@ -2864,6 +2832,7 @@ const FileChatOverlayInner = ({
           emptyPlaceholder={
             <FileChatEmptyPlaceholder
               placeholderAction={filePlaceholderAction}
+              questionPlaceholder={questionPlaceholder}
               sourceLabel={filePlaceholderSourceLabel}
             />
           }

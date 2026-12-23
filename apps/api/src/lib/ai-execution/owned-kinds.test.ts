@@ -2,10 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import {
-  NOT_YET_OWNED_KINDS,
-  OWNED_COMPLETION_KINDS,
-} from "@/api/lib/ai-execution/owned-kinds";
+import { NOT_YET_OWNED_KINDS } from "@/api/lib/ai-execution/local-run-backlog";
+import { OWNED_COMPLETION_KINDS } from "@/api/lib/ai-execution/owned-kinds";
 import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths";
 
 const SOURCE_ROOT = path.resolve(import.meta.dir, "../..");
@@ -66,48 +64,16 @@ describe("which action kinds go through the customer completion owner", () => {
     }
   });
 
-  // The backlog only shrinks: a new completion or agent kind ships owned, or
-  // joins this list in a reviewed diff; an owned kind leaves it.
-  test("pins the kinds a computer can serve that do not go through it yet", () => {
-    expect([...NOT_YET_OWNED_KINDS].toSorted()).toEqual([
-      "bilingual.background",
-      "bilingual.prepare",
-      "bilingual.start",
-      "billing.activity-drafts",
-      "case-law.analysis",
-      "case-law.research-answers",
-      "cells.translate",
-      "chat.background",
-      "chat.send",
-      "contacts.extract-power-of-attorney",
-      "dictation.cleanup",
-      "document-reviews.background",
-      "document-reviews.parties",
-      "document-reviews.propose-positions",
-      "document-reviews.start",
-      "document-translation.background",
-      "document-translation.start",
-      "documents.bounding-boxes",
-      "documents.scan-deadlines",
-      "documents.suggest-name",
-      "editor.autocomplete",
-      "entities.suggest-placements",
-      "flow.background",
-      "flow.start",
-      "list-fact-extraction.background",
-      "list-fact-extraction.start",
-      "list-verification.background",
-      "list-verification.recheck",
-      "list-verification.start",
-      "playbooks.derive-ask",
-      "properties.preview",
-      "report-export.background",
-      "report-export.start",
-      "templates.fill",
-      "templates.prefill",
-      "workflow.background",
-      "workflow.start",
-    ]);
+  // The `local-run-backlog` ratchet keeps the listed kinds from growing, so a
+  // new completion or agent kind ships owned.
+  test("every kind a computer can serve is owned or on the backlog", () => {
+    const owned = new Set<string>(OWNED_COMPLETION_KINDS);
+    expect(
+      Object.entries(ACTION_DESKTOP_PATHS)
+        .filter(([kind, { mode }]) => mode !== "none" && !owned.has(kind))
+        .map(([kind]) => kind)
+        .toSorted(),
+    ).toEqual([...NOT_YET_OWNED_KINDS]);
   });
 
   test("an owned kind's admitting file reaches models only through the owner", () => {

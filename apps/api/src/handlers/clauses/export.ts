@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import { escapeCSV } from "@stll/spreadsheet/csv";
 import { Temporal } from "@stll/time";
 
 import { allOf } from "@/api/db/predicates";
@@ -13,7 +14,6 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { escapeCSV } from "@/api/lib/csv";
 import { resourceIdSchema, uniqueItems } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";

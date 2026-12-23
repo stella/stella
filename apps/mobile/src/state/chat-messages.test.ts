@@ -407,7 +407,7 @@ describe("what a thread shows of a stored message", () => {
 /** A thread of the reader's own that no one else reads. */
 const OWN_THREAD: { access: unknown; authorship: unknown } = {
   access: { type: "owner", sharing: "private" },
-  authorship: { type: "private" },
+  authorship: { type: "owner" },
 };
 
 describe("reading a thread", () => {
@@ -460,7 +460,7 @@ describe("reading a thread", () => {
     ).toEqual(["m0"]);
     // It says who wrote it, so the thread knows those people too.
     expect(older.isOk() ? older.value.authorship : null).toEqual({
-      type: "private",
+      type: "owner",
     });
     expect(calls).toEqual([
       "https://stella.example.com/v1/chat/threads/t%201/messages?workspaceId=matter%201",
@@ -500,7 +500,7 @@ describe("reading a thread", () => {
         },
         // The page names the messages it holds; a2 is not named yet.
         authorship: {
-          type: "shared",
+          type: "members",
           owner,
           authors: [
             { messageId: "q1", author: owner, edit: null, rewrite: null },
@@ -763,7 +763,7 @@ describe("an answer whose turn failed", () => {
     ).toBeUndefined();
   });
 
-  test("the latest page offers to answer the person's message again, on the thread's computer", async () => {
+  test("the latest page offers to answer the person's message again", async () => {
     const page = await latestPage(
       [ASKED, failedAnswer("local_runner_no_computer")],
       LOCAL,
@@ -776,16 +776,7 @@ describe("an answer whose turn failed", () => {
       answerId: "a1",
       messageId: "u1",
       parts: ASKED.parts,
-      runTarget: LOCAL,
     });
-    // A thread on stella's own models names no target.
-    expect(
-      (
-        await latestPage([ASKED, failedAnswer("provider_unavailable")], {
-          kind: "cloud",
-        })
-      )?.retry?.runTarget,
-    ).toBeUndefined();
   });
 
   test("no retry is offered once a later answer did not fail", async () => {

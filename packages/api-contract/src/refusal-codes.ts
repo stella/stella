@@ -4,8 +4,12 @@ import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
 
 import type { ActionAdmissionCode } from "./action-admission";
 import type {
+  SKILL_DRAFT_CONFLICT_CODE,
   SKILL_EXPORT_TOO_LARGE_CODE,
   SKILL_FROM_CHAT_REFUSAL_CODE,
+  SKILL_NAME_TAKEN_CODE,
+  SKILL_NOT_PUBLISHED_CODE,
+  SKILL_NOTHING_TO_PUBLISH_CODE,
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
   SKILL_PROPOSAL_NOT_FOUND_CODE,
@@ -102,10 +106,14 @@ import type { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislati
 import type {
   LIBRARY_COLLECTION_CYCLE_CODE,
   LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE,
+  LIBRARY_COLLECTION_LIMIT_REACHED_CODE,
   LIBRARY_COLLECTION_NOT_FOUND_CODE,
+  LIBRARY_EDITION_CHANGED_CODE,
+  LIBRARY_EDITION_FILES_INCOMPLETE_CODE,
   LIBRARY_EDITION_NOT_FOUND_CODE,
   LIBRARY_SECTION_NOT_FOUND_CODE,
   LIBRARY_SOURCE_EMPTY_CODE,
+  LIBRARY_TITLE_PAGE_UNREADABLE_CODE,
   LIBRARY_UNSUPPORTED_FORMAT_CODE,
   LIBRARY_WORK_NOT_FOUND_CODE,
 } from "./library";
@@ -136,6 +144,7 @@ import type { RecordingTranscriptionRunErrorCode } from "./recording-transcripti
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   ChatLocalRunRefusal,
+  TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "./refusal-constants";
 import type { SellerLogoRefusalCode } from "./seller-logo";
@@ -259,10 +268,14 @@ export type DomainApiRefusalCode =
   | typeof LEGAL_HOLD_ACTIVE
   | typeof LIBRARY_COLLECTION_CYCLE_CODE
   | typeof LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE
+  | typeof LIBRARY_COLLECTION_LIMIT_REACHED_CODE
   | typeof LIBRARY_COLLECTION_NOT_FOUND_CODE
+  | typeof LIBRARY_EDITION_CHANGED_CODE
+  | typeof LIBRARY_EDITION_FILES_INCOMPLETE_CODE
   | typeof LIBRARY_EDITION_NOT_FOUND_CODE
   | typeof LIBRARY_SECTION_NOT_FOUND_CODE
   | typeof LIBRARY_SOURCE_EMPTY_CODE
+  | typeof LIBRARY_TITLE_PAGE_UNREADABLE_CODE
   | typeof LIBRARY_UNSUPPORTED_FORMAT_CODE
   | typeof LIBRARY_WORK_NOT_FOUND_CODE
   | typeof LEGAL_HOLD_REASON_ISSUE_CODE
@@ -280,13 +293,18 @@ export type DomainApiRefusalCode =
   | typeof READER_ANSWER_ANCHOR_MISMATCH_CODE
   | typeof SAVED_SEARCH_NOT_FOUND_ERROR_CODE
   | typeof SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE
+  | typeof SKILL_DRAFT_CONFLICT_CODE
   | typeof SKILL_EXPORT_TOO_LARGE_CODE
+  | typeof SKILL_NAME_TAKEN_CODE
+  | typeof SKILL_NOT_PUBLISHED_CODE
+  | typeof SKILL_NOTHING_TO_PUBLISH_CODE
   | typeof SKILL_PACKAGE_SKILL_NOT_FOUND_CODE
   | typeof SKILL_PROPOSAL_NOT_FOUND_CODE
   | typeof SKILL_PROPOSAL_SELF_REVIEW_CODE
   | typeof SKILL_SOURCE_UNREACHABLE_CODE
   | typeof SSO_SIGN_IN_REQUIRED_CODE
   | typeof STATUTE_LIST_SORT_NEEDS_YEAR_CODE
+  | typeof TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE
   | typeof TIME_ENTRY_RATE_REQUIRED_CODE
   | typeof TIME_ENTRY_REPORT_TOO_LARGE_CODE
   | typeof TWO_FACTOR_SETUP_REQUIRED_CODE;
@@ -463,14 +481,19 @@ export type StructuralApiRefusalCode =
   | "invoice_not_sendable"
   | "invoice_original_unavailable"
   | "invoice_participation_changed"
+  | "invoice_receipt_refunded"
+  | "invoice_refund_unavailable"
   | "invoice_removal_blocked"
   | "invoice_removal_changed"
   | "invoice_removal_reason_required"
+  | "invoice_report_archive_too_large"
+  | "invoice_report_import_unsupported"
   | "invoice_seller_unavailable"
   | "invoice_send_limit"
   | "invoice_send_outcome_unknown"
   | "invoice_send_state_changed"
   | "invoice_total_changed"
+  | "invoice_transition_unavailable"
   | "last_provider_while_required"
   | "legal_source_document_too_large"
   | "legal_source_entity_limit_reached"

@@ -11,6 +11,7 @@ import {
   CATEGORY_NOT_FOUND_ERROR_CODE,
   CLAUSE_LIMIT_ERROR_CODE,
 } from "@stll/api-contract/error";
+import { LIBRARY_COLLECTION_LIMIT_REACHED_CODE } from "@stll/api-contract/library";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
 
@@ -18,6 +19,7 @@ import messages from "@/i18n/langs/en.json";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 
 import {
+  APIError,
   isDisplayableAPIError,
   isPreviewUnavailableError,
   isUnconfirmedWriteError,
@@ -32,6 +34,18 @@ test("letterhead refusals give a recovery action without exposing server wording
   });
   expect(isDisplayableAPIError(error)).toBe(true);
   expect(error.message).toBe(messages.errors.apiCodes.letterheadNotApplied);
+});
+
+test.each([
+  ["invoice_receipt_refunded", messages.billing.refunds.voidFirst],
+  ["invoice_refund_unavailable", messages.billing.refunds.unavailable],
+])("a refund refusal gives the recovery action for %s", (code, message) => {
+  const error = toAPIError({
+    status: 409,
+    value: { code, message: "Server wording" },
+  });
+  expect(isDisplayableAPIError(error)).toBe(true);
+  expect(error.message).toBe(message);
 });
 
 describe("files with no preview", () => {
@@ -139,6 +153,17 @@ describe("transport failures", () => {
     expect(error.message).toBe(expectedMessage);
   });
 
+  test("a request without an answer cannot carry a status", () => {
+    expect(
+      () =>
+        new APIError({
+          status: 503,
+          transportKind: "network",
+          message: "Lost",
+        }),
+    ).toThrow("has no status");
+  });
+
   test("keeps an aborted request distinct from a network failure", () => {
     const error = toAPIError({
       status: 0,
@@ -153,14 +178,16 @@ describe("transport failures", () => {
 });
 
 test.each([
-  ["GET", 200, false],
-  ["GET", 503, true],
-  ["GET", 429, true],
-  ["POST", 503, false],
-  ["POST", 200, false],
+  ["GET", 200, false, 0, messages.errors.api.unknown],
+  ["GET", 401, false, 401, messages.errors.api.unauthorized],
+  ["GET", 503, true, 503, messages.errors.api.serviceUnavailable],
+  ["GET", 504, true, 504, messages.errors.api.serviceUnavailable],
+  ["GET", 429, true, 429, messages.errors.api.rateLimited],
+  ["POST", 503, false, 503, messages.errors.api.serviceUnavailable],
+  ["POST", 200, false, 0, messages.errors.api.unknown],
 ] as const)(
-  "a protocol failure on %s with HTTP %i has bounded retry behavior",
-  (method, httpStatus, retry) => {
+  "a protocol failure on %s with HTTP %i keeps its status and has bounded retry behavior",
+  (method, httpStatus, retry, status, message) => {
     const cause = new ApiProtocolFailure({
       reason: "media",
       method,
@@ -174,7 +201,8 @@ test.each([
       value: null,
       cause,
     });
-    expect(error.message).toBe(messages.errors.api.unknown);
+    expect(error.message).toBe(message);
+    expect(error.status).toBe(status);
     expect(isUnconfirmedWriteError(error)).toBe(false);
     expect(shouldRetryAPIRequest(0, error)).toBe(retry);
     expect(shouldRetryAPIRequest(10, error)).toBe(false);
@@ -285,6 +313,11 @@ test("clause, category and memory refusals tell the user what to do next", () =>
   for (const [status, code, message] of [
     [400, CLAUSE_LIMIT_ERROR_CODE, messages.clauses.limitReached],
     [400, CATEGORY_LIMIT_REACHED_CODE, messages.templates.categoryLimitReached],
+    [
+      409,
+      LIBRARY_COLLECTION_LIMIT_REACHED_CODE,
+      messages.internalLibrary.collectionLimitReached,
+    ],
     [409, "memory_already_everywhere", messages.memory.everywhere.alreadySaved],
     [409, "memory_content_changed", messages.memory.everywhere.changed],
     [409, "memory_not_in_use", messages.memory.everywhere.changed],

@@ -1,20 +1,41 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { READER_COPY_MODES } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
+import type { CitationRun } from "@stll/citations/citation-text";
+import type { QuotationMarks } from "@stll/citations/quotation";
+import {
+  punctuateCitation,
+  selectionCopyText,
+} from "@stll/citations/quoted-copy";
 import { Button } from "@stll/ui/button";
 import { MenuPreviewLayout, PreviewPane } from "@stll/ui/preview-pane";
 
 import type { CopyControlState } from "@/components/copy-control";
-import { previewQuotation } from "@/components/legal-reader/citation-copy.logic";
-import type { QuotationMarks } from "@/components/legal-reader/citation-copy.logic";
-import {
-  punctuateCitation,
-  selectionCopyText,
-} from "@/components/selection-toolbar-copy.logic";
+import { previewQuotation } from "@/components/legal-reader/quotation-preview.logic";
 import { detached } from "@/lib/detached";
+
+type CitedQuote = {
+  citation: string | readonly CitationRun[];
+  /** The source language's quotation marks (`quotationMarksFor`). */
+  marks: QuotationMarks;
+  quote: string;
+};
+
+/** A quotation and its citation as one copy choice writes them. */
+export const citedQuoteText = (
+  { citation, marks, quote }: CitedQuote,
+  mode: ReaderCopyMode,
+): string =>
+  selectionCopyText({
+    citation: punctuateCitation(citation),
+    marks,
+    mode,
+    quote,
+  }).plain;
 
 /**
  * The copy choices for a cited passage, each previewed as the reader hovers
@@ -28,43 +49,36 @@ export const CitationCopyOptions = ({
   marks,
   onCopied,
   quote,
-}: {
-  citation: string;
+  styleLine,
+}: CitedQuote & {
   /** The surface's Copy, which shows the confirmation on its trigger. */
   control: CopyControlState;
-  /** The source language's quotation marks (`quotationMarksFor`). */
-  marks: QuotationMarks;
   /** After a successful copy, so the surface can close and clean up. */
   onCopied: () => void;
-  quote: string;
+  /** The style the citation is written in, at the foot of the preview. */
+  styleLine?: ReactNode;
 }) => {
   const t = useTranslations();
-  const [previewMode, setPreviewMode] = useState<ReaderCopyMode | null>(null);
+  const [previewMode, setPreviewMode] = useState<ReaderCopyMode>(
+    READER_COPY_MODES[0],
+  );
   const previewQuote = previewQuotation(quote);
   const textFor = (mode: ReaderCopyMode, words: string) =>
-    selectionCopyText({
-      citation: punctuateCitation(citation),
-      marks,
-      mode,
-      quote: words,
-    }).plain;
+    citedQuoteText({ citation, marks, quote: words }, mode);
 
   return (
     <MenuPreviewLayout
       preview={
-        // The submenu paints over the pane rather than in it, so its floor
-        // is the viewport's, not the pane's.
-        <PreviewPane
-          className="w-[min(18rem,calc(100vw-9rem))]"
-          overflow="scroll"
-        >
-          {previewMode !== null && (
+        <>
+          <PreviewPane className="w-full" overflow="scroll">
             <p className="text-foreground text-2xs leading-snug whitespace-pre-wrap">
               {textFor(previewMode, previewQuote)}
             </p>
-          )}
-        </PreviewPane>
+          </PreviewPane>
+          {styleLine}
+        </>
       }
+      previewWidth="remaining"
     >
       {READER_COPY_MODES.map((mode) => (
         <Button

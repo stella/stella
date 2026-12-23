@@ -1,4 +1,5 @@
 ---
+import { flutedGlassImageUrl } from "@stll/ui/fluted-glass-artwork";
 import Base from "../layouts/Base.astro";
 import LandingFooter from "./LandingFooter.astro";
 import HomeProductStory from "./HomeProductStory.astro";
@@ -69,13 +70,9 @@ const subtitle = requireLinkedSegment("hero.subtitle", t("hero.subtitle"));
           id="gradient-bg"
         >
           <div
-            id="gradient-light"
-            class="absolute inset-0 dark:opacity-0 transition-opacity duration-500"
-          >
-          </div>
-          <div
-            id="gradient-dark"
-            class="absolute inset-0 opacity-0 dark:opacity-100 transition-opacity duration-500"
+            id="hero-glass"
+            class="absolute inset-0 dark:opacity-50"
+            aria-hidden="true"
           >
           </div>
           {/* Fade completes at 85% of this band so the art is fully resolved
@@ -291,24 +288,15 @@ const subtitle = requireLinkedSegment("hero.subtitle", t("hero.subtitle"));
         class="relative mx-auto max-w-300 overflow-hidden rounded-[2rem] p-8 sm:p-10 lg:p-12"
         style="background: var(--card); border: 1px solid var(--border)"
       >
-        <div
-          class="pointer-events-none absolute inset-0 bg-cover bg-center opacity-100 dark:opacity-28"
-          style="background-image: url('/brand/stella-gradient-1.webp')"
-          aria-hidden="true"
-        >
-        </div>
+        <img
+          alt=""
+          class="pointer-events-none absolute inset-0 size-full dark:opacity-50"
+          src={flutedGlassImageUrl()}
+        />
         <div
           class="pointer-events-none absolute inset-0 dark:hidden"
           style="background:
             linear-gradient(180deg, color-mix(in srgb, var(--color-white) 20%, transparent), color-mix(in srgb, var(--color-white) 34%, transparent))"
-          aria-hidden="true"
-        >
-        </div>
-        <div
-          class="pointer-events-none absolute inset-0 hidden dark:block"
-          style="background:
-            linear-gradient(180deg, color-mix(in srgb, var(--card) 74%, transparent), color-mix(in srgb, var(--card) 88%, transparent));
-            backdrop-filter: blur(2px)"
           aria-hidden="true"
         >
         </div>

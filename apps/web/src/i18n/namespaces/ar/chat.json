@@ -197,6 +197,12 @@
       "externalMcpDescription": "لن يُرسَل سوى المعلومات اللازمة لاستدعاء هذه الأداة.",
       "externalMcpQuestion": "هل يمكن أن ترسل stella هذا الطلب إلى {provider}؟",
       "externalMcpToolQuestion": "هل يمكن أن تشغّل stella الأداة «{tool}» في {provider}؟",
+      "memory": {
+        "noMatter": "لن يُحفظ: لا يوجد ملف لهذه الدردشة",
+        "onlyYou": "ملاحظاتي، تراها أنت وحدك",
+        "replaces": "يحل محل",
+        "savedIn": "يُحفظ في"
+      },
       "searchAllPastChatsDescription": "سيشمل البحث أيضًا دردشاتك المتعلقة بملفات قانونية أخرى.",
       "searchAllPastChatsQuestion": "هل تريد البحث في جميع دردشاتك؟",
       "uploadedDocumentPlaceholder": "(مستند مرفوع)"
@@ -210,6 +216,7 @@
       "noAnswer": "لا إجابة",
       "noOptionsSelected": "لا توجد خيارات محددة لإلغاء تحديدها.",
       "placeholder": "إجابتك",
+      "replyPlaceholder": "اكتب ردك، أو اختر أحد الخيارات أعلاه",
       "rerun": "إعادة التشغيل من هنا",
       "submit": "إرسال الإجابات",
       "waitsForOthers": "بانتظار إجاباتك الأخرى"
@@ -621,7 +628,7 @@
     },
     "makeSkill": {
       "command": "إنشاء مهارة من هذه المحادثة",
-      "drafted": "مسودة المهارة جاهزة. راجعها ثم فعّلها.",
+      "drafted": "مسودة المهارة جاهزة. راجعها ثم انشرها.",
       "drafting": "جارٍ إعداد مسودة مهارة من هذه المحادثة…",
       "emptyThread": "أرسل رسالة أولاً، ثم يمكن إنشاء مهارة من المحادثة.",
       "failed": "تعذّر إنشاء مهارة من هذه المحادثة",
@@ -789,6 +796,16 @@
     "removeSuggestion": "(إزالة)",
     "renameThread": "إعادة تسمية المحادثة",
     "renameUnavailableEmptyThread": "أرسل رسالة أولاً، ثم يمكن إعادة تسمية المحادثة.",
+    "replyKept": {
+      "answerUnconfirmed": "ربما وصلت إجابتك. راجع المحادثة قبل إرسالها مرة أخرى.",
+      "messageRefused": "أُرسلت اختياراتك، لكن رسالتك لم تُرسل",
+      "messageUnconfirmed": "ربما لم يستلم الوكيل رسالتك. راجع إجابته قبل إرسالها مرة أخرى.",
+      "notSent": "لم تُرسل إجابتك. حاول مرة أخرى.",
+      "partialNotTaken": "لا يقبل هذا الإصدار من stella desktop إلا الإجابات عن جميع الأسئلة معًا. حدّث stella desktop أو أجب عن كل سؤال في البطاقة.",
+      "questionClosed": "لم يعد هذا السؤال مفتوحًا، لذلك لم تُرسل إجابتك.",
+      "secretInCard": "تطلب بطاقة معلومة سرية. أدخلها في البطاقة؛ لم تُرسل رسالتك.",
+      "tooLong": "رسالتك أطول من أن تكون إجابة عن هذا السؤال. اختصرها ثم أرسلها مرة أخرى."
+    },
     "requestSecret": {
       "checkingTarget": "جارٍ التحقق من تفاصيل الموصل…",
       "confirmReceiptOnly": "أكّد أن الموصل يجب أن يتلقى إيصالًا فقط.",
@@ -1312,6 +1329,10 @@
     "commentFromEarlierRevision": "كُتب على مراجعة أقدم",
     "comments": "التعليقات",
     "commentsEmpty": "حدّد نصًا للتعليق عليه.",
+    "deleteProposal": "حذف المقترح",
+    "deleteProposalConsequence": "تُحذف تعليقاته معه. لا يمكن التراجع عن هذا الإجراء.",
+    "deleteProposalTitle": "حذف هذا المقترح؟",
+    "exitFullScreen": "إنهاء وضع ملء الشاشة",
     "namesFound": "الأسماء التي عُثر عليها: {names}",
     "noNames": "اكتمل التحقق ولم يُعثر على أسماء",
     "noRevisions": "لا توجد مراجعات بعد",

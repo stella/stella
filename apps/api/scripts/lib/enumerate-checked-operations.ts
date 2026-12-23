@@ -116,6 +116,10 @@ const readMeteringValue = (text: string, node: Expression): unknown => {
   if (node.type === "Literal" && typeof node.value === "string") {
     return node.value;
   }
+  // `satisfies` checks the value and leaves it as written.
+  if (node.type === "TSSatisfiesExpression") {
+    return readMeteringValue(text, node.expression);
+  }
   if (node.type === "ConditionalExpression") {
     return readMeteringValue(text, node.consequent);
   }

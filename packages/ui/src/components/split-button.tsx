@@ -5,10 +5,8 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { Button, BUTTON_CONTENT } from "./button";
 import {
-  SPLIT_BUTTON_PRIMARY_CLASS,
-  SPLIT_BUTTON_ROOT_CLASS,
-  SPLIT_BUTTON_TRIGGER_CLASS,
   SplitButtonChevron,
+  splitButtonClasses,
   type SplitButtonSize,
 } from "./control-face";
 import { Menu, MenuTrigger } from "./menu";
@@ -17,6 +15,8 @@ import { Popover, PopoverTrigger } from "./popover";
 type SplitButtonSharedProps = {
   menuLabel: string;
   primaryDescriptionId?: string;
+  /** What the action does, where its visible text alone would surprise. */
+  primaryTooltip?: string | undefined;
   menuDescriptionId?: string;
   onPrimaryClick: NonNullable<ComponentProps<typeof Button>["onClick"]>;
   menu: ReactNode;
@@ -27,9 +27,12 @@ type SplitButtonSharedProps = {
    * says why on its tooltip, as a disabled primary does.
    */
   menuDisabledReason?: string | undefined;
-  size?: SplitButtonSize;
   className?: string;
-};
+} & (
+  | { variant?: "outline"; size?: SplitButtonSize }
+  /** Beside ghost buttons in a bar: the bar's own `sm` box, no outline. */
+  | { variant: "ghost"; size?: never }
+);
 
 // Rich primary content names itself through `primaryLabel` and says what it
 // shows: a glyph alone gets that name as its tooltip, visible text gets none.
@@ -54,6 +57,15 @@ type SplitButtonProps = SplitButtonSharedProps &
         open?: ComponentProps<typeof Popover>["open"];
         onOpenChange?: ComponentProps<typeof Popover>["onOpenChange"];
       }
+    | {
+        /**
+         * The caller places, focuses and closes `menu` itself, for a surface
+         * that must leave the page's text selection alone.
+         */
+        surface: "hosted";
+        open: boolean;
+        onOpenChange: (open: boolean) => void;
+      }
   );
 
 /**
@@ -73,9 +85,11 @@ export const SplitButton = (props: SplitButtonProps) => {
     menu,
     primaryDisabledReason,
     menuDisabledReason,
+    variant = "outline",
     size = "md",
     className,
   } = props;
+  const classes = splitButtonClasses(variant, size);
   // Supplying a reason prop opts into focus retention as its value changes.
   const primaryState = Object.hasOwn(props, "primaryDisabledReason")
     ? {
@@ -87,7 +101,7 @@ export const SplitButton = (props: SplitButtonProps) => {
     props.menuDisabled === true || menuDisabledReason !== undefined;
   const triggerButton = (
     <Button
-      className={SPLIT_BUTTON_TRIGGER_CLASS[size]}
+      className={classes.trigger}
       {...(Object.hasOwn(props, "menuDisabledReason")
         ? { disabled: menuDisabled, disabledReason: menuDisabledReason }
         : {})}
@@ -96,38 +110,75 @@ export const SplitButton = (props: SplitButtonProps) => {
       variant="ghost"
     />
   );
-  const controls = (
+  const renderControls = (trigger: ReactNode) => (
     <div
-      className={cn(SPLIT_BUTTON_ROOT_CLASS, className)}
-      data-size={size}
+      className={cn(classes.root, className)}
+      data-variant={variant}
+      data-size={variant === "ghost" ? "sm" : size}
       data-slot="split-button"
     >
       <Button
         aria-describedby={primaryDescriptionId}
         aria-label={primaryLabel}
-        className={SPLIT_BUTTON_PRIMARY_CLASS[size]}
+        className={classes.primary}
         {...primaryState}
         onClick={onPrimaryClick}
         size="sm"
         tooltip={
           props.primaryContent === BUTTON_CONTENT.icon
             ? primaryLabel
-            : undefined
+            : props.primaryTooltip
         }
         variant="ghost"
       >
         {children}
       </Button>
-      {props.surface === "popover" ? (
-        <PopoverTrigger
-          aria-describedby={menuDescriptionId}
-          aria-label={menuLabel}
-          disabled={menuDisabled}
-          render={triggerButton}
-        >
-          <SplitButtonChevron />
-        </PopoverTrigger>
-      ) : (
+      {trigger}
+    </div>
+  );
+  if (props.surface === "hosted") {
+    const { onOpenChange, open } = props;
+    return (
+      <>
+        {renderControls(
+          <Button
+            aria-describedby={menuDescriptionId}
+            aria-expanded={open}
+            aria-label={menuLabel}
+            className={classes.trigger}
+            data-popup-open={open ? "" : undefined}
+            onClick={() => onOpenChange(!open)}
+            size="sm"
+            tooltip={menuLabel}
+            variant="ghost"
+          >
+            <SplitButtonChevron />
+          </Button>,
+        )}
+        {menu}
+      </>
+    );
+  }
+  if (props.surface === "popover") {
+    return (
+      <Popover onOpenChange={props.onOpenChange} open={props.open}>
+        {renderControls(
+          <PopoverTrigger
+            aria-describedby={menuDescriptionId}
+            aria-label={menuLabel}
+            disabled={menuDisabled}
+            render={triggerButton}
+          >
+            <SplitButtonChevron />
+          </PopoverTrigger>,
+        )}
+        {menu}
+      </Popover>
+    );
+  }
+  return (
+    <Menu onOpenChange={props.onOpenChange} open={props.open}>
+      {renderControls(
         <MenuTrigger
           aria-describedby={menuDescriptionId}
           aria-label={menuLabel}
@@ -135,21 +186,8 @@ export const SplitButton = (props: SplitButtonProps) => {
           render={triggerButton}
         >
           <SplitButtonChevron />
-        </MenuTrigger>
+        </MenuTrigger>,
       )}
-    </div>
-  );
-  if (props.surface === "popover") {
-    return (
-      <Popover onOpenChange={props.onOpenChange} open={props.open}>
-        {controls}
-        {menu}
-      </Popover>
-    );
-  }
-  return (
-    <Menu onOpenChange={props.onOpenChange} open={props.open}>
-      {controls}
       {menu}
     </Menu>
   );

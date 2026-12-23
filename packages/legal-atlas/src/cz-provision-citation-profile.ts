@@ -41,6 +41,7 @@ const sb = (number: number, year: number): WorkIdentifier => ({
 
 /** The day 89/2012 Sb. replaced 40/1964 Sb. */
 const RECODIFICATION = "2014-01-01";
+const CIVIL_CODE_ABBREVIATIONS = ["obč. zák.", "obč.zák.", "obč. zák"] as const;
 
 /** The day 91/2012 Sb. replaced 97/1963 Sb. */
 const PRIVATE_INTERNATIONAL_LAW_RECODIFICATION = "2014-01-01";
@@ -218,6 +219,18 @@ export const CZ_PROFILE = {
     "do",
     "z",
   ],
+  sharedNameGrammar: {
+    currentLawWords: ["nyní", "aktuálně", "dnes", "v současné době"],
+    pageTerms: ["s.", "str."],
+    inLegalWriting: [
+      {
+        spellings: CIVIL_CODE_ABBREVIATIONS,
+        identifier: CZE.civilCode.work,
+        citedFrom: RECODIFICATION,
+      },
+    ],
+  },
+
   versionGrammar: {
     dateStatements: [
       { prefix: "ve znění účinném do", relation: "until" },
@@ -225,6 +238,7 @@ export const CZ_PROFILE = {
       { prefix: "ve znění účinném od", relation: "from" },
     ],
     amendmentPrefixes: ["ve znění zákona č.", "ve znění novely č."],
+    amendmentStems: ["novel", "doplněn", "vložen", "změněn", "znění"],
     currentVersionMarkers: [
       "ve znění pozdějších předpisů",
       "v platném znění",
@@ -344,7 +358,7 @@ export const CZ_PROFILE = {
     }),
     { spellings: ["OZ64"], identifier: sb(40, 1964) },
     ...priorWindowed({
-      spellings: ["obč. zák.", "obč.zák.", "obč. zák"],
+      spellings: CIVIL_CODE_ABBREVIATIONS,
       older: sb(141, 1950),
       olderFrom: CIVIL_CODES_1951,
       newer: sb(40, 1964),

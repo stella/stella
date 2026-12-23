@@ -13,6 +13,10 @@ import {
 } from "@stll/api-contract/chat-context-notice";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
+  CHAT_LOCAL_RUN_QUESTION_TOOL,
+  localRunQuestionResultContent,
+} from "@stll/api-contract/chat-local-run-question";
+import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
   closedLocalRunRequest,
@@ -20,6 +24,7 @@ import {
 import { CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
   CHAT_TURN_STEERING_EVENT,
@@ -37,6 +42,9 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
+import { answerBlocks } from "./chat-answer";
+import type { AnswerBlock } from "./chat-answer";
+import { toChatEntry } from "./chat-messages";
 import { queuesInstead } from "./chat-queue";
 import { createTurnRecovery } from "./chat-recovery";
 import {
@@ -349,6 +357,88 @@ describe("what the run on the person's computer asks", () => {
     );
   });
 
+  test("keeps the person's answer to its question, live and once stored", () => {
+    const questionCall = "local:run-1:item_ask";
+    const law = {
+      id: "law",
+      header: "Governing law",
+      prompt: "Which law governs the lease?",
+      options: [{ label: "Czech", description: "" }],
+      allowsFreeText: true,
+      multiSelect: false,
+      secret: false,
+    };
+    const key = { ...law, id: "key", prompt: "The key?", secret: true };
+    const request = {
+      requestId: "00000000-0000-7000-8000-0000000000a2",
+      toolCallId: questionCall,
+      status: "resolved",
+      ask: { kind: "question", questions: [law, key] },
+    } as const satisfies ChatLocalRunRequest;
+    const content = localRunQuestionResultContent([law, key], {
+      law: ["Austrian law, in German"],
+      key: ["open sesame"],
+    });
+    const live = reduce(
+      parsed([
+        ...asking.slice(0, 2),
+        {
+          type: "TOOL_CALL_START",
+          toolCallId: questionCall,
+          toolCallName: CHAT_LOCAL_RUN_QUESTION_TOOL,
+        },
+        restated(request),
+        { type: "TOOL_CALL_END", toolCallId: questionCall },
+        {
+          type: "TOOL_CALL_RESULT",
+          messageId: "result",
+          toolCallId: questionCall,
+          content,
+        },
+        ...finishing,
+      ]),
+    );
+    const answered: AnswerBlock = {
+      type: "asked",
+      key: questionCall,
+      questions: [
+        {
+          key: "law",
+          question: law.prompt,
+          answers: ["Austrian law, in German"],
+        },
+        {
+          key: "key",
+          question: key.prompt,
+          answers: ["[secret answer]"],
+          secret: true,
+        },
+      ],
+      reply: null,
+    };
+    const shown = answerEntry(live, "2026-10-20T10:00:00.000Z").blocks;
+    expect(shown).toContainEqual(answered);
+    expect(JSON.stringify(shown)).not.toContain("open sesame");
+    // The stored message, whose metadata keeps the same requests.
+    const stored = toChatEntry({
+      id: ANSWER_ID,
+      role: "assistant",
+      createdAt: "2026-10-20T10:00:00.000Z",
+      metadata: { [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: [request] },
+      parts: [
+        {
+          type: "tool-call",
+          id: questionCall,
+          name: CHAT_LOCAL_RUN_QUESTION_TOOL,
+          arguments: "{}",
+          state: "complete",
+          output: content,
+        },
+      ],
+    });
+    expect(stored?.blocks).toEqual([answered]);
+  });
+
   test("a restatement that does not read names no request, and a start without one opens text", () => {
     const live = reduce(parsed([...asking, restated(approval)]));
     const unread = applyChatEvent(
@@ -611,6 +701,29 @@ describe("drawing an answer from its events", () => {
     ]);
   });
 
+  test("a message the person steered the turn with shows as it streams, as it does once stored", () => {
+    const text = "Also check the annex.";
+    const [head, tail] = [`{"text":"Also`, ` check the annex."}`];
+    const blocks = answerBlocks(
+      reduce([
+        {
+          type: "TOOL_CALL_START",
+          toolCallId: "steer_1",
+          toolCallName: CHAT_LOCAL_RUN_STEER_TOOL,
+        },
+        { type: "TOOL_CALL_ARGS", toolCallId: "steer_1", delta: head },
+        { type: "TOOL_CALL_ARGS", toolCallId: "steer_1", delta: tail },
+        { type: "TOOL_CALL_END", toolCallId: "steer_1" },
+        {
+          type: "TOOL_CALL_RESULT",
+          toolCallId: "steer_1",
+          content: '{"status":"delivered"}',
+        },
+      ]).parts,
+    );
+    expect(blocks).toMatchObject([{ type: "steered", text }]);
+  });
+
   test("a subagent still open when the run fails or is stopped reads as stopped, and one waiting for the person stays open", () => {
     const open = (
       id: string,
@@ -717,13 +830,8 @@ describe("drawing an answer from its events", () => {
 
 describe("answering the latest message again", () => {
   const PARTS = [{ type: "text", content: "Which leases end this year?" }];
-  const LOCAL = {
-    kind: "local",
-    harness: "codex",
-    model: "gpt-5-codex",
-  } as const;
 
-  test("sends the stored message back as a regeneration, on the thread's computer", () => {
+  test("sends the stored message back as a regeneration; the server knows where the thread runs", () => {
     const body = chatRegenerateBody({
       anonymized: false,
       matterId: undefined,
@@ -731,7 +839,6 @@ describe("answering the latest message again", () => {
         answerId: ANSWER_ID,
         messageId: MESSAGE_ID,
         parts: PARTS,
-        runTarget: LOCAL,
       },
       runId: "run-2",
       threadId: THREAD_ID,
@@ -740,7 +847,6 @@ describe("answering the latest message again", () => {
       threadId: THREAD_ID,
       runId: "run-2",
       sendMode: "rawOverride",
-      runTarget: LOCAL,
       message: { id: MESSAGE_ID, role: "user", parts: PARTS },
       turnIntent: "regenerate",
     });
@@ -749,7 +855,7 @@ describe("answering the latest message again", () => {
     expect(body.messages).toEqual([{ id: MESSAGE_ID, role: "user" }]);
   });
 
-  test("names no target for a thread on stella's own models", () => {
+  test("keeps a matter and anonymization", () => {
     expect(
       chatRegenerateBody({
         anonymized: true,
@@ -758,7 +864,6 @@ describe("answering the latest message again", () => {
           answerId: ANSWER_ID,
           messageId: MESSAGE_ID,
           parts: PARTS,
-          runTarget: undefined,
         },
         runId: "run-2",
         threadId: THREAD_ID,
@@ -1235,7 +1340,6 @@ describe("a send whose response is lost", () => {
         answerId: ANSWER_ID,
         messageId: MESSAGE_ID,
         parts: [],
-        runTarget: undefined,
       },
       runId: "run-2",
       signal: new AbortController().signal,

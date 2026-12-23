@@ -2,7 +2,7 @@ import { createRef } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -19,11 +19,12 @@ import { createWebTestEnvironment } from "../../../../tests/environment.test-fix
 GlobalRegistrator.register({ url: "https://app.example.test/workspaces" });
 const testEnvironment = createWebTestEnvironment({ file: import.meta.path });
 testEnvironment.setEnvIfAbsent("VITE_API_URL", "https://api.example.test");
-const { act, cleanup, fireEvent, render } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { stellaToast } = await import("@stll/ui/toast");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ActionCapabilitiesProvider } =
@@ -38,12 +39,18 @@ const { locateSelection } =
   await import("@/components/pdf/annotations/document-mark-anchor.logic");
 const { DETACHED_REASON, placeMark } =
   await import("@stll/api-contract/pdf-mark-placement");
-const { DocumentCommentPreview } =
+const { DocumentCommentPreview, DocumentMarkBar } =
   await import("@/components/pdf/annotations/document-mark-bar");
 const { DOCUMENT_MARK_BOX_ATTRIBUTE, DocumentMarkBoxes } =
   await import("@/components/pdf/annotations/document-mark-boxes");
 const { DocumentMarksPanel } =
   await import("@/components/pdf/annotations/document-marks-panel");
+const { documentAnnotationsOptions } =
+  await import("@/components/pdf/annotations/document-annotations-query");
+const { useDocumentMarks } =
+  await import("@/components/pdf/annotations/use-document-marks");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
 
 const LINE_ONE = "The seller shall";
 const LINE_TWO = "deliver the goods.";
@@ -78,6 +85,7 @@ Object.defineProperty(Range.prototype, "getClientRects", {
 });
 
 afterEach(async () => {
+  mock.restore();
   document.getSelection()?.removeAllRanges();
   await act(async () => cleanup());
 });
@@ -103,8 +111,14 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const Providers = ({ children }: { children: ReactNode }) => (
-  <QueryClientProvider client={new QueryClient()}>
+const Providers = ({
+  children,
+  client,
+}: {
+  children: ReactNode;
+  client?: InstanceType<typeof QueryClient>;
+}) => (
+  <QueryClientProvider client={client ?? new QueryClient()}>
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <ActionCapabilitiesProvider
@@ -471,6 +485,17 @@ test("a placed mark is drawn on its page, a detached one is listed with its quot
   if (remove !== undefined) {
     fireEvent.click(remove);
   }
+  const dialog = view.getByRole("alertdialog", {
+    name: messages.common.deleteCommentTitle,
+  });
+  expect(removed).toEqual([]);
+  await act(async () => {
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: messages.common.deleteComment,
+      }),
+    );
+  });
   expect(removed).toEqual(["mark-1"]);
 });
 
@@ -596,3 +621,146 @@ test("findDocumentMarkAtPoint reads at most one layer rect regardless of mark co
   ).toBe("p1-mark-5");
   expect(rectReads).toBe(1);
 });
+
+const READER = {
+  activeOrganizationId: "org-marks",
+  email: "reader@example.test",
+  id: "user-1",
+  image: null,
+  name: "Reader",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+const DOCUMENT = {
+  entityId: "0199a3c4-5b6d-7e8f-9a0b-000000001001",
+  fieldId: "0199a3c4-5b6d-7e8f-9a0b-000000001002",
+  workspaceId: "0199a3c4-5b6d-7e8f-9a0b-000000001003",
+};
+
+type MarkSurface = "panel" | "bar";
+const MARK_SURFACES = [
+  { surface: "panel" },
+  { surface: "bar" },
+] as const satisfies { surface: MarkSurface }[];
+
+/** The document's stored marks, on one of the surfaces that delete them. */
+const StoredMarks = ({ surface }: { surface: MarkSurface }) => {
+  const rootRef = createRef<HTMLDivElement>();
+  const stored = useDocumentMarks({
+    ...DOCUMENT,
+    file: undefined,
+    pageSource: "document",
+  });
+  const { placement } = markOn({});
+  const marks = {
+    ...stored,
+    marks: stored.marks.map((mark) => ({ ...mark, placement })),
+  };
+  const mark = marks.marks.at(0);
+  if (surface === "panel") {
+    return (
+      <DocumentMarksPanel
+        activeId={null}
+        composing={null}
+        marks={marks}
+        onActivate={() => undefined}
+        onClose={() => undefined}
+        onComposed={() => undefined}
+      />
+    );
+  }
+  return (
+    <>
+      <div ref={rootRef}>
+        <DocumentMarkBoxes
+          active={null}
+          hovered={null}
+          marks={marks.marks}
+          viewport={{
+            convertToViewportPoint: (x: number, y: number) => [x, 1000 - y],
+          }}
+        />
+      </div>
+      {mark ? (
+        <DocumentMarkBar
+          mark={mark}
+          marks={marks}
+          onAttach={() => undefined}
+          onClose={() => undefined}
+          onOpenComments={() => undefined}
+          rootRef={rootRef}
+        />
+      ) : null}
+    </>
+  );
+};
+
+test.each(MARK_SURFACES)(
+  "a comment whose delete failed is back on the $surface, with a message that says so",
+  async ({ surface }) => {
+    const { placement: _placement, ...row } = markOn({
+      fieldId: DOCUMENT.fieldId,
+      id: toSafeId<"legalReaderAnnotation">(
+        "0199a3c4-5b6d-7e8f-9a0b-000000001004",
+      ),
+    });
+    const refused = Promise.withResolvers<Response>();
+    const methods: string[] = [];
+    spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const { method } = new Request(input, init);
+          methods.push(method);
+          return method === "DELETE"
+            ? await refused.promise
+            : Response.json({ items: [row], limit: 100, nextCursor: null });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+    const client = new QueryClient();
+    client.setQueryData(
+      documentAnnotationsOptions({
+        ...DOCUMENT,
+        viewer: {
+          organizationId: READER.activeOrganizationId,
+          userId: READER.id,
+        },
+      }).queryKey,
+      [row],
+    );
+    const view = render(
+      <Providers client={client}>
+        <AuthenticatedUserProvider user={READER}>
+          <StoredMarks surface={surface} />
+        </AuthenticatedUserProvider>
+      </Providers>,
+    );
+    const deleteButton = async () =>
+      await view.findByRole("button", { name: messages.common.delete });
+    fireEvent.click(await deleteButton());
+    fireEvent.click(
+      await view.findByRole("button", { name: messages.common.deleteComment }),
+    );
+    await waitFor(() => {
+      expect(methods).toEqual(["DELETE"]);
+      expect(
+        view.queryByRole("button", { name: messages.common.delete }) === null,
+      ).toBe(true);
+    });
+
+    await act(async () => {
+      refused.resolve(
+        Response.json({ message: "Unavailable" }, { status: 503 }),
+      );
+    });
+    expect(await deleteButton()).toBeTruthy();
+    await waitFor(() => expect(methods).toEqual(["DELETE", "GET"]));
+    expect(toast.mock.calls).toMatchObject([
+      [{ title: messages.legalReader.annotations.deleteFailed }],
+    ]);
+    client.clear();
+  },
+);

@@ -1,0 +1,7 @@
+# Recording a revision of a library edition with its files
+
+Generated from `scripts/ownership/library-revision-write.ts`. See [Module ownership](../module-ownership.md).
+
+| Capability                                                                          | Owner                                        | Enforcement                                                                  | Summary                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `library-revision-write` — Recording a revision of a library edition with its files | `apps/api/src/lib/library/revision-files.ts` | write `libraryRevisions.revisionNumber` in an insert, update or conflict set | A later revision is built from the files the earlier one lists, so a revision stored without its complete list loses text. recordLibraryRevision stores the revision, its files and its reading job as one. |

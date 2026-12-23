@@ -870,3 +870,77 @@ test("an entry saved on a retry also lets later time start from the template", a
   expect(afternoon.id).toBe(item.id);
   expect(result.current.narratives.editFor(afternoon).narrative).toBe(template);
 });
+
+test.each([
+  { reason: "missingRate", message: "batchMissingRate" },
+  {
+    reason: "missingRateAskAdministrator",
+    message: "batchMissingRateAskAdministrator",
+  },
+  { reason: "other", message: "batchFailed" },
+] as const)(
+  "a batch refused for $reason says what to do and stays editable",
+  async ({ reason, message }) => {
+    mockIPC(async (command) => {
+      switch (command) {
+        case "time_entry_candidates":
+          return CANDIDATES;
+        case "time_entry_resolve_matters":
+          return [];
+        case "activity_get_matter_learning":
+          return { type: "unavailable" };
+        case "time_entry_day_entries":
+          return { entries: [], forgotten: [] };
+        case "time_entry_submit_batch_confirmed":
+          throw Object.assign(new Error("batch refused"), {
+            type: "rejected",
+            reason,
+          });
+        default:
+          return null;
+      }
+    });
+    const { result } = testing.renderHook(
+      () =>
+        useActivityDaySession({
+          onOpenDayTime: noop,
+          onReviewStatusChange: noop,
+          snapshot: {
+            ...SNAPSHOT,
+            segments: [
+              {
+                appIdentifier: "com.example.editor",
+                appName: "Example Editor",
+                matterId: MATTER.id,
+                start: "2026-10-07T09:00:00Z",
+                end: "2026-10-07T09:30:00Z",
+              },
+            ],
+          },
+        }),
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <DesktopIntlProvider language="en" messages={defaultMessages}>
+            {children}
+          </DesktopIntlProvider>
+        ),
+      },
+    );
+    await testing.waitFor(() => {
+      expect(result.current.matching).toBe(false);
+      expect(result.current.review.reviewItems).toHaveLength(1);
+    });
+    const item =
+      result.current.review.reviewItems.at(0) ??
+      panic("The day has one review row");
+    testing.act(() => {
+      result.current.acceptance(noop).accept(item);
+    });
+    await testing.waitFor(() => {
+      expect(result.current.errorMessage).toBe(
+        defaultMessages.activity[message],
+      );
+    });
+    expect(result.current.submission.type).toBe("editing");
+  },
+);

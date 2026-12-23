@@ -687,10 +687,17 @@ const userFileScopeCheck = sql`(
   ${chatDerivedThreadWriteCheck(sql`user_files.thread_id`)}
 )`;
 
+// A chat file goes when its uploader removes it, or with its thread, which only
+// the thread's owner deletes: the owner may delete any member's file in it.
+const userFileDeleteCheck = sql`(
+  ${userFileScopeCheck} OR
+  ${chatDerivedThreadScopeCheck(sql`user_files.thread_id`)}
+)`;
+
 // A chat file is read with its thread: by the thread's owner and by whoever a
-// share of the thread covers. Only the owner uploads to a thread
-// (`user_insert` requires the writer to own it), so no clause names an
-// uploader. Every write stays the owner's.
+// share of the thread covers. The owner and co-workers upload to a thread, so
+// no clause names an uploader. Its uploader alone changes a file
+// (`userFileScopeCheck`); `userFileDeleteCheck` says who deletes it.
 const userFileReadCheck = chatDerivedThreadReadCheck(sql`user_files.thread_id`);
 
 type EntityFeaturePolicyOptions = {
@@ -1318,7 +1325,7 @@ export const userFilePolicies = () => [
   p.pgPolicy("user_delete", {
     for: "delete",
     to: stella,
-    using: userFileScopeCheck,
+    using: userFileDeleteCheck,
   }),
 ];
 
@@ -2382,6 +2389,49 @@ export const skillBuildPolicies = () => [
   }),
 ];
 
+const skillBlindTestOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.skill_blind_tests'::regclass)`;
+/** The author alone, and only while they can open the matter. */
+const skillBlindTestCheck = sql`(${organizationCheck} AND ${userCheck} AND ${workspaceCheck})`;
+const skillBlindTestInsertCheck = sql`(
+  ${organizationCheck} AND ${userCheck} AND ${workspaceCheck}
+  AND EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_blind_tests.skill_id
+      AND s.organization_id = skill_blind_tests.organization_id
+  )
+)`;
+
+export const skillBlindTestPolicies = () => [
+  // The expiry sweep and the account deletion run as the owner.
+  p.pgPolicy("skill_blind_test_owner", {
+    for: "all",
+    to: "public",
+    using: skillBlindTestOwner,
+    withCheck: skillBlindTestOwner,
+  }),
+  p.pgPolicy("skill_blind_test_select", {
+    for: "select",
+    to: stella,
+    using: skillBlindTestCheck,
+  }),
+  p.pgPolicy("skill_blind_test_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: skillBlindTestInsertCheck,
+  }),
+  p.pgPolicy("skill_blind_test_update", {
+    for: "update",
+    to: stella,
+    using: skillBlindTestCheck,
+    withCheck: skillBlindTestCheck,
+  }),
+  p.pgPolicy("skill_blind_test_delete", {
+    for: "delete",
+    to: stella,
+    using: skillBlindTestCheck,
+  }),
+];
+
 export const agentSkillPolicies = () => [
   p.pgPolicy("agent_skill_select", {
     for: "select",
@@ -2427,6 +2477,64 @@ export const agentSkillResourcePolicies = () => [
     for: "delete",
     to: stella,
     using: agentSkillChildWriteCheck("agent_skill_resources"),
+  }),
+];
+
+/**
+ * A draft is readable by whoever can see its skill and written by whoever may
+ * edit it, like the skill's own files. Discarding or publishing empties it;
+ * the row itself goes only with the skill, so nothing may delete it.
+ */
+export const agentSkillDraftPolicies = () => [
+  p.pgPolicy("agent_skill_draft_select", {
+    for: "select",
+    to: stella,
+    using: agentSkillChildVisibleCheck("agent_skill_drafts"),
+  }),
+  p.pgPolicy("agent_skill_draft_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: agentSkillChildWriteCheck("agent_skill_drafts"),
+  }),
+  p.pgPolicy("agent_skill_draft_update", {
+    for: "update",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_drafts"),
+    withCheck: agentSkillChildWriteCheck("agent_skill_drafts"),
+  }),
+];
+
+const agentSkillDraftFileOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_draft_files'::regclass)`;
+
+export const agentSkillDraftFilePolicies = () => [
+  // The triggers that keep a deleted file's draft and its original run as the
+  // table's owner; forced row security would hide every row from them.
+  p.pgPolicy("agent_skill_draft_files_owner_access", {
+    for: "all",
+    to: "public",
+    using: agentSkillDraftFileOwnerCheck,
+    withCheck: agentSkillDraftFileOwnerCheck,
+  }),
+  p.pgPolicy("agent_skill_draft_file_select", {
+    for: "select",
+    to: stella,
+    using: agentSkillChildVisibleCheck("agent_skill_draft_files"),
+  }),
+  p.pgPolicy("agent_skill_draft_file_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: agentSkillChildWriteCheck("agent_skill_draft_files"),
+  }),
+  p.pgPolicy("agent_skill_draft_file_update", {
+    for: "update",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_draft_files"),
+    withCheck: agentSkillChildWriteCheck("agent_skill_draft_files"),
+  }),
+  p.pgPolicy("agent_skill_draft_file_delete", {
+    for: "delete",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_draft_files"),
   }),
 ];
 

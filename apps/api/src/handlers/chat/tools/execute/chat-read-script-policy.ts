@@ -68,6 +68,9 @@ export const CHAT_READ_SCRIPT_POLICY = {
   read_guidance: "script",
   search_boe_legislation: "direct-only",
   lookup_business_registry: "direct-only",
+  // Its results are the memories the answer shows as chips, which read a
+  // call of its own.
+  search_memory: "direct-only",
 } as const satisfies ChatReadScriptPolicyMap;
 
 type DirectOnlyChatReadToolName = {
@@ -86,12 +89,28 @@ export type ChatScriptReadToolName = Exclude<
 
 /**
  * The direct tool that offers each `direct-only` read in chat. A skill that
- * requires the read is available wherever that tool is offered.
+ * requires the read is available wherever that tool is offered. A read named
+ * after itself is projected from the registry (`buildChatDirectReadTools`);
+ * another name is a hand-written tool.
  */
 export const DIRECT_ONLY_CHAT_READ_TOOLS = {
   search_boe_legislation: "boe_search_legislation",
   lookup_business_registry: "business_registry_lookup",
+  search_memory: "search_memory",
 } as const satisfies Record<DirectOnlyChatReadToolName, string>;
+
+/** The `direct-only` reads whose direct tool is the registry's projection. */
+export type ProjectedDirectReadToolName = {
+  [
+    TName in DirectOnlyChatReadToolName
+  ]: (typeof DIRECT_ONLY_CHAT_READ_TOOLS)[TName] extends TName ? TName : never;
+}[DirectOnlyChatReadToolName];
+
+/** The names of `ProjectedDirectReadToolName`, for the generated chat policy. */
+export const projectedDirectReadToolNames = (): readonly string[] =>
+  Object.entries(DIRECT_ONLY_CHAT_READ_TOOLS).flatMap(([name, directTool]) =>
+    directTool === name ? [name] : [],
+  );
 
 const CHAT_READ_SCRIPT_POLICY_BY_NAME: Readonly<
   Record<string, ChatReadScriptPolicy | undefined>

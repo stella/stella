@@ -227,29 +227,20 @@ describe("the edit's draft", () => {
 
 describe("the edit's request", () => {
   const PARTS = [{ type: "text", content: "New words" }];
-  const LOCAL = {
-    kind: "local",
-    harness: "codex",
-    model: "gpt-5-codex",
-    approvals: "ask",
-    reasoningEffort: null,
-  } as const;
 
-  test("sends the message under its own id, cut there, on the thread's computer", () => {
+  test("sends the message under its own id, cut there; the server knows where the thread runs", () => {
     const body = chatEditBody({
       anonymized: false,
       matterId: undefined,
       messageId: MESSAGE_ID,
       parts: PARTS,
       runId: "run-3",
-      runTarget: LOCAL,
       threadId: THREAD_ID,
     });
     expect(body.forwardedProps).toEqual({
       threadId: THREAD_ID,
       runId: "run-3",
       sendMode: "rawOverride",
-      runTarget: LOCAL,
       message: { id: MESSAGE_ID, role: "user", parts: PARTS },
       turnIntent: "edit",
       truncateAfterMessageId: MESSAGE_ID,
@@ -259,7 +250,7 @@ describe("the edit's request", () => {
     expect(body.messages).toEqual([{ id: MESSAGE_ID, role: "user" }]);
   });
 
-  test("names no target for a cloud chat, and keeps a matter and anonymization", () => {
+  test("keeps a matter and anonymization", () => {
     expect(
       chatEditBody({
         anonymized: true,
@@ -267,7 +258,6 @@ describe("the edit's request", () => {
         messageId: MESSAGE_ID,
         parts: PARTS,
         runId: "run-3",
-        runTarget: undefined,
         threadId: THREAD_ID,
       }).forwardedProps,
     ).toEqual({

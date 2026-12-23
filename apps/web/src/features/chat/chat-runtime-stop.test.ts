@@ -20,6 +20,7 @@ import {
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { getDesktopLaunch } from "@/features/chat/desktop-launch";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import * as desktopBridge from "@/lib/desktop-bridge";
@@ -258,6 +259,14 @@ const tick = async (times = 20) => {
   }
 };
 
+/** How long a message takes to reach the server is the client's business. */
+const waitForChats = async (server: Server, count: number) => {
+  await waitFor(() => (server.chats.length >= count ? true : undefined), {
+    description: `the server to receive chat request ${count}`,
+  });
+  expect(server.chats).toHaveLength(count);
+};
+
 type Page = { errors: Error[]; reloads: number; runtime: ChatRuntime };
 
 const waitForStopReload = async (page: Page) => {
@@ -276,6 +285,7 @@ const openPage = (): Page => {
     errors,
     reloads: 0,
     runtime: createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -451,16 +461,15 @@ describe("the composer's Stop", () => {
     const server = installServer([TURN_A, TURN_B]);
     const page = openPage();
     const firstSent = send(page, "018f0000-0000-7000-8000-000000000003");
-    await tick();
+    await waitForChats(server, 1);
     page.runtime.stop();
-    await tick();
+    await server.cancelsReceived(1);
     // The server finished the turn before the stop reached it, and the user
     // sent the next message.
     server.chats[0]?.end();
     await tick();
     const secondSent = send(page, "018f0000-0000-7000-8000-000000000004");
-    await tick();
-    expect(server.chats).toHaveLength(2);
+    await waitForChats(server, 2);
 
     server.cancels[0]?.answer.resolve(settled(TURN_A, "completed"));
     await tick();
@@ -708,6 +717,7 @@ describe("the composer's Stop", () => {
       errors: [],
       reloads: 0,
       runtime: createChatRuntime({
+        approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
         context: { getRunTarget: () => local },
         initialMessages: [],
@@ -756,6 +766,7 @@ describe("the composer's Stop", () => {
       errors: [],
       reloads: 0,
       runtime: createChatRuntime({
+        approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
         context: { getRunTarget: () => local },
         initialMessages: [],

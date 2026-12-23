@@ -50,6 +50,7 @@ const OTHER_PRODUCERS = {
   "push-notifications": [],
   "recording-transcriptions": [],
   "report-exports": [],
+  "skill-blind-tests": [],
   "style-set-package-cleanup": [],
   "timer-activity-updates": [],
   // Native extraction hands every stored mail file to correspondence filing.

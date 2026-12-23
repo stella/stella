@@ -34,6 +34,7 @@ import type { InspectorOwnerRouteId } from "@/components/inspector/inspector-sto
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { registerMainDecisionReader } from "@/components/inspector/main-decision-reader";
 import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
+import { useInspectorSeedOwner } from "@/components/inspector/use-inspector-tab-persistence";
 import { useInspectorView } from "@/components/inspector/use-inspector-view";
 import type { DocumentRest } from "@/components/legal-reader/document-rest-status";
 import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
@@ -54,9 +55,9 @@ import {
 import type { DecisionPageSource } from "@/features/case-law/queries/decisions";
 import { useHeldDecisionAnchors } from "@/features/case-law/use-held-decision-anchors";
 import { useRecordOpenedLawDocument } from "@/features/law-search-history/law-search-history-query";
-import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
+import { usePublicAudience } from "@/hooks/use-public-audience";
+import type { PublicAudience } from "@/hooks/use-public-audience";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
-import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { createUuid } from "@/lib/uuid";
@@ -251,7 +252,7 @@ export function PublicDecisionViewer({
   const fileMayHoldOthers = useRouterState({
     select: ({ location }) => fileMayHoldOthersOf(location.search),
   });
-  const authStatus = useClientAuthStatus();
+  const audience = usePublicAudience();
   const inspector = useInspectorView();
   const navigate = useNavigate();
 
@@ -352,6 +353,7 @@ export function PublicDecisionViewer({
   return (
     <DecisionReaderFrame panelRef={panelRef}>
       <DecisionDetailsTab
+        audience={audience}
         decision={decision}
         key={decision.id}
         routeId={routeId}
@@ -375,25 +377,16 @@ export function PublicDecisionViewer({
       {!noDocument && <InspectorFindBar find={find} />}
       <DecisionReaderContent contentRef={contentRef}>
         {noDocument && <PublicDecisionTextNotice sourceUrl={originalUrl} />}
-        {!noDocument &&
-          (authStatus.isAuthenticated ? (
-            <MemberDecisionWorkspace
-              decision={decision}
-              decisionId={decisionId}
-              initialAnchorId={initialAnchorId}
-              landingSessionId={landingSessionId}
-              rest={rest}
-              user={authStatus.user}
-            />
-          ) : (
-            <GuestDecisionWorkspace
-              decision={decision}
-              decisionId={decisionId}
-              initialAnchorId={initialAnchorId}
-              landingSessionId={landingSessionId}
-              rest={rest}
-            />
-          ))}
+        {!noDocument && (
+          <DecisionReader
+            audience={audience}
+            decision={decision}
+            decisionId={decisionId}
+            initialAnchorId={initialAnchorId}
+            landingSessionId={landingSessionId}
+            rest={rest}
+          />
+        )}
       </DecisionReaderContent>
     </DecisionReaderFrame>
   );
@@ -408,65 +401,51 @@ type DecisionReaderProps = {
 };
 
 /**
- * A member's reader mounts once and stays mounted. The member chunk arrives
- * after the text and mounts beside it, never around it: a provider above the
- * reader that was not there on its first render would replace the reader,
- * and the member would lose their scroll position, focus and selection. The
- * chunk's arrival only hands the reader its AI gate, which turns the gated
- * offer into the member's AI on the same reader.
+ * One reader for every audience. It mounts once and stays mounted: the session
+ * answers and the member chunk arrives while the text is already on screen,
+ * and both only change what this reader is given. A second component for
+ * members, or a provider that appears above the reader, would replace it, and
+ * the reader would lose the scroll position, focus and selection.
  */
-const MemberDecisionWorkspace = ({
-  user,
+const DecisionReader = ({
+  audience,
   ...reader
-}: DecisionReaderProps & { user: AuthenticatedUser }) => {
+}: DecisionReaderProps & { audience: PublicAudience }) => {
   const [aiGate, setAIGate] = useState<DecisionReaderAIGate | null>(null);
-
-  return (
-    <AuthenticatedUserProvider user={user}>
-      <DecisionReaderColumn>
-        <DecisionWorkspace
-          {...reader}
-          {...(aiGate === null
-            ? { aiMode: DECISION_AI_MODE.gated }
-            : {
-                aiMode: DECISION_AI_MODE.enabled,
-                ensureAIAvailable: aiGate.ensureAIAvailable,
-              })}
-        />
-      </DecisionReaderColumn>
-      <Suspense fallback={null}>
-        <AuthenticatedDecisionTools
-          decisionId={reader.decisionId}
-          ref={setAIGate}
-        />
-      </Suspense>
-    </AuthenticatedUserProvider>
-  );
-};
-
-const GuestDecisionWorkspace = ({
-  decision,
-  decisionId,
-  initialAnchorId,
-  landingSessionId,
-  rest,
-}: DecisionReaderProps) => {
   const ensureAccount = useRequireAccount();
+  const aiMode = (() => {
+    if (audience.type === "visitor") {
+      return {
+        aiMode: DECISION_AI_MODE.gated,
+        onRequestAnalysis: () => {
+          ensureAccount();
+        },
+      };
+    }
+    return audience.type === "member-loading" || aiGate === null
+      ? { aiMode: DECISION_AI_MODE.pending }
+      : {
+          aiMode: DECISION_AI_MODE.enabled,
+          ensureAIAvailable: aiGate.ensureAIAvailable,
+        };
+  })();
 
   return (
-    <DecisionReaderColumn>
-      <DecisionWorkspace
-        aiMode="gated"
-        decision={decision}
-        decisionId={decisionId}
-        initialAnchorId={initialAnchorId}
-        landingSessionId={landingSessionId}
-        onRequestAnalysis={() => {
-          ensureAccount();
-        }}
-        rest={rest}
-      />
-    </DecisionReaderColumn>
+    <AuthenticatedUserProvider
+      user={audience.type === "member" ? audience.user : null}
+    >
+      <DecisionReaderColumn>
+        <DecisionWorkspace {...reader} {...aiMode} />
+      </DecisionReaderColumn>
+      {audience.type === "member" && (
+        <Suspense fallback={null}>
+          <AuthenticatedDecisionTools
+            decisionId={reader.decisionId}
+            ref={setAIGate}
+          />
+        </Suspense>
+      )}
+    </AuthenticatedUserProvider>
   );
 };
 
@@ -479,20 +458,49 @@ const GuestDecisionWorkspace = ({
  * stays. The seed never takes the focus away from a decision the reader had
  * open on the side, so a swap lands on the decision, not on its facts.
  *
+ * Seeded once per inspector it can go into: a member's saved tabs replace the
+ * store when they attach, so the tab goes in after them, and a tab the page
+ * seeded for a visitor who turns out to be a member stays unless the restore
+ * replaced it.
+ *
  * It also owns the pane state for the whole decision mount: this effect runs
  * before the chat tab's, and both seed with `pane: "keep"`, so the pane is
  * decided once here and never twice.
  */
 const DecisionDetailsTab = ({
+  audience,
   decision,
   routeId,
 }: {
+  audience: PublicAudience;
   decision: PublicCaseLawDecision;
   routeId: InspectorOwnerRouteId;
 }) => {
-  useMountEffect(() => {
+  const seedOwner = useInspectorSeedOwner(audience);
+  const tab = createCaseDecisionDetailsTab({
+    caseNumber: decision.caseNumber,
+    country: decision.country,
+    court: decision.court,
+    decisionId: decision.id,
+    language: decision.language,
+    languageAlternates: decision.languageAlternates,
+    slug: decision.slug,
+  });
+  const findSeededTab = () =>
+    useInspectorTabsStore
+      .getState()
+      .tabs.find(
+        (candidate) =>
+          candidate.id === tab.id &&
+          candidate.type === "view" &&
+          candidate.ownerRouteId === routeId,
+      );
+  const seedTab = useLatestCallback(() => {
+    if (findSeededTab() !== undefined) {
+      return;
+    }
     const store = useInspectorTabsStore.getState();
-    const activeTab = store.tabs.find((tab) => tab.id === store.activeId);
+    const activeTab = store.tabs.find(({ id }) => id === store.activeId);
     const keepActive =
       activeTab !== undefined && isCaseDecisionGenericTab(activeTab)
         ? activeTab.id
@@ -502,15 +510,6 @@ const DecisionDetailsTab = ({
     // other inspector already carries the reader's own expand or collapse,
     // which persists across pages, so the seed leaves it alone.
     const seedsIntoEmptyInspector = store.tabs.length === 0;
-    const tab = createCaseDecisionDetailsTab({
-      caseNumber: decision.caseNumber,
-      country: decision.country,
-      court: decision.court,
-      decisionId: decision.id,
-      language: decision.language,
-      languageAlternates: decision.languageAlternates,
-      slug: decision.slug,
-    });
     const openedByReader = store.tabs.some(({ id }) => id === tab.id);
     store.openView({
       ...tab,
@@ -523,14 +522,16 @@ const DecisionDetailsTab = ({
     if (seedsIntoEmptyInspector) {
       store.setMinimized(true);
     }
-    return () => {
-      const seeded = useInspectorTabsStore
-        .getState()
-        .tabs.find(({ id }) => id === tab.id);
-      if (seeded?.type === "view" && seeded.ownerRouteId === routeId) {
-        useInspectorTabsStore.getState().closeTab(tab.id);
-      }
-    };
+  });
+  useExternalSyncEffect(() => {
+    if (seedOwner !== null) {
+      seedTab();
+    }
+  }, [seedOwner, seedTab]);
+  useMountEffect(() => () => {
+    if (findSeededTab() !== undefined) {
+      useInspectorTabsStore.getState().closeTab(tab.id);
+    }
   });
   return null;
 };

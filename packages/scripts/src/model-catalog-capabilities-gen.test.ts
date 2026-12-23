@@ -86,6 +86,25 @@ describe("tool-calling requirement", () => {
     );
   });
 
+  test("keeps a release day and drops a bare month or an impossible day", () => {
+    const releaseDatesFor = (releaseDate: string) =>
+      new Set(
+        buildCapabilityRows({
+          openRouterDefaults: new Map(),
+          upstream: new Map(
+            [...upstreamWithToolCall(() => true)].map(([key, record]) => [
+              key,
+              { ...record, releaseDate },
+            ]),
+          ),
+        }).map((row) => row.releaseDate),
+      );
+    expect(releaseDatesFor("2026-12-21")).toEqual(new Set(["2026-12-21"]));
+    for (const undated of ["2026-12", "2026-13-01", "2026-02-30"]) {
+      expect(releaseDatesFor(undated)).toEqual(new Set([null]));
+    }
+  });
+
   test("rejects a record that does not publish tool support", () => {
     expect(() =>
       buildCapabilityRows({
@@ -112,6 +131,7 @@ describe("capability module generation", () => {
         outputTokens: 4096,
         overrideReason: null,
         provider: "openai",
+        releaseDate: "2026-12-21",
         temperaturePolicy: "omit",
       },
       {
@@ -125,6 +145,7 @@ describe("capability module generation", () => {
         outputTokens: 4096,
         overrideReason: null,
         provider: "openai",
+        releaseDate: null,
         temperaturePolicy: "omit",
       },
     ]);
@@ -134,6 +155,8 @@ describe("capability module generation", () => {
     );
     expect(source).not.toContain('    "gpt-text-only",');
     expect(source).toContain("mistral: []");
+    expect(source).toContain('  "gpt-test": "2026-12-21",');
+    expect(source).toContain('  "gpt-text-only": null,');
   });
 });
 

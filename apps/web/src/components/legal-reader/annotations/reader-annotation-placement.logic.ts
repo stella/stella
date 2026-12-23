@@ -9,7 +9,8 @@ import type { ReaderAnnotation } from "@/components/legal-reader/annotations/rea
 /** A stored mark the document's current text has no single place for. */
 export type OrphanedReaderAnnotation = {
   annotation: ReaderAnnotation;
-  reason: ReaderTextQuoteOrphanReason;
+  /** A library mark whose section is gone has no text to look in. */
+  reason: ReaderTextQuoteOrphanReason | "section_removed";
 };
 
 type PlacedReaderAnnotations = {

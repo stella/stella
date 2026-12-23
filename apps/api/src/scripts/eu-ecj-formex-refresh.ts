@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
@@ -49,7 +50,7 @@ const REFRESH_IDENTITY_LOOKUP_BATCH_SIZE = 500;
 
 /** Bind source discovery and the refresh's planning queries to the read-only door. */
 export const openEcjFormexRefreshSource = async () => {
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const { ingestionDb } = await openCaseLawReadOnlySession({ reads: "paged" });
   const source = (
     await ingestionDb((tx) =>
       tx
@@ -109,6 +110,8 @@ type RefreshBatch = {
 };
 
 type RunEcjFormexRefreshOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   ingestionDb: CaseLawIngestionHandle;
   sourceId: SafeId<"caseLawSource">;
   idsFile: string;
@@ -385,6 +388,7 @@ type RefreshStoredRowOptions = {
   apply: boolean;
   signal: AbortSignal;
   readStoredRaw: AdmittedPayloadReaders["readStoredRawFromS3"] | undefined;
+  publisherGate: RegisteredPublisherGate;
   refreshStoredFormex: typeof refreshEcjStoredFormex;
   writeDecision: typeof processDecision;
   pending: RefreshIntent | null;
@@ -464,6 +468,7 @@ const refreshStoredRow = async ({
   apply,
   signal,
   readStoredRaw,
+  publisherGate,
   refreshStoredFormex,
   writeDecision,
   pending,
@@ -519,7 +524,8 @@ const refreshStoredRow = async ({
   const refreshed = await Result.tryPromise({
     try: async () =>
       await beforeRemoteEffect(
-        async () => await refreshStoredFormex({ stored, signal }),
+        async () =>
+          await refreshStoredFormex({ publisherGate, stored, signal }),
       ),
     catch: (cause) => cause,
   });
@@ -709,6 +715,7 @@ const visitRefreshBatch = async ({
   beforeRemoteEffect,
   apply,
   readStoredRaw,
+  publisherGate,
   refreshStoredFormex,
   writeDecision,
   intentState,
@@ -739,6 +746,7 @@ const visitRefreshBatch = async ({
       apply,
       signal,
       readStoredRaw,
+      publisherGate,
       refreshStoredFormex,
       writeDecision,
       pending: intentState.pending,
@@ -829,6 +837,7 @@ export const runEcjFormexRefresh = async ({
   signal = AbortSignal.timeout(24 * 60 * 60_000),
   acquireBatch,
   readStoredRaw,
+  publisherGate,
   refreshStoredFormex = refreshEcjStoredFormex,
   writeDecision = processDecision,
   leaseWaitMs = 15 * 60_000,
@@ -979,6 +988,7 @@ export const runEcjFormexRefresh = async ({
             batch,
             apply,
             readStoredRaw,
+            publisherGate,
             refreshStoredFormex,
             writeDecision,
             intentState,
@@ -986,7 +996,8 @@ export const runEcjFormexRefresh = async ({
             intentPath,
             append,
           },
-          ingestionDb,
+          // A writing batch reads through the handle that holds its lease.
+          batch?.ingestionDb ?? ingestionDb,
         );
       } finally {
         await batch?.release();

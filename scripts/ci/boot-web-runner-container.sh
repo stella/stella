@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-docker run --detach --name web-runner \
+docker run --pull=never --detach --name web-runner \
   --publish 127.0.0.1:3199:3002 stella-web-runner:ci
 ready=
 for _ in $(seq 1 60); do

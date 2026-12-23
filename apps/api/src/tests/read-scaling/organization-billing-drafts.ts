@@ -18,6 +18,7 @@ import {
 import readBillingDraftConfiguration from "@/api/handlers/organization-settings/billing-drafts/get";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
@@ -308,8 +309,8 @@ export const measureBillingKnowledgeFile = async (fixture: ReadFixture) =>
         }
         expect(response).toEqual({
           content: file.content,
+          copyVersion: workingCopyVersion({ draftWrites: 0, skillWrites: 1 }),
           path: file.path,
-          updatedAt: SKILL_UPDATED_AT,
         });
         return {
           statements: counter.count,

@@ -155,6 +155,25 @@ export const shownCloudModel = (
   );
 };
 
+/** Whether stella AI may be suggested to someone who has not chosen yet: a
+ *  model is known that needs nothing said about it first, because it stays in
+ *  the organization's region and its provider keeps no audio. */
+export const suggestsCloud = (
+  offered: CloudModels | null,
+  cloudModel: string | null,
+  cloudModelUnreadable = false,
+): boolean => {
+  if (offered === null) {
+    return false;
+  }
+  const model = shownCloudModel(offered, cloudModel, cloudModelUnreadable);
+  return model !== null && !needsDisclosure(model);
+};
+
+/** The model sends speech out of the region, or its provider keeps it. */
+export const needsDisclosure = ({ outsideRegion, retainsData }: CloudModel) =>
+  outsideRegion === true || retainsData === true;
+
 /** Where dictation is transcribed: this computer (the default) or stella AI,
  *  with a model the organization's region offers. stella AI is offered only
  *  when the region has a model, and says why otherwise. Renders the rows of

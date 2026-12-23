@@ -4,7 +4,10 @@ import {
   PROVISION_CITING_DECISION_SORTS,
   PROVISION_CITING_FILTER_LIMITS,
 } from "@stll/api-contract/provision-citing-decisions";
-import { normalizeStatuteVersionSegment } from "@stll/api-contract/statute-route";
+import {
+  normalizeStatuteVersionSegment,
+  STATUTE_WORDING_DAY_PARAM,
+} from "@stll/api-contract/statute-route";
 import { parsePlainDate } from "@stll/time";
 
 import { isStatuteCompareShow } from "@/features/statutes/statute-compare-search";
@@ -85,6 +88,17 @@ export const publicStatuteSearchSchema = routeSearchSchema({
   citingSort: v.optional(v.picklist(PROVISION_CITING_DECISION_SORTS)),
   q: v.optional(v.pipe(v.string(), v.trim())),
   asOf: v.optional(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.transform((value) => (isCalendarDate(value) ? value : undefined)),
+    ),
+  ),
+  /**
+   * The day the provision in the fragment is read for, where the text prints
+   * it in more than one wording.
+   */
+  [STATUTE_WORDING_DAY_PARAM]: v.optional(
     v.pipe(
       v.string(),
       v.trim(),

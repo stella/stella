@@ -5,9 +5,10 @@ import { panic, Result } from "better-result";
 import * as WebBrowser from "expo-web-browser";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { publicSiteUrl } from "@stll/api-contract/public-site";
+import { BRAND_CLAIM } from "@stll/brand/claim";
 import { AppleIcon, GoogleIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
@@ -63,6 +64,7 @@ const DIRECT_PROVIDERS = {
  */
 const SignInScreen = () => {
   const t = useTranslations("signIn");
+  const locale = useLocale();
   const ui = useUiColors();
   const insets = useSafeAreaInsets();
   const { signIn, state } = useSession();
@@ -150,7 +152,7 @@ const SignInScreen = () => {
         </View>
         <View className="flex-1 justify-center gap-5">
           <Text accessibilityRole="header" variant="display">
-            {t("headline")}
+            {BRAND_CLAIM[locale]}
           </Text>
           <Text variant="caption">{t("subtitle")}</Text>
         </View>

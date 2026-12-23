@@ -68,10 +68,14 @@ const renderPane = async (native: {
   captureDetails?: boolean;
   detailsAccess?: "disabled" | "managed" | "ready";
   draftPolicy?: "account" | "managedOff";
+  /** Answers the drafts settings read in place of the settings. */
+  draftSettingsAnswer?: unknown;
   browserTitlesManaged?: boolean;
   rulePreviewDates?: string[];
   reviewRuleIds?: string[];
   apps?: { identifier: string; name: string }[];
+  /** The commands the native side refuses. */
+  refused?: readonly string[];
   scoped?: {
     rule: ActivityScopedExclusion;
     rules: ActivityScopedExclusion[];
@@ -82,6 +86,9 @@ const renderPane = async (native: {
   mockIPC(
     (command, args) => {
       native.calls?.push({ command, args });
+      if (native.refused?.includes(command) === true) {
+        throw new Error("refused");
+      }
       if (native.rulePreviewDates !== undefined) {
         const matterId = "2d0b882a-911b-404b-98b2-ff61c8dcec96";
         if (command === "activity_get_matter_rules") {
@@ -168,6 +175,9 @@ const renderPane = async (native: {
         command === "billing_draft_get_settings" &&
         native.draftPolicy !== undefined
       ) {
+        if (native.draftSettingsAnswer !== undefined) {
+          return native.draftSettingsAnswer;
+        }
         return {
           policy: native.draftPolicy,
           scopeKey: '["org_fixture","user_fixture"]',
@@ -397,14 +407,14 @@ test("a password manager offers no titles and its row says why, beside an app th
 });
 
 test("where policy turns drafts off, the drafts row says so and asks for no consent", async () => {
-  const { findByText, queryByRole } = await renderPane({
+  const { findByText, getByRole } = await renderPane({
     readable: true,
     draftPolicy: "managedOff",
   });
   await findByText(messages.billingDraftsManaged);
-  expect(
-    queryByRole("switch", { name: messages.billingDraftsTitle }),
-  ).toBeNull();
+  const consent = getByRole("switch", { name: messages.billingDraftsTitle });
+  expect(consent.getAttribute("aria-checked")).toBe("false");
+  expect(consent.getAttribute("aria-disabled")).toBe("true");
 });
 
 test("a title rule previews a count before adding or removing it", async () => {
@@ -594,6 +604,20 @@ test("stella AI drafts ask in one row: one line, what is sent on request, and a 
   expect(queryByText(messages.aiDraftOffer)).toBeNull();
 });
 
+test("the drafts row is there, greyed out, before its settings are read", async () => {
+  const { findByRole, findByText } = await renderPane({
+    draftConsent: "granted",
+    draftPolicy: "account",
+    draftSettingsAnswer: Promise.withResolvers<never>().promise,
+    readable: true,
+  });
+  const consent = await findByRole("switch", {
+    name: messages.billingDraftsTitle,
+  });
+  expect(consent.getAttribute("aria-disabled")).toBe("true");
+  expect(await findByText(messages.billingDraftsTitle)).toBeTruthy();
+});
+
 test("with consent given, the drafts row switch is on", async () => {
   const { findByText } = await renderPane({
     draftConsent: "granted",
@@ -645,4 +669,30 @@ test("retention and every deletion sit together in the last section", async () =
   ]) {
     expect(history.getByRole("button", { name })).toBeTruthy();
   }
+});
+
+test("a deletion that failed is said in its question and nowhere else", async () => {
+  const { findByRole, getAllByRole, queryByRole, queryByText } =
+    await renderPane({
+      readable: true,
+      refused: ["activity_delete_day"],
+    });
+  fireEvent.click(await findByRole("button", { name: messages.deleteDay }));
+  const question = await findByRole("alertdialog");
+  fireEvent.click(
+    within(question).getByRole("button", { name: messages.deleteDay }),
+  );
+  const alert = await within(question).findByRole("alert");
+  expect(alert.textContent).not.toBe("");
+  // The page's own matter rules, not read here, are its only other alert.
+  const alerts = getAllByRole("alert", { hidden: true });
+  expect(
+    alerts.filter(({ textContent }) => textContent === alert.textContent),
+  ).toEqual([alert]);
+
+  fireEvent.click(
+    within(question).getByRole("button", { name: messages.cancel }),
+  );
+  await waitFor(() => expect(queryByRole("alertdialog") === null).toBe(true));
+  expect(queryByText(alert.textContent) === null).toBe(true);
 });

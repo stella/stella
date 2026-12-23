@@ -122,6 +122,7 @@
       "title": "Upravit zprávu"
     },
     "elsewhereBrowser": "Tento krok běží ve vašem prohlížeči na počítači, přes rozšíření stella. Dokončete ho tam, v aplikaci stella otevřete tuto konverzaci.",
+    "elsewhereComputer": "Tento krok patří k běhu na vašem počítači, který už skončil, takže na něj nelze odpovědět. Zastavte ho a pošlete novou zprávu.",
     "elsewhereConnector": "Tento krok připojuje aplikaci. Z bezpečnostních důvodů se aplikace připojují v aplikaci stella na počítači, ne v mobilní aplikaci.",
     "elsewhereReview": "Zkontrolujte navržené změny v editoru dokumentů. Pak se sem vraťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potřebuje klíč. Z bezpečnostních důvodů se klíče přidávají v aplikaci stella na počítači, ne v mobilní aplikaci.",
@@ -295,6 +296,7 @@
     "questionDismiss": "Zamítnout a zastavit",
     "questionOwnWords": "Napsat vlastní",
     "questionPlaceholder": "Vaše odpověď",
+    "questionReplyPlaceholder": "Odpovězte, nebo vyberte možnost výše",
     "questionSecretPlaceholder": "Vaše odpověď zůstane skrytá",
     "questionSelectAll": "Vybrat vše",
     "questionShowOptions": "Zobrazit možnosti",
@@ -328,6 +330,14 @@
     "reasoning": "Uvažování",
     "refreshChat": "Obnovit chat",
     "removeAttachment": "Odebrat {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Odpověď možná dorazila. Než ji pošlete znovu, podívejte se do konverzace.",
+      "notSent": "Odpověď se neodeslala. Zkuste to znovu.",
+      "partialNotTaken": "Tato verze stella desktop přijímá jen odpovědi na všechny otázky najednou. Aktualizujte stella desktop, nebo odpovězte na každou otázku na kartě.",
+      "questionClosed": "Tato otázka už není otevřená, proto se odpověď neodeslala.",
+      "secretInCard": "Karta žádá o tajný údaj. Zadejte ho na kartě; vaše zpráva se neodeslala.",
+      "tooLong": "Zpráva je na odpověď na tuto otázku příliš dlouhá. Zkraťte ji a odešlete znovu."
+    },
     "resend": "Odeslat znovu",
     "retry": "Zkusit znovu",
     "runBanner": {
@@ -338,6 +348,7 @@
     "runsLoadFailed": "Nepodařilo se zjistit, které konverzace na vás čekají.",
     "scanDocument": "Naskenovat dokument",
     "search": "Hledat konverzace",
+    "secretAnswer": "Odpověď je skrytá",
     "sections": {
       "earlier": "Dříve",
       "needsYou": "Čeká na vás",
@@ -426,10 +437,12 @@
       "notTaken": "Agent teď vaši zprávu nemohl přijmout.",
       "queuedMessageChanged": "Zpráva se mezitím změnila nebo už není ve frontě, proto ji agent nedostal.",
       "runFull": "Agent teď další zprávy nepřijme.",
-      "turnNotRunning": "Agent právě nepracuje."
+      "turnNotRunning": "Agent právě nepracuje.",
+      "unconfirmed": "Agent možná vaši zprávu nedostal. Než ji pošlete znovu, podívejte se na jeho odpověď."
     },
     "stepCount": "{count, plural, one {# krok} few {# kroky} many {# kroku} other {# kroků}}",
     "stop": "Zastavit",
+    "stopFailed": "Odpověď se nepodařilo zastavit. Zkuste to znovu.",
     "submitAnswers": "Odeslat odpovědi",
     "takePhoto": "Vyfotit",
     "threadLoadFailed": "Tuto konverzaci se nepodařilo načíst.",
@@ -1183,6 +1196,7 @@
     "dictationEnabled": "Diktování na tomto zařízení",
     "dictationEnabledHint": "Zobrazí tlačítko mikrofonu v poli pro zprávu na tomto zařízení.",
     "dictationLearnedDelete": "Smazat, co se aplikace stella naučila",
+    "dictationLearnedDeleteMessage": "Smažou se všechny opravy naučené z vašich úprav, i ty, které se teprve učí. Tuto akci nelze vrátit zpět.",
     "dictationLearnedEmpty": "Zatím žádné naučené opravy.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Když pravopis nadiktovaného slova nebo jména dvakrát opravíte stejně, stella ho v dalších diktátech už napíše opravené. Synchronizuje se s vašimi dalšími zařízeními; vidíte to jen vy.",
@@ -1245,7 +1259,6 @@
       "failed": "Přihlášení se nedokončilo. Zkuste to znovu.",
       "unreachable": "Na této adrese neodpověděl žádný server stella."
     },
-    "headline": "Jasno v každém případě.",
     "options": "Možnosti přihlášení",
     "serverDescription": "Aplikace se přihlašuje ke službě stella. Jiný server zadejte, jen pokud vaše organizace provozuje vlastní.",
     "serverLabel": "Adresa serveru",
@@ -1375,6 +1388,8 @@
     "changeFailed": "Časovač se nepodařilo změnit. Zkuste to znovu.",
     "description": "Na čem pracujete?",
     "discard": "Zahodit",
+    "discardMessage": "Tím odstraníte časovač i zaznamenaný čas bez uložení časového záznamu.",
+    "discardTitle": "Zahodit tento časovač?",
     "emptyDescription": "Spusťte časovač tlačítkem + a po dokončení ho uložte jako výkaz času.",
     "emptyTitle": "Žádné časovače",
     "loadFailed": "Vaše časovače se nepodařilo načíst.",

@@ -21,6 +21,7 @@ import {
   folioCollabRooms,
   pendingUploads,
   properties,
+  propertyDependencies,
   reportExports,
   styleSets,
   templates,
@@ -397,6 +398,22 @@ beforeAll(async () => {
     pdfFileId: null,
     thumbnailFileId: null,
     workspaceId: secondWorkspaceId,
+  });
+  // A column computed from the file. Its dependency refuses the file column's
+  // own deletion, and the organization's deletion clears both.
+  const dependentPropertyId = toSafeId<"property">(uuid());
+  await testDb.insert(properties).values({
+    id: dependentPropertyId,
+    workspaceId: secondWorkspaceId,
+    name: "Notice period",
+    content: { version: 1, type: "text" },
+    tool: MANUAL_PROPERTY_TOOL,
+    status: "fresh",
+  });
+  await testDb.insert(propertyDependencies).values({
+    workspaceId: secondWorkspaceId,
+    propertyId: dependentPropertyId,
+    dependsOnPropertyId: secondDocument.propertyId,
   });
   await testDb.insert(folioCollabRooms).values({
     id: toSafeId<"folioCollabRoom">(uuid()),

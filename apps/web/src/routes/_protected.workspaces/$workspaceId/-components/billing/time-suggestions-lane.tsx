@@ -45,6 +45,7 @@ export const TimeSuggestionsLane = ({
       <ul className="flex flex-col gap-2">
         {items.map((suggestion) => (
           <TimeSuggestionRow
+            acceptRefusal={null}
             busy={busyFingerprints.has(suggestion.fingerprint)}
             key={suggestion.fingerprint}
             suggestion={suggestion}

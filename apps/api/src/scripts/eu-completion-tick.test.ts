@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { ValiError } from "valibot";
 
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { createTestState } from "@stll/test-state";
 
 import { readEuCompletionTickEnvironment } from "@/api/env-eu-completion";
@@ -101,6 +102,7 @@ describe("scheduled EU completion", () => {
       const records: unknown[] = [];
       expect(
         await runEuCompletionTickScript({
+          publisherGate: getPublisherRequestGate(),
           environment: controls,
           runEnabled,
           log: (record) => {
@@ -134,6 +136,7 @@ describe("scheduled EU completion", () => {
       const records: unknown[] = [];
       expect(
         await runEuCompletionTickScript({
+          publisherGate: getPublisherRequestGate(),
           environment,
           runEnabled: async () => ({ ...report(status), failed: 1 }),
           log: (record) => {
@@ -153,6 +156,7 @@ describe("scheduled EU completion", () => {
     const records: unknown[] = [];
     expect(
       await runEuCompletionTickScript({
+        publisherGate: getPublisherRequestGate(),
         environment,
         runEnabled: async () => {
           throw new DOMException("Fixture cancellation", "AbortError");

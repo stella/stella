@@ -1,11 +1,14 @@
+import { useState } from "react";
 import type { CSSProperties } from "react";
 
 import { useTranslations } from "use-intl";
 
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { ReviewCommentActions } from "@stll/ui/review-comment-card";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
 
+import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { SelectionCommentNote } from "@/components/selection-comment";
 import { useFormatter } from "@/i18n/formatting-context";
 
@@ -25,7 +28,7 @@ type CommentListProps = {
   userId: string;
   authorName: MemberNameLookup;
   onToggleResolved: (comment: SkillCommentRow) => void;
-  onDelete: (commentId: string) => void;
+  onDelete: (commentId: string) => Promise<DestructiveConfirmOutcome>;
 };
 
 /**
@@ -81,7 +84,7 @@ type CommentRowProps = {
   canDelete: boolean;
   authorName: MemberNameLookup;
   onToggleResolved: (comment: SkillCommentRow) => void;
-  onDelete: (commentId: string) => void;
+  onDelete: (commentId: string) => Promise<DestructiveConfirmOutcome>;
 };
 
 const CommentRow = ({
@@ -95,6 +98,7 @@ const CommentRow = ({
 }: CommentRowProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const [deleting, setDeleting] = useState(false);
   const createdAt = new Date(comment.createdAt);
 
   return (
@@ -126,7 +130,7 @@ const CommentRow = ({
             canDelete={canDelete}
             deleteLabel={t("common.delete")}
             onDelete={() => {
-              onDelete(comment.id);
+              setDeleting(true);
             }}
             onToggleResolved={() => {
               onToggleResolved(comment);
@@ -137,6 +141,12 @@ const CommentRow = ({
           />
         )}
       </SelectionCommentNote>
+      <DeleteCommentConfirm
+        failureFallback={t("common.unexpectedError")}
+        onConfirm={async () => await onDelete(comment.id)}
+        onOpenChange={setDeleting}
+        open={deleting}
+      />
     </li>
   );
 };

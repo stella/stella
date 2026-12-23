@@ -417,6 +417,35 @@ export const priorWindowed = (
   { spellings: options.spellings, identifier: options.newer },
 ];
 
+/**
+ * How long after an act takes over a name a decision still proves nothing of
+ * which act the name means. Courts apply the older act to older facts for
+ * years after the change, so a decision younger than this may discuss either.
+ */
+export const SHARED_NAME_TRANSITION_YEARS = 5;
+
+export type LegalWritingName = {
+  spellings: readonly string[];
+  /** The newer act. */
+  identifier: WorkIdentifier;
+  /** The day it took effect. */
+  citedFrom: string;
+};
+
+/** What tells which bearer of a name shared by two acts a text means. */
+export type SharedNameGrammar = {
+  /** Words that say the law in force now is meant (`nyní § 12 …`). */
+  currentLawWords: readonly string[];
+  /** What stands before the page of a cited publication (`s. 12`). */
+  pageTerms: readonly string[];
+  /**
+   * Names courts keep for the older act and legal writing gives to the newer
+   * one too. The aliases carry the courts' use; a reader of books takes these
+   * first.
+   */
+  inLegalWriting: readonly LegalWritingName[];
+};
+
 /** Explicit version language; generic as-amended wording has no entry. */
 export type VersionGrammar = {
   dateStatements: readonly {
@@ -427,6 +456,12 @@ export type VersionGrammar = {
     >["relation"];
   }[];
   amendmentPrefixes: readonly string[];
+  /**
+   * How a word begins that says a provision was changed (`novelizace`,
+   * `doplněn`): an act number after it names the act that changed the
+   * provision, not the one the provision is in.
+   */
+  amendmentStems: readonly string[];
   /**
    * Phrases that cite an act as amended to date (`ve znění pozdějších
    * předpisů`); like a date or an amendment, they follow the act's name.
@@ -460,6 +495,7 @@ export type AmendingClauseSpec = {
 
 export type JurisdictionProfile = {
   versionGrammar: VersionGrammar;
+  sharedNameGrammar: SharedNameGrammar;
   jurisdiction: ProfiledProvisionJurisdiction;
   /** BCP-47 primary subtag of the language the profile's vocabulary is in. */
   language: string;
@@ -574,6 +610,12 @@ export const spellingLists = (
   titleHeads: profile.titleHeads.flatMap(({ forms }) => forms),
   currentVersionMarkers: profile.versionGrammar.currentVersionMarkers,
   amendmentPrefixes: profile.versionGrammar.amendmentPrefixes,
+  amendmentStems: profile.versionGrammar.amendmentStems,
+  currentLawWords: profile.sharedNameGrammar.currentLawWords,
+  pageTerms: profile.sharedNameGrammar.pageTerms,
+  inLegalWriting: profile.sharedNameGrammar.inLegalWriting.flatMap(
+    ({ spellings }) => spellings,
+  ),
   dateStatements: profile.versionGrammar.dateStatements.map(
     ({ prefix }) => prefix,
   ),

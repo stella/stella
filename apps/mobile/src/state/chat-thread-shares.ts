@@ -64,11 +64,11 @@ const chatMessageEditMarkSchema = v.object({
   editedAt: v.string(),
 }) satisfies v.GenericSchema<unknown, ChatMessageEditMark>;
 
-/** Who wrote a page of a thread: no one in a private one. */
+/** Who wrote a page of a thread: no one named where its owner alone did. */
 export const chatThreadAuthorshipSchema = v.variant("type", [
-  v.object({ type: v.literal("private") }),
+  v.object({ type: v.literal("owner") }),
   v.object({
-    type: v.literal("shared"),
+    type: v.literal("members"),
     owner: chatThreadPersonSchema,
     authors: v.array(
       v.object({
@@ -82,14 +82,14 @@ export const chatThreadAuthorshipSchema = v.variant("type", [
 ]) satisfies v.GenericSchema<unknown, ChatThreadAuthorship>;
 
 /**
- * Everyone a shared chat has named so far: its owner and the author of each
+ * Everyone a chat's pages have named so far: its owner and the author of each
  * message its pages named, kept across reads, a later read winning.
  */
 export const namedPeople = (
   known: ReadonlyMap<string, ChatThreadPerson>,
   authorship: ChatThreadAuthorship,
 ): ReadonlyMap<string, ChatThreadPerson> => {
-  if (authorship.type === "private") {
+  if (authorship.type === "owner") {
     return known;
   }
   const people = new Map(known);

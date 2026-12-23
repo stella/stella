@@ -22,6 +22,7 @@ import {
 import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
+  EXISTING_ROW_CHANGED,
   findFallbackDecisionTx,
   lockSourceIdentitiesTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
@@ -604,7 +605,11 @@ const lockFallbackWinnerTx = async (
   ) {
     return { type: "settled", existing };
   }
-  const winner = await findFallbackDecisionTx(tx, write);
+  const match = await findFallbackDecisionTx(tx, write);
+  if (match.type === EXISTING_ROW_CHANGED) {
+    return { type: "moved" };
+  }
+  const winner = match.type === "found" ? match.row : undefined;
   // A re-parse writes its own row, whose identity the new document may move.
   if (write.inputProvenance.type !== "observation" && winner === undefined) {
     return { type: "settled", existing };

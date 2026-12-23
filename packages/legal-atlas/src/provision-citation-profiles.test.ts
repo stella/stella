@@ -173,6 +173,12 @@ describe("every profile-taking reader of the public entry refuses an unregistere
         profile,
         citedOn: "2026-01-01",
       }),
+    sharedActNameSince: (profile: AdmittedProfile) =>
+      facade.sharedActNameSince({
+        text: "OZ",
+        profile,
+        citedOn: "2026-01-01",
+      }),
     provisionSectionOffsets: (profile: AdmittedProfile) =>
       facade.provisionSectionOffsets("§ 1 OZ", profile),
     readSectionSubdivisions: (profile: AdmittedProfile) =>

@@ -6,9 +6,11 @@ import type {
   DecisionBodyUnavailableReason,
   ReadDecisionTextFields,
 } from "@stll/api-contract/case-law-text-field";
+import type { ProvisionWordingOnDay } from "@stll/api-contract/provision-wording-on-day";
 import type { SourceAttribution } from "@stll/api-contract/source-attribution";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
+import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
 
 import type { ReaderCitationTreatment } from "./citation-treatment";
 import type { StatuteCitationAnchor } from "./fallback-legal-anchors";
@@ -81,6 +83,7 @@ export type ProvisionViewPayload = {
   eli: string;
   jurisdiction: string;
   anchorId: string;
+  wording: ProvisionWordingChoice;
   highlightAnchorId?: string | undefined;
   provisionLabel: string;
   statuteTitle: string;
@@ -94,6 +97,8 @@ export type ProvisionPreviewData = {
   documentId: string;
   anchorId: string;
   citedAnchorId: string | null;
+  /** Absent on a page of a server that does not send it; see the MCP output. */
+  wordingOnDay?: ProvisionWordingOnDay | undefined;
   language: string;
   headings: readonly { anchorId: string; level: HeadingLevel; text: string }[];
   heading: {
@@ -116,7 +121,10 @@ export type CitedStatuteTarget = {
 };
 export type CitedProvisionTarget = {
   document: CitedStatuteTarget["document"];
-  payload: ProvisionViewPayload;
+  /** A citation is read for a day, never for a wording picked off a page. */
+  payload: ProvisionViewPayload & {
+    wording: Extract<ProvisionWordingChoice, { type: "on_day" }>;
+  };
   preview: ProvisionPreviewData | null;
 };
 export type ExternalDecisionProvisionAnchor = ProvisionAnchorSource<{

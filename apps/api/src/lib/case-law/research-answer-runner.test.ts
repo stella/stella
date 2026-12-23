@@ -449,6 +449,7 @@ test("a mixed research run sends only planned typed questions to its generative 
       ),
     },
     generation: (prompt) => ({
+      completion: "case-law.research-answers",
       dataClass: "customer",
       task: "short-text",
       userId: toSafeId<"user">("user-mixed-research"),

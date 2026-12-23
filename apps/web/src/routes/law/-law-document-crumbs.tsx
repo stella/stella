@@ -18,7 +18,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import { formatYear } from "@/features/case-law/citation-format";
 import { StatuteStatusDot } from "@/features/statutes/components/statute-validity-indicator";
 import { ineligibleExpressionLabelKey } from "@/features/statutes/statute-expression";
 import {
@@ -27,6 +26,7 @@ import {
 } from "@/features/statutes/statute-status";
 import { useFormatter } from "@/i18n/formatting-context";
 import { caseLawCountryName } from "@/lib/case-law-route";
+import { formatYear } from "@/lib/decision-date";
 
 import { CaseFileSwitcher } from "./-components/public-decision-case-file";
 import type { LawCrumbTrail } from "./-law-crumb-trail.logic";

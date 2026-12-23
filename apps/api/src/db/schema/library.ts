@@ -1,9 +1,11 @@
+import type { SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import * as p from "drizzle-orm/pg-core";
 
 import {
   LIBRARY_ACT_CONTEXT_BASES,
   LIBRARY_CITATION_EVIDENCES,
+  LIBRARY_CITATION_ORIGINS,
   LIBRARY_CITATION_RELATIONS,
   LIBRARY_CITATION_RESOLUTION_STATUSES,
   LIBRARY_CITATION_STATUSES,
@@ -13,10 +15,13 @@ import {
   LIBRARY_INGESTION_JOB_STATUSES,
   LIBRARY_INGESTION_STAGES,
   LIBRARY_PARSE_STATUSES,
+  LIBRARY_STATED_ADDRESS_MAX_LENGTH,
+  LIBRARY_STORED_RESOLUTION_REASONS,
   LIBRARY_TEMPORAL_BASES,
   LIBRARY_WORK_KINDS,
 } from "@stll/api-contract/library";
 import type { LibraryNoteKind } from "@stll/api-contract/library";
+import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import type { Block, HeadingLevel } from "@stll/legal-ast/document-ast";
 
 import type { FileKey } from "@/api/lib/file-key";
@@ -35,6 +40,12 @@ import {
   tsvector,
   user,
 } from "./common";
+import {
+  byteOrdered,
+  libraryIsbnKey,
+  libraryRevisionUnfinished,
+  libraryTitleKey,
+} from "./library-keys";
 
 const sqlEnumList = (values: readonly string[]) =>
   sql.join(
@@ -52,7 +63,7 @@ export type LibraryTocNode = {
 };
 
 export type LibraryCompletenessManifest = {
-  sourceFormat: "docx" | "pdf" | "epub";
+  sourceFormat: "docx" | "pdf" | "epub" | "markdown";
   expectedUnits: number;
   extractedUnits: number;
   sectionCount: number;
@@ -90,8 +101,19 @@ export const libraryWorks = p.pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     /** Display title of the reference work. */
     title: p.varchar({ length: 512 }).notNull(),
+    /** Title without case, accents and punctuation; sorts and matches books. */
+    titleKey: p
+      .text("title_key")
+      .notNull()
+      .generatedAlwaysAs((): SQL => libraryTitleKey(libraryWorks.title)),
     /** Ordered author names for bibliographic display and citation. */
     authors: jsonb().$type<string[]>().notNull().default([]),
+    /**
+     * People and organizations behind the work, in order, with their roles.
+     * Null where only `authors` was ever given; a write goes through
+     * `libraryPeopleColumns`, which keeps the two in step.
+     */
+    contributors: jsonb().$type<LibraryContributor[]>(),
     /** Classification of the work; commentaries carry a primary statutory act. */
     workKind: p
       .text("work_kind", { enum: LIBRARY_WORK_KINDS })
@@ -121,6 +143,12 @@ export const libraryWorks = p.pgTable(
     p
       .index("library_works_org_updated_idx")
       .on(table.organizationId, table.updatedAt, table.id),
+    p
+      .index("library_works_org_title_idx")
+      .on(table.organizationId, byteOrdered(table.titleKey), table.id),
+    p
+      .index("library_works_org_act_idx")
+      .on(table.organizationId, table.primaryActEli),
     p.check(
       "library_works_work_kind_check",
       sql`${table.workKind} IN (${sqlEnumList(LIBRARY_WORK_KINDS)})`,
@@ -145,7 +173,13 @@ export const libraryEditions = p.pgTable(
     editionLabel: p.varchar("edition_label", { length: 128 }),
     publicationYear: p.integer("publication_year"),
     publisher: p.varchar({ length: 160 }),
+    /** Place of publication as the title page states it (e.g. "Praha"). */
+    publicationPlace: p.varchar("publication_place", { length: 160 }),
     isbn: p.varchar({ length: 32 }),
+    /** ISBN without spaces and hyphens; finds an edition by it. */
+    isbnKey: p
+      .text("isbn_key")
+      .generatedAlwaysAs((): SQL => libraryIsbnKey(libraryEditions.isbn)),
     /** Optional edition-level override for the commented statute ELI. */
     primaryActEliOverride: p.varchar("primary_act_eli_override", {
       length: 512,
@@ -189,6 +223,17 @@ export const libraryEditions = p.pgTable(
     p
       .index("library_editions_org_sha_idx")
       .on(table.organizationId, table.workId, table.sourceSha256Hex),
+    p
+      .index("library_editions_org_year_idx")
+      .on(table.organizationId, table.publicationYear, table.id)
+      .where(sql`${table.publicationYear} IS NOT NULL`),
+    p
+      .index("library_editions_org_isbn_idx")
+      .on(table.organizationId, table.isbnKey)
+      .where(sql`${table.isbnKey} IS NOT NULL`),
+    p
+      .index("library_editions_org_source_sha_idx")
+      .on(table.organizationId, table.sourceSha256Hex),
     storedFileScanStateCheck(
       "library_editions_scan_state_check",
       table.scanState,
@@ -251,6 +296,10 @@ export const libraryRevisions = p.pgTable(
     p
       .uniqueIndex("library_revisions_edition_number_uidx")
       .on(table.editionId, table.revisionNumber),
+    p
+      .index("library_revisions_org_unfinished_idx")
+      .on(table.organizationId, table.editionId)
+      .where(libraryRevisionUnfinished(table)),
     p.check(
       "library_revisions_parse_status_check",
       sql`${table.parseStatus} IN (${sqlEnumList(LIBRARY_PARSE_STATUSES)})`,
@@ -643,6 +692,23 @@ export const libraryCitationOccurrences = p.pgTable(
       .text("temporal_basis", { enum: LIBRARY_TEMPORAL_BASES })
       .notNull()
       .default("unknown"),
+    origin: p
+      .text("origin", { enum: LIBRARY_CITATION_ORIGINS })
+      .notNull()
+      .default("detected"),
+    /** Why the target is not confirmed, where that is told. */
+    resolutionReason: p.text("resolution_reason", {
+      enum: LIBRARY_STORED_RESOLUTION_REASONS,
+    }),
+    /** The address the author wrote, kept as it stands in the book. */
+    statedAddress: p.varchar("stated_address", {
+      length: LIBRARY_STATED_ADDRESS_MAX_LENGTH,
+    }),
+    /**
+     * The day whose wording a statute citation was read against. Null on rows
+     * written before it was stored; `temporal_basis` and `created_at` tell it.
+     */
+    appliedOn: p.date("applied_on"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
@@ -710,6 +776,14 @@ export const libraryCitationOccurrences = p.pgTable(
     p.check(
       "library_citation_occurrences_temporal_basis_check",
       sql`${table.temporalBasis} IN (${sqlEnumList(LIBRARY_TEMPORAL_BASES)})`,
+    ),
+    p.check(
+      "library_citation_occurrences_origin_check",
+      sql`${table.origin} IN (${sqlEnumList(LIBRARY_CITATION_ORIGINS)})`,
+    ),
+    p.check(
+      "library_citation_occurrences_resolution_reason_check",
+      sql`${table.resolutionReason} IN (${sqlEnumList(LIBRARY_STORED_RESOLUTION_REASONS)})`,
     ),
     ...orgPolicies(),
   ],

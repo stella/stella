@@ -793,6 +793,27 @@ export const analyzeModule = (file: string, source: string) => {
   };
 };
 
+type ModuleAnalysis = Readonly<ReturnType<typeof analyzeModule>>;
+
+const analyses = new Map<
+  string,
+  { readonly source: string; readonly analysis: ModuleAnalysis }
+>();
+
+/**
+ * A module's analysis depends on its name and text alone, so a process that
+ * builds several graphs parses each version of a module once.
+ */
+const cachedAnalysis = (file: string, source: string): ModuleAnalysis => {
+  const cached = analyses.get(file);
+  if (cached?.source === source) {
+    return cached.analysis;
+  }
+  const analysis = analyzeModule(file, source);
+  analyses.set(file, { source, analysis });
+  return analysis;
+};
+
 export const buildImportGraph = (
   repositoryRoot: string,
   starts: readonly string[],
@@ -854,7 +875,7 @@ export const buildImportGraph = (
       continue;
     }
     const scanned = Result.try(() => {
-      const analysis = analyzeModule(file, readFileSync(absolute, "utf-8"));
+      const analysis = cachedAnalysis(file, readFileSync(absolute, "utf-8"));
       const { imports, reach, reads, scans } = analysis;
       if (analysis.computedImports) {
         computedImports.add(file);

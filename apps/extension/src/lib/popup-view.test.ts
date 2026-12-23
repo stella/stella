@@ -334,7 +334,7 @@ test("every locale has exactly the English messages, none left unused", async ()
     ...(await Array.fromAsync(
       new Bun.Glob("src/**/*.ts").scan({ cwd: fileURLToPath(extensionRoot) }),
     )),
-    "wxt.config.ts",
+    "scripts/manifest.ts",
   ];
   const sources = await Promise.all(
     files

@@ -75,6 +75,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
     "SCIM directory provisioning state managed by @better-auth/scim, not reviewer content.",
   organization_sso_pending_member:
     "Pending SSO membership approval queue managed by operators, not reviewer content.",
+  citation_style_user_choices:
+    "The account's own citation style, not reviewer content.",
   billing_draft_user_settings:
     "Per-user billing draft consent and preferences, not reviewer content.",
   conflict_checks:
@@ -147,9 +149,12 @@ export const REVIEW_RESET_KEPT_TABLES = {
 export const REVIEW_RESET_CLEARED_TABLES = [
   "agent_skill_grants",
   "agent_skill_comments",
+  "agent_skill_draft_files",
   "agent_skill_proposals",
   "agent_skill_resources",
+  "agent_skill_drafts",
   "agent_skill_revisions",
+  "skill_blind_tests", // Its texts are its author's private record.
   "skill_builds", // Its sources and checks are its author's private record.
   "agent_skills",
   "ai_execution_records",
@@ -295,10 +300,16 @@ export const REVIEW_RESET_CLEARED_TABLES = [
 export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_RESET_CLEARED_TABLES)[number][])[] =
   [
     // Include all-skills grants, which have no individual skill to cascade from.
-    ["agent_skill_grants", "agent_skill_comments"],
-    // A skill's earlier versions and the records of building it: neither
-    // references the other, and both go before the skills they point at.
-    ["agent_skill_revisions", "skill_builds"],
+    ["agent_skill_grants", "agent_skill_comments", "agent_skill_draft_files"],
+    // A skill's unpublished text, its earlier versions and the records of
+    // building it: none references another, and all go before the skills they
+    // point at.
+    [
+      "agent_skill_drafts",
+      "agent_skill_revisions",
+      "skill_blind_tests",
+      "skill_builds",
+    ],
     // Clear both independent anonymization lists in one owner statement.
     ["anonymization_allowlist_entries", "anonymization_blacklist_entries"],
     ["clipboard_pin_envelopes", "dictation_learned_fixes"],

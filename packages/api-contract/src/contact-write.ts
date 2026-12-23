@@ -9,7 +9,12 @@ import { displayNameSchema } from "./display-name";
 import { CONTACT_WRITE_LIMITS } from "./limits";
 import { PARTY_IDENTIFIER_MAX_LENGTH } from "./party-identifiers";
 import { userIdSchema } from "./safe-id";
-import { CONTACT_TYPES } from "./workspace-contacts";
+import {
+  CONTACT_ADDRESS_TYPES,
+  CONTACT_EMAIL_TYPES,
+  CONTACT_PHONE_TYPES,
+  CONTACT_TYPES,
+} from "./workspace-contacts";
 
 const contactCurrencyCodeSchema = v.pipe(
   v.string(),
@@ -49,14 +54,14 @@ export const contactBillingAddressSchema = v.object({
 });
 
 export const contactEmailSchema = v.object({
-  type: v.picklist(["work", "personal", "other"]),
+  type: v.picklist(CONTACT_EMAIL_TYPES),
   address: v.pipe(v.string(), v.regex(EMAIL_ADDRESS_PATTERN), v.maxLength(320)),
   isPrimary: v.boolean(),
   label: v.exactOptional(v.pipe(v.string(), v.maxLength(128))),
 });
 
 export const contactPhoneSchema = v.object({
-  type: v.picklist(["mobile", "office", "home", "fax", "other"]),
+  type: v.picklist(CONTACT_PHONE_TYPES),
   number: v.pipe(v.string(), v.minLength(1), v.maxLength(32)),
   isPrimary: v.boolean(),
   label: v.exactOptional(v.pipe(v.string(), v.maxLength(128))),
@@ -91,14 +96,7 @@ export const contactMetadataSchema = v.object({
 });
 
 export const contactAddressSchema = v.object({
-  type: v.picklist([
-    "office",
-    "mailing",
-    "billing",
-    "service",
-    "home",
-    "other",
-  ]),
+  type: v.picklist(CONTACT_ADDRESS_TYPES),
   line1: v.pipe(v.string(), v.maxLength(512)),
   line2: v.exactOptional(v.pipe(v.string(), v.maxLength(512))),
   city: v.exactOptional(v.pipe(v.string(), v.maxLength(256))),

@@ -12,6 +12,7 @@ import type {
   RateCardOwner,
   RateOwner,
 } from "@/lib/workspaces/queries/rate-owner";
+import type { RateReadGrant } from "@/lib/workspaces/queries/rate-read-grant";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const ratesKeys = {
@@ -27,7 +28,7 @@ const ratesKeys = {
     userId,
     date,
     activityCode,
-  }: ResolvedRateOptions) => [
+  }: ResolvedRateLookup) => [
     ...ratesKeys.all(workspaceId),
     "resolve",
     userId,
@@ -187,11 +188,17 @@ export const rateEntriesOptions = (options: RateEntriesOptions) =>
     },
   );
 
-type ResolvedRateOptions = {
+type ResolvedRateLookup = {
   workspaceId: string;
   userId: string;
   date: string;
   activityCode: string;
+};
+
+/** Rates are refused to members without billing access, so a lookup carries
+ * the proof that this one has it (`useRateReadAccess`). */
+export type ResolvedRateOptions = ResolvedRateLookup & {
+  grant: RateReadGrant;
 };
 
 export const resolvedRateOptions = ({

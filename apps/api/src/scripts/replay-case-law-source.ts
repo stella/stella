@@ -70,6 +70,7 @@ import { parseReplayArguments } from "@/api/handlers/case-law/ingestion/replay-a
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import { createStoredRawCliReader } from "@/api/scripts/stored-raw-cli";
 
@@ -353,7 +354,9 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
           adapter,
           scopedDb: ingestionDb,
           sourceId: source.id,
-          readStoredRaw: createStoredRawCliReader(readAdmittedCaseLawPayload),
+          readStoredRaw: createStoredRawCliReader(readAdmittedCaseLawPayload, {
+            reads: apply ? "write-paced" : "paged",
+          }),
           sourceLease,
           // An operator's dry run says what each write would change, in
           // the results file; with none, there is nowhere to say it.
@@ -427,5 +430,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
 
   process.exit(replayLeftWork(report) ? 1 : 0);
 };
+
+registerSharedPublisherGate();
 
 await runScriptWithErrorOutput(runCaseLawSourceReplay);

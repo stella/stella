@@ -4,8 +4,8 @@ import type { ReactNode, RefObject } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { inlineCitationText } from "@stll/citations/quoted-copy";
 import { READER_ANSWER_SELECTOR } from "@stll/decision-reader/annotation-anchors";
-import { isCitableDecisionIdentifier } from "@stll/legal-ast/decision-identifier";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -29,9 +29,9 @@ import {
 } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotations-query";
+import { ReaderCopyMenu } from "@/components/legal-reader/annotations/reader-copy-menu";
 import {
   cleanSelectionText,
-  copyTextFor,
   readerTargetCitation,
 } from "@/components/legal-reader/annotations/reader-copy-text.logic";
 import {
@@ -42,12 +42,10 @@ import {
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import type { ReaderAnnotationController } from "@/components/legal-reader/annotations/use-reader-annotation-history";
 import { useReaderAnnotationShortcuts } from "@/components/legal-reader/annotations/use-reader-annotation-shortcuts";
+import { isPageEscape } from "@/components/page-escape";
 import { SelectionCommentAction } from "@/components/selection-comment";
 import { SelectionToolbar } from "@/components/selection-toolbar";
-import {
-  SelectionAIActions,
-  SelectionCopyMenu,
-} from "@/components/selection-toolbar-actions";
+import { SelectionAIActions } from "@/components/selection-toolbar-actions";
 import type { SelectionExplainMenu } from "@/components/selection-toolbar-actions";
 import {
   MarkColorSwatches,
@@ -352,7 +350,7 @@ export const AnnotationToolbar = ({
       });
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (isPageEscape(event, root)) {
         clearActive();
         ownerDoc.getSelection()?.removeAllRanges();
         return;
@@ -538,14 +536,13 @@ export const AnnotationToolbar = ({
     locator: string | null,
   ) => {
     const quote = spans.map((span) => span.quote).join(" ");
+    const cited = readerTargetCitation({ locator, spans, target });
+    const uncitedName =
+      target.type === "decision" ? (target.name ?? target.court) : target.title;
     askAboutReaderPassage({
       locator,
       prompt: t("legalReader.annotations.askPassagePrompt", {
-        citation:
-          readerTargetCitation({ locator, spans, target })?.inline ??
-          (target.type === "decision"
-            ? (target.name ?? target.court)
-            : target.title),
+        citation: cited === null ? uncitedName : inlineCitationText(cited),
         quote,
       }),
       quote,
@@ -704,29 +701,19 @@ export const AnnotationToolbar = ({
     const spans = selected.spans;
     content = (
       <div className="flex flex-wrap items-center gap-1">
-        <SelectionCopyMenu
-          {...(target.type === "decision" &&
-          !isCitableDecisionIdentifier(target.caseNumberType)
-            ? { modes: ["textOnly"] as const }
-            : {})}
+        <ReaderCopyMenu
           barRef={barRef}
           copy={selectionCopy}
           doc={doc}
           menuRef={copyMenuRef}
           onOpenChange={setCopyOpen}
           open={copyOpen}
-          quote={selected.cleanText}
-          textFor={(copyMode, quote) =>
-            copyTextFor({
-              mode: copyMode,
-              selected: {
-                cleanText: quote,
-                locator: selected.locator,
-                spans,
-              },
-              target,
-            })
-          }
+          selected={{
+            cleanText: selected.cleanText,
+            locator: selected.locator,
+            spans,
+          }}
+          target={target}
         />
         {/* AI actions take the document's own words only: a selection with no
             anchored text (AI notes, reader chrome) is not offered to them,

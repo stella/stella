@@ -3,6 +3,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
+import { localRunQuestionResultContent } from "@stll/api-contract/chat-local-run-question";
 import { CHAT_LOCAL_RUN_TOOL_LIMITS } from "@stll/api-contract/chat-local-run-tool";
 import {
   chatLocalRunAnswersRefusal,
@@ -297,6 +298,7 @@ type PendingInteraction =
       questions: readonly HarnessQuestion[];
       /** Question id to the question text the native answer is keyed by. */
       texts: ReadonlyMap<string, string>;
+      toolUseId: string;
     };
 
 type EarlyMessage =
@@ -517,6 +519,10 @@ const interactionResult = (
       const answers: [string, string][] = [];
       for (const question of pending.questions) {
         const given = response.answers[question.id] ?? [];
+        if (given.length === 0) {
+          // Left out, never an empty answer the member did not give.
+          continue;
+        }
         // Native answers are keyed by the question text; several selected
         // options are one comma-separated answer.
         answers.push([pending.texts.get(question.id) ?? "", given.join(", ")]);
@@ -660,12 +666,17 @@ export class ClaudeCodeTurnSession {
   private readonly rejectedResets: Temporal.Instant[] = [];
   private readonly early: EarlyMessage[] = [];
   private readonly toolUses = new Map<string, HeldToolUse>();
+  /** What was answered to a question's call, as chat shows it, until the
+   *  call's own result, which only words it for the model. */
+  private readonly answeredQuestions = new Map<string, string>();
   /**
    * What each subagent at work has written, by the call that started it,
    * held until that call's result ends the subagent. It never leaves this
    * computer: the call's result keeps it for the member to open here.
    */
   private readonly conversations = new Map<string, SubagentConversation>();
+  /** The stella tools that run without the member, by the CLI's names. */
+  private unaskedTools: ReadonlySet<string> = new Set();
   private readonly pending = new Map<string, PendingInteraction>();
   private readonly resolved = new Set<string>();
   /** Approved `ExitPlanMode` calls whose result has not arrived yet. */
@@ -788,7 +799,13 @@ export class ClaudeCodeTurnSession {
     sessionId: HarnessSessionId;
     continuation: HarnessContinuation;
     unavailable: readonly ChatLocalRunNoticeCapability[];
+    /** The stella tools the turn answers for, by their own names. */
+    unaskedStellaTools: ReadonlySet<string>;
   }) {
+    const prefix = this.stellaToolPrefix;
+    this.unaskedTools = new Set(
+      [...options.unaskedStellaTools].map((tool) => `${prefix}${tool}`),
+    );
     this.emit({
       type: "session.started",
       sessionId: options.sessionId,
@@ -1380,11 +1397,17 @@ export class ClaudeCodeTurnSession {
       // is released with it.
       if (held !== undefined) {
         this.toolUses.delete(block.tool_use_id);
-        const result = this.withConversation(
+        const reported = this.withConversation(
           block,
           held,
           toolResultFor(held.use, block),
         );
+        const answered = this.answeredQuestions.get(block.tool_use_id);
+        this.answeredQuestions.delete(block.tool_use_id);
+        const result =
+          answered === undefined || block.is_error === true
+            ? reported
+            : { ...reported, content: answered };
         this.emit({
           type: "tool.completed",
           toolCall: held.toolCall,
@@ -1642,22 +1665,41 @@ export class ClaudeCodeTurnSession {
     }
   }
 
+  /** The answer to a request the member does not see, or `null` to ask. */
+  private unaskedAnswer(
+    toolName: string,
+    input: Readonly<Record<string, unknown>>,
+  ) {
+    if (toolName === SANDBOX_NETWORK_TOOL) {
+      return this.sandboxNetworkAnswer(input);
+    }
+    return this.unaskedTools.has(toolName)
+      ? ({ behavior: "allow", updatedInput: input } as const)
+      : null;
+  }
+
+  private get stellaToolPrefix() {
+    return `mcp__${this.stellaServer}__`;
+  }
+
   /**
-   * Whether an approval is given once only: a proposed plan, and under an
-   * `ask` network a host request or a command, which may name hosts.
+   * Whether an approval is given once only: a proposed plan, a stella tool at
+   * every level, as the process may go on at another, and under an `ask`
+   * network a host request or a command, which may name hosts.
    */
   private approvesOnce(toolName: string) {
     return (
       toolName === EXIT_PLAN_MODE_TOOL ||
+      toolName.startsWith(this.stellaToolPrefix) ||
       (this.network === "ask" &&
         (toolName === SANDBOX_NETWORK_TOOL || toolName === BASH_TOOL))
     );
   }
 
   /**
-   * What an approval for the session may add. A plan, an unchecked auto-mode
-   * call, and under an ask network a host or a command, are approved once: no
-   * rule from them outlives the call.
+   * What an approval for the session may add. An unchecked auto-mode call and
+   * what `approvesOnce` names are approved once: no rule from them outlives
+   * the call.
    */
   private offeredGrants(
     asked: v.InferOutput<typeof CanUseToolRequestSchema>,
@@ -1677,12 +1719,9 @@ export class ClaudeCodeTurnSession {
     if (parsed === null) {
       return;
     }
-    const networkAnswer =
-      parsed.tool_name === SANDBOX_NETWORK_TOOL
-        ? this.sandboxNetworkAnswer(parsed.input)
-        : null;
-    if (networkAnswer !== null) {
-      this.client?.respond(controlId, networkAnswer);
+    const unasked = this.unaskedAnswer(parsed.tool_name, parsed.input);
+    if (unasked !== null) {
+      this.client?.respond(controlId, unasked);
       return;
     }
     const requestId = requestIdFor(controlId);
@@ -1706,7 +1745,7 @@ export class ClaudeCodeTurnSession {
       parentCallId,
     });
     if (parsed.tool_name === ASK_USER_QUESTION_TOOL) {
-      this.question(controlId, asked, parsed.input);
+      this.question(controlId, parsed.tool_use_id, asked, parsed.input);
       return;
     }
     const plan = parsed.input["plan"];
@@ -1803,6 +1842,7 @@ export class ClaudeCodeTurnSession {
 
   private question(
     controlId: string,
+    toolUseId: string,
     toolCall: HarnessToolCall,
     input: Readonly<Record<string, unknown>>,
   ) {
@@ -1842,6 +1882,7 @@ export class ClaudeCodeTurnSession {
       input,
       questions,
       texts,
+      toolUseId,
     });
     this.emit({
       type: "question.requested",
@@ -1914,6 +1955,12 @@ export class ClaudeCodeTurnSession {
       response.decision === "approve"
     ) {
       this.approvedPlans.add(interaction.planToolUseId);
+    }
+    if (interaction.type === "question" && response.type === "answers") {
+      this.answeredQuestions.set(
+        interaction.toolUseId,
+        localRunQuestionResultContent(interaction.questions, response.answers),
+      );
     }
     this.settle(requestId);
     return Result.ok();

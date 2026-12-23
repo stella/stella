@@ -1,7 +1,8 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { inflateRawSync } from "node:zlib";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { readableAuthorNames } from "@stll/api-contract/library-contributors";
 import { compareCodeUnit } from "@stll/collation";
 import { maxOf } from "@stll/collections";
 import { locateEuInstrumentReferences } from "@stll/legal-atlas/eu-provision-citations";
@@ -10,12 +11,22 @@ import { slugify } from "@stll/text-normalize";
 
 import type { LibraryDerivedMetadataSnapshot } from "@/api/db/schema";
 import { normalizeLibraryEli } from "@/api/lib/library/act-address";
+import type {
+  CommentedAct,
+  FrontMatterProblem,
+  LawDay,
+} from "@/api/lib/library/book-front-matter";
+import { extractFirstValidIsbn } from "@/api/lib/library/isbn";
+import { logicalPartIdAt } from "@/api/lib/library/logical-part-id";
+import type { MarkdownBook } from "@/api/lib/library/markdown-book";
+import { OPENING_TEXT_MAX_CHARS } from "@/api/lib/library/opening-text-length";
 import type { LibrarySourceFormat } from "@/api/lib/library/source-upload";
 
 type MetadataSource =
   | "docx_properties"
   | "epub_opf"
   | "pdf_info"
+  | "front_matter"
   | "title_page"
   | "citation_scan"
   | "filename";
@@ -42,23 +53,15 @@ export type DerivedLibraryFileMetadata = {
   language: DerivedField<string> | null;
   jurisdiction: DerivedField<string> | null;
   primaryActEli: DerivedField<string> | null;
+  /** What the file says of the act it comments on. */
+  commentsOn: CommentedAct;
+  /** The day of the law the file says it describes. */
+  lawAsOf: LawDay;
+  frontMatterProblems: FrontMatterProblem[];
   partLabel: DerivedField<string> | null;
   volumeLabel: DerivedField<string> | null;
   sequenceNumber: number | null;
   commonStem: string;
-};
-
-export type ExistingWorkCandidate = {
-  workId: string;
-  title: string;
-  authors: string[];
-  primaryActEli: string | null;
-  editions: {
-    editionId: string;
-    editionLabel: string | null;
-    isbn: string | null;
-    sourceSha256Hex: string;
-  }[];
 };
 
 type LibraryImportGroupingMode =
@@ -80,7 +83,7 @@ type LibraryImportPlannedPart = {
   warnings: LibraryImportPartWarning[];
 };
 
-type LibraryImportSuggestedTarget =
+export type LibraryImportSuggestedTarget =
   | { kind: "new_work" }
   | {
       kind: "new_edition";
@@ -112,6 +115,8 @@ type LibraryImportGroupProposal = {
   language: string | null;
   jurisdiction: string | null;
   primaryActEli: string | null;
+  /** The day of the law the book says it describes. */
+  editorialCutoffDate: string | null;
   suggestedTarget: LibraryImportSuggestedTarget;
   parts: LibraryImportPlannedPart[];
   warnings: LibraryImportPartWarning[];
@@ -142,9 +147,6 @@ const ROMAN_NUMERALS: ReadonlyMap<string, number> = new Map([
   ["XI", 11],
   ["XII", 12],
 ]);
-
-const ISBN_CANDIDATE_PATTERN =
-  /\b(?:ISBN(?:-1[03])?:?[ \t]{0,4})?([0-9][0-9 -]{8,16}[0-9Xx])\b/gu;
 
 const EDITION_PATTERN =
   /\b(\d{1,2})\.[ \t]{0,4}(?:vydání|vyd\.|Auflage|Aufl\.)|\b(\d{1,2})(?:st|nd|rd|th)[ \t]{1,4}(?:edition|ed\.)/iu;
@@ -181,7 +183,7 @@ const normalizeWhitespace = (value: string): string =>
   value.replaceAll(/\s+/gu, " ").trim();
 
 const stripExtension = (filename: string): string =>
-  filename.replace(/\.(?:docx|pdf|epub)$/iu, "");
+  filename.replace(/\.(?:docx|pdf|epub|md|markdown)$/iu, "");
 
 const XML_ENTITIES: ReadonlyMap<string, string> = new Map([
   ["amp", "&"],
@@ -239,45 +241,6 @@ const readXmlTagValues = (xml: string, localName: string): string[] => {
     cursor = closeIdx + closeToken.length;
   }
   return values;
-};
-
-const asciiDigit = (str: string, idx: number): number =>
-  (str.codePointAt(idx) ?? 48) - 48;
-
-export const validateIsbnChecksum = (raw: string): string | null => {
-  const digits = raw.replaceAll(/[-\s]/gu, "").toUpperCase();
-  if (digits.length === 13 && /^\d{13}$/u.test(digits)) {
-    let sum = 0;
-    for (let index = 0; index < 12; index += 1) {
-      const digit = asciiDigit(digits, index);
-      sum += index % 2 === 0 ? digit : digit * 3;
-    }
-    const check = (10 - (sum % 10)) % 10;
-    return check === asciiDigit(digits, 12) ? digits : null;
-  }
-  if (digits.length === 10 && /^\d{9}[\dX]$/u.test(digits)) {
-    let sum = 0;
-    for (let index = 0; index < 9; index += 1) {
-      sum += asciiDigit(digits, index) * (10 - index);
-    }
-    const last = digits[9] === "X" ? 10 : asciiDigit(digits, 9);
-    return (sum + last) % 11 === 0 ? digits : null;
-  }
-  return null;
-};
-
-const extractFirstValidIsbn = (text: string): string | null => {
-  for (const match of text.matchAll(ISBN_CANDIDATE_PATTERN)) {
-    const candidate = match[1];
-    if (!candidate) {
-      continue;
-    }
-    const validated = validateIsbnChecksum(candidate);
-    if (validated !== null) {
-      return validated;
-    }
-  }
-  return null;
 };
 
 const extractPublisher = (text: string): string | null => {
@@ -575,6 +538,10 @@ type FormatSpecificMetadata = {
   isbn: DerivedField<string> | null;
   language: DerivedField<string> | null;
   publicationYear: DerivedField<number> | null;
+  editionLabel: DerivedField<string> | null;
+  commentsOn: CommentedAct;
+  lawAsOf: LawDay;
+  problems: FrontMatterProblem[];
 };
 
 const emptyFormatMetadata = (): FormatSpecificMetadata => ({
@@ -584,6 +551,10 @@ const emptyFormatMetadata = (): FormatSpecificMetadata => ({
   isbn: null,
   language: null,
   publicationYear: null,
+  editionLabel: null,
+  commentsOn: { type: "not_stated" },
+  lawAsOf: { type: "not_stated" },
+  problems: [],
 });
 
 const extractDocxCoreMetadata = (bytes: Uint8Array): FormatSpecificMetadata => {
@@ -736,8 +707,52 @@ const extractPdfInfoMetadata = (pdfInfo?: {
   return result;
 };
 
-/** How much of a file's opening text its metadata is read from. */
-export const OPENING_TEXT_MAX_CHARS = 6000;
+/** Code in a heading, which stays in the title; a citation in it is an example. */
+const INLINE_CODE = /(?<!`)(?<marks>`+)(?!`).+?(?<!`)\k<marks>(?!`)/gu;
+const MARKDOWN_TITLE = /^#[ \t](?<title>.+)$/mu;
+
+/** A heading's words, without the marks that may close it (`# Title #`). */
+const headingWords = (heading: string): string | null => {
+  const words = normalizeWhitespace(heading).split(" ");
+  if (/^#+$/u.test(words.at(-1) ?? "")) {
+    words.pop();
+  }
+  return words.join(" ") || null;
+};
+
+/** A book its reader has read, or null for one it could not. */
+type MarkdownDescription = Pick<MarkdownBook, "description" | "openingText">;
+
+/** What the author states in front matter, else the first heading as title. */
+const describeMarkdownBook = ({
+  description,
+  openingText,
+}: MarkdownDescription): FormatSpecificMetadata => {
+  const stated = <T>(value: T | null): DerivedField<T> | null =>
+    value === null
+      ? null
+      : { value, source: "front_matter", confidence: "high" };
+  const printed = MARKDOWN_TITLE.exec(openingText);
+  const heading = headingWords(printed?.groups?.["title"] ?? "");
+  return {
+    title:
+      stated(description.title) ??
+      (heading === null
+        ? null
+        : { value: heading, source: "title_page", confidence: "medium" }),
+    authors: stated(
+      description.authors.length > 0 ? description.authors : null,
+    ),
+    publisher: stated(description.publisher),
+    isbn: stated(description.isbn),
+    language: stated(description.language),
+    publicationYear: stated(description.publicationYear),
+    editionLabel: stated(description.editionLabel),
+    commentsOn: description.commentsOn,
+    lawAsOf: description.lawAsOf,
+    problems: description.problems,
+  };
+};
 
 export type DeriveLibraryFileMetadataOptions = {
   filename: string;
@@ -751,6 +766,62 @@ export type DeriveLibraryFileMetadataOptions = {
     title?: string;
     author?: string;
   };
+  /** For Markdown, what its reader read; absent where the reader refused it. */
+  markdown?: MarkdownDescription;
+};
+
+type ReadFormatMetadataOptions = Pick<
+  DeriveLibraryFileMetadataOptions,
+  "bytes" | "format"
+> & {
+  pdfInfo: DeriveLibraryFileMetadataOptions["pdfInfo"] | undefined;
+  markdown: MarkdownDescription | undefined;
+};
+
+const readFormatMetadata = ({
+  format,
+  bytes,
+  pdfInfo,
+  markdown,
+}: ReadFormatMetadataOptions): FormatSpecificMetadata => {
+  switch (format) {
+    case "docx":
+      return extractDocxCoreMetadata(bytes);
+    case "epub":
+      return extractEpubOpfMetadata(bytes);
+    case "markdown":
+      return markdown === undefined
+        ? emptyFormatMetadata()
+        : describeMarkdownBook(markdown);
+    case "pdf":
+      return extractPdfInfoMetadata(pdfInfo);
+    default:
+      format satisfies never;
+      return panic("Unhandled library source format");
+  }
+};
+
+type ActOfFile = Omit<DerivedField<never>, "value"> & {
+  act: { eli: string; jurisdiction: string } | null;
+};
+
+/** The act a file states, or the one it cites most where it states none. */
+const commentedActOf = (stated: CommentedAct, text: string): ActOfFile => {
+  switch (stated.type) {
+    case "act":
+      return { act: stated, source: "front_matter", confidence: "high" };
+    case "unreadable":
+      return { act: null, source: "front_matter", confidence: "high" };
+    case "not_stated":
+      return {
+        act: extractDominantActEli(text),
+        source: "citation_scan",
+        confidence: "medium",
+      };
+    default:
+      stated satisfies never;
+      return panic("Unhandled commented act");
+  }
 };
 
 export const deriveLibraryFileMetadata = ({
@@ -761,19 +832,13 @@ export const deriveLibraryFileMetadata = ({
   bytes,
   openingText: printedOpening,
   pdfInfo,
+  markdown,
 }: DeriveLibraryFileMetadataOptions): DerivedLibraryFileMetadata => {
   const fnSignals = extractFilenameSignals(filename);
   const openingText = printedOpening.slice(0, OPENING_TEXT_MAX_CHARS);
   const sampleText = `${fnSignals.readable}\n${openingText}`;
 
-  let formatMeta: FormatSpecificMetadata;
-  if (format === "docx") {
-    formatMeta = extractDocxCoreMetadata(bytes);
-  } else if (format === "epub") {
-    formatMeta = extractEpubOpfMetadata(bytes);
-  } else {
-    formatMeta = extractPdfInfoMetadata(pdfInfo);
-  }
+  const formatMeta = readFormatMetadata({ format, bytes, pdfInfo, markdown });
 
   const textIsbn = extractFirstValidIsbn(sampleText);
   const isbn =
@@ -799,13 +864,14 @@ export const deriveLibraryFileMetadata = ({
 
   const detected = detectEdition(openingText, fnSignals.readable);
   const editionLabel: DerivedField<string> | null =
-    detected === null
+    formatMeta.editionLabel ??
+    (detected === null
       ? null
       : {
           value: detected.edition.label,
           source: detected.source,
           confidence: detected.source === "filename" ? "low" : "medium",
-        };
+        });
 
   const stated = extractStatedYear(openingText, detected?.edition ?? null);
   let publicationYear = formatMeta.publicationYear;
@@ -833,21 +899,22 @@ export const deriveLibraryFileMetadata = ({
     confidence: "low",
   };
 
-  const actMatch = extractDominantActEli(
+  const actText =
     formatMeta.title && formatMeta.title.value !== fnSignals.readable
       ? `${formatMeta.title.value}\n${sampleText}`
-      : sampleText,
+      : sampleText;
+  const { act, ...actOrigin } = commentedActOf(
+    formatMeta.commentsOn,
+    format === "markdown" ? actText.replace(INLINE_CODE, " ") : actText,
   );
-  const primaryActEli: DerivedField<string> | null = actMatch
-    ? { value: actMatch.eli, source: "citation_scan", confidence: "medium" }
+  const primaryActEli: DerivedField<string> | null = act
+    ? { value: act.eli, ...actOrigin }
     : null;
-  const jurisdiction: DerivedField<string> | null = actMatch
-    ? {
-        value: actMatch.jurisdiction,
-        source: "citation_scan",
-        confidence: "medium",
-      }
+  const jurisdiction: DerivedField<string> | null = act
+    ? { value: act.jurisdiction, ...actOrigin }
     : null;
+
+  const authors = readableAuthorNames(formatMeta.authors?.value ?? []);
 
   return {
     filename,
@@ -855,7 +922,10 @@ export const deriveLibraryFileMetadata = ({
     sha256Hex,
     byteSize,
     title,
-    authors: formatMeta.authors,
+    authors:
+      authors.length === 0 || formatMeta.authors === null
+        ? null
+        : { ...formatMeta.authors, value: authors },
     editionLabel,
     publicationYear,
     publisher,
@@ -863,6 +933,9 @@ export const deriveLibraryFileMetadata = ({
     language: formatMeta.language,
     jurisdiction,
     primaryActEli,
+    commentsOn: formatMeta.commentsOn,
+    lawAsOf: formatMeta.lawAsOf,
+    frontMatterProblems: formatMeta.problems,
     partLabel: {
       value: fnSignals.partLabel,
       source: "filename",
@@ -903,60 +976,6 @@ const normalizeTitleForMatch = (title: string): string =>
     maxLength: 160,
     fallback: "",
   });
-
-const findBestExistingMatch = ({
-  title,
-  isbn,
-  primaryActEli,
-  existingWorks,
-}: {
-  title: string;
-  isbn: string | null;
-  primaryActEli: string | null;
-  existingWorks: readonly ExistingWorkCandidate[];
-}): LibraryImportSuggestedTarget => {
-  if (isbn !== null) {
-    for (const work of existingWorks) {
-      for (const edition of work.editions) {
-        if (edition.isbn && validateIsbnChecksum(edition.isbn) === isbn) {
-          return {
-            kind: "append_parts",
-            workId: work.workId,
-            workTitle: work.title,
-            editionId: edition.editionId,
-            editionLabel: edition.editionLabel,
-            reason: `Matched ISBN ${isbn}`,
-            confidence: "high",
-          };
-        }
-      }
-    }
-  }
-
-  const normalized = normalizeTitleForMatch(title);
-  if (normalized.length >= 4) {
-    for (const work of existingWorks) {
-      const workNorm = normalizeTitleForMatch(work.title);
-      if (
-        work.editions.length > 0 &&
-        (workNorm === normalized ||
-          (primaryActEli !== null &&
-            work.primaryActEli === primaryActEli &&
-            (workNorm.includes(normalized) || normalized.includes(workNorm))))
-      ) {
-        return {
-          kind: "new_edition",
-          workId: work.workId,
-          workTitle: work.title,
-          reason: `Matched existing work "${work.title}"`,
-          confidence: "medium",
-        };
-      }
-    }
-  }
-
-  return { kind: "new_work" };
-};
 
 const shouldGroupAsOneBook = (
   files: readonly DerivedLibraryFileMetadata[],
@@ -1045,6 +1064,57 @@ const firstPresent = <T>(
   return null;
 };
 
+/** The act files state they comment on, where one of them states it readably. */
+export const statedActOfFiles = (
+  files: readonly Pick<DerivedLibraryFileMetadata, "commentsOn">[],
+): Extract<CommentedAct, { type: "act" }> | null => {
+  for (const { commentsOn } of files) {
+    if (commentsOn.type === "act") {
+      return commentsOn;
+    }
+  }
+  return null;
+};
+
+/** What a day of the law can be read from. */
+type LawDayOfFile = Pick<DerivedLibraryFileMetadata, "lawAsOf">;
+
+/**
+ * The day of the law of a new edition: the one asked for, null where the person
+ * leaves it open, or else the first its files state, in their order.
+ */
+export const cutoffOfNewEdition = (
+  requested: string | null | undefined,
+  files: readonly LawDayOfFile[],
+): string | null => {
+  if (requested !== undefined) {
+    return requested;
+  }
+  for (const { lawAsOf } of files) {
+    if (lawAsOf.type === "day") {
+      return lawAsOf.day;
+    }
+  }
+  return null;
+};
+
+/** The act of a book: a stated one, else a cited one unless one was stated. */
+const actOfFiles = (
+  files: readonly DerivedLibraryFileMetadata[],
+): { primaryActEli: string | null; jurisdiction: string | null } => {
+  const stated = statedActOfFiles(files);
+  if (stated !== null) {
+    return { primaryActEli: stated.eli, jurisdiction: stated.jurisdiction };
+  }
+  const cited = files.some(({ commentsOn }) => commentsOn.type === "unreadable")
+    ? undefined
+    : files.find(({ primaryActEli }) => primaryActEli !== null);
+  return {
+    primaryActEli: cited?.primaryActEli?.value ?? null,
+    jurisdiction: cited?.jurisdiction?.value ?? null,
+  };
+};
+
 const extractGroupBibliography = (sorted: readonly IndexedDerivedFile[]) => {
   const first = sorted.at(0)?.meta;
   const bestTitleField =
@@ -1070,13 +1140,8 @@ const extractGroupBibliography = (sorted: readonly IndexedDerivedFile[]) => {
   const publisher = firstPresent(sorted, (m) => m.publisher?.value ?? null);
   const isbn = firstPresent(sorted, (m) => m.isbn?.value ?? null);
   const language = firstPresent(sorted, (m) => m.language?.value ?? null);
-  const primaryActEli = firstPresent(
-    sorted,
-    (m) => m.primaryActEli?.value ?? null,
-  );
-  const jurisdiction = firstPresent(
-    sorted,
-    (m) => m.jurisdiction?.value ?? null,
+  const { primaryActEli, jurisdiction } = actOfFiles(
+    sorted.map(({ meta }) => meta),
   );
   const editionLabel = firstPresent(
     sorted,
@@ -1094,23 +1159,60 @@ const extractGroupBibliography = (sorted: readonly IndexedDerivedFile[]) => {
     language,
     jurisdiction,
     primaryActEli,
+    editorialCutoffDate: cutoffOfNewEdition(
+      undefined,
+      sorted.map(({ meta }) => meta),
+    ),
   };
+};
+
+type LibraryImportGroup = {
+  files: readonly IndexedDerivedFile[];
+  bibliography: ReturnType<typeof extractGroupBibliography>;
+};
+
+export type LibraryImportGroups = {
+  type: "one_book" | "separate_books";
+  groups: readonly LibraryImportGroup[];
+};
+
+/** The books the files make, before the library is asked for any of them. */
+export const groupLibraryImport = (
+  files: readonly DerivedLibraryFileMetadata[],
+): LibraryImportGroups => {
+  const indexed = files.map((meta, fileIndex) => ({ fileIndex, meta }));
+  const type = shouldGroupAsOneBook(files) ? "one_book" : "separate_books";
+  const books = type === "one_book" ? [indexed] : indexed.map((item) => [item]);
+  return {
+    type,
+    groups: books.map((book) => {
+      const sorted = book.toSorted(compareIndexedFiles);
+      return { files: sorted, bibliography: extractGroupBibliography(sorted) };
+    }),
+  };
+};
+
+/** What the library already holds of the files and the books they make. */
+export type LibraryImportMatches = {
+  /** One for each group, in the groups' order. */
+  suggestedTargets: readonly LibraryImportSuggestedTarget[];
+  /** The book that holds a file with the same bytes, by their SHA-256. */
+  workTitleBySha256: ReadonlyMap<string, string>;
+};
+
+type BuildGroupProposalOptions = {
+  groupId: string;
+  group: LibraryImportGroup;
+  suggestedTarget: LibraryImportSuggestedTarget;
+  workTitleBySha256: ReadonlyMap<string, string>;
 };
 
 const buildGroupProposal = ({
   groupId,
-  indexedFiles,
-  existingWorks,
-  existingShaIndex,
-}: {
-  groupId: string;
-  indexedFiles: readonly IndexedDerivedFile[];
-  existingWorks: readonly ExistingWorkCandidate[];
-  existingShaIndex: ReadonlyMap<string, string>;
-}): LibraryImportGroupProposal => {
-  const sorted = indexedFiles.toSorted(compareIndexedFiles);
-  const bib = extractGroupBibliography(sorted);
-
+  group: { files: sorted, bibliography },
+  suggestedTarget,
+  workTitleBySha256,
+}: BuildGroupProposalOptions): LibraryImportGroupProposal => {
   const seenNumbers = new Map<number, number>();
   for (const item of sorted) {
     if (item.meta.sequenceNumber !== null) {
@@ -1133,7 +1235,7 @@ const buildGroupProposal = ({
         message: `Duplicate part number ${String(seq)}`,
       });
     }
-    const dupWorkTitle = existingShaIndex.get(item.meta.sha256Hex);
+    const dupWorkTitle = workTitleBySha256.get(item.meta.sha256Hex);
     if (dupWorkTitle !== undefined) {
       partWarnings.push({
         kind: "duplicate_file",
@@ -1143,7 +1245,7 @@ const buildGroupProposal = ({
     }
     return {
       fileIndex: item.fileIndex,
-      logicalPartId: `part-${String(ordinal + 1).padStart(3, "0")}`,
+      logicalPartId: logicalPartIdAt(ordinal),
       ordinal,
       filename: item.meta.filename,
       partLabel:
@@ -1154,67 +1256,36 @@ const buildGroupProposal = ({
     };
   });
 
-  const suggestedTarget = findBestExistingMatch({
-    title: bib.suggestedTitle,
-    isbn: bib.isbn,
-    primaryActEli: bib.primaryActEli,
-    existingWorks,
-  });
-
   return {
     groupId,
-    ...bib,
+    ...bibliography,
     suggestedTarget,
     parts,
     warnings: groupWarnings,
   };
 };
 
-export const planLibraryImport = ({
-  files,
-  existingWorks,
-}: {
-  files: readonly DerivedLibraryFileMetadata[];
-  existingWorks: readonly ExistingWorkCandidate[];
-}): LibraryImportPlan => {
-  const existingShaIndex = new Map<string, string>();
-  for (const work of existingWorks) {
-    for (const edition of work.editions) {
-      existingShaIndex.set(edition.sourceSha256Hex, work.title);
-    }
-  }
+const recommendedModeOf = (
+  type: LibraryImportGroups["type"],
+  [target]: readonly LibraryImportSuggestedTarget[],
+): LibraryImportGroupingMode =>
+  type === "one_book" && target?.kind === "append_parts"
+    ? "attach_existing_edition"
+    : type;
 
-  const indexed = files.map((meta, fileIndex) => ({ fileIndex, meta }));
-  if (shouldGroupAsOneBook(files)) {
-    const group = buildGroupProposal({
-      groupId: "group-1",
-      indexedFiles: indexed,
-      existingWorks,
-      existingShaIndex,
-    });
-    const recommendedMode: LibraryImportGroupingMode =
-      group.suggestedTarget.kind === "append_parts"
-        ? "attach_existing_edition"
-        : "one_book";
-    return {
-      recommendedMode,
-      totalFiles: files.length,
-      groups: [group],
-    };
-  }
-
-  const groups = indexed.map((item, index) =>
+export const planLibraryImport = (
+  { type, groups }: LibraryImportGroups,
+  { suggestedTargets, workTitleBySha256 }: LibraryImportMatches,
+): LibraryImportPlan => ({
+  recommendedMode: recommendedModeOf(type, suggestedTargets),
+  totalFiles: groups.reduce((sum, { files }) => sum + files.length, 0),
+  groups: groups.map((group, index) =>
     buildGroupProposal({
       groupId: `group-${String(index + 1)}`,
-      indexedFiles: [item],
-      existingWorks,
-      existingShaIndex,
+      group,
+      suggestedTarget:
+        suggestedTargets[index] ?? panic("An import group was not looked up"),
+      workTitleBySha256,
     }),
-  );
-
-  return {
-    recommendedMode: "separate_books",
-    totalFiles: files.length,
-    groups,
-  };
-};
+  ),
+});

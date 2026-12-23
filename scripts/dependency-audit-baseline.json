@@ -1,5 +1,26 @@
 {
   "note": "Accepted high/critical advisories from `bun audit` at the time the guard was introduced. The guard (scripts/dependency-audit.ts --check) fails CI on any NEW high/critical advisory not listed here, while these known ones are tracked for resolution via the weekly dependency sweep. All current entries are transitive (build tooling, the MCP SDK's HTTP stack, websocket/undici in deps) with no direct reachable exploit path in the API's own runtime. Remove an entry once the dependency is bumped past the fix; the guard warns when a listed advisory is no longer present so the baseline can be ratcheted down.",
   "auditLevel": "high",
-  "accepted": []
+  "accepted": [
+    {
+      "id": "GHSA-42h4-gpjh-8xhf",
+      "severity": "high",
+      "package": "domutils",
+      "title": "domutils: Many nodes from deeply nested or wide documents cause excessive CPU use in removeSubsets()",
+      "owner": "supply-chain",
+      "reason": "A patched release is not currently selectable; review the dependency path before this acceptance expires.",
+      "expiresOn": "2027-01-06",
+      "affectedPaths": ["domutils", "linkedom/css-select/domutils"]
+    },
+    {
+      "id": "GHSA-67qx-9g9r-35qr",
+      "severity": "high",
+      "package": "domutils",
+      "title": "domutils: Nested feed items multiply media objects in getFeed()",
+      "owner": "supply-chain",
+      "reason": "A patched release is not currently selectable; review the dependency path before this acceptance expires.",
+      "expiresOn": "2027-01-06",
+      "affectedPaths": ["domutils", "linkedom/css-select/domutils"]
+    }
+  ]
 }

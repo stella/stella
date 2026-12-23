@@ -187,7 +187,7 @@ const mount = (
   const handlers = {
     onFollowUp: mock((_question: string) => {}),
     onRegenerate: mock(() => undefined),
-    onDelete: mock(() => undefined),
+    onDelete: mock(async () => "done" as const),
     onVisibility: mock((_visibility: ReaderAnswer["visibility"]) => undefined),
     onCitation: mock((_citation: ReaderAnswerCitation) => undefined),
     onOpen: mock(() => undefined),
@@ -257,6 +257,13 @@ test("citations preserve both decision and paragraph identity and each action ca
   expect(queryByRole("button", { name: "Delete" })).toBeNull();
   fireEvent.click(getByRole("button", { name: messages.common.actions }));
   fireEvent.click(await findByRole("menuitem", { name: "Delete" }));
+  await findByRole("alertdialog", { name: messages.readerAnswers.deleteTitle });
+  expect(handlers.onDelete).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(
+      getByRole("button", { name: messages.readerAnswers.delete }),
+    );
+  });
   fireEvent.click(
     getByRole("button", {
       name: messages.readerAnswers.share,
@@ -987,7 +994,7 @@ test("answer and comment share the canonical gutter placement without overlappin
       mine: false,
       targetType: "decision",
       visibility: "private",
-      onDelete: () => undefined,
+      deletion: { type: "undoable", run: () => undefined },
       onToggleVisibility: () => undefined,
     } as const;
     const notes: AnchoredNote<MarginItem>[] = [

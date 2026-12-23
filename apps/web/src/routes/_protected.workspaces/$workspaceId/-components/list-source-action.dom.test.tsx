@@ -68,6 +68,7 @@ const files = [
     parentId: null,
     mimeType: PDF_MIME_TYPE,
     sizeBytes: 240_000,
+    uploadedAt: "2026-03-01T09:00:00.000Z",
   },
   {
     entityId: "019a0000-0000-7000-8000-000000000008",
@@ -77,6 +78,7 @@ const files = [
     parentId: null,
     mimeType: DOCX_MIME_TYPE,
     sizeBytes: 36_000,
+    uploadedAt: "2026-03-01T09:00:00.000Z",
   },
 ];
 const utcTimeZone =
@@ -93,6 +95,8 @@ const settings = {
   matterNumberPadding: 3,
   matterNumberingEnabled: false,
   notificationDetailsHidden: false,
+  citationStyle: null,
+  myCitationStyle: null,
   practiceJurisdictions: [],
   promptCachingEnabled: true,
   managedAIResidency: "eu",

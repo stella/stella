@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Elimina la nota su {step}",
       "browserSiteDeleteNotes": "Elimina le note",
       "browserSiteDeleteNotesFor": "Elimina le note su {site}",
+      "browserSiteDeleteNotesTitle": "Eliminare le note per {site}?",
+      "browserSiteNoteDelete": "Elimina la nota",
+      "browserSiteNoteDeleteTitle": "Eliminare la nota su {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Risolto",
         "works": "Funziona"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Rimuovi {site}",
       "browserSiteRemoveApproval": "Rimuovi l’approvazione",
       "browserSiteRemoveApprovalAndNotes": "Rimuovi approvazione e note",
+      "browserSiteRemoveApprovalAndNotesTitle": "Rimuovere l’approvazione e le note per {site}?",
       "browserSitesDescription": "I siti web su cui lavora il browser della chat. Su un sito consentito le sue azioni vengono eseguite senza chiedere; le note di ricerca registrano come funziona un sito, così la chat non deve impararlo ogni volta.",
       "browserSitesTitle": "Siti web",
       "cliDescription": "Installa il client a riga di comando di stella e accedi per gestire pratiche, documenti e modelli da terminale tramite script.",
@@ -820,6 +824,7 @@
         "seller_profile": "profilo venditore",
         "service_oauth_client": "client OAuth di servizio",
         "signal": "segnale",
+        "skill_blind_test": "test della skill",
         "statute_annotation": "annotazione di norma",
         "style_set": "set di stili",
         "template": "modello",
@@ -859,6 +864,17 @@
         "firm": "Linee guida dello studio",
         "ledes": "Fatturazione elettronica (LEDES)",
         "title": "Bozze di fatturazione AI"
+      },
+      "citationStyle": {
+        "description": "Lo stile in cui vengono copiate le citazioni.",
+        "example": "Esempio:",
+        "styles": {
+          "cz": "Stile ceco (ISO 690)",
+          "eu": "Stile delle istituzioni dell’UE",
+          "national": "Stile nazionale",
+          "oscola": "Stile britannico (OSCOLA)"
+        },
+        "title": "Stile di citazione"
       },
       "connections": {
         "noneOffered": "SharePoint e OneDrive non sono configurati per questa installazione. Chiedi a chi la gestisce di configurarli."
@@ -1004,6 +1020,9 @@
           "scimDescription": "Il tuo provider di identità può aggiungere e rimuovere membri in base ai propri gruppi. È facoltativo.",
           "scimGenerateToken": "Genera token",
           "scimRevokeToken": "Revoca",
+          "scimRevokeTokenConsequence": "Il tuo provider di identità non potrà più sincronizzare i membri con questo token. Questa azione non può essere annullata.",
+          "scimRevokeTokenNamed": "Revoca token",
+          "scimRevokeTokenTitle": "Revocare il token SCIM {token}?",
           "scimSetUp": "Configura SCIM",
           "scimTitle": "Gestione automatica dei membri (SCIM)",
           "scimTokenCreated": "Token SCIM creato",

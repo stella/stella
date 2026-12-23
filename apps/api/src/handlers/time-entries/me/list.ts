@@ -43,6 +43,7 @@ const myTimeEntryColumns = {
   workspaceName: workspaces.name,
   workspaceReference: workspaces.reference,
   dateWorked: timeEntries.dateWorked,
+  timezoneId: timeEntries.timezoneId,
   durationMinutes: timeEntries.durationMinutes,
   billedMinutes: timeEntries.billedMinutes,
   narrative: timeEntries.narrative,
@@ -66,6 +67,7 @@ const toMyTimeEntryItem = (
   const common = {
     id: row.id,
     dateWorked: row.dateWorked,
+    timezoneId: row.timezoneId,
     durationMinutes: row.durationMinutes,
     billedMinutes: row.billedMinutes,
     narrative: row.narrative,
@@ -118,7 +120,6 @@ const UNPROJECTED_MY_TIME_ENTRY_COLUMNS = [
   "userId",
   // The day view does not display work item, rate, or billing code details.
   "workItemId",
-  "timezoneId",
   "rateAtEntry",
   "currency",
   "invoiceNarrative",

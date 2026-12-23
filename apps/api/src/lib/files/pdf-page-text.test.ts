@@ -15,6 +15,7 @@ import {
   readIsolatedPdfLayoutPages,
   readVerificationPages,
 } from "@/api/lib/files/pdf-text-lines";
+import { placeDocumentSpans } from "@/api/lib/legal-search/reader-annotations/matter-document.logic";
 
 const SIZE = 10;
 const MARGIN = 50;
@@ -300,4 +301,27 @@ test("verification pages keep the viewer's UTF-16 text and one box per line", as
   expect(pages[1]?.text).toBe(marks[0]?.text);
   expect(pages[1]?.lineBoxes).toHaveLength(2);
   expect(pages[1]?.lineBoxes[0]?.width).toBeGreaterThan(0);
+});
+
+test("a mark stored on a page with break marks keeps its place", async () => {
+  // `( ) 278` prints a space and steps back over it. A reader of books drops
+  // it; a stored mark counts it, and is checked against the whole page's text.
+  const pdf = new PdfFixture();
+  pdf
+    .addPage({ width: 600, height: 800 })
+    .operators(
+      "BT /Helvetica 12 Tf 50 640 Td [(A one-) ( ) 278 (stop meadow 12/) ( ) 278 (34 ends.)] TJ ET",
+    );
+  const bytes = pdf.bytes();
+  const pages = (await readIsolatedMarkPages(bytes, new Set([1]))).unwrap();
+  const placed = placeDocumentSpans({
+    pages: new Map(pages.map(({ pageNumber, text }) => [pageNumber, text])),
+    spans: [{ pageNumber: 1, startOffset: 12, endOffset: 18, quote: "meadow" }],
+  }).unwrap();
+  expect(pages[0]?.text).toBe("A one- stop meadow 12/ 34 ends.");
+  expect([...placed.pageTextSha256ByAnchorId.values()]).toEqual([
+    "3e13a0d6a569f4096d306b190ed6409ba565aad4f208f30ce37fe19857a0aa6c",
+  ]);
+  const [verified] = (await readVerificationPages(bytes, 10_000)).unwrap();
+  expect(verified?.text).toBe(pages[0]?.text);
 });

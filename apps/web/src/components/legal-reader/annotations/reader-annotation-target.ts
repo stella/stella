@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
+import type { CitedParagraphs } from "@stll/citations/national-decision";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
 
@@ -19,7 +20,6 @@ import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-t
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { openPublicLawChat } from "@/components/public-law-ask";
-import type { CitedParagraphs } from "@/features/case-law/citation-format";
 import { decisionChatKey } from "@/features/chat/legal-document-chat-key";
 import { ensureLegalDocumentChatThread } from "@/features/chat/legal-document-chat-threads";
 import {
@@ -58,7 +58,12 @@ export type ReaderAnnotationTarget =
        * an anchor can only ever mean the wording it was placed on. */
       id: string;
       country: string;
+      /** The publisher's kind of act, in its own language. */
+      documentType: string | null;
       eli: string;
+      /** The title as the publisher prints it, which a citation declines;
+       * `title` is how the reader names the act. */
+      officialTitle: string;
       /** The provision each block sits under, so a citation carries a
        * locator rather than pointing at the whole act. */
       provisionByAnchorId: ReadonlyMap<string, string>;

@@ -1,4 +1,5 @@
 import { Suspense, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import {
@@ -15,8 +16,9 @@ import { CURRENCY_CODE_LENGTH } from "@stll/api-contract";
 import { applyMarkupCents, timeEntryAmount } from "@stll/money";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
-import { Field, FieldError } from "@stll/ui/field";
+import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
   CheckIcon,
@@ -46,18 +48,23 @@ import {
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { DatePickerPopover } from "@/components/date-picker-popover";
-import { ConfirmAction } from "@/features/billing/confirm-action";
 import {
   CorrectedInvoiceLink,
   InvoiceRemovalAction,
 } from "@/features/billing/invoice-removal-action";
+import {
+  InvoiceActionButton,
+  InvoiceActionGate,
+  InvoiceTransitionButton,
+  InvoiceTransitionNotice,
+} from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import {
   CallerFeatureGate,
   useCallerFeatureAdmission,
@@ -70,7 +77,10 @@ import {
   toFormErrors,
   trimmedStringSchema,
 } from "@/lib/schema";
-import { resourceMutation } from "@/lib/workspace-realtime";
+import {
+  type InvoiceTransition,
+  useInvoiceTransition,
+} from "@/lib/workspaces/mutations/invoices";
 import {
   invoiceByIdOptions,
   invoicesKeys,
@@ -180,6 +190,19 @@ const showErrorToast = (error: unknown, title: string) => {
   notifyUserError(error, title);
 };
 
+/** The page's sections, whose actions all wait while the status is unknown. */
+const GatedDetailBody = ({
+  transition,
+  children,
+}: {
+  transition: InvoiceTransition;
+  children: ReactNode;
+}) => (
+  <InvoiceActionGate transition={transition}>
+    <InvoiceDetailBody>{children}</InvoiceDetailBody>
+  </InvoiceActionGate>
+);
+
 const InvoiceDetail = ({
   workspaceId,
   invoiceId,
@@ -217,37 +240,10 @@ const InvoiceDetail = ({
 
   const { handleLineDirtyChange, hasUnsavedLineEdits } = useDirtyLineTracker();
 
-  type TransitionAction = "finalize" | "send" | "void" | "revert_to_draft";
-
-  const transitionMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "transitionInvoice",
-      queryClient,
-      mutationFn: async ({
-        action,
-        workspaceId: mutationWorkspaceId,
-      }: {
-        action: TransitionAction;
-        workspaceId: string;
-      }) =>
-        await invokeCapability("invoices.transition", async (request) =>
-          unwrapApiResponse(
-            await api
-              .invoices({
-                workspaceId: toSafeId<"workspace">(mutationWorkspaceId),
-              })({
-                invoiceId: toSafeId<"invoice">(invoiceId),
-              })
-              .transition.post({ action }, request),
-          ),
-        ),
-    }),
-    onSuccess: () => {
-      invalidateAll();
-    },
-    onError: (error) => {
-      showErrorToast(error, t("common.somethingWentWrong"));
-    },
+  const transition = useInvoiceTransition({
+    workspaceId,
+    invoiceId,
+    read: detail,
   });
 
   const endpoint = api.invoices({
@@ -271,9 +267,6 @@ const InvoiceDetail = ({
     onSuccess: () => {
       invalidateAll();
     },
-    onError: (error) => {
-      showErrorToast(error, t("common.somethingWentWrong"));
-    },
   });
 
   const removeExpenseMutation = useMutation({
@@ -291,15 +284,12 @@ const InvoiceDetail = ({
     onSuccess: () => {
       invalidateAll();
     },
-    onError: (error) => {
-      showErrorToast(error, t("common.somethingWentWrong"));
-    },
   });
 
   const invoiceStatus: InvoiceStatus = invoice.status;
 
   return (
-    <InvoiceDetailBody>
+    <GatedDetailBody transition={transition}>
       {/* Header */}
       <div className="flex items-start justify-between">
         <div className="flex flex-col gap-1">
@@ -319,27 +309,7 @@ const InvoiceDetail = ({
             corrected={invoice.correctedInvoice}
             workspaceId={workspaceId}
           />
-          {(invoiceTakesPayments(invoiceStatus) ||
-            invoiceStatus === "paid") && (
-            <p className="text-muted-foreground text-sm tabular-nums">
-              {t("billing.invoices.payments.outstandingAmount", {
-                amount: formatCurrencyAmount(
-                  invoice.outstandingAmount,
-                  invoice.currency,
-                ),
-              })}
-            </p>
-          )}
-          {invoice.settlement.kind === "overpaid" && (
-            <p className="text-muted-foreground text-sm tabular-nums">
-              {t("billing.invoices.payments.refundAmount", {
-                amount: formatCurrencyAmount(
-                  invoice.settlement.refundAmount,
-                  invoice.currency,
-                ),
-              })}
-            </p>
-          )}
+          <InvoiceBalance invoice={invoice} />
           {invoice.reference && (
             <p className="text-muted-foreground text-sm">{invoice.reference}</p>
           )}
@@ -362,13 +332,13 @@ const InvoiceDetail = ({
             invoiceStatus={invoiceStatus}
             onEdit={() => setEditOpen(true)}
             onSend={() => setSendDialog({ type: "open", recipients: null })}
-            onTransition={(action) =>
-              transitionMutation.mutate({ action, workspaceId })
-            }
+            transition={transition}
           />
           <InvoiceRemovalAction invoice={invoice} workspaceId={workspaceId} />
         </div>
       </div>
+
+      <InvoiceTransitionNotice transition={transition} />
 
       {/* Info grid */}
       <InvoiceDetailInfo>
@@ -413,11 +383,16 @@ const InvoiceDetail = ({
         />
       )}
       <RecordPaymentDialog
+        kind={invoice.documentType === "credit_note" ? "refund" : "payment"}
         currency={invoice.currency}
         invoiceId={invoiceId}
         onOpenChange={setRecordPaymentOpen}
         open={recordPaymentOpen}
-        outstandingAmount={invoice.outstandingAmount}
+        outstandingAmount={
+          invoice.documentType === "credit_note"
+            ? (invoice.refundLimit ?? 0)
+            : invoice.outstandingAmount
+        }
         workspaceId={workspaceId}
       />
       <AdvanceDeductedBySection advance={invoice} workspaceId={workspaceId} />
@@ -448,8 +423,8 @@ const InvoiceDetail = ({
       {invoice.lines.length === 0 && (
         <InvoiceLegacyEntries
           invoice={invoice}
-          onRemoveEntry={removeEntryMutation.mutate}
-          onRemoveExpense={removeExpenseMutation.mutate}
+          onRemoveEntry={removeEntryMutation.mutateAsync}
+          onRemoveExpense={removeExpenseMutation.mutateAsync}
         />
       )}
 
@@ -481,7 +456,7 @@ const InvoiceDetail = ({
           </div>
         </DialogPopup>
       </Dialog>
-    </InvoiceDetailBody>
+    </GatedDetailBody>
   );
 };
 
@@ -610,26 +585,70 @@ const IssueCreditNoteAction = ({
     invoice.status === "finalized" ||
     invoice.status === "sent" ||
     invoice.status === "paid";
-  if (
-    !canCreateInvoice ||
-    !issued ||
-    invoice.documentType === "credit_note" ||
-    !invoice.lines.some(isCreditableLine)
-  ) {
-    return null;
-  }
+  const offered =
+    canCreateInvoice &&
+    issued &&
+    invoice.documentType !== "credit_note" &&
+    invoice.lines.some(isCreditableLine);
   return (
     <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
-        <UndoIcon className="size-3.5" />
-        {t("billing.invoices.issueCreditNote")}
-      </Button>
+      {offered && (
+        <InvoiceActionButton
+          onClick={() => setOpen(true)}
+          size="sm"
+          variant="outline"
+        >
+          <UndoIcon className="size-3.5" />
+          {t("billing.invoices.issueCreditNote")}
+        </InvoiceActionButton>
+      )}
+      {/* Outlives its button: a read that shows every line credited must not
+          close the dialog before it opens the new draft. */}
       <CreditNoteDialog
         invoice={invoice}
         onOpenChange={setOpen}
         open={open}
         workspaceId={workspaceId}
       />
+    </>
+  );
+};
+
+const InvoiceBalance = ({ invoice }: { invoice: InvoiceData }) => {
+  const t = useTranslations();
+  return (
+    <>
+      {invoice.refundedAmount > 0 && (
+        <p className="text-muted-foreground text-sm tabular-nums">
+          {t("billing.refunds.summary", {
+            amount: formatCurrencyAmount(
+              invoice.refundedAmount,
+              invoice.currency,
+            ),
+          })}
+        </p>
+      )}
+      {invoice.documentType !== "credit_note" &&
+        (invoiceTakesPayments(invoice.status) || invoice.status === "paid") && (
+          <p className="text-muted-foreground text-sm tabular-nums">
+            {t("billing.invoices.payments.outstandingAmount", {
+              amount: formatCurrencyAmount(
+                invoice.outstandingAmount,
+                invoice.currency,
+              ),
+            })}
+          </p>
+        )}
+      {invoice.settlement.kind === "overpaid" && (
+        <p className="text-muted-foreground text-sm tabular-nums">
+          {t("billing.invoices.payments.refundAmount", {
+            amount: formatCurrencyAmount(
+              invoice.settlement.refundAmount,
+              invoice.currency,
+            ),
+          })}
+        </p>
+      )}
     </>
   );
 };
@@ -690,9 +709,59 @@ const InvoiceCreditLinks = ({
           to="/workspaces/$workspaceId/invoices/$invoiceId"
         >
           {credit.invoiceNumber ?? t("billing.invoices.statuses.draft")}
+          {credit.refundedAmount > 0 && (
+            <>
+              {" "}
+              ·{" "}
+              {t("billing.refunds.summary", {
+                amount: formatCurrencyAmount(
+                  credit.refundedAmount,
+                  invoice.currency,
+                ),
+              })}
+            </>
+          )}
         </Link>
       ))}
     </p>
+  );
+};
+
+type RemoveLegacyEntryActionProps = {
+  description: string;
+  entryId: string;
+  onRemove: (entryId: string) => Promise<unknown>;
+};
+
+const RemoveLegacyEntryAction = ({
+  description,
+  entryId,
+  onRemove,
+}: RemoveLegacyEntryActionProps) => {
+  const t = useTranslations();
+  return (
+    <DestructiveConfirm
+      cancelLabel={t("common.cancel")}
+      confirmLabel={t("billing.invoices.removeLine")}
+      description={t("billing.invoices.removeEntryConsequence")}
+      describeFailure={(error) =>
+        describeUserError(error, t("common.somethingWentWrong"))
+      }
+      onConfirm={async () => {
+        await onRemove(entryId);
+        return "done";
+      }}
+      title={t("billing.invoices.removeLineTitle", { description })}
+      trigger={
+        <InvoiceActionButton
+          aria-label={t("billing.invoices.removeLine")}
+          size="icon-xs"
+          variant="ghost"
+        >
+          <XCircleIcon className="text-muted-foreground size-3.5" />
+        </InvoiceActionButton>
+      }
+    />
   );
 };
 
@@ -702,8 +771,8 @@ const InvoiceLegacyEntries = ({
   onRemoveExpense,
 }: {
   invoice: InvoiceData;
-  onRemoveEntry: (id: string) => void;
-  onRemoveExpense: (id: string) => void;
+  onRemoveEntry: (id: string) => Promise<unknown>;
+  onRemoveExpense: (id: string) => Promise<unknown>;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -753,14 +822,11 @@ const InvoiceLegacyEntries = ({
                 </TableCell>
                 {invoiceStatus === "draft" && (
                   <TableCell>
-                    <Button
-                      aria-label={t("common.remove")}
-                      onClick={() => onRemoveEntry(entry.id)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <XCircleIcon className="text-muted-foreground size-3.5" />
-                    </Button>
+                    <RemoveLegacyEntryAction
+                      description={entry.invoiceNarrative ?? entry.narrative}
+                      entryId={entry.id}
+                      onRemove={onRemoveEntry}
+                    />
                   </TableCell>
                 )}
               </TableRow>
@@ -816,14 +882,13 @@ const InvoiceLegacyEntries = ({
                     </TableCell>
                     {invoiceStatus === "draft" && (
                       <TableCell>
-                        <Button
-                          aria-label={t("common.remove")}
-                          onClick={() => onRemoveExpense(expense.id)}
-                          size="icon-xs"
-                          variant="ghost"
-                        >
-                          <XCircleIcon className="text-muted-foreground size-3.5" />
-                        </Button>
+                        <RemoveLegacyEntryAction
+                          description={
+                            expense.invoiceDescription ?? expense.description
+                          }
+                          entryId={expense.id}
+                          onRemove={onRemoveExpense}
+                        />
                       </TableCell>
                     )}
                   </TableRow>
@@ -909,18 +974,40 @@ function InvoiceLinkControls({
   );
 }
 
+const VoidInvoiceAction = ({
+  transition,
+}: {
+  transition: InvoiceTransition;
+}) => {
+  const t = useTranslations("billing.invoices");
+  return (
+    <InvoiceTransitionButton
+      action="void"
+      confirmation={{
+        confirmLabel: t("voidInvoice"),
+        description: t("confirmVoid"),
+        title: t("voidTitle"),
+      }}
+      size="sm"
+      transition={transition}
+      variant="destructive"
+    >
+      <XCircleIcon className="size-3.5" />
+      {t("void")}
+    </InvoiceTransitionButton>
+  );
+};
+
 const InvoiceActions = ({
   hasUnsavedLineEdits,
   invoiceStatus,
-  onTransition,
+  transition,
   onEdit,
   onSend,
 }: {
   hasUnsavedLineEdits: boolean;
   invoiceStatus: InvoiceStatus;
-  onTransition: (
-    action: "finalize" | "send" | "void" | "revert_to_draft",
-  ) => void;
+  transition: InvoiceTransition;
   onEdit: () => void;
   onSend: () => void;
 }) => {
@@ -933,22 +1020,24 @@ const InvoiceActions = ({
       return (
         <>
           {canUpdateInvoice && (
-            <Button onClick={onEdit} size="sm" variant="outline">
+            <InvoiceActionButton onClick={onEdit} size="sm" variant="outline">
               <EditIcon className="size-3.5" />
               {t("editInvoice")}
-            </Button>
+            </InvoiceActionButton>
           )}
           {canUpdateInvoice && (
-            <Button
-              disabled={hasUnsavedLineEdits}
-              disabledReason={t("unsavedLineEdits")}
-              onClick={() => onTransition("finalize")}
+            <InvoiceTransitionButton
+              action="finalize"
+              blockedReason={
+                hasUnsavedLineEdits ? t("unsavedLineEdits") : undefined
+              }
               size="sm"
+              transition={transition}
               variant="outline"
             >
               <CheckIcon className="size-3.5" />
               {t("finalize")}
-            </Button>
+            </InvoiceTransitionButton>
           )}
         </>
       );
@@ -968,36 +1057,28 @@ const InvoiceActions = ({
             </CallerFeatureGate>
           )}
           {canUpdateInvoice && (
-            <Button
-              onClick={() => onTransition("send")}
+            <InvoiceTransitionButton
+              action="send"
               size="sm"
+              transition={transition}
               variant="ghost"
             >
               <CheckIcon className="size-3.5" />
               {t("markSent")}
-            </Button>
+            </InvoiceTransitionButton>
           )}
           {canUpdateInvoice && (
-            <Button
-              onClick={() => onTransition("revert_to_draft")}
+            <InvoiceTransitionButton
+              action="revert_to_draft"
               size="sm"
+              transition={transition}
               variant="ghost"
             >
               <UndoIcon className="size-3.5" />
               {rootT("billing.revertToDraft")}
-            </Button>
+            </InvoiceTransitionButton>
           )}
-          {canUpdateInvoice && (
-            <ConfirmAction
-              description={t("confirmVoid")}
-              onConfirm={() => onTransition("void")}
-            >
-              <Button size="sm" variant="destructive">
-                <XCircleIcon className="size-3.5" />
-                {t("void")}
-              </Button>
-            </ConfirmAction>
-          )}
+          {canUpdateInvoice && <VoidInvoiceAction transition={transition} />}
         </>
       );
     // Payments are recorded in the payments section; paid follows from them.
@@ -1015,15 +1096,7 @@ const InvoiceActions = ({
               />
             )}
           </CallerFeatureGate>
-          <ConfirmAction
-            description={t("confirmVoid")}
-            onConfirm={() => onTransition("void")}
-          >
-            <Button size="sm" variant="destructive">
-              <XCircleIcon className="size-3.5" />
-              {t("void")}
-            </Button>
-          </ConfirmAction>
+          <VoidInvoiceAction transition={transition} />
         </>
       ) : null;
     case "void":
@@ -1070,36 +1143,53 @@ const EditInvoiceForm = ({
 }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
+  // Held for as long as the form is open: an edit is a difference from what the
+  // form opened with, not from a newer invoice that arrived meanwhile.
+  const [openingValues] = useState({
+    invoiceNumber: initialNumber,
+    invoiceDate: initialDate,
+    dueDate: initialDueDate,
+    reference: initialReference,
+    currency: initialCurrency,
+    notes: initialNotes,
+  });
 
   const form = useForm(
     schemaFormOptions({
       schema: editInvoiceSchema,
-      defaultValues: {
-        invoiceNumber: initialNumber,
-        invoiceDate: initialDate,
-        dueDate: initialDueDate,
-        reference: initialReference,
-        currency: initialCurrency,
-        notes: initialNotes,
-      },
+      defaultValues: openingValues,
       submitValues: "schema-output",
-      onSubmit: async ({ value }) => {
+      onSubmit: async ({ formApi, value }) => {
+        // Only what was edited here: the invoice may have changed since the
+        // form opened, and a field left alone must keep its newer value.
+        // The schema trims, so a typed difference can still submit the same value.
+        const isEdited = (name: keyof typeof value) =>
+          formApi.getFieldMeta(name)?.isDefaultValue === false &&
+          value[name] !== openingValues[name];
+        const changes = {
+          ...(isEdited("invoiceNumber")
+            ? { invoiceNumber: value.invoiceNumber || null }
+            : {}),
+          ...(isEdited("invoiceDate")
+            ? { invoiceDate: value.invoiceDate }
+            : {}),
+          ...(isEdited("dueDate") ? { dueDate: value.dueDate || null } : {}),
+          ...(isEdited("reference")
+            ? { reference: value.reference || null }
+            : {}),
+          ...(isEdited("currency") ? { currency: value.currency } : {}),
+          ...(isEdited("notes") ? { notes: value.notes || null } : {}),
+        };
+        if (Object.keys(changes).length === 0) {
+          onClose();
+          return;
+        }
         await invokeCapability("invoices.update", async (request) => {
           const response = await api
             .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
               invoiceId: toSafeId<"invoice">(invoiceId),
             })
-            .patch(
-              {
-                invoiceNumber: value.invoiceNumber || null,
-                invoiceDate: value.invoiceDate,
-                dueDate: value.dueDate || null,
-                reference: value.reference || null,
-                currency: value.currency,
-                notes: value.notes || null,
-              },
-              request,
-            );
+            .patch(changes, request);
           if (response.error) {
             showErrorToast(
               toAPIError(response.error),
@@ -1140,7 +1230,7 @@ const EditInvoiceForm = ({
       <form.Field name="invoiceNumber">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("billing.invoices.invoiceNumber")}</Label>
+            <FieldLabel>{t("billing.invoices.invoiceNumber")}</FieldLabel>
             <Input
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -1179,7 +1269,7 @@ const EditInvoiceForm = ({
       <form.Field name="reference">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("common.reference")}</Label>
+            <FieldLabel>{t("common.reference")}</FieldLabel>
             <Input
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -1192,7 +1282,7 @@ const EditInvoiceForm = ({
       <form.Field name="currency">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("common.currency")}</Label>
+            <FieldLabel>{t("common.currency")}</FieldLabel>
             <Input
               dir="ltr"
               maxLength={CURRENCY_CODE_LENGTH}
@@ -1207,7 +1297,7 @@ const EditInvoiceForm = ({
       <form.Field name="notes">
         {(field) => (
           <Field name={field.name}>
-            <Label>{t("common.notes")}</Label>
+            <FieldLabel>{t("common.notes")}</FieldLabel>
             <Textarea
               onBlur={field.handleBlur}
               onChange={(e) => field.handleChange(e.target.value)}
@@ -1244,8 +1334,8 @@ const SendInvoiceButton = ({
   variant: "outline" | "ghost";
   label: string;
 }) => (
-  <Button onClick={onSend} size="sm" variant={variant}>
+  <InvoiceActionButton onClick={onSend} size="sm" variant={variant}>
     <SendIcon className="size-3.5" />
     {label}
-  </Button>
+  </InvoiceActionButton>
 );

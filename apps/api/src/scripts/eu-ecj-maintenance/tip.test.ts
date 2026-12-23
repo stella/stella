@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -382,13 +383,10 @@ test("refuses an unframed plan and journal before entering maintenance", async (
     const invalid = { reason: "not-a-journal" };
     expect(
       await rejectionOf(
-        runEuEcjMaintenance([
-          "tip-apply",
-          "--plan",
-          journalPath,
-          "--apply",
-          ...budgets,
-        ]),
+        runEuEcjMaintenance(
+          ["tip-apply", "--plan", journalPath, "--apply", ...budgets],
+          getPublisherRequestGate(),
+        ),
       ),
     ).toMatchObject(invalid);
     expect(

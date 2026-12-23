@@ -197,6 +197,12 @@
       "externalMcpDescription": "Only the information needed for this tool call will be sent.",
       "externalMcpQuestion": "Can stella send this request to {provider}?",
       "externalMcpToolQuestion": "Can stella run “{tool}” in {provider}?",
+      "memory": {
+        "noMatter": "Not saved: this chat has no matter",
+        "onlyYou": "My notes, visible only to you",
+        "replaces": "Replaces",
+        "savedIn": "Saved in"
+      },
       "searchAllPastChatsDescription": "This search also covers your chats about other matters.",
       "searchAllPastChatsQuestion": "Search all your chats?",
       "uploadedDocumentPlaceholder": "(uploaded document)"
@@ -210,6 +216,7 @@
       "noAnswer": "No answer",
       "noOptionsSelected": "There are no selected options to clear.",
       "placeholder": "Your answer",
+      "replyPlaceholder": "Reply, or choose an option above",
       "rerun": "Re-run from here",
       "submit": "Submit answers",
       "waitsForOthers": "Waiting for your other answers"
@@ -621,7 +628,7 @@
     },
     "makeSkill": {
       "command": "Make a skill from this conversation",
-      "drafted": "Skill draft ready. Review it, then switch it on.",
+      "drafted": "Skill draft ready. Review it, then publish it.",
       "drafting": "Drafting a skill from this conversation…",
       "emptyThread": "Send a message first, then a skill can be made from the conversation.",
       "failed": "Could not make a skill from this conversation",
@@ -789,6 +796,16 @@
     "removeSuggestion": "(remove)",
     "renameThread": "Rename conversation",
     "renameUnavailableEmptyThread": "Send a message first, then the conversation can be renamed.",
+    "replyKept": {
+      "answerUnconfirmed": "Your answer may have arrived. Check the conversation before you send it again.",
+      "messageRefused": "Your choices were sent, but not your message",
+      "messageUnconfirmed": "The agent may not have received your message. Check its answer before you send it again.",
+      "notSent": "Your answer was not sent. Try again.",
+      "partialNotTaken": "This version of stella desktop takes only a complete set of answers. Update stella desktop, or answer every question in the card.",
+      "questionClosed": "This question is no longer open, so your answer was not sent.",
+      "secretInCard": "A card is asking for a secret. Enter it in the card; your message was not sent.",
+      "tooLong": "Your message is too long to answer this question. Shorten it, then send it again."
+    },
     "requestSecret": {
       "checkingTarget": "Checking connector details…",
       "confirmReceiptOnly": "Confirm that the connector should receive a receipt only.",
@@ -1312,6 +1329,10 @@
     "commentFromEarlierRevision": "Written against an earlier revision",
     "comments": "Comments",
     "commentsEmpty": "Select text in the body to comment on it.",
+    "deleteProposal": "Delete proposal",
+    "deleteProposalConsequence": "Its comments are deleted with it. This cannot be undone.",
+    "deleteProposalTitle": "Delete this proposal?",
+    "exitFullScreen": "Exit full screen",
     "namesFound": "Names found: {names}",
     "noNames": "Names checked: none found",
     "noRevisions": "No revisions yet",

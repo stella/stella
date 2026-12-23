@@ -197,6 +197,12 @@
       "externalMcpDescription": "Só serão enviadas as informações necessárias para esta chamada de ferramenta.",
       "externalMcpQuestion": "A stella pode enviar esta solicitação para {provider}?",
       "externalMcpToolQuestion": "A stella pode executar “{tool}” em {provider}?",
+      "memory": {
+        "noMatter": "Não será salvo: este chat não tem caso",
+        "onlyYou": "Minhas notas, visíveis só para você",
+        "replaces": "Substitui",
+        "savedIn": "Salvo em"
+      },
       "searchAllPastChatsDescription": "A pesquisa também abrange seus chats sobre outros casos.",
       "searchAllPastChatsQuestion": "Pesquisar em todos os seus chats?",
       "uploadedDocumentPlaceholder": "(documento enviado)"
@@ -210,6 +216,7 @@
       "noAnswer": "Sem resposta",
       "noOptionsSelected": "Não há opções selecionadas para desmarcar.",
       "placeholder": "Sua resposta",
+      "replyPlaceholder": "Responda ou escolha uma opção acima",
       "rerun": "Reexecutar a partir daqui",
       "submit": "Enviar respostas",
       "waitsForOthers": "Aguardando suas outras respostas"
@@ -621,7 +628,7 @@
     },
     "makeSkill": {
       "command": "Criar uma habilidade a partir desta conversa",
-      "drafted": "O rascunho da habilidade está pronto. Revise-o e depois ative-o.",
+      "drafted": "O rascunho da habilidade está pronto. Revise-o e depois publique-o.",
       "drafting": "Preparando um rascunho de habilidade a partir desta conversa…",
       "emptyThread": "Envie uma mensagem primeiro; depois será possível criar uma habilidade a partir da conversa.",
       "failed": "Não foi possível criar uma habilidade a partir desta conversa",
@@ -789,6 +796,16 @@
     "removeSuggestion": "(remover)",
     "renameThread": "Renomear conversa",
     "renameUnavailableEmptyThread": "Envie uma mensagem primeiro; depois será possível renomear a conversa.",
+    "replyKept": {
+      "answerUnconfirmed": "Sua resposta pode ter chegado. Confira a conversa antes de enviá-la de novo.",
+      "messageRefused": "Suas escolhas foram enviadas, mas sua mensagem não",
+      "messageUnconfirmed": "O agente pode não ter recebido sua mensagem. Confira a resposta dele antes de enviá-la de novo.",
+      "notSent": "Sua resposta não foi enviada. Tente novamente.",
+      "partialNotTaken": "Esta versão do stella desktop só aceita respostas a todas as perguntas de uma vez. Atualize o stella desktop ou responda a cada pergunta do cartão.",
+      "questionClosed": "Esta pergunta não está mais aberta, então sua resposta não foi enviada.",
+      "secretInCard": "Um cartão está pedindo uma informação secreta. Digite-a no cartão; sua mensagem não foi enviada.",
+      "tooLong": "Sua mensagem é longa demais para responder a esta pergunta. Encurte-a e envie de novo."
+    },
     "requestSecret": {
       "checkingTarget": "Verificando os detalhes do conector…",
       "confirmReceiptOnly": "Confirme que o conector deve receber somente um comprovante.",
@@ -1312,6 +1329,10 @@
     "commentFromEarlierRevision": "Escrito sobre uma revisão anterior",
     "comments": "Comentários",
     "commentsEmpty": "Selecione um trecho para comentá-lo.",
+    "deleteProposal": "Excluir proposta",
+    "deleteProposalConsequence": "Os comentários dela também são excluídos. Esta ação não pode ser desfeita.",
+    "deleteProposalTitle": "Excluir esta proposta?",
+    "exitFullScreen": "Sair da tela cheia",
     "namesFound": "Nomes encontrados: {names}",
     "noNames": "Verificação concluída. Nenhum nome encontrado.",
     "noRevisions": "Ainda não há revisões",

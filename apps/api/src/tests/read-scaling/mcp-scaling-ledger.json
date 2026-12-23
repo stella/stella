@@ -351,6 +351,12 @@
       }
     },
     {
+      "id": "remember",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "remove_matter_member",
       "reason": {
         "type": "awaits-write-harness"

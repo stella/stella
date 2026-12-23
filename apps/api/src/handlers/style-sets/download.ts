@@ -131,6 +131,7 @@ export default createSafeRootHandler(
           source: {
             type: "stored",
             workspaceId: null,
+            requiredWorkspaceIds: [],
             key: result.s3Key,
             keyspace: "tenant",
           },

@@ -1,0 +1,19 @@
+{
+  "id": "no-hand-drawn-voice",
+  "rules": ["no-hand-drawn-voice/no-hand-drawn-voice"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-hand-drawn-voice/no-hand-drawn-voice",
+    "apps/desktop/src"
+  ]
+}

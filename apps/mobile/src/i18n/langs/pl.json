@@ -122,6 +122,7 @@
       "title": "Edytuj wiadomość"
     },
     "elsewhereBrowser": "Ten krok działa w Twojej przeglądarce na komputerze, przez rozszerzenie stella. Otwórz tam tę rozmowę w aplikacji stella, aby go dokończyć.",
+    "elsewhereComputer": "Ten krok pochodzi z uruchomienia na Twoim komputerze, które już się zakończyło, więc nie można na niego odpowiedzieć. Zatrzymaj go, a potem wyślij nową wiadomość.",
     "elsewhereConnector": "Ten krok łączy aplikację. Ze względów bezpieczeństwa aplikacje łączy się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
     "elsewhereReview": "Sprawdź proponowane zmiany w edytorze dokumentów. Następnie wróć tutaj i odśwież czat.",
     "elsewhereSecret": "Ten krok wymaga klucza. Ze względów bezpieczeństwa klucze dodaje się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
@@ -295,6 +296,7 @@
     "questionDismiss": "Odrzuć i zatrzymaj",
     "questionOwnWords": "Napisz własną",
     "questionPlaceholder": "Twoja odpowiedź",
+    "questionReplyPlaceholder": "Odpowiedz lub wybierz opcję powyżej",
     "questionSecretPlaceholder": "Twoja odpowiedź pozostanie ukryta",
     "questionSelectAll": "Zaznacz wszystkie",
     "questionShowOptions": "Pokaż opcje",
@@ -328,6 +330,14 @@
     "reasoning": "Rozumowanie",
     "refreshChat": "Odśwież czat",
     "removeAttachment": "Usuń {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Twoja odpowiedź mogła dotrzeć. Sprawdź rozmowę, zanim wyślesz ją ponownie.",
+      "notSent": "Odpowiedź nie została wysłana. Spróbuj ponownie.",
+      "partialNotTaken": "Ta wersja stella desktop przyjmuje tylko odpowiedzi na wszystkie pytania naraz. Zaktualizuj stella desktop lub odpowiedz na każde pytanie na karcie.",
+      "questionClosed": "To pytanie nie jest już otwarte, więc odpowiedź nie została wysłana.",
+      "secretInCard": "Karta prosi o poufną informację. Wpisz ją na karcie; Twoja wiadomość nie została wysłana.",
+      "tooLong": "Wiadomość jest za długa, aby odpowiedzieć na to pytanie. Skróć ją i wyślij ponownie."
+    },
     "resend": "Wyślij ponownie",
     "retry": "Spróbuj ponownie",
     "runBanner": {
@@ -338,6 +348,7 @@
     "runsLoadFailed": "Nie udało się sprawdzić, które rozmowy czekają na Ciebie.",
     "scanDocument": "Zeskanuj dokument",
     "search": "Szukaj czatów",
+    "secretAnswer": "Odpowiedź ukryta",
     "sections": {
       "earlier": "Wcześniej",
       "needsYou": "Czekają na Ciebie",
@@ -426,10 +437,12 @@
       "notTaken": "Agent nie mógł teraz przyjąć twojej wiadomości.",
       "queuedMessageChanged": "Wiadomość się zmieniła lub nie ma jej już w kolejce, więc agent jej nie otrzymał.",
       "runFull": "Agent nie przyjmie teraz kolejnych wiadomości.",
-      "turnNotRunning": "Agent w tej chwili nie pracuje."
+      "turnNotRunning": "Agent w tej chwili nie pracuje.",
+      "unconfirmed": "Agent mógł nie otrzymać twojej wiadomości. Sprawdź jego odpowiedź, zanim wyślesz ją ponownie."
     },
     "stepCount": "{count, plural, one {# krok} few {# kroki} many {# kroków} other {# kroku}}",
     "stop": "Zatrzymaj",
+    "stopFailed": "Nie udało się zatrzymać odpowiedzi. Spróbuj ponownie.",
     "submitAnswers": "Wyślij odpowiedzi",
     "takePhoto": "Zrób zdjęcie",
     "threadLoadFailed": "Nie udało się wczytać tej rozmowy.",
@@ -1183,6 +1196,7 @@
     "dictationEnabled": "Dyktowanie na tym urządzeniu",
     "dictationEnabledHint": "Pokazuje przycisk mikrofonu w polu wiadomości na tym urządzeniu.",
     "dictationLearnedDelete": "Usuń to, czego nauczyła się stella",
+    "dictationLearnedDeleteMessage": "Wszystkie poprawki wyuczone z Twoich zmian zostaną usunięte, także te, które są jeszcze w trakcie nauki. Tej operacji nie można cofnąć.",
     "dictationLearnedEmpty": "Brak wyuczonych poprawek.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Gdy dwa razy poprawisz w ten sam sposób pisownię podyktowanego słowa lub nazwiska, stella zapisze je tak w kolejnych dyktowaniach. Synchronizowane z innymi Twoimi urządzeniami; widzisz to tylko Ty.",
@@ -1245,7 +1259,6 @@
       "failed": "Logowanie nie zostało ukończone. Spróbuj ponownie.",
       "unreachable": "Pod tym adresem nie odpowiedział żaden serwer stella."
     },
-    "headline": "Jasność w każdej sprawie.",
     "options": "Opcje logowania",
     "serverDescription": "Aplikacja loguje się do stella. Podaj inny serwer tylko wtedy, gdy Twoja organizacja prowadzi własny.",
     "serverLabel": "Adres serwera",
@@ -1375,6 +1388,8 @@
     "changeFailed": "Nie udało się zmienić licznika. Spróbuj ponownie.",
     "description": "Nad czym pracujesz?",
     "discard": "Odrzuć",
+    "discardMessage": "Spowoduje to usunięcie licznika i zarejestrowanego czasu bez zapisania wpisu czasu.",
+    "discardTitle": "Odrzucić ten licznik czasu?",
     "emptyDescription": "Uruchom licznik przyciskiem + i po zakończeniu zapisz go jako wpis czasu.",
     "emptyTitle": "Brak liczników",
     "loadFailed": "Nie udało się wczytać Twoich liczników.",

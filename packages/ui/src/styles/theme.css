@@ -18,6 +18,7 @@
 @import "./collapsible.css";
 @import "./matter-tile.css";
 @import "../components/animated-preview.css";
+@import "../components/brand-opening.css";
 @import "../components/rows/rows.css";
 
 @custom-variant dark (&:is(.dark *));
@@ -721,6 +722,10 @@
   --option-fuchsia: var(--color-fuchsia-500);
   --option-gray: var(--color-gray-400);
   --option-empty: var(--color-slate-400);
+
+  /* The border of the chosen card in a choice of one. It is what tells the
+     choice, so it keeps 3:1 against the surfaces of every palette. */
+  --choice-border: var(--option-blue);
 }
 
 /* ---- Swatches: Flexoki light (400 series) ---- */
@@ -784,6 +789,14 @@
   --option-fuchsia: color-mix(in oklch, #b48ead, #bf616a);
   --option-gray: color-mix(in oklch, #4c566a, #d8dee9);
   --option-empty: color-mix(in oklch, #4c566a 60%, #d8dee9);
+
+  /* Nord's swatch blue is 2.2:1 on its light surfaces; the deeper frost blue
+     holds there. */
+  --choice-border: var(--option-indigo);
+}
+
+.palette-nord.dark {
+  --choice-border: var(--option-blue);
 }
 
 /* ---- Topic swatches ----
@@ -1391,6 +1404,15 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  /* A cut line with its own direction (`dir="auto"`, a left-to-right URL), so
+   * an English name reads in order in a right-to-left interface, still starts
+   * at its row's leading edge, as the lines around it do. Chromium knows the
+   * value by its prefixed name only; each browser keeps the last it reads. */
+  :where(.truncate, [class*="line-clamp-"])[dir] {
+    text-align: match-parent;
+    /* stylelint-disable-next-line declaration-property-value-no-unknown -- Chromium's only name for the value */
+    text-align: -webkit-match-parent;
   }
   /* Device safe areas (notch, home indicator, rounded corners), non-zero
    * because the viewport meta carries `viewport-fit=cover`. The inline pair

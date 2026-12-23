@@ -29,6 +29,7 @@ import {
   type CaseLawScriptHandles,
   enterCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLane,
+  holdCaseLawMaintenanceLaneWithin,
   openMaintenanceLaneSession,
 } from "@/api/lib/case-law/maintenance-lane";
 import { pollAdvisoryLockInLine } from "@/api/lib/db/advisory-lock-poll";
@@ -856,6 +857,42 @@ if (!databaseUrl || !runPostgresTests) {
           } finally {
             await held.release();
           }
+        },
+        { closeMode: "force" },
+      );
+    });
+
+    test("a whole run refuses naming the holder once its wait runs out, and leaves nothing behind", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const holderClient = openClient({
+            connection: { application_name: HOLDER_APPLICATION },
+          }).sql;
+          const held = await holdCaseLawMaintenanceLane({ sql: holderClient });
+          const holderPid = await backendPid(holderClient);
+          const refused = await holdCaseLawMaintenanceLaneWithin({
+            laneWaitMs: 1500,
+            sql: openClient().sql,
+          });
+          expect(refused).toEqual({
+            status: "busy",
+            holder: expect.objectContaining({
+              pid: holderPid,
+              applicationName: HOLDER_APPLICATION,
+            }),
+          });
+          await held.release();
+          // The refused run kept no place in line and no lane.
+          const next = await holdCaseLawMaintenanceLaneWithin({
+            laneWaitMs: 1500,
+            sql: openClient().sql,
+          });
+          if (next.status === "busy") {
+            return panic("The refused run still blocks the lane");
+          }
+          await next.hold.release();
+          return undefined;
         },
         { closeMode: "force" },
       );

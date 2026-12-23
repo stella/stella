@@ -69,6 +69,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "MAX_APP_CALLS_PER_RUN rows per run, a few more only when calls were answered at the same moment, each within the chat app part limit, cascade-deleted when pruneEndedRuns deletes the ended run.",
   },
+  desktop_runner_tool_grants: {
+    boundedBy:
+      "One row per approval request of a run, whose stored messages DESKTOP_RUNNER_LIMITS bounds, cascade-deleted when pruneEndedRuns deletes the ended run.",
+  },
   desktop_runner_folder_restores: {
     boundedBy:
       "At most one live undo per run and one more per refused or expired attempt the member asks again, cascade-deleted when pruneEndedRuns deletes the ended run.",
@@ -127,6 +131,10 @@ export const TABLE_RETENTION = {
   },
   agent_skills: {
     boundedBy: "Organization-owned skill configuration and deletion.",
+  },
+  skill_blind_tests: {
+    ttlColumn: "expires_at",
+    sweeper: "skillBlindTests.sweepExpired",
   },
   skill_builds: {
     boundedBy:
@@ -246,6 +254,14 @@ export const TABLE_RETENTION = {
     boundedBy:
       "At most one claim per organization, taken over in place once expired and deleted with its owner.",
   },
+  agent_skill_drafts: {
+    boundedBy:
+      "At most one row per skill, emptied when its changes are published or discarded and deleted with the skill.",
+  },
+  agent_skill_draft_files: {
+    boundedBy:
+      "At most the changed files of one skill, held to the per-skill file cap; deleted when the draft is published or discarded.",
+  },
   agent_skill_grants: {
     boundedBy:
       "One tier per organization, skill scope and grantee. Deleting the organization, skill, group or target membership removes its grants.",
@@ -286,6 +302,10 @@ export const TABLE_RETENTION = {
   },
   usage_seat_assignments: {
     boundedBy: "Organization-owned seat configuration and deletion.",
+  },
+  citation_style_user_choices: {
+    boundedBy:
+      "Authenticated account-owned formatting preferences and deletion.",
   },
   template_lookup_format_user_defaults: {
     boundedBy:

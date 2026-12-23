@@ -16,6 +16,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { BanIcon } from "@stll/ui/icons";
 import { ListItemStatus } from "@stll/ui/list";
@@ -43,6 +44,9 @@ import type { SupportedLanguage } from "../i18n";
 import { NEVER_REQUESTED } from "../onboarding/onboarding-types";
 import { accountExpiryDelay } from "../shared/account-expiry";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { disconnectStepAfter } from "../shared/disconnect-step";
+import type { DisconnectStep } from "../shared/disconnect-step";
+import { DisconnectDialog } from "../shared/DisconnectDialog";
 import { PERMISSIONS } from "../shared/permissions";
 import { isAppSnapshot } from "../shared/rpc";
 import type {
@@ -69,7 +73,6 @@ import { AgentSubscriptionsSection } from "./AgentSubscriptionsSection";
 import type { AgentSettingsFocus } from "./AgentSubscriptionsSection";
 import { AppearanceSetting } from "./AppearanceSetting";
 import { ClipboardSettingsSections } from "./ClipboardSettings";
-import { commandErrorMessage } from "./command-error";
 import { DictationSetting } from "./DictationSetting";
 import { KeepAwakeSection } from "./KeepAwakeSection";
 import { LocalLinkedFoldersSection } from "./LocalLinkedFoldersSection";
@@ -83,6 +86,7 @@ import { settingsView, SIDEBAR_PAGES } from "./settings-pages";
 import type { SettingsPage } from "./settings-pages";
 import { SettingsSidebar } from "./SettingsSidebar";
 import { ShortcutSetting } from "./ShortcutSetting";
+import { SigningCertificatesSection } from "./SigningCertificatesSection";
 import { SigningDriverSection } from "./SigningDriverSection";
 import { AppVersionRow, useUpdateCheck } from "./UpdateCheck";
 import type { UpdateCheck } from "./UpdateCheck";
@@ -362,7 +366,7 @@ const GeneralPane = ({
               aria-labelledby={languageIds.label}
               className="w-40"
               id="desktop-language"
-              showTrigger={false}
+              triggerLabel={t("language")}
             />
             <ComboboxPopup align="end">
               <ComboboxList>
@@ -416,12 +420,11 @@ const AccountRow = ({
     if (display.email !== null) {
       return (
         <>
-          <BidiText>{display.email}</BidiText>
+          <BidiText className="block">{display.email}</BidiText>
           {presentation.host ? (
-            <>
-              {" · "}
-              <bdi dir="ltr">{presentation.host}</bdi>
-            </>
+            <bdi className="block" dir="ltr">
+              {presentation.host}
+            </bdi>
           ) : null}
         </>
       );
@@ -577,18 +580,12 @@ const AgentsPane = ({
 
 const SigningPane = () => {
   const t = useTranslations("settings");
-  const tSigningDriver = useTranslations("signingDriver");
   return (
     <>
       <SettingsPageHeader title={t("pages.signing")} />
       <SettingsSections>
-        <SigningDriverSection
-          renderGroup={(content) => (
-            <SettingsSection title={tSigningDriver("title")}>
-              <SettingsPanel inset="flush">{content}</SettingsPanel>
-            </SettingsSection>
-          )}
-        />
+        <SigningCertificatesSection />
+        <SigningDriverSection />
       </SettingsSections>
     </>
   );
@@ -730,22 +727,17 @@ const AboutPane = ({
             {t("email")}
           </Button>
         </SettingsRow>
-        <li className="flex items-center gap-2 px-4 py-3">
-          <Button
-            className="flex-1"
-            onClick={onCopyDiagnostics}
-            variant="outline"
-          >
-            {t("copyDiagnostics")}
-          </Button>
-          <Button
-            className="flex-1"
-            onClick={onRevealSupportRoot}
-            variant="ghost"
-          >
+        <SettingsRow
+          description={t("diagnosticsDescription")}
+          title={t("diagnostics")}
+        >
+          <Button onClick={onRevealSupportRoot} variant="ghost">
             {t("revealAppData")}
           </Button>
-        </li>
+          <Button onClick={onCopyDiagnostics} variant="outline">
+            {t("copyDiagnostics")}
+          </Button>
+        </SettingsRow>
       </SettingsSection>
     </>
   );
@@ -857,10 +849,9 @@ const App = () => {
           dictationAvailability === "managed" ||
           (dictationAvailability === "loading" && activePage === "dictation")
         );
-      // The signing driver is a macOS setting; elsewhere the native side
-      // refuses it.
+      // Nothing signs on other systems.
       case "signing":
-        return DESKTOP_PLATFORM === "mac";
+        return DESKTOP_PLATFORM !== "other";
       case "general":
       case "clipboard":
       case "agents":
@@ -956,7 +947,7 @@ const App = () => {
           setError(null);
           setState(nextState);
         });
-      } catch (fetchError) {
+      } catch {
         if (
           disposed ||
           revision !== snapshotRevision.current ||
@@ -965,7 +956,7 @@ const App = () => {
           return;
         }
 
-        setError(commandErrorMessage(fetchError, t("errorReadState")));
+        setError(t("errorReadState"));
       }
     };
 
@@ -1091,71 +1082,100 @@ const App = () => {
         setError(null);
         setState(nextState);
       });
-    } catch (updateError) {
+    } catch {
       if (edit !== latestEdit.current) {
         return;
       }
       const confirmed = confirmedSnapshot.current;
       startTransition(() => {
         setState(confirmed);
-        setError(commandErrorMessage(updateError, t("errorUpdatePreferences")));
+        setError(t("errorUpdatePreferences"));
       });
     }
   };
 
   const handleCopyDiagnostics = async () => {
-    try {
-      await invoke<boolean>("copy_diagnostics");
-      setError(null);
-    } catch (copyError) {
-      setError(commandErrorMessage(copyError, t("errorCopyDiagnostics")));
-    }
+    // The native side answers `false` when the system refused.
+    const result = await Result.tryPromise(async () =>
+      invoke<boolean>("copy_diagnostics"),
+    );
+    setError(
+      Result.isOk(result) && result.value ? null : t("errorCopyDiagnostics"),
+    );
   };
 
   const handleEmailSupport = async () => {
-    try {
-      await invoke<boolean>("email_support");
-      setError(null);
-    } catch (emailError) {
-      setError(commandErrorMessage(emailError, t("errorEmailSupport")));
-    }
+    // The native side answers `false` when the system refused.
+    const result = await Result.tryPromise(async () =>
+      invoke<boolean>("email_support"),
+    );
+    setError(
+      Result.isOk(result) && result.value ? null : t("errorEmailSupport"),
+    );
   };
 
   const handleRevealSupportRoot = async () => {
-    try {
-      await invoke<boolean>("reveal_support_root");
-      setError(null);
-    } catch (revealError) {
-      setError(commandErrorMessage(revealError, t("errorRevealAppData")));
-    }
+    // The native side answers `false` when the system refused.
+    const result = await Result.tryPromise(async () =>
+      invoke<boolean>("reveal_support_root"),
+    );
+    setError(
+      Result.isOk(result) && result.value ? null : t("errorRevealAppData"),
+    );
   };
 
   const handleLanguageChange = async (language: SupportedLanguage) => {
     try {
       await setPreferredLanguage(language);
       setError(null);
-    } catch (languageError) {
-      setError(commandErrorMessage(languageError, t("errorUpdateLanguage")));
+    } catch {
+      setError(t("errorUpdateLanguage"));
     }
   };
 
+  const [disconnecting, setDisconnecting] = useState<DisconnectStep>("idle");
   const handleOpenStellaWeb = async () => {
-    try {
-      if (accountState.status === "reconnectRequired") {
-        await invoke("account_disconnect");
-        setAccountState({
-          status: "disconnected",
-          server: accountState.server,
-        });
+    if (accountState.status === "reconnectRequired") {
+      const files = await Result.tryPromise(async () =>
+        invoke<unknown>("account_disconnect"),
+      );
+      if (Result.isError(files)) {
+        setError(t("errorDisconnectAccount"));
+        return;
       }
+      setAccountState({
+        status: "disconnected",
+        server: accountState.server,
+      });
+      setDisconnecting(disconnectStepAfter(files.value));
+    }
+    try {
       await invoke("open_stella_account");
       setError(null);
-    } catch (openError) {
-      setError(commandErrorMessage(openError, t("errorOpenStellaWeb")));
+    } catch {
+      setError(t("errorOpenStellaWeb"));
     }
   };
 
   const language = isSupportedLanguage(locale) ? locale : "en";
+
+  const disconnectAccount = async (): Promise<DestructiveConfirmOutcome> => {
+    if (accountState.status !== "connected") {
+      setDisconnecting("idle");
+      return "keep-open";
+    }
+    const { server } = accountState;
+    const files = await Result.tryPromise(async () =>
+      invoke<unknown>("account_disconnect"),
+    );
+    if (files.isErr()) {
+      return { type: "failed", message: t("errorDisconnectAccount") };
+    }
+    setAccountState({ status: "disconnected", server });
+    setDisconnecting(disconnectStepAfter(files.value));
+    setError(null);
+    return "keep-open";
+  };
 
   const handleAccountAction = () => {
     if (accountState.status === "unavailable") {
@@ -1164,20 +1184,7 @@ const App = () => {
       return;
     }
     if (accountState.status === "connected") {
-      void invoke("account_disconnect")
-        .then(() => {
-          setAccountState({
-            status: "disconnected",
-            server: accountState.server,
-          });
-          setError(null);
-          return;
-        })
-        .catch((disconnectError: unknown) => {
-          setError(
-            commandErrorMessage(disconnectError, t("errorDisconnectAccount")),
-          );
-        });
+      setDisconnecting("asking");
       return;
     }
     void handleOpenStellaWeb();
@@ -1314,6 +1321,11 @@ const App = () => {
             </div>
           </ScrollArea>
         </div>
+        <DisconnectDialog
+          onChange={setDisconnecting}
+          onDisconnect={disconnectAccount}
+          step={disconnecting}
+        />
       </main>
     </NativeStatusMemoryProvider>
   );

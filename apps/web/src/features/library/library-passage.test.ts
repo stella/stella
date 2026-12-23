@@ -25,7 +25,10 @@ test("every contiguous selection cites exactly its physical pages in reading ord
     { startBlockAnchorId: "b-10", endBlockAnchorId: "b-10", pdfPageIndex: 3 },
     { startBlockAnchorId: "b-11", endBlockAnchorId: "b-13", pdfPageIndex: 4 },
   ];
-  expect(libraryPageRange(pages)).toBe("1–4");
+  expect(libraryPageRange(pages)).toEqual({
+    type: "pdf",
+    range: { first: "1", last: "4" },
+  });
   const labels = ["1", "1", "3", "4", "4", "4"];
   for (const [start, first] of labels.entries()) {
     for (const [end, last] of labels.entries()) {
@@ -35,9 +38,10 @@ test("every contiguous selection cites exactly its physical pages in reading ord
       const anchors = blocks
         .slice(start, end + 1)
         .map((block) => ({ blockAnchorId: block.anchorId }));
-      expect(selectedLibraryPages({ blocks, pages, anchors })).toBe(
-        first === last ? first : `${first}–${last}`,
-      );
+      expect(selectedLibraryPages({ blocks, pages, anchors })).toEqual({
+        type: "pdf",
+        range: { first, last },
+      });
     }
   }
   expect(
@@ -86,14 +90,17 @@ test("a cell inherits its table's page, and a range never mixes printed and phys
       }),
     },
   ];
-  expect(selectedLibraryPages({ blocks, pages, anchors })).toBe("iv");
+  expect(selectedLibraryPages({ blocks, pages, anchors })).toEqual({
+    type: "printed",
+    range: { first: "iv", last: "iv" },
+  });
   expect(
     selectedLibraryPages({
       blocks,
       pages,
       anchors: [...anchors, { blockAnchorId: "b" }],
     }),
-  ).toBe("6–7");
+  ).toEqual({ type: "pdf", range: { first: "6", last: "7" } });
   expect(
     libraryPageRange(
       pages.map((page, index) => ({
@@ -101,7 +108,7 @@ test("a cell inherits its table's page, and a range never mixes printed and phys
         printedPage: index === 0 ? "iv" : "v",
       })),
     ),
-  ).toBe("iv–v");
+  ).toEqual({ type: "printed", range: { first: "iv", last: "v" } });
 });
 
 test("a revision can move a linked paragraph but reusing its anchor never substitutes different words", () => {

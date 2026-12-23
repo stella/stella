@@ -6,6 +6,7 @@ import { Temporal } from "@stll/time";
 import type { AGENT_SKILL_SCOPES } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -192,6 +193,7 @@ const importSkillsFromUrls = createSafeRootHandler(
       }
 
       const result = await installSkill({
+        use: INSTALLED_SKILL_USE,
         binaryFiles: parsed.value.binaryFiles,
         memberRole,
         onSlugTaken: "copy",

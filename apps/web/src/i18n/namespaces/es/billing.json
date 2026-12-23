@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Facturas de anticipo",
+      "changed": "Los importes han cambiado. Revisa el informe actualizado antes de descargarlo.",
+      "download": "Descargar ZIP",
+      "fallback": "Si falta la fecha de prestación, se usa la fecha de factura.",
+      "large": "El informe es demasiado grande. Exporta los asuntos por separado.",
+      "noImport": "Sin importación contable",
+      "outstanding": "Pendiente de estos documentos",
+      "received": "Pagos recibidos",
+      "refunded": "Reembolsado",
+      "scope": "Todos los asuntos accesibles. Los pagos y reembolsos se contabilizan según su propia fecha.",
+      "title": "Exportación contable mensual",
+      "unsupported": "Algunos documentos no se pueden importar en este formato. Descarga el archivo sin importación contable."
+    },
     "addEntry": "Añadir entrada",
     "amount": "Importe",
     "amountMustBePositive": "El importe debe ser mayor que cero",
@@ -70,6 +84,7 @@
       "codeLabelField": "Etiqueta",
       "codePlaceholder": "L110",
       "createCode": "Crear código",
+      "deleteCode": "Eliminar código",
       "inactive": "Inactivo",
       "labelPlaceholder": "Investigación",
       "manageCodes": "Gestionar códigos",
@@ -97,6 +112,8 @@
         "travel": "Desplazamiento"
       },
       "dateIncurred": "Fecha de gasto",
+      "deleteConsequence": "Se eliminará el gasto de {amount}. Esta acción no se puede deshacer.",
+      "deleteExpense": "Eliminar gasto",
       "descriptionPlaceholder": "Describa el gasto…",
       "invoiceDescription": "Descripción en factura",
       "markup": "Margen (%)",
@@ -145,6 +162,7 @@
       "issueFailed": "El borrador se guardó, pero no se pudo emitir la factura.",
       "issueInvoice": "Emitir factura",
       "issuedTitle": "Factura {number} emitida",
+      "issuedWithoutNumberTitle": "Factura emitida",
       "lines": "Líneas de la factura",
       "loggedHours": "{hours} h registradas",
       "noCharge": "Sin cargo",
@@ -238,6 +256,7 @@
         "title": "Descontar anticipos pagados",
         "tooMany": "Hay más anticipos pagados de los que muestra este cuadro."
       },
+      "deleteDraftTitle": "¿Eliminar este borrador de factura?",
       "dueDate": "Fecha de vencimiento",
       "editInvoice": "Editar factura",
       "export": {
@@ -291,6 +310,7 @@
         "title": "Pagos",
         "unconfirmed": "Es posible que el pago ya se haya registrado. Revisa los pagos de esta factura antes de volver a intentarlo.",
         "void": "Anular pago",
+        "voidTitle": "¿Anular el pago de {amount}?",
         "voided": "Anulado"
       },
       "removal": {
@@ -314,6 +334,10 @@
         "sentAcknowledge": "Entiendo que el cliente ya recibió esta factura"
       },
       "removeEntries": "Eliminar registros",
+      "removeEntryConsequence": "El tiempo o gasto registrado se conserva y puede volver a facturarse.",
+      "removeLine": "Quitar línea",
+      "removeLineTitle": "¿Quitar \"{description}\" de la factura?",
+      "removeRecordedLineConsequence": "El tiempo o gasto registrado se conserva y puede volver a facturarse. Los cambios hechos en esta línea se perderán.",
       "send": "Enviar",
       "sendByEmail": "Enviar por correo",
       "sending": {
@@ -352,6 +376,8 @@
         "sentPartial": "Factura enviada, pero no se pudo entregar a estas direcciones: {addresses}",
         "title": "Enviar factura {number}"
       },
+      "statusOutOfDate": "El cambio se ha aplicado, pero esta página no está actualizada",
+      "statusUnconfirmed": "No se pudo confirmar el estado de la factura",
       "statuses": {
         "draft": "Borrador",
         "finalized": "Finalizada",
@@ -362,7 +388,9 @@
       "totalAmount": "Importe total",
       "totalEntries": "{count, plural, one {# registro} other {# registros} many {# registros}}",
       "unsavedLineEdits": "Guarda o restablece los cambios sin guardar de las líneas antes de finalizar.",
-      "void": "Anular"
+      "void": "Anular",
+      "voidInvoice": "Anular factura",
+      "voidTitle": "¿Anular esta factura?"
     },
     "loading": "Cargando…",
     "markBillableSelected": "Marcar como facturable",
@@ -403,27 +431,36 @@
       "title": "Series de numeración"
     },
     "quickEntry": {
+      "editWindowLimit": "Puedes registrar tiempo de hasta {days, plural, one {# día} many {# días} other {# días}} atrás, desde el {date}. Para fechas anteriores, consulta a un administrador.",
       "entrySaved": "Registro de tiempo guardado",
       "expenseSaved": "Gasto guardado",
       "expenseTitle": "Añadir gasto",
       "futureDate": "Elige hoy o una fecha anterior.",
       "invalidDate": "Elige una fecha de trabajo válida.",
+      "lockedThroughLimit": "El tiempo está bloqueado hasta el {date} inclusive. Elige una fecha posterior.",
       "minimumUnit": "El tiempo se redondea hacia arriba a la unidad mínima de facturación.",
       "narrativeRequired": "Añade una descripción antes de guardar el tiempo.",
-      "outsideEditWindow": "Esta fecha queda fuera del plazo de edición.",
+      "outsideEditWindow": "Esta fecha queda fuera del plazo de edición. Pide a un administrador que haga el cambio.",
       "periodLocked": "Este mes está bloqueado.",
       "positiveDurationRequired": "Introduzca una duración mayor que cero.",
       "rateReadFailed": "Vuelva a intentar cargar la tarifa antes de guardar.",
+      "recordedInLockedPeriod": "Este mes está bloqueado. Pide a un administrador que lo desbloquee.",
+      "recordedOutsideWindow": "Este registro tiene más de {days, plural, one {# día} many {# días} other {# días}}, por lo que no puedes modificarlo ni moverlo a otro día. Pide a un administrador que lo haga.",
       "saveAndAddExpense": "Guardar y añadir gasto",
       "saveAndNew": "Guardar y añadir otra entrada",
       "viewDay": "Ver día"
     },
     "rates": {
       "addRate": "Añadir tarifa",
+      "askForRate": "No hay ninguna tarifa establecida para este asunto, esta persona y esta fecha. Pida a un administrador que establezca una o registre el tiempo como no facturable.",
       "createRateCard": "Crear tarifario",
       "createRateTable": "Crear tabla de tarifas",
       "defaultRate": "Tarifa predeterminada",
+      "deleteRate": "Eliminar tarifa",
+      "deleteRateCard": "Eliminar tarifario",
+      "deleteRateConsequence": "Tarifa: {rate}, vigente desde {date}. Esta acción no se puede deshacer.",
       "deleteRateTable": "Eliminar tabla de tarifas",
+      "deleteRateTableConsequence": "{count, plural, =0 {No contiene tarifas.} one {Se eliminará también # tarifa.} many {Se eliminarán también # tarifas.} other {Se eliminarán también # tarifas.}} Esta acción no se puede deshacer.",
       "editRateTable": "Editar tabla de tarifas",
       "effectiveFrom": "Vigente desde",
       "effectiveRateRequired": "No hay una tarifa vigente para este asunto, esta persona y esta fecha. Añada una tarifa o registre el tiempo como no facturable.",
@@ -462,6 +499,19 @@
         "organization": "Del tarifario del equipo"
       },
       "tableNamePlaceholder": "p. ej. Estándar 2025"
+    },
+    "refunds": {
+      "confirmVoid": "El importe volverá a estar pendiente.",
+      "date": "Fecha del reembolso",
+      "empty": "No hay reembolsos registrados",
+      "record": "Registrar reembolso",
+      "summary": "Reembolsado {amount}",
+      "title": "Reembolsos",
+      "unavailable": "Comprueba que la fecha del reembolso no sea anterior a la emisión de la factura rectificativa y que el importe no supere el saldo reembolsable.",
+      "unconfirmed": "Revisa el historial antes de volver a intentarlo. Puede que ya se haya registrado el reembolso.",
+      "void": "Anular reembolso",
+      "voidFirst": "Anula los registros de reembolso asociados antes de anular este pago.",
+      "voidTitle": "¿Anular el reembolso de {amount}?"
     },
     "revertToDraft": "Volver a borrador",
     "savedNarratives": {
@@ -506,6 +556,9 @@
       "logoSet": "Logotipo configurado. Se imprime en la parte superior de las facturas de este perfil.",
       "registerEntry": "Inscripción registral",
       "registrationId": "Número de registro",
+      "removeLogo": "Eliminar logotipo",
+      "removeLogoConsequence": "El archivo se eliminará. Para volver a usar un logotipo, súbalo de nuevo.",
+      "removeLogoTitle": "¿Eliminar el logotipo de las facturas?",
       "replaceLogo": "Reemplazar logotipo",
       "replyEmail": "Correo para respuestas",
       "setDefault": "Establecer como predeterminado",
@@ -541,9 +594,6 @@
       "privacyNote": "Solo tú puedes ver estas sugerencias. No se registra nada hasta que la aceptas.",
       "title": "Sugerencias a partir de tu actividad",
       "unnamedRecord": "Registro del asunto"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Elija una fecha de trabajo que admita nuevos registros de tiempo."
     },
     "timeEntry": {
       "checkRate": "Compruebe la tarifa por hora y la moneda."

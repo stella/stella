@@ -61,6 +61,7 @@ import type {
   ChatRunAnalytics,
   TanStackAIAnalyticsCallbacks,
 } from "@/api/lib/analytics/tanstack-ai";
+import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { AIRequestPolicy } from "@/api/lib/chat/ai-data-policy";
 import {
@@ -77,7 +78,10 @@ import {
   getManagedOpenRouterCredentialProvider,
   type ManagedOpenRouterCredential,
 } from "@/api/lib/chat/openrouter-credential";
-import { OUTPUT_CEILING_OPTION } from "@/api/lib/chat/output-ceiling";
+import {
+  OUTPUT_CEILING_OPTION,
+  requestedOutputCeiling,
+} from "@/api/lib/chat/output-ceiling";
 import {
   checkManagedProviderAvailable,
   MANAGED_PROVIDER_UNAVAILABLE_CODE,
@@ -85,10 +89,10 @@ import {
 } from "@/api/lib/chat/provider-data-policy";
 import { recordedStopReasonOf } from "@/api/lib/chat/provider-stop-reasons";
 import { readOutputCeilingStopAsLength } from "@/api/lib/chat/provider-stream-contract";
+import { runFinishedOutcomeOf } from "@/api/lib/chat/run-finished-outcome";
 import {
   finishReasonOf,
   generateChatObject,
-  runFinishedOutcomeOf,
   streamChatChunks,
   streamChatObject,
 } from "@/api/lib/chat/tanstack-chat-runtime";
@@ -153,6 +157,7 @@ import {
 import type { LayeredSystemPrompt } from "@/api/lib/tanstack-ai-caching";
 import {
   AZURE_FOUNDRY_FAMILY_RUNTIME,
+  configuredContextWindowTokens,
   getStructuredOutputFallbackModelId,
   getTanStackTextModelById,
   getTanStackTextModelForOverrideGroup,
@@ -291,12 +296,15 @@ type GenerateTanStackTextForTaskOptions = TanStackTextForTaskOptions &
  */
 type OutputTokenBudgetOption =
   | { outputTokenBudget?: never }
-  | { maxOutputTokens?: never; outputTokenBudget: number };
+  | { maxOutputTokens?: never; outputTokenBudget: OutputTokenBudget };
 
 type GenerateTanStackObjectForTaskOptions<TSchema extends v.GenericSchema> =
   TanStackTextForTaskOptions &
     OutputTokenBudgetOption &
-    Pick<StreamChatChunksOptions, "tools" | "agentLoopStrategy"> & {
+    Pick<
+      StreamChatChunksOptions,
+      "tools" | "agentLoopStrategy" | "middleware"
+    > & {
       /** Explicit exception for a generative fallback or provider-path probe. */
       outputMode?: "generative" | undefined;
       outputSchema: TSchema;
@@ -1279,19 +1287,31 @@ export const collectTanStackTextRun = async (
   return result.value;
 };
 
+/** What a caller's check is told of the request about to leave. */
+export type DispatchedRequest = {
+  /** The most output the request lets the provider bill, reasoning included;
+   *  absent where the request leaves it to the provider. */
+  outputCeiling: number | undefined;
+};
+
 /** A caller's check before one provider request; an error refuses it. */
-export type DispatchCheck = () => Promise<Result<void, unknown>>;
+export type DispatchCheck = (
+  request: DispatchedRequest,
+) => Promise<Result<void, unknown>>;
 
 /** Streaming runs do not take a dispatch check: a caller that needs one
  * uses the awaited generation, which runs it before every request. */
 type StreamingDispatchOptions = { beforeEachDispatch?: never };
 
 /** Runs the caller's check and stops the run when it refuses. */
-export const checkBeforeDispatch = async (check: DispatchCheck | undefined) => {
+export const checkBeforeDispatch = async (
+  check: DispatchCheck | undefined,
+  request: DispatchedRequest,
+) => {
   if (check === undefined) {
     return;
   }
-  const verdict = await check();
+  const verdict = await check(request);
   if (Result.isError(verdict)) {
     throw new DispatchRefusedError({
       message: "The caller refused a model request before it was sent",
@@ -1303,9 +1323,10 @@ export const checkBeforeDispatch = async (check: DispatchCheck | undefined) => {
 // A request stream that first runs the caller's per-request check.
 const afterDispatchCheck = async function* <TChunk>(
   beforeEachDispatch: DispatchCheck | undefined,
+  dispatched: DispatchedRequest,
   stream: () => AsyncIterable<TChunk>,
 ): AsyncIterable<TChunk> {
-  await checkBeforeDispatch(beforeEachDispatch);
+  await checkBeforeDispatch(beforeEachDispatch, dispatched);
   yield* stream();
 };
 
@@ -1362,20 +1383,24 @@ const streamTanStackTextDeltas = async function* ({
           },
     stream: (requestedServiceTier, request) => {
       finish = { kind: "unfinished" };
-      return afterDispatchCheck(beforeEachDispatch, () => {
+      const modelOptions = mergeGenerationOptions({
+        caching,
+        model,
+        maxOutputTokens,
+        serviceTier: requestedServiceTier,
+        temperature,
+      });
+      const dispatched = {
+        outputCeiling: sentOutputCeiling(model, modelOptions),
+      };
+      return afterDispatchCheck(beforeEachDispatch, dispatched, () => {
         const run = sendThrough(request, textAdapterWithNormalizedStops(model));
         return streamChatChunks({
           threadId,
           adapter: run.adapter,
           messages,
           ...systemPromptsPatch({ caching, model, system }),
-          modelOptions: mergeGenerationOptions({
-            caching,
-            model,
-            maxOutputTokens,
-            serviceTier: requestedServiceTier,
-            temperature,
-          }),
+          modelOptions,
           ...(modelAnalytics
             ? { middleware: [modelAnalytics.middlewareFor(run.attempt)] }
             : {}),
@@ -2239,26 +2264,86 @@ const settleStructuredOutput = async <TOutput>({
 };
 
 /**
- * The output allowance a structured answer that needs `budget` tokens asks
- * the resolved model for: the budget, bounded by the model's own allowance
- * (`chatTurnOutputTokens`). `undefined` for a model the catalog does not list,
- * which leaves the allowance to the provider rather than guess one.
+ * The output tokens a reply needs. A caller that must know what a request can
+ * cost also states what a model the catalog does not list is held to, and the
+ * size of its prompt, which such a model's stated window has to hold too.
+ */
+export type OutputTokenBudget =
+  | number
+  | {
+      tokens: number;
+      ifUnlistedModel: number;
+      /** Asked for each request, whose prompt may have grown by a repair. */
+      promptTokens: () => number;
+    };
+
+/**
+ * The output allowance an answer that needs `budget` tokens asks the resolved
+ * model for: the budget, bounded by the model's own allowance
+ * (`chatTurnOutputTokens`). For a model the catalog does not list it is what
+ * the budget states for one, within what the window its organization states
+ * leaves after the prompt (1 where it leaves nothing), else `undefined`, which
+ * leaves the allowance to the provider rather than guess one.
  */
 export const outputTokensWithinModelLimit = (
   model: GenerationOptionsModel,
-  budget: number,
+  budget: OutputTokenBudget,
 ): number | undefined => {
-  if (!Number.isInteger(budget) || budget <= 0) {
-    return panic("An output token budget must be a positive integer");
+  const { ifUnlistedModel, promptTokens, tokens } =
+    typeof budget === "number"
+      ? { ifUnlistedModel: undefined, promptTokens: undefined, tokens: budget }
+      : budget;
+  for (const stated of [tokens, ifUnlistedModel]) {
+    if (stated !== undefined && (!Number.isInteger(stated) || stated <= 0)) {
+      return panic("An output token budget must be a positive integer");
+    }
   }
   const allowance = chatTurnOutputTokens(model);
-  return allowance === undefined ? undefined : Math.min(budget, allowance);
+  if (allowance !== undefined) {
+    return Math.min(tokens, allowance);
+  }
+  const window = configuredContextWindowTokens(modelRuntimeTarget(model));
+  return ifUnlistedModel === undefined || window === undefined
+    ? ifUnlistedModel
+    : Math.max(1, Math.min(ifUnlistedModel, window - promptTokens()));
 };
+
+/**
+ * The output ceiling a request to `model` carries: what `mergeGenerationOptions`
+ * wrote into its options, any reasoning reservation included.
+ */
+export const sentOutputCeiling = (
+  model: GenerationOptionsModel,
+  modelOptions: TanStackModelOptions,
+): number | undefined =>
+  requestedOutputCeiling(
+    model.deployment === undefined
+      ? model.provider
+      : deploymentWireProvider(model.deployment),
+    modelOptions,
+  );
+
+/** The output ceiling a request with this budget will carry, before one is
+ *  made: read from the options the request would be sent with. */
+export const plannedOutputCeiling = (
+  model: GenerationOptionsModel,
+  budget: OutputTokenBudget,
+): number | undefined =>
+  sentOutputCeiling(
+    model,
+    mergeGenerationOptions({
+      caching: { enabled: false, reason: "org-disabled" },
+      model,
+      maxOutputTokens: outputTokensWithinModelLimit(model, budget),
+      serviceTier: "standard",
+      temperature: undefined,
+    }),
+  );
 
 const requestedOutputTokens = (
   options: {
     maxOutputTokens?: number | undefined;
-    outputTokenBudget?: number | undefined;
+    outputTokenBudget?: OutputTokenBudget | undefined;
   },
   model: GenerationOptionsModel,
 ): number | undefined =>
@@ -2328,7 +2413,16 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
           sendOnce: offersTools(options.tools),
           serviceTier: options.serviceTier,
           run: async (serviceTier, request) => {
-            await checkBeforeDispatch(options.beforeEachDispatch);
+            const modelOptions = mergeGenerationOptions({
+              caching: options.caching,
+              model: requestModel,
+              maxOutputTokens,
+              serviceTier,
+              temperature: options.temperature,
+            });
+            await checkBeforeDispatch(options.beforeEachDispatch, {
+              outputCeiling: sentOutputCeiling(requestModel, modelOptions),
+            });
             const sent = sendThrough(request, requestModel.adapter);
             return await generateChatObject({
               threadId,
@@ -2342,16 +2436,11 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
                 model: requestModel,
                 system: guardedSystemPrompt(options),
               }),
-              modelOptions: mergeGenerationOptions({
-                caching: options.caching,
-                model: requestModel,
-                maxOutputTokens,
-                serviceTier,
-                temperature: options.temperature,
-              }),
-              ...(analytics
-                ? { middleware: [analytics.middlewareFor(sent.attempt)] }
-                : {}),
+              modelOptions,
+              middleware: [
+                ...(analytics ? [analytics.middlewareFor(sent.attempt)] : []),
+                ...arrayOrEmpty(options.middleware),
+              ],
               ...(abortController ? { abortController } : {}),
             });
           },
@@ -2566,7 +2655,7 @@ const streamTanStackStructuredOutput = async function* <
   generation: GenerationHandle | undefined;
   outputTokens: {
     maxOutputTokens: number | undefined;
-    outputTokenBudget: number | undefined;
+    outputTokenBudget: OutputTokenBudget | undefined;
   };
   messages: GuardedModelMessages<ModelMessage[]>;
   /** Resolves the request's model, inside its scope. */

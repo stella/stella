@@ -10,15 +10,28 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import {
   approvedCallEndingOf,
   toolReturnOf,
 } from "@stll/api-contract/chat-approved-call";
 import type { ApprovedCallStart } from "@stll/api-contract/chat-approved-call";
 import {
+  askUserAnswersByQuestion,
+  askUserAnswerValues,
+  askUserInputSchema,
+  askUserOutputSchema,
+  askUserReplyOf,
+} from "@stll/api-contract/chat-ask-user";
+import {
   codeStepResearch,
   type CodeToolResearch,
+  isCodeToolName,
 } from "@stll/api-contract/chat-code-step";
+import {
+  answeredLocalRunQuestions,
+  type ChatLocalRunRequest,
+} from "@stll/api-contract/chat-local-run-request";
 import {
   isLocalRunInterruptedOutput,
   type LocalRunStepCall,
@@ -33,8 +46,12 @@ import {
   type LocalRunToolTitleKind,
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
-import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
 import {
+  chatLocalRunParentCallId,
+  isChatLocalRunToolName,
+} from "@stll/api-contract/chat-local-run-tool";
+import {
+  CHAT_LOCAL_RUN_QUESTION_TOOL,
   CHAT_LOCAL_RUN_STEER_TOOL,
   chatLocalRunSteerInputSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -53,12 +70,15 @@ import type {
   ProcessSummaryPiece,
 } from "@stll/api-contract/chat-tool-activity";
 
+import { storedToolInput } from "@/state/chat-tool-input";
+
 /**
  * A message part as an answer reads it: a tool call also by id and input,
  * and by its metadata, where a call of a coding agent's subagent names the
  * subagent's own step (`chatLocalRunParentCallId`).
  */
 type AnswerPart = ChatActivityPart & {
+  readonly arguments?: unknown;
   readonly id?: unknown;
   readonly input?: unknown;
   readonly metadata?: unknown;
@@ -143,6 +163,22 @@ export type AnswerBlock =
       readonly type: "steered";
       readonly key: string;
       readonly text: string;
+    }
+  | {
+      /** Questions the model asked, with what the person answered. */
+      readonly type: "asked";
+      readonly key: string;
+      readonly questions: readonly {
+        readonly question: string;
+        /** Its place or id: two questions may be worded alike. */
+        readonly key: string;
+        /** Its own answers; none for one only the reply may cover. */
+        readonly answers: readonly string[];
+        /** Its answer is never shown back, only that it was given. */
+        readonly secret?: true;
+      }[];
+      /** The person's words to all of them together, if they wrote any. */
+      readonly reply: string | null;
     }
   | {
       /** A subagent a coding agent started, holding the steps it took. */
@@ -285,6 +321,15 @@ type Stretch =
   | { readonly type: "steered"; readonly key: string; readonly text: string };
 
 /**
+ * Whether an answer shows what a call of `name` was given, which a live one
+ * then keeps as it streams in. Every other call shows by its name alone.
+ */
+export const readsToolInput = (name: string): boolean =>
+  isChatLocalRunToolName(name) ||
+  isCodeToolName(name) ||
+  name === CHAT_LOCAL_RUN_STEER_TOOL;
+
+/**
  * The words of a message the person steered a running turn with, stored as
  * the API's own `user_message` call; `null` for any other part, and for one
  * whose input is not readable yet (it streams in before the call ends).
@@ -296,6 +341,102 @@ const steeredText = (part: AnswerPart): string | null => {
   const input = v.safeParse(chatLocalRunSteerInputSchema, part.input);
   return input.success ? input.output.text : null;
 };
+
+/**
+ * The questions of an answered ask-user call with the person's answers;
+ * `null` for any other part, and for one still open, which the card under
+ * the thread asks.
+ */
+const askedBlock = (
+  part: AnswerPart,
+): Extract<AnswerBlock, { type: "asked" }> | null => {
+  if (
+    part.type !== "tool-call" ||
+    part.name !== ASK_USER_TOOL_NAME ||
+    typeof part.id !== "string"
+  ) {
+    return null;
+  }
+  const input = v.safeParse(
+    askUserInputSchema,
+    storedToolInput({
+      input: part.input,
+      arguments:
+        typeof part.arguments === "string" ? part.arguments : undefined,
+    }),
+  );
+  const output = v.safeParse(askUserOutputSchema, part.output);
+  if (!input.success || !output.success) {
+    return null;
+  }
+  const { questions } = input.output;
+  const answers = askUserAnswersByQuestion(questions, output.output);
+  return {
+    type: "asked",
+    key: part.id,
+    questions: questions.map(({ question }, index) => {
+      const answer = answers.at(index);
+      return {
+        key: String(index),
+        question,
+        answers: answer ? askUserAnswerValues(answer) : [],
+      };
+    }),
+    reply: askUserReplyOf(output.output),
+  };
+};
+
+/**
+ * The questions a run on the person's computer asked, answered, as the web
+ * shows them; `null` for any other part, and for one still open.
+ */
+const localRunAskedBlock = (
+  part: AnswerPart,
+  localRunRequests: readonly ChatLocalRunRequest[],
+): Extract<AnswerBlock, { type: "asked" }> | null => {
+  if (
+    part.type !== "tool-call" ||
+    part.name !== CHAT_LOCAL_RUN_QUESTION_TOOL ||
+    typeof part.id !== "string" ||
+    // A subagent's question stays among the steps it took.
+    chatLocalRunParentCallId(part.metadata) !== null
+  ) {
+    return null;
+  }
+  const answered = answeredLocalRunQuestions(localRunRequests, {
+    result: part.output,
+    toolCallId: part.id,
+  });
+  return answered === null
+    ? null
+    : {
+        type: "asked",
+        key: part.id,
+        questions: answered.map(({ answers, question }) => ({
+          key: question.id,
+          question: question.prompt,
+          answers,
+          ...(question.secret ? { secret: true } : {}),
+        })),
+        reply: null,
+      };
+};
+
+/**
+ * The answered questions among `parts`. They are the person's own words, so
+ * they stand beside the steps instead of folded among them.
+ */
+const askedBlocksOf = (
+  parts: readonly AnswerPart[],
+  localRunRequests: readonly ChatLocalRunRequest[],
+) =>
+  new Map(
+    parts.flatMap((part) => {
+      const asked =
+        askedBlock(part) ?? localRunAskedBlock(part, localRunRequests);
+      return asked === null ? [] : [[part, asked] as const];
+    }),
+  );
 
 /** A tool call the grouping can name: one with an id. */
 type IdentifiedCall = { readonly id: string; readonly part: AnswerPart };
@@ -315,11 +456,16 @@ const isStep = (part: AnswerPart): boolean =>
  * A message's parts as blocks: its texts, and between them each run of
  * steps. A run with nothing to show (only a finished web search, a result,
  * a skill that failed to load) draws nothing, as on the web; so do parts
- * that are neither text nor steps (files, and the cards a person answers).
+ * that are neither text nor steps (files, and the cards a person has yet to
+ * answer). Questions they answered stay, with their answers.
  * A subagent's step is a block of its own, where the step stood, with the
- * steps it took inside, wherever in the answer they were taken.
+ * steps it took inside, wherever in the answer they were taken. `localRunRequests`
+ * are what a run on the person's computer asked in it.
  */
-export const answerBlocks = (parts: readonly AnswerPart[]): AnswerBlock[] => {
+export const answerBlocks = (
+  parts: readonly AnswerPart[],
+  localRunRequests: readonly ChatLocalRunRequest[] = [],
+): AnswerBlock[] => {
   const blocks: AnswerBlock[] = [];
   // A text with nothing in it (a stream opens one before its first word)
   // must not split a run of steps.
@@ -375,12 +521,19 @@ export const answerBlocks = (parts: readonly AnswerPart[]): AnswerBlock[] => {
         .map(({ part }) => toStep(part)),
     };
   };
+  const askedBlocks = askedBlocksOf(drawn, localRunRequests);
   for (const group of groupProcessParts(
     drawn,
-    (part) => part === intent || isProcessPart(part),
+    (part) =>
+      part === intent || (isProcessPart(part) && !askedBlocks.has(part)),
   )) {
     if (group.kind === "standard") {
       const { item } = group;
+      const asked = askedBlocks.get(item);
+      if (asked !== undefined) {
+        blocks.push(asked);
+        continue;
+      }
       const text =
         item.type === "text" && typeof item.content === "string"
           ? item.content.trim()

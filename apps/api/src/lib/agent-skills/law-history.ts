@@ -1,13 +1,18 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, inArray, or, sql } from "drizzle-orm";
 
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import { wordingDayOf } from "@stll/api-contract/statute-version";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { allOf } from "@/api/db/predicates";
 import type { agentSkillCitations } from "@/api/db/schema";
 import { legislationDocuments } from "@/api/db/schema";
-import { readProvision } from "@/api/handlers/legislation/provision-text";
+import {
+  everyPrintedReading,
+  readProvision,
+} from "@/api/handlers/legislation/provision-text";
 import { normalizeProvisionWording } from "@/api/handlers/legislation/provision-wording-change";
 import {
   selectWorkKey,
@@ -50,15 +55,22 @@ class SkillProvisionUnavailableError extends TaggedError(
 type Wording = { text: string; eli: string; versionValidFrom: string | null };
 type Wordings = Map<SafeId<"legislationDocument">, Wording>;
 
+/** The day a version is read for: today, or the nearest its window holds. */
+const readingDay = (
+  read: Parameters<typeof wordingDayOf>[0] & { country: string },
+): string => wordingDayOf(read, legalToday(read.country));
+
 const provisionWording = (
   structure: VersionStructure,
   scheme: ReturnType<typeof statuteAnchorSchemeFor>,
-  anchor: string,
+  provision: { anchorId: string; day: string },
 ) => {
   if (structure.type !== "blocks") {
     return structure;
   }
-  const reading = readProvision({ blocks: structure.blocks, scheme }, anchor);
+  const reading = everyPrintedReading(
+    readProvision({ blocks: structure.blocks, scheme }, provision),
+  );
   if (reading === null) {
     return { type: "absent" } as const;
   }
@@ -84,7 +96,12 @@ export type ProvisionReading = ReturnType<typeof provisionWording>;
 export const readSkillProvisionBatch = async (
   documents: Map<
     SafeId<"legislationDocument">,
-    LegislationVersionAstRow & { country: string; anchors: Set<string> }
+    LegislationVersionAstRow & {
+      country: string;
+      versionValidFrom: string | null;
+      versionValidTo: string | null;
+      anchors: Set<string>;
+    }
   >,
   legislationDb: LegislationReadDb,
 ) => {
@@ -98,7 +115,13 @@ export const readSkillProvisionBatch = async (
       const scheme = statuteAnchorSchemeFor(document.country);
       const readings = new Map<string, ProvisionReading>();
       for (const anchor of document.anchors) {
-        readings.set(anchor, provisionWording(structure, scheme, anchor));
+        readings.set(
+          anchor,
+          provisionWording(structure, scheme, {
+            anchorId: anchor,
+            day: readingDay(document),
+          }),
+        );
       }
       return readings;
     },
@@ -123,6 +146,7 @@ const readWordings = async (
           country: legislationDocuments.country,
           eli: legislationDocuments.eli,
           versionValidFrom: legislationDocuments.versionValidFrom,
+          versionValidTo: legislationDocuments.versionValidTo,
         })
         .from(legislationDocuments)
         .where(
@@ -144,7 +168,15 @@ const readWordings = async (
     legislationDb,
     surface: "search",
     step: "skillCitations.corpusAst",
-    select: (structure) => provisionWording(structure, scheme, anchor),
+    select: (structure, { id }) => {
+      const row =
+        rows.find((item) => item.id === id) ??
+        panic("Unknown provision version");
+      return provisionWording(structure, scheme, {
+        anchorId: anchor,
+        day: readingDay(row),
+      });
+    },
   });
   for (const { id, value } of versions) {
     if (value.type === "unreadable") {

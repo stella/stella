@@ -9768,22 +9768,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/chat/tools/remember-tool.test.ts": {
-      "peakMb": 212,
-      "baselineMb": 212,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-2"
-      }
-    },
-    "src/handlers/chat/tools/search-memory-tool.test.ts": {
-      "peakMb": 225,
-      "baselineMb": 225,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/chat/tools/secret-tools.postgres.test.ts": {
       "peakMb": 356,
       "baselineMb": 238,
@@ -19720,22 +19704,6 @@
         "job": "measure-2"
       }
     },
-    "src/lib/csv.property.test.ts": {
-      "peakMb": 225,
-      "baselineMb": 225,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-3"
-      }
-    },
-    "src/lib/csv.test.ts": {
-      "peakMb": 238,
-      "baselineMb": 238,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-1"
-      }
-    },
     "src/lib/data-export/stored-export-access.test.ts": {
       "peakMb": 212,
       "baselineMb": 212,
@@ -22896,22 +22864,6 @@
         "job": "measure-3"
       }
     },
-    "src/lib/files/image-header.test.ts": {
-      "peakMb": 238,
-      "baselineMb": 238,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-1"
-      }
-    },
-    "src/lib/files/image-pdf.test.ts": {
-      "peakMb": 212,
-      "baselineMb": 212,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-2"
-      }
-    },
     "src/lib/files/live-version-field.postgres.test.ts": {
       "peakMb": 225,
       "baselineMb": 225,
@@ -23246,14 +23198,6 @@
       "source": {
         "runId": "50570429548",
         "job": "measure-3"
-      }
-    },
-    "src/lib/files/png-pixels.test.ts": {
-      "peakMb": 238,
-      "baselineMb": 238,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-1"
       }
     },
     "src/lib/files/pst-mailbox.test.ts": {

@@ -130,8 +130,7 @@ const contactSurfaces = (contactId: string): readonly LoadingSurface[] => [
 
 /**
  * An organization skill's page, recorded as evidence beside the others: the
- * editor's identity block, how the skill runs and its files, on a skill the
- * measurement creates.
+ * editor's instructions and its files, on a skill the measurement creates.
  */
 const skillSurfaces = (skillId: string): readonly LoadingSurface[] => [
   {
@@ -139,7 +138,6 @@ const skillSurfaces = (skillId: string): readonly LoadingSurface[] => [
     path: `/knowledge/tools/skills/${skillId}`,
     busy: "[data-slot=file-tree-row-pending]",
     landmarks: {
-      heading: "[data-slot=skill-editor-identity]",
       instructions: "[data-slot=skill-editor-instructions]",
     },
   },

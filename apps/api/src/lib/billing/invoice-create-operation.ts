@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, max, sql } from "drizzle-orm";
 import type * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -28,7 +28,6 @@ import {
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
 import {
-  ATTACHED_ENTRY_LINE_VAT,
   attachedEntryLineDrafts,
   type AttachedEntryLineDraftsOptions,
   creditLineDraft,
@@ -38,7 +37,11 @@ import {
   manualLineDraft,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
-import { resolveInvoicePrefill } from "@/api/lib/billing/invoice-prefill";
+import {
+  draftVatDate,
+  invoiceLineVat,
+  resolveInvoicePrefill,
+} from "@/api/lib/billing/invoice-prefill";
 import {
   buyerSnapshotOf,
   type InvoiceBuyerSnapshot,
@@ -386,7 +389,7 @@ const createInvoiceLineDrafts = (
   attachedExpenses: AttachedEntryLineDraftsOptions["expenseRows"],
   flatFee: CentsAmount | null,
   vat: LineVat,
-) => {
+): Result<InvoiceLineDraft[], HandlerError> => {
   if (flatFee === null) {
     return Result.ok(
       attachedEntryLineDrafts({
@@ -537,42 +540,64 @@ const applyEntryAdjustments = async (
   return Result.ok(undefined);
 };
 
-type SupplyDateOptions = {
-  workspaceId: SafeId<"workspace">;
-  body: CreateInvoiceInput;
+type NewDraftSupplyDateOptions = Pick<
+  CreateInvoiceInput,
+  "expenseIds" | "invoiceDate" | "taxableSupplyDate" | "timeEntryIds"
+> & {
+  organizationId: SafeId<"organization">;
+  workspaceIds: readonly SafeId<"workspace">[];
 };
-/** The last day of included work, which is when the supply took place. */
-const lastWorkDate = async (
+
+/**
+ * The supply date a new draft stores. An omitted date is the last day of the
+ * included work, which is when the supply took place; an explicit null leaves
+ * the draft without one.
+ */
+export const newDraftSupplyDate = async (
   tx: Transaction,
-  { workspaceId, body }: SupplyDateOptions,
-) => {
+  {
+    organizationId,
+    workspaceIds,
+    invoiceDate,
+    taxableSupplyDate,
+    timeEntryIds,
+    expenseIds,
+  }: NewDraftSupplyDateOptions,
+): Promise<string | null> => {
+  if (taxableSupplyDate !== undefined) {
+    return taxableSupplyDate;
+  }
   const [entryDates, expenseDates] = await Promise.all([
-    body.timeEntryIds.length === 0
+    timeEntryIds.length === 0
       ? []
       : tx
-          .select({ date: timeEntries.dateWorked })
+          .select({ date: max(timeEntries.dateWorked) })
           .from(timeEntries)
           .where(
             and(
-              eq(timeEntries.workspaceId, workspaceId),
-              inArray(timeEntries.id, body.timeEntryIds),
+              eq(timeEntries.organizationId, organizationId),
+              inArray(timeEntries.workspaceId, workspaceIds),
+              inArray(timeEntries.id, timeEntryIds),
             ),
           ),
-    body.expenseIds.length === 0
+    expenseIds.length === 0
       ? []
       : tx
-          .select({ date: expenses.dateIncurred })
+          .select({ date: max(expenses.dateIncurred) })
           .from(expenses)
           .where(
             and(
-              eq(expenses.workspaceId, workspaceId),
-              inArray(expenses.id, body.expenseIds),
+              eq(expenses.organizationId, organizationId),
+              inArray(expenses.workspaceId, workspaceIds),
+              inArray(expenses.id, expenseIds),
             ),
           ),
   ]);
   return latestDate(
-    [...entryDates, ...expenseDates].map((row) => row.date),
-    body.invoiceDate,
+    [...entryDates, ...expenseDates].flatMap(({ date }) =>
+      date === null ? [] : [date],
+    ),
+    invoiceDate,
   );
 };
 
@@ -611,15 +636,22 @@ const resolveCreationDefaults = async (
       }),
     );
   }
-  const workDate =
+  const taxableSupplyDate =
     documentType === "credit_note"
-      ? body.invoiceDate
-      : await lastWorkDate(tx, { workspaceId, body });
+      ? (body.taxableSupplyDate ?? null)
+      : await newDraftSupplyDate(tx, {
+          ...body,
+          organizationId,
+          workspaceIds: [workspaceId],
+        });
   const resolvedPrefill = await resolveInvoicePrefill(tx, {
     organizationId,
     workspaceId,
     sellerProfileId: body.sellerProfileId,
-    supplyDate: body.taxableSupplyDate ?? workDate,
+    supplyDate: draftVatDate({
+      taxableSupplyDate,
+      invoiceDate: body.invoiceDate,
+    }),
   });
   const prefill = documentType === "credit_note" ? null : resolvedPrefill;
   if (prefill?.sellerSource === "not_found") {
@@ -632,10 +664,6 @@ const resolveCreationDefaults = async (
       }),
     );
   }
-  const taxableSupplyDate =
-    body.taxableSupplyDate === undefined && prefill !== null
-      ? workDate
-      : (body.taxableSupplyDate ?? null);
   const dueDate =
     body.dueDate === undefined && prefill !== null
       ? dueDateAfter(body.invoiceDate, prefill.dueDays)
@@ -866,6 +894,12 @@ const checkCreation = async (
   }));
 };
 
+/** What a new draft's lines come from; only new work needs a VAT decision. */
+type DraftBilling =
+  | { type: "work"; vat: LineVat; flatFee: CentsAmount | null }
+  /** A credit note's lines for the original's lines, by matter. */
+  | { type: "credit"; groups: readonly CreditLineGroup[] };
+
 type BillCreatedDraftOptions = {
   actorUserId: SafeId<"user">;
   auditAction?: typeof AUDIT_ACTION.CREATE | typeof AUDIT_ACTION.UPDATE;
@@ -873,12 +907,9 @@ type BillCreatedDraftOptions = {
   body: CreateInvoiceInput;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
-  flatFee: CentsAmount | null;
-  vat: LineVat;
+  billing: DraftBilling;
   documentType: InvoiceDocumentType;
   originalInvoiceId: SafeId<"invoice"> | null;
-  /** A credit note's lines for the original's lines, by matter. */
-  creditLines?: readonly CreditLineGroup[];
   now: Date;
   recordAuditEvent: AuditRecorder;
 };
@@ -896,11 +927,9 @@ export const billCreatedDraft = async (
     body,
     workspaceId,
     organizationId,
-    flatFee,
-    vat,
+    billing,
     documentType,
     originalInvoiceId,
-    creditLines = [],
     now,
     recordAuditEvent,
   }: BillCreatedDraftOptions,
@@ -922,9 +951,9 @@ export const billCreatedDraft = async (
     timeEntryIds: body.timeEntryIds,
     currency: body.currency,
     invoiceAttachment:
-      flatFee === null
-        ? INVOICE_ATTACHMENT.CHARGED
-        : INVOICE_ATTACHMENT.COVERED,
+      billing.type === "work" && billing.flatFee !== null
+        ? INVOICE_ATTACHMENT.COVERED
+        : INVOICE_ATTACHMENT.CHARGED,
     now,
     recordAuditEvent,
   });
@@ -986,35 +1015,28 @@ export const billCreatedDraft = async (
   ]);
 
   const scope = { invoiceId: created.id, workspaceId };
-  const drafted = createInvoiceLineDrafts(
-    updated,
-    attachedExpenses,
-    flatFee,
-    vat,
-  );
+  const drafted =
+    billing.type === "credit"
+      ? Result.ok(billing.groups)
+      : createInvoiceLineDrafts(
+          updated,
+          attachedExpenses,
+          billing.flatFee,
+          billing.vat,
+        ).map((drafts) => [{ workspaceId, drafts }]);
   if (drafted.isErr()) {
     return Result.err(drafted.error);
   }
-  const lines = drafted.value;
-  const inserted = await insertInvoiceLines(
-    tx,
-    { ...scope, organizationId },
-    lines,
-    { recordAuditEvent },
-  );
-  if (inserted.isErr()) {
-    return Result.err(inserted.error);
-  }
-  for (const group of creditLines) {
-    // db-await-in-loop: one insert per matter of the original, bounded by its line limit; the caller holds the matter locks
-    const credited = await insertInvoiceLines(
+  for (const group of drafted.value) {
+    // db-await-in-loop: one insert for new work, or one per matter of a credited original, bounded by its line limit; the caller holds the matter locks
+    const inserted = await insertInvoiceLines(
       tx,
       { invoiceId: created.id, workspaceId: group.workspaceId, organizationId },
       group.drafts,
       { recordAuditEvent },
     );
-    if (credited.isErr()) {
-      return Result.err(credited.error);
+    if (inserted.isErr()) {
+      return Result.err(inserted.error);
     }
   }
   const totals = await recalculateInvoiceTotals(
@@ -1130,15 +1152,16 @@ export const createDraftInvoice = async (
     return Result.err(defaults.error);
   }
   const { prefill, taxableSupplyDate, dueDate, language } = defaults.value;
-  if (prefill?.vat.reason === "no_vat_rate") {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        code: "vat_rate_missing",
-        message: "No VAT rate is in force on the invoice's supply date",
-        hint: "Add a VAT rate covering the supply date in billing settings, then create the invoice again.",
-      }),
-    );
+  const billing: Result<DraftBilling, HandlerError> =
+    prefill === null
+      ? Result.ok({ type: "credit", groups: creditLines })
+      : invoiceLineVat(prefill.vat).map((vat) => ({
+          type: "work",
+          vat,
+          flatFee,
+        }));
+  if (billing.isErr()) {
+    return Result.err(billing.error);
   }
   const adjusted = await applyEntryAdjustments(tx, {
     actorUserId,
@@ -1193,18 +1216,9 @@ export const createDraftInvoice = async (
     body,
     workspaceId,
     organizationId,
-    flatFee,
-    vat:
-      prefill === null
-        ? ATTACHED_ENTRY_LINE_VAT
-        : {
-            vatTreatment: prefill.vat.vatTreatment,
-            vatRateBps: prefill.vat.vatRateBps,
-            exemptionReason: null,
-          },
+    billing: billing.value,
     documentType,
     originalInvoiceId,
-    creditLines,
     now,
     recordAuditEvent,
   });

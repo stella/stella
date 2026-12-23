@@ -38,8 +38,11 @@ import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 import {
   createPublisherRequestSlot,
   openPublisherConnection,
+  registerSharedPublisherGate,
   withPublisherGateFixture,
 } from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 const vienna = (local: string) =>
   Temporal.PlainDateTime.from(local).toZonedDateTime("Europe/Vienna")

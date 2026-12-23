@@ -3,6 +3,7 @@ import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 import { agentSkills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -51,7 +52,8 @@ export const seedDefaultSkills = async ({
       version: null,
     }),
     body: skill.body,
-    enabled: true,
+    enabled: INSTALLED_SKILL_USE.enabled,
+    publication: INSTALLED_SKILL_USE.publication,
     command: skill.command,
   }));
 

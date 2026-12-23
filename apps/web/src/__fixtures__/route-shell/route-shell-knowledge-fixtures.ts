@@ -205,6 +205,19 @@ export const knowledgeFixtureResponse = (
   if (pathname === "/v1/library/works") {
     return Response.json({ items: [] });
   }
+  if (pathname === "/v1/library/counts") {
+    return Response.json({
+      all: 0,
+      commentaries: 0,
+      references: 0,
+      processing: 0,
+      unfiled: 0,
+      jurisdictions: [],
+      collections: [],
+    } satisfies NonNullable<
+      Awaited<ReturnType<typeof api.library.counts.get>>["data"]
+    >);
+  }
   if (pathname === "/v1/library/collections") {
     return Response.json({ items: [] });
   }

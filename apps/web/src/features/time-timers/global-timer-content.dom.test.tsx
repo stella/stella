@@ -218,6 +218,7 @@ test("a confirmed timer whose reply is lost still appears once on the open times
     workspaceName: matter.name,
     workspaceReference: matter.reference,
     dateWorked: date,
+    timezoneId: "UTC",
     durationMinutes: 30,
     billedMinutes: 30,
     narrative: timer.description,

@@ -80,7 +80,7 @@ import { logger } from "@/api/lib/observability/logger";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import { getAdapter } from "./adapters/adapter-registry";
-import { COURTLISTENER_PARSER_VERSION } from "./adapters/courtlistener/map";
+import { IMPORT_PARSER_VERSIONS } from "./adapters/import-parser-versions";
 import type {
   BackgroundReplayBatch,
   BackgroundReplayReservation,
@@ -297,7 +297,7 @@ const readReplayDailyUsage = async (
 const replayNativeVersion = (sourceKey: ReplaySourceKey) =>
   isReplayCrawlerKey(sourceKey)
     ? PARSER_VERSIONS[sourceKey]
-    : COURTLISTENER_PARSER_VERSION;
+    : IMPORT_PARSER_VERSIONS[sourceKey];
 
 const retainedEvidenceEnabled = (
   policy: ReplayEnrolmentBySource[ReplaySourceKey],

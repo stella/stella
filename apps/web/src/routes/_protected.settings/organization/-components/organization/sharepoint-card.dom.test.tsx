@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import {
+  SHAREPOINT_ORGANIZATION_ACCESS,
   SHAREPOINT_SYNC_AVAILABILITY,
   type SharepointSyncAvailability,
 } from "@stll/api-contract/sharepoint";
@@ -51,18 +52,28 @@ const USER = {
 
 const fileWrite = messages.sharepoint.admin.fileWrite;
 
+/** An organization with SharePoint off, as the API answers it today. */
+const refuseOff = () =>
+  Response.json({ message: "SharePoint is not enabled" }, { status: 403 });
+/** The same, as a state instead of a refusal. */
+const nameOff = () =>
+  Response.json({ type: SHAREPOINT_ORGANIZATION_ACCESS.disabled });
+
 const mount = async ({
   enabledCapabilities,
   sync = SHAREPOINT_SYNC_AVAILABILITY.available,
   role = "owner",
   sharepointOn = true,
+  offAnswer = refuseOff,
   refuseFileWrite = false,
 }: {
   enabledCapabilities: Microsoft365Capability[];
   sync?: SharepointSyncAvailability;
   role?: "owner" | "member";
-  /** Whether the organization turned SharePoint on; off answers 403. */
+  /** Whether the organization turned SharePoint on. */
   sharepointOn?: boolean;
+  /** How the API says that it is off. */
+  offAnswer?: () => Response;
   refuseFileWrite?: boolean;
 }) => {
   const writes: { path: string; body: unknown }[] = [];
@@ -98,10 +109,7 @@ const mount = async ({
           return Response.json({ message: "Not found" }, { status: 404 });
         }
         if (!on) {
-          return Response.json(
-            { message: "SharePoint is not enabled" },
-            { status: 403 },
-          );
+          return offAnswer();
         }
         return Response.json({
           connection: null,
@@ -270,15 +278,21 @@ test("a deployment that keeps no file up to date offers no saving", async () => 
   expect(screen.queryByRole("switch", { name: fileWrite.title })).toBeNull();
 });
 
-test("an organization with SharePoint off offers no saving", async () => {
-  await mount({ enabledCapabilities: [], sharepointOn: false });
+test.each([
+  { answer: "refused", offAnswer: refuseOff },
+  { answer: "named", offAnswer: nameOff },
+])(
+  "an organization with SharePoint off, $answer by the API, offers no saving",
+  async ({ offAnswer }) => {
+    await mount({ enabledCapabilities: [], sharepointOn: false, offAnswer });
 
-  const toggle = await screen.findByRole("switch", {
-    name: messages.sharepoint.admin.toggleLabel,
-  });
-  expect(toggle.getAttribute("aria-checked")).toBe("false");
-  expect(screen.queryByRole("switch", { name: fileWrite.title })).toBeNull();
-});
+    const toggle = await screen.findByRole("switch", {
+      name: messages.sharepoint.admin.toggleLabel,
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("switch", { name: fileWrite.title })).toBeNull();
+  },
+);
 
 test("a member who may not change settings sees the switch but cannot use it", async () => {
   const server = await mount({

@@ -42,6 +42,13 @@ import { getTranslator } from "@/i18n/i18n-store";
  * only when there is an item to fold (its two fold items, then at least item,
  * separator, item).
  *
+ * A trail with an item marked `data-crumb-keep` shortens in order: the items in
+ * the middle first, then the first one, and the kept ones last, down to a
+ * width that still holds a name and the button beside it. Where not
+ * even that fits beside a busy header, the items above the kept ones fold away,
+ * so a kept item's button never leaves the bar. In every other trail each item
+ * sets its own limits.
+ *
  * The list fills the bar rather than sizing to its items: a crumb that takes
  * "the rest of the bar" (`flex-1`, the chat title) then shares real free
  * space instead of depending on how the engine sizes a zero-basis item inside
@@ -49,11 +56,19 @@ import { getTranslator } from "@/i18n/i18n-store";
  * header in the desktop app.
  */
 const APP_CRUMB_LIST_CLASS = cn(
-  "min-w-0 flex-1 flex-nowrap overflow-hidden",
+  "min-w-0 flex-1 flex-nowrap overflow-x-clip",
   "max-md:[&>li:not(:last-child,[data-crumb-fold])]:hidden",
   "max-md:[&>li:last-child]:min-w-0",
   "max-md:[&>li:last-child]:flex-1",
   "md:[&>[data-crumb-fold]]:hidden",
+  "[&>[data-crumb-keep]]:min-w-6",
+  "[&>[data-crumb-keep]:has(button)]:min-w-14",
+  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:not(:last-child,[data-crumb-keep])]:min-w-6",
+  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:nth-child(n+4):not(:last-child,[data-crumb-keep])]:shrink-100",
+  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:nth-child(3):not(:last-child,[data-crumb-keep])]:shrink-20",
+  // The least width of: two items and a kept one; the same and a second one.
+  "@max-[11rem]/trail:[&:has(>[data-crumb-keep])>li:not([data-crumb-keep],[data-crumb-keep]~li)]:hidden",
+  "@max-[14.75rem]/trail:[&:has(>[data-crumb-keep]~[data-crumb-keep])>li:not([data-crumb-keep],[data-crumb-keep]~li)]:hidden",
   "[&:not(:has(>li:nth-child(5)))>[data-crumb-fold]]:hidden",
 );
 
@@ -80,7 +95,7 @@ export const AppBreadcrumbs = () => {
 
   return (
     <Breadcrumb
-      className="flex min-w-0 flex-1"
+      className="@container/trail flex min-w-0 flex-1"
       aria-label={t("common.breadcrumb")}
     >
       <BreadcrumbList className={APP_CRUMB_LIST_CLASS}>

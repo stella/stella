@@ -16,7 +16,6 @@ import {
   legislationFacetsSuccessResponseSchema,
   legislationShelfSuccessResponseSchema,
   listStatutesSuccessResponseSchema,
-  resolveStatutesSuccessResponseSchema,
   statuteSitemapShardsSuccessResponseSchema,
   statuteSitemapStatutesSuccessResponseSchema,
 } from "@/api/handlers/legislation/catalog-response";
@@ -35,16 +34,13 @@ import {
   readProvisionHistoryHandler,
 } from "@/api/handlers/legislation/provision-history";
 import readProvisionPreview from "@/api/handlers/legislation/provision-preview";
+import resolveStatutes from "@/api/handlers/legislation/public-resolve";
 import searchPublicStatutes from "@/api/handlers/legislation/public-search";
 import {
   provisionHistorySuccessResponseSchema,
   statuteReaderSuccessResponseSchema,
   statuteVersionsSuccessResponseSchema,
 } from "@/api/handlers/legislation/reader-response";
-import {
-  resolveStatutesBodySchema,
-  resolveStatutesHandler,
-} from "@/api/handlers/legislation/resolve";
 import {
   legislationShelfQuerySchema,
   readLegislationShelfHandler,
@@ -144,31 +140,6 @@ const readLegislationFacets = createSafeBoundedPublicHandler(
       Result.tryPromise(
         async () =>
           await readLegislationFacetsHandler(query, legislationPublicReadDb),
-      ),
-    );
-
-    return Result.ok(response);
-  },
-);
-
-const resolveStatutes = createSafeBoundedPublicHandler(
-  {
-    effect: "unverified",
-    contract: "patch",
-    response: safePublicHandlerResponseSchemasWithStatusText(
-      resolveStatutesSuccessResponseSchema,
-    ),
-    // The batch form of `by-eli`: one read per Work is what `read_statute`
-    // already answers, so an agent gains nothing from a second tool.
-    accountAccess: ACCOUNT_ACCESS.sandbox,
-    mcp: { type: "covered", by: "read_statute" },
-    cache: { kind: "none" },
-    body: resolveStatutesBodySchema,
-  },
-  async function* ({ body }) {
-    const response = yield* Result.await(
-      Result.tryPromise(
-        async () => await resolveStatutesHandler(body, legislationPublicReadDb),
       ),
     );
 

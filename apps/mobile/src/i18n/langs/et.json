@@ -122,6 +122,7 @@
       "title": "Muuda sõnumit"
     },
     "elsewhereBrowser": "See samm töötab teie arvuti brauseris, stella laienduse kaudu. Lõpetamiseks avage see vestlus seal rakenduses stella.",
+    "elsewhereComputer": "See samm pärineb teie arvutis toimunud käivitusest, mis on juba lõppenud, seega ei saa sellele vastata. Peatage see ja saatke uus sõnum.",
     "elsewhereConnector": "See samm ühendab rakenduse. Turvalisuse huvides ühendatakse rakendused arvutis rakenduses stella, mitte mobiilirakenduses.",
     "elsewhereReview": "Vaadake pakutud muudatused dokumendiredaktoris üle. Seejärel tulge siia tagasi ja värskendage vestlust.",
     "elsewhereSecret": "See samm vajab võtit. Turvalisuse huvides lisatakse võtmed arvutis rakenduses stella, mitte mobiilirakenduses.",
@@ -295,6 +296,7 @@
     "questionDismiss": "Jäta kõrvale ja peata",
     "questionOwnWords": "Kirjuta oma",
     "questionPlaceholder": "Teie vastus",
+    "questionReplyPlaceholder": "Vastake või valige ülal sobiv variant",
     "questionSecretPlaceholder": "Teie vastus jääb peidetuks",
     "questionSelectAll": "Vali kõik",
     "questionShowOptions": "Näita valikuid",
@@ -328,6 +330,14 @@
     "reasoning": "Arutlus",
     "refreshChat": "Värskenda vestlust",
     "removeAttachment": "Eemalda {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Teie vastus võis kohale jõuda. Enne uuesti saatmist vaadake vestlust.",
+      "notSent": "Teie vastust ei saadetud. Proovige uuesti.",
+      "partialNotTaken": "See stella desktopi versioon võtab vastu ainult vastused kõigile küsimustele korraga. Uuendage stella desktopi või vastake kaardil igale küsimusele.",
+      "questionClosed": "See küsimus ei ole enam avatud, seetõttu teie vastust ei saadetud.",
+      "secretInCard": "Kaart küsib salajast teavet. Sisestage see kaardile; teie sõnumit ei saadetud.",
+      "tooLong": "Teie sõnum on sellele küsimusele vastamiseks liiga pikk. Lühendage seda ja saatke uuesti."
+    },
     "resend": "Saada uuesti",
     "retry": "Proovi uuesti",
     "runBanner": {
@@ -338,6 +348,7 @@
     "runsLoadFailed": "Ei õnnestunud kontrollida, millised vestlused teid ootavad.",
     "scanDocument": "Skanni dokument",
     "search": "Otsi vestlusi",
+    "secretAnswer": "Vastus on peidetud",
     "sections": {
       "earlier": "Varem",
       "needsYou": "Ootavad teid",
@@ -426,10 +437,12 @@
       "notTaken": "Agent ei saanud teie sõnumit praegu vastu võtta.",
       "queuedMessageChanged": "Sõnum on vahepeal muutunud või pole enam järjekorras, seega agent seda ei saanud.",
       "runFull": "Agent ei saa praegu rohkem sõnumeid vastu võtta.",
-      "turnNotRunning": "Agent praegu ei tööta."
+      "turnNotRunning": "Agent praegu ei tööta.",
+      "unconfirmed": "Agent ei pruukinud teie sõnumit kätte saada. Enne uuesti saatmist vaadake tema vastust."
     },
     "stepCount": "{count, plural, one {# samm} other {# sammu}}",
     "stop": "Peata",
+    "stopFailed": "Vastust ei õnnestunud peatada. Proovige uuesti.",
     "submitAnswers": "Esita vastused",
     "takePhoto": "Tee foto",
     "threadLoadFailed": "Seda vestlust ei õnnestunud laadida.",
@@ -1183,6 +1196,7 @@
     "dictationEnabled": "Dikteerimine selles seadmes",
     "dictationEnabledHint": "Näitab selles seadmes sõnumiväljal mikrofoni nuppu.",
     "dictationLearnedDelete": "Kustuta, mida stella õppis",
+    "dictationLearnedDeleteMessage": "Kustutatakse kõik teie parandustest õpitu, ka see, mida alles õpitakse. Seda ei saa tagasi võtta.",
     "dictationLearnedEmpty": "Veel pole midagi õpitud.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Kui parandate dikteeritud sõna või nime kirjapilti kaks korda ühtmoodi, kirjutab stella selle järgmistes dikteerimistes nii. Sünkroonitakse teie teiste seadmetega; seda näete ainult teie.",
@@ -1245,7 +1259,6 @@
       "failed": "Sisselogimine jäi pooleli. Proovige uuesti.",
       "unreachable": "Sellel aadressil ei vastanud ükski stella server."
     },
-    "headline": "Selgus igas asjas.",
     "options": "Sisselogimise valikud",
     "serverDescription": "Rakendus logib sisse stella teenusesse. Sisestage muu server ainult siis, kui teie organisatsioonil on oma.",
     "serverLabel": "Serveri aadress",
@@ -1375,6 +1388,8 @@
     "changeFailed": "Taimerit ei õnnestunud muuta. Proovige uuesti.",
     "description": "Mille kallal töötate?",
     "discard": "Loobu",
+    "discardMessage": "See eemaldab taimeri ja selle salvestatud aja ilma ajakannet loomata.",
+    "discardTitle": "Kas loobuda sellest taimerist?",
     "emptyDescription": "Käivitage taimer nupuga + ja salvestage see lõpus ajakandena.",
     "emptyTitle": "Taimereid pole",
     "loadFailed": "Teie taimereid ei õnnestunud laadida.",

@@ -39,6 +39,7 @@ apps/api/src/lib/desktop-runner/session.ts
 apps/api/src/lib/desktop-runner/states.ts
 apps/api/src/lib/desktop-runner/step-contents.ts
 apps/api/src/lib/desktop-runner/store.ts
+apps/api/src/lib/desktop-runner/tool-grants.ts
 apps/api/src/lib/document-types/defaults.ts
 apps/api/src/lib/docx-authoring/check-edit-revisions.ts
 apps/api/src/lib/docx-authoring/create-template-buffer.ts
@@ -53,6 +54,7 @@ apps/api/src/lib/email/correspondence/access.ts
 apps/api/src/lib/email/correspondence/create.ts
 apps/api/src/lib/email/correspondence/offboarding.ts
 apps/api/src/lib/email/correspondence/provenance.ts
+apps/api/src/lib/email/correspondence/realtime.ts
 apps/api/src/lib/email/correspondence/uploaded-content.ts
 apps/api/src/lib/extraction-runs/extraction-source-owner.ts
 apps/api/src/lib/extraction-runs/request-run-store.ts
@@ -89,6 +91,7 @@ apps/api/src/lib/load/work-pools.ts
 apps/api/src/lib/markdown/ai-tool.ts
 apps/api/src/lib/markdown/chat-message.ts
 apps/api/src/lib/markdown/sanitize-html.ts
+apps/api/src/lib/mcp-connectors/app-origins.ts
 apps/api/src/lib/mcp-connectors/app-urls.ts
 apps/api/src/lib/mcp-connectors/catalog-metadata.ts
 apps/api/src/lib/mcp-connectors/local-client-support.ts
@@ -108,6 +111,17 @@ apps/api/src/lib/signals/proofs/signal-visible-to.ts
 apps/api/src/lib/signals/read.ts
 apps/api/src/lib/signals/scout.ts
 apps/api/src/lib/signals/view-schema.ts
+apps/api/src/lib/skill-blind-tests/answer-model.ts
+apps/api/src/lib/skill-blind-tests/comparison.ts
+apps/api/src/lib/skill-blind-tests/contract.ts
+apps/api/src/lib/skill-blind-tests/eligibility.ts
+apps/api/src/lib/skill-blind-tests/model.ts
+apps/api/src/lib/skill-blind-tests/output-budget.ts
+apps/api/src/lib/skill-blind-tests/prompts.ts
+apps/api/src/lib/skill-blind-tests/run-queue.ts
+apps/api/src/lib/skill-blind-tests/skill-answer-tools.ts
+apps/api/src/lib/skill-blind-tests/store.ts
+apps/api/src/lib/skill-blind-tests/transitions.ts
 apps/api/src/lib/skill-builds/store.ts
 apps/api/src/lib/skills/install.ts
 apps/api/src/lib/skills/skill-package.ts
@@ -142,7 +156,6 @@ apps/api/src/lib/workspaces/legal-holds/lifecycle.ts
 apps/api/src/lib/workspaces/legal-holds/matter-derived-records.ts
 apps/api/src/lib/workspaces/legal-holds/projection.ts
 apps/api/src/lib/workspaces/legal-holds/refusal.ts
-apps/api/src/lib/workspaces/legal-holds/retained-matters.ts
 apps/api/src/lib/workspaces/list-query.ts
 apps/api/src/lib/workspaces/matter-name.ts
 apps/api/src/lib/workspaces/status-transition.ts
@@ -161,6 +174,7 @@ packages/business-registries/src/cnpj/validation.ts
 packages/business-registries/src/cpf/index.ts
 packages/business-registries/src/cpf/validation.ts
 packages/business-registries/src/default-formats.ts
+packages/business-registries/src/fi/registration-history.ts
 packages/business-registries/src/format-clauses.ts
 packages/calculations/src/index.ts
 packages/chat-limits/src/index.ts
@@ -192,7 +206,11 @@ packages/money/src/cents.ts
 packages/money/src/format.ts
 packages/money/src/index.ts
 packages/parameter-store/src/read-parameter.ts
+packages/pdf-engine/image-header.ts
+packages/pdf-engine/image-pdf.ts
 packages/pdf-engine/lines.ts
+packages/pdf-engine/page-editor.ts
+packages/pdf-engine/png-pixels.ts
 packages/permissions/src/index.ts
 packages/permissions/src/role-grants.ts
 packages/png-encode/src/index.ts
@@ -208,6 +226,12 @@ packages/skills/skills/skill-builder/references/skill-library.md
 packages/skills/skills/skill-builder/references/skill-sources.md
 packages/skills/skills/skill-builder/references/skill-structure.md
 packages/skills/skills/skill-builder/references/skill-verification.md
+packages/spreadsheet/src/csv.ts
+packages/spreadsheet/src/limits.ts
+packages/spreadsheet/src/styles.ts
+packages/spreadsheet/src/table.ts
+packages/spreadsheet/src/xlsx.ts
+packages/spreadsheet/src/xml-text.ts
 packages/stable-stringify/src/index.ts
 packages/stable-stringify/src/stable-stringify.ts
 packages/test-state/src/env-write-guard.ts

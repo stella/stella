@@ -12,6 +12,7 @@ import { createTestClock } from "@stll/test-kit";
 
 import {
   publisherGateKeys,
+  registerSharedPublisherGate,
   withPublisherGateFixture,
 } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import {
@@ -27,13 +28,17 @@ import {
 import {
   SK_COLLECTION_PARSER_VERSION,
   SK_COLLECTION_SERIES,
+  SK_COURT_INDEX_VERSION,
   type SkCollectionIssueCache,
   SkCollectionIssueError,
 } from "@/api/lib/legal-search/sk-collection-enrichment";
+import { skNssIndexEntry } from "@/api/tests/helpers/sk-nss-index-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 import samples from "./__fixtures__/sk-collection-headnotes.json";
+
+registerSharedPublisherGate();
 
 // Only permitted excerpts from cached publisher issues; no compiled PDF fixture.
 const samplePages = (index: number) => {
@@ -841,4 +846,57 @@ describe("publisher collection enrichment", () => {
       expect(result.error.issueUrl).toBe(NS_ISSUE.url);
     }
   });
+});
+
+describe("the index document reader over the publisher's transport", () => {
+  test.each([429, 403] as const)(
+    "a %d answer ends as a refusal",
+    async (httpStatus) => {
+      const requested: string[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const { pathname } = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          requested.push(pathname);
+          return await Promise.resolve(
+            pathname === "/robots.txt"
+              ? new Response("User-agent: *\nAllow: /")
+              : new Response(null, { status: httpStatus }),
+          );
+        }),
+      );
+      const entry = skNssIndexEntry();
+      const read = await withPublisherGateFixture(
+        {
+          redis: () => ({ send: () => 0 }),
+          sleep: async () => {
+            await Promise.resolve();
+          },
+        },
+        async () =>
+          await createSkCollectionConnector({
+            status: "enabled",
+          }).readDecisionPdf({
+            run: {
+              status: "complete",
+              version: SK_COURT_INDEX_VERSION,
+              total: 1,
+              entries: [entry],
+              unknownFields: [],
+              completedOn: "2026-01-02",
+            },
+            ecli: entry.record.ecli,
+          }),
+      );
+      expect(read.unwrap()).toEqual({
+        status: "publisher-refused",
+        httpStatus,
+      });
+      expect(requested).toEqual([
+        "/robots.txt",
+        "/wp-json/nssud/v1/rozhodnutia/search",
+      ]);
+    },
+  );
 });

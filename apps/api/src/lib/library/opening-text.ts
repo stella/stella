@@ -19,9 +19,11 @@ import {
   decodeXmlEntities,
   type DerivedLibraryFileMetadata,
   deriveLibraryFileMetadata,
-  OPENING_TEXT_MAX_CHARS,
 } from "./derive-metadata";
 import { type EpubChapterInput, ingestEpubChapters } from "./ingest-epub";
+import { type IngestMarkdownError, parseMarkdownBook } from "./ingest-markdown";
+import type { MarkdownBook } from "./markdown-book";
+import { OPENING_TEXT_MAX_CHARS } from "./opening-text-length";
 import type {
   LibrarySourceFormat,
   ScannedLibrarySource,
@@ -130,7 +132,7 @@ const openingEpubText = async (
 
 const readOpeningText = async (
   bytes: Uint8Array,
-  format: LibrarySourceFormat,
+  format: Exclude<LibrarySourceFormat, "markdown">,
 ): Promise<Result<string, unknown>> => {
   switch (format) {
     case "docx":
@@ -150,6 +152,14 @@ const readOpeningText = async (
   }
 };
 
+export type ScannedLibraryDescription = {
+  derived: DerivedLibraryFileMetadata;
+  /** The first pages; empty for a file whose pages cannot be read. */
+  openingText: string;
+  /** For Markdown, the whole book: its front matter is read with its text. */
+  markdown: Result<MarkdownBook, IngestMarkdownError> | null;
+};
+
 /**
  * What each file says of itself, in the order given. A file whose opening
  * pages cannot be read is still described, by its properties and its name.
@@ -159,23 +169,46 @@ export const readScannedMetadata = async (
     readonly format: LibrarySourceFormat;
     readonly scanned: ScannedLibrarySource;
   }[],
-): Promise<DerivedLibraryFileMetadata[]> =>
+): Promise<ScannedLibraryDescription[]> =>
   await mapWithConcurrency({
     items: inputs,
     limit: OPENING_READ_CONCURRENCY,
     operation: async ({ format, scanned }) => {
       const bytes = new Uint8Array(scanned.file.bytes);
-      const opening = await readOpeningText(bytes, format);
-      if (Result.isError(opening)) {
-        reportUnreadableOpening(opening.error, format);
-      }
-      return deriveLibraryFileMetadata({
+      const identity = {
         filename: scanned.fileName,
         format,
         sha256Hex: scanned.sha256Hex,
         byteSize: scanned.byteSize,
         bytes,
+      };
+      if (format === "markdown") {
+        const markdown = await parseMarkdownBook(scanned.file);
+        return {
+          derived: deriveLibraryFileMetadata(
+            Result.isOk(markdown)
+              ? {
+                  ...identity,
+                  openingText: markdown.value.openingText,
+                  markdown: markdown.value,
+                }
+              : { ...identity, openingText: "" },
+          ),
+          openingText: markdown.map((book) => book.openingText).unwrapOr(""),
+          markdown,
+        };
+      }
+      const opening = await readOpeningText(bytes, format);
+      if (Result.isError(opening)) {
+        reportUnreadableOpening(opening.error, format);
+      }
+      return {
+        derived: deriveLibraryFileMetadata({
+          ...identity,
+          openingText: opening.unwrapOr(""),
+        }),
         openingText: opening.unwrapOr(""),
-      });
+        markdown: null,
+      };
     },
   });

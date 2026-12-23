@@ -610,6 +610,9 @@
       "browserSiteDeleteNote": "Eliminar la nota sobre {step}",
       "browserSiteDeleteNotes": "Eliminar notas",
       "browserSiteDeleteNotesFor": "Eliminar las notas de {site}",
+      "browserSiteDeleteNotesTitle": "¿Eliminar las notas de {site}?",
+      "browserSiteNoteDelete": "Eliminar nota",
+      "browserSiteNoteDeleteTitle": "¿Eliminar la nota sobre {step}?",
       "browserSiteNoteKinds": {
         "fixed": "Corregido",
         "works": "Funciona"
@@ -618,6 +621,7 @@
       "browserSiteRemove": "Quitar {site}",
       "browserSiteRemoveApproval": "Quitar aprobación",
       "browserSiteRemoveApprovalAndNotes": "Quitar aprobación y notas",
+      "browserSiteRemoveApprovalAndNotesTitle": "¿Quitar la aprobación y las notas de {site}?",
       "browserSitesDescription": "Sitios web en los que trabaja el navegador del chat. En un sitio permitido, sus acciones se ejecutan sin preguntar; las notas de investigación recogen cómo funciona un sitio para que el chat no tenga que volver a aprenderlo cada vez.",
       "browserSitesTitle": "Sitios web",
       "cliDescription": "Instale el cliente de línea de comandos de stella e inicie sesión para automatizar asuntos, documentos y plantillas desde una terminal.",
@@ -820,6 +824,7 @@
         "seller_profile": "perfil del vendedor",
         "service_oauth_client": "cliente OAuth de servicio",
         "signal": "señal",
+        "skill_blind_test": "prueba de habilidad",
         "statute_annotation": "anotación legislativa",
         "style_set": "conjunto de estilos",
         "template": "plantilla",
@@ -859,6 +864,17 @@
         "firm": "Directrices del despacho",
         "ledes": "Facturación electrónica (LEDES)",
         "title": "Borradores de facturación con IA"
+      },
+      "citationStyle": {
+        "description": "El estilo en el que se copian las citas.",
+        "example": "Ejemplo:",
+        "styles": {
+          "cz": "Estilo checo (ISO 690)",
+          "eu": "Estilo de las instituciones de la UE",
+          "national": "Estilo nacional",
+          "oscola": "Estilo británico (OSCOLA)"
+        },
+        "title": "Estilo de cita"
       },
       "connections": {
         "noneOffered": "SharePoint y OneDrive no están configurados en esta instalación. Pide a quien la gestiona que los configure."
@@ -1004,6 +1020,9 @@
           "scimDescription": "Tu proveedor de identidad puede añadir y quitar miembros según sus grupos. Es opcional.",
           "scimGenerateToken": "Generar token",
           "scimRevokeToken": "Revocar",
+          "scimRevokeTokenConsequence": "Su proveedor de identidad ya no podrá sincronizar miembros con él. Esta acción no se puede deshacer.",
+          "scimRevokeTokenNamed": "Revocar token",
+          "scimRevokeTokenTitle": "¿Revocar el token de SCIM {token}?",
           "scimSetUp": "Configurar SCIM",
           "scimTitle": "Gestión automática de miembros (SCIM)",
           "scimTokenCreated": "Token de SCIM creado",

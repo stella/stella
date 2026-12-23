@@ -21,6 +21,8 @@
     "scripts/baseline-paths.test.ts": ["**"],
     "scripts/baseline-shrink.test.ts": ["**"],
     "scripts/bot-refresh-auto-merge.test.ts": ["**"],
+    "scripts/brand-claim.test.ts": ["**"],
+    "scripts/brand-glass-images.test.ts": ["**"],
     "scripts/bun-lint-decisions.test.ts": ["**"],
     "scripts/bun-package-path.test.ts": [],
     "scripts/bundle-startup-gates.test.ts": [
@@ -166,7 +168,11 @@
     "scripts/check-workflow-pr-write-token.test.ts": ["**"],
     "scripts/check-workflow-shells.test.ts": ["**"],
     "scripts/check-workflow-yaml.test.ts": ["**"],
-    "scripts/check-workspace-test-gating.test.ts": ["apps/**", "packages/**"],
+    "scripts/check-workspace-test-gating.test.ts": [
+      "apps/**",
+      "packages/**",
+      "turbo.json"
+    ],
     "scripts/check-write-contracts.test.ts": ["**"],
     "scripts/child-output-buffer.test.ts": ["**"],
     "scripts/ci-affected-selection.test.ts": ["**"],
@@ -233,6 +239,11 @@
     "scripts/code-quality-task-budget.test.ts": ["**"],
     "scripts/codemod-icons.test.ts": ["packages/ui/**"],
     "scripts/contract-domain-ledger.test.ts": ["**"],
+    "scripts/core-journeys-playwright.test.ts": ["**"],
+    "scripts/core-journeys.test.ts": [
+      ".github/workflows/core-journeys.yml",
+      "docs/capability-coverage.md"
+    ],
     "scripts/create-release-manifest.test.sh": ["**"],
     "scripts/crypto-inventory.test.ts": [
       ".oxlint-plugins/crypto-algorithm-policy.ts",
@@ -382,6 +393,7 @@
     "scripts/migration-rehearsal-writer-gap.test.ts": ["**"],
     "scripts/migration-restamp-targets.test.ts": ["**"],
     "scripts/migration-restamp.test.ts": ["**"],
+    "scripts/missed-schedules.test.ts": [".github/workflows/**"],
     "scripts/model-catalog-check.test.ts": ["**"],
     "scripts/mutation-query-census.test.ts": ["**"],
     "scripts/network-baseline-comparison.test.ts": ["**"],
@@ -456,6 +468,19 @@
     "scripts/publish-package-selection.test.ts": ["**"],
     "scripts/published-export-guards.test.ts": ["**"],
     "scripts/publisher-fetch.test.ts": ["**"],
+    "scripts/publisher-gate-scripts.test.ts": [
+      ".claude/mcp/**",
+      ".github/ci-event-policy.json",
+      ".github/ci-job-classification-sources.json",
+      ".gitignore",
+      ".oxlint-plugins/**",
+      "apps/**",
+      "lint/**",
+      "oxlint.config.ts",
+      "packages/**",
+      "scripts/**",
+      "stll-toolchain.json"
+    ],
     "scripts/pull-base-images.test.sh": ["**"],
     "scripts/query-perf-scope.test.ts": ["**"],
     "scripts/railway-dockerfile-builds.test.ts": ["**"],
