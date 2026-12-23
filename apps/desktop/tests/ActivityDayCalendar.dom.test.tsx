@@ -881,7 +881,7 @@ test.each([
 ] as const)(
   "a batch refused for $reason says what to do and stays editable",
   async ({ reason, message }) => {
-    mockIPC((command) => {
+    mockIPC(async (command) => {
       switch (command) {
         case "time_entry_candidates":
           return CANDIDATES;
@@ -892,12 +892,10 @@ test.each([
         case "time_entry_day_entries":
           return { entries: [], forgotten: [] };
         case "time_entry_submit_batch_confirmed":
-          return Promise.reject(
-            Object.assign(new Error("batch refused"), {
-              type: "rejected",
-              reason,
-            }),
-          );
+          throw Object.assign(new Error("batch refused"), {
+            type: "rejected",
+            reason,
+          });
         default:
           return null;
       }
