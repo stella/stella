@@ -176,8 +176,34 @@ const getCorrespondence = createSafeHandler(
   }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        const [row] = await tx
-          .select(CORRESPONDENCE_DETAIL_COLUMNS)
+        // Read the envelope and links in one statement. Under READ COMMITTED
+        // a concurrent replacement could otherwise change the filing between reads.
+        const files = correspondenceAttachments;
+        type Attachment = Pick<
+          typeof files.$inferSelect,
+          "entityId" | "filename" | "mediaType" | "byteSize" | "scanVerdict"
+        >;
+        const [detail] = await tx
+          .select({
+            ...CORRESPONDENCE_DETAIL_COLUMNS,
+            attachments: sql<Attachment[]>`(
+              SELECT coalesce(jsonb_agg(link.file ORDER BY link.ordinal), '[]'::jsonb)
+              FROM (
+                SELECT ${files.ordinal} AS ordinal, jsonb_build_object(
+                  'entityId', ${files.entityId},
+                  'filename', ${files.filename},
+                  'mediaType', ${files.mediaType},
+                  'byteSize', ${files.byteSize},
+                  'scanVerdict', ${files.scanVerdict}
+                ) AS file
+                FROM ${files}
+                WHERE ${files.workspaceId} = ${workspaceId}
+                  AND ${files.correspondenceId} = ${correspondenceId}
+                ORDER BY ${files.ordinal}
+                LIMIT ${CORRESPONDENCE_MAX_ATTACHMENTS + 1}
+              ) AS link
+            )`,
+          })
           .from(correspondence)
           .where(
             and(
@@ -186,61 +212,40 @@ const getCorrespondence = createSafeHandler(
             ),
           )
           .limit(1);
-        if (row === undefined) {
+        if (detail === undefined) {
           return null;
         }
-        const [filers, attachments] = await Promise.all([
-          tx
-            .select({
-              userId: correspondenceFilers.filedByUserId,
-              userDisplay: correspondenceFilers.filedByDisplay,
-              approvedByDisplay: correspondenceAllowedSenders.approvedByDisplay,
-              allowedSenderId: correspondenceFilers.filedByAllowedSenderId,
-              address: correspondenceAllowedSenders.address,
-              approvedBy: correspondenceAllowedSenders.approvedBy,
-              filedAt: correspondenceFilers.filedAt,
-            })
-            .from(correspondenceFilers)
-            .leftJoin(
-              correspondenceAllowedSenders,
+        const { attachments, ...row } = detail;
+        const filers = await tx
+          .select({
+            userId: correspondenceFilers.filedByUserId,
+            userDisplay: correspondenceFilers.filedByDisplay,
+            approvedByDisplay: correspondenceAllowedSenders.approvedByDisplay,
+            allowedSenderId: correspondenceFilers.filedByAllowedSenderId,
+            address: correspondenceAllowedSenders.address,
+            approvedBy: correspondenceAllowedSenders.approvedBy,
+            filedAt: correspondenceFilers.filedAt,
+          })
+          .from(correspondenceFilers)
+          .leftJoin(
+            correspondenceAllowedSenders,
+            eq(
+              correspondenceFilers.filedByAllowedSenderId,
+              correspondenceAllowedSenders.id,
+            ),
+          )
+          .where(
+            and(
               eq(
-                correspondenceFilers.filedByAllowedSenderId,
-                correspondenceAllowedSenders.id,
+                correspondenceFilers.organizationId,
+                session.activeOrganizationId,
               ),
-            )
-            .where(
-              and(
-                eq(
-                  correspondenceFilers.organizationId,
-                  session.activeOrganizationId,
-                ),
-                eq(correspondenceFilers.workspaceId, workspaceId),
-                eq(correspondenceFilers.correspondenceId, correspondenceId),
-              ),
-            )
-            .orderBy(asc(correspondenceFilers.filedAt))
-            .limit(MAX_FILERS_PER_RECORD + 1),
-          tx
-            .select({
-              entityId: correspondenceAttachments.entityId,
-              filename: correspondenceAttachments.filename,
-              mediaType: correspondenceAttachments.mediaType,
-              byteSize: correspondenceAttachments.byteSize,
-              scanVerdict: correspondenceAttachments.scanVerdict,
-            })
-            .from(correspondenceAttachments)
-            .where(
-              and(
-                eq(correspondenceAttachments.workspaceId, workspaceId),
-                eq(
-                  correspondenceAttachments.correspondenceId,
-                  correspondenceId,
-                ),
-              ),
-            )
-            .orderBy(asc(correspondenceAttachments.ordinal))
-            .limit(CORRESPONDENCE_MAX_ATTACHMENTS + 1),
-        ]);
+              eq(correspondenceFilers.workspaceId, workspaceId),
+              eq(correspondenceFilers.correspondenceId, correspondenceId),
+            ),
+          )
+          .orderBy(asc(correspondenceFilers.filedAt))
+          .limit(MAX_FILERS_PER_RECORD + 1);
         if (filers.length > MAX_FILERS_PER_RECORD) {
           return panic("Correspondence filer count exceeds the bounded read");
         }

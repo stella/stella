@@ -6,7 +6,12 @@ import type { DataBoxStatedEnvelope } from "@stll/api-contract/data-box";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { contacts, correspondence, entities } from "@/api/db/schema";
+import {
+  contacts,
+  correspondence,
+  correspondenceAttachments,
+  entities,
+} from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -312,6 +317,27 @@ describe("data-box correspondence reads", () => {
         },
       });
 
+      const attachment = {
+        entityId: createSafeId<"entity">(),
+        filename: "notice.pdf",
+        mediaType: "application/pdf",
+        byteSize: 1234,
+        scanVerdict: "clean" as const,
+      };
+      await tx.insert(entities).values({
+        id: attachment.entityId,
+        workspaceId: ids.wsA2,
+        name: attachment.filename,
+        createdBy: ids.userA1,
+      });
+      await tx.insert(correspondenceAttachments).values({
+        ...attachment,
+        id: createSafeId<"correspondenceAttachment">(),
+        correspondenceId,
+        workspaceId: ids.wsA2,
+        organizationId: ids.orgA,
+        ordinal: 0,
+      });
       await tx.insert(contacts).values(
         Array.from({ length: 5 }, (_, index) => ({
           id: createSafeId<"contact">(),
@@ -333,6 +359,7 @@ describe("data-box correspondence reads", () => {
           `Expected correspondence detail, received ${preview.code}`,
         );
       }
+      expect(preview.attachments).toEqual([attachment]);
       expect(preview.dataBoxContacts?.sender.matches).toHaveLength(5);
       expect(preview.dataBoxContacts?.sender.hasMore).toBe(true);
       expect(preview.dataBoxContacts?.recipient).toEqual({
