@@ -18,6 +18,7 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
@@ -59,6 +60,7 @@ import {
   InvoiceTransitionNotice,
 } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -1143,6 +1145,11 @@ const EditInvoiceForm = ({
 }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
+  const isMounted = useIsMounted();
+  const flight = useSharedFlight([
+    ...invoicesKeys.byId(workspaceId, invoiceId),
+    "editInvoice",
+  ]);
   // Held for as long as the form is open: an edit is a difference from what the
   // form opened with, not from a newer invoice that arrived meanwhile.
   const [openingValues] = useState({
@@ -1203,7 +1210,10 @@ const EditInvoiceForm = ({
             }),
             "invoices.invalidate",
           );
-          onClose();
+          // A dialog closed during the save may have been opened again.
+          if (isMounted()) {
+            onClose();
+          }
         });
       },
     }),
@@ -1221,7 +1231,10 @@ const EditInvoiceForm = ({
       errors={formErrors}
       onSubmit={(e) => {
         e.preventDefault();
-        detached(form.handleSubmit(), "invoices.submit");
+        detached(
+          flight.run(async () => await form.handleSubmit()),
+          "invoices.submit",
+        );
       }}
     >
       <DialogTitle size="sm">{t("billing.invoices.editInvoice")}</DialogTitle>
@@ -1310,13 +1323,9 @@ const EditInvoiceForm = ({
         <Button onClick={onClose} type="button" variant="ghost">
           {t("common.cancel")}
         </Button>
-        <form.Subscribe selector={(s) => s.isSubmitting}>
-          {(isSubmitting) => (
-            <Button loading={isSubmitting} type="submit">
-              {t("common.save")}
-            </Button>
-          )}
-        </form.Subscribe>
+        <Button loading={flight.pending} type="submit">
+          {t("common.save")}
+        </Button>
       </div>
     </Form>
   );

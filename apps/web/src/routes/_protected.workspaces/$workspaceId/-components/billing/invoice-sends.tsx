@@ -24,6 +24,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { DialogTitle } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import {
   Field,
   FieldDescription,
@@ -39,6 +40,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
+import { type SharedFlight, useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -105,6 +107,11 @@ export const SendInvoiceForm = ({
   const t = useTranslations("billing.invoices.sending");
   const rootT = useTranslations();
   const queryClient = useQueryClient();
+  const isMounted = useIsMounted();
+  const flight = useSharedFlight([
+    ...invoicesKeys.byId(workspaceId, invoiceId),
+    "sendInvoice",
+  ]);
   const userId = useAuthenticatedUser().id;
   const sends = queryView(
     useQuery(invoiceSendsOptions({ workspaceId, invoiceId, userId })),
@@ -191,7 +198,10 @@ export const SendInvoiceForm = ({
           ? t("sent")
           : t("sentPartial", { addresses: failedRecipients.join(", ") }),
     });
-    onClose();
+    // A dialog closed while this was sent may have been opened again.
+    if (isMounted()) {
+      onClose();
+    }
   };
 
   const title = rootT("billing.invoices.sending.title", {
@@ -210,6 +220,7 @@ export const SendInvoiceForm = ({
 
   return (
     <SendInvoiceFields
+      flight={flight}
       defaultRecipients={initialRecipientsText(
         recipients,
         // Without the history the form still sends; it starts empty.
@@ -228,6 +239,7 @@ export const SendInvoiceForm = ({
 };
 
 type SendInvoiceFieldsProps = {
+  flight: SharedFlight;
   title: string;
   invoiceNumber: string;
   defaultRecipients: string;
@@ -245,6 +257,7 @@ type SendInvoiceFieldsProps = {
 };
 
 const SendInvoiceFields = ({
+  flight,
   title,
   defaultRecipients,
   replyTo,
@@ -291,7 +304,10 @@ const SendInvoiceFields = ({
         onDiscard={() => form.reset()}
         onSubmit={(event) => {
           event.preventDefault();
-          detached(form.handleSubmit(), "invoice-send.submit");
+          detached(
+            flight.run(async () => await form.handleSubmit()),
+            "invoice-send.submit",
+          );
         }}
       >
         <div className="flex flex-col gap-1">
@@ -354,14 +370,10 @@ const SendInvoiceFields = ({
           <Button onClick={onClose} type="button" variant="ghost">
             {rootT("common.cancel")}
           </Button>
-          <form.Subscribe selector={(s) => s.isSubmitting}>
-            {(isSubmitting) => (
-              <Button loading={isSubmitting} type="submit">
-                <SendIcon className="size-3.5" />
-                {rootT("billing.invoices.send")}
-              </Button>
-            )}
-          </form.Subscribe>
+          <Button loading={flight.pending} type="submit">
+            <SendIcon className="size-3.5" />
+            {rootT("billing.invoices.send")}
+          </Button>
         </div>
       </Form>
     </div>

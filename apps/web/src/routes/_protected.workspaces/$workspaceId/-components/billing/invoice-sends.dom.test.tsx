@@ -408,6 +408,75 @@ test.each([{ outcome: "sent" }, { outcome: "refused" }])(
   },
 );
 
+test("an invoice still being sent cannot be sent again from a reopened dialog", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  clients.push(client);
+  const scope = {
+    workspaceId: "019086ce-4321-7000-8000-000000000001",
+    invoiceId: "019086ce-4321-7000-8000-000000000002",
+    userId: "invoice-member",
+  };
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: "invoice-org",
+      userId: scope.userId,
+    }).queryKey,
+    settingsWith(true),
+  );
+  client.setQueryData(rootKeys.session, {
+    user: { id: scope.userId },
+    session: { activeOrganizationId: "invoice-org" },
+  });
+  const path = `/v1/invoices/${scope.workspaceId}/${scope.invoiceId}/sends`;
+  const reply = Promise.withResolvers<Response>();
+  let posts = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).pathname !== path) {
+        return Response.json(null);
+      }
+      if (request.method === "POST") {
+        posts += 1;
+        return await reply.promise;
+      }
+      return Response.json({
+        defaultRecipients: ["recipient@example.test"],
+        replyTo: null,
+        nextCursor: null,
+        limit: 20,
+        items: [],
+      } satisfies InvoiceSends);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  let closed = 0;
+  const open = () =>
+    renderSending(client, scope, () => {
+      closed += 1;
+    });
+  const findSend = async () =>
+    await screen.findByRole("button", { name: messages.billing.invoices.send });
+
+  const first = open();
+  fireEvent.click(await findSend());
+  await waitFor(() => expect(posts).toBe(1));
+  first.unmount();
+
+  open();
+  const send = await findSend();
+  expect(send.getAttribute("aria-busy")).toBe("true");
+  const form = send.closest("form") ?? panic("Send form is missing");
+  fireEvent.submit(form);
+  reply.resolve(Response.json({ failedRecipients: [] }));
+
+  await waitFor(() => expect(send.hasAttribute("aria-busy")).toBe(false));
+  expect(posts).toBe(1);
+  expect(closed).toBe(0);
+});
+
 test("a send retried after a lost reply shows and keeps the first send, and the next one is new", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },

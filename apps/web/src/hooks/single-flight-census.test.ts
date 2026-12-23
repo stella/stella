@@ -27,6 +27,11 @@ const UNGUARDED_CREATE_FORMS: Record<string, string> = {
     "rewritten in the open new-matter change; it adopts the guard there",
 };
 
+const FLIGHT_HOOKS: ReadonlySet<string> = new Set([
+  "@/hooks/use-single-flight#useSharedFlight",
+  "@/hooks/use-single-flight#useSingleFlight",
+]);
+
 const CREATE_HOOK_DEFINITION =
   /^export const (use(?:Create|Add)[A-Z]\w*) = /gmu;
 const FORM_MARKER = /<(?:Dialog|Form)\b|onSubmit=/u;
@@ -139,8 +144,7 @@ const submitsOnce = (program: Node, hooks: ReadonlySet<string>) => {
           (method === "run" || method === "runSettled") &&
           flight?.type === "CallExpression" &&
           flight.callee.type === "Identifier" &&
-          imports.get(flight.callee.name) ===
-            "@/hooks/use-single-flight#useSingleFlight"
+          FLIGHT_HOOKS.has(imports.get(flight.callee.name) ?? "")
         ) {
           const callback = node.arguments.at(0);
           if (

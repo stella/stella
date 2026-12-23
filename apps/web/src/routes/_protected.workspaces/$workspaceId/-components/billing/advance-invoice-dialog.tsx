@@ -1,7 +1,6 @@
 import { Suspense, useId, useState } from "react";
 
 import {
-  useIsMutating,
   useMutation,
   useQueryClient,
   useSuspenseQuery,
@@ -33,6 +32,7 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -227,13 +227,11 @@ const AdvanceInvoiceForm = ({
   const amountMinor =
     amount !== null && amount.isOk() && amount.value > 0 ? amount.value : null;
   const trimmed = description.trim();
-  const mutationKey = [
+  const flight = useSharedFlight([
     ...invoicesKeys.all(workspaceId),
     "createAdvanceInvoice",
-  ];
-  const pending = useIsMutating({ mutationKey }) > 0;
+  ]);
   const create = useMutation({
-    mutationKey,
     mutationFn: createAdvanceInvoice,
     onSuccess: async (created) => {
       // The write already started this read; the draft opens once it is in.
@@ -271,8 +269,7 @@ const AdvanceInvoiceForm = ({
     }
   };
   const submission = useBlockingSubmission({
-    busy: pending,
-    validate: () => queryClient.isMutating({ mutationKey }) === 0,
+    sharedFlight: flight,
     onSubmit: submitAdvance,
   });
 

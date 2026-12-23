@@ -1,10 +1,6 @@
 import { useId, useState } from "react";
 
-import {
-  useIsMutating,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -35,6 +31,7 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
@@ -193,13 +190,11 @@ const CreditNoteForm = ({
       );
     },
   });
-  const mutationKey = [
+  const flight = useSharedFlight([
     ...invoicesKeys.byId(workspaceId, invoice.id),
     "createCreditNote",
-  ];
-  const pending = useIsMutating({ mutationKey }) > 0;
+  ]);
   const create = useMutation({
-    mutationKey,
     mutationFn: createCreditNote,
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({
@@ -232,8 +227,7 @@ const CreditNoteForm = ({
     }
   };
   const submission = useBlockingSubmission({
-    busy: pending,
-    validate: () => queryClient.isMutating({ mutationKey }) === 0,
+    sharedFlight: flight,
     onSubmit: submitCredit,
   });
 

@@ -54,6 +54,7 @@ import {
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -66,6 +67,7 @@ import { localISODate } from "@/lib/local-iso-date";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
+import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import type { invoiceByIdOptions } from "@/lib/workspaces/queries/invoices";
 import {
   checkPaymentAmount,
@@ -494,7 +496,12 @@ const RecordPaymentForm = ({
     }
   };
 
+  const flight = useSharedFlight([
+    ...invoicesKeys.byId(workspaceId, invoiceId),
+    "recordPayment",
+  ]);
   const submission = useBlockingSubmission({
+    sharedFlight: flight,
     onSubmit: submitPayment,
     busy: isSubmitting,
   });
