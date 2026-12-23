@@ -12,11 +12,14 @@
 //
 // A pull request runs only the tests its diff can affect, untraced. Tracing a
 // test's file accesses against its declared inputs costs minutes, so only the
-// nightly `--verify-declarations` run traces, and it traces every test.
+// nightly `--verify-declarations` run traces, and it traces every test, the
+// depth tests included.
 //
 // The declaration census checks every script test without running tests.
 //   bun scripts/run-unlisted-script-tests.ts --check-declarations
-//   bun scripts/run-unlisted-script-tests.ts [--depth] [--verify-declarations]
+//   bun scripts/run-unlisted-script-tests.ts [--depth] [--timeout <ms>]
+//   bun scripts/run-unlisted-script-tests.ts --verify-declarations
+//     [--timeout <ms>] [--depth-timeout <ms>]
 
 import { panic, Result } from "better-result";
 import {
@@ -68,7 +71,14 @@ type ScriptTestArguments =
       readonly type: "valid";
       readonly timeout: number | undefined;
       readonly depth: boolean;
-      readonly mode: ScriptTestRunMode;
+      readonly mode: typeof SCRIPT_TEST_MODES.affected;
+    }
+  | {
+      readonly type: "valid";
+      readonly timeout: number | undefined;
+      /** The budget of a depth test, which outlasts the default one. */
+      readonly depthTimeout: number | undefined;
+      readonly mode: typeof SCRIPT_TEST_MODES.verifyDeclarations;
     }
   | {
       readonly type: "valid";
@@ -76,57 +86,71 @@ type ScriptTestArguments =
     }
   | { readonly type: "invalid"; readonly message: string };
 
+const parseTimeout = (raw: string | undefined): number | undefined => {
+  if (raw === undefined || !/^\d+$/u.test(raw)) {
+    return undefined;
+  }
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+};
+
 export const parseScriptTestArguments = (
   args: readonly string[],
 ): ScriptTestArguments => {
   if (args.length === 1 && args[0] === "--check-declarations") {
     return { type: "valid", mode: SCRIPT_TEST_MODES.checkDeclarations };
   }
-  let timeout: number | undefined;
-  let depth = false;
-  let mode: ScriptTestRunMode = SCRIPT_TEST_MODES.affected;
+  const timeouts = new Map<string, number>();
+  const flags = new Set<string>();
   const argumentsIterator = args.values();
   for (const argument of argumentsIterator) {
-    if (argument === "--depth") {
-      if (depth) {
-        return { type: "invalid", message: "--depth may be supplied once" };
-      }
-      depth = true;
-      continue;
-    }
-    if (argument === "--verify-declarations") {
-      if (mode === SCRIPT_TEST_MODES.verifyDeclarations) {
-        return {
-          type: "invalid",
-          message: "--verify-declarations may be supplied once",
-        };
-      }
-      mode = SCRIPT_TEST_MODES.verifyDeclarations;
-      continue;
-    }
-    if (argument !== "--timeout") {
+    const takesTimeout =
+      argument === "--timeout" || argument === "--depth-timeout";
+    if (
+      !takesTimeout &&
+      argument !== "--depth" &&
+      argument !== "--verify-declarations"
+    ) {
       return { type: "invalid", message: `unknown argument: ${argument}` };
     }
-    if (timeout !== undefined) {
-      return { type: "invalid", message: "--timeout may be supplied once" };
+    if (flags.has(argument) || timeouts.has(argument)) {
+      return { type: "invalid", message: `${argument} may be supplied once` };
     }
-    const raw = argumentsIterator.next().value;
-    if (typeof raw !== "string" || !/^\d+$/u.test(raw)) {
+    if (!takesTimeout) {
+      flags.add(argument);
+      continue;
+    }
+    const timeout = parseTimeout(argumentsIterator.next().value);
+    if (timeout === undefined) {
       return {
         type: "invalid",
-        message: "--timeout requires a positive integer",
+        message: `${argument} requires a positive integer`,
       };
     }
-    const parsed = Number(raw);
-    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-      return {
-        type: "invalid",
-        message: "--timeout requires a positive integer",
-      };
-    }
-    timeout = parsed;
+    timeouts.set(argument, timeout);
   }
-  return { type: "valid", timeout, depth, mode };
+  const timeout = timeouts.get("--timeout");
+  const depthTimeout = timeouts.get("--depth-timeout");
+  const depth = flags.has("--depth");
+  if (flags.has("--verify-declarations")) {
+    return depth
+      ? {
+          type: "invalid",
+          message: "--verify-declarations already runs the depth tests",
+        }
+      : {
+          type: "valid",
+          timeout,
+          depthTimeout,
+          mode: SCRIPT_TEST_MODES.verifyDeclarations,
+        };
+  }
+  return depthTimeout === undefined
+    ? { type: "valid", timeout, depth, mode: SCRIPT_TEST_MODES.affected }
+    : {
+        type: "invalid",
+        message: "--depth-timeout requires --verify-declarations",
+      };
 };
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
@@ -664,6 +688,18 @@ export const selectScriptTests = (
     : discovered.filter((file) => !depthSet.has(file));
 };
 
+/**
+ * Every discovered test once, the depth tests first: they run longest, and
+ * the short tests then fill the lanes that free up last.
+ */
+export const verificationOrder = (
+  discovered: readonly string[],
+  depthTests: readonly string[],
+): string[] => [
+  ...selectScriptTests(discovered, depthTests, true),
+  ...selectScriptTests(discovered, depthTests, false),
+];
+
 export const discoverScriptTests = (root = REPO_ROOT): string[] =>
   [...new Bun.Glob(TEST_GLOB).scanSync({ cwd: root })].filter(
     (file) => !file.includes("/node_modules/"),
@@ -721,7 +757,7 @@ const syscallArguments = (source: string): string[] => {
   let escaped = false;
   let annotation = false;
   for (let index = 0; index < source.length; index += 1) {
-    const char = source.at(index);
+    const char = source[index];
     if (escaped) {
       escaped = false;
       continue;
@@ -740,7 +776,7 @@ const syscallArguments = (source: string): string[] => {
     // Socket descriptor annotations include peer arrows inside their brackets.
     if (char === "<") {
       annotation = true;
-    } else if (char === ">" && source.at(index - 1) !== "-") {
+    } else if (char === ">" && source[index - 1] !== "-") {
       annotation = false;
     }
     if (annotation) {
@@ -809,6 +845,10 @@ const TRACE_ESCAPES: Readonly<Record<string, number>> = {
  * or non-ASCII byte as a 1–3 digit octal escape.
  */
 export const decodeTraceString = (value: string): string => {
+  // Nearly every path is plain ASCII, which strace prints as it is.
+  if (!value.includes("\\")) {
+    return value;
+  }
   const bytes: number[] = [];
   for (let index = 0; index < value.length; index += 1) {
     const char = String.fromCodePoint(value.codePointAt(index) ?? 0);
@@ -845,10 +885,16 @@ export const decodeTraceString = (value: string): string => {
 // text), so only a quote after an even run of backslashes closes one.
 const TRUNCATED_STRING = /(?<!\\)(?:\\\\)*"\.\.\./u;
 const assertWholeRecord = (line: string) => {
-  if (TRUNCATED_STRING.test(line)) {
+  if (line.includes('"...') && TRUNCATED_STRING.test(line)) {
     panic(`Truncated trace record; raise the strace string limit: ${line}`);
   }
 };
+
+/** A trace as strace wrote it, or as `traceContexts` already read it. */
+type Trace = string | readonly TraceContext[];
+
+const contextsOf = (trace: Trace, root: string): readonly TraceContext[] =>
+  typeof trace === "string" ? traceContexts({ trace, root }) : trace;
 
 export const undeclaredTracedFiles = ({
   trace,
@@ -857,7 +903,7 @@ export const undeclaredTracedFiles = ({
   tracked,
   root = REPO_ROOT,
 }: {
-  readonly trace: string;
+  readonly trace: Trace;
   readonly closure: ReadonlySet<string>;
   readonly declared: readonly string[];
   readonly tracked: ReadonlySet<string>;
@@ -865,7 +911,10 @@ export const undeclaredTracedFiles = ({
 }): string[] => {
   const globs = declared.map((pattern) => new Bun.Glob(pattern));
   const opened = new Set<string>();
-  for (const { line, call, cwd } of traceContexts({ trace, root })) {
+  // A test opens the same files thousands of times; each path is judged once
+  // per outcome of the call.
+  const judged = new Set<string>();
+  for (const { line, call, cwd } of contextsOf(trace, root)) {
     if (call.syscall.type === "process" || call.syscall.type === "directory") {
       continue;
     }
@@ -890,11 +939,17 @@ export const undeclaredTracedFiles = ({
       cwd: directory === undefined ? cwd : workingDirectory(directory),
       context: `cannot resolve the working directory of a file probe: ${line}`,
     });
+    const probedAbsence = traceProbedAbsence(line);
+    const judgement = `${probedAbsence ? "absent" : "present"}:${absolute}`;
+    if (judged.has(judgement)) {
+      continue;
+    }
+    judged.add(judgement);
     const relative = repoRelativePath(root, absolute);
     if (
       outsideRepositoryInputs(relative) ||
       closure.has(relative) ||
-      (!tracked.has(relative) && !traceProbedAbsence(line)) ||
+      (!tracked.has(relative) && !probedAbsence) ||
       // Bun reads these for every test, and a change to any of them already
       // selects every test.
       Object.values(SCRIPT_TEST_ALL_RULES).some((rule) =>
@@ -1298,7 +1353,7 @@ const commandOperands = (
 };
 
 type CommandScansOptions = {
-  trace: string;
+  trace: Trace;
   root: string;
   testFile: string | undefined;
 };
@@ -1309,7 +1364,7 @@ const commandScans = ({
   testFile,
 }: CommandScansOptions): ScanRecord[] => {
   const scans: ScanRecord[] = [];
-  for (const { line, call, cwd } of traceContexts({ trace, root })) {
+  for (const { line, call, cwd } of contextsOf(trace, root)) {
     if (call.syscall.type === "directory") {
       const directory = descriptorPath(
         call.args.at(call.syscall.argument) ?? "",
@@ -1368,7 +1423,7 @@ export const uncoveredScans = ({
   testFile,
 }: {
   readonly scanLog: string;
-  readonly trace?: string;
+  readonly trace?: Trace;
   readonly closure?: ReadonlySet<string>;
   readonly declared: readonly string[];
   // Kept in the public options because callers already own this census; scan
@@ -1499,32 +1554,36 @@ const run = async ({ command, verification }: RunOptions): Promise<boolean> => {
       return exitCode === 0;
     }
     const { testFile, graph, tracked } = verification;
-    const traceText = readFileSync(tracePath, "utf-8");
+    const exited = performance.now();
+    const contexts = traceContexts({
+      trace: readFileSync(tracePath, "utf-8"),
+      root: REPO_ROOT,
+    });
     const closure = tracedAllowance(
       (file) => graph.closure(file),
       testFile,
       declaredInputs.get(testFile) ?? [],
     );
     const undeclared = undeclaredTracedFiles({
-      trace: traceText,
+      trace: contexts,
       closure,
       declared: declaredInputs.get(testFile) ?? [],
       tracked,
     });
-    console.log(
-      `Traced ${testFile} in ${Math.round(performance.now() - started)}ms.`,
-    );
-    for (const file of undeclared) {
-      console.error(`${testFile} opened undeclared tracked file ${file}`);
-    }
     const scans = uncoveredScans({
       scanLog: readFileSync(scanLogPath, "utf-8"),
-      trace: traceText,
+      trace: contexts,
       closure,
       declared: declaredInputs.get(testFile) ?? [],
       tracked,
       testFile,
     });
+    console.log(
+      `Traced ${testFile} in ${Math.round(exited - started)}ms, analyzed in ${Math.round(performance.now() - exited)}ms.`,
+    );
+    for (const file of undeclared) {
+      console.error(`${testFile} opened undeclared tracked file ${file}`);
+    }
     for (const uncovered of scans) {
       const declaration = scanInputDeclaration(uncovered.directory);
       console.error(
@@ -1541,11 +1600,15 @@ const run = async ({ command, verification }: RunOptions): Promise<boolean> => {
  *  of the job's pool stay close to the runner's four cores. */
 const UNLISTED_TEST_GROUPS = 2;
 
+/** Traced tests at once. The nightly job runs nothing else, so its four
+ *  cores carry three tests, their tracers and this process. */
+const TRACED_TEST_LANES = 3;
+
 if (import.meta.main) {
   const options = parseScriptTestArguments(process.argv.slice(2));
   if (options.type === "invalid") {
     console.error(
-      `Usage: bun scripts/run-unlisted-script-tests.ts [--check-declarations | [--depth] [--verify-declarations] [--timeout <positive integer>]]\n${options.message}`,
+      `Usage: bun scripts/run-unlisted-script-tests.ts [--check-declarations | [--depth] [--timeout <positive integer>] | --verify-declarations [--timeout <positive integer>] [--depth-timeout <positive integer>]]\n${options.message}`,
     );
     process.exitCode = 2;
   } else if (options.mode === SCRIPT_TEST_MODES.checkDeclarations) {
@@ -1563,7 +1626,10 @@ if (import.meta.main) {
     // Pooled checks run their commands from the check pool registries.
     const workflowText = readCiCheckCommandText(REPO_ROOT);
     const discovered = unlistedTests(discoverScriptTests(), workflowText);
-    const unlisted = selectScriptTests(discovered, DEPTH_TESTS, options.depth);
+    const unlisted =
+      options.mode === SCRIPT_TEST_MODES.verifyDeclarations
+        ? verificationOrder(discovered, DEPTH_TESTS)
+        : selectScriptTests(discovered, DEPTH_TESTS, options.depth);
     const base =
       options.mode === SCRIPT_TEST_MODES.affected
         ? comparisonBase()
@@ -1622,30 +1688,39 @@ if (import.meta.main) {
       RUNNER_PATH,
       SCAN_PRELOAD_PATH,
     ]);
-    const apiEnvironment = apiEnvironmentTests(
-      selection.files.filter((file) => !traced.has(file)),
-      graph.closure,
-    );
+    const untraced = selection.files.filter((file) => !traced.has(file));
+    const apiEnvironment = apiEnvironmentTests(untraced, graph.closure);
     const tracked = traced.size === 0 ? new Set<string>() : trackedFiles();
     const weightOf = (entry: string) =>
       statSync(path.join(REPO_ROOT, entry)).size;
+    const depthTests = new Set(DEPTH_TESTS);
+    const timeoutOf = (file: string) =>
+      options.mode === SCRIPT_TEST_MODES.verifyDeclarations &&
+      depthTests.has(file)
+        ? (options.depthTimeout ?? options.timeout)
+        : options.timeout;
     const aloneCommand = (file: string) =>
       unlistedTestCommands({
         files: [file],
-        timeout: options.timeout,
+        timeout: timeoutOf(file),
         shared: false,
       })[0] ?? panic(`No command for ${file}`);
+    // A shared process has one time limit, so a test with its own runs alone.
+    const alone = new Set(
+      untraced.filter(
+        (file) =>
+          apiEnvironment.has(file) || timeoutOf(file) !== options.timeout,
+      ),
+    );
     const commands: RunOptions[] = [
       // Each traced test runs alone, so its trace names only its accesses.
       ...[...traced].map((file) => ({
         command: aloneCommand(file),
         verification: { testFile: file, graph, tracked },
       })),
-      ...[...apiEnvironment].map((file) => ({ command: aloneCommand(file) })),
+      ...[...alone].map((file) => ({ command: aloneCommand(file) })),
       ...unlistedTestCommands({
-        files: selection.files.filter(
-          (file) => !traced.has(file) && !apiEnvironment.has(file),
-        ),
+        files: untraced.filter((file) => !alone.has(file)),
         timeout: options.timeout,
         shared: true,
         groups: UNLISTED_TEST_GROUPS,
@@ -1656,7 +1731,12 @@ if (import.meta.main) {
     const results: boolean[] = [];
     await Promise.all(
       Array.from(
-        { length: Math.min(UNLISTED_TEST_GROUPS, commands.length) },
+        {
+          length: Math.min(
+            traced.size === 0 ? UNLISTED_TEST_GROUPS : TRACED_TEST_LANES,
+            commands.length,
+          ),
+        },
         async () => {
           while (nextCommand < commands.length) {
             const entry = commands[nextCommand];

@@ -17,6 +17,7 @@ import { GIT_LIST_FILES } from "../packages/scripts/src/git-tracked-paths.ts";
 import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
 import { comparisonBase } from "./ci-comparison-base";
+import depthScriptTests from "./depth-script-tests.json" with { type: "json" };
 import {
   API_TEST_ENVIRONMENT_PATH,
   apiEnvironmentTests,
@@ -42,6 +43,7 @@ import {
   undeclaredTracedFiles,
   unlistedTestCommands,
   unlistedTests,
+  verificationOrder,
 } from "./run-unlisted-script-tests";
 import scriptTestInputs from "./script-test-inputs.json" with { type: "json" };
 
@@ -248,13 +250,19 @@ describe("parseScriptTestArguments", () => {
     });
   });
 
-  test("accepts the declaration verification mode with depth", () => {
+  test("declaration verification takes a budget for each kind of test", () => {
     expect(
-      parseScriptTestArguments(["--depth", "--verify-declarations"]),
+      parseScriptTestArguments([
+        "--verify-declarations",
+        "--timeout",
+        "35000",
+        "--depth-timeout",
+        "120000",
+      ]),
     ).toEqual({
       type: "valid",
-      timeout: undefined,
-      depth: true,
+      timeout: 35_000,
+      depthTimeout: 120_000,
       mode: SCRIPT_TEST_MODES.verifyDeclarations,
     });
   });
@@ -265,6 +273,9 @@ describe("parseScriptTestArguments", () => {
       ["--verify-declarations", "--verify-declarations"],
       "--verify-declarations may be supplied once",
     ],
+    [["--depth", "--verify-declarations"], "already runs the depth tests"],
+    [["--depth-timeout", "1"], "requires --verify-declarations"],
+    [["--verify-declarations", "--depth-timeout", "0"], "positive integer"],
     [["--check-declarations", "--depth"], "unknown argument"],
     [["--unknown"], "unknown argument"],
     [["--timeout"], "requires a positive integer"],
@@ -1912,6 +1923,20 @@ describe("declaration verification", () => {
 });
 
 describe("repository script test census", () => {
+  test("declaration verification runs every unlisted test exactly once", () => {
+    const root = path.resolve(import.meta.dir, "..");
+    const tests = unlistedTests(
+      discoverScriptTests(root),
+      readCiCheckCommandText(root),
+    );
+    const depth = Object.keys(depthScriptTests);
+    expect(tests.some((file) => depth.includes(file))).toBe(true);
+    expect(tests.some((file) => !depth.includes(file))).toBe(true);
+    expect(verificationOrder(tests, depth).toSorted()).toEqual(
+      tests.toSorted(),
+    );
+  });
+
   // timeout: the census parses every unlisted test's full repository import closure.
   test("unlisted tests have a resolvable closure or global inputs", () => {
     const root = path.resolve(import.meta.dir, "..");

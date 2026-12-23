@@ -1,0 +1,46 @@
+name: Case-law fixture freshness
+
+# A recorded publisher page ages with the calendar, not with a change, so no
+# pull request checks it, and a run of its own keeps its verdict apart from the
+# nightly suites. A failed run alerts through scheduled-run-alerts.yml.
+# Owner: case-law ingestion.
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: case-law-fixture-freshness-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  page-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+          bun-version-file: "package.json"
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+        env:
+          NPM_TOKEN: ""
+      - name: Report page fixtures due for re-recording
+        working-directory: apps/api
+        run: bun scripts/case-law-fixture-freshness.ts

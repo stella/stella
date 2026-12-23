@@ -2,7 +2,7 @@
 /**
  * Reports the recorded publisher page fixtures that are due for re-recording
  * (`src/tests/case-law/page-fixtures.ts`) and exits 1 when any is, so the
- * nightly run alerts.
+ * daily `case-law-fixture-freshness.yml` run alerts.
  * Owner: case-law ingestion. Re-record with
  * `bun apps/api/src/tests/case-law/update-adapter-fixtures.ts`.
  */
