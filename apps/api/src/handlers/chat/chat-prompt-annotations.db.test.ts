@@ -31,8 +31,21 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-/** The section of a decision that carries `count` marks, one a minute. */
-const sectionWithMarks = async (count: number) => {
+type StoredMark = Pick<
+  typeof legalReaderAnnotations.$inferInsert,
+  "body" | "createdAt" | "groupId" | "kind" | "quote"
+>;
+
+/** `count` highlights, one a minute. */
+const highlights = (count: number, firstAt = FIRST_MARK_AT): StoredMark[] =>
+  Array.from({ length: count }, (_, index) => ({
+    kind: "highlight",
+    quote: `mark-${String(index).padStart(3, "0")}`,
+    createdAt: new Date(firstAt + index * MINUTE_MS),
+  }));
+
+/** The section of a decision that carries these marks. */
+const sectionWithMarks = async (marks: readonly StoredMark[]) => {
   const decisionId = createSafeId<"caseLawDecision">();
   await testDb.insert(caseLawDecisions).values({
     id: decisionId,
@@ -44,20 +57,18 @@ const sectionWithMarks = async (count: number) => {
     fulltext: "The court dismissed the claim.",
   });
   await testDb.insert(legalReaderAnnotations).values(
-    Array.from({ length: count }, (_, index) => ({
+    marks.map((mark) => ({
       organizationId: ids.orgB,
       userId: ids.userB1,
       targetType: "decision" as const,
       targetId: decisionId,
-      kind: "highlight" as const,
       visibility: "private" as const,
-      color: "yellow" as const,
-      style: "highlight" as const,
+      color: mark.kind === "highlight" ? ("yellow" as const) : null,
+      style: mark.kind === "highlight" ? ("highlight" as const) : null,
       blockAnchorId: "p-1",
       startOffset: 0,
       endOffset: 9,
-      quote: `mark-${String(index).padStart(3, "0")}`,
-      createdAt: new Date(FIRST_MARK_AT + index * MINUTE_MS),
+      ...mark,
     })),
   );
   const readCases = async <T>(
@@ -89,7 +100,7 @@ const markNames = (from: number, to: number) =>
 
 for (const count of [MARKS_READ, MARKS_READ + 3]) {
   test(`of ${count} marks the prompt keeps the newest, oldest first, and counts every other one`, async () => {
-    const { marks, prompt } = await sectionWithMarks(count);
+    const { marks, prompt } = await sectionWithMarks(highlights(count));
 
     expect(marks.length).toBeGreaterThan(0);
     expect(marks).toEqual(markNames(count - marks.length, count));
@@ -100,8 +111,33 @@ for (const count of [MARKS_READ, MARKS_READ + 3]) {
 }
 
 test("marks that all fit are the whole list", async () => {
-  const { marks, prompt } = await sectionWithMarks(5);
+  const { marks, prompt } = await sectionWithMarks(highlights(5));
 
   expect(marks).toEqual(markNames(0, 5));
   expect(prompt).not.toContain("older marks are not listed here");
+});
+
+test("a comment that reaches past the rows read is left out whole and counted", async () => {
+  const groupId = Bun.randomUUIDv7();
+  const comment = ["first", "second"].map((paragraph, index): StoredMark => ({
+    kind: "comment",
+    groupId,
+    quote: `${paragraph}-paragraph`,
+    body: index === 0 ? "the reader's words" : null,
+    createdAt: new Date(FIRST_MARK_AT),
+  }));
+  // Five marks of many paragraphs, so that all of them fit in the section.
+  const newer = highlights(MARKS_READ - 1, FIRST_MARK_AT + MINUTE_MS);
+  const groups = Array.from({ length: 5 }, () => Bun.randomUUIDv7());
+  const { prompt } = await sectionWithMarks([
+    ...comment,
+    ...newer.map((mark, index) => ({
+      ...mark,
+      groupId: groups.at(Math.floor(index / 40)),
+    })),
+  ]);
+
+  expect(prompt).toContain("mark-000");
+  expect(prompt).not.toContain("-paragraph");
+  expect(prompt).toContain("(1 older marks are not listed here");
 });

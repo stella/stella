@@ -351,6 +351,32 @@ describe("a task with more links than one read lists", () => {
     expect(detail?.linksTotal).toBe(OUTGOING + INCOMING);
   });
 
+  test("links removed before the count never bring the total below the list", async () => {
+    const context = await createContext({
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      memberRole: "member",
+    });
+    const { scopedDb } = context;
+    const afterRemoval: typeof scopedDb = async (fn) =>
+      await scopedDb(
+        async (tx) =>
+          await fn(
+            asTestRaw<typeof tx>(
+              Object.create(tx, { $count: { value: async () => 0 } }),
+            ),
+          ),
+      );
+    const page = await listTasks(
+      { ...context, scopedDb: afterRemoval },
+      { ids: [linkedTask], detail: "full" },
+    );
+    const detail = page.tasks.at(0)?.detail;
+    const listed = LIMITS.taskEntityLinksPerDirectionMax + INCOMING;
+    expect(detail?.links).toHaveLength(listed);
+    expect(detail?.linksTotal).toBe(listed + 1);
+  });
+
   test("the links endpoint pages through all of them, each once", async () => {
     const seen: string[] = [];
     let cursor: SafeId<"entityLink"> | undefined;

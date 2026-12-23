@@ -1661,25 +1661,33 @@ const readTaskDetail = async ({
       );
     const outgoing = await linksWhere({ sourceEntityId: { eq: taskId } });
     const incoming = await linksWhere({ targetEntityId: { eq: taskId } });
-    const linkRows = [outgoing, incoming].flatMap((read) =>
+    const linkReads = [outgoing, incoming];
+    const linkRows = linkReads.flatMap((read) =>
       read.type === "complete" ? read.rows : read.shown,
     );
+    const partialReads = linkReads.filter(({ type }) => type === "partial");
     return {
       assigneeRows: assignees,
       linkRows,
       linksTotal:
-        outgoing.type === "partial" || incoming.type === "partial"
-          ? await tx.$count(
-              entityLinks,
-              and(
-                eq(entityLinks.workspaceId, workspaceId),
-                or(
-                  eq(entityLinks.sourceEntityId, taskId),
-                  eq(entityLinks.targetEntityId, taskId),
+        partialReads.length === 0
+          ? linkRows.length
+          : // The count is a later statement: links removed in between must
+            // not bring it below the links returned here and the one each
+            // partial read saw beyond its own.
+            Math.max(
+              await tx.$count(
+                entityLinks,
+                and(
+                  eq(entityLinks.workspaceId, workspaceId),
+                  or(
+                    eq(entityLinks.sourceEntityId, taskId),
+                    eq(entityLinks.targetEntityId, taskId),
+                  ),
                 ),
               ),
-            )
-          : linkRows.length,
+              linkRows.length + partialReads.length,
+            ),
       taskRow: task,
     };
   });

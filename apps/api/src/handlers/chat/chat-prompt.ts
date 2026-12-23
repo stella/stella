@@ -243,6 +243,7 @@ import {
 import { OBJECT_READ_TIMEOUT_MS, readS3ObjectBounded } from "@/api/lib/s3";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
 import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
+import type { McpToolName } from "@/api/mcp/static-tool-names";
 
 export type {
   ChatCacheStablePrefix,
@@ -1937,7 +1938,14 @@ type ExtractedPropertySummary = {
  */
 const PROMPT_EXTRACTED_PROPERTY_LIMIT = 40;
 
-const UNLISTED_PROPERTIES_NOTE = ` These are the first ${String(PROMPT_EXTRACTED_PROPERTY_LIMIT)}; the matter has more. Before you conclude that no property covers a question, list them all with external_list_properties.`;
+/** The read that lists every property, by the name each target calls it. */
+const LIST_PROPERTIES_BY_TARGET = {
+  cloud: scriptReadName("list_properties"),
+  local_run: "list_properties",
+} as const satisfies { cloud: string; local_run: McpToolName };
+
+const unlistedPropertiesNote = (target: ChatPromptTarget): string =>
+  ` These are the first ${String(PROMPT_EXTRACTED_PROPERTY_LIMIT)}; the matter has more. Before you conclude that no property covers a question, list them all with ${LIST_PROPERTIES_BY_TARGET[target.type]}.`;
 
 type WorkspacePromptData = {
   entityCount: number;
@@ -2002,6 +2010,7 @@ type BuildWorkspaceContextSectionsProps = {
   entityCount: number;
   extractedProperties: readonly ExtractedPropertySummary[];
   moreExtractedProperties: boolean;
+  promptTarget: ChatPromptTarget;
   refRegistry: ChatRefRegistry;
   workspaceId: SafeId<"workspace">;
   workspaceName: string;
@@ -2011,6 +2020,7 @@ const buildWorkspaceContextSections = ({
   entityCount,
   extractedProperties,
   moreExtractedProperties,
+  promptTarget,
   refRegistry,
   workspaceId,
   workspaceName,
@@ -2033,7 +2043,7 @@ const buildWorkspaceContextSections = ({
       )
       .join(", ");
     sections.push(
-      `Extracted properties on this matter (its tabular-review columns): ${propertyList}.${moreExtractedProperties ? UNLISTED_PROPERTIES_NOTE : ""} EXTRACTED DATA FIRST: when the question is answerable from an extracted property (clause presence, parties, dates, amounts, statuses), read those field values across the matter's documents — read tools return fields keyed by propertyRef — instead of searching document content; the extracted values are the human-reviewed source of truth. Use content search only when no extracted property covers the question. CITE THE CELL: when you state an extracted value, link it to its review cell as [Document name · Property name](${CHAT_CELL_CITATION_REF_PREFIX}ent_N:prop_N), with the document's entityRef and the property's propertyRef copied verbatim from the tool output.`,
+      `Extracted properties on this matter (its tabular-review columns): ${propertyList}.${moreExtractedProperties ? unlistedPropertiesNote(promptTarget) : ""} EXTRACTED DATA FIRST: when the question is answerable from an extracted property (clause presence, parties, dates, amounts, statuses), read those field values across the matter's documents — read tools return fields keyed by propertyRef — instead of searching document content; the extracted values are the human-reviewed source of truth. Use content search only when no extracted property covers the question. CITE THE CELL: when you state an extracted value, link it to its review cell as [Document name · Property name](${CHAT_CELL_CITATION_REF_PREFIX}ent_N:prop_N), with the document's entityRef and the property's propertyRef copied verbatim from the tool output.`,
     );
   }
   return sections;
@@ -2088,6 +2098,7 @@ export const buildWorkspacePromptParts = ({
       entityCount,
       extractedProperties,
       moreExtractedProperties,
+      promptTarget,
       refRegistry,
       workspaceId,
       workspaceName,
@@ -2574,7 +2585,10 @@ export const buildActiveDecisionPrompt = ({
     }),
   ].join("\n\n");
 
-/** Enough marks to describe a reader's reading; more is a runaway client. */
+/**
+ * Enough rows to describe a reader's reading; more is a runaway client. Several
+ * times the rows one mark can have, so leaving one out never leaves none.
+ */
 const ACTIVE_READER_ANNOTATIONS_LIMIT = 200;
 const SHARED_ANNOTATION: ReaderAnnotationVisibility = "shared";
 /** The chat's active document is a decision; a statute's marks are not it. */
@@ -2602,7 +2616,6 @@ type PromptAnnotationRow = ReaderTextQuoteSelector & {
   visibility: ReaderAnnotationVisibility;
 };
 
-/** The columns a prompt mark is read from, for both documents' sections. */
 /** The marks a prompt can list, oldest first, of `total` on the document. */
 type PromptMarks = { rows: readonly PromptAnnotationRow[]; total: number };
 
@@ -2623,6 +2636,7 @@ const groupPromptMarks = (
   return [...byGroup.values()];
 };
 
+/** The columns a prompt mark is read from, for both documents' sections. */
 const promptAnnotationColumns = (userId: SafeId<"user">) => ({
   blockAnchorId: legalReaderAnnotations.blockAnchorId,
   body: legalReaderAnnotations.body,
@@ -2694,9 +2708,23 @@ const readPromptMarks = async (
     .select({ marks: countDistinct(promptMarkKey) })
     .from(legalReaderAnnotations)
     .where(visible);
+  // Only the oldest mark read can continue past the bound, and a comment's
+  // words are on one of its rows: a mark of several rows there is left out
+  // whole and counted, never listed without its words.
+  const boundaryGroupId = read.shown.at(-1)?.groupId ?? null;
+  const rows = read.shown
+    .filter(
+      ({ groupId }) => boundaryGroupId === null || groupId !== boundaryGroupId,
+    )
+    .toReversed();
   return {
-    rows: read.shown.toReversed(),
-    total: counted?.marks ?? panic("A count returns one row"),
+    rows,
+    // The count is a later statement: marks removed in between must not hide
+    // that at least one was left out of these rows.
+    total: Math.max(
+      counted?.marks ?? panic("A count returns one row"),
+      groupPromptMarks(rows).length + 1,
+    ),
   };
 };
 

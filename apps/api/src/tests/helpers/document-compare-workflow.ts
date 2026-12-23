@@ -147,7 +147,11 @@ export const readRedline = async (bytes: Uint8Array) => {
     return paragraphs.map((item) => item.text).filter(Boolean);
   };
   return {
-    rejected: await text((reviewer) => reviewer.rejectAll()),
-    accepted: await text((reviewer) => reviewer.acceptAll()),
+    rejected: await text((reviewer) => {
+      reviewer.rejectAll();
+    }),
+    accepted: await text((reviewer) => {
+      reviewer.acceptAll();
+    }),
   };
 };
