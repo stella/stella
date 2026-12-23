@@ -75,10 +75,23 @@ test("transcription lookup preserves the evidence for every catalog model", () =
   }
 });
 
-test("the default transcription model is offered in its region and no offered model is cheaper there", () => {
+const PREFERRED = "elevenlabs-direct/scribe-v3";
+
+test("the preferred transcription model is the default wherever it is served", () => {
+  for (const residency of ["eu", "us"] as const) {
+    expect(TRANSCRIPTION_MODELS[PREFERRED].residency[residency].status).toBe(
+      "available",
+    );
+    expect(defaultTranscriptionModelId(residency)).toBe(PREFERRED);
+  }
+});
+
+test("without the preferred model the default is offered in its region and no offered model is cheaper there", () => {
+  const served = (modelId: string) => modelId !== PREFERRED;
   for (const residency of ["eu", "us"] as const) {
     const offered = Object.keys(TRANSCRIPTION_MODELS)
       .filter(isTranscriptionModelId)
+      .filter(served)
       .flatMap((modelId) => {
         const regional = TRANSCRIPTION_MODELS[modelId].residency[residency];
         return regional.status === "available"
@@ -92,7 +105,7 @@ test("the default transcription model is offered in its region and no offered mo
             ]
           : [];
       });
-    const chosen = defaultTranscriptionModelId(residency);
+    const chosen = defaultTranscriptionModelId(residency, served);
     if (offered.length === 0) {
       expect(chosen).toBeUndefined();
       continue;
