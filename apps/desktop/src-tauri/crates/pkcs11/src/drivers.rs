@@ -357,7 +357,7 @@ mod tests {
       assert!(driver.download_url.starts_with("https://"), "{}", driver.id);
       assert!(!driver.macos_modules.is_empty(), "{}", driver.id);
       for module in driver.macos_modules {
-        assert!(Path::new(module).is_absolute(), "{module}");
+        assert!(module.starts_with('/'), "{module}");
       }
       assert_eq!(known_driver(driver.id), Some(driver));
     }

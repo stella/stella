@@ -1062,7 +1062,6 @@
   "desktop-rust-tests": {
     "displayName": { "prefix": "Desktop Rust Tests (", "suffix": ")" },
     "declaredStepNames": [
-      "Build test binaries",
       "Cancel merge group after failure in this job",
       "Check",
       "Checkout",
@@ -1082,6 +1081,7 @@
       "Smoke native desktop transport against the local API contract",
       "Smoke test native Activity capture",
       "Test",
+      "Test on Windows",
       "Test signer against the certificate store",
       "Verify crate environment readers"
     ],

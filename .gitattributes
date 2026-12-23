@@ -3,7 +3,8 @@ patches/*.patch -whitespace
 packages/pdf-engine/editor/*.patch -whitespace
 
 # Generated projections are collapsed in review; Git uses its normal merge.
-**/*.gen.* linguist-generated=true
+# Checks compare them byte for byte, so Windows checks them out with LF too.
+**/*.gen.* linguist-generated=true text=auto eol=lf
 **/*.generated.* linguist-generated=true
 **/generated/** linguist-generated=true
 **/capability-catalog.json linguist-generated=true
