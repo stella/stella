@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -23,8 +23,10 @@ import type { EntityAction } from "@stll/ui/entity-actions";
 import {
   ChevronDownIcon,
   EyeIcon,
+  HistoryIcon,
   PencilIcon,
   PlayIcon,
+  PowerIcon,
   UndoIcon,
 } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -134,11 +136,11 @@ type SkillPageHeaderProps = Pick<
   access: SkillEditAccess;
   /** The unpublished changes, whichever copy is shown. */
   changes: SkillChanges | null;
-  /** A step the skill offers beside publishing, such as switching it on. */
-  children?: ReactNode;
   detail: SkillDetail;
   /** While the page is one file: the way back out of it. */
   fullScreen: ComponentProps<typeof FullScreenToggle> | null;
+  /** Null where the skill cannot be switched on, or is on already. */
+  onEnable: (() => void) | null;
   onPreview: () => void;
   /** Null where the name cannot be changed. */
   onRename: (() => void) | null;
@@ -153,6 +155,125 @@ type SkillPageHeaderProps = Pick<
   views: readonly { label: string; value: string }[];
 };
 
+type SkillViewSelectProps = Pick<
+  SkillPageHeaderProps,
+  "onSelectView" | "view" | "views"
+>;
+
+const SkillViewSelect = ({
+  onSelectView,
+  view,
+  views,
+}: SkillViewSelectProps) => {
+  const t = useTranslations();
+  return (
+    <Select
+      onValueChange={(next) => {
+        if (next !== null) {
+          onSelectView(next);
+        }
+      }}
+      value={view}
+    >
+      <SelectTrigger
+        aria-label={t("organization.aiConfig.configure")}
+        className="w-fit min-w-0"
+        size="sm"
+      >
+        <SelectValue>
+          {views.find(({ value }) => value === view)?.label}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {views.map(({ label, value }) => (
+          <SelectItem key={value} value={value}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+};
+
+type EnableSkillButtonProps = {
+  onEnable: () => void;
+  saving: boolean;
+};
+
+const EnableSkillButton = ({ onEnable, saving }: EnableSkillButtonProps) => {
+  const t = useTranslations();
+  return (
+    <Button
+      disabled={saving}
+      disabledReason={t("common.saving")}
+      onClick={onEnable}
+      size="sm"
+      variant="outline"
+    >
+      <PowerIcon className="size-3.5" />
+      {t("knowledge.agentSkills.enableSkill")}
+    </Button>
+  );
+};
+
+type SkillHeaderActionsOptions = Pick<
+  SkillPageHeaderProps,
+  "onEnable" | "onRename" | "onShow" | "saving"
+> & {
+  draftSwitch: ReturnType<typeof draftSwitchOf>;
+  isPhone: boolean;
+  /** Null while the page is one file. */
+  onPreview: (() => void) | null;
+  room: HeaderRoom;
+};
+
+/** The skill's own actions, with those the row has no room for. */
+const useSkillHeaderActions = ({
+  draftSwitch,
+  isPhone,
+  onEnable,
+  onPreview,
+  onRename,
+  onShow,
+  room,
+  saving,
+}: SkillHeaderActionsOptions): EntityAction[] => {
+  const t = useTranslations();
+  const actions: EntityAction[] = [];
+  if (onPreview !== null && room === "narrow") {
+    actions.push({
+      icon: <PlayIcon />,
+      label: t("common.preview"),
+      onClick: onPreview,
+    });
+  }
+  // A reader's row has no room for the switch beside the views on a phone.
+  if (draftSwitch !== null && room === "narrow") {
+    actions.push({
+      icon: <EyeIcon />,
+      label: t(draftSwitch.label),
+      onClick: () => onShow(draftSwitch.next),
+    });
+  }
+  // Two steps and the views are more than a phone's row holds.
+  if (onEnable !== null && isPhone) {
+    actions.push({
+      disabled: saving,
+      icon: <PowerIcon />,
+      label: t("knowledge.agentSkills.enableSkill"),
+      onClick: onEnable,
+    });
+  }
+  if (onRename !== null) {
+    actions.push({
+      icon: <PencilIcon />,
+      label: t("common.rename"),
+      onClick: onRename,
+    });
+  }
+  return actions;
+};
+
 /**
  * Everything about the skill in one row, whichever view of it is on screen:
  * where it stands between its draft and what everyone else uses, which opens
@@ -164,9 +285,9 @@ type SkillPageHeaderProps = Pick<
 export const SkillPageHeader = ({
   access,
   changes,
-  children,
   detail,
   fullScreen,
+  onEnable,
   onPreview,
   onRename,
   onSelectView,
@@ -218,30 +339,18 @@ export const SkillPageHeader = ({
     }
   };
   const firstPublication = detail.publication === "unpublished";
-  const actions: EntityAction[] = [];
-  if (showsViews && room === "narrow") {
-    actions.push({
-      icon: <PlayIcon />,
-      label: t("common.preview"),
-      onClick: onPreview,
-    });
-  }
-  // A reader's row has no room for the switch beside the views on a phone.
+  const publishes = editable && (firstPublication || draft !== null);
   const draftSwitch = draftSwitchOf({ changes, editable, shown });
-  if (draftSwitch !== null && room === "narrow") {
-    actions.push({
-      icon: <EyeIcon />,
-      label: t(draftSwitch.label),
-      onClick: () => onShow(draftSwitch.next),
-    });
-  }
-  if (onRename !== null) {
-    actions.push({
-      icon: <PencilIcon />,
-      label: t("common.rename"),
-      onClick: onRename,
-    });
-  }
+  const actions = useSkillHeaderActions({
+    draftSwitch,
+    isPhone,
+    onEnable,
+    onPreview: showsViews ? onPreview : null,
+    onRename,
+    onShow,
+    room,
+    saving,
+  });
   pushEach(actions, reviewActions);
   if (draft !== null && !firstPublication) {
     actions.push({
@@ -265,6 +374,7 @@ export const SkillPageHeader = ({
         <SkillStateButton
           changes={shown === "published" ? null : changes}
           detail={detail}
+          iconOnly={isPhone && publishes}
           review={review}
           room={room}
         />
@@ -287,31 +397,11 @@ export const SkillPageHeader = ({
           />
         )}
         {showsViews && (
-          <Select
-            onValueChange={(next) => {
-              if (next !== null) {
-                onSelectView(next);
-              }
-            }}
-            value={view}
-          >
-            <SelectTrigger
-              aria-label={t("organization.aiConfig.configure")}
-              className="w-fit min-w-0"
-              size="sm"
-            >
-              <SelectValue>
-                {views.find(({ value }) => value === view)?.label}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {views.map(({ label, value }) => (
-                <SelectItem key={value} value={value}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+          <SkillViewSelect
+            onSelectView={onSelectView}
+            view={view}
+            views={views}
+          />
         )}
         {showsViews && room !== "narrow" && (
           <Button onClick={onPreview} size="sm" variant="outline">
@@ -319,8 +409,10 @@ export const SkillPageHeader = ({
             {t("common.preview")}
           </Button>
         )}
-        {children}
-        {editable && (firstPublication || draft !== null) && (
+        {onEnable !== null && !isPhone && (
+          <EnableSkillButton onEnable={onEnable} saving={saving} />
+        )}
+        {publishes && (
           <Button
             disabled={saving}
             disabledReason={t("common.saving")}
@@ -335,7 +427,7 @@ export const SkillPageHeader = ({
             {t("knowledge.agentSkills.publishing.publish")}
           </Button>
         )}
-        <EntityActionsButton />
+        <EntityActionsButton size="sm" />
         {fullScreen !== null && <FullScreenToggle {...fullScreen} />}
       </div>
       <AlertDialog
@@ -392,6 +484,8 @@ type SkillStateButtonProps = {
   /** The unpublished changes of the copy on screen. */
   changes: SkillChanges | null;
   detail: SkillDetail;
+  /** The step that publishes stands in the row and needs the room. */
+  iconOnly: boolean;
   review: SkillBodyReview;
   room: HeaderRoom;
 };
@@ -400,6 +494,7 @@ type SkillStateButtonProps = {
 const SkillStateButton = ({
   changes,
   detail: { origin, publication, updatedAt },
+  iconOnly,
   review,
   room,
 }: SkillStateButtonProps) => {
@@ -407,15 +502,30 @@ const SkillStateButton = ({
   const state = skillStateLabel({ changes, publication, updatedAt });
   // A skill that ships with the product is replaced, never published here.
   const isOwn = isProposableOrigin(origin);
+  const at = state.at === null ? undefined : formatFullTimestamp(state.at);
+  const variant = review.compareRevisionId === null ? "ghost" : "outline";
+  if (iconOnly) {
+    return (
+      <RevisionMenu
+        review={review}
+        trigger={
+          <Button
+            aria-label={isOwn ? t(state.label) : t("common.history")}
+            size="icon-sm"
+            title={at}
+            variant={variant}
+          >
+            <HistoryIcon className="size-3.5" />
+          </Button>
+        }
+      />
+    );
+  }
   return (
     <RevisionMenu
       review={review}
       trigger={
-        <Button
-          size="sm"
-          title={state.at === null ? undefined : formatFullTimestamp(state.at)}
-          variant={review.compareRevisionId === null ? "ghost" : "outline"}
-        >
+        <Button size="sm" title={at} variant={variant}>
           {isOwn ? (
             <span className="text-muted-foreground font-normal">
               {/* The skill's name needs the room before the time does. */}

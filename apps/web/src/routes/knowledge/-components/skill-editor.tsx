@@ -535,35 +535,15 @@ const SkillTextGuard = ({
   );
 };
 
-type EnableSkillButtonProps = {
-  /** Null for people who may not switch the skill on. */
-  onEnable: (() => void) | null;
-  saving: boolean;
-  shown: boolean;
+type EnablingOffer = {
+  canSwitchOn: boolean;
+  enabled: boolean;
+  view: string;
 };
 
-const EnableSkillButton = ({
-  onEnable,
-  saving,
-  shown,
-}: EnableSkillButtonProps) => {
-  const t = useTranslations();
-  if (onEnable === null || !shown) {
-    return null;
-  }
-  return (
-    <Button
-      disabled={saving}
-      disabledReason={t("common.saving")}
-      onClick={onEnable}
-      size="sm"
-      variant="outline"
-    >
-      <PowerIcon className="size-3.5" />
-      {t("knowledge.agentSkills.enableSkill")}
-    </Button>
-  );
-};
+/** The settings have a switch of their own. */
+const offersEnabling = ({ canSwitchOn, enabled, view }: EnablingOffer) =>
+  canSwitchOn && !enabled && view !== "settings";
 
 type SkillPageDetail = {
   data: { body: string; copyVersion: string } | undefined;
@@ -1519,6 +1499,11 @@ export function SkillEditor({
       changes={changes}
       detail={detail.data}
       fullScreen={filled ? toggle : null}
+      onEnable={
+        offersEnabling({ canSwitchOn, enabled, view: resolvedTab })
+          ? toggleEnabled
+          : null
+      }
       onPreview={() =>
         openChat({
           activeSkill: skillEditorChatSkill({
@@ -1547,19 +1532,13 @@ export function SkillEditor({
       }}
       onShow={(next) => draftView?.show(next === "draft")}
       review={review}
-      saving={work.isSaving}
+      saving={work.isSaving || patchMetadata.isPending}
       shown={state}
       text={text}
       typed={work}
       view={resolvedTab}
       views={views}
-    >
-      <EnableSkillButton
-        onEnable={canSwitchOn ? toggleEnabled : null}
-        saving={patchMetadata.isPending}
-        shown={!enabled && resolvedTab !== "settings"}
-      />
-    </SkillPageHeader>
+    />
   );
 
   if (detail.isPending) {

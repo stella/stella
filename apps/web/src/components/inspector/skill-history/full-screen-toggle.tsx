@@ -142,7 +142,8 @@ export const FullScreenToggle = ({
             active ? leaveToButton : enterFromButton,
           )}
           ref={place}
-          size="icon-xs"
+          // On the way back it stands among the small buttons of the header.
+          size={active ? "icon-sm" : "icon-xs"}
           variant="ghost"
         />
       }
