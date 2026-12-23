@@ -8,6 +8,7 @@ const tags = {
   permissionsTwoPeople: "@core-permissions-two-people",
   legalHold: "@core-legal-hold",
   inviteAccept: "@core-invite-accept",
+  memberRemoved: "@core-member-removed",
 } as const;
 
 const listedMatters = v.object({
@@ -34,6 +35,13 @@ export const accessArea = {
       "organization-members",
       "navigation",
     ],
+    [tags.memberRemoved]: [
+      "end-membership",
+      "organization-members",
+      "assign-task",
+      "task",
+      "navigation",
+    ],
     // A refused deletion is no evidence; only the two that went through count.
     [tags.legalHold]: [
       "delete-file",
@@ -56,6 +64,15 @@ export const accessArea = {
     join: {
       pattern: /^POST \/api\/auth\/organization\/accept-invitation$/u,
       domain: null,
+    },
+    "end-membership": {
+      pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
+      domain: null,
+    },
+    "assign-task": {
+      pattern: /^POST \/v1\/tasks\/(?<workspaceId>[^/]+)\/assignees$/u,
+      domain: "tasks",
+      body: v.object({ taskId: identifier }),
     },
     "add-member": {
       pattern: /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
