@@ -10,6 +10,11 @@ export const e2eEnv = {
   get mailCatcherOrigin() {
     return process.env["E2E_MAIL_CATCHER_URL"] ?? "http://127.0.0.1:8025";
   },
+  /** The server that several people editing one document connect to. */
+  get collaborationOrigin() {
+    return new URL(process.env["VITE_COLLAB_URL"] ?? "ws://localhost:3002")
+      .origin;
+  },
   /** `off`, `report` or `enforce`: see ./storm-watch.ts. */
   get stormWatch() {
     return process.env["STELLA_STORM_WATCH"];

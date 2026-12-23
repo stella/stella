@@ -28,6 +28,7 @@ const tags = {
   signPdf: "@core-pdf-sign",
   scanToText: "@core-scan-to-text",
   translateDocument: "@core-document-translate",
+  editTogether: "@core-docx-together",
 } as const;
 
 const foundDocuments = v.object({
@@ -175,6 +176,14 @@ export const documentsArea = {
       "versions",
       "download",
     ],
+    [tags.editTogether]: [
+      "publish-together",
+      "versions",
+      "navigation",
+      "versions",
+      "download",
+      "download",
+    ],
     [tags.translateDocument]: [
       "translate",
       "translation",
@@ -236,6 +245,11 @@ export const documentsArea = {
     "read-scan": {
       pattern:
         /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)\/ocr$/u,
+      domain: "entities",
+    },
+    "publish-together": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/folio-collab-rooms\/publish-version$/u,
       domain: "entities",
     },
     translate: {
