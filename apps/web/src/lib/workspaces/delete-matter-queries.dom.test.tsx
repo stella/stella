@@ -105,7 +105,6 @@ const deleteSuccessWithoutHelper = (source: string): string[] =>
     mutation !== undefined &&
     success !== undefined &&
     success.includes("invalidateQueries") &&
-    !success.includes("deleteEntityQueries") &&
     !success.includes("deleteMatterQueries")
       ? [`${mutation}.mutateAsync`]
       : [],

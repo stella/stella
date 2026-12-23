@@ -1,38 +1,22 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
+import { isWorkspaceQueryKey } from "@/lib/workspace-realtime";
 import {
-  workspaceOptions,
   workspacesNavigationOptions,
   workspacesOptions,
 } from "@/lib/workspaces/queries";
-import { propertiesOptions } from "@/lib/workspaces/queries/properties";
-import { viewsOptions } from "@/lib/workspaces/queries/views";
-import { workflowOptions } from "@/lib/workspaces/queries/workspace";
 
-type DeleteEntityQueriesOptions = {
-  collectionQueryKeys: readonly QueryKey[];
-  entityQueryKeys: readonly QueryKey[];
-  queryClient: QueryClient;
-};
-
-/** Remove an entity's cache before refreshing the collections that named it. */
-const deleteEntityQueries = async ({
-  collectionQueryKeys,
-  entityQueryKeys,
-  queryClient,
-}: DeleteEntityQueriesOptions): Promise<void> => {
-  await Promise.all(
-    entityQueryKeys.map(async (queryKey) => {
-      await queryClient.cancelQueries({ queryKey });
-      queryClient.removeQueries({ queryKey });
-    }),
-  );
-
-  await Promise.all(
-    collectionQueryKeys.map(async (queryKey) => {
-      await queryClient.invalidateQueries({ exact: true, queryKey });
-    }),
-  );
+/** Drops everything cached from a matter that was deleted or closed to the reader. */
+export const removeMatterQueries = async (
+  queryClient: QueryClient,
+  workspaceId: string,
+): Promise<void> => {
+  const filters = {
+    predicate: ({ queryKey }: { queryKey: QueryKey }) =>
+      isWorkspaceQueryKey(queryKey, workspaceId),
+  };
+  await queryClient.cancelQueries(filters);
+  queryClient.removeQueries(filters);
 };
 
 type DeleteMatterQueriesOptions = {
@@ -48,20 +32,16 @@ export const deleteMatterQueries = async ({
   userId,
   workspaceId,
 }: DeleteMatterQueriesOptions): Promise<void> => {
-  await deleteEntityQueries({
-    queryClient,
-    entityQueryKeys: [
-      workspaceOptions(workspaceId).queryKey,
-      propertiesOptions(workspaceId).queryKey,
-      viewsOptions(workspaceId).queryKey,
-      workflowOptions({ key: { workspaceId } }).queryKey,
-    ],
-    collectionQueryKeys: [
+  await removeMatterQueries(queryClient, workspaceId);
+  await Promise.all(
+    [
       workspacesOptions(activeOrganizationId).queryKey,
       workspacesNavigationOptions({
         organizationId: activeOrganizationId,
         userId,
       }).queryKey,
-    ],
-  });
+    ].map(async (queryKey) => {
+      await queryClient.invalidateQueries({ exact: true, queryKey });
+    }),
+  );
 };
