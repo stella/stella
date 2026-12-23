@@ -37,6 +37,11 @@ export default {
           "The browser harness independently reads text, metadata and attachments from the masked export.",
       },
       {
+        path: "apps/web/e2e/helpers/invoice-files.ts",
+        reason:
+          "Playwright reads the text of a downloaded invoice to compare it with the stored one.",
+      },
+      {
         path: "apps/web/e2e/specs/pdf-save-and-sign.spec.ts",
         reason:
           "Playwright reopens the downloaded version to verify page rotations before signing.",
