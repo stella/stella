@@ -20,6 +20,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -401,4 +402,6 @@ test("Slovak persistence converges when the seed is replayed", async () => {
   expect(storedLines.map(({ vatTreatment }) => vatTreatment)).toEqual([
     "reverse_charge",
   ]);
+  // Both tests use the seed's fixed ids, in either order.
+  await deleteOrganizationsForTest(testDb, [fixture.organizationId]);
 }, 120_000); // timeout: measured PGlite schema setup and billing transitions take up to 9 seconds per test.
