@@ -20,6 +20,8 @@ export default {
     "to preserve worker continuation without claiming a partial set is complete. " +
     "`readAllPages` reads a set larger than one statement in keyset pages of " +
     "one snapshot (`readInSnapshot`), so an export carries every row. " +
+    "`walkAuditLogPages` hands on the audit log page by page without holding " +
+    "it; the log only grows at its newest end, so it needs no snapshot. " +
     "This owner handles expected export ceilings; `boundedAll` instead " +
     "panics when a write-path cardinality invariant is violated. " +
     "Both `readAllPages` and `boundedAll` answer `CompleteRows`, the only " +

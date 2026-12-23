@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
@@ -78,4 +78,69 @@ export const readAllPages = async <
   return isCompleteWithin(rows, maxRows)
     ? { type: "complete", rows }
     : { type: "overflow", cap: maxRows };
+};
+
+type WalkAuditLogPagesOptions<TRow, TError> = {
+  /** Rows one statement fetches. */
+  pageRows: number;
+  /** Where an earlier walk stopped, or null for the newest entry. */
+  after: string | null;
+  /** The entries after `cursor`, newest first and by `id` within an instant. */
+  readRows: (
+    cursor: string | null,
+    limit: number,
+  ) => Promise<Result<TRow[], TError>>;
+  cursorForRow: (row: TRow) => string;
+  /** Takes one page before the next is read. */
+  onPage: (rows: readonly TRow[]) => Promise<Result<void, TError>>;
+  /** Asked after each page; a refusal answers with where to go on. */
+  mayContinue: () => boolean;
+};
+
+export type AuditLogWalk = {
+  rowCount: number;
+  /** Where the next walk goes on, or null once the oldest entry was read. */
+  nextCursor: string | null;
+};
+
+/**
+ * Hands on every audit entry, page by page, holding one page at a time.
+ * Entries are only ever added, at the newest end, so pages of different
+ * transactions neither miss nor repeat one that existed when the walk began.
+ * That is what lets the caller write each page to storage between two reads;
+ * a set whose rows can change needs `readAllPages`.
+ */
+export const walkAuditLogPages = async <TRow, TError>({
+  pageRows,
+  after,
+  readRows,
+  cursorForRow,
+  onPage,
+  mayContinue,
+}: WalkAuditLogPagesOptions<TRow, TError>): Promise<
+  Result<AuditLogWalk, TError>
+> => {
+  let cursor = after;
+  let rowCount = 0;
+  for (;;) {
+    // db-await-in-loop: one bounded keyset page at a time keeps memory independent of the number of entries
+    const read = await readRows(cursor, pageRows + 1);
+    if (Result.isError(read)) {
+      return Result.err(read.error);
+    }
+    const rows = read.value.slice(0, pageRows);
+    const taken = await onPage(rows);
+    if (Result.isError(taken)) {
+      return Result.err(taken.error);
+    }
+    rowCount += rows.length;
+    const last = rows.at(-1);
+    if (last === undefined || read.value.length <= pageRows) {
+      return Result.ok({ rowCount, nextCursor: null });
+    }
+    cursor = cursorForRow(last);
+    if (!mayContinue()) {
+      return Result.ok({ rowCount, nextCursor: cursor });
+    }
+  }
 };

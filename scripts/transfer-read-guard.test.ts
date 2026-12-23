@@ -904,7 +904,7 @@ const LEDES_ROUTE = "apps/api/src/handlers/time-entries/ledes/export.ts";
 const LEDES_QUERY = "apps/api/src/handlers/time-entries/export-query.ts";
 
 const COMPLETE_READ_IMPORTS = `import { boundedAll } from "@/api/lib/db/bounded-all";
-       import { readAllPages } from "@/api/lib/db/read-all-pages";`;
+       import { readAllPages, walkAuditLogPages } from "@/api/lib/db/read-all-pages";`;
 
 /** An export whose handler reads through a helper of another file. */
 const exportReadsOf = (
@@ -964,6 +964,7 @@ test("an export is followed into the reads its file is made of", () => {
     `await readAllPages({ tx, pageAfter: () => ${selected} })`,
     `await boundedAll({ max: CAP, query: (limit) => ${selected}.limit(limit) })`,
     `await boundedAll({ max: CAP, query: (limit) => tx.execute(sql\`SELECT 1 FROM time_entries LIMIT \${limit}\`) })`,
+    `await walkAuditLogPages({ readRows: async (after, limit) => await ${selected}.limit(limit) })`,
     `await ${selected}.limit(1)`,
     `await ${selected}.where(inArray(timeEntries.id, ids)).limit(ids.length)`,
     `await ${selected}.where(inArray(timeEntries.id, [...ids])).limit(ids.size + 1)`,
@@ -993,6 +994,7 @@ test("a limit is followed under any name and in any form", () => {
   for (const partial of [
     // The owner's limit is handed over and not used.
     `await boundedAll({ max: 1000, query: (limit) => ${selected}.limit(100) })`,
+    `await walkAuditLogPages({ readRows: async (after, limit) => await ${selected}.limit(100) })`,
     // As many rows as some other list has.
     `await ${selected}.limit(others.length)`,
     `await ${selected}.limit(1 + 1 + 1)`,
@@ -1095,6 +1097,10 @@ test("an export that reads page by page is found by either kind of import", () =
     [
       'import * as pages from "@/api/lib/db/read-all-pages";',
       "pages.readAllPages",
+    ],
+    [
+      'import { walkAuditLogPages } from "@/api/lib/db/read-all-pages";',
+      "walkAuditLogPages",
     ],
   ]) {
     const source = `${imported}

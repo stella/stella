@@ -35,14 +35,14 @@ const PARTIAL_READS: ReadonlySet<string> = new Set([
   "readLeading",
 ]);
 
-const PAGED_READ = "readAllPages";
+const PAGED_READS = ["readAllPages", "walkAuditLogPages"] as const;
 
 const PAGED_READ_OWNER = "apps/api/src/lib/db/read-all-pages.ts";
 
 /** The only makers of a complete set, by the file that owns each. */
 const COMPLETE_READ_OWNERS: ReadonlyMap<string, string> = new Map([
   ["boundedAll", "apps/api/src/lib/db/bounded-all.ts"],
-  [PAGED_READ, PAGED_READ_OWNER],
+  ...PAGED_READS.map((name) => [name, PAGED_READ_OWNER] as const),
 ]);
 
 /** Shared by every route and not part of what one download carries. */
@@ -640,7 +640,8 @@ export const pagedExportRoutes = (options: ExportFilesOptions): string[] => {
             ...reads.members,
           ].some(
             (read) =>
-              read?.file === PAGED_READ_OWNER && read.name === PAGED_READ,
+              read?.file === PAGED_READ_OWNER &&
+              PAGED_READS.some((name) => name === read.name),
           ),
       ),
     )

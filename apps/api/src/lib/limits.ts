@@ -432,6 +432,15 @@ export const LIMITS = {
    *  full matter peaks near 190 MiB, about six times this, the same ratio the
    *  budget is sized for. */
   timeEntryExportBytesInFlight: 32 * 1024 * 1024,
+  /** Entries one statement of an audit log or matter activity export reads. */
+  logExportPageRows: 1000,
+  /** What one such export takes of `documentBytesInFlight`: a page of entries
+   *  and one upload part. */
+  logExportBytesInFlight: 32 * 1024 * 1024,
+  /** How long one file of such an export goes on reading. Past it the file
+   *  closes and the next request goes on, so a request ends well before the
+   *  60 seconds a proxy commonly waits for an answer. */
+  logExportReadBudgetMs: 20_000,
   /** One reader's highlights and comments on one decision or statute
    *  version, read whole when the reader opens the document. */
   readerAnnotationsPageSizeDefault: 100,
