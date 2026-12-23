@@ -27,7 +27,6 @@
  */
 import { panic } from "better-result";
 
-import { sleep } from "@stll/concurrency/sleep";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -61,6 +60,7 @@ import {
   rejectUnknownFlags,
   requiredFlagValue,
 } from "@/api/scripts/repair-flags";
+import { openScriptStop } from "@/api/scripts/script-stop";
 
 const USAGE =
   "link-source-twins.js --bucket <bucket> --pairs-key <key> --pairs-sha256 <sha256> --source-id <uuid> [--dry-run|--apply] [--action link|unlink] [--page 200]";
@@ -101,10 +101,7 @@ const PAGE_WORK_TIMEOUT_MS = 5 * 60_000;
 const LANE_WAIT_MS = 10 * 60_000;
 
 await runScriptWithErrorOutput(async () => {
-  const stop = new AbortController();
-  process.once("SIGTERM", () => {
-    stop.abort(new DOMException("The task was stopped", "AbortError"));
-  });
+  const stop = openScriptStop();
   const readSignal = AbortSignal.any([
     stop.signal,
     AbortSignal.timeout(PAIRS_READ_DEADLINE_MS),
@@ -176,8 +173,7 @@ await runScriptWithErrorOutput(async () => {
       readVerdict: async () => await readVerdict(),
       config,
       clock,
-      sleep: async (milliseconds) =>
-        await sleep(milliseconds, { signal: stop.signal }),
+      sleep: stop.sleep,
     },
     log: (event, fields) => {
       logger.info(event, fields);

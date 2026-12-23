@@ -38,7 +38,6 @@
  */
 import { panic } from "better-result";
 
-import { sleep } from "@stll/concurrency/sleep";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
 
@@ -82,6 +81,7 @@ import {
   rejectUnknownFlags,
   requiredFlagValue,
 } from "@/api/scripts/repair-flags";
+import { openScriptStop } from "@/api/scripts/script-stop";
 
 import { openBoundedDatabaseObserver } from "../db/online-index-observer";
 
@@ -179,10 +179,7 @@ const RUN_MARK_LOCK_TIMEOUT_MS = 5000;
 const LANE_WAIT_MS = 10 * 60_000;
 
 await runScriptWithErrorOutput(async () => {
-  const stop = new AbortController();
-  process.once("SIGTERM", () => {
-    stop.abort(new DOMException("The task was stopped", "AbortError"));
-  });
+  const stop = openScriptStop();
   const { url, ebs } = resolveMaintenanceDatabase();
   // A load marks its run for the whole process, so no index rebuild starts
   // beside it; the session stays open until the process exits, which
@@ -266,8 +263,7 @@ await runScriptWithErrorOutput(async () => {
       config: { ...config, targetDurationMs: targetGateHoldMs },
       clock,
       // A stopped task ends a hold or a backoff at once.
-      sleep: async (milliseconds) =>
-        await sleep(milliseconds, { signal: stop.signal }),
+      sleep: stop.sleep,
     },
     chunking: {
       initial,

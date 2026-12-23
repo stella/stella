@@ -23,15 +23,14 @@ import { panic } from "better-result";
  *     bun run src/scripts/backfill-legislation-corpus-storage.ts --apply [--limit 100000] [--page 50] [--after <id>]
  */
 import { pushEach } from "@stll/collections";
-import {
-  BackfillHeldError,
-  runBackfillPass,
-} from "@stll/db-load-gate/backfill-pass";
-import { decideStart } from "@stll/db-load-gate/health";
+import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
 
-import { createScriptBackfillHealthReader } from "@/api/db/backfill-runtime";
+import {
+  admitScriptPage,
+  createScriptBackfillHealthReader,
+} from "@/api/db/backfill-runtime";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -56,6 +55,7 @@ import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundaries";
 import { backfillEntrypoints } from "@/api/scripts/backfill-entrypoint";
 import { rejectUnknownFlags } from "@/api/scripts/repair-flags";
+import { openScriptStop } from "@/api/scripts/script-stop";
 
 const USAGE = `Usage: bun run src/scripts/backfill-legislation-corpus-storage.ts [options]
 
@@ -82,12 +82,15 @@ await runScriptWithErrorOutput(async () => {
   const { rootDb, ingestionDb } = apply
     ? await enterCaseLawMaintenanceLane()
     : await openCaseLawReadOnlySession();
+  const stop = openScriptStop();
+  const clock = () => Temporal.Now.instant().epochMilliseconds;
+  const config = loadGateHealthConfig();
   const health = createScriptBackfillHealthReader({
     db: rootDb,
     tableName: plan.tableName,
-    clock: () => Temporal.Now.instant().epochMilliseconds,
+    clock,
+    config,
   });
-  const healthConfig = loadGateHealthConfig();
 
   if (apply) {
     await refreshS3();
@@ -111,22 +114,12 @@ await runScriptWithErrorOutput(async () => {
       // The brake is read before each page: the page's PUTs run outside any
       // transaction, so the runtime's per-transaction admission cannot hold
       // them.
-      const verdict = await (async () => {
-        try {
-          return await health.readVerdict();
-        } finally {
-          await health.settle();
-        }
-      })();
-      if (
-        decideStart(verdict, "backfill_batch", healthConfig).decision === "wait"
-      ) {
-        throw new BackfillHeldError({
-          message: "The database-load brake holds the storage backfill",
-          holdUntil: null,
-          heldSince: Temporal.Now.instant().epochMilliseconds,
-        });
-      }
+      const { sleepMs } = await admitScriptPage({
+        health,
+        config,
+        clock,
+        signal: stop.signal,
+      });
       const rows = await readLegislationCorpusStoragePage(ingestionDb, {
         after: cursor,
         limit: Math.min(plan.initialSize, limit - examined),
@@ -137,7 +130,7 @@ await runScriptWithErrorOutput(async () => {
         LegislationCorpusStorageOutcome,
       ])[] = [];
       if (!apply) {
-        return { done, sleepMs: 0, value: { rows, outcomes } };
+        return { done, sleepMs, value: { rows, outcomes } };
       }
       // The page is small: its documents are written at once.
       pushEach(outcomes, [
@@ -155,6 +148,7 @@ await runScriptWithErrorOutput(async () => {
           ),
         )),
       ]);
+      // An apply paces itself by its objects' writes.
       return { done, sleepMs: 0, value: { rows, outcomes } };
     },
     onBatch: ({ value: { rows, outcomes } }) => {
@@ -200,7 +194,7 @@ await runScriptWithErrorOutput(async () => {
         `  examined=${String(examined)} written=${String(counts.written)} skipped=${String(counts.skipped)} held=${String(counts["address-held"])} failed=${String(counts.failed)} last=${last.id}`,
       );
     },
-    sleep: Bun.sleep,
+    sleep: stop.sleep,
   });
   if (pass.isErr()) {
     throw pass.error;
