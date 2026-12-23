@@ -1,23 +1,28 @@
+// parser-output-unchanged: [sk-courts] Document links and the completion date belong to the decision-index run; decision and issue parsing do not read them.
 // parser-output-unchanged: The decision-index reader is separate from decision and issue parsing.
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 
 import {
   SK_COURT_INDEX_VERSION,
   type SkCourtIndexCrossCheck,
   type SkCourtIndexDefect,
   type SkCourtIndexEntry,
+  type SkCourtIndexFacts,
   type SkCourtIndexHeldDecision,
   type SkCourtIndexJoinOutcome,
   type SkCourtIndexOtherHolder,
   type SkCourtIndexRecord,
+  type SkCourtIndexRow,
   type SkCourtIndexRun,
   skCourtIndexRunSchema,
 } from "@/api/lib/legal-search/sk-collection-enrichment";
+import { isRecord } from "@/api/lib/type-guards";
 
 /** The largest page the court's own search form offers. */
 export const SK_COURT_INDEX_PAGE_SIZE = 200;
@@ -28,15 +33,18 @@ const ECLI = /^ECLI:SK:NSSSR:\d{4}:(\d+)\.\d+$/u;
 const COLLECTION_NUMBER = /^\d+\/\d{4}$/u;
 const MIDNIGHT = "T00:00:00+00:00";
 
+/** Where the index serves its signed document links from. */
+export const SK_COURT_INDEX_PDF_PREFIX = "/wp-json/nssud/v1/rozhodnutia/pdf/";
+
+/** The row's signed document links; they expire and are never kept. */
+const LINK_FIELDS: readonly string[] = ["pdf_url", "pdf_zr_url"];
+
 /**
- * The stated fields a record is read without: a separate opinion is carried as
- * `has_rsos` only, document links expire, and the rest restate a read field or
- * describe the search or the file. Their values are never copied.
+ * Fields kept in the row and not read into the record: they restate a read
+ * field, or describe the search or the file.
  */
-const LEFT_OUT_FIELDS = [
+const UNREAD_FIELDS = [
   "votum_anonymizovane",
-  "pdf_url",
-  "pdf_zr_url",
   "pdf_size_bytes",
   "pdf_zr_size_bytes",
   "keywords_clean",
@@ -58,7 +66,8 @@ const decisionDate = v.pipe(
   API_CALENDAR_DATE_CHECK,
 );
 
-const publisherRecordSchema = v.object({
+/** What a row states of a decision besides its sentences and keywords. */
+const publisherFactsSchema = v.object({
   ecli: v.pipe(v.string(), v.regex(ECLI)),
   spis: text,
   ics: text,
@@ -68,7 +77,6 @@ const publisherRecordSchema = v.object({
   sposobvybavenia: text,
   sud1stupna: optionalText,
   spis1stupna: optionalText,
-  hesla_pre_evidenciu: v.array(text),
   rozhodnutie_vydane_podla: optionalText,
   dotknute_hmotnopravne_ustanovenia: optionalText,
   dotknute_procesnopravne_ustanovenia: optionalText,
@@ -84,19 +92,33 @@ const publisherRecordSchema = v.object({
   ZR_znacka: v.nullable(v.pipe(v.string(), v.regex(COLLECTION_NUMBER))),
   is_preskumane_us: v.boolean(),
   us_spis: v.nullable(text),
-  has_pravna_veta: v.boolean(),
-  pravna_veta: optionalText,
-  ZR_pravna_veta: optionalText,
   has_rsos: v.boolean(),
   is_special_senat: v.boolean(),
 });
 
+const publisherSentencesSchema = v.object({
+  hesla_pre_evidenciu: v.array(text),
+  has_pravna_veta: v.boolean(),
+  pravna_veta: optionalText,
+  ZR_pravna_veta: optionalText,
+});
+
+const publisherRecordSchema = v.object({
+  ...publisherFactsSchema.entries,
+  ...publisherSentencesSchema.entries,
+});
+
+/** The fields of a kept row this reader knows. */
+export type SkCourtIndexKnownRow = v.InferInput<typeof publisherRecordSchema> &
+  Record<(typeof UNREAD_FIELDS)[number], unknown>;
+
 const KNOWN_FIELDS = new Set<string>([
   ...Object.keys(publisherRecordSchema.entries),
-  ...LEFT_OUT_FIELDS,
+  ...UNREAD_FIELDS,
+  ...LINK_FIELDS,
 ]);
 
-const identifiedRecordSchema = v.looseObject({
+const identifiedRecordSchema = v.object({
   ecli: v.pipe(v.string(), v.regex(ECLI)),
 });
 
@@ -120,12 +142,14 @@ export const readSkCourtIndexPage = (
   return parsed.success ? parsed.output : undefined;
 };
 
-type PublisherRecord = v.InferOutput<typeof publisherRecordSchema>;
+type PublisherFacts = v.InferOutput<typeof publisherFactsSchema>;
+type PublisherSentences = v.InferOutput<typeof publisherSentencesSchema>;
+type PublisherRecord = PublisherFacts & PublisherSentences;
 
 const emptyToNull = (value: string | null) => (value === "" ? null : value);
 
 const legalSentencesOf = (
-  record: PublisherRecord,
+  record: PublisherSentences,
 ): SkCourtIndexRecord["legalSentences"] =>
   (
     [
@@ -137,16 +161,20 @@ const legalSentencesOf = (
   );
 
 /** A flag and the value it announces must agree. */
-const inconsistentFields = (record: PublisherRecord): string[] => [
+const inconsistentFacts = (record: PublisherFacts): string[] => [
   ...(record.is_zbierkove === (record.ZR_znacka !== null) ? [] : ["ZR_znacka"]),
   ...(record.is_preskumane_us === (record.us_spis !== null) ? [] : ["us_spis"]),
-  ...(record.has_pravna_veta === legalSentencesOf(record).length > 0
-    ? []
-    : ["has_pravna_veta"]),
   ...(ECLI.exec(record.ecli)?.at(1) === record.ics ? [] : ["ics"]),
 ];
 
-const toRecord = (record: PublisherRecord): SkCourtIndexRecord => ({
+const inconsistentFields = (record: PublisherRecord): string[] => [
+  ...inconsistentFacts(record),
+  ...(record.has_pravna_veta === legalSentencesOf(record).length > 0
+    ? []
+    : ["has_pravna_veta"]),
+];
+
+const toFacts = (record: PublisherFacts): SkCourtIndexFacts => ({
   ecli: record.ecli,
   docket: record.spis,
   fileNumber: record.ics,
@@ -156,7 +184,6 @@ const toRecord = (record: PublisherRecord): SkCourtIndexRecord => ({
   outcome: record.sposobvybavenia,
   originCourt: emptyToNull(record.sud1stupna),
   originDocket: emptyToNull(record.spis1stupna),
-  keywords: { source: "court-index", values: record.hesla_pre_evidenciu },
   issuedUnder: emptyToNull(record.rozhodnutie_vydane_podla),
   substantiveProvisions: emptyToNull(record.dotknute_hmotnopravne_ustanovenia),
   proceduralProvisions: emptyToNull(record.dotknute_procesnopravne_ustanovenia),
@@ -174,39 +201,180 @@ const toRecord = (record: PublisherRecord): SkCourtIndexRecord => ({
     record.us_spis === null
       ? { status: "not-stated" }
       : { status: "stated", docket: record.us_spis },
-  legalSentences: legalSentencesOf(record),
   separateOpinion: record.has_rsos ? "stated" : "not-stated",
   chamber: record.is_special_senat ? "grand-or-competence" : "ordinary",
 });
+
+const toRecord = (record: PublisherRecord): SkCourtIndexRecord => ({
+  ...toFacts(record),
+  keywords: { source: "court-index", values: record.hesla_pre_evidenciu },
+  legalSentences: legalSentencesOf(record),
+});
+
+const isSignedLink = (value: unknown) =>
+  typeof value === "string" && value.includes(SK_COURT_INDEX_PDF_PREFIX);
+
+/** The value without any signed document link, whichever field carries one. */
+const withoutSignedLinks = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => !isSignedLink(item))
+      .map((item: unknown) => withoutSignedLinks(item));
+  }
+  return isRecord(value)
+    ? Object.fromEntries(
+        Object.entries(value)
+          .filter(([, item]) => !isSignedLink(item))
+          .map(([key, item]) => [key, withoutSignedLinks(item)]),
+      )
+    : value;
+};
+
+/** The served row as it is kept: every field but the signed links. */
+const keptRow = (item: Record<string, unknown>): SkCourtIndexRow =>
+  Object.fromEntries(
+    Object.entries(item)
+      .filter(
+        ([field, value]) =>
+          !(LINK_FIELDS.includes(field) || isSignedLink(value)),
+      )
+      .map(([field, value]) => [field, withoutSignedLinks(value)]),
+  );
+
+type RowReading =
+  | { status: "read"; record: SkCourtIndexRecord }
+  | { status: "unreadable"; fields: string[] };
+
+const readRow = (row: SkCourtIndexRow): RowReading => {
+  const parsed = v.safeParse(publisherRecordSchema, row);
+  // Field names only: a refused value never leaves the page.
+  const fields = parsed.success
+    ? inconsistentFields(parsed.output)
+    : parsed.issues.map((issue) => String(issue.path?.at(0)?.key));
+  return parsed.success && fields.length === 0
+    ? { status: "read", record: toRecord(parsed.output) }
+    : { status: "unreadable", fields: [...new Set(fields)] };
+};
+
+/** The record a kept row states, or null when a field cannot be read. */
+export const readSkCourtIndexRow = (
+  row: unknown,
+): SkCourtIndexRecord | null => {
+  const reading = isRecord(row) ? readRow(row) : null;
+  return reading?.status === "read" ? reading.record : null;
+};
+
+/** What a row states of its decision, read without its sentence fields. */
+export const readSkCourtIndexFacts = (
+  row: unknown,
+): SkCourtIndexFacts | null => {
+  const parsed = v.safeParse(publisherFactsSchema, row);
+  return parsed.success && inconsistentFacts(parsed.output).length === 0
+    ? toFacts(parsed.output)
+    : null;
+};
 
 type ParsedItem = { entry: SkCourtIndexEntry; unknownFields: string[] };
 
 /** Null for a record without an ECLI: nothing can account for it. */
 const parseItem = (item: unknown): ParsedItem | null => {
   const identified = v.safeParse(identifiedRecordSchema, item);
-  if (!identified.success) {
+  if (!identified.success || !isRecord(item)) {
     return null;
   }
-  const { ecli } = identified.output;
-  const unknownFields = Object.keys(identified.output).filter(
-    (field) => !KNOWN_FIELDS.has(field),
-  );
-  const parsed = v.safeParse(publisherRecordSchema, item);
-  // Field names only: a refused value never leaves the page.
-  const fields = parsed.success
-    ? inconsistentFields(parsed.output)
-    : parsed.issues.map((issue) => String(issue.path?.at(0)?.key));
+  // Read from the row that is kept, so reading it again gives the same record.
+  const row = keptRow(item);
+  const reading = readRow(row);
   return {
     entry:
-      parsed.success && fields.length === 0
-        ? { status: "read", record: toRecord(parsed.output) }
-        : { status: "unreadable", ecli, fields: [...new Set(fields)] },
-    unknownFields,
+      reading.status === "read"
+        ? { ...reading, row }
+        : { ...reading, ecli: identified.output.ecli },
+    unknownFields: Object.keys(item).filter(
+      (field) => !KNOWN_FIELDS.has(field),
+    ),
   };
 };
 
 const entryEcli = (entry: SkCourtIndexEntry) =>
   entry.status === "read" ? entry.record.ecli : entry.ecli;
+
+/** The index page a run listed the record on, or null for another record. */
+export const skCourtIndexPageOf = (
+  run: Extract<SkCourtIndexRun, { status: "complete" }>,
+  ecli: string,
+): number | null => {
+  const position = run.entries.findIndex((entry) => entryEcli(entry) === ecli);
+  return position === -1
+    ? null
+    : Math.floor(position / SK_COURT_INDEX_PAGE_SIZE) + 1;
+};
+
+const linkedRecordSchema = v.object({
+  ecli: v.pipe(v.string(), v.regex(ECLI)),
+  pdf_url: v.nullable(v.pipe(v.string(), v.url())),
+});
+
+const linkClaimsSchema = v.object({
+  ecli: v.string(),
+  /** Unix seconds. */
+  exp: v.pipe(v.number(), v.safeInteger()),
+});
+
+/** Where the index serves one decision's PDF, for as long as it is signed. */
+type SkCourtIndexPdfLink = { url: string; expiresAt: number };
+
+/** The decision and expiry a signed link names; undefined when it names none. */
+const readLinkClaims = (url: string) => {
+  const token = new URL(url).pathname.split("/").at(-1) ?? "";
+  const claims = Result.try((): unknown =>
+    JSON.parse(
+      decodeUtf8(Buffer.from(token.split(".").at(0) ?? "", "base64url")),
+    ),
+  );
+  const parsed = claims.isOk()
+    ? v.safeParse(linkClaimsSchema, claims.value)
+    : undefined;
+  return parsed?.success === true ? parsed.output : undefined;
+};
+
+export type SkCourtIndexPdfLinks = {
+  /** By ECLI, null for a record without a document. */
+  links: ReadonlyMap<string, SkCourtIndexPdfLink | null>;
+  /** Items that gave no entry above; a record missing there may be one. */
+  rejected: number;
+};
+
+/**
+ * The page's document links. They expire, so they are read when a document is
+ * fetched and never stored. A link that names no decision, or another than its
+ * record, is rejected.
+ */
+export const readSkCourtIndexPdfLinks = (
+  page: SkCourtIndexPage,
+): SkCourtIndexPdfLinks => {
+  const links = new Map<string, SkCourtIndexPdfLink | null>();
+  let rejected = 0;
+  for (const item of page.items) {
+    const parsed = v.safeParse(linkedRecordSchema, item);
+    if (!parsed.success) {
+      rejected += 1;
+      continue;
+    }
+    const { ecli, pdf_url: url } = parsed.output;
+    if (url === null) {
+      links.set(ecli, null);
+      continue;
+    }
+    const claims = readLinkClaims(url);
+    if (claims?.ecli !== ecli) {
+      rejected += 1;
+      continue;
+    }
+    links.set(ecli, { url, expiresAt: claims.exp * 1000 });
+  }
+  return { links, rejected };
+};
 
 export const startSkCourtIndexRun = (): SkCourtIndexRun => ({
   status: "not-started",
@@ -217,6 +385,16 @@ export const startSkCourtIndexRun = (): SkCourtIndexRun => ({
 const hasConsistentProgress = (run: SkCourtIndexRun): boolean => {
   if (run.status === "not-started" || run.status === "incomplete") {
     return true;
+  }
+  // A saved record that its own row does not state was not written by the walk.
+  if (
+    run.entries.some(
+      (entry) =>
+        entry.status === "read" &&
+        !Bun.deepEquals(readSkCourtIndexRow(entry.row), entry.record),
+    )
+  ) {
+    return false;
   }
   const eclis = new Set(run.entries.map(entryEcli));
   if (run.total > MAX_RECORDS || eclis.size !== run.entries.length) {
@@ -303,6 +481,7 @@ const pageDefect = (
 export const advanceSkCourtIndexRun = (
   run: SkCourtIndexRun,
   page: SkCourtIndexPage,
+  { readOn }: { readOn: string },
 ): SkCourtIndexRun => {
   const number = nextSkCourtIndexPage(run);
   if (
@@ -345,7 +524,14 @@ export const advanceSkCourtIndexRun = (
     }
     const { version, entries, unknownFields } = run;
     return isLastPage
-      ? { status: "complete", version, total, entries, unknownFields }
+      ? {
+          status: "complete",
+          version,
+          total,
+          entries,
+          unknownFields,
+          completedOn: readOn,
+        }
       : {
           status: "verifying",
           version,

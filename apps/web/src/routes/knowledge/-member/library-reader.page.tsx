@@ -24,7 +24,6 @@ import type { ReaderMarkRange } from "@stll/decision-reader/reader-search";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { hasReplacementCharacter } from "@stll/legal-ast/page-furniture";
-import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import {
@@ -51,6 +50,7 @@ import { typedCharacter } from "@stll/ui/typed-character";
 import { cn } from "@stll/ui/utils";
 
 import { useCopyControl } from "@/components/copy-control";
+import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations/orphaned-annotations-notice";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { LEGAL_READER_LAYOUT_CLASS_NAME } from "@/components/legal-reader/legal-reader-controls.pending";
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
@@ -71,6 +71,7 @@ import {
   buildLibraryReaderTextAnchors,
   useOpenLibraryCitation,
 } from "@/features/library/library-citation-anchors";
+import { placeLibraryMarks } from "@/features/library/library-mark-placement.logic";
 import {
   libraryPageRange,
   pageRangeText,
@@ -736,14 +737,16 @@ const useLibraryReaderTextAnchors = ({
   organizationId,
   editionId,
   sectionId,
-  annotationItems,
+  annotations,
   activeBlocks,
+  isTextLoaded,
 }: {
   organizationId: string;
   editionId: string;
   sectionId: string | null;
-  annotationItems: ReturnType<typeof useLibrarySectionAnnotations>["items"];
+  annotations: ReturnType<typeof useLibrarySectionAnnotations>;
   activeBlocks: Block[];
+  isTextLoaded: boolean;
 }) => {
   const { openStatute, openDecision } = useOpenLibraryCitation();
   const citationsQuery = useQuery({
@@ -760,14 +763,11 @@ const useLibraryReaderTextAnchors = ({
       ? optionalArray(citationsView.items.occurrences)
       : [];
 
-  const placement =
-    activeBlocks.length > 0
-      ? placeReaderMarks(
-          annotationItems,
-          activeBlocks.flatMap(readerAnchorPiecesOf),
-        )
-      : { placed: [], orphaned: [] };
-  const annotationSources: AnnotationAnchorSource[] = placement.placed.map(
+  const marks = placeLibraryMarks(
+    annotations.items,
+    isTextLoaded ? activeBlocks : null,
+  );
+  const annotationSources: AnnotationAnchorSource[] = marks.placed.map(
     (item) => ({
       blockAnchorId: item.blockAnchorId,
       color: item.color,
@@ -780,13 +780,23 @@ const useLibraryReaderTextAnchors = ({
     }),
   );
 
-  return buildLibraryReaderTextAnchors({
-    blocks: activeBlocks,
-    annotations: annotationSources,
-    occurrences,
-    onOpenStatute: openStatute,
-    onOpenDecision: openDecision,
-  });
+  return {
+    placedAnnotations: marks.placed,
+    unplacedNotice: (
+      <OrphanedAnnotationsNotice
+        className="mb-6 rounded-md border font-sans"
+        onRemove={(id) => annotations.deleteAnnotation(id)}
+        orphaned={marks.orphaned}
+      />
+    ),
+    annotationAnchorsByPieceId: buildLibraryReaderTextAnchors({
+      blocks: activeBlocks,
+      annotations: annotationSources,
+      occurrences,
+      onOpenStatute: openStatute,
+      onOpenDecision: openDecision,
+    }),
+  };
 };
 
 const isEditableKeyboardTarget = (target: EventTarget | null): boolean => {
@@ -1193,6 +1203,18 @@ const askAiAbout = (passage: CopiedPassage, sectionTitle: string) => {
   });
 };
 
+/** The search field's text, and the query it asks once typing pauses. */
+const useReaderSearchText = () => {
+  const [searchInput, setSearchInput] = useState("");
+  const typed = searchInput.trim();
+  const delayedQuery = useDebouncedValue(typed, SEARCH_DELAY_MS);
+  return {
+    searchInput,
+    setSearchInput,
+    submittedQuery: typed === delayedQuery ? delayedQuery : "",
+  };
+};
+
 const MemberLibraryReaderPage = () => {
   const t = useTranslations();
   const copyControl = useCopyControl({ confirmation: "toast" });
@@ -1223,11 +1245,8 @@ const MemberLibraryReaderPage = () => {
   const [jumpQuery, setJumpQuery] = useState("");
   const [jumpIndex, setJumpIndex] = useState(0);
 
-  const [searchInput, setSearchInput] = useState("");
+  const { searchInput, setSearchInput, submittedQuery } = useReaderSearchText();
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
-  const delayedQuery = useDebouncedValue(searchInput.trim(), SEARCH_DELAY_MS);
-  const submittedQuery =
-    searchInput.trim() === delayedQuery ? delayedQuery : "";
 
   const {
     selectionState,
@@ -1305,11 +1324,12 @@ const MemberLibraryReaderPage = () => {
     selection: selectionState,
   });
 
-  const annotationAnchorsByPieceId = useLibraryReaderTextAnchors({
+  const textAnchors = useLibraryReaderTextAnchors({
     organizationId,
     editionId,
     sectionId: activeSectionId,
-    annotationItems: sectionAnnotations.items,
+    annotations: sectionAnnotations,
+    isTextLoaded: sectionQuery.data !== undefined,
     activeBlocks,
   });
 
@@ -1466,8 +1486,11 @@ const MemberLibraryReaderPage = () => {
             query={submittedQuery}
           >
             {passage.notices}
+            {textAnchors.unplacedNotice}
             <LibraryReaderArticle
-              annotationAnchorsByPieceId={annotationAnchorsByPieceId}
+              annotationAnchorsByPieceId={
+                textAnchors.annotationAnchorsByPieceId
+              }
               articleRef={readerArticleRef}
               blocks={optionalArray(sectionQuery.data?.blocks)}
               clampedMatchIndex={clampedMatchIndex}
@@ -1493,7 +1516,7 @@ const MemberLibraryReaderPage = () => {
           <LibraryReaderInspector
             activeTab={inspectorTab}
             citationStyle={citationStyle}
-            annotations={sectionAnnotations.items}
+            annotations={textAnchors.placedAnnotations}
             currentUserId={user.id}
             edition={edition}
             editionId={editionId}

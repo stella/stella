@@ -1,5 +1,12 @@
 import { Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { LIBRARY_UNSUPPORTED_FORMAT_CODE } from "@stll/api-contract/library";
@@ -26,12 +33,10 @@ import {
 } from "@/api/lib/case-law/provision-anchor-lineage";
 import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
 import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/delete";
-import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
+import { listLibrarySectionAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
-import {
-  libraryProcessingMode,
-  processLibraryParseRevision,
-} from "@/api/lib/library/process-revision";
+import { assembleMultiPartLibraryRevision } from "@/api/lib/library/assemble-revision";
+import { libraryProcessingMode } from "@/api/lib/library/process-revision";
 import {
   findLibraryBacklinksForDecision,
   findLibraryBacklinksForProvision,
@@ -63,12 +68,15 @@ beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
 });
 
+// Every book here cites the same provisions, so one left behind is a hit in
+// the next test, whichever that is.
+afterEach(async () => {
+  await testDb
+    .delete(libraryWorks)
+    .where(inArray(libraryWorks.id, createdWorkIds.splice(0)));
+});
+
 afterAll(async () => {
-  if (createdWorkIds.length > 0) {
-    await testDb
-      .delete(libraryWorks)
-      .where(inArray(libraryWorks.id, createdWorkIds));
-  }
   await releaseRlsFixture();
 });
 
@@ -286,14 +294,28 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
           .where(eq(organizationSettings.organizationId, ids.orgA));
       });
       try {
-        const result = await processLibraryParseRevision({
+        const result = await assembleMultiPartLibraryRevision({
           safeDb: executeRowsSafeDb(
             createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
           ),
           organizationId: ids.orgA,
           editionId,
           revisionId,
-          file,
+          replacesRevisionId: null,
+          parts: [
+            {
+              sourceFileId: createSafeId<"librarySourceFile">(),
+              logicalPartId: "part-001",
+              ordinal: 0,
+              partLabel: "Scan",
+              volumeLabel: null,
+              sha256Hex: "c".repeat(64),
+              file,
+            },
+          ],
+          processingMode: await executeRowsScopedDb(scopedDbA())(
+            async (tx) => await libraryProcessingMode(tx, ids.orgA),
+          ),
           lawReaders: {
             readActProvisions: async () =>
               await Promise.resolve(Result.ok({ type: "not_held" })),
@@ -563,8 +585,7 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
           userId: ids.userA1,
         });
       });
-    // A group with a context-free, ambiguous second span is skipped
-    // whole even when the page boundary falls between its two spans.
+    // A group whose second span has no context and stands in two places.
     const ambiguous = (
       await createPrivate(
         {
@@ -620,7 +641,7 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
       page?: { limit: number; cursor?: string },
     ) =>
       Result.gen(async function* () {
-        return yield* listReaderAnnotationsHandler({
+        return yield* listLibrarySectionAnnotationsHandler({
           ...viewers[viewer],
           librarySection,
           query: {
@@ -673,30 +694,80 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
           .set({ ...original, ...change })
           .where(eq(librarySections.id, graph.sectionId));
       });
+    const inherited = [
+      ...ambiguous.ids.map((id) => ({
+        id,
+        placement: { status: "unplaced", reason: "quote_ambiguous" },
+      })),
+      {
+        id: privateId,
+        blockAnchorId: "b-8",
+        quote: "Commentary",
+        mine: true,
+        placement: { status: "placed" },
+      },
+    ];
+    // Without its section, a mark is listed where the section stood.
+    const removed = inherited.map(({ id }) => ({
+      id,
+      placement: { status: "unplaced", reason: "section_removed" },
+    }));
     for (const change of [
       { slug: "different-section" },
       { logicalPartId: "another-part" },
-      { plainText: `${original.plainText} Different ending.` },
     ]) {
       await setOriginal(change);
-      expect((await list("owner", revised)).unwrap().items).toHaveLength(0);
+      expect((await list("owner", revised)).unwrap().items).toMatchObject(
+        removed,
+      );
+    }
+    // Another reading of the text is no other section, and neither is the
+    // prefix a second file gives to the slugs of an edition.
+    const setRevised = async (slug: string, logicalPartId: string | null) =>
+      scopedDbA()(async (tx) => {
+        await tx
+          .update(librarySections)
+          .set({ slug, logicalPartId })
+          .where(eq(librarySections.id, revised.sectionId));
+      });
+    await setOriginal({
+      plainText: `${original.plainText} Different ending.`,
+    });
+    expect((await list("owner", revised)).unwrap().items).toMatchObject(
+      inherited,
+    );
+    for (const [before, after] of [
+      ["par-1729", "part-1--par-1729"],
+      ["part-1--par-1729", "par-1729"],
+    ] as const) {
+      await setOriginal({ slug: before, logicalPartId: "part-1" });
+      await setRevised(after, "part-1");
+      expect((await list("owner", revised)).unwrap().items).toMatchObject(
+        inherited,
+      );
+      await setRevised(after, "part-2");
+      expect((await list("owner", revised)).unwrap().items).toMatchObject(
+        removed,
+      );
     }
     await setOriginal({});
-    expect((await list("owner", revised)).unwrap().items).toMatchObject([
-      { id: privateId, blockAnchorId: "b-8", quote: "Commentary", mine: true },
-    ]);
+    await setRevised("par-1729", null);
     expect((await list("colleague", revised)).unwrap().items).toHaveLength(0);
-    const skipped = (await list("owner", revised, { limit: 1 })).unwrap();
-    expect(skipped.items).toHaveLength(0);
-    expect(skipped.nextCursor).toBeString();
-    const resumed = (
-      await list("owner", revised, {
-        limit: 1,
-        cursor: skipped.nextCursor ?? "",
-      })
-    ).unwrap();
-    expect(resumed.items.map((item) => item.id)).toEqual([privateId]);
-    expect(resumed.nextCursor).toBeNull();
+    // A group is unplaced whole even when the page boundary falls between its
+    // two spans.
+    const paged: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: Awaited<ReturnType<typeof list>> = await list(
+        "owner",
+        revised,
+        { limit: 1, ...(cursor === null ? {} : { cursor }) },
+      );
+      const { items, nextCursor } = page.unwrap();
+      paged.push(...items.map((item) => item.id));
+      cursor = nextCursor;
+    } while (cursor !== null);
+    expect(paged).toEqual(inherited.map(({ id }) => id));
     // Sharing makes it visible to colleagues in org A, never to org B.
     const sharedUpdate = await Result.gen(async function* () {
       return yield* updateReaderAnnotationHandler({
@@ -735,8 +806,8 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
     });
     expect(Result.isError(rogueDelete)).toBe(true);
 
-    expect((await list("owner", revised)).unwrap().items.at(0)?.id).toBe(
-      privateId,
+    expect((await list("owner", revised)).unwrap().items).toMatchObject(
+      inherited,
     );
     const ownerDelete = await Result.gen(async function* () {
       return yield* deleteReaderAnnotationHandler({
@@ -749,7 +820,9 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
       });
     });
     expect(Result.isOk(ownerDelete)).toBe(true);
-    expect((await list("owner", revised)).unwrap().items).toHaveLength(0);
+    expect((await list("owner", revised)).unwrap().items).toMatchObject(
+      inherited.slice(0, -1),
+    );
     const surviving = await testDb
       .select({ id: legalReaderAnnotations.id })
       .from(legalReaderAnnotations)

@@ -895,6 +895,75 @@ test("the shared load governor's stop stops the run before any decision is writt
   expect(held.logs.at(-1)?.event).toBe("case_law.bulk_load.part_stopped");
 });
 
+test("a dry run asks the load governor before every chunk and logs how far it read", async () => {
+  let asked = 0;
+  const quiet = runOptions({
+    dryRun: true,
+    chunking: { ...runOptions().chunking, initial: 1, floor: 1 },
+  });
+  const surveyed = await runBulkLoadPart({
+    ...quiet,
+    governor: {
+      ...quiet.governor,
+      readVerdict: async () => {
+        asked += 1;
+        return await Promise.resolve(NORMAL);
+      },
+    },
+  });
+  expect(surveyed.type).toBe("surveyed");
+  expect(asked).toBe(DECISIONS());
+  expect(
+    quiet.logs.findLast(
+      ({ event }) => event === "case_law.bulk_load.survey_progress",
+    )?.fields,
+  ).toMatchObject({ decisions: DECISIONS(), partDecisions: DECISIONS() });
+
+  const held = runOptions({ dryRun: true });
+  const outcome = await runBulkLoadPart({
+    ...held,
+    governor: {
+      ...held.governor,
+      readVerdict: async () =>
+        await Promise.resolve({ kind: "stop" as const, signals: [] }),
+    },
+  });
+  expect(outcome.type === "stopped" ? outcome.stop : outcome.type).toEqual({
+    type: "governor-stopped",
+    verdict: "stop",
+  });
+  expect(
+    held.logs.some(
+      ({ event }) => event === "case_law.bulk_load.survey_progress",
+    ),
+  ).toBe(false);
+});
+
+test("a dry run stopped while it asks reads no chunk", async () => {
+  const stop = new AbortController();
+  const reason = new DOMException("The task was stopped", "AbortError");
+  const quiet = runOptions({ dryRun: true, signal: stop.signal });
+  let reads = 0;
+  const readsWhenAsked: number[] = [];
+  const stopping = runBulkLoadPart({
+    ...quiet,
+    read: async (work) => {
+      reads += 1;
+      return await quiet.read(work);
+    },
+    governor: {
+      ...quiet.governor,
+      readVerdict: async () => {
+        readsWhenAsked.push(reads);
+        stop.abort(reason);
+        return await Promise.resolve(NORMAL);
+      },
+    },
+  });
+  expect(await rejectionOf(stopping)).toBe(reason);
+  expect(readsWhenAsked).toEqual([reads]);
+});
+
 test("a stopped task ends the governor's hold instead of waiting it out", async () => {
   const stop = new AbortController();
   const reason = new DOMException("The task was stopped", "AbortError");

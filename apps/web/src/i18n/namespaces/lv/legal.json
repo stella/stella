@@ -797,6 +797,8 @@
     "importCommitAction": "Importēt {count, plural, zero {# failu} one {# failu} other {# failus}}",
     "importDialogDescription": "Metadati ir iegūti no augšupielādētajiem failiem. Pirms pievienošanas organizācijas bibliotēkai pārskatiet vai labojiet tos.",
     "importDialogTitle": "Importēt {count, plural, zero {# failu} one {# failu} other {# failus}} bibliotēkā",
+    "importEditionChanged": "Nekas netika pievienots, jo tajā pašā laikā kāds cits šim izdevumam pievienoja failu. Mēģiniet vēlreiz.",
+    "importEditionFilesIncomplete": "Nekas netika pievienots. Nevar noteikt visus failus, no kuriem šis izdevums nolasīts, un trūkstošā faila teksts zustu. Importējiet grāmatu ar visiem failiem kā jaunu izdevumu.",
     "importNothingSaved": "Grāmata netika importēta un nekas netika saglabāts, jo vajadzīgais pakalpojums neatbildēja. Mēģiniet vēlreiz pēc dažām minūtēm.",
     "importing": "Importē…",
     "inYourLibrary": "Jūsu bibliotēkā",

@@ -313,8 +313,8 @@ testRlsWriteWorkflow(
               ["create", [{ userId, action: "create", resourceId: id }]],
               [
                 "update",
-                // Parsed, read for citations and published.
-                Array.from({ length: 3 }, () => ({
+                // Recorded with its files, parsed, read for citations and published.
+                Array.from({ length: 4 }, () => ({
                   userId,
                   action: "update",
                   resourceId: id,

@@ -8,6 +8,7 @@ import { useMountEffect } from "@stll/ui/effects";
 
 import { ChatMentionProviders } from "@/components/chat-mention-providers";
 import { openDecisionConversation } from "@/components/decision-chat-open.logic";
+import { useInspectorSeedOwner } from "@/components/inspector/use-inspector-tab-persistence";
 import {
   AIAvailabilityProvider,
   useAIKeyGate,
@@ -73,7 +74,9 @@ const NO_CONVERSATION = "none";
  * Seeds the decision's conversation once the server has said which it is. A
  * failed lookup still gives the reader a chat: a fresh one, as before there
  * was anything to find. The opener is keyed by the answer, so a refetch that
- * names another conversation (one started in another window) opens it too.
+ * names another conversation (one started in another window) opens it too, and
+ * by the member's inspector, which it waits for: restoring their saved tabs
+ * replaces whatever was seeded before.
  */
 const AutoOpenDecisionChat = ({
   decisionId,
@@ -88,6 +91,10 @@ const AutoOpenDecisionChat = ({
       key: { decisionId, userId: user.id },
     }),
   );
+  const seedOwner = useInspectorSeedOwner({ type: "member", user });
+  if (seedOwner === null) {
+    return null;
+  }
   switch (conversation.status) {
     case "pending":
       return null;
@@ -95,7 +102,7 @@ const AutoOpenDecisionChat = ({
       return (
         <OpenDecisionChat
           decisionId={decisionId}
-          key={NO_CONVERSATION}
+          key={`${seedOwner}:${NO_CONVERSATION}`}
           threadId={null}
         />
       );
@@ -103,7 +110,7 @@ const AutoOpenDecisionChat = ({
       return (
         <OpenDecisionChat
           decisionId={decisionId}
-          key={conversation.data.threadId ?? NO_CONVERSATION}
+          key={`${seedOwner}:${conversation.data.threadId ?? NO_CONVERSATION}`}
           threadId={conversation.data.threadId}
         />
       );

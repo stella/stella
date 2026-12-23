@@ -24,7 +24,7 @@ import typstWasmPath from "#typst-ts-web-compiler.wasm" with { type: "file" };
  * under the SIL Open Font License (licences beside them). Nothing is read
  * from the host.
  */
-export const TYPST_FONT_PATHS = [
+const TYPST_FONT_PATHS = [
   interRegularPath,
   interMediumPath,
   interSemiBoldPath,

@@ -3,7 +3,6 @@
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 import "@/api/lib/case-law/citation-storage-bounds";
 import "@/api/lib/case-law/ingestion-user-agent";
-import type { Result } from "better-result";
 
 import { atAsylghAdapter } from "@stll/case-law-adapters/at-asylgh";
 import { atBksAdapter } from "@stll/case-law-adapters/at-bks";
@@ -31,10 +30,7 @@ import {
   IMPORT_SOURCE_KEYS,
   type ImportSourceKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import type {
-  IngestionResult,
-  SourceAdapter,
-} from "@stll/case-law-ingestion-core/ingestion-types";
+import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import { atFindokAdapter } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
 import { brTjdftAdapter } from "@/api/handlers/case-law/ingestion/adapters/br-tjdft";
@@ -56,6 +52,8 @@ import { skUsAdapter } from "@/api/handlers/case-law/ingestion/adapters/sk-us";
 import { ukFclAdapter } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl";
 
 import { courtListenerImport } from "./courtlistener/import";
+import { skNssIndexImport } from "./sk-nss-index";
+import { skNssSentencesImport } from "./sk-nss-sentences";
 import { checkedSourceRegistrations } from "./source-registrations";
 
 /**
@@ -125,7 +123,6 @@ type SourceImport = Pick<
   "name" | "country" | "language" | "sourceFields" | "sourceSurfaces"
 > & {
   readonly key: ImportSourceKey;
-  readonly mapRecord: (input: unknown) => Result<IngestionResult, unknown>;
   readonly reparseStoredRaw: NonNullable<SourceAdapter["reparseStoredRaw"]>;
 };
 
@@ -135,6 +132,8 @@ type ImportRegistry = {
 
 const IMPORT_REGISTRY = {
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: courtListenerImport,
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: skNssIndexImport,
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: skNssSentencesImport,
 } as const satisfies ImportRegistry;
 
 const SOURCE_REGISTRATIONS = [

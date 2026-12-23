@@ -85,6 +85,7 @@ import {
   type UnreadPublisherOutcome,
 } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
@@ -103,6 +104,7 @@ import {
   CZ_UOHS_SYNTHETIC_LISTING,
   czUohsSyntheticPdf,
 } from "@/api/handlers/case-law/ingestion/adapters/__fixtures__/cz-uohs.synthetic";
+import skNssIndexSynthetic from "@/api/handlers/case-law/ingestion/adapters/__fixtures__/sk-nss-index-synthetic.json";
 import type { SourceRegistrationKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { createAtFindokAdapter } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
 import { brTjdftAdapter } from "@/api/handlers/case-law/ingestion/adapters/br-tjdft";
@@ -4108,9 +4110,31 @@ export const italianCrawlFixture = (): EnrolledAdapterFixture => ({
   },
 });
 
+// The parser comparison also loads these fixtures on revisions predating the
+// court index sources, so their builders load on use.
+export const skNssIndexFixture = (): EnrolledAdapterFixture => ({
+  rawFieldValues: skNssIndexSynthetic.row,
+  buildDecision: async () => {
+    const { builtSkNssIndexDecision } =
+      await import("@/api/tests/helpers/sk-nss-index-fixture");
+    return await builtSkNssIndexDecision();
+  },
+});
+
+export const skNssSentencesFixture = (): EnrolledAdapterFixture => ({
+  rawFieldValues: skNssIndexSynthetic.row,
+  buildDecision: async () => {
+    const { buildSkNssSentences, skNssIndexEntry } =
+      await import("@/api/tests/helpers/sk-nss-index-fixture");
+    return buildSkNssSentences(skNssIndexEntry());
+  },
+});
+
 /** Total fixture coverage shared by field inventory and publication invariants. */
 export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [COURTLISTENER_IMPORT_KEY]: courtListenerConformanceFixture,
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: skNssIndexFixture,
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: skNssSentencesFixture,
   [ADAPTER_KEYS.CZ_NS]: czNsFixture,
   [ADAPTER_KEYS.CZ_NSS]: czNssFixture,
   [ADAPTER_KEYS.CZ_US]: czUsFixture,

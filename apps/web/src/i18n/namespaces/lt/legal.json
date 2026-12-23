@@ -797,6 +797,8 @@
     "importCommitAction": "Importuoti {count, plural, one {# failą} few {# failus} many {# failo} other {# failų}}",
     "importDialogDescription": "Metaduomenys nustatyti iš įkeltų failų. Prieš pridėdami į organizacijos biblioteką, juos peržiūrėkite arba pakoreguokite.",
     "importDialogTitle": "Importuoti {count, plural, one {# failą} few {# failus} many {# failo} other {# failų}} į biblioteką",
+    "importEditionChanged": "Nieko nepridėta, nes tuo pačiu metu kažkas kitas prie šio leidimo pridėjo failą. Bandykite dar kartą.",
+    "importEditionFilesIncomplete": "Nieko nepridėta. Negalima nustatyti visų failų, iš kurių nuskaitytas šis leidimas, o trūkstamo failo tekstas būtų prarastas. Importuokite knygą su visais failais kaip naują leidimą.",
     "importNothingSaved": "Knyga neimportuota ir niekas neišsaugota, nes reikalinga paslauga neatsakė. Bandykite dar kartą po kelių minučių.",
     "importing": "Importuojama…",
     "inYourLibrary": "Jūsų bibliotekoje",

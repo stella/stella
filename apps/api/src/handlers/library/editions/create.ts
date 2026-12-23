@@ -6,12 +6,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { LIBRARY_WORK_NOT_FOUND_CODE } from "@stll/api-contract/library";
 import { Temporal } from "@stll/time";
 
-import {
-  libraryEditions,
-  libraryIngestionJobs,
-  libraryRevisions,
-  libraryWorks,
-} from "@/api/db/schema";
+import { libraryEditions, libraryWorks } from "@/api/db/schema";
 import {
   extractCitations,
   normalizeDecisionIdentifierValueIn,
@@ -27,8 +22,11 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { retirePublishedObjectCleanupIntentsInTransaction } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { assembleMultiPartLibraryRevision } from "@/api/lib/library/assemble-revision";
 import { LIBRARY_EDITION_COLUMNS } from "@/api/lib/library/library-columns";
-import { processLibraryParseRevision } from "@/api/lib/library/process-revision";
+import { logicalPartIdAt } from "@/api/lib/library/logical-part-id";
+import { libraryProcessingMode } from "@/api/lib/library/process-revision";
+import { recordLibraryRevision } from "@/api/lib/library/revision-files";
 import {
   cleanupLibrarySourceObject,
   lockLibrarySourcePublication,
@@ -135,7 +133,12 @@ const uploadLibraryEdition = createSafeRootHandler(
 
     const editionId = createSafeId<"libraryEdition">();
     const revisionId = createSafeId<"libraryRevision">();
-    const jobId = createSafeId<"libraryIngestionJob">();
+    const part = {
+      sourceFileId: createSafeId<"librarySourceFile">(),
+      logicalPartId: logicalPartIdAt(0),
+      partLabel: scannedSource.fileName,
+      volumeLabel: null,
+    };
 
     const stored = yield* Result.await(
       storeLibraryEditionSource({
@@ -182,39 +185,28 @@ const uploadLibraryEdition = createSafeRootHandler(
         return panic("Library edition insert returned no row");
       }
 
-      const [revision] = await tx
-        .insert(libraryRevisions)
-        .values({
-          id: revisionId,
-          organizationId,
-          editionId,
-          revisionNumber: 1,
-          processorVersion: 1,
-          parseStatus: "queued",
-          citationStatus: "pending",
-          toc: [],
-        })
-        .returning();
-
-      if (!revision) {
-        return panic("Library revision insert returned no row");
-      }
-
-      const [job] = await tx
-        .insert(libraryIngestionJobs)
-        .values({
-          id: jobId,
-          organizationId,
-          editionId,
-          revisionId,
-          stage: "parse",
-          status: "queued",
-        })
-        .returning();
-
-      if (!job) {
-        return panic("Library ingestion job insert returned no row");
-      }
+      const { revision, job } = await recordLibraryRevision({
+        tx,
+        organizationId,
+        editionId,
+        revisionId,
+        recordAuditEvent,
+        keptParts: [],
+        addedParts: [
+          {
+            ...part,
+            source: {
+              objectKey: stored.objectKey,
+              scanState: stored.scanState,
+              sha256Hex: scannedSource.sha256Hex,
+              mime: scannedSource.mimeType,
+              filename: scannedSource.fileName,
+              byteSize: scannedSource.byteSize,
+              createdBy: user.id,
+            },
+          },
+        ],
+      });
 
       await retirePublishedObjectCleanupIntentsInTransaction({
         tx,
@@ -239,7 +231,12 @@ const uploadLibraryEdition = createSafeRootHandler(
         },
       });
 
-      return { edition, revision, job };
+      return {
+        edition,
+        revision,
+        job,
+        processingMode: await libraryProcessingMode(tx, organizationId),
+      };
     });
 
     if (Result.isError(persisted)) {
@@ -250,15 +247,24 @@ const uploadLibraryEdition = createSafeRootHandler(
         intentIds: stored.intentIds,
         writeState: stored.writeState,
       });
-      return persisted;
+      return Result.err(persisted.error);
     }
 
-    const processed = await processLibraryParseRevision({
+    const processed = await assembleMultiPartLibraryRevision({
       safeDb,
       organizationId,
       editionId,
       revisionId,
-      file: scannedSource.file,
+      replacesRevisionId: null,
+      parts: [
+        {
+          ...part,
+          ordinal: 0,
+          sha256Hex: scannedSource.sha256Hex,
+          file: scannedSource.file,
+        },
+      ],
+      processingMode: persisted.value.processingMode,
       lawReaders,
       caseLawExtractor: {
         extractCitations,
@@ -267,39 +273,37 @@ const uploadLibraryEdition = createSafeRootHandler(
       recordAuditEvent,
     });
 
-    if (Result.isOk(processed)) {
-      return Result.ok({
-        edition: {
-          ...persisted.value.edition,
-          activeRevisionId:
-            processed.value.parseStatus === "ready" ? revisionId : null,
-        },
-        revision: {
-          ...persisted.value.revision,
-          parseStatus: processed.value.parseStatus,
-        },
-        job: {
-          ...persisted.value.job,
-          status: "completed" as const,
-        },
-        statedLinks: processed.value.citations,
-      });
-    }
-
-    return Result.ok({
-      edition: persisted.value.edition,
-      revision: {
-        ...persisted.value.revision,
-        parseStatus: "failed" as const,
-        errorMessage: processed.error.message,
-      },
-      job: {
-        ...persisted.value.job,
-        status: "failed" as const,
-        lastErrorMessage: processed.error.message,
-      },
-      statedLinks: { type: "not_stored" } as const,
-    });
+    const { edition, revision, job } = persisted.value;
+    return Result.ok(
+      Result.isOk(processed)
+        ? {
+            edition: {
+              ...edition,
+              activeRevisionId:
+                processed.value.parseStatus === "ready" ? revisionId : null,
+            },
+            revision: {
+              ...revision,
+              parseStatus: processed.value.parseStatus,
+            },
+            job: { ...job, status: "completed" as const },
+            statedLinks: processed.value.citations,
+          }
+        : {
+            edition,
+            revision: {
+              ...revision,
+              parseStatus: "failed" as const,
+              errorMessage: processed.error.message,
+            },
+            job: {
+              ...job,
+              status: "failed" as const,
+              lastErrorMessage: processed.error.message,
+            },
+            statedLinks: { type: "not_stored" } as const,
+          },
+    );
   },
 );
 

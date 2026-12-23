@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "SK_COURTS",
   "key": "sk-courts",
-  "parserVersion": 40,
+  "parserVersion": 41,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Darkline 1.5 preserves the standard font for supported glyphs when a page also needs a supplementary font. Changes in glyph widths can affect line grouping. Stored decisions do not index font coverage."
+    "reason": "Any stored decision whose PDF sets the heading of the reasons in bold without its colon, opens a line of plain type with a bold paragraph number, date or amount, or heads its pages with the page number and the docket, can change: its reasons begin at that heading, its paragraphs join over their printed lines and pages and take their printed numbers. Stored decisions do not index the type a line is set in or the headers of their pages."
   }
 }

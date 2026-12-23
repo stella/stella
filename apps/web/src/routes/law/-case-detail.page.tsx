@@ -34,6 +34,7 @@ import type { InspectorOwnerRouteId } from "@/components/inspector/inspector-sto
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { registerMainDecisionReader } from "@/components/inspector/main-decision-reader";
 import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
+import { useInspectorSeedOwner } from "@/components/inspector/use-inspector-tab-persistence";
 import { useInspectorView } from "@/components/inspector/use-inspector-view";
 import type { DocumentRest } from "@/components/legal-reader/document-rest-status";
 import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
@@ -351,16 +352,12 @@ export function PublicDecisionViewer({
 
   return (
     <DecisionReaderFrame panelRef={panelRef}>
-      {/* A member's stored tabs replace the store once the member is known,
-          so the page's own tab is seeded after them, once per member and
-          organization. */}
-      {audience.type !== "member-loading" && (
-        <DecisionDetailsTab
-          decision={decision}
-          key={`${decision.id}:${audience.type === "member" ? `${audience.user.activeOrganizationId}:${audience.user.id}` : audience.type}`}
-          routeId={routeId}
-        />
-      )}
+      <DecisionDetailsTab
+        audience={audience}
+        decision={decision}
+        key={decision.id}
+        routeId={routeId}
+      />
       <ChromeHeaderActions>
         <DecisionAppealReviewsHeaderButton
           country={decision.country}
@@ -461,20 +458,49 @@ const DecisionReader = ({
  * stays. The seed never takes the focus away from a decision the reader had
  * open on the side, so a swap lands on the decision, not on its facts.
  *
+ * Seeded once per inspector it can go into: a member's saved tabs replace the
+ * store when they attach, so the tab goes in after them, and a tab the page
+ * seeded for a visitor who turns out to be a member stays unless the restore
+ * replaced it.
+ *
  * It also owns the pane state for the whole decision mount: this effect runs
  * before the chat tab's, and both seed with `pane: "keep"`, so the pane is
  * decided once here and never twice.
  */
 const DecisionDetailsTab = ({
+  audience,
   decision,
   routeId,
 }: {
+  audience: PublicAudience;
   decision: PublicCaseLawDecision;
   routeId: InspectorOwnerRouteId;
 }) => {
-  useMountEffect(() => {
+  const seedOwner = useInspectorSeedOwner(audience);
+  const tab = createCaseDecisionDetailsTab({
+    caseNumber: decision.caseNumber,
+    country: decision.country,
+    court: decision.court,
+    decisionId: decision.id,
+    language: decision.language,
+    languageAlternates: decision.languageAlternates,
+    slug: decision.slug,
+  });
+  const findSeededTab = () =>
+    useInspectorTabsStore
+      .getState()
+      .tabs.find(
+        (candidate) =>
+          candidate.id === tab.id &&
+          candidate.type === "view" &&
+          candidate.ownerRouteId === routeId,
+      );
+  const seedTab = useLatestCallback(() => {
+    if (findSeededTab() !== undefined) {
+      return;
+    }
     const store = useInspectorTabsStore.getState();
-    const activeTab = store.tabs.find((tab) => tab.id === store.activeId);
+    const activeTab = store.tabs.find(({ id }) => id === store.activeId);
     const keepActive =
       activeTab !== undefined && isCaseDecisionGenericTab(activeTab)
         ? activeTab.id
@@ -484,15 +510,6 @@ const DecisionDetailsTab = ({
     // other inspector already carries the reader's own expand or collapse,
     // which persists across pages, so the seed leaves it alone.
     const seedsIntoEmptyInspector = store.tabs.length === 0;
-    const tab = createCaseDecisionDetailsTab({
-      caseNumber: decision.caseNumber,
-      country: decision.country,
-      court: decision.court,
-      decisionId: decision.id,
-      language: decision.language,
-      languageAlternates: decision.languageAlternates,
-      slug: decision.slug,
-    });
     const openedByReader = store.tabs.some(({ id }) => id === tab.id);
     store.openView({
       ...tab,
@@ -505,14 +522,16 @@ const DecisionDetailsTab = ({
     if (seedsIntoEmptyInspector) {
       store.setMinimized(true);
     }
-    return () => {
-      const seeded = useInspectorTabsStore
-        .getState()
-        .tabs.find(({ id }) => id === tab.id);
-      if (seeded?.type === "view" && seeded.ownerRouteId === routeId) {
-        useInspectorTabsStore.getState().closeTab(tab.id);
-      }
-    };
+  });
+  useExternalSyncEffect(() => {
+    if (seedOwner !== null) {
+      seedTab();
+    }
+  }, [seedOwner, seedTab]);
+  useMountEffect(() => () => {
+    if (findSeededTab() !== undefined) {
+      useInspectorTabsStore.getState().closeTab(tab.id);
+    }
   });
   return null;
 };

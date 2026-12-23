@@ -797,6 +797,8 @@
     "importCommitAction": "Importovat {count, plural, one {# soubor} few {# soubory} many {# souboru} other {# souborů}}",
     "importDialogDescription": "Metadata byla načtena z nahraných souborů. Před přidáním do knihovny organizace je zkontrolujte nebo upravte.",
     "importDialogTitle": "Importovat {count, plural, one {# soubor} few {# soubory} many {# souboru} other {# souborů}} do knihovny",
+    "importEditionChanged": "Nic se nepřidalo, protože k tomuto vydání zároveň přidal soubor někdo jiný. Zkuste to znovu.",
+    "importEditionFilesIncomplete": "Nic se nepřidalo. Nelze zjistit všechny soubory, ze kterých toto vydání vzniklo, a text chybějícího by se ztratil. Importujte knihu se všemi soubory jako nové vydání.",
     "importNothingSaved": "Kniha se neimportovala a nic se neuložilo, protože potřebná služba neodpověděla. Zkuste to znovu za pár minut.",
     "importing": "Importuje se…",
     "inYourLibrary": "Ve vaší knihovně",

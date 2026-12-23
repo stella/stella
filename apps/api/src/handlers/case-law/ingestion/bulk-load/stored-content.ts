@@ -11,6 +11,7 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import type { ChunkGrant } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import type { BulkRecordWrites } from "@/api/handlers/case-law/ingestion/bulk-load/record-writes";
 import type { BulkDecisionRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { observedIdentifiers } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
@@ -340,7 +341,9 @@ const storedExtractionWarnings = ({
 export const readStoredSatellitesTx = async (
   tx: Pick<Transaction, "select">,
   decisionIds: readonly SafeId<"caseLawDecision">[],
+  grant: ChunkGrant,
 ): Promise<(decisionId: SafeId<"caseLawDecision">) => StoredSatellites> => {
+  grant.assertCovers(decisionIds.length);
   if (decisionIds.length === 0) {
     return () => ({ identifiers: [], judges: [] });
   }
