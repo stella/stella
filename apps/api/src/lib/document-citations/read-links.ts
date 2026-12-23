@@ -5,6 +5,7 @@ import {
   createCaseLawDecisionPath,
   createCaseLawDecisionRouteParams,
 } from "@stll/api-contract/case-law-decision-route";
+import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
@@ -21,7 +22,6 @@ import {
   caseLawPublicReadDb,
   caseLawPublicReadUnderSchemaLane,
 } from "@/api/lib/case-law-public-read-db";
-import { CASE_LAW_SURFACE_COUNTRIES } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import {
   legislationPublicReadDb,
@@ -256,7 +256,7 @@ export const attachDocumentCitationLinks = async (
                   and(
                     inArray(publishedCaseLawDecisions.id, decisionIds),
                     inArray(publishedCaseLawDecisions.country, [
-                      ...CASE_LAW_SURFACE_COUNTRIES.pages,
+                      ...PUBLIC_CASE_LAW_PAGE_COUNTRIES,
                     ]),
                     redistributableCaseLawSourceFor(caseLawSources.descriptor),
                   ),
