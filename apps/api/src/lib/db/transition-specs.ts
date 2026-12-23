@@ -867,6 +867,7 @@ export const TRANSITIONS = {
         "publicationYear",
         "publisher",
         "isbn",
+        "isbnKey",
         "primaryActEliOverride",
         "editorialCutoffDate",
         "activeRevisionId",

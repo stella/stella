@@ -4,6 +4,7 @@ import createLibraryCollection from "@/api/handlers/library/collections/create";
 import deleteLibraryCollection from "@/api/handlers/library/collections/delete";
 import listLibraryCollections from "@/api/handlers/library/collections/list";
 import updateLibraryCollection from "@/api/handlers/library/collections/update";
+import getLibraryCounts from "@/api/handlers/library/counts/get";
 import createLibraryWork from "@/api/handlers/library/create";
 import deleteLibraryWork from "@/api/handlers/library/delete";
 import createLibrarySectionAnnotation from "@/api/handlers/library/editions/annotations/create";
@@ -30,6 +31,7 @@ import { routes } from "@/api/http/route";
 export const libraryRoute = routes(
   {
     "/works": { GET: listLibraryWorks, PUT: createLibraryWork },
+    "/counts": { GET: getLibraryCounts },
     "/works/:workId": {
       GET: getLibraryWork,
       POST: updateLibraryWork,

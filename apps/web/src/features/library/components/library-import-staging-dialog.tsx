@@ -36,17 +36,19 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { authorsOfLines } from "@/features/library/book-authors";
 import { isMarkdownBook } from "@/features/library/book-files";
 import { BookAuthorsField } from "@/features/library/components/book-authors-field";
 import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
+import {
+  type ChosenLibraryWork,
+  LibraryWorkChoice,
+} from "@/features/library/components/library-work-choice";
 import { StagingPartsSection } from "@/features/library/components/staging-parts-section";
 import { StatedLinksReport } from "@/features/library/components/stated-links-report";
 import { importFailureMessage } from "@/features/library/import-failure";
-import {
-  libraryEditionNames,
-  type NamedEditionSummary,
-} from "@/features/library/library-edition-name";
+import { libraryEditionNames } from "@/features/library/library-edition-name";
 import {
   formatMetadataSourceLabel,
   formatStatuteEliChip,
@@ -54,6 +56,7 @@ import {
 import {
   libraryImportLinksOptions,
   type LibraryImportTarget,
+  libraryWorkOptions,
 } from "@/features/library/library-queries";
 import {
   reportAfterFailedCheck,
@@ -65,6 +68,7 @@ import { optionalArray } from "@/lib/arrays";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
@@ -123,16 +127,11 @@ export type StagedImportPreview = {
   };
 };
 
-type ExistingWorkSummary = {
-  id: string;
-  title: string;
-  editions: NamedEditionSummary[];
-};
-
 type LibraryImportStagingDialogProps = {
   organizationId: string;
   preview: StagedImportPreview | null;
-  existingWorks: readonly ExistingWorkSummary[];
+  /** No book to add an edition or parts to. */
+  isLibraryEmpty: boolean;
   targetCollectionId?: string | null;
   onClose: () => void;
   onCommitted: () => Promise<void>;
@@ -326,12 +325,53 @@ const StagingMetadataFields = ({
   );
 };
 
+/** The chosen book with its editions, the one added last first. */
+const useTargetWorkView = (
+  organizationId: string,
+  targetWork: ChosenLibraryWork | null,
+) =>
+  queryView(
+    useQuery({
+      ...libraryWorkOptions(organizationId, targetWork?.id ?? ""),
+      enabled: targetWork !== null,
+    }),
+  );
+
+type ImportDestinationOptions = {
+  organizationId: string;
+  opened: Pick<InitialStagingState, "chosenEditionId" | "targetWork">;
+};
+
+/** The book and the edition the files go to when they make no new book. */
+const useImportDestination = ({
+  organizationId,
+  opened,
+}: ImportDestinationOptions) => {
+  const [targetWork, setTargetWork] = useState(opened.targetWork);
+  const [chosenEditionId, setChosenEditionId] = useState(
+    opened.chosenEditionId,
+  );
+  const view = useTargetWorkView(organizationId, targetWork);
+  const latest = view.type === "items" ? view.items.editions.at(0) : undefined;
+  return {
+    targetWork,
+    chosenEditionId,
+    targetEditionId: chosenEditionId ?? latest?.id ?? null,
+    chooseEdition: setChosenEditionId,
+    chooseWork: (work: ChosenLibraryWork) => {
+      setTargetWork(work);
+      setChosenEditionId(null);
+    },
+  };
+};
+
 const StagingDestinationSection = ({
   mode,
   partsCount,
-  existingWorks,
+  isLibraryEmpty,
+  organizationId,
   suggestedTarget,
-  targetWorkId,
+  targetWork,
   targetEditionId,
   onModeChange,
   onTargetWorkChange,
@@ -339,22 +379,22 @@ const StagingDestinationSection = ({
 }: {
   mode: ImportMode;
   partsCount: number;
-  existingWorks: readonly ExistingWorkSummary[];
+  isLibraryEmpty: boolean;
+  organizationId: string;
   suggestedTarget: StagedImportPreview["plan"]["groups"][number]["suggestedTarget"];
-  targetWorkId: string;
-  targetEditionId: string;
+  targetWork: ChosenLibraryWork | null;
+  targetEditionId: string | null;
   onModeChange: (mode: ImportMode) => void;
-  onTargetWorkChange: (workId: string) => void;
+  onTargetWorkChange: (work: ChosenLibraryWork) => void;
   onTargetEditionChange: (editionId: string) => void;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
   const groupName = useId();
   const emptyReasonId = useId();
-  const isLibraryEmpty = existingWorks.length === 0;
-  const selectedWorkForAppend = existingWorks.find(
-    (w) => w.id === targetWorkId,
-  );
+  const targetWorkInputId = useId();
+  const targetView = useTargetWorkView(organizationId, targetWork);
+  const editions = targetView.type === "items" ? targetView.items.editions : [];
 
   return (
     <>
@@ -424,33 +464,26 @@ const StagingDestinationSection = ({
         ) : null}
       </fieldset>
 
-      {mode !== "new_work" && existingWorks.length > 0 ? (
+      {mode !== "new_work" && !isLibraryEmpty ? (
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium">
+            <Label className="text-xs font-medium" htmlFor={targetWorkInputId}>
               {t("internalLibrary.existingWorkLabel")}
-            </span>
-            <Select
-              onValueChange={(nextWorkId) => {
-                if (typeof nextWorkId === "string") {
-                  onTargetWorkChange(nextWorkId);
-                }
-              }}
-              value={targetWorkId}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup>
-                {existingWorks.map((work) => (
-                  <SelectItem key={work.id} value={work.id}>
-                    {work.title}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
+            </Label>
+            <LibraryWorkChoice
+              id={targetWorkInputId}
+              onChange={onTargetWorkChange}
+              organizationId={organizationId}
+              value={targetWork}
+            />
           </div>
-          {mode === "append_parts" && selectedWorkForAppend ? (
+          {mode === "append_parts" && targetView.type === "error" ? (
+            <QueryViewFeedback
+              message={t("common.unexpectedError")}
+              view={targetView}
+            />
+          ) : null}
+          {mode === "append_parts" && editions.length > 0 ? (
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium">
                 {t("internalLibrary.targetEditionLabel")}
@@ -468,7 +501,7 @@ const StagingDestinationSection = ({
                 </SelectTrigger>
                 <SelectPopup>
                   {libraryEditionNames({
-                    editions: selectedWorkForAppend.editions,
+                    editions,
                     notStated: t("internalLibrary.editionNotStated"),
                     formatDate: (date, options) =>
                       format.dateTime(date, options),
@@ -507,8 +540,8 @@ const readPublicationYear = (entered: string): EnteredYear => {
 
 type BuildManifestArgs = {
   mode: ImportMode;
-  targetWorkId: string;
-  targetEditionId: string;
+  targetWorkId: string | null;
+  targetEditionId: string | null;
   title: string;
   authorLines: readonly string[];
   editionLabel: string;
@@ -582,8 +615,9 @@ type InitialStagingState = {
   isbn: string;
   primaryActEli: string;
   mode: ImportMode;
-  targetWorkId: string;
-  targetEditionId: string;
+  targetWork: ChosenLibraryWork | null;
+  /** Null until one is chosen: then it is the book's latest. */
+  chosenEditionId: string | null;
   parts: StagedPartItem[];
 };
 
@@ -599,10 +633,8 @@ const draftKey = (draft: StagedDraft) =>
 
 const buildInitialStagingState = (
   preview: StagedImportPreview | null,
-  existingWorks: readonly ExistingWorkSummary[],
 ): InitialStagingState => {
   const initialGroup = preview?.plan.groups.at(0) ?? null;
-  const fallbackWork = existingWorks.at(0);
   if (!initialGroup) {
     return {
       initialGroup: null,
@@ -615,23 +647,12 @@ const buildInitialStagingState = (
       isbn: "",
       primaryActEli: "",
       mode: "new_work",
-      targetWorkId: fallbackWork?.id ?? "",
-      targetEditionId: fallbackWork?.editions.at(0)?.id ?? "",
+      targetWork: null,
+      chosenEditionId: null,
       parts: [],
     };
   }
   const target = initialGroup.suggestedTarget;
-  const defaultWorkId =
-    target.kind === "new_edition" || target.kind === "append_parts"
-      ? target.workId
-      : (fallbackWork?.id ?? "");
-  // The edition belongs to the work it is offered with, so adding the parts to
-  // it never reaches into another book.
-  const defaultEditionId =
-    target.kind === "append_parts"
-      ? target.editionId
-      : (existingWorks.find(({ id }) => id === defaultWorkId)?.editions.at(0)
-          ?.id ?? "");
 
   return {
     initialGroup,
@@ -647,8 +668,13 @@ const buildInitialStagingState = (
     isbn: initialGroup.isbn ?? "",
     primaryActEli: initialGroup.primaryActEli ?? "",
     mode: target.kind,
-    targetWorkId: defaultWorkId,
-    targetEditionId: defaultEditionId,
+    // Nothing matched: the person says which book, so files never go into one
+    // that was only first in the list.
+    targetWork:
+      target.kind === "new_work"
+        ? null
+        : { id: target.workId, title: target.workTitle },
+    chosenEditionId: target.kind === "append_parts" ? target.editionId : null,
     parts: initialGroup.parts,
   };
 };
@@ -657,27 +683,31 @@ const importTargetOf = ({
   mode,
   targetEditionId,
   lawAsOf,
-}: Pick<
-  InitialStagingState,
-  "lawAsOf" | "mode" | "targetEditionId"
->): LibraryImportTarget =>
-  mode === "append_parts"
-    ? {
+}: Pick<InitialStagingState, "lawAsOf" | "mode"> & {
+  targetEditionId: string | null;
+}): LibraryImportTarget | null => {
+  if (mode !== "append_parts") {
+    return { type: "new_edition", editorialCutoffDate: lawAsOf };
+  }
+  return targetEditionId === null
+    ? null
+    : {
         type: "existing_edition",
         editionId: toSafeId<"libraryEdition">(targetEditionId),
-      }
-    : { type: "new_edition", editorialCutoffDate: lawAsOf };
+      };
+};
 
 const isSameTarget = (
   left: LibraryImportTarget,
-  right: LibraryImportTarget,
+  right: LibraryImportTarget | null,
 ): boolean => JSON.stringify(left) === JSON.stringify(right);
 
 type ImportLinksArgs = {
   organizationId: string;
   preview: StagedImportPreview | null;
-  initialTarget: LibraryImportTarget;
-  target: LibraryImportTarget;
+  initialTarget: LibraryImportTarget | null;
+  /** Null until the edition is chosen: the links stay as inspected. */
+  target: LibraryImportTarget | null;
   parts: readonly StagedPartItem[];
 };
 
@@ -690,7 +720,7 @@ const useImportLinks = ({
   parts,
 }: ImportLinksArgs) => {
   const inspected = optionalArray(preview?.statedLinks);
-  const isInspected = isSameTarget(target, initialTarget);
+  const isInspected = target === null || isSameTarget(target, initialTarget);
   const query = useQuery(
     libraryImportLinksOptions({
       organizationId,
@@ -698,7 +728,7 @@ const useImportLinks = ({
         const file = preview?.files[fileIndex];
         return file === undefined ? [] : [file];
       }),
-      target,
+      target: target ?? { type: "new_edition", editorialCutoffDate: null },
       enabled: !isInspected,
     }),
   );
@@ -726,19 +756,25 @@ const useImportLinks = ({
   };
 };
 
+/** Whether the book or the edition the files go to is still to be chosen. */
+const lacksDestination = (
+  mode: ImportMode,
+  targetWork: ChosenLibraryWork | null,
+  targetEditionId: string | null,
+): boolean =>
+  (mode === "new_edition" && targetWork === null) ||
+  (mode === "append_parts" && targetEditionId === null);
+
 export const LibraryImportStagingDialog = ({
   organizationId,
   preview,
-  existingWorks,
+  isLibraryEmpty,
   targetCollectionId = null,
   onClose,
   onCommitted,
 }: LibraryImportStagingDialogProps) => {
   const t = useTranslations();
-  // Kept as opened: works that load later are no change of the draft.
-  const [initial] = useState(() =>
-    buildInitialStagingState(preview, existingWorks),
-  );
+  const [initial] = useState(() => buildInitialStagingState(preview));
   const { initialGroup, ...openedDraft } = initial;
 
   const [title, setTitle] = useState(initial.title);
@@ -753,17 +789,18 @@ export const LibraryImportStagingDialog = ({
   const [isbn, setIsbn] = useState(initial.isbn);
   const [primaryActEli, setPrimaryActEli] = useState(initial.primaryActEli);
   const [mode, setMode] = useState<ImportMode>(initial.mode);
-  const [targetWorkId, setTargetWorkId] = useState(initial.targetWorkId);
-  const [targetEditionId, setTargetEditionId] = useState(
-    initial.targetEditionId,
-  );
+  const { targetWork, chosenEditionId, targetEditionId, ...destination } =
+    useImportDestination({ organizationId, opened: initial });
   const [parts, setParts] = useState(initial.parts);
   const afterPartsRef = useRef<HTMLDivElement>(null);
 
   const importLinks = useImportLinks({
     organizationId,
     preview,
-    initialTarget: importTargetOf(initial),
+    initialTarget: importTargetOf({
+      ...initial,
+      targetEditionId: initial.chosenEditionId,
+    }),
     target: importTargetOf({ mode, targetEditionId, lawAsOf }),
     parts,
   });
@@ -780,7 +817,7 @@ export const LibraryImportStagingDialog = ({
       }
       const manifest = buildImportCommitManifest({
         mode,
-        targetWorkId,
+        targetWorkId: targetWork?.id ?? null,
         targetEditionId,
         title,
         authorLines,
@@ -886,8 +923,8 @@ export const LibraryImportStagingDialog = ({
       isbn,
       primaryActEli,
       mode,
-      targetWorkId,
-      targetEditionId,
+      targetWork,
+      chosenEditionId,
       parts,
     });
 
@@ -911,12 +948,16 @@ export const LibraryImportStagingDialog = ({
   const hasUnreadableBook = importLinks.files.some(
     ({ report }) => report.type === "unreadable",
   );
+  const isTargetMissing = lacksDestination(mode, targetWork, targetEditionId);
   const commitDisabledReason = () => {
     if (commitMutation.isPending) {
       return t("internalLibrary.importing");
     }
     if (hasUnreadableBook) {
       return t("internalLibrary.bookUnreadable");
+    }
+    if (isTargetMissing) {
+      return t("internalLibrary.existingWorkLabel");
     }
     return yearInvalid
       ? t("internalLibrary.yearLabel")
@@ -972,21 +1013,16 @@ export const LibraryImportStagingDialog = ({
                 status={importLinks.status}
               />
               <StagingDestinationSection
-                existingWorks={existingWorks}
+                isLibraryEmpty={isLibraryEmpty}
                 mode={mode}
                 onModeChange={setMode}
-                onTargetEditionChange={setTargetEditionId}
-                onTargetWorkChange={(nextWorkId) => {
-                  setTargetWorkId(nextWorkId);
-                  const matched = existingWorks.find(
-                    (w) => w.id === nextWorkId,
-                  );
-                  setTargetEditionId(matched?.editions.at(0)?.id ?? "");
-                }}
+                onTargetEditionChange={destination.chooseEdition}
+                onTargetWorkChange={destination.chooseWork}
+                organizationId={organizationId}
                 partsCount={parts.length}
                 suggestedTarget={initialGroup.suggestedTarget}
                 targetEditionId={targetEditionId}
-                targetWorkId={targetWorkId}
+                targetWork={targetWork}
               />
 
               {mode !== "append_parts" ? (
@@ -1026,6 +1062,7 @@ export const LibraryImportStagingDialog = ({
               parts.length === 0 ||
               yearInvalid ||
               hasUnreadableBook ||
+              isTargetMissing ||
               (mode === "new_work" && title.trim().length === 0)
             }
             disabledReason={commitDisabledReason()}

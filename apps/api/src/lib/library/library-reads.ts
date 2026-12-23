@@ -6,7 +6,6 @@ import {
   desc,
   eq,
   gt,
-  ilike,
   inArray,
   isNull,
   lt,
@@ -24,12 +23,15 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  createTimestampIdCursorCodec,
-  type TimestampIdCursor,
-} from "@/api/lib/db-pagination";
 import { readCapped } from "@/api/lib/db/read-bounded";
-import { escapeLike } from "@/api/lib/escape-like";
+import {
+  LIBRARY_EDITION_COLUMNS,
+  LIBRARY_WORK_COLUMNS,
+} from "@/api/lib/library/library-columns";
+import {
+  listLibraryWorkIds,
+  type ListLibraryWorkIdsOptions,
+} from "@/api/lib/library/library-work-page";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -114,73 +116,48 @@ type UnexpectedSectionColumn = UnbackedProjectionKeys<
 true satisfies MissingSectionColumn extends never ? true : never;
 true satisfies UnexpectedSectionColumn extends never ? true : never;
 
-/** A work's place in the list, most recently updated first. */
-export const libraryWorkCursor = createTimestampIdCursorCodec({
-  column: libraryWorks.updatedAt,
-  brandId: (id) => id,
-});
-
-type ListLibraryWorksOptions = {
-  /** The last work of the previous page. */
-  after?: TimestampIdCursor<string> | undefined;
-  limit: number;
-  organizationId: SafeId<"organization">;
+type ListLibraryWorksOptions = ListLibraryWorkIdsOptions & {
   safeDb: SafeDb;
-  /** Matches part of the work's title. */
-  search: string | undefined;
 };
 
-/** The organization's works with their editions, most recently updated first. */
+/** One page of the organization's works with their editions. */
 export const listLibraryWorks = async ({
-  after,
-  limit,
-  organizationId,
   safeDb,
-  search,
+  ...page
 }: ListLibraryWorksOptions) =>
   await Result.gen(async function* () {
-    const worksPage = yield* Result.await(
+    const { organizationId } = page;
+    const { works, nextCursor } = yield* Result.await(
       safeDb(async (tx) => {
-        const whereClause = and(
-          eq(libraryWorks.organizationId, organizationId),
-          search
-            ? // sql-perf-allow: bounded by organization_id index and the page limit
-              ilike(libraryWorks.title, `%${escapeLike(search)}%`)
-            : undefined,
-          after
-            ? libraryWorkCursor.keysetAfter({
-                cursor: after,
-                idColumn: libraryWorks.id,
-                direction: "descending",
-              })
-            : undefined,
-        );
-
-        return readCapped(
-          tx
-            .select({
-              work: libraryWorks,
-              updatedAtCursor:
-                libraryWorkCursor.cursorValue.as("updated_at_cursor"),
-            })
-            .from(libraryWorks)
-            .where(whereClause)
-            .orderBy(desc(libraryWorks.updatedAt), desc(libraryWorks.id)),
-          limit,
-        );
+        const { ids, nextCursor: next } = await listLibraryWorkIds(tx, page);
+        const { rows } =
+          ids.length === 0
+            ? { rows: [] }
+            : await readCapped(
+                tx
+                  .select(LIBRARY_WORK_COLUMNS)
+                  .from(libraryWorks)
+                  .where(
+                    and(
+                      eq(libraryWorks.organizationId, organizationId),
+                      inArray(libraryWorks.id, ids),
+                    ),
+                  ),
+                ids.length,
+              );
+        const workById = new Map(rows.map((work) => [work.id, work]));
+        return {
+          works: ids.flatMap((id) => {
+            const work = workById.get(id);
+            // Deleted between the two reads.
+            return work === undefined ? [] : [work];
+          }),
+          nextCursor: next,
+        };
       }),
     );
-
-    const { rows, truncated } = worksPage;
-    const works = rows.map(({ work }) => work);
-    const last = rows.at(-1);
-    if (last === undefined) {
-      return Result.ok({
-        editionsTruncated: false,
-        items: [],
-        nextCursor: null,
-        truncated: false,
-      });
+    if (works.length === 0) {
+      return Result.ok({ editionsTruncated: false, items: [], nextCursor });
     }
 
     const workIds = works.map((work) => work.id);
@@ -205,7 +182,7 @@ export const listLibraryWorks = async ({
 
           const editionPage = await readCapped(
             tx
-              .select()
+              .select(LIBRARY_EDITION_COLUMNS)
               .from(libraryEditions)
               .where(
                 and(
@@ -294,10 +271,7 @@ export const listLibraryWorks = async ({
         editions: arrayOrEmpty(editionsByWork.get(work.id)),
         collectionIds: arrayOrEmpty(collectionIdsByWork.get(work.id)),
       })),
-      nextCursor: truncated
-        ? libraryWorkCursor.encode(last.updatedAtCursor, last.work.id)
-        : null,
-      truncated,
+      nextCursor,
     });
   });
 

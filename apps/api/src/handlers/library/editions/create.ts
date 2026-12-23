@@ -27,6 +27,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { retirePublishedObjectCleanupIntentsInTransaction } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { LIBRARY_EDITION_COLUMNS } from "@/api/lib/library/library-columns";
 import { processLibraryParseRevision } from "@/api/lib/library/process-revision";
 import {
   cleanupLibrarySourceObject,
@@ -175,7 +176,7 @@ const uploadLibraryEdition = createSafeRootHandler(
           createdBy: user.id,
           updatedBy: user.id,
         })
-        .returning();
+        .returning(LIBRARY_EDITION_COLUMNS);
 
       if (!edition) {
         return panic("Library edition insert returned no row");
