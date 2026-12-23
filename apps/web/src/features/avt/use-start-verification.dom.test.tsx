@@ -121,7 +121,10 @@ test("a network failure shows the translated transport message", async () => {
   const { result, opened } = mountStart();
   await act(async () => await result.current.start(target));
   expect(toast).toHaveBeenCalledWith(
-    expect.objectContaining({ title: english.common.networkError }),
+    expect.objectContaining({
+      description: english.common.networkError,
+      title: english.avt.runs.startFailed,
+    }),
   );
   expect(opened).toEqual([]);
   expect(result.current.startingFor).toBeNull();
