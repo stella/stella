@@ -12,10 +12,13 @@ const tags = {
   memberRemoved: "@core-member-removed",
   signUp: "@core-sign-up",
   twoFactor: "@core-two-factor",
+  dataExportDelete: "@core-data-export-delete",
   legalHold: "@core-legal-hold",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
+
+const listedOrganizations = v.array(v.object({ id: v.string() }));
 
 export const accessArea = {
   tags,
@@ -28,6 +31,10 @@ export const accessArea = {
     },
     [tags.twoFactor]: {
       screens: ["/auth", "/auth/two-factor", "/settings/account/security"],
+    },
+    [tags.dataExportDelete]: {
+      screens: ["/auth/organization", "/settings/organization/general"],
+      queues: ["account-exports", "organization-data-exports"],
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
@@ -94,6 +101,13 @@ export const accessArea = {
       "end-device",
       "devices",
     ],
+    [tags.dataExportDelete]: [
+      "export-own-data",
+      "export-activity-log",
+      "delete-organization",
+      "organizations",
+      "navigation",
+    ],
     // A refused deletion is no evidence; only the two that went through count.
     [tags.legalHold]: [
       "delete-file",
@@ -138,6 +152,19 @@ export const accessArea = {
       pattern: /^POST \/api\/auth\/organization\/update-member-role$/u,
       domain: null,
     },
+    "export-own-data": {
+      pattern: /^POST \/v1\/me\/data-exports$/u,
+      domain: "account-exports",
+    },
+    "export-activity-log": {
+      pattern: /^POST \/v1\/organizations\/audit-export$/u,
+      domain: "organizations",
+    },
+    "delete-organization": {
+      pattern: /^POST \/api\/auth\/organization\/delete$/u,
+      domain: "organizations",
+      body: v.object({ organizationId: identifier }),
+    },
     "end-membership": {
       pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
       domain: null,
@@ -165,6 +192,19 @@ export const accessArea = {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
     },
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
+    // Counts only when the deleted organization is no longer listed.
+    organizations: {
+      pattern: /^GET \/api\/auth\/organization\/list$/u,
+      accepts: ({ value, targets }) => {
+        const list = v.safeParse(listedOrganizations, value);
+        const deleted = targets.get("organizationId");
+        return (
+          list.success &&
+          deleted !== undefined &&
+          !list.output.some(({ id }) => id === deleted)
+        );
+      },
+    },
     "organization-members": {
       pattern: /^GET \/api\/auth\/organization\/list-members$/u,
     },
