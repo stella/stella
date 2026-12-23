@@ -189,7 +189,7 @@ describe("agent skill policy migrations", () => {
     await testDb.execute(sql`
       DROP POLICY skill_grant_delete ON agent_skill_grants;
     `);
-    await applyMigration("20261223123907_skill_access");
+    await applyMigration("20261223221208_skill_access");
     const migrated = await readPolicies(policyNames);
 
     expect(fromSchema.rows).toHaveLength(policyNames.length);
