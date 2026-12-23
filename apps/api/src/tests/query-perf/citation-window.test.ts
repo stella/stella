@@ -99,9 +99,9 @@ const ONE_VERSION_INCOMING_SHARED_BLOCK_BUDGET = 450;
 /**
  * Widest `workCitationStream` reader (`decisionCitationSummaryQuery`, limit
  * 2,049 in both directions). Running `canonicalWorkCitationSql` on every
- * outgoing row takes about 134,000 blocks here, three times this ceiling.
+ * outgoing row takes about 134,000 blocks here, over three times this ceiling.
  */
-const SUMMARY_SHARED_BLOCK_BUDGET = 45_000;
+const SUMMARY_SHARED_BLOCK_BUDGET = 39_500;
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
   "01990000-00f1-7000-8000-000000000001",
