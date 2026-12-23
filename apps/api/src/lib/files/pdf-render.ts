@@ -37,14 +37,15 @@ import { panic, Result, TaggedError } from "better-result";
 
 import { createHeicDecoder } from "@stll/heic-decoder";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
-
-import { isHeifMimeType } from "@/api/lib/files/heif";
 import {
   type ImageHeader,
   isHeaderReadableImageMimeType,
   readImageHeader,
-} from "@/api/lib/files/image-header";
-import { type ImagePage, imagePagesToPdf } from "@/api/lib/files/image-pdf";
+} from "@stll/pdf-engine/image-header";
+import { type ImagePage, imagePagesToPdf } from "@stll/pdf-engine/image-pdf";
+import { readPngPixels } from "@stll/pdf-engine/png-pixels";
+
+import { isHeifMimeType } from "@/api/lib/files/heif";
 import { mediaTypeEssence } from "@/api/lib/files/pdf-derivative-policy";
 import {
   FULL_PDF_RENDER_BUDGET,
@@ -58,7 +59,6 @@ import {
   loadStampFonts,
   type StampFonts,
 } from "@/api/lib/files/pdf-signing/stamp-font";
-import { readPngPixels } from "@/api/lib/files/png-pixels";
 import {
   csvToPdf,
   plainTextToPdf,

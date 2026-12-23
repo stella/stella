@@ -715,6 +715,7 @@ export const FAILURE_TAGS = [
   "WorkspaceStorageTeardownBoundError",
   "WorkspaceStorageTeardownStateError",
   "WorktreeEnvLinkError",
+  "XlsxRefusedError",
   "XmlScanError",
   "ZipStreamLengthError",
   "agent_excluded",

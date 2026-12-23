@@ -1,4 +1,3 @@
-import { pushEach } from "@stll/collections";
 /**
  * Image dimensions read from the container header, without decoding pixels.
  *
@@ -40,6 +39,13 @@ type ImageEncoding =
        *  says nothing about what one decode holds. */
       tiled: boolean;
     };
+
+/**
+ * Source pixels (width × height) any image reader or writer here takes. The
+ * encoded size does not bound the work: a small file can declare a surface of
+ * any size, so this is checked against the header before anything is decoded.
+ */
+export const IMAGE_PIXELS_MAX = 40_000_000;
 
 export type ImageHeader = {
   /** Stored (pre-orientation) width in pixels. */
@@ -677,7 +683,9 @@ const heifPrimaryProperties = (
     if (own === null) {
       return null;
     }
-    pushEach(associated, own);
+    for (const property of own) {
+      associated.push(property);
+    }
   }
   return associated;
 };

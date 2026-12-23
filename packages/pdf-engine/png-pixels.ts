@@ -2,8 +2,7 @@
 import { Result } from "better-result";
 import { inflateSync } from "node:zlib";
 
-import { readImageTag } from "@/api/lib/files/image-header";
-import { LIMITS } from "@/api/lib/limits";
+import { IMAGE_PIXELS_MAX, readImageTag } from "./image-header.ts";
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const COLOR_TYPE_CHANNELS = new Map([
@@ -103,7 +102,7 @@ const readChunks = (png: Uint8Array): PngLayout | null => {
   const complete =
     layout.width > 0 &&
     layout.height > 0 &&
-    layout.width * layout.height <= LIMITS.imageDerivativeSourcePixelsMax &&
+    layout.width * layout.height <= IMAGE_PIXELS_MAX &&
     layout.channels > 0 &&
     layout.data.length > 0;
   return complete ? layout : null;
