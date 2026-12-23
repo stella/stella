@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactElement } from "react";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import type { QueryClient, QueryClientConfig } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -149,14 +150,18 @@ export const serveTimeEntries = ({
   return writes;
 };
 
-type TimeEntryFormsClientOptions = { role?: "owner" | "member" };
+/** For the client each test builds: seeded data stays, a failed read shows. */
+export const TIME_ENTRY_FORMS_CLIENT_CONFIG = {
+  defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+} as const satisfies QueryClientConfig;
 
-export const timeEntryFormsClient = ({
-  role = "owner",
-}: TimeEntryFormsClientOptions = {}) => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-  });
+type SeedTimeEntryFormsOptions = { role?: "owner" | "member" };
+
+/** Seeds the test's own client with what the forms read; returns it. */
+export const seedTimeEntryForms = (
+  client: QueryClient,
+  { role = "owner" }: SeedTimeEntryFormsOptions = {},
+) => {
   const caller = { organizationId: ORGANIZATION_ID, userId: USER_ID };
   client.setQueryData(roleOptions.queryKey, role);
   client.setQueryData(sessionOptions.queryKey, {

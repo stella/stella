@@ -12,11 +12,13 @@ GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
 const { Suspense } = await import("react");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
+const { QueryClient } = await import("@tanstack/react-query");
 const {
   draftTimeEntry,
+  seedTimeEntryForms,
   serveTimeEntries,
   TIME_ENTRY_MATTER,
-  timeEntryFormsClient,
+  TIME_ENTRY_FORMS_CLIENT_CONFIG,
   TimeEntryFormsHost,
 } = await import("@/__fixtures__/time-entry-forms");
 const { citationCheckSettings } =
@@ -37,7 +39,12 @@ afterAll(unregisterDomEnvironment);
 const mountDay = (entries: TimeEntry[]) => {
   const writes = serveTimeEntries({ entries });
   render(
-    <TimeEntryFormsHost client={timeEntryFormsClient()} messages={messages}>
+    <TimeEntryFormsHost
+      client={seedTimeEntryForms(
+        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+      )}
+      messages={messages}
+    >
       <Suspense fallback={null}>
         <PersonalTimesheetDay
           date={localISODate()}
@@ -131,7 +138,10 @@ test("an entry on a closed day opens locked, with the reason", async () => {
   });
   render(
     <TimeEntryFormsHost
-      client={timeEntryFormsClient({ role: "member" })}
+      client={seedTimeEntryForms(
+        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+        { role: "member" },
+      )}
       messages={messages}
     >
       <Suspense fallback={null}>

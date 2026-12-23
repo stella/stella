@@ -18,10 +18,12 @@ GlobalRegistrator.register({ url: "http://localhost:3000/time" });
 
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
+const { QueryClient } = await import("@tanstack/react-query");
 const {
+  seedTimeEntryForms,
   serveTimeEntries,
   TIME_ENTRY_MATTER,
-  timeEntryFormsClient,
+  TIME_ENTRY_FORMS_CLIENT_CONFIG,
   TimeEntryFormsHost,
 } = await import("@/__fixtures__/time-entry-forms");
 const { citationCheckSettings } =
@@ -80,7 +82,10 @@ const mountForm = async ({
   timezoneId = Temporal.Now.timeZoneId(),
 }: MountFormOptions) => {
   serveTimeEntries({ entries: [], settings });
-  const client = timeEntryFormsClient(role === "loading" ? {} : { role });
+  const client = seedTimeEntryForms(
+    new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+    role === "loading" ? {} : { role },
+  );
   if (role === "loading") {
     client.removeQueries({ queryKey: roleOptions.queryKey });
   }

@@ -19,9 +19,9 @@ import { todayIn } from "@/components/billing/work-week.logic";
 import { useFormatter } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 /** The day an existing entry is stored on, in the time zone it was logged in. */
 export type RecordedDay = { dateWorked: string; timezoneId: string };

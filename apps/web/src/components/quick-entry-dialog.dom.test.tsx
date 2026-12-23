@@ -10,11 +10,13 @@ GlobalRegistrator.register({ url: "http://localhost:3000/time" });
 
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
+const { QueryClient } = await import("@tanstack/react-query");
 const {
   openQuickEntryScope,
+  seedTimeEntryForms,
   serveTimeEntries,
   TIME_ENTRY_MATTER,
-  timeEntryFormsClient,
+  TIME_ENTRY_FORMS_CLIENT_CONFIG,
   TimeEntryFormsHost,
 } = await import("@/__fixtures__/time-entry-forms");
 const { useQuickEntryStore } =
@@ -50,7 +52,12 @@ test("quick entry opens and saves billable, and again for the next entry", async
   const writes = serveTimeEntries({ entries: [] });
   useQuickEntryStore.getState().openDialog(openQuickEntryScope);
   render(
-    <TimeEntryFormsHost client={timeEntryFormsClient()} messages={messages}>
+    <TimeEntryFormsHost
+      client={seedTimeEntryForms(
+        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+      )}
+      messages={messages}
+    >
       <QuickEntryDialog />
     </TimeEntryFormsHost>,
   );
@@ -103,7 +110,9 @@ for (const [browser, profile] of [
       useQuickEntryStore.getState().openDialog(openQuickEntryScope);
       render(
         <TimeEntryFormsHost
-          client={timeEntryFormsClient()}
+          client={seedTimeEntryForms(
+            new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+          )}
           messages={messages}
           timezoneId={profile}
         >
