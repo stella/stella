@@ -154,7 +154,10 @@ import {
 import { DockedComposerPending } from "@/components/chat/docked-composer";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
 import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
-import { createDocxAgentBridge } from "@/components/docx/docx-agent-bridge";
+import {
+  createDocxAgentBridge,
+  openDocxForComments,
+} from "@/components/docx/docx-agent-bridge";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
@@ -1185,6 +1188,7 @@ const FileChatOverlayInner = ({
   onActiveDraftChatBound,
   onNewThread,
   presets,
+  requestDocxEditMode,
 }: FileChatOverlayInnerProps) => {
   const t = useTranslations();
   const saveDraftedSkill = useSaveDraftedSkill();
@@ -1810,10 +1814,20 @@ const FileChatOverlayInner = ({
       RegisteredFolioAgentToolCallPart<FolioAgentCommentMutationToolName>,
   ) => {
     try {
-      const bridge = createFolioAgentBridge();
-      const output = bridge
-        ? await Promise.resolve(executeTypedFolioToolCall(part, bridge))
-        : { ok: false, error: "No document is open." };
+      const opened = await openDocxForComments({
+        canUnlock: activeFile?.editable !== false,
+        isEditable: docxEditable === true,
+        requestEditMode: requestDocxEditMode,
+      });
+      const output = (() => {
+        if (opened.type === "refused") {
+          return { ok: false, error: opened.error };
+        }
+        const bridge = createFolioAgentBridge();
+        return bridge
+          ? executeTypedFolioToolCall(part, bridge)
+          : { ok: false, error: "No document is open." };
+      })();
       await addToolResult({ output, tool: part.name, toolCallId: part.id });
     } catch (toolCallError) {
       getAnalytics().captureError(toolCallError, {
