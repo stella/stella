@@ -31,6 +31,7 @@ import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 beforeAll(async () => {
@@ -337,7 +338,7 @@ test("a refusal a test asserts leaves its runner's exit alone", async () => {
     await rejectionOf(
       withPayloadDeadline(async () => await rootDb.execute(sql`SELECT 1`), {
         label: "a payload",
-        timeoutMs: 1000,
+        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       }),
     ),
   ).toMatchObject({ _tag: "PayloadDeadlineWaitError" });

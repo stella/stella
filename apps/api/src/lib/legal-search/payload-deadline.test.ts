@@ -216,7 +216,7 @@ test("a pass's own time limit starts after its question, and only shortens the r
     // db-await-in-loop: no database
     const outcome = await read(key, undefined, undefined, {
       mode: "maintenance-strict",
-      timeoutMs,
+      timeoutMs, // timeout under test
     });
     expect(outcome.isErr()).toBe(true);
   }
