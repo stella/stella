@@ -132,7 +132,6 @@ beforeAll(async () => {
   );
 });
 
-// timeout: removes the 10 000 invoices the quota test seeds for one matter.
 afterAll(async () => {
   try {
     await db.delete(invoices).where(eq(invoices.clientId, clientId));
@@ -156,7 +155,7 @@ afterAll(async () => {
   } finally {
     await releaseRlsFixture();
   }
-}, 120_000);
+});
 
 const context = <TContext extends SafeHandlerLogContext>(
   _handler: (context: TContext) => unknown,
@@ -447,6 +446,12 @@ describe("client invoice matter quota", () => {
     code: 409,
     response: { message: "Matter invoice limit reached" },
   };
+
+  // Every later client invoice would count these 10 000 invoices again.
+  // timeout: removes the 10 000 invoices this suite seeds for one matter.
+  afterAll(async () => {
+    await db.delete(invoices).where(eq(invoices.workspaceId, quotaMatterId));
+  }, 120_000);
 
   // timeout: seeds a matter to its 10 000-invoice limit, and every quota read counts across all of them.
   test("a matter at its invoice limit cannot join a client invoice on any path", async () => {
