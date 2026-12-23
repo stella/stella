@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { Temporal } from "@stll/time";
 
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiGet, apiPost, apiPut } from "../helpers/api";
+import { apiGet, apiWrite } from "../helpers/api";
 import {
   BILLING_CURRENCY,
   createBilledClient,
@@ -43,17 +43,22 @@ test(
       .subtract({ months: 1 })
       .with({ day: 10 })
       .toString();
-    const entry = await apiPut<ApiOk<"v1/time-entries/:workspaceId", "put">>(
-      request,
-      `/time-entries/${matter.id}`,
-      {
+    const entry = await apiWrite(request, {
+      method: "put",
+      path: "v1/time-entries/:workspaceId",
+      params: { workspaceId: matter.id },
+      body: {
         dateWorked,
         timezoneId: "UTC",
         durationMinutes: 90,
         narrative: NARRATIVE,
       },
-    );
-    await apiPost(request, "/time-entries/approve", { ids: [entry.id] });
+    });
+    await apiWrite(request, {
+      method: "post",
+      path: "v1/time-entries/approve",
+      body: { ids: [entry.id] },
+    });
 
     const compose = async () => {
       await page.goto(`/workspaces/${matter.id}/invoices/new`, {
