@@ -2,7 +2,7 @@
   {
     "file": "apps/api/src/handlers/audit-logs/export.ts",
     "function": "exportAuditLogs",
-    "reason": "All or nothing: readBounded gives no rows past the limit. The log itself has no write cap.",
+    "reason": "All or nothing: readBounded gives no rows past the limit. The log itself has no write cap. To be replaced by one complete file, read in pages.",
     "told": "413: The export exceeds 10000 rows. Narrow the filters and try again.",
     "holds": [
       {
@@ -22,7 +22,7 @@
   {
     "file": "apps/api/src/handlers/workspaces/read-overview-activity.query.ts",
     "function": "readOverviewActivity",
-    "reason": "All or nothing: the export branch uses readBounded. The other limit is the page the overview shows, which carries nextCursor. Activity has no write cap.",
+    "reason": "All or nothing: the export branch uses readBounded. The other limit is the page the overview shows, which carries nextCursor. Activity has no write cap. To be replaced by one complete file, read in pages.",
     "told": "413: The export exceeds 10000 rows. Narrow the filters and try again.",
     "holds": [
       {
@@ -40,37 +40,9 @@
     ]
   },
   {
-    "file": "apps/api/src/lib/agent-skills/skills.ts",
-    "function": "listAvailableChatSkillMetadata",
-    "reason": "None of these rows is in the file: a filled template's AI fields may load a skill their instruction names. Creating a skill keeps 100 team and 100 own skills, which is this read's limit.",
-    "told": "Nothing. Past 200 skills a field that names a skill beyond them is drafted without it.",
-    "holds": [
-      {
-        "file": "packages/api-contract/src/limits.ts",
-        "text": "AGENT_SKILLS_CHAT_METADATA_MAX = 200"
-      },
-      {
-        "file": "apps/api/src/lib/limits.ts",
-        "text": "agentSkillsPerUser: 100"
-      },
-      {
-        "file": "apps/api/src/lib/limits.ts",
-        "text": "agentSkillsTeamPerOrganization: 100"
-      },
-      {
-        "file": "apps/api/src/lib/skills/install.ts",
-        "text": "userCount >= LIMITS.agentSkillsPerUser"
-      },
-      {
-        "file": "apps/api/src/lib/skills/install.ts",
-        "text": "teamCount >= LIMITS.agentSkillsTeamPerOrganization"
-      }
-    ]
-  },
-  {
     "file": "apps/api/src/lib/billing/invoice-export-records.ts",
     "function": "loadInvoiceExport",
-    "reason": "All or nothing: readBounded gives no invoices past the limit, and both exports check for it first. A matter may hold more (LIMITS.invoicesPerWorkspace).",
+    "reason": "All or nothing: readBounded gives no invoices past the limit, and both exports check for it first. A matter may hold more (LIMITS.invoicesPerWorkspace). To be replaced by one complete file, read in pages.",
     "told": "409: more than 500 invoices; the hint asks for a selection, or for exports by matter.",
     "holds": [
       {
@@ -88,10 +60,26 @@
     ]
   },
   {
+    "file": "apps/api/src/lib/chat/withdrawn-copies.ts",
+    "function": "loadChatCopyProjection",
+    "reason": "None of these rows is in the file: they name the decisions whose withdrawal the export applies. The file is one message, which the export hands over itself.",
+    "told": "Nothing, as nothing is left out.",
+    "holds": [
+      {
+        "file": "apps/api/src/lib/chat/withdrawn-copies.ts",
+        "text": "const source = [values, threads];"
+      },
+      {
+        "file": "apps/api/src/lib/chat/export-source.ts",
+        "text": "values: thread,"
+      }
+    ]
+  },
+  {
     "file": "apps/api/src/lib/entities/query-entities.ts",
     "function": "selectWindowRows",
-    "reason": "All or nothing: both exports ask for one row above their limit and refuse when it comes.",
-    "told": "Table: 413, the export exceeds 10000 rows, narrow the filters. Report: 400, more than 500 rows, narrow the filters.",
+    "reason": "All or nothing: both exports ask for one row above their limit and refuse when it comes. To be replaced by one complete file, read in pages.",
+    "told": "Table: 413, the export exceeds 10000 rows, narrow the filters. Report: 400, the view has too many rows to export as a report, narrow its filters.",
     "holds": [
       {
         "file": "apps/api/src/lib/limits.ts",
@@ -116,6 +104,10 @@
       {
         "file": "apps/api/src/handlers/reports/views/export.ts",
         "text": "isReportRowCountOverCap(cappedRowsResult.entities.length)"
+      },
+      {
+        "file": "apps/api/src/handlers/reports/build-report-data.ts",
+        "text": "count > LIMITS.reportExportMaxRows"
       }
     ]
   },
@@ -158,7 +150,7 @@
   {
     "file": "apps/api/src/lib/lists/verification/evidence.ts",
     "function": "readListFactRows",
-    "reason": "All or nothing: the caller asks for one fact above the limit, and the chronology refuses when it comes. A list has no write cap on facts.",
+    "reason": "All or nothing: the caller asks for one fact above the limit, and the chronology refuses when it comes. A list has no write cap on facts. To be replaced by one complete file, read in pages.",
     "told": "413: The list holds more than 1000 facts, more than one chronology export reads.",
     "holds": [
       {
@@ -178,7 +170,7 @@
   {
     "file": "apps/api/src/lib/lists/verification/graph-read.ts",
     "function": "readStatementRows",
-    "reason": "All or nothing: it asks for one document above the page, which leaves a next cursor, and the chronology refuses when there is one.",
+    "reason": "All or nothing: it asks for one document above the page, which leaves a next cursor, and the chronology refuses when there is one. To be replaced by one complete file, read in pages.",
     "told": "413: The list's verified documents number more than 200 or hold more than 10000 claims, more than one chronology export reads.",
     "holds": [
       {

@@ -1,0 +1,6 @@
+{
+  "id": "bounded-read-judgement",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-31T00:00:00.000Z",
+  "check": ["bun", "scripts/transfer-read-guard.ts"]
+}

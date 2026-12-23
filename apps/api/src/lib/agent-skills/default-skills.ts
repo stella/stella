@@ -1,3 +1,5 @@
+import { and, eq } from "drizzle-orm";
+
 import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
 import { agentSkills } from "@/api/db/schema";
@@ -11,6 +13,8 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockSkillCapacity } from "@/api/lib/db/aggregate-lock";
+import { LIMITS } from "@/api/lib/limits";
 
 const DEFAULT_SKILL_SEED_SOURCE = "membership-created";
 
@@ -24,14 +28,27 @@ type SeedDefaultSkillsOptions = {
  * Installs the default skills for a new membership. Callers run it once, when
  * the membership is created, so defaults a member later deletes stay deleted.
  * A repeated call for the same member writes nothing: rows conflict on the
- * private (organization, user, slug) unique index.
+ * private (organization, user, slug) unique index. A returning member keeps
+ * the skills they had, so the defaults take only the room those leave.
  */
 export const seedDefaultSkills = async ({
   organizationId,
   tx,
   userId,
 }: SeedDefaultSkillsOptions): Promise<void> => {
-  const rows = STARTER_SKILLS.map((skill) => ({
+  await lockSkillCapacity(tx, { organizationId, userId, scope: "private" });
+  const held = await tx.$count(
+    agentSkills,
+    and(
+      eq(agentSkills.organizationId, organizationId),
+      eq(agentSkills.userId, userId),
+    ),
+  );
+  const room = Math.max(0, LIMITS.agentSkillsPerUser - held);
+  if (room === 0) {
+    return;
+  }
+  const rows = STARTER_SKILLS.slice(0, room).map((skill) => ({
     id: createSafeId<"agentSkill">(),
     organizationId,
     userId,

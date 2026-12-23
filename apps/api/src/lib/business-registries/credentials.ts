@@ -21,6 +21,7 @@ import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispat
 import type { RegistryHandler } from "@/api/lib/business-registries/dispatch";
 import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
 import type { EncryptedContent } from "@/api/lib/content-encryption";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 // Provider secrets must never use content-encryption's local plaintext envelope.
@@ -108,10 +109,17 @@ export const loadOrganizationRegistryCredentialRows = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
 ) =>
-  await tx.query.businessRegistryCredentials.findMany({
-    where: { organizationId: { eq: organizationId } },
-    columns: { registry: true, ciphertext: true, iv: true },
-    limit: BUSINESS_REGISTRY_CREDENTIAL_SLUGS.length,
+  await boundedAll({
+    invariant:
+      "one row per organization and registry (primary key in db/schema/workspace-admin.ts)",
+    max: BUSINESS_REGISTRY_CREDENTIAL_SLUGS.length,
+    table: "business_registry_credentials",
+    query: (limit) =>
+      tx.query.businessRegistryCredentials.findMany({
+        where: { organizationId: { eq: organizationId } },
+        columns: { registry: true, ciphertext: true, iv: true },
+        limit,
+      }),
   });
 
 export type OrganizationRegistryCredentialRow = Awaited<
