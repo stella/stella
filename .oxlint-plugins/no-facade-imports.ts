@@ -77,6 +77,7 @@ const ALLOWED_LEAF_IMPORTS = new Set([
   "@/lib/errors/api-tag",
   "@/lib/errors/auth",
   "@/lib/errors/client",
+  "@/lib/errors/generic-failure-texts",
   "@/lib/errors/invoice-issue",
   "@/lib/errors/localization",
   "@/lib/errors/native-fetch-failure",

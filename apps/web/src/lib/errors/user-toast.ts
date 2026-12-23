@@ -28,6 +28,7 @@ import {
   isCancellation,
 } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
+import { GENERIC_FAILURE_TEXT_KEYS } from "@/lib/errors/generic-failure-texts";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
 import { providerSetupGuidance } from "@/lib/errors/provider-setup-guidance";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
@@ -192,14 +193,9 @@ export const notifyUserProblem = (
   stellaToast.add(toast);
 };
 
-/** Texts that name neither the action nor the cause. */
 const isGenericFailureText = (text: unknown): boolean => {
   const t = getCoreTranslator();
-  return (
-    text === t("errors.actionFailed") ||
-    text === t("common.somethingWentWrong") ||
-    text === t("common.unexpectedError")
-  );
+  return GENERIC_FAILURE_TEXT_KEYS.some((key) => t(key) === text);
 };
 
 type FailureTextOptions = {

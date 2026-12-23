@@ -5,10 +5,11 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
 import { stellaToast } from "@stll/ui/toast";
 
-import en from "@/i18n/langs/en.json" with { type: "json" };
+import { getCoreTranslator } from "@/i18n/translator";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { reportErrorOnce } from "@/lib/analytics/reported-error";
 import { toAPIError } from "@/lib/errors/api";
+import { GENERIC_FAILURE_TEXT_KEYS } from "@/lib/errors/generic-failure-texts";
 import {
   detachedUserAction,
   fieldIssueOrToast,
@@ -420,11 +421,8 @@ describe("a lost connection", () => {
       expect(notices).toEqual([{ description: sentence, title: FAILURE }]);
     });
 
-    for (const generic of [
-      en.errors.actionFailed,
-      en.common.somethingWentWrong,
-      en.common.unexpectedError,
-    ]) {
+    for (const key of GENERIC_FAILURE_TEXT_KEYS) {
+      const generic = getCoreTranslator()(key);
       test(`${name}: the cause replaces "${generic}"`, async () => {
         const asTitle = await shown(kind, wrapped, generic, {
           description: generic,
