@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
+
 /**
  * Run one read whose order an index already gives, whatever the statistics
  * say. A planner that expects few rows prefers to gather them through another
@@ -40,10 +42,10 @@ export const readInIndexOrder = async <T>(
     // The read's own error is the one to report. When the database refused
     // the read it refuses the reset too, and rolling back to where the
     // caller goes on takes the settings along.
-    throw outcome.error;
+    return abortTransaction(outcome.error);
   }
   if (Result.isError(restored)) {
-    throw restored.error;
+    return abortTransaction(restored.error);
   }
   return outcome.value;
 };
