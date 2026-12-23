@@ -1,6 +1,7 @@
 import { sleep } from "@stll/concurrency/sleep";
 
 import { detached } from "@/lib/detached";
+import { APIError, isCancellation } from "@/lib/errors/api";
 import { transformUnknownError } from "@/lib/errors/client";
 
 const HTTP_TOO_MANY_REQUESTS = 429;
@@ -450,6 +451,13 @@ export const uploadErrorStatus = (error: unknown): number => {
 export const uploadFailureDisposition = (
   error: unknown,
 ): UploadFailureDisposition => {
+  if (isCancellation(error)) {
+    return "permanent";
+  }
+  // No usable answer arrived, so the server may have done its part.
+  if (APIError.is(error) && error.status === 0) {
+    return "retryable";
+  }
   const status = uploadErrorStatus(error);
   if (status !== 0) {
     return status === HTTP_REQUEST_TIMEOUT ||
