@@ -6,6 +6,7 @@ const tags = {
   researchToMatter: "@core-research-to-matter",
   publicTools: "@core-public-tools",
   agentConnect: "@core-agent-connect",
+  sharepoint: "@core-sharepoint",
 } as const;
 
 export const legalArea = {
@@ -30,6 +31,14 @@ export const legalArea = {
       "navigation",
       "oauth-connections",
     ],
+    [tags.sharepoint]: [
+      "enable-sharepoint",
+      "import-sharepoint",
+      "push-sharepoint",
+      "navigation",
+      "sharepoint-conflicts",
+      "sharepoint-connection",
+    ],
   },
   writes: {
     "annotate-decision": {
@@ -51,6 +60,19 @@ export const legalArea = {
     "revoke-oauth-connection": {
       pattern: /^DELETE \/v1\/me\/oauth-connections\/(?<consentId>[^/]+)$/u,
       domain: "me",
+    },
+    "enable-sharepoint": {
+      pattern: /^PUT \/v1\/sharepoint\/enablement$/u,
+      domain: "sharepoint",
+    },
+    "import-sharepoint": {
+      pattern: /^POST \/v1\/sharepoint\/imports\/(?<workspaceId>[^/]+)$/u,
+      domain: "sharepoint",
+    },
+    "push-sharepoint": {
+      pattern:
+        /^POST \/v1\/sharepoint\/links\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)\/push$/u,
+      domain: "sharepoint",
     },
   },
   asks: {
@@ -82,6 +104,13 @@ export const legalArea = {
     },
     "oauth-connections": {
       pattern: /^GET \/v1\/me\/oauth-connections$/u,
+    },
+    "sharepoint-conflicts": {
+      pattern:
+        /^GET \/v1\/sharepoint\/conflicts\/(?<workspaceId>[^/]+)\/(?<entityId>[^/]+)$/u,
+    },
+    "sharepoint-connection": {
+      pattern: /^GET \/v1\/sharepoint\/connection$/u,
     },
   },
 } as const satisfies WorkflowArea;
