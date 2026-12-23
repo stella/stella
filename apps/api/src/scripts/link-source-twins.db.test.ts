@@ -768,7 +768,7 @@ test("a stop verdict ends a dry run where it stands, and an abort before it read
     return await db.transaction(async (tx) => await work(testTransaction(tx)));
   };
   const governorAnswering = (
-    verdict: () => typeof NORMAL | typeof STOP,
+    verdict: () => Verdict,
   ): SourceTwinRunOptions["governor"] => ({
     readVerdict: async () => await Promise.resolve(verdict()),
     config: { ...defaultConfig, busyWindows: [], maxHeldMs: 60_000 },
