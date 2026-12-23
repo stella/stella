@@ -131,8 +131,10 @@ what looks cheaper, and fix that.
   each choice with a picture of what it does: real words, names and numbers
   on one made-up matter, never grey placeholder bars or a large logo. One
   subject, large, that may run off the edge; at most two smaller pieces
-  overlap it. A half with nothing to show gets what the person needs next
-  (what is ready, the keys that start it), or the screen gets smaller. [test:
+  overlap it, and each serves what this screen says: the screen about the
+  menu bar shows the bar and its menu, not a document under them. A half
+  with nothing to show gets what the person needs next (what is ready, the
+  keys that start it), or the screen gets smaller. [test:
   apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
 - **Composed, not assembled.** A group reads as one thing: its name first,
   its current value as the quiet line under it (press it to change it), its
