@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import { afterAll, beforeAll } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { LIBRARY_COLLECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
@@ -23,11 +24,18 @@ import {
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
 
+let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
+
+beforeAll(async () => {
+  fixture = await getRlsFixture();
+});
+afterAll(releaseRlsFixture);
+
 testWriteWorkflow(
   createCollection,
   "a subcollection is stored under its parent, and an unknown parent stores nothing",
   async (verify) => {
-    const { testDb, ids } = await getRlsFixture();
+    const { testDb, ids } = fixture;
     const { orgA: organizationId, userA1: userId } = ids;
     const parent = {
       id: createSafeId<"libraryCollection">(),
@@ -136,7 +144,6 @@ testWriteWorkflow(
       });
     } finally {
       await testDb.delete(libraryCollections).where(inOrganization);
-      await releaseRlsFixture();
     }
   },
 );
