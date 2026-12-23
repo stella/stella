@@ -216,6 +216,18 @@ describe("the member's approval of a stella call", () => {
     expect(await call(runId)).toBe("not_approved");
   });
 
+  test("holds for its own run when another run's request has the same id", async () => {
+    const requestId = Bun.randomUUIDv7();
+    const runs = [await seedRun(), await seedRun()];
+    for (const runId of runs) {
+      await answer(runId, await ask(runId, SHOWN, requestId));
+    }
+    for (const runId of runs) {
+      expect(await call(runId)).toBe("approved");
+      expect(await call(runId)).toBe("not_approved");
+    }
+  });
+
   test.each(["deny", "approve_for_session"] as const)(
     "is not given by the answer %s",
     async (decision) => {
