@@ -119,7 +119,7 @@ const renderApp = async ({
         case "email_support":
         case "reveal_support_root":
           if (support === "failed") {
-            throw INTERNAL_ERROR;
+            throw new TypeError(INTERNAL_ERROR);
           }
           return support === "done";
         case "local_mcp_get_settings":
