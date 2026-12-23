@@ -12,7 +12,7 @@ import * as v from "valibot";
 import type { ApiOk } from "../helpers/route-mock";
 import { accessArea } from "./areas/access";
 import { identifier, responseId } from "./areas/area";
-import type { ReadKinds, WriteKinds } from "./areas/area";
+import type { AskKinds, ReadKinds, WriteKinds } from "./areas/area";
 import { chatArea } from "./areas/chat";
 import { contactsArea } from "./areas/contacts";
 import { documentsArea } from "./areas/documents";
@@ -37,6 +37,17 @@ const writes = {
   ...moneyArea.writes,
 } as const satisfies WriteKinds;
 
+const asks = {
+  ...accessArea.asks,
+  ...chatArea.asks,
+  ...contactsArea.asks,
+  ...documentsArea.asks,
+  ...emailArea.asks,
+  ...legalArea.asks,
+  ...mattersArea.asks,
+  ...moneyArea.asks,
+} as const satisfies AskKinds;
+
 const reads = {
   ...accessArea.reads,
   ...chatArea.reads,
@@ -49,15 +60,18 @@ const reads = {
 } as const satisfies ReadKinds;
 
 type RouteWriteKind = keyof typeof writes;
+type AskKind = keyof typeof asks;
 type RouteReadKind = keyof typeof reads;
 type BrowserWriteKind = RouteWriteKind | "send-second-thread";
 
 const isRouteWrite = (kind: string): kind is RouteWriteKind =>
   Object.hasOwn(writes, kind);
+const isAsk = (kind: string): kind is AskKind => Object.hasOwn(asks, kind);
 const isRouteRead = (kind: string): kind is RouteReadKind =>
   Object.hasOwn(reads, kind);
 
 const routeWrites = Object.keys(writes).filter(isRouteWrite);
+const routeAsks = Object.keys(asks).filter(isAsk);
 const routeReads = Object.keys(reads).filter(isRouteRead);
 
 export const isBrowserWrite = (kind: string): kind is BrowserWriteKind =>
@@ -75,14 +89,15 @@ type IndependentRead =
   | "session"
   | "download";
 type PageEvent = "navigation" | "matter-list";
-type WorkflowEvidence = BrowserWriteKind | IndependentRead | PageEvent;
+type BrowserActionKind = BrowserWriteKind | AskKind;
+type WorkflowEvidence = BrowserActionKind | IndependentRead | PageEvent;
 
 // Every registered sequence must end in an independent read after the last
-// browser write, optionally followed by a page transition.
+// browser action, optionally followed by a page transition.
 export type WorkflowSequence =
-  | readonly [BrowserWriteKind, ...WorkflowEvidence[], IndependentRead]
+  | readonly [BrowserActionKind, ...WorkflowEvidence[], IndependentRead]
   | readonly [
-      BrowserWriteKind,
+      BrowserActionKind,
       ...WorkflowEvidence[],
       IndependentRead,
       PageEvent,
@@ -534,6 +549,14 @@ const observeBrowserResponse = (
       inOrder(owner, () => bindWrite(owner, kind, target));
     }
     return kind;
+  }
+  for (const kind of routeAsks) {
+    const ask: AskKinds[string] = asks[kind];
+    if (ask.pattern.test(key)) {
+      owner.boundary += 1;
+      inOrder(owner, () => record(owner, kind));
+      return kind;
+    }
   }
   return undefined;
 };

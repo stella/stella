@@ -18,6 +18,7 @@ export const accessArea = {
     },
     accept: { pattern: /^POST \/v1\/me\/professional-use$/u, domain: null },
   },
+  asks: {},
   reads: {
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
   },
