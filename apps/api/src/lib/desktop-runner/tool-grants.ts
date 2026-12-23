@@ -31,7 +31,6 @@ import {
   desktopRunnerToolGrants,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readCapped } from "@/api/lib/db/read-bounded";
 import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
 import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
@@ -211,22 +210,21 @@ export const admitRunCall = async (
   if (stellaWritesOf(run) === CHAT_LOCAL_RUN_STELLA_WRITES.unasked) {
     return { type: "unasked", run: admitted };
   }
-  const { rows: candidates } = await readCapped(
-    db
+  const stillGoing = db.select({ runId: runs.runId }).from(runs).where(going);
+  let missed: string | undefined;
+  for (let tried = 0; tried < MAX_GRANTS_TRIED; tried += 1) {
+    const [oldest] = await db
       .select({ requestId: grants.requestId })
       .from(grants)
       .where(free)
-      .orderBy(asc(grants.approvedAt), asc(grants.requestId)),
-    MAX_GRANTS_TRIED,
-  );
-  const stillGoing = db.select({ runId: runs.runId }).from(runs).where(going);
-  // A call made at the same moment may use a grant first: try the next one.
-  for (let tried = 0; tried < MAX_GRANTS_TRIED; tried += 1) {
-    const candidate = candidates.at(tried);
-    if (candidate === undefined) {
+      .orderBy(asc(grants.approvedAt), asc(grants.requestId))
+      .limit(1);
+    // A grant that is still free after a missed try was refused by the run's
+    // end, not used by another call, and so would be every other one.
+    if (oldest === undefined || oldest.requestId === missed) {
       break;
     }
-    const { requestId } = candidate;
+    const { requestId } = oldest;
     // audit: skip - run bookkeeping; the MCP server audits the member's call
     const used = await db
       .update(grants)
@@ -236,6 +234,8 @@ export const admitRunCall = async (
     if (used.length > 0) {
       return { type: "approved", requestId, run: admitted };
     }
+    // A call made at the same moment used it first: try the next one.
+    missed = requestId;
   }
   // No grant was free, or the run was told to stop since it was read.
   return (await stillGoing).length > 0

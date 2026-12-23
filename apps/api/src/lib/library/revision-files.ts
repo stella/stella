@@ -22,7 +22,7 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { lockLibraryEdition } from "@/api/lib/db/aggregate-lock";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import type { FileKey } from "@/api/lib/file-key";
 
 import { logicalPartIdAt } from "./logical-part-id";
@@ -161,7 +161,7 @@ const readListedFiles = async ({
   editionId,
   revisionId,
 }: EditionScope & { revisionId: SafeId<"libraryRevision"> }) =>
-  await readCapped(
+  await readBounded(
     tx
       .select({
         sourceFileId: libraryRevisionParts.sourceFileId,
@@ -287,8 +287,8 @@ const listFileOfFirstRevision = async ({
   const { revisionId, parseStatus, source } = first;
   const scope = { tx, organizationId, editionId, revisionId };
   const listed = await readListedFiles(scope);
-  if (listed.rows.length > 0) {
-    return { revisionId, parseStatus, files: listed.rows };
+  if (listed.type === "overflow" || listed.rows.length > 0) {
+    return { revisionId, parseStatus, listed };
   }
   const sourceFileId = createSafeId<"librarySourceFile">();
   const logicalPartId = logicalPartIdAt(0);
@@ -328,7 +328,7 @@ const listFileOfFirstRevision = async ({
   return {
     revisionId,
     parseStatus,
-    files: (await readListedFiles(scope)).rows,
+    listed: await readListedFiles(scope),
   };
 };
 
@@ -380,7 +380,7 @@ export const readEditionFiles = async ({
   const revisionId = activeRevisionId ?? latest?.id ?? first.revisionId;
   const scope = { tx, organizationId, editionId, revisionId };
   const listed = await readListedFiles(scope);
-  if (listed.type === "partial") {
+  if (first.listed.type === "overflow" || listed.type === "overflow") {
     return { type: "incomplete" };
   }
   const { rows } = listed;
@@ -392,7 +392,7 @@ export const readEditionFiles = async ({
   // one listed its file may be without it.
   const missing =
     first.parseStatus === "ready"
-      ? first.files.filter(
+      ? first.listed.rows.filter(
           ({ sha256Hex }) => !rows.some((row) => row.sha256Hex === sha256Hex),
         )
       : [];
