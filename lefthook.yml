@@ -62,6 +62,14 @@ pre-commit:
       glob: "{.agents/skills,.ai/local-skills,.ai/shared/skills,.claude/skills}/**"
       files: bun scripts/precommit-paths.ts
       run: bash scripts/check-ai-skill-sources.sh
+    ui-api:
+      glob: "packages/ui/{package.json,src/**}"
+      files: bun scripts/precommit-paths.ts
+      run: bun scripts/ui-api-snapshot.ts
+    result-boundary:
+      glob: "{apps,packages}/**/*.{ts,tsx}"
+      files: bun scripts/precommit-paths.ts
+      run: bun scripts/check-result-boundary-enrolment.ts
     workflows:
       glob: "{.github/workflows/*.{yml,yaml},.github/actions/**/*.{yml,yaml}}"
       files: bun scripts/precommit-paths.ts
