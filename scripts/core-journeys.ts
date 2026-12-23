@@ -78,7 +78,7 @@ type SecondRun =
   | { status: "read"; passed: ReadonlySet<string> };
 
 /** The journeys that passed in the second run's Playwright JSON report. */
-const parseSecondRun = (file: JsonFile): SecondRun => {
+export const parseSecondRun = (file: JsonFile): SecondRun => {
   if (file.status !== "read") {
     return { status: file.status === "missing" ? "none" : "unreadable" };
   }
