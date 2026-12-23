@@ -18,7 +18,6 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { activeChatRunsOptions } from "@/features/chat/active-runs";
 import { chatKeys } from "@/features/chat/chat-query-contract";
-import { endSharedChatThreadOnDevice } from "@/features/chat/chat-runtime-registry";
 import { readCachedChatThread } from "@/features/chat/queries";
 import {
   captureSessionQueryOwner,
@@ -288,10 +287,13 @@ export const useUserEventRefreshes = ({
   // Shared chats the reader has cached: an active (open) thread that still
   // exists re-reads so a revoked share leaves the screen and device cache
   // immediately; an already-ended thread is not refetched again; an inactive
-  // shared thread and all its sibling cached reads and runtime are evicted.
+  // shared thread drops its cached messages so reopening re-reads the server,
+  // without treating it as ended (drafts, attachments, and consult state stay
+  // intact until the server confirms sharing ended).
   const sharedChatThreads = (): UserEventRefresh[] => {
     const activeSharedRefreshes: UserEventRefresh[] = [];
-    for (const query of queryClient.getQueryCache().findAll({
+    const queryCache = queryClient.getQueryCache();
+    for (const query of queryCache.findAll({
       queryKey: chatKeys.threads(organizationId),
     })) {
       const entry = readCachedChatThread(query, organizationId);
@@ -304,12 +306,7 @@ export const useUserEventRefreshes = ({
       if (query.getObserversCount() > 0) {
         activeSharedRefreshes.push({ queryKey: query.queryKey });
       } else {
-        endSharedChatThreadOnDevice({
-          activeOrganizationId: organizationId,
-          keepMainQuery: false,
-          queryClient,
-          threadRef: entry.threadRef,
-        });
+        queryCache.remove(query);
       }
     }
     return activeSharedRefreshes;

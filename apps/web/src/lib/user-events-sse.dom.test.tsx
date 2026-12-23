@@ -236,7 +236,7 @@ test("a chat read or pin change refreshes the chat lists only", async () => {
   expect(view.isStale(view.contactsList)).toBe(false);
 });
 
-test("a chat-threads change refreshes active shared chats, skips already-ended ones, evicts inactive shared chats with all sibling reads, and leaves owned chats fresh", async () => {
+test("a chat-threads change refreshes active shared chats, skips already-ended ones, drops inactive shared chat caches without wiping their drafts or consult state, and leaves owned chats fresh", async () => {
   const view = mount();
   const openSharedId = toChatThreadId("shared-open");
   const endedSharedId = toChatThreadId("shared-ended");
@@ -264,41 +264,7 @@ test("a chat-threads change refreshes active shared chats, skips already-ended o
     allowMissingThread: true,
     contextKind: "plain",
   });
-  const closedRewriteKey = chatKeys.messageRewrite(
-    ORGANIZATION,
-    closedSharedRef,
-    "m-2",
-    "rw-1",
-  );
-  const closedRecapKey = chatKeys.recap(ORGANIZATION, closedSharedRef, "m-2");
-  const closedPromptsKey = chatKeys.suggestedPrompts(
-    ORGANIZATION,
-    closedSharedRef,
-    "m-2",
-  );
-  const closedSnapshotKey = chatKeys.answerSnapshot({
-    activeOrganizationId: ORGANIZATION,
-    userId: USER,
-    threadId: closedSharedId,
-    messageId: "m-2",
-    revision: 1,
-  });
-  const closedHistoryKey = chatKeys.answerHistory({
-    activeOrganizationId: ORGANIZATION,
-    userId: USER,
-    threadId: closedSharedId,
-    messageId: "m-2",
-    revision: 1,
-  });
-  const closedTitleKey = chatKeys.threadTitle(ORGANIZATION, {
-    threadId: closedSharedId,
-  });
   const closedThreadKey = getChatThreadKey(closedSharedRef);
-  const closedLimitReminderKey = chatKeys.limitReminder(
-    ORGANIZATION,
-    USER,
-    closedThreadKey,
-  );
   const ownedKey = chatKeys.thread(ORGANIZATION, {
     scope: "global",
     threadId: ownedId,
@@ -321,29 +287,17 @@ test("a chat-threads change refreshes active shared chats, skips already-ended o
     threadExists: true,
     messages: [{ id: "m-2" }],
   });
-  for (const siblingKey of [
-    closedRewriteKey,
-    closedRecapKey,
-    closedPromptsKey,
-    closedSnapshotKey,
-    closedHistoryKey,
-    closedTitleKey,
-    closedLimitReminderKey,
-  ]) {
-    view.queryClient.setQueryData(siblingKey, { cached: true });
-  }
   setChatConsult(closedSharedRef, { workers: [] });
+  const attachment = {
+    type: "file" as const,
+    id: "att-1",
+    file: new File(["x"], "brief.docx"),
+    filename: "brief.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  };
   useChatDraftStore.getState().setDraft(closedThreadKey, {
-    attachments: [
-      {
-        type: "file",
-        id: "att-1",
-        file: new File(["x"], "brief.docx"),
-        filename: "brief.docx",
-        mimeType:
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      },
-    ],
+    attachments: [attachment],
     doc: {
       type: "doc",
       content: [
@@ -391,21 +345,15 @@ test("a chat-threads change refreshes active shared chats, skips already-ended o
     expect(openQueryFn).toHaveBeenCalledTimes(1);
     expect(endedQueryFn).toHaveBeenCalledTimes(0);
     expect(view.isStale(ownedKey)).toBe(false);
+    // Cached messages are dropped so reopening re-reads the server, while
+    // drafts, attachments, and consult state stay intact because a generic
+    // chat-threads event does not confirm sharing ended.
     expect(view.queryClient.getQueryData(closedSharedKey)).toBeUndefined();
-    expect(view.queryClient.getQueryData(closedRewriteKey)).toBeUndefined();
-    expect(view.queryClient.getQueryData(closedRecapKey)).toBeUndefined();
-    expect(view.queryClient.getQueryData(closedPromptsKey)).toBeUndefined();
-    expect(view.queryClient.getQueryData(closedSnapshotKey)).toBeUndefined();
-    expect(view.queryClient.getQueryData(closedHistoryKey)).toBeUndefined();
-    expect(view.queryClient.getQueryData(closedTitleKey)).toBeUndefined();
-    expect(
-      view.queryClient.getQueryData(closedLimitReminderKey),
-    ).toBeUndefined();
-    expect(takeChatConsult(closedSharedRef)).toBeNull();
+    expect(takeChatConsult(closedSharedRef)).toEqual({ workers: [] });
     const preservedDraft = useChatDraftStore
       .getState()
       .getDraft(closedThreadKey);
-    expect(preservedDraft?.attachments).toEqual([]);
+    expect(preservedDraft?.attachments).toEqual([attachment]);
     expect(preservedDraft?.doc).toEqual({
       type: "doc",
       content: [
@@ -418,6 +366,7 @@ test("a chat-threads change refreshes active shared chats, skips already-ended o
   } finally {
     unsubOpen();
     unsubEnded();
+    setChatConsult(closedSharedRef, null);
     useChatDraftStore.getState().clearDraft(closedThreadKey);
   }
 });

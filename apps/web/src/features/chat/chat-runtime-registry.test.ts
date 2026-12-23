@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as v from "valibot";
@@ -20,12 +20,14 @@ import {
   type ChatRunTarget,
   isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
+import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { recordBrowserTurnLevel } from "@/features/chat/browser-control/browser-approval-state";
+import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
 import {
   createChatRuntime,
@@ -36,6 +38,7 @@ import {
   __resetChatRequestStateForTests,
   acquireChatRuntime,
   currentChatRuntime,
+  endSharedChatThreadOnDevice,
   showLocalChatMessages,
   showOlderChatMessages,
   showReadChatMessages,
@@ -65,6 +68,8 @@ import {
   nextChatThreadTick,
 } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
 const previousFetch = globalThis.fetch;
@@ -846,5 +851,137 @@ describe("a local run's question", () => {
         messages: live.messages,
       }),
     );
+  });
+});
+
+describe("endSharedChatThreadOnDevice", () => {
+  test("strips mention chips from the draft even when there are no attachments, while keeping typed and pasted text", () => {
+    const queryClient = new QueryClient();
+    const threadKey = getChatThreadKey(threadRef);
+    useChatDraftStore.getState().setDraft(threadKey, {
+      attachments: [],
+      doc: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              { type: "text", text: "Follow up on " },
+              {
+                type: "mention",
+                attrs: {
+                  id: "ent-revoked-42",
+                  label: "Revoked Matter Memo.docx",
+                  kind: "entity",
+                },
+              },
+              { type: "text", text: " — " },
+              {
+                type: "pastedText",
+                attrs: {
+                  text: "Pasted clause text",
+                  label: "Pasted 18 characters",
+                  source: "clipboard",
+                },
+              },
+            ],
+          },
+        ],
+      },
+      updatedAt: 42,
+    });
+    try {
+      endSharedChatThreadOnDevice({
+        activeOrganizationId,
+        keepMainQuery: false,
+        queryClient,
+        threadRef,
+      });
+
+      const preserved = useChatDraftStore.getState().getDraft(threadKey);
+      expect(preserved).not.toBeNull();
+      expect(preserved?.attachments).toEqual([]);
+      const serialized = JSON.stringify(preserved?.doc);
+      expect(serialized).not.toContain("mention");
+      expect(serialized).not.toContain("ent-revoked-42");
+      expect(serialized).not.toContain("Revoked Matter Memo.docx");
+      expect(serialized).toContain("Follow up on");
+      expect(serialized).toContain("Pasted clause text");
+    } finally {
+      useChatDraftStore.getState().clearDraft(threadKey);
+      queryClient.clear();
+    }
+  });
+
+  test("removes every cached variant of the ended thread across contextKind, allowMissingThread, and scope except the observed empty ended notice", () => {
+    const queryClient = new QueryClient();
+    const activeEndedKey = chatKeys.thread(activeOrganizationId, {
+      ...threadRef,
+      allowMissingThread: true,
+      contextKind: "active-file",
+    });
+    const stalePlainKey = chatKeys.thread(activeOrganizationId, {
+      ...threadRef,
+      allowMissingThread: true,
+      contextKind: "plain",
+    });
+    const strictKey = chatKeys.thread(activeOrganizationId, {
+      ...threadRef,
+      allowMissingThread: false,
+      contextKind: "plain",
+    });
+    const workspaceScopeKey = chatKeys.thread(activeOrganizationId, {
+      scope: "workspace",
+      workspaceId: "ws-other",
+      threadId: threadRef.threadId,
+      allowMissingThread: true,
+      contextKind: "plain",
+    });
+
+    queryClient.setQueryData(activeEndedKey, {
+      access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+      threadExists: false,
+      messages: [],
+    });
+    const activeObserver = new QueryObserver(queryClient, {
+      queryKey: activeEndedKey,
+      queryFn: async () => ({
+        access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+        threadExists: false,
+        messages: [],
+      }),
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    const unsub = activeObserver.subscribe(() => undefined);
+
+    const revokedPayload = {
+      access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+      threadExists: true,
+      messages: [{ id: "revoked-msg-1" }],
+    };
+    queryClient.setQueryData(stalePlainKey, revokedPayload);
+    queryClient.setQueryData(strictKey, revokedPayload);
+    queryClient.setQueryData(workspaceScopeKey, revokedPayload);
+
+    try {
+      endSharedChatThreadOnDevice({
+        activeOrganizationId,
+        keepMainQuery: true,
+        queryClient,
+        threadRef,
+      });
+
+      expect(queryClient.getQueryData(activeEndedKey)).toEqual({
+        access: { type: CHAT_THREAD_ACCESS_TYPE.participant, role: "view" },
+        threadExists: false,
+        messages: [],
+      });
+      expect(queryClient.getQueryData(stalePlainKey)).toBeUndefined();
+      expect(queryClient.getQueryData(strictKey)).toBeUndefined();
+      expect(queryClient.getQueryData(workspaceScopeKey)).toBeUndefined();
+    } finally {
+      unsub();
+      queryClient.clear();
+    }
   });
 });

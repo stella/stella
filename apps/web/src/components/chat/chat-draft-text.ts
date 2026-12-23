@@ -19,19 +19,50 @@ const inlineTextOfDraftNode = (node: JSONContent): string => {
   if (node.type === "mention") {
     return "";
   }
+  if (node.type === "pastedText") {
+    return typeof node.attrs?.text === "string" ? node.attrs.text : "";
+  }
   return (node.content ?? []).map(inlineTextOfDraftNode).join("");
 };
 
+const pastedTextAttachmentsOfDoc = (doc: JSONContent): string[] => {
+  const raw: unknown = doc.attrs?.pastedTextAttachments;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const texts: string[] = [];
+  for (const item of raw) {
+    if (
+      typeof item === "object" &&
+      item !== null &&
+      "text" in item &&
+      typeof item.text === "string" &&
+      item.text.trim().length > 0
+    ) {
+      texts.push(item.text);
+    }
+  }
+  return texts;
+};
+
 /**
- * Plain text the user typed into a composer draft (`JSONContent`), omitting
- * mention chips so revoked-share references are not carried over.
+ * Plain text the user typed or pasted into a composer draft (`JSONContent`),
+ * omitting mention chips so revoked-share references are not carried over.
  */
 export const chatDraftDocPlainText = (doc: JSONContent): string => {
   const blocks = doc.content ?? [];
-  if (blocks.length === 0) {
-    return inlineTextOfDraftNode(doc).trim();
+  const body =
+    blocks.length === 0
+      ? inlineTextOfDraftNode(doc).trim()
+      : blocks.map(inlineTextOfDraftNode).join("\n").trim();
+  const pasted = pastedTextAttachmentsOfDoc(doc);
+  if (pasted.length === 0) {
+    return body;
   }
-  return blocks.map(inlineTextOfDraftNode).join("\n").trim();
+  return [body, ...pasted]
+    .filter((part) => part.length > 0)
+    .join("\n")
+    .trim();
 };
 
 /** Marks whose text reads the same without them. */

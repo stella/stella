@@ -8,7 +8,10 @@ import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-req
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { maxOf } from "@stll/collections";
 
-import { chatDraftDocPlainText } from "@/components/chat/chat-draft-text";
+import {
+  chatDraftDocPlainText,
+  chatDraftTextContent,
+} from "@/components/chat/chat-draft-text";
 import {
   isChatTurnInFlight,
   openMemberWaitKeys,
@@ -48,8 +51,9 @@ import {
   invalidateChatThread,
   invalidateChatThreadLists,
   localRunnersOptions,
-  matchesChatThread,
+  matchesChatThreadAcrossScopes,
   nextChatThreadTick,
+  readCachedChatThread,
 } from "./queries";
 import type { ChatThreadFetched, ChatThreadTick } from "./queries";
 
@@ -1108,10 +1112,18 @@ export const endSharedChatThreadOnDevice = ({
   const draftStore = useChatDraftStore.getState();
   const draft = draftStore.getDraft(threadKey);
   if (draft !== null) {
-    if (chatDraftDocPlainText(draft.doc).length > 0) {
-      if (draft.attachments.length > 0) {
-        draftStore.setDraft(threadKey, { ...draft, attachments: [] });
-      }
+    const plainText = chatDraftDocPlainText(draft.doc);
+    if (plainText.length > 0) {
+      draftStore.setDraft(threadKey, {
+        attachments: [],
+        doc: {
+          type: "doc",
+          content: [
+            { type: "paragraph", content: chatDraftTextContent(plainText) },
+          ],
+        },
+        updatedAt: draft.updatedAt,
+      });
     } else {
       draftStore.clearDraft(threadKey);
     }
@@ -1122,18 +1134,28 @@ export const endSharedChatThreadOnDevice = ({
     if (key.at(0) !== "chat" || key.at(1) !== activeOrganizationId) {
       continue;
     }
-    const isMainThreadQuery =
-      parseChatThreadQueryKey(key, activeOrganizationId) !== null;
-    if (matchesChatThread(key, threadRef)) {
-      if (keepMainQuery && isMainThreadQuery) {
-        continue;
+    if (matchesChatThreadAcrossScopes(key, threadId)) {
+      const isMainThreadQuery =
+        parseChatThreadQueryKey(key, activeOrganizationId) !== null;
+      if (keepMainQuery && isMainThreadQuery && query.getObserversCount() > 0) {
+        const entry = readCachedChatThread(query, activeOrganizationId);
+        if (
+          entry !== null &&
+          !entry.data.threadExists &&
+          entry.data.messages.length === 0
+        ) {
+          continue;
+        }
       }
       cache.remove(query);
       continue;
     }
     const matchesTitle = key.at(2) === "thread-title" && key.at(4) === threadId;
+    const limitReminderTarget = key.at(4);
     const matchesLimitReminder =
-      key.at(3) === "limit-reminder" && key.at(4) === threadKey;
+      key.at(3) === "limit-reminder" &&
+      typeof limitReminderTarget === "string" &&
+      limitReminderTarget.endsWith(`:${threadId}`);
     const matchesPerUserThreadRead =
       (key.at(3) === "answer" ||
         key.at(3) === "queue" ||
