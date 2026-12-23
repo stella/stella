@@ -25,7 +25,10 @@ import {
   DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
 } from "@stll/api-contract/chat-docx-suggestions";
-import type { ChatLocalRunWebSearch } from "@stll/api-contract/chat-run-target";
+import type {
+  ChatLocalRunStellaWrites,
+  ChatLocalRunWebSearch,
+} from "@stll/api-contract/chat-run-target";
 import {
   CHAT_THREAD_CONTEXT_MODE,
   type ChatThreadContextMode,
@@ -638,6 +641,8 @@ export type ChatPromptTarget =
       type: "local_run";
       /** How the agent's own web search runs at the turn's permission level. */
       webSearch: ChatLocalRunWebSearch;
+      /** How stella's write tools run at the turn's permission level. */
+      stellaWrites: ChatLocalRunStellaWrites;
       /** The skill tools its stella MCP server serves it (`local-run-skills.ts`). */
       skillTools: readonly LocalRunSkillTool[];
     };
@@ -663,8 +668,14 @@ const LOCAL_RUN_WEB_SEARCH = {
 const localRunCapabilities = (webSearch: ChatLocalRunWebSearch) =>
   `WHAT YOU CAN DO: You run with your own tools on the member's computer. You can read and change the files in your working folder and run commands. ${LOCAL_RUN_WEB_SEARCH[webSearch]} stella's own tools (matters, documents, tasks, contacts, case law and legislation) reach you from the stella MCP server; use them for anything in the member's stella workspace. Your permission setting decides what you do without asking; when you ask for approval, stella shows the request to the member.`;
 
-const LOCAL_RUN_WRITES =
-  "WRITES: Changes to stella data (matters, documents, tasks, contacts) go through the stella MCP server's write tools, and the member approves each one before it runs. Never state or imply a change was made until its tool returns success; a pending approval is not a completed action.";
+const LOCAL_RUN_STELLA_WRITES = {
+  asks: "and each one waits for the member's approval, which shows them the tool and its arguments",
+  unasked:
+    "which run without asking at the current permission setting; a step a tool refuses until a person confirms it is the member's to do, so hand it to them",
+} as const satisfies Record<ChatLocalRunStellaWrites, string>;
+
+const localRunWrites = (stellaWrites: ChatLocalRunStellaWrites) =>
+  `WRITES: Changes to stella data (matters, documents, tasks, contacts) go through the stella MCP server's write tools, ${LOCAL_RUN_STELLA_WRITES[stellaWrites]}. Never state or imply a change was made until its tool returns success; a pending approval is not a completed action.`;
 
 const LOCAL_RUN_EXTERNAL_FACT_SOURCING =
   "EXTERNAL-FACT SOURCING: Ground factual answers in a source. Use stella's case-law and legislation tools for law they hold, and the web for everything else, reading the pages when snippets are short or contradict. Answer from your own knowledge only when no source helps, and say so plainly.";
@@ -676,16 +687,20 @@ const LOCAL_RUN_EXTERNAL_FACT_SOURCING =
  * chat's web-search switch, skill loading or subagents): the agent has none
  * of them, and its own web search follows the permission level.
  */
-const buildLocalRunCoreRuleSections = (
-  webSearch: ChatLocalRunWebSearch,
-): readonly string[] => [
+const buildLocalRunCoreRuleSections = ({
+  webSearch,
+  stellaWrites,
+}: Pick<
+  Extract<ChatPromptTarget, { type: "local_run" }>,
+  "webSearch" | "stellaWrites"
+>): readonly string[] => [
   LOCAL_RUN_IDENTITY,
   localRunCapabilities(webSearch),
   SOURCE_AUTHORITY_RULE,
   TRUTHFULNESS_RULE,
   FINISHED_WORK_RULE,
   TOOL_FAILURE_RECOVERY_RULE,
-  LOCAL_RUN_WRITES,
+  localRunWrites(stellaWrites),
   FRESH_DATA_RULE,
   LOCAL_RUN_EXTERNAL_FACT_SOURCING,
   DOCX_REVIEW_TAGS_RULE,
@@ -4154,7 +4169,7 @@ const buildPromptParts = ({
     joinPromptSections(
       promptTarget.type === "local_run"
         ? [
-            ...buildLocalRunCoreRuleSections(promptTarget.webSearch),
+            ...buildLocalRunCoreRuleSections(promptTarget),
             localRunSkillCatalog?.builtIn ?? "",
           ]
         : [

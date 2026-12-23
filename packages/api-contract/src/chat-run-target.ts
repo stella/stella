@@ -174,6 +174,46 @@ export const CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS = {
   Record<DesktopRunnerApprovalMode, ChatLocalRunWebSearch>
 >;
 
+/** How a write to stella data runs at a permission level. */
+export const CHAT_LOCAL_RUN_STELLA_WRITES = {
+  asks: "asks",
+  unasked: "unasked",
+} as const;
+export type ChatLocalRunStellaWrites =
+  (typeof CHAT_LOCAL_RUN_STELLA_WRITES)[keyof typeof CHAT_LOCAL_RUN_STELLA_WRITES];
+
+/**
+ * stella's write tools follow the permission level: the member approves each
+ * one except in full auto. Which tools write is each tool's own MCP
+ * `readOnlyHint`; the adapters configure each harness from this table and the
+ * turn's prompt tells the agent the same.
+ */
+export const CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS = {
+  codex: {
+    // Codex never runs in plan.
+    plan: CHAT_LOCAL_RUN_STELLA_WRITES.asks,
+    ask: CHAT_LOCAL_RUN_STELLA_WRITES.asks,
+    auto: CHAT_LOCAL_RUN_STELLA_WRITES.asks,
+    full_auto: CHAT_LOCAL_RUN_STELLA_WRITES.unasked,
+  },
+  "claude-code": {
+    plan: CHAT_LOCAL_RUN_STELLA_WRITES.asks,
+    ask: CHAT_LOCAL_RUN_STELLA_WRITES.asks,
+    auto: CHAT_LOCAL_RUN_STELLA_WRITES.asks,
+    full_auto: CHAT_LOCAL_RUN_STELLA_WRITES.unasked,
+  },
+  // Antigravity runs in neither plan nor full auto.
+  antigravity: {
+    plan: CHAT_LOCAL_RUN_STELLA_WRITES.asks,
+    ask: CHAT_LOCAL_RUN_STELLA_WRITES.asks,
+    auto: CHAT_LOCAL_RUN_STELLA_WRITES.asks,
+    full_auto: CHAT_LOCAL_RUN_STELLA_WRITES.asks,
+  },
+} as const satisfies Record<
+  ChatLocalRunHarness,
+  Record<DesktopRunnerApprovalMode, ChatLocalRunStellaWrites>
+>;
+
 /**
  * The most an organization lets a local run do without asking. Until an
  * administrator lowers it every mode is allowed, so a new setting changes

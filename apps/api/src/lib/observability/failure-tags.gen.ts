@@ -625,6 +625,7 @@ export const FAILURE_TAGS = [
   "StandalonePublisherProbeDeferred",
   "StartRuntimeError",
   "StatuteSlugPageError",
+  "StellaToolsError",
   "StoreUnavailableError",
   "StoredAstDegradedError",
   "StoredCorpusValidationError",

@@ -114,6 +114,8 @@ type Asked = {
   /** The tool asked about, for a harness that asks about any. */
   tool?: { name: string; input: Record<string, unknown> };
 };
+const STELLA_TOOL = "save_document";
+
 type Drive = (call: Asked) => {
   turn: HarnessTurn;
   answers: unknown[];
@@ -149,6 +151,7 @@ const claude: Drive = ({ opened, asked, suggestions = [], tool }) => {
     sessionId: harnessSessionId("session-1"),
     continuation: { type: "fresh" },
     unavailable: [],
+    unaskedStellaTools: new Set(),
   });
   const use = {
     id: "use-1",
@@ -179,7 +182,7 @@ const claude: Drive = ({ opened, asked, suggestions = [], tool }) => {
 };
 
 const codex =
-  (asks: "command" | "file_change"): Drive =>
+  (asks: "command" | "file_change" | "stella_tool"): Drive =>
   ({ opened, asked, cwd, grantRoot, command = "cat asked", more = {} }) => {
     const answers: unknown[] = [];
     const session = new CodexTurnSession({
@@ -218,7 +221,32 @@ const codex =
         changes: changes(files),
       });
     };
-    if (asks === "command") {
+    const callStella = (files: readonly string[]) => {
+      session.handlers.notification("item/started", {
+        ...turn,
+        item: {
+          type: "mcpToolCall",
+          id: target.itemId,
+          server: "stella",
+          tool: STELLA_TOOL,
+          arguments: { files },
+          status: "inProgress",
+        },
+      });
+    };
+    if (asks === "stella_tool") {
+      callStella(opened);
+      session.handlers.request(1, "mcpServer/elicitation/request", {
+        ...turn,
+        serverName: "stella",
+        message: `Allow the stella MCP server to run tool "${STELLA_TOOL}"?`,
+        _meta: {
+          codex_approval_kind: "mcp_tool_call",
+          tool_name: STELLA_TOOL,
+          tool_params: { files: asked },
+        },
+      });
+    } else if (asks === "command") {
       session.handlers.notification("item/started", {
         ...turn,
         item: {
@@ -255,7 +283,9 @@ const codex =
     return {
       turn: session.turn(),
       answers,
-      change: asks === "file_change" ? patch : null,
+      change: { command: null, file_change: patch, stella_tool: callStella }[
+        asks
+      ],
       stop: () => {
         session.abandon();
       },
@@ -627,6 +657,92 @@ describe.each(ADAPTERS)("an answer to an approval of $name", ({ drive }) => {
     } finally {
       rmSync(link, { force: true });
     }
+  });
+});
+
+describe("an answer to an approval of a stella tool", () => {
+  const files = ["a.md"];
+  const shownCall = (events: readonly HarnessEvent[]) => {
+    const last = events.at(-1);
+    return last?.type === "approval.requested" ? last.request : null;
+  };
+
+  test("in Codex is not given to a call with other arguments by then", async () => {
+    const changing = (meanwhile: readonly string[]) => {
+      const asked = codex("stella_tool")({
+        opened: files,
+        asked: files,
+        cwd: WORKSPACE,
+      });
+      return {
+        asked,
+        done: answered(asked, "approve", () => asked.change?.(meanwhile)),
+      };
+    };
+    const same = changing(files);
+    const { events } = await same.done;
+    expect(shownCall(events)).toMatchObject({
+      kind: "mcp_tool",
+      toolCall: { name: STELLA_TOOL, input: { files } },
+      lasting: null,
+    });
+    expect(same.asked.answers).toEqual([
+      { action: "accept", content: null, _meta: null },
+    ]);
+
+    const other = changing(["a.md", "b.md"]);
+    const { after } = await other.done;
+    expect(other.asked.answers).toEqual([
+      { action: "decline", content: null, _meta: null },
+    ]);
+    expect(after).toContainEqual({
+      type: "notice",
+      notice: { kind: "approval_changed" },
+    });
+    expect(after.at(-1)).toMatchObject({ closed: "withdrawn" });
+  });
+
+  test("in Codex is not asked for a call other than the announced one", async () => {
+    const { turn, answers, stop } = codex("stella_tool")({
+      opened: files,
+      asked: ["b.md"],
+      cwd: WORKSPACE,
+    });
+    const events = await untilAsked(turn);
+    stop();
+    expect(events.at(-1)).toEqual({
+      type: "notice",
+      notice: { kind: "approval_not_shown" },
+    });
+    expect(answers).toEqual([
+      { action: "decline", content: null, _meta: null },
+    ]);
+  });
+
+  test("in Claude Code runs the arguments on the card, whatever the call opened with", async () => {
+    const input = { files: ["b.md"] };
+    const asked = claude({
+      opened: files,
+      asked: [],
+      cwd: WORKSPACE,
+      tool: { name: `mcp__stella__${STELLA_TOOL}`, input },
+      suggestions: [
+        {
+          type: "addRules",
+          behavior: "allow",
+          destination: "session",
+          rules: [{ toolName: `mcp__stella__${STELLA_TOOL}` }],
+        },
+      ],
+    });
+    const { events } = await answered(asked, "approve");
+    expect(shownCall(events)).toMatchObject({
+      kind: "mcp_tool",
+      toolCall: { name: STELLA_TOOL, input },
+      grants: [],
+      options: [{ decision: "approve" }, { decision: "deny" }],
+    });
+    expect(asked.answers).toEqual([{ behavior: "allow", updatedInput: input }]);
   });
 });
 
