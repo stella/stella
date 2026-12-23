@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
 import { EML_MIME_TYPE, MSG_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { REALTIME_EVENT_TYPE } from "@stll/api-contract/realtime-events";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -17,6 +18,7 @@ import {
   reportUploadedMailJobFailure,
 } from "@/api/lib/email/inbound/upload-queue";
 import type { observeFailure } from "@/api/lib/observability/observe-failure";
+import type { broadcast } from "@/api/lib/sse";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -93,7 +95,28 @@ describe("uploaded mail filing job", () => {
   const readFile = async () =>
     testScannedFile({ bytes, mimeType: EML_MIME_TYPE });
 
+  test.each(["filed", "duplicate"] as const)(
+    "announces a %s result only to the filing workspace, without message data",
+    async (status) => {
+      const broadcastEvent = mock<typeof broadcast>(() => {});
+      await processUploadedMailJob({
+        data,
+        database,
+        readFile,
+        fileMail: async () => Result.ok({ ...FILED, status }),
+        broadcastEvent,
+      });
+      expect(broadcastEvent.mock.calls).toEqual([
+        [
+          scope.workspaceId,
+          { type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED },
+        ],
+      ]);
+    },
+  );
+
   test("an attempt that cannot reach the database rejects so BullMQ retries", async () => {
+    const broadcastEvent = mock<typeof broadcast>(() => {});
     expect(
       await rejectionOf(
         processUploadedMailJob({
@@ -101,21 +124,26 @@ describe("uploaded mail filing job", () => {
           database,
           readFile,
           fileMail: async () => unavailable(),
+          broadcastEvent,
         }),
       ),
     ).toBeInstanceOf(UploadedMailUnavailableError);
+    expect(broadcastEvent).not.toHaveBeenCalled();
   });
 
   test("a permanent refusal is a terminal skip", async () => {
+    const broadcastEvent = mock<typeof broadcast>(() => {});
     expect(
       await processUploadedMailJob({
         data,
         database,
         readFile,
+        broadcastEvent,
         fileMail: async () =>
           Result.ok({ status: "skipped", reason: "no_matter_access" }),
       }),
     ).toEqual({ status: "skipped", reason: "no_matter_access" });
+    expect(broadcastEvent).not.toHaveBeenCalled();
   });
 
   test.each([EML_MIME_TYPE, MSG_MIME_TYPE, DATA_BOX_MESSAGE_MIME_TYPE])(
@@ -128,6 +156,7 @@ describe("uploaded mail filing job", () => {
           database,
           readFile,
           fileMail,
+          broadcastEvent: () => {},
         }),
       ).toEqual(FILED);
       expect(fileMail.mock.calls.at(0)?.[0]).toMatchObject({

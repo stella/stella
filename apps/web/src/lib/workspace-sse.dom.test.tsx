@@ -39,7 +39,8 @@ class FakeEventSource extends EventTarget {
 }
 Object.assign(globalThis, { EventSource: FakeEventSource });
 
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, render, waitFor } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, QueryObserver } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
@@ -54,6 +55,8 @@ const { sessionOptions } = await import("@/lib/auth-query-options");
 const { readQueryResult } = await import("@/lib/errors/query-result");
 const { resourceQueryOptions } =
   await import("@/lib/workspaces/resource-query-options");
+const { correspondenceKeys, CORRESPONDENCE_PAGE_SIZE } =
+  await import("@/lib/workspaces/queries/correspondence");
 const { useWorkspaceSSE } = await import("@/lib/workspace-sse");
 const { runWorkspaceMutation } =
   await import("@/lib/workspaces/workspace-mutation");
@@ -159,6 +162,41 @@ const settleReads = async (client: InstanceType<typeof QueryClient>) => {
       .map(async (query) => await query.promise),
   );
 };
+
+test("a filed upload refreshes an open empty correspondence list only in its own matter", async () => {
+  const { client, reads } = createView();
+  const observeList = (workspaceId: string) => {
+    const queryKey = correspondenceKeys.infinite(
+      workspaceId,
+      CORRESPONDENCE_PAGE_SIZE,
+    );
+    client.setQueryData(queryKey, []);
+    const observer = new QueryObserver(client, {
+      queryKey,
+      queryFn: async () => ["filed message"],
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    return { queryKey, unsubscribe };
+  };
+  const current = observeList(WORKSPACE);
+  const neighbor = observeList("another-workspace");
+  try {
+    await mount(client);
+    const stream = FakeEventSource.opened.at(-1);
+    stream?.open();
+    expect(client.getQueryData(current.queryKey)).toEqual([]);
+    stream?.push({ type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED });
+    await waitFor(() => {
+      expect(client.getQueryData(current.queryKey)).toEqual(["filed message"]);
+    });
+    await settleReads(client);
+    expect(client.getQueryData(neighbor.queryKey)).toEqual([]);
+    expect(reads()).toBe(0);
+  } finally {
+    current.unsubscribe();
+    neighbor.unsubscribe();
+  }
+});
 
 test.each([
   { name: "confirmed" },
