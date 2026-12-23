@@ -22,7 +22,7 @@ on:
       acknowledge_unhealthy_release:
         description: >-
           Promote even though this previous release (for example v1.2.2) is
-          unhealthy, inconclusive or inside its post-release window
+          unhealthy, inconclusive or without a post-release verdict
         required: false
         default: ""
         type: string
@@ -1576,8 +1576,7 @@ jobs:
           bun scripts/release-health.ts gate \
             --previous-release "$RUNNER_TEMP/previous.json" \
             "${verdict_args[@]}" \
-            --acknowledged "$ACKNOWLEDGED" \
-            --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            --acknowledged "$ACKNOWLEDGED"
 
   promote-production:
     # Auto-promote stable releases (vX.Y.Z) to production. Any tag

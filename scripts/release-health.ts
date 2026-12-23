@@ -5,8 +5,8 @@
 // see apps/api/src/lib/observability/release-failures.ts) next to the
 // previous release's, and records a verdict on the GitHub release. The next
 // promotion's gate refuses while the previous release is unhealthy,
-// inconclusive or still inside its window, unless the dispatch acknowledges
-// that release by name.
+// inconclusive or without a verdict, unless the dispatch acknowledges that
+// release by name.
 //
 // Evaluation and gating use files and flags; private record commands call
 // GitHub through the repository's retry wrapper. Its only
@@ -31,8 +31,6 @@ import {
 
 /** How long a promoted release runs before its verdict. */
 const RELEASE_HEALTH_WINDOW_MINUTES = 60;
-/** How long the gate waits for a verdict after the window closes. */
-const VERDICT_GRACE_MINUTES = 30;
 /** A fingerprint the previous release never produced must reach this count. */
 const NEW_FINGERPRINT_MIN_OCCURRENCES = 3;
 /** How far back the previous release's fingerprints are read. */
@@ -452,6 +450,7 @@ const findRegressions = ({
 // --- Verdict ------------------------------------------------------------------
 
 const INCONCLUSIVE_CAUSES = [
+  "runtime_not_started",
   "runtime_unverified",
   "query_failed",
   "result_invalid",
@@ -479,8 +478,28 @@ type ReleaseHealthVerdict =
       readonly cause: InconclusiveCause;
     };
 
+/**
+ * What the runtime check said. `not_started`: it never got a runner, so it says
+ * nothing about the release.
+ */
+type RuntimeEvidence = "verified" | "unverified" | "not_started";
+
+/** The workflow passes the step's outcome, or the reason it gave up. */
+export const readRuntimeEvidence = (
+  outcome: string | undefined,
+): RuntimeEvidence => {
+  switch (outcome) {
+    case "success":
+      return "verified";
+    case "not_started":
+      return "not_started";
+    default:
+      return "unverified";
+  }
+};
+
 type EvaluateOptions = {
-  readonly runtime: "verified" | "unverified";
+  readonly runtime: RuntimeEvidence;
   readonly release: string;
   /** The release the query compared against, or null when there is none. */
   readonly baselineRelease: string | null;
@@ -531,13 +550,13 @@ export const evaluateRelease = ({
         baselineRelease,
       });
       // Preserve application findings even if the independent runtime check fails.
-      if (findings.length === 0 && runtime === "unverified") {
+      if (findings.length === 0 && runtime !== "verified") {
         return {
           verdict: {
             verdict: "inconclusive",
             release,
             checkedAt,
-            cause: "runtime_unverified",
+            cause: `runtime_${runtime}`,
           },
           findings,
         };
@@ -915,12 +934,11 @@ export const writeStoredRecord = ({
 type GateDecision =
   | {
       readonly type: "pass";
-      readonly reason:
-        "no_previous_release" | "healthy" | "acknowledged" | "no_verdict";
+      readonly reason: "no_previous_release" | "healthy" | "acknowledged";
     }
   | {
       readonly type: "refuse";
-      readonly reason: "unhealthy" | "inconclusive" | "window_open";
+      readonly reason: "unhealthy" | "inconclusive" | "no_verdict";
     };
 
 type GateOptions = {
@@ -929,32 +947,30 @@ type GateOptions = {
   readonly verdict: unknown;
   /** The release ref the dispatch acknowledged, or "" when none. */
   readonly acknowledged: string;
-  readonly now: string;
 };
 
 /**
- * Whether the next promotion may proceed. An unhealthy or inconclusive
- * previous release blocks it until a dispatch names that release, and a
- * release still inside its window (plus the time its check needs) blocks it
- * until the verdict exists. A release without a verdict past that point
- * predates the check: its absence was already alerted as a failed run.
+ * Whether the next promotion may proceed. A previous release that is not
+ * recorded as healthy blocks it until a dispatch names that release. A missing
+ * verdict counts as such however old the release is: the check may still be
+ * running, or may never have run.
  */
 export const gatePromotion = ({
   previous,
   verdict,
   acknowledged,
-  now,
 }: GateOptions): GateDecision => {
   if (previous === null) {
     return { type: "pass", reason: "no_previous_release" };
   }
+  const refuseUnlessAcknowledged = (
+    reason: "unhealthy" | "inconclusive" | "no_verdict",
+  ): GateDecision =>
+    acknowledged === previous.tag
+      ? { type: "pass", reason: "acknowledged" }
+      : { type: "refuse", reason };
   if (verdict === null) {
-    const closesAt =
-      instantMs(previous.publishedAt) +
-      (RELEASE_HEALTH_WINDOW_MINUTES + VERDICT_GRACE_MINUTES) * MINUTE_MS;
-    return instantMs(now) < closesAt
-      ? { type: "refuse", reason: "window_open" }
-      : { type: "pass", reason: "no_verdict" };
+    return refuseUnlessAcknowledged("no_verdict");
   }
   if (!isRecord(verdict) || verdict["release"] !== previous.tag) {
     throw new ReleaseHealthError(
@@ -967,9 +983,7 @@ export const gatePromotion = ({
       return { type: "pass", reason: "healthy" };
     case "unhealthy":
     case "inconclusive":
-      return acknowledged === previous.tag
-        ? { type: "pass", reason: "acknowledged" }
-        : { type: "refuse", reason: recorded };
+      return refuseUnlessAcknowledged(recorded);
     default:
       recorded satisfies never;
       throw new ReleaseHealthError("Unhandled verdict");
@@ -988,13 +1002,11 @@ const describeGate = (
       return `${tag} passed its post-release check.`;
     case "acknowledged":
       return `${tag} did not pass its post-release check; the dispatch acknowledged it.`;
-    case "no_verdict":
-      return `${tag} has no post-release verdict; it predates the check.`;
     case "unhealthy":
     case "inconclusive":
       return `${tag} is ${decision.reason} after its post-release check. Read findings with: bun scripts/release-health.ts findings --release ${tag}. Investigate, then re-dispatch Release Artifacts with acknowledge_unhealthy_release=${tag}.`;
-    case "window_open":
-      return `${tag} is still inside its post-release window. Wait for its verdict, or re-dispatch Release Artifacts with acknowledge_unhealthy_release=${tag}.`;
+    case "no_verdict":
+      return `${tag} has no post-release verdict. Wait for its Release health run, or dispatch that workflow if none is running. To promote without a verdict, re-dispatch Release Artifacts with acknowledge_unhealthy_release=${tag}.`;
     default:
       decision satisfies never;
       throw new ReleaseHealthError("Unhandled gate decision");
@@ -1137,7 +1149,7 @@ const run = (argv: readonly string[]): number => {
               ),
             };
       const evaluation = evaluateRelease({
-        runtime: values.runtime === "success" ? "verified" : "unverified",
+        runtime: readRuntimeEvidence(values.runtime),
         release: requireStableRef(required(values.release, "release")),
         baselineRelease: optionalRef(values.previous),
         response: readOptionalJsonFile(values.result),
@@ -1212,7 +1224,6 @@ const run = (argv: readonly string[]): number => {
         previous,
         verdict: readOptionalJsonFile(values.verdict),
         acknowledged: values.acknowledged ?? "",
-        now: required(values.now, "now"),
       });
       const message = describeGate(decision, previous);
       switch (decision.type) {

@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
 import { RELEASE_HEALTH_ASSET } from "./release-health";
 import { sourceLineNumber } from "./source-line-number.ts";
@@ -311,21 +312,28 @@ printf '%s\\n' "\${published#-}"
   });
 });
 
-test("only the requested successful runtime step can clear the release check", () => {
-  const { jobs } = workflow("release-health.yml");
-  const window = job(jobs, "window");
-  const run = stepRun(window, "Verify the deployed runtime");
-  expect(stepRun(window, "Evaluate the release")).toContain(
-    '--runtime "$RUNTIME_OUTCOME"',
-  );
-  expect(window["steps"]).toContainEqual(
-    expect.objectContaining({
-      id: "evaluate",
-      env: expect.objectContaining({
-        RUNTIME_OUTCOME: `\${{ steps.runtime.outcome }}`,
-      }),
-    }),
-  );
+type RuntimeAnswer = {
+  result: "success" | "failure" | "cancelled";
+  step: "success" | "skipped";
+  count: number;
+  /** Seconds the job waits for its runner. */
+  queuedSeconds?: number;
+  /** Seconds the check itself then runs. */
+  runningSeconds?: number;
+  /** The job ends while it still waits: every step of its own is skipped. */
+  neverStarted?: boolean;
+};
+
+/** Runs the workflow's own polling step against a scripted answer. */
+const verifyRuntime = ({
+  result,
+  step,
+  count,
+  queuedSeconds = 0,
+  runningSeconds = 0,
+  neverStarted = false,
+}: RuntimeAnswer) => {
+  const window = job(workflow("release-health.yml").jobs, "window");
   const root = mkdtempSync(path.join(tmpdir(), "release-runtime-"));
   try {
     mkdirSync(path.join(root, "scripts"));
@@ -333,45 +341,173 @@ test("only the requested successful runtime step can clear the release check", (
       path.join(root, "scripts/gh-dispatch-workflow.sh"),
       'printf "%s" "$4" > title\n',
     );
+    writeFileSync(path.join(root, "slept"), "0");
+    writeFileSync(path.join(root, "output"), "");
     writeFileSync(
       path.join(root, "retry.sh"),
       `set -eu
+slept=$(cat slept)
+if (( slept < QUEUED_SECONDS )); then phase=queued
+elif (( slept < QUEUED_SECONDS + RUNNING_SECONDS )); then phase=running
+else phase=completed; fi
 if [[ "$2" == */jobs ]]; then
-  jq -n --arg step "$STEP" '{jobs:[{conclusion:"success",steps:[{name:"Verify release runtime",conclusion:$step}]}]}'
+  jq -n --arg phase "$phase" --arg step "$STEP" --arg result "$RESULT" --arg never "$NEVER_STARTED" '
+    def own($status; $conclusion): [{name:"Checkout",status:$status,conclusion:$conclusion}];
+    {jobs:[{conclusion:(if $phase == "completed" then $result else null end),
+      steps:([{name:"Set up job",status:"completed",conclusion:"success"}] +
+        if $phase == "queued" then [{name:"Set up runner",status:"in_progress",conclusion:null}] + own("pending"; null)
+        elif $phase == "running" then [{name:"Set up runner",status:"completed",conclusion:"success"}] + own("in_progress"; null)
+        elif $never == "true" then own("completed"; "skipped") + [{name:"Verify release runtime",status:"completed",conclusion:"skipped"},{name:"Complete job",status:"completed",conclusion:"success"}]
+        else own("completed"; "success") + [{name:"Verify release runtime",status:"completed",conclusion:$step}] end)}]}'
 else
-  jq -n --arg title "$(cat title)" --arg result "$RESULT" --argjson count "$COUNT" '{workflow_runs:[range($count) | {id:123,display_title:$title,head_branch:"main",event:"workflow_dispatch",status:"completed",conclusion:$result}]}'
+  jq -n --arg title "$(cat title)" --arg phase "$phase" --arg result "$RESULT" --argjson count "$COUNT" '
+    {workflow_runs:[range($count) | {id:123,display_title:$title,head_branch:"main",event:"workflow_dispatch",
+      status:(if $phase == "completed" then "completed" else "in_progress" end),
+      conclusion:(if $phase == "completed" then $result else null end)}]}'
 fi
 `,
     );
-    writeFileSync(path.join(root, "sleep"), "#!/bin/sh\nexit 1\n", {
+    // One clock for the step and its answers: only a sleep moves it.
+    writeFileSync(path.join(root, "date"), "#!/bin/sh\ncat slept\n", {
       mode: 0o755,
     });
-    for (const [result, step, count] of [
-      ["success", "success", "1"],
-      ["failure", "success", "1"],
-      ["success", "skipped", "1"],
-      ["success", "success", "0"],
-      ["success", "success", "2"],
-    ] as const) {
-      const probe = Bun.spawnSync({
-        cmd: ["bash", "-c", run],
-        cwd: root,
-        env: {
-          PATH: `${root}:${process.env["PATH"] ?? ""}`,
-          GH_RETRY_SCRIPT: path.join(root, "retry.sh"),
-          GITHUB_RUN_ID: "1",
-          GITHUB_RUN_ATTEMPT: "2",
-          STORE: "example/store",
-          RESULT: result,
-          STEP: step,
-          COUNT: count,
-        },
-      });
-      expect(probe.exitCode === 0).toBe(
-        result === "success" && step === "success" && count === "1",
-      );
-    }
+    writeFileSync(
+      path.join(root, "sleep"),
+      "#!/usr/bin/env bash\necho $(( $(cat slept) + $1 )) > slept.next && mv slept.next slept\n",
+      { mode: 0o755 },
+    );
+    const probe = Bun.spawnSync({
+      cmd: ["bash", "-c", stepRun(window, "Verify the deployed runtime")],
+      cwd: root,
+      env: {
+        PATH: `${root}:${process.env["PATH"] ?? ""}`,
+        GH_RETRY_SCRIPT: path.join(root, "retry.sh"),
+        GITHUB_OUTPUT: path.join(root, "output"),
+        GITHUB_RUN_ID: "1",
+        GITHUB_RUN_ATTEMPT: "2",
+        STORE: "example/store",
+        RESULT: result,
+        STEP: step,
+        COUNT: String(count),
+        QUEUED_SECONDS: String(queuedSeconds),
+        RUNNING_SECONDS: String(runningSeconds),
+        NEVER_STARTED: String(neverStarted),
+      },
+    });
+    return {
+      verified: probe.exitCode === 0,
+      output: readFileSync(path.join(root, "output"), "utf-8"),
+      slept: Number(readFileSync(path.join(root, "slept"), "utf-8")),
+    };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+};
+
+const NOT_STARTED = "reason=not_started\n";
+const FOREVER_SECONDS = 24 * 60 * 60;
+
+test("only the requested successful runtime step can clear the release check", () => {
+  const window = job(workflow("release-health.yml").jobs, "window");
+  expect(stepRun(window, "Evaluate the release")).toContain(
+    '--runtime "$RUNTIME_OUTCOME"',
+  );
+  expect(window["steps"]).toContainEqual(
+    expect.objectContaining({
+      id: "evaluate",
+      env: expect.objectContaining({
+        RUNTIME_OUTCOME: `\${{ steps.runtime.outputs.reason || steps.runtime.outcome }}`,
+      }),
+    }),
+  );
+  for (const [result, step, count] of [
+    ["success", "success", 1],
+    ["failure", "success", 1],
+    ["success", "skipped", 1],
+    ["success", "success", 2],
+  ] as const) {
+    const answer = verifyRuntime({ result, step, count });
+    expect(answer.verified).toBe(
+      result === "success" && step === "success" && count === 1,
+    );
+    expect(answer.output).toBe("");
+  }
+});
+
+test("waiting for a runner does not use up the time of the check", () => {
+  // Longer than the queue in front of the check holds a job: 30 minutes.
+  const late = {
+    count: 1,
+    queuedSeconds: 40 * 60,
+    runningSeconds: 60,
+  } as const;
+  expect(
+    verifyRuntime({ ...late, result: "success", step: "success" }),
+  ).toMatchObject({
+    verified: true,
+    output: "",
+  });
+  expect(
+    verifyRuntime({ ...late, result: "failure", step: "success" }),
+  ).toMatchObject({
+    verified: false,
+    output: "",
+  });
+});
+
+test("a check that never got a runner says so", () => {
+  const base = { result: "success", step: "success", count: 1 } as const;
+  for (const answer of [
+    verifyRuntime({ ...base, queuedSeconds: FOREVER_SECONDS }),
+    verifyRuntime({ ...base, count: 0 }),
+    verifyRuntime({ ...base, result: "cancelled", neverStarted: true }),
+  ]) {
+    expect(answer).toMatchObject({ verified: false, output: NOT_STARTED });
+  }
+});
+
+test("a check that hangs is unverified within minutes of its start", () => {
+  const queuedSeconds = 10 * 60;
+  const answer = verifyRuntime({
+    result: "success",
+    step: "success",
+    count: 1,
+    queuedSeconds,
+    runningSeconds: FOREVER_SECONDS,
+  });
+  expect(answer).toMatchObject({ verified: false, output: "" });
+  expect(answer.slept).toBeGreaterThan(queuedSeconds);
+  expect(answer.slept - queuedSeconds).toBeLessThanOrEqual(5 * 60);
+});
+
+test("the longest wait and check fit the limits of the step and the job", () => {
+  const { slept } = verifyRuntime({
+    result: "success",
+    step: "success",
+    count: 1,
+    queuedSeconds: 44 * 60,
+    runningSeconds: FOREVER_SECONDS,
+  });
+  const limits = v.parse(
+    v.looseObject({
+      "timeout-minutes": v.number(),
+      steps: v.array(
+        v.looseObject({
+          name: v.optional(v.string()),
+          "timeout-minutes": v.optional(v.number(), 0),
+        }),
+      ),
+    }),
+    job(workflow("release-health.yml").jobs, "window"),
+  );
+  const step = limits.steps.find(
+    ({ name }) => name === "Verify the deployed runtime",
+  );
+  const stepMinutes = step?.["timeout-minutes"] ?? 0;
+  expect(stepMinutes * 60).toBeGreaterThan(slept);
+  // The token the step polls with lives for an hour.
+  expect(stepMinutes).toBeLessThan(60);
+  expect(limits["timeout-minutes"]).toBeGreaterThanOrEqual(
+    limits.steps.reduce((sum, entry) => sum + entry["timeout-minutes"], 0),
+  );
 });
