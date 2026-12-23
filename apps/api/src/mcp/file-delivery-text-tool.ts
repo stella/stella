@@ -76,7 +76,7 @@ export const handleReadFileDeliveryText = (async (
     organizationId: context.organizationId,
     userId: context.userId,
     accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
-    opener: mcpDeliveryOpener(context),
+    opener: { ...mcpDeliveryOpener(context), scopes: null },
     safeDb: context.safeDb,
     signal: context.request?.signal ?? AbortSignal.any([]),
     maxBytes: FILE_DELIVERY_TEXT_MAX_BYTES,

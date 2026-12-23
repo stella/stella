@@ -1526,7 +1526,7 @@ const readDeliveredFile = async ({
     organizationId,
     userId,
     accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
-    opener: mcpDeliveryOpener(context),
+    opener: { ...mcpDeliveryOpener(context), scopes: null },
     safeDb: context.safeDb,
     signal,
   });
