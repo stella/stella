@@ -122,10 +122,11 @@
       "billed": "Billable {duration}",
       "entered": "Entered {duration}",
       "label": "The day against the timesheet",
+      "left": "left to enter",
       "missing": "Recording gaps {duration}",
+      "nothingLeft": "Nothing left to enter",
       "recorded": "Recorded {duration}",
-      "unassigned": "Not yet entered {duration}",
-      "unassignedWithSkipped": "Not yet entered {duration} ({skipped} skipped)",
+      "skipped": "Skipped {duration}",
       "unknown": "unknown"
     },
     "dayNavigation": "Day",
@@ -157,7 +158,6 @@
       },
       "aiDraftProvider": "the AI provider your firm uses, or stella AI's",
       "control": "Nothing is recorded until you press Start recording. Pause, exclude apps or delete any day whenever you like.",
-      "detailsStay": "Window titles, document names and site domains stay on this computer unless they are in a time entry you create or you ask for a stella AI draft",
       "never": {
         "audio": "Sound from the microphone",
         "keystrokes": "Keystrokes or typed text",
@@ -330,7 +330,6 @@
       "emptyPastDay": "No activity was recorded on this day.",
       "entryBilled": "{worked} · bills {billed}",
       "entryNotBilled": "{worked} · not billed",
-      "job": "Turn your recorded work into time entries.",
       "makeEntry": "Make time entry",
       "mattersUnavailable": "Matters unavailable",
       "noMatches": "No work matches your search.",
@@ -763,7 +762,7 @@
     "organizationName": "Organization",
     "pdfSignAppearance": "Signature",
     "pdfSignCertificate": "Signing certificate",
-    "pdfSignDocument": "Document",
+    "pdfSignDetails": "Details",
     "pdfSignDownloadDriver": "Download driver",
     "pdfSignDriverMissing": "A card in a reader needs the {vendor} driver, which is not installed. Install it to sign with that card.",
     "pdfSignDriverNeedsUpdate": "The installed {vendor} driver does not run on this Mac's processor. Install its current version to sign with that card.",
@@ -813,7 +812,6 @@
     "pdfSignExpires": "Valid until",
     "pdfSignInvisible": "Invisible",
     "pdfSignIssuer": "Issued by",
-    "pdfSignMatter": "Matter",
     "pdfSignNoIdentities": "No signing certificate is available in your keychain. Connect your smart card or token, or add your certificate to the keychain.",
     "pdfSignNoIdentitiesCertificateStore": "No signing certificate is available in your certificate store. Connect your smart card or token, or add your certificate to the store.",
     "pdfSignOnToken": "Stored on {tokenLabel}",
@@ -861,7 +859,8 @@
     "cleanup": {
       "description": "Fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
       "descriptionCloud": "stella AI also fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
-      "title": "Clean up with AI"
+      "title": "Clean up with AI",
+      "toldAppKind": "It is told the kind of app, such as email, chat or document, not the app’s name."
     },
     "cleanupInstructions": {
       "description": "How you like your text written, such as a spelling variant or words to avoid. Cleanup follows them where its own rules allow and never changes what you said.",
@@ -1011,7 +1010,7 @@
     },
     "failureKeptInHistory": "The text is in clipboard history.",
     "fix": {
-      "description": "Select the words a dictation got wrong in any app and press {shortcut} to write how they are spelled. stella reads the selection only when you press it.",
+      "description": "Select the wrong words in any app, then press {shortcut} to correct them.",
       "taken": "Another app is using {shortcut}. The Dictate menu of the stella icon offers the same.",
       "title": "Shortcut to fix a dictation"
     },
@@ -1041,10 +1040,10 @@
       "transcription": "Transcription"
     },
     "holdKey": {
-      "description": "Hold it on its own to dictate. A quick tap, or a shortcut that uses it, does nothing.",
+      "description": "Other shortcuts that use this key still work.",
       "openKeyboardSettings": "Open Keyboard settings",
       "right": "Right {key}",
-      "systemResponds": "macOS also responds to {shortcut}, for example by opening the emoji picker. In Keyboard settings, choose “Do Nothing” for this key.",
+      "systemResponds": "macOS uses {shortcut} too, for example for emoji. Set it to “Do Nothing” in Keyboard settings.",
       "title": "Key to hold",
       "unavailable": "stella cannot watch {shortcut} on this computer. Choose another key.",
       "waiting": "stella notices {shortcut} once it has Accessibility access."
@@ -1060,8 +1059,8 @@
         "hold": "Off",
         "holdOrLock": "Press twice"
       },
-      "description": "Press {shortcut} twice quickly to dictate without holding it. Press {shortcut} again to finish, or Esc to cancel.",
-      "descriptionSpace": "Press {shortcut} twice quickly, or hold it and press Space, to dictate without holding it. Press {shortcut} again to finish, or Esc to cancel.",
+      "description": "Press {shortcut} twice, then speak. Press it again to finish, or Esc to cancel.",
+      "descriptionSpace": "Press {shortcut} twice, or hold it and press Space, then speak. Press it again to finish, or Esc to cancel.",
       "title": "Hands-free"
     },
     "language": {
@@ -1172,14 +1171,14 @@
     "removeFailed": "The speech model could not be removed. Try again.",
     "removeModel": "Remove",
     "retype": {
-      "description": "Press {shortcut} to type your last dictation again at the cursor. It is kept only in memory, while it is in clipboard history.",
+      "description": "{shortcut} types it again where your cursor is.",
       "taken": "Another app is using {shortcut}. The Dictate menu of the stella icon offers the same.",
       "title": "Shortcut for the last dictation"
     },
     "settingsUnread": "Your settings could not be loaded.",
     "shortcutTaken": "Another app is using {shortcut}.",
     "sounds": {
-      "description": "Play a short, quiet sound when recording starts and when it stops.",
+      "description": "A short, quiet sound when recording starts and stops.",
       "title": "Sounds"
     },
     "speechBackend": {
@@ -1191,13 +1190,13 @@
     },
     "speechModel": "Speech model",
     "stopPhrases": {
-      "description": "In a hands-free dictation, say one of these phrases and pause to finish. The phrase isn’t typed.",
+      "description": "Say one of these to finish. The phrase isn’t typed.",
       "phrases": "Phrases that finish a dictation",
       "title": "Finish by voice"
     },
     "title": "Dictation",
     "transcribeRecording": {
-      "description": "Turn a dictaphone file, voice memo or meeting recording of up to 4 hours into text.",
+      "description": "Turn a voice memo or a meeting of up to 4 hours into text.",
       "failed": "The window could not be opened. Try again.",
       "open": "Open",
       "title": "Transcribe a recording"
@@ -1336,108 +1335,69 @@
     "takenOverTitle": "Editing moved to another device"
   },
   "onboarding": {
-    "activityBody": "See where your working day went and turn it into draft time entries. You decide what is recorded and what is sent.",
+    "activityBody": "Turn your working day into draft time entries.",
+    "activityDisclosureTitle": "What is recorded and sent",
+    "activityEssentials": "Records which app you use, encrypted on this computer. Never screenshots or keystrokes.",
     "activitySetup": {
-      "aiDrafts": {
-        "allow": "Draft descriptions with stella AI",
-        "body": "stella AI can draft the description of each time entry. Allow it now, or when you first review a day.",
-        "withdraw": "You can withdraw consent at any time in Settings."
-      },
-      "calls": {
-        "body": "Count the time you spend on calls.",
-        "title": "Calls"
-      },
       "details": {
-        "body": "Choose what Activity records. Window titles and document names help you tell matters apart when you review the day.",
-        "browsers": "Browsers record tab titles only once you allow it. Activity asks about each browser the first time it sees it.",
+        "accessibility": "To read window titles",
+        "body": "They make it easier to tell matters apart. They stay on this computer until you use them in a time entry or an AI draft.",
+        "browsers": "Activity asks about each browser separately.",
+        "choiceNotes": {
+          "appNamesOnly": "Such as Microsoft Word",
+          "withDetails": "Such as Lease renewal.docx; on a Mac, also the document’s folder"
+        },
         "choices": {
-          "appNamesOnly": "Record app names only",
-          "withDetails": "Also record window titles and document names"
+          "appNamesOnly": "App names only",
+          "withDetails": "App names and window titles"
         },
         "choose": "Choose one to continue.",
-        "title": "Window titles and documents"
+        "title": "Record window titles too?"
       },
       "screens": {
-        "aiDrafts": "AI drafts",
-        "calls": "Calls",
         "details": "Details",
         "recording": "Overview"
       },
       "starting": "Starting recording…"
     },
     "activityStoryDraft": "Draft",
-    "activityStoryRecordTitle": "Recorded",
-    "activityStoryReviewCaption": "You check the day and choose the matter",
-    "activityStoryReviewTitle": "You review",
-    "activityStorySendCaption": "You choose what leaves this computer",
-    "activityStorySendTitle": "You send",
-    "activityTitle": "Activity, explained",
     "back": "Back",
-    "connectBody": "Sign-in opens in your browser. stella desktop keeps only a device key on this computer.",
+    "connectBody": "Sign-in opens in your browser.",
     "connectConnected": "Connected",
     "connectFailed": "stella desktop could not open your browser. Try again.",
     "connectNotConnected": "Not connected",
     "connectSignIn": "Sign in",
     "connectTitle": "Connect your stella account",
     "connectWaiting": "Finish signing in in your browser. This window updates by itself.",
+    "connectWhy": "See your matters here and save documents straight back to them.",
     "continue": "Continue",
-    "dictationAccessibility": "Lets stella type what you said into the app you are using.",
+    "dictationAccessibility": "To type what you say",
     "dictationDownloadContinues": "You can continue. The download goes on in the background.",
     "dictationFailed": "stella desktop could not turn on dictation. Try again.",
-    "dictationMicrophone": "Lets stella hear you while you hold the shortcut.",
+    "dictationMicrophone": "To hear you",
     "dictationSetup": {
-      "app": {
-        "body": "AI cleanup can write for the app you dictate into, so an email reads like an email and a chat message like a chat message.",
-        "instruction": "To change how one dictation is written, say “{phrase}” at its end, then how, such as “make it more formal”.",
-        "notStored": "stella stores none of it.",
-        "off": "With cleanup off, the text is typed as it was transcribed and nothing goes to AI cleanup.",
-        "sentAppKind": "It is told the kind of app, such as email, chat or document, not the app’s name.",
-        "title": "Fit the text to the app"
-      },
-      "context": {
-        "body": "Optional, and off until you turn it on. It is read only when you start a dictation and goes only to AI cleanup. stella stores none of it.",
-        "title": "Give cleanup more context"
-      },
-      "learning": {
-        "body": "When you correct a dictated word the same way twice, stella can write it your way from then on. It stays off unless you turn it on here, and you can turn it off at any time in Settings.",
-        "title": "Learn from how you correct"
+      "cleanup": {
+        "cloud": "Fixes mistakes and formatting. Your text is sent to your organization’s AI provider.",
+        "computer": "Fixes mistakes and formatting with your own Claude account, or your organization’s AI provider when Claude is unavailable."
       },
       "microphone": {
-        "body": "Hold {shortcut} and speak, and the text appears where you are typing. First, allow the microphone so stella can hear you.",
-        "bodyMac": "Hold {shortcut} and speak, and the text appears where you are typing. First, allow the microphone so stella can hear you, and Accessibility so it can type the text.",
-        "choose": "Microphone to dictate with",
-        "handsFree": "For a long dictation, press {shortcut} twice quickly and speak without holding it. Press it again to finish.",
-        "stopPhrase": "Or say “{phrase}” and pause.",
-        "title": "Let stella hear you"
+        "body": "Hold {shortcut}, speak, and let go. The text appears where you type.",
+        "title": "Speak instead of typing"
       },
       "screens": {
-        "app": "Cleanup",
-        "context": "Context",
-        "learning": "Edits",
         "microphone": "Microphone",
-        "transcription": "Transcription",
-        "words": "Words"
+        "transcription": "Transcription"
       },
       "transcription": {
         "body": "You can change this later in Settings.",
         "bodyLocal": "The speech model runs here, so dictation also works offline.",
-        "cloudBody": "Nothing to download. Your audio is sent to stella and, through stella’s AI provider, to the provider of the model you choose. stella does not store it.",
+        "cloudBody": "Higher quality. Audio is sent to an AI provider; stella does not store it.",
         "cloudTitle": "stella AI",
-        "localBody": "Works offline. Your audio never leaves this computer.",
+        "localBody": "Works offline. Audio never leaves this computer.",
         "localModel": "Needs the speech model ({size} MB), downloaded once.",
         "localTitle": "On this computer",
-        "title": "Where should your speech be transcribed?",
+        "title": "Where is your speech turned into text?",
         "titleLocal": "Your speech is transcribed on this computer"
-      },
-      "words": {
-        "body": "Add names and terms stella should spell your way, such as your firm, your clients or terms in another language. Your list starts empty.",
-        "examples": {
-          "client": "A client’s name",
-          "firm": "Your firm’s name",
-          "term": "A term you use"
-        },
-        "examplesLabel": "Ideas:",
-        "title": "Teach stella your words"
       }
     },
     "done": "Done",
@@ -1449,23 +1409,20 @@
     "errorLoad": "stella desktop could not load setup.",
     "fixBody": "stella desktop needs it for something you set up. Turn it back on, or choose Not now to stop asking.",
     "fixTitle": "A permission was turned off",
-    "getStarted": "Get started",
     "guideAllowed": "stella desktop is allowed",
     "guideWaiting": "Turn on stella desktop in the list above to allow Accessibility.",
     "howActivity": "Activity",
-    "howActivityBody": "See where your day went and turn it into draft time entries. Off until you start it.",
+    "howActivityBody": "Turn your day into draft time entries.",
     "howBody": "Nothing is captured or uploaded until you use a feature.",
     "howClipboard": "Clipboard",
-    "howClipboardBody": "Copy as usual, then press {shortcut} to pick from what you copied.",
+    "howClipboardBody": "Press {shortcut} to paste anything you copied earlier.",
     "howDictation": "Dictation",
-    "howDictationBody": "Hold a shortcut and speak, and the text appears in the app you are using. You can turn it on in a later step.",
+    "howDictationBody": "Hold a shortcut and speak instead of typing.",
     "howDocuments": "Open in your document app",
-    "howDocumentsBody": "Choose Open on a document in stella. When you save, the edit returns to stella as a new version.",
+    "howDocumentsBody": "Each save becomes a new version in stella.",
     "howDocumentsNamed": "Open in {app}",
     "howSigning": "Sign PDFs",
-    "howSigningBodyMac": "Choose “Sign with stella desktop” on a PDF in stella. Your certificate stays in your keychain or on your smart card, and the signed PDF returns to stella as a new version.",
-    "howSigningBodyPc": "Choose “Sign with stella desktop” on a PDF in stella. Your certificate stays in your certificate store or on your smart card, and the signed PDF returns to stella as a new version.",
-    "howTitle": "How stella desktop works",
+    "howSigningBody": "Sign with your own certificate.",
     "introduceActivityBody": "Activity is now available for your account: see where your working day went and turn it into draft time entries.",
     "introduceActivityTitle": "New: activity timeline",
     "introduceDictationTitle": "New: dictation",
@@ -1482,16 +1439,39 @@
     "notNow": "Not now",
     "openActivity": "Open activity",
     "openSettings": "Open settings",
-    "permissionsBody": "Each permission is your choice. You can change them later in Settings.",
-    "permissionsTitleMac": "Set up this Mac",
-    "permissionsTitlePc": "Set up this PC",
     "progress": "Step {current} of {total}",
+    "ready": {
+      "activity": "See your day and its draft entries.",
+      "clipboard": "Reuse what you copied.",
+      "dictation": "Hold, speak and let go.",
+      "notifications": "When a document is ready",
+      "openAtLogin": "So your shortcuts always work"
+    },
+    "scenes": {
+      "clauseRepairs": "The tenant shall report any damage to the landlord without delay.",
+      "clauseTerm": "The lease runs for five years from the date of handover.",
+      "clip": "The landlord shall return the deposit within 30 days.",
+      "draftReady": "Time entry ready to review",
+      "entry": "Reviewed the draft lease and proposed changes to the deposit clause.",
+      "heard": "um so please send me the the signed lease by by Friday",
+      "matterEmployment": "Employment dispute",
+      "matterShares": "Share purchase",
+      "matterTrademark": "Trademark registration",
+      "sidebar": {
+        "chat": "Chat",
+        "library": "Library",
+        "matters": "Matters",
+        "organization": "Your organization",
+        "search": "Search"
+      },
+      "typed": "Please send me the signed lease by Friday.",
+      "versionSaved": "Version 4 saved"
+    },
+    "setByOrganization": "Set by your organization",
     "skip": "Skip",
     "skipRest": "Skip the rest",
-    "staysLocalMac": "Stays on this Mac",
-    "staysLocalPc": "Stays on this PC",
     "tryAgain": "Try again",
-    "tryBody": "Copy any text, then press {shortcut} to open your clipboard history.",
+    "tryBody": "Find anything you copied earlier. Copy some text, then press {shortcut}.",
     "tryChange": "Change shortcut",
     "tryExtraModifier": "That is {pressed}. Use {shortcut}.",
     "tryKeepGoing": "Keep going…",
@@ -1500,8 +1480,7 @@
     "tryUnfocused": "Click here first. stella desktop sees keys only while this window is in front.",
     "tryWaiting": "Waiting for the shortcut",
     "tryWrongKey": "That is {pressed}. Hold {modifiers} and press {key}.",
-    "welcomeBodyMac": "Edit documents in your own apps and keep what you copy close at hand. It all starts from the menu bar.",
-    "welcomeBodyOther": "Edit documents in your own apps and keep what you copy close at hand. It all starts from the notification area.",
+    "welcomeBody": "Your work in stella, from any app on your computer.",
     "welcomeTitle": "Welcome to stella desktop"
   },
   "settings": {
@@ -1525,6 +1504,8 @@
     "copyDiagnostics": "Copy diagnostics",
     "desktopBenefit": "Office files and local clipboard history",
     "developmentBuild": "Development build",
+    "diagnostics": "Something not working?",
+    "diagnosticsDescription": "Paste the diagnostics into your message to support.",
     "disconnect": "Disconnect",
     "disconnectConfirmation": "Transcripts and learned dictation fixes kept on this computer for this account are deleted. Nothing is deleted from stella web.",
     "disconnectTitle": "Disconnect this computer?",
@@ -1670,9 +1651,19 @@
     "waiting": "Waiting for keys…",
     "windowsKeyReserved": "Windows keeps shortcuts with the Windows key for itself. Use Ctrl or Alt."
   },
+  "signingCertificates": {
+    "expired": "Expired",
+    "issuedBy": "Issued by {issuer}, valid until {date}",
+    "lookAgain": "Look again",
+    "looking": "Looking for certificates…",
+    "title": "Your certificates",
+    "unreadable": "Your certificates could not be read. Look again.",
+    "validUntil": "Valid until {date}"
+  },
   "signingDriver": {
     "choose": "Choose driver file",
-    "description": "If stella desktop does not find your smart card or token's driver on its own, choose the driver file (PKCS #11) from your card provider. It is used only to sign PDFs.",
+    "chosenTitle": "Card driver",
+    "description": "Choose the driver file from your card provider.",
     "notice": {
       "action_failed": "That did not work. Try again.",
       "missing": "This file is gone. Choose the driver file again.",
@@ -1680,7 +1671,7 @@
       "not_a_library": "This file is not a card driver. Choose the PKCS #11 file from your card provider."
     },
     "remove": "Remove",
-    "title": "Smart card driver"
+    "title": "Is your card or token not listed?"
   },
   "transcribe": {
     "cleaned": {
@@ -1726,8 +1717,9 @@
     },
     "drop": {
       "choose": "Choose a file",
-      "description": "Dictaphone files, voice memos, voice messages, meeting recordings or a video’s sound.",
+      "description": "Dictation, a voice memo, a meeting or a video. You get clean text to copy or save.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR, and MP4 or MOV video. Up to 4 hours.",
+      "formatsLabel": "Which files work?",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR, and MP4 or MOV video. Up to 4 hours.",
       "record": "Record",
       "release": "Release to transcribe",

@@ -17,6 +17,13 @@ const nativeSnapshot = (trayLocation: unknown): unknown => ({
   step: "done",
   steps: [...ONBOARDING_STEPS],
   trayLocation,
+  trayMenu: [],
+  menuBarIcons: {
+    battery: null,
+    controlCenter: null,
+    search: null,
+    wifi: null,
+  },
 });
 
 test("a snapshot carries the icon's place on a screen edge, or none", () => {

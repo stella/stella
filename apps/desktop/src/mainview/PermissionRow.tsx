@@ -49,6 +49,9 @@ const PERMISSION_ICONS = {
   openAtLogin: PowerIcon,
 } as const satisfies Record<Permission, LucideIcon>;
 
+/** Why the permission is asked is read whole: long languages need the room. */
+const PURPOSE_LINES = 4;
+
 /** Whether a row leads with its permission's icon tile. Rows mixed in with
  *  other settings that have none go without. */
 export type PermissionRowMedia = "icon" | "none";
@@ -79,7 +82,6 @@ export const PermissionRow = ({
 }: PermissionRowProps) => {
   const t = useTranslations("settings");
   const copy = PERMISSION_COPY[row.permission];
-  const Icon = PERMISSION_ICONS[row.permission];
   const labelId = `permission-${row.permission}-label`;
   const descriptionId = `permission-${row.permission}-description`;
   const usesSwitch =
@@ -92,15 +94,17 @@ export const PermissionRow = ({
       data-permission={row.permission}
     >
       {media === "icon" ? (
-        <ListItemMedia>
-          <Icon />
-        </ListItemMedia>
+        <PermissionMedia icon={row.icon} permission={row.permission} />
       ) : null}
-      <ListItemContent className="min-w-48 basis-48">
+      <ListItemContent className="min-w-40 basis-40">
         <ListItemTitle id={labelId} variant="statement">
           {t(copy.label)}
         </ListItemTitle>
-        <ListItemDescription id={descriptionId} variant="paragraph">
+        <ListItemDescription
+          id={descriptionId}
+          lines={PURPOSE_LINES}
+          variant="paragraph"
+        >
           {description ?? t(copy.description)}
         </ListItemDescription>
       </ListItemContent>
@@ -134,6 +138,22 @@ export const PermissionRow = ({
         )}
       </ListItemActions>
     </div>
+  );
+};
+
+/** The icon System Settings shows for the permission, or the design system's
+ *  where the OS has none. */
+const PermissionMedia = ({
+  icon,
+  permission,
+}: Pick<Row, "icon" | "permission">) => {
+  const Icon = PERMISSION_ICONS[permission];
+  return icon === null ? (
+    <ListItemMedia>
+      <Icon />
+    </ListItemMedia>
+  ) : (
+    <img alt="" className="size-8 shrink-0" draggable={false} src={icon} />
   );
 };
 

@@ -34,8 +34,15 @@ const TRY_IT_STEP = {
   linked: true,
   mode: { type: "tour" },
   step: "tryIt",
-  steps: ["welcome", "howItWorks", "tryIt", "done"],
+  steps: ["welcome", "connect", "tryIt", "done"],
   trayLocation: null,
+  trayMenu: [],
+  menuBarIcons: {
+    battery: null,
+    controlCenter: null,
+    search: null,
+    wifi: null,
+  },
 } satisfies OnboardingSnapshot;
 
 const settle = async () => {

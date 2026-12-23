@@ -6,8 +6,6 @@ import type { Permission } from "../shared/permissions";
 export const ONBOARDING_STEPS = [
   "welcome",
   "connect",
-  "howItWorks",
-  "permissions",
   "tryIt",
   "dictation",
   "activity",
@@ -22,7 +20,6 @@ export const ONBOARDING_NAVIGATION = ["continue", "back"] as const;
 export type OnboardingNavigation = (typeof ONBOARDING_NAVIGATION)[number];
 
 export type DocumentApp = {
-  iconDataUrl: string | null;
   name: string;
 };
 
@@ -33,6 +30,21 @@ export const SCREEN_EDGES = ["top", "bottom", "left", "right"] as const;
 export type TrayLocation = {
   along: number;
   edge: (typeof SCREEN_EDGES)[number];
+};
+
+/** The menu bar's own symbols as data URLs; `null` where the system offers
+ *  none, and before the last step. */
+export type MenuBarIcons = Record<
+  "battery" | "controlCenter" | "search" | "wifi",
+  string | null
+>;
+
+/** One entry of the app's menu, as the native menu lists it. */
+export type TrayMenuEntry = {
+  /** The feature the entry opens; `null` for the rest. */
+  feature: "activity" | "clipboard" | "dictation" | null;
+  label: string;
+  submenu: boolean;
 };
 
 /** Features setup introduces once when they arrive after the tour. */
@@ -48,7 +60,7 @@ export type OnboardingMode =
 
 export type OnboardingSnapshot = {
   activityAvailable: boolean;
-  /** Asked on the Activity step; the Permissions step shows the rest. */
+  /** Asked on the Activity step; the last step shows the rest. */
   activityPermissions: Permission[];
   /** Dictation is on for the account and this build can run it. */
   dictationAvailable: boolean;
@@ -61,6 +73,10 @@ export type OnboardingSnapshot = {
   steps: OnboardingStep[];
   /** Read for the last step only; `null` when the OS cannot tell. */
   trayLocation: TrayLocation | null;
+  /** The icon's menu as it opens now, group by group; empty before the
+   *  last step. */
+  trayMenu: TrayMenuEntry[][];
+  menuBarIcons: MenuBarIcons;
 };
 
 /** Mirrors `CHANGED_EVENT`; payload-free. */
@@ -74,11 +90,7 @@ const isStep = (value: unknown): value is OnboardingStep =>
   (ONBOARDING_STEPS as readonly string[]).includes(value);
 
 const isDocumentApp = (value: unknown): value is DocumentApp =>
-  isRecord(value) &&
-  typeof value["name"] === "string" &&
-  (value["iconDataUrl"] === null ||
-    (typeof value["iconDataUrl"] === "string" &&
-      value["iconDataUrl"].startsWith("data:image/png;base64,")));
+  isRecord(value) && typeof value["name"] === "string";
 
 const isTrayLocation = (value: unknown): value is TrayLocation =>
   isRecord(value) &&
@@ -87,6 +99,24 @@ const isTrayLocation = (value: unknown): value is TrayLocation =>
   value["along"] <= 1 &&
   typeof value["edge"] === "string" &&
   (SCREEN_EDGES as readonly string[]).includes(value["edge"]);
+
+const isMenuBarIcons = (value: unknown): value is MenuBarIcons =>
+  isRecord(value) &&
+  [
+    value["battery"],
+    value["controlCenter"],
+    value["search"],
+    value["wifi"],
+  ].every((icon) => icon === null || typeof icon === "string");
+
+const isTrayMenuEntry = (value: unknown): value is TrayMenuEntry =>
+  isRecord(value) &&
+  (value["feature"] === null ||
+    value["feature"] === "activity" ||
+    value["feature"] === "clipboard" ||
+    value["feature"] === "dictation") &&
+  typeof value["label"] === "string" &&
+  typeof value["submenu"] === "boolean";
 
 const isMode = (value: unknown): value is OnboardingMode => {
   if (!isRecord(value)) {
@@ -126,7 +156,12 @@ export const isOnboardingSnapshot = (
   Array.isArray(value["dictationPermissions"]) &&
   value["dictationPermissions"].every(isPermission) &&
   (value["documentApp"] === null || isDocumentApp(value["documentApp"])) &&
-  (value["trayLocation"] === null || isTrayLocation(value["trayLocation"]));
+  (value["trayLocation"] === null || isTrayLocation(value["trayLocation"])) &&
+  isMenuBarIcons(value["menuBarIcons"]) &&
+  Array.isArray(value["trayMenu"]) &&
+  value["trayMenu"].every(
+    (group) => Array.isArray(group) && group.every(isTrayMenuEntry),
+  );
 
 /**
  * What setup tells the user it never asks for. Each entry is bound by

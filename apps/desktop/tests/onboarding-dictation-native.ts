@@ -3,7 +3,6 @@ import { panic } from "better-result";
 
 import type { OnboardingSnapshot } from "../src/onboarding/onboarding-types";
 import type { DictationSnapshot } from "../src/onboarding/use-dictation";
-import { isCustomWords } from "../src/shared/custom-words";
 import type { PermissionsSnapshot } from "../src/shared/permissions";
 
 /**
@@ -22,6 +21,7 @@ export const DICTATION_OFF = {
   cloudModel: null,
   customWords: [],
   destination: "local",
+  destinationChosen: false,
   enabled: false,
   failure: null,
   holdKey: "combination",
@@ -55,16 +55,30 @@ export const DICTATION_STEP = {
   linked: true,
   mode: { type: "tour" },
   step: "dictation",
-  steps: ["welcome", "howItWorks", "tryIt", "dictation", "done"],
+  steps: ["welcome", "connect", "tryIt", "dictation", "done"],
   trayLocation: null,
+  trayMenu: [],
+  menuBarIcons: {
+    battery: null,
+    controlCenter: null,
+    search: null,
+    wifi: null,
+  },
 } satisfies OnboardingSnapshot;
 
 const PERMISSION_ROWS = {
   rows: [
-    { permission: "notifications", status: "granted" },
-    { permission: "accessibility", status: "notDetermined" },
-    { permission: "microphone", status: "notDetermined" },
+    { icon: null, permission: "notifications", status: "granted" },
+    { icon: null, permission: "accessibility", status: "notDetermined" },
+    { icon: null, permission: "microphone", status: "notDetermined" },
   ],
+} satisfies PermissionsSnapshot;
+
+/** The same rows once the microphone is allowed. */
+export const MICROPHONE_ALLOWED = {
+  rows: PERMISSION_ROWS.rows.map((row) =>
+    row.permission === "microphone" ? { ...row, status: "granted" } : row,
+  ),
 } satisfies PermissionsSnapshot;
 
 /** The input devices, the system default a Bluetooth headset. */
@@ -111,6 +125,7 @@ export type NativeSide = {
   /** While set, reading the dictation snapshot fails. */
   dictationUnreadable: boolean;
   onboarding: OnboardingSnapshot;
+  permissions: PermissionsSnapshot;
   calls: { args: unknown; command: string }[];
 };
 
@@ -121,6 +136,7 @@ export const nativeSide = (
   dictation: DICTATION_OFF,
   dictationUnreadable: false,
   onboarding: DICTATION_STEP,
+  permissions: PERMISSION_ROWS,
   ...overrides,
 });
 
@@ -146,36 +162,14 @@ const changed = (
       return { ...dictation, enabled: enabledArgument(args) };
     case "dictation_set_cleanup":
       return { ...dictation, cleanup: enabledArgument(args) };
-    case "dictation_set_share_window_title":
-      return { ...dictation, shareWindowTitle: enabledArgument(args) };
-    case "dictation_set_share_text_before_cursor":
-      return { ...dictation, shareTextBeforeCursor: enabledArgument(args) };
-    case "dictation_set_learn_from_edits": {
-      const choice = argument(args, "choice");
-      return choice === "on" || choice === "off"
-        ? { ...dictation, learnFromEdits: choice }
-        : panic("unknown learn-from-edits choice");
-    }
     case "dictation_set_destination": {
       const destination = argument(args, "destination");
       if (destination === "cloud" && dictation.cloudAccess !== "available") {
         return panic("stella AI transcription is not available");
       }
       return destination === "cloud" || destination === "local"
-        ? { ...dictation, destination }
+        ? { ...dictation, destination, destinationChosen: true }
         : panic("unknown destination");
-    }
-    case "dictation_set_cloud_model": {
-      const modelId = argument(args, "modelId");
-      return typeof modelId === "string"
-        ? { ...dictation, cloudModel: modelId }
-        : panic("unknown model");
-    }
-    case "dictation_set_custom_words": {
-      const words = argument(args, "words");
-      return isCustomWords(words)
-        ? { ...dictation, customWords: words }
-        : panic("unknown words");
     }
     case "dictation_download_model":
       return {
@@ -197,7 +191,7 @@ export const installNativeSide = (native: NativeSide) => {
         case "onboarding_advance":
           return native.onboarding;
         case "permissions_get_snapshot":
-          return PERMISSION_ROWS;
+          return native.permissions;
         case "dictation_get_snapshot":
           if (native.dictationUnreadable) {
             panic("the dictation state cannot be read");

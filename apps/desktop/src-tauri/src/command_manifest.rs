@@ -29,6 +29,8 @@ macro_rules! with_stella_commands {
       pkcs11_module_setting::signing_driver_pick => "signing_driver_pick",
       pkcs11_module_setting::signing_driver_remove => "signing_driver_remove",
       commands::pdf_sign_identities => "pdf_sign_identities",
+      commands::signing_certificates => "signing_certificates",
+      commands::pdf_sign_preview => "pdf_sign_preview",
       commands::pdf_sign_rescan_cards => "pdf_sign_rescan_cards",
       commands::fit_static_dialog => "fit_static_dialog",
       commands::copy_diagnostics => "copy_diagnostics",

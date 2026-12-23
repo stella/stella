@@ -327,6 +327,8 @@ pub struct DictationSnapshot {
   /// The destination dictation uses: this computer whenever stella AI is
   /// not available, whatever the stored preference says.
   destination: Destination,
+  /// The user picked the destination; until then setup suggests one.
+  destination_chosen: bool,
   cloud_model: Option<String>,
   /// A model was stored but cannot be read: the window shows none chosen,
   /// so the speaker picks one, never the region's default as if chosen.
@@ -412,6 +414,8 @@ struct Inner {
   learn_from_edits: LearnFromEdits,
   language: Choice,
   destination: Destination,
+  /// The user picked the destination; until then setup suggests one.
+  destination_chosen: bool,
   cloud_model: Option<String>,
   /// A model was stored but could not be read: nothing goes to stella AI
   /// until the speaker picks one, never the region's default in its place.
@@ -548,11 +552,9 @@ impl DictationState {
         .read()
         .as_deref(),
     );
-    let destination = Destination::parse(
-      DevicePreference::in_app_data(DESTINATION_PREFERENCE_FILE_NAME)
-        .read()
-        .as_deref(),
-    );
+    let stored_destination =
+      DevicePreference::in_app_data(DESTINATION_PREFERENCE_FILE_NAME).read();
+    let destination = Destination::parse(stored_destination.as_deref());
     let (cloud_model, cloud_model_unreadable) = stored_cloud_model(
       &DevicePreference::in_app_data(CLOUD_MODEL_PREFERENCE_FILE_NAME),
     );
@@ -599,6 +601,7 @@ impl DictationState {
       learn_from_edits,
       language,
       destination,
+      destination_chosen: stored_destination.is_some(),
       cloud_model,
       cloud_model_unreadable,
       cloud_model_class,
@@ -670,6 +673,7 @@ impl DictationState {
       recent_apps: inner.recent_apps.clone(),
       cloud_access,
       destination: inner.destination.effective(cloud_available),
+      destination_chosen: inner.destination_chosen,
       cloud_model: inner.cloud_model.clone(),
       cloud_model_unreadable: inner.cloud_model_unreadable,
       model: inner.model,
@@ -2319,12 +2323,17 @@ pub fn dictation_set_destination(
   if destination == Destination::Cloud && !cloud_available(&app) {
     return Err("stella AI transcription is not available".to_string());
   }
-  if state.update(|inner| inner.destination) != destination {
+  let stored = state
+    .update(|inner| (inner.destination_chosen && inner.destination == destination));
+  if !stored {
     change_preference(
       &app,
       DESTINATION_PREFERENCE_FILE_NAME,
       destination.stored(),
-      |inner| inner.destination = destination,
+      |inner| {
+        inner.destination = destination;
+        inner.destination_chosen = true;
+      },
     )?;
   }
   Ok(read_snapshot(&app, &state))

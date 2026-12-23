@@ -53,7 +53,6 @@ export type ActivitySetupControls = {
   start: () => Promise<boolean>;
   /** Resolves to whether the change landed. */
   setCaptureDetails: (enabled: boolean) => Promise<boolean>;
-  setDetectCalls: (enabled: boolean) => Promise<void>;
 };
 
 /**
@@ -129,9 +128,6 @@ export const useActivitySetup = (): ActivitySetupControls => {
     },
     setCaptureDetails: async (enabled) =>
       run(async () => invoke("activity_set_capture_details", { enabled })),
-    setDetectCalls: async (enabled) => {
-      await run(async () => invoke("activity_set_detect_calls", { enabled }));
-    },
     snapshot,
     start: async () =>
       run(async () =>

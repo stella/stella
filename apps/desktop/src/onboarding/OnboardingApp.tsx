@@ -6,8 +6,12 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { FlutedGlass } from "@stll/ui/fluted-glass";
+import type { FlutedGlassVariant } from "@stll/ui/fluted-glass";
 import { cn } from "@stll/ui/utils";
 
+import glassDark from "../shared/brand/onboarding-gradient-dark.svg";
+import glassLight from "../shared/brand/onboarding-gradient-light.svg";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import { WindowDragRegion } from "../shared/WindowDragRegion";
@@ -16,7 +20,6 @@ import { ConnectStep } from "./ConnectStep";
 import { DictationStep } from "./DictationStep";
 import { DoneStep } from "./DoneStep";
 import { FixView } from "./FixView";
-import { HowItWorksStep } from "./HowItWorksStep";
 import { IntroduceDictationView } from "./IntroduceDictationView";
 import { IntroduceView } from "./IntroduceView";
 import { reportOnboardingFailure } from "./onboarding-telemetry";
@@ -30,7 +33,9 @@ import type {
   OnboardingSnapshot,
   OnboardingStep,
 } from "./onboarding-types";
-import { PermissionsStep } from "./PermissionsStep";
+import { SetupStageProvider } from "./SetupStage";
+import "./setup-stage.css";
+import { TourProgress } from "./TourProgress";
 import { TryItStep } from "./TryItStep";
 import { WelcomeStep } from "./WelcomeStep";
 
@@ -38,6 +43,21 @@ type FlowState =
   | { status: "loading" }
   | { status: "failed" }
   | { snapshot: OnboardingSnapshot; status: "ready" };
+
+/** Heavy glass opens and closes the tour, calm glass sits behind the steps
+ *  between, each with its own arrangement. */
+const glassOf = (
+  flow: FlowState,
+): { placement: number; variant: FlutedGlassVariant } => {
+  if (flow.status !== "ready" || flow.snapshot.mode.type !== "tour") {
+    return { placement: 0, variant: "calm" };
+  }
+  const { step, steps } = flow.snapshot;
+  return {
+    placement: steps.indexOf(step),
+    variant: step === "welcome" || step === "done" ? "heavy" : "calm",
+  };
+};
 
 /** The setup window. A retry remounts the flow, which reloads it. */
 const OnboardingApp = () => {
@@ -54,6 +74,7 @@ const OnboardingApp = () => {
 const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   const t = useTranslations("onboarding");
   const [flow, setFlow] = useState<FlowState>({ status: "loading" });
+  const [stage, setStage] = useState<HTMLElement | null>(null);
   const operations = useRef(Promise.resolve());
 
   const enqueue = useCallback(async (operation: () => Promise<void>) => {
@@ -156,15 +177,31 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   };
 
   return (
-    <main
-      className={cn(
-        "bg-background text-foreground flex h-dvh flex-col px-10 pb-7",
-        DESKTOP_PLATFORM === "mac" ? "pt-10" : "pt-6",
-      )}
-    >
-      <WindowDragRegion />
-      {flowContent()}
-    </main>
+    <SetupStageProvider value={stage}>
+      <div className="bg-background text-foreground flex h-dvh">
+        <WindowDragRegion />
+        <main
+          className={cn(
+            "flex h-dvh w-1/2 min-w-0 flex-col px-12 pb-8",
+            DESKTOP_PLATFORM === "mac" ? "pt-16" : "pt-12",
+          )}
+        >
+          {flowContent()}
+        </main>
+        <div
+          aria-hidden="true"
+          className="bg-muted relative w-1/2 overflow-hidden"
+          data-slot="setup-stage"
+        >
+          <FlutedGlass
+            darkSrc={glassDark}
+            lightSrc={glassLight}
+            {...glassOf(flow)}
+          />
+          <div className="absolute inset-0" ref={setStage} />
+        </div>
+      </div>
+    </SetupStageProvider>
   );
 
   function flowContent() {
@@ -202,12 +239,15 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             return panic("Unknown onboarding mode.");
         }
         return (
-          <div
-            className="motion-safe:animate-swap-in flex min-h-0 flex-1 flex-col"
-            key={flow.snapshot.step}
-          >
-            {stepContent(flow.snapshot)}
-          </div>
+          <>
+            <TourProgress snapshot={flow.snapshot} />
+            <div
+              className="motion-safe:animate-swap-in flex min-h-0 flex-1 flex-col"
+              key={flow.snapshot.step}
+            >
+              {stepContent(flow.snapshot)}
+            </div>
+          </>
         );
       default:
         flow satisfies never;
@@ -264,12 +304,8 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
         return <WelcomeStep {...props} />;
       case "connect":
         return <ConnectStep {...props} />;
-      case "howItWorks":
-        return <HowItWorksStep {...props} />;
       case "activity":
         return <ActivityStep {...props} />;
-      case "permissions":
-        return <PermissionsStep {...props} />;
       case "tryIt":
         return <TryItStep {...props} />;
       case "dictation":

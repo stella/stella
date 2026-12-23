@@ -1,38 +1,44 @@
 import type { ReactNode } from "react";
 
+import { cn } from "@stll/ui/utils";
+
 type FeatureRowProps = {
-  badge?: string;
   description: string;
   icon: ReactNode;
+  /** Pointing at the row, where a picture beside it follows. */
+  onPoint?: () => void;
   title: string;
+  /** At the row's end, such as the keys that start the feature. */
+  trailing?: ReactNode;
 };
 
-/** One thing the app does: an icon, a name, and a sentence about it. */
+/** One thing the app does: an icon, a name, and one short line. */
 export const FeatureRow = ({
-  badge,
   description,
   icon,
+  onPoint,
   title,
+  trailing,
 }: FeatureRowProps) => (
-  <div className="flex items-start gap-3 px-4 py-3">
-    <div
+  <li
+    className={cn(
+      "flex items-center gap-4",
+      onPoint && "hover:bg-accent rounded-xl px-3 py-2.5 transition-colors",
+    )}
+    onPointerEnter={onPoint}
+  >
+    <span
       aria-hidden="true"
-      className="bg-muted text-foreground grid size-8 shrink-0 place-items-center rounded-lg"
+      className="bg-muted text-foreground grid size-10 shrink-0 place-items-center rounded-xl"
     >
       {icon}
-    </div>
-    <div className="min-w-0 flex-1">
-      <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-        {title}
-        {badge ? (
-          <span className="bg-success/12 text-success-foreground text-2xs rounded-full px-2 py-0.5 font-medium">
-            {badge}
-          </span>
-        ) : null}
-      </p>
-      <p className="text-muted-foreground mt-0.5 text-sm leading-relaxed">
+    </span>
+    <span className="min-w-0 flex-1">
+      <span className="block text-sm font-medium">{title}</span>
+      <span className="text-muted-foreground block text-sm text-pretty">
         {description}
-      </p>
-    </div>
-  </div>
+      </span>
+    </span>
+    {trailing}
+  </li>
 );

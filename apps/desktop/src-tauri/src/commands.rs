@@ -322,6 +322,31 @@ pub async fn pdf_sign_identities(
   Ok(crate::pdf_signing::dialog_listing().await)
 }
 
+/// The certificates this computer can sign with, for Settings. The cards are
+/// scanned too, as when the dialog opens: a card's certificate would be
+/// missing from the list otherwise. Listing never prompts.
+#[tauri::command]
+pub async fn signing_certificates(
+  window: tauri::WebviewWindow,
+) -> Result<crate::pdf_signing::DialogListing, String> {
+  if window.label() != "main" {
+    return Err("Only Settings lists this computer's signing certificates".into());
+  }
+  Ok(crate::pdf_signing::rescan_dialog_listing().await)
+}
+
+/// The first page of the document the PDF signing dialog asks about, as an
+/// image it can show, or `None`.
+#[tauri::command]
+pub async fn pdf_sign_preview(
+  window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
+  if window.label() != crate::pdf_signing::DIALOG_LABEL {
+    return Err("Only the PDF signing dialog shows the document".into());
+  }
+  Ok(crate::pdf_signing::dialog_preview().await)
+}
+
 /// The PDF signing dialog's Rescan button: the smart cards are scanned
 /// again, which starts the PKCS #11 helper. The dialog's own refresh never
 /// does; it re-reads only the platform store.

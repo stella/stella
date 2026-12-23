@@ -26,16 +26,14 @@ const HISTORY_FILE_NAME: &str = "onboarding-history-v1.json";
 /// The setup window's size. The browser harness reads these lines and
 /// renders every step at this size (`tests/desktop-window-sizes.ts`); the
 /// activity step, with its permission row, sets the height.
-const WINDOW_WIDTH: f64 = 620.0;
-const WINDOW_HEIGHT: f64 = 720.0;
+const WINDOW_WIDTH: f64 = 960.0;
+const WINDOW_HEIGHT: f64 = 640.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Step {
   Welcome,
   Connect,
-  HowItWorks,
-  Permissions,
   TryIt,
   Dictation,
   Activity,
@@ -46,11 +44,9 @@ impl Step {
   /// Every step. The tour shows them in this order, except that the steps
   /// that set one feature up take the one order every surface lists the
   /// features in (`tour`).
-  pub const ALL: [Self; 8] = [
+  pub const ALL: [Self; 6] = [
     Self::Welcome,
     Self::Connect,
-    Self::HowItWorks,
-    Self::Permissions,
     Self::TryIt,
     Self::Dictation,
     Self::Activity,
@@ -63,19 +59,15 @@ impl Step {
       Self::TryIt => Some(Feature::Clipboard),
       Self::Dictation => Some(Feature::Dictation),
       Self::Activity => Some(Feature::Activity),
-      Self::Welcome
-      | Self::Connect
-      | Self::HowItWorks
-      | Self::Permissions
-      | Self::Done => None,
+      Self::Welcome | Self::Connect | Self::Done => None,
     }
   }
 }
 
 /// The tour's steps in order: `Step::ALL`, with the feature steps in the
 /// shared feature order (`crate::desktop_features`).
-fn tour() -> &'static [Step; 8] {
-  static TOUR: LazyLock<[Step; 8]> =
+fn tour() -> &'static [Step; 6] {
+  static TOUR: LazyLock<[Step; 6]> =
     LazyLock::new(|| in_feature_order(Step::ALL, Step::feature));
   &TOUR
 }
@@ -88,9 +80,6 @@ pub struct FlowContext {
   /// Dictation is on for the account and this build carries the speech
   /// engine.
   pub dictation_available: bool,
-  /// Rows left for the Permissions step once Activity and Dictation asked
-  /// for their own.
-  pub has_permission_rows: bool,
   /// Clipboard history exists; managed policy can turn it off, and then
   /// there is no shortcut to try.
   pub clipboard: bool,
@@ -108,10 +97,9 @@ pub fn visible_steps(context: FlowContext, current: Step) -> Vec<Step> {
         || match step {
           Step::Connect => !context.linked,
           Step::Activity => context.activity_available,
-          Step::Permissions => context.has_permission_rows,
           Step::TryIt => context.clipboard,
           Step::Dictation => context.dictation_available,
-          Step::Welcome | Step::HowItWorks | Step::Done => true,
+          Step::Welcome | Step::Done => true,
         }
     })
     .collect()
@@ -378,7 +366,6 @@ impl Onboarding {
 #[serde(rename_all = "camelCase")]
 pub struct DocumentApp {
   pub name: String,
-  pub icon_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -397,6 +384,10 @@ pub struct OnboardingSnapshot {
   pub document_app: Option<DocumentApp>,
   /// Read for the last step, which points at the icon.
   pub tray_location: Option<TrayLocation>,
+  /// The icon's menu, group by group; read for the last step only.
+  pub tray_menu: Vec<Vec<crate::tray::TrayMenuEntry>>,
+  /// The symbols beside the icon; read for the last step only.
+  pub menu_bar_icons: crate::menu_bar_icons::MenuBarIcons,
 }
 
 async fn permission_rows(app: &AppHandle) -> Result<Vec<PermissionRow>, String> {
@@ -410,8 +401,8 @@ async fn permission_rows(app: &AppHandle) -> Result<Vec<PermissionRow>, String> 
   ))
 }
 
-/// The permissions the Activity step asks for; the Permissions step shows
-/// every other row.
+/// The permissions the Activity step asks for; the last step shows every
+/// row neither Activity nor Dictation asks for.
 pub fn activity_step_permissions(activity_available: bool) -> &'static [Permission] {
   if activity_available {
     required_permissions(DesktopSurface::ActivityDetails)
@@ -430,21 +421,6 @@ pub fn dictation_step_permissions(dictation_available: bool) -> &'static [Permis
   }
 }
 
-/// Whether the Permissions step has rows that neither the Activity step nor
-/// the Dictation step asks for.
-pub fn has_permission_step_rows(
-  activity_available: bool,
-  dictation_available: bool,
-  rows: &[PermissionRow],
-) -> bool {
-  let asked_by_activity = activity_step_permissions(activity_available);
-  let asked_by_dictation = dictation_step_permissions(dictation_available);
-  rows.iter().any(|row| {
-    !asked_by_activity.contains(&row.permission)
-      && !asked_by_dictation.contains(&row.permission)
-  })
-}
-
 /// Dictation needs both the account's access and a build with the speech
 /// engine.
 fn dictation_available(app: &AppHandle) -> bool {
@@ -460,18 +436,10 @@ async fn flow_context(app: &AppHandle) -> FlowContext {
     .state::<FeatureGates>()
     .is_enabled(DesktopFeature::ActivityTimeline);
   let dictation_available = dictation_available(app);
-  // An unreadable snapshot is logged by `permission_rows`; setup then skips
-  // the Permissions step rather than failing.
-  let rows = permission_rows(app).await.unwrap_or_default();
   FlowContext {
     linked,
     activity_available,
     dictation_available,
-    has_permission_rows: has_permission_step_rows(
-      activity_available,
-      dictation_available,
-      &rows,
-    ),
     clipboard: !crate::managed_policy::current().clipboard_disabled,
   }
 }
@@ -514,6 +482,16 @@ async fn snapshot(app: &AppHandle) -> Result<OnboardingSnapshot, String> {
       read_tray_location(app)
     } else {
       None
+    },
+    tray_menu: if step == Step::Done {
+      crate::tray::menu_entries(app)
+    } else {
+      Vec::new()
+    },
+    menu_bar_icons: if step == Step::Done {
+      crate::menu_bar_icons::read()
+    } else {
+      crate::menu_bar_icons::MenuBarIcons::default()
     },
   })
 }
@@ -921,10 +899,7 @@ fn document_app() -> Option<DocumentApp> {
     .find_map(|key| info.get(key).and_then(plist::Value::as_string))
     .map(str::to_string)
     .or_else(|| app_path.file_stem()?.to_str().map(str::to_string))?;
-  Some(DocumentApp {
-    name,
-    icon_data_url: crate::foreground_app_visual::bundle_icon_data_url(&app_path),
-  })
+  Some(DocumentApp { name })
 }
 
 #[cfg(test)]
@@ -949,21 +924,19 @@ mod tests {
   }
 
   /// Every combination with clipboard history; its absence has its own test.
-  const CONTEXTS: [FlowContext; 16] = {
+  const CONTEXTS: [FlowContext; 8] = {
     let mut contexts = [FlowContext {
       linked: false,
       activity_available: false,
       dictation_available: false,
-      has_permission_rows: false,
       clipboard: true,
-    }; 16];
+    }; 8];
     let mut index = 0;
-    while index < 16 {
+    while index < 8 {
       contexts[index] = FlowContext {
         linked: index & 1 != 0,
         activity_available: index & 2 != 0,
-        has_permission_rows: index & 4 != 0,
-        dictation_available: index & 8 != 0,
+        dictation_available: index & 4 != 0,
         clipboard: true,
       };
       index += 1;
@@ -1042,9 +1015,6 @@ mod tests {
           if context.linked {
             assert_ne!(step, Step::Connect);
           }
-          if !context.has_permission_rows {
-            assert_ne!(step, Step::Permissions);
-          }
           if !context.activity_available {
             assert_ne!(step, Step::Activity);
           }
@@ -1091,7 +1061,6 @@ mod tests {
       linked: true,
       activity_available: true,
       dictation_available: true,
-      has_permission_rows: true,
       clipboard: true,
     };
     assert!(visible_steps(linked, Step::Connect).contains(&Step::Connect));
@@ -1099,10 +1068,10 @@ mod tests {
     assert_eq!(current, Step::Connect);
     assert_eq!(
       resolve(current, Step::Connect, Input::Continue, linked),
-      Step::HowItWorks
+      Step::TryIt
     );
     // A resume point no window has shown in this run still settles past it.
-    assert_eq!(on_screen(Step::Connect, None, linked), Step::HowItWorks);
+    assert_eq!(on_screen(Step::Connect, None, linked), Step::TryIt);
   }
 
   #[test]
@@ -1153,10 +1122,10 @@ mod tests {
         Step::Activity
       } else if context.dictation_available {
         Step::Dictation
-      } else if context.has_permission_rows {
-        Step::Permissions
+      } else if context.linked {
+        Step::Welcome
       } else {
-        Step::HowItWorks
+        Step::Connect
       };
       assert_eq!(last_before_done(context), before_done);
       assert_eq!(next_step(before_done, Input::Continue, context), Step::Done);
@@ -1171,7 +1140,7 @@ mod tests {
     for progress in [
       Progress::Completed,
       Progress::FirstRun {
-        resume: Step::Permissions,
+        resume: Step::Connect,
       },
       Progress::Replaying {
         resume: Step::Activity,
@@ -1213,6 +1182,7 @@ mod tests {
     statuses
       .iter()
       .map(|(permission, status)| PermissionRow {
+        icon: None,
         permission: *permission,
         status: *status,
       })
@@ -1303,39 +1273,12 @@ mod tests {
   }
 
   #[test]
-  fn the_activity_step_owns_its_permissions_and_the_permissions_step_the_rest() {
-    let accessibility_only =
-      rows(&[(Permission::Accessibility, PermissionStatus::NotDetermined)]);
-    assert!(!has_permission_step_rows(true, false, &accessibility_only));
-    assert!(has_permission_step_rows(false, false, &accessibility_only));
-    let mixed = rows(&[
-      (Permission::Notifications, PermissionStatus::NotDetermined),
-      (Permission::Accessibility, PermissionStatus::NotDetermined),
-    ]);
-    assert!(has_permission_step_rows(true, false, &mixed));
-    assert!(!has_permission_step_rows(true, false, &[]));
+  fn a_feature_step_asks_for_its_own_permissions_only_when_shown() {
     assert_eq!(
       activity_step_permissions(true),
       required_permissions(DesktopSurface::ActivityDetails)
     );
     assert!(activity_step_permissions(false).is_empty());
-  }
-
-  #[test]
-  fn the_dictation_step_owns_its_permissions_and_the_permissions_step_the_rest() {
-    let dictation_only = rows(&[
-      (Permission::Microphone, PermissionStatus::NotDetermined),
-      (Permission::Accessibility, PermissionStatus::NotDetermined),
-    ]);
-    for activity in [false, true] {
-      assert!(!has_permission_step_rows(activity, true, &dictation_only));
-    }
-    assert!(has_permission_step_rows(false, false, &dictation_only));
-    let mixed = rows(&[
-      (Permission::Notifications, PermissionStatus::NotDetermined),
-      (Permission::Microphone, PermissionStatus::NotDetermined),
-    ]);
-    assert!(has_permission_step_rows(false, true, &mixed));
     assert_eq!(
       dictation_step_permissions(true),
       required_permissions(DesktopSurface::Dictation)

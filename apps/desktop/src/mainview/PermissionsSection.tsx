@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Separator } from "@stll/ui/separator";
 
 import {
@@ -29,17 +29,24 @@ import type { PermissionRowMedia } from "./PermissionRow";
 export const PermissionsSection = ({
   descriptions,
   media = "icon",
+  onRows,
   only,
   window: telemetryWindow,
 }: {
   /** What each permission is for, where one feature asks for it. */
   descriptions?: Partial<Record<Permission, string>>;
   media?: PermissionRowMedia;
+  /** Hears every reading, for a picture that follows it. */
+  onRows?: (rows: PermissionsSnapshot["rows"]) => void;
   /** The rows to show, in this order; all of them when absent. */
   only?: readonly Permission[];
   window: DesktopTelemetryWindow;
 }) => {
   const [snapshot, setSnapshot] = useState<PermissionsSnapshot | null>(null);
+  const accept = useLatestCallback((next: PermissionsSnapshot) => {
+    setSnapshot(next);
+    onRows?.(next.rows);
+  });
   const [failed, setFailed] = useState(false);
   // Polls, focus, visibility and user actions read concurrently; only the
   // most recently issued read may set the snapshot, so a slow older read
@@ -74,7 +81,7 @@ export const PermissionsSection = ({
         return;
       }
       setFailed(false);
-      setSnapshot(result.value);
+      accept(result.value);
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -90,7 +97,7 @@ export const PermissionsSection = ({
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [telemetryWindow]);
+  }, [accept, telemetryWindow]);
 
   const apply = async (run: () => Promise<unknown>) => {
     const result = await Result.tryPromise(run);
@@ -112,7 +119,7 @@ export const PermissionsSection = ({
       return;
     }
     if (Result.isOk(next) && isPermissionsSnapshot(next.value)) {
-      setSnapshot(next.value);
+      accept(next.value);
     }
   };
 

@@ -8,6 +8,10 @@ const locales = readdirSync(localeRoot).filter((name) =>
   name.endsWith(".json"),
 );
 
+/** The window has no title bar of its own: its content starts under the
+ *  window controls the system draws over it. */
+const TITLE_BAR_CLEARANCE = 40;
+
 const flattenStrings = (
   value: unknown,
   prefix = "",
@@ -106,17 +110,39 @@ for (const file of locales) {
           }),
         )
         .toBe(true);
-      expect(
-        await page.evaluate(() => ({
-          scrolling: document.documentElement.scrollHeight > innerHeight,
-          firstContentTop: document
-            .querySelector(".mark")
-            ?.getBoundingClientRect().top,
-        })),
-      ).toMatchObject({ scrolling: false, firstContentTop: 56 });
+      const layout = await page.evaluate(() => ({
+        scrolling: document.documentElement.scrollHeight > innerHeight,
+        firstContentTop:
+          document
+            .querySelector(".mark, .document-mark")
+            ?.getBoundingClientRect().top ?? 0,
+      }));
+      expect(layout.scrolling).toBe(false);
+      expect(layout.firstContentTop).toBeGreaterThanOrEqual(
+        TITLE_BAR_CLEARANCE,
+      );
       await expect(page.getByRole("button").last()).toBeInViewport({
         ratio: 1,
       });
+      // The answer the window exists for is its widest button.
+      expect(
+        await page.evaluate(() => {
+          const width = (button: Element) =>
+            button.getBoundingClientRect().width;
+          const buttons = [
+            ...document.querySelectorAll<HTMLElement>(".actions button"),
+          ];
+          const answer = buttons.find(
+            (button) => button.dataset["variant"] === "primary",
+          );
+          return (
+            answer !== undefined &&
+            buttons.every(
+              (button) => button === answer || width(button) < width(answer),
+            )
+          );
+        }),
+      ).toBe(true);
       // A value starts where its label starts, whichever way it reads.
       expect(
         await page.evaluate(() =>

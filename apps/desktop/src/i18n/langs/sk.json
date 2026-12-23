@@ -122,10 +122,11 @@
       "billed": "Na fakturáciu {duration}",
       "entered": "Zapísané {duration}",
       "label": "Deň oproti výkazu",
+      "left": "zostáva zapísať",
       "missing": "Medzery v zázname {duration}",
+      "nothingLeft": "Všetko je zapísané",
       "recorded": "Zaznamenané {duration}",
-      "unassigned": "Zatiaľ nezapísané {duration}",
-      "unassignedWithSkipped": "Zatiaľ nezapísané {duration} (preskočené {skipped})",
+      "skipped": "Preskočené {duration}",
       "unknown": "neznáme"
     },
     "dayNavigation": "Deň",
@@ -157,7 +158,6 @@
       },
       "aiDraftProvider": "poskytovateľovi AI, ktorého používa vaša kancelária, alebo poskytovateľovi stella AI",
       "control": "Nič sa nezaznamenáva, kým nestlačíte Začať zaznamenávať. Kedykoľvek môžete pozastaviť, vylúčiť aplikácie alebo vymazať ktorýkoľvek deň.",
-      "detailsStay": "Názvy okien, názvy dokumentov a domény webov zostávajú v tomto počítači, pokiaľ nie sú v časovom zázname, ktorý vytvoríte, a nevyžiadate si návrh od služby stella AI",
       "never": {
         "audio": "Zvuk z mikrofónu",
         "keystrokes": "Stlačenia klávesov ani písaný text",
@@ -330,7 +330,6 @@
       "emptyPastDay": "V tento deň sa nič nezaznamenalo.",
       "entryBilled": "{worked} · na fakturáciu {billed}",
       "entryNotBilled": "{worked} · nefakturuje sa",
-      "job": "Preveďte zaznamenanú prácu na časové záznamy.",
       "makeEntry": "Vytvoriť časový záznam",
       "mattersUnavailable": "Spisy nie sú k dispozícii",
       "noMatches": "Hľadaniu nezodpovedá žiadna práca.",
@@ -763,7 +762,7 @@
     "organizationName": "Organizácia",
     "pdfSignAppearance": "Podpis",
     "pdfSignCertificate": "Podpisový certifikát",
-    "pdfSignDocument": "Dokument",
+    "pdfSignDetails": "Podrobnosti",
     "pdfSignDownloadDriver": "Stiahnuť ovládač",
     "pdfSignDriverMissing": "Karta v čítačke potrebuje ovládač {vendor}, ktorý nie je nainštalovaný. Na podpisovanie touto kartou ho nainštalujte.",
     "pdfSignDriverNeedsUpdate": "Nainštalovaný ovládač {vendor} na procesore tohto Macu nefunguje. Na podpisovanie touto kartou nainštalujte jeho aktuálnu verziu.",
@@ -813,7 +812,6 @@
     "pdfSignExpires": "Platný do",
     "pdfSignInvisible": "Neviditeľný",
     "pdfSignIssuer": "Vydal",
-    "pdfSignMatter": "Spis",
     "pdfSignNoIdentities": "V kľúčenke nie je k dispozícii žiadny podpisový certifikát. Pripojte čipovú kartu alebo token, alebo pridajte svoj certifikát do kľúčenky.",
     "pdfSignNoIdentitiesCertificateStore": "V úložisku certifikátov nie je k dispozícii žiadny podpisový certifikát. Pripojte čipovú kartu alebo token, alebo pridajte svoj certifikát do úložiska.",
     "pdfSignOnToken": "Uložené na: {tokenLabel}",
@@ -861,7 +859,8 @@
     "cleanup": {
       "description": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
       "descriptionCloud": "stella AI navyše opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
-      "title": "Upraviť pomocou AI"
+      "title": "Upraviť pomocou AI",
+      "toldAppKind": "Dozvie sa druh aplikácie, napríklad e-mail, chat alebo dokument, nie jej názov."
     },
     "cleanupInstructions": {
       "description": "Ako chcete mať text napísaný, napríklad variant pravopisu alebo slová, ktorým sa vyhnúť. Úprava sa nimi riadi, kde to jej pravidlá dovolia, a nikdy nemení, čo ste povedali.",
@@ -1011,7 +1010,7 @@
     },
     "failureKeptInHistory": "Text nájdete v histórii schránky.",
     "fix": {
-      "description": "Označte v ľubovoľnej aplikácii slová, ktoré diktát napísal zle, a stlačte {shortcut}. Potom napíšete, ako sa píšu. stella prečíta označený text, len keď skratku stlačíte.",
+      "description": "Označte v ľubovoľnej aplikácii nesprávne slová a stlačením {shortcut} ich opravte.",
       "taken": "Skratku {shortcut} používa iná aplikácia. To isté ponúka ponuka Diktovanie pri ikone aplikácie stella.",
       "title": "Skratka na opravu diktátu"
     },
@@ -1041,10 +1040,10 @@
       "transcription": "Prepis"
     },
     "holdKey": {
-      "description": "Podržte ho samotný a hovorte. Krátke stlačenie ani skratka, ktorá ho používa, nič nespustí.",
+      "description": "Ostatné skratky s týmto klávesom fungujú ďalej.",
       "openKeyboardSettings": "Otvoriť nastavenia Klávesnice",
       "right": "Pravý {key}",
-      "systemResponds": "Na {shortcut} reaguje aj macOS, napríklad otvorí výber emoji. V nastaveniach Klávesnice vyberte pre tento kláves „Neurobí nič“.",
+      "systemResponds": "{shortcut} používa aj macOS, napríklad na emoji. V nastaveniach Klávesnice vyberte „Neurobí nič“.",
       "title": "Kláves na podržanie",
       "unavailable": "stella na tomto počítači nemôže sledovať {shortcut}. Vyberte iný kláves.",
       "waiting": "stella zaznamená {shortcut}, keď bude mať prístup k Prístupnosti."
@@ -1060,8 +1059,8 @@
         "hold": "Vypnuté",
         "holdOrLock": "Dvojitým stlačením"
       },
-      "description": "Stlačte rýchlo dvakrát {shortcut} a diktujte bez držania. Ďalším stlačením {shortcut} diktovanie dokončíte, klávesom Esc ho zrušíte.",
-      "descriptionSpace": "Stlačte rýchlo dvakrát {shortcut}, alebo ho podržte a stlačte medzerník, a diktujte bez držania. Ďalším stlačením {shortcut} diktovanie dokončíte, klávesom Esc ho zrušíte.",
+      "description": "Stlačte dvakrát {shortcut} a hovorte. Ďalším stlačením diktovanie dokončíte, klávesom Esc ho zrušíte.",
+      "descriptionSpace": "Stlačte dvakrát {shortcut}, alebo ho podržte a stlačte medzerník, a hovorte. Ďalším stlačením diktovanie dokončíte, klávesom Esc ho zrušíte.",
       "title": "Bez držania"
     },
     "language": {
@@ -1172,14 +1171,14 @@
     "removeFailed": "Model reči sa nepodarilo odstrániť. Skúste to znova.",
     "removeModel": "Odstrániť",
     "retype": {
-      "description": "Stlačením {shortcut} napíšete posledný diktát znova na miesto kurzora. Drží sa len v pamäti, kým je v histórii schránky.",
+      "description": "{shortcut} ho napíše znova na miesto kurzora.",
       "taken": "Skratku {shortcut} používa iná aplikácia. To isté ponúka ponuka Diktovanie pri ikone aplikácie stella.",
       "title": "Skratka pre posledný diktát"
     },
     "settingsUnread": "Vaše nastavenia sa nepodarilo načítať.",
     "shortcutTaken": "Skratku {shortcut} používa iná aplikácia.",
     "sounds": {
-      "description": "Prehrať krátky tichý zvuk, keď nahrávanie začne a keď skončí.",
+      "description": "Krátky tichý zvuk na začiatku a na konci nahrávania.",
       "title": "Zvuky"
     },
     "speechBackend": {
@@ -1191,13 +1190,13 @@
     },
     "speechModel": "Model reči",
     "stopPhrases": {
-      "description": "Pri diktovaní bez držania povedzte jednu z týchto fráz a odmlčte sa, diktovanie sa tým skončí. Fráza sa nenapíše.",
+      "description": "Diktovanie ukončíte jednou z týchto fráz. Fráza sa nenapíše.",
       "phrases": "Frázy, ktoré ukončia diktovanie",
       "title": "Ukončenie hlasom"
     },
     "title": "Diktovanie",
     "transcribeRecording": {
-      "description": "Súbor z diktafónu, hlasovú poznámku alebo záznam z rokovania do 4 hodín prevedie na text.",
+      "description": "Hlasovú poznámku alebo rokovanie do 4 hodín prevedie na text.",
       "failed": "Okno sa nepodarilo otvoriť. Skúste to znova.",
       "open": "Otvoriť",
       "title": "Prepísať nahrávku"
@@ -1336,108 +1335,69 @@
     "takenOverTitle": "Úpravy presunuté na iné zariadenie"
   },
   "onboarding": {
-    "activityBody": "Uvidíte, kam sa podel váš pracovný deň, a premeníte ho na koncepty časových záznamov. O tom, čo sa zaznamená a čo sa odošle, rozhodujete vy.",
+    "activityBody": "Premeňte svoj pracovný deň na koncepty časových záznamov.",
+    "activityDisclosureTitle": "Čo sa zaznamenáva a odosiela",
+    "activityEssentials": "Zaznamenáva, ktorú aplikáciu používate, a údaje šifruje v tomto počítači. Nikdy nie snímky obrazovky ani stlačenia klávesov.",
     "activitySetup": {
-      "aiDrafts": {
-        "allow": "Navrhovať popisy pomocou stella AI",
-        "body": "stella AI môže navrhnúť popis každého časového záznamu. Povoľte to teraz alebo keď budete prvýkrát prechádzať deň.",
-        "withdraw": "Súhlas môžete kedykoľvek odvolať v Nastaveniach."
-      },
-      "calls": {
-        "body": "Započítavajte čas strávený v hovoroch.",
-        "title": "Hovory"
-      },
       "details": {
-        "body": "Zvoľte, čo má Aktivita zaznamenávať. Podľa názvov okien a dokumentov pri prechádzaní dňa ľahšie rozlíšite jednotlivé spisy.",
-        "browsers": "Prehliadače zaznamenávajú názvy kariet, až keď to povolíte. Aktivita sa na každý prehliadač opýta, keď ho prvýkrát uvidí.",
+        "accessibility": "Na čítanie názvov okien",
+        "body": "Ľahšie podľa nich rozlíšite spisy. Zostávajú v tomto počítači, kým ich nepoužijete v časovom zázname alebo v návrhu od AI.",
+        "browsers": "Na každý prehliadač sa Aktivita opýta zvlášť.",
+        "choiceNotes": {
+          "appNamesOnly": "Napríklad Microsoft Word",
+          "withDetails": "Napríklad Predĺženie nájmu.docx; na Macu aj priečinok dokumentu"
+        },
         "choices": {
-          "appNamesOnly": "Zaznamenávať len názvy aplikácií",
-          "withDetails": "Zaznamenávať aj názvy okien a dokumentov"
+          "appNamesOnly": "Len názvy aplikácií",
+          "withDetails": "Názvy aplikácií a okien"
         },
         "choose": "Ak chcete pokračovať, vyberte jednu z možností.",
-        "title": "Názvy okien a dokumentov"
+        "title": "Zaznamenávať aj názvy okien?"
       },
       "screens": {
-        "aiDrafts": "Návrhy AI",
-        "calls": "Hovory",
         "details": "Podrobnosti",
         "recording": "Prehľad"
       },
       "starting": "Spúšťa sa záznam…"
     },
     "activityStoryDraft": "Koncept",
-    "activityStoryRecordTitle": "Zaznamenané",
-    "activityStoryReviewCaption": "Prejdete deň a vyberiete spis",
-    "activityStoryReviewTitle": "Skontrolujete",
-    "activityStorySendCaption": "O tom, čo opustí tento počítač, rozhodujete vy",
-    "activityStorySendTitle": "Odošlete",
-    "activityTitle": "Ako funguje Aktivita",
     "back": "Späť",
-    "connectBody": "Prihlásenie sa otvorí v prehliadači. stella desktop si v tomto počítači uchová iba kľúč zariadenia.",
+    "connectBody": "Prihlásenie sa otvorí v prehliadači.",
     "connectConnected": "Pripojené",
     "connectFailed": "stella desktop nemohol otvoriť prehliadač. Skúste to znova.",
     "connectNotConnected": "Nepripojené",
     "connectSignIn": "Prihlásiť sa",
     "connectTitle": "Pripojte svoj účet stella",
     "connectWaiting": "Dokončite prihlásenie v prehliadači. Toto okno sa aktualizuje samo.",
+    "connectWhy": "Uvidíte tu svoje spisy a dokumenty uložíte rovno späť do nich.",
     "continue": "Pokračovať",
-    "dictationAccessibility": "stella napíše, čo ste povedali, do aplikácie, ktorú práve používate.",
+    "dictationAccessibility": "Na napísanie toho, čo poviete",
     "dictationDownloadContinues": "Môžete pokračovať. Sťahovanie pobeží na pozadí.",
     "dictationFailed": "stella desktop nemohol zapnúť diktovanie. Skúste to znova.",
-    "dictationMicrophone": "stella vás bude počuť, kým držíte skratku.",
+    "dictationMicrophone": "Aby vás bolo počuť",
     "dictationSetup": {
-      "app": {
-        "body": "Úprava pomocou AI vie písať pre aplikáciu, do ktorej diktujete, takže e-mail znie ako e-mail a správa v chate ako správa v chate.",
-        "instruction": "Ak chcete zmeniť, ako sa jedno diktovanie napíše, povedzte na jeho konci „{phrase}“ a potom ako, napríklad „formálnejšie“.",
-        "notStored": "stella nič z toho neukladá.",
-        "off": "Bez úpravy sa text napíše tak, ako bol prepísaný, a nič nejde na úpravu pomocou AI.",
-        "sentAppKind": "Dozvie sa druh aplikácie, napríklad e-mail, chat alebo dokument, nie jej názov.",
-        "title": "Text prispôsobený aplikácii"
-      },
-      "context": {
-        "body": "Voliteľné a vypnuté, kým to nezapnete. Číta sa len pri začatí diktovania a ide len na úpravu pomocou AI. stella nič z toho neukladá.",
-        "title": "Viac kontextu pre úpravu"
-      },
-      "learning": {
-        "body": "Keď nadiktované slovo opravíte dvakrát rovnako, stella ho odvtedy môže písať po vašom. Funkcia zostane vypnutá, kým ju tu nezapnete, a kedykoľvek ju môžete vypnúť v Nastaveniach.",
-        "title": "Učenie z toho, ako opravujete"
+      "cleanup": {
+        "cloud": "Opraví chyby a formátovanie. Text sa odosiela poskytovateľovi AI vašej organizácie.",
+        "computer": "Opraví chyby a formátovanie pomocou vášho vlastného účtu Claude, alebo cez poskytovateľa AI vašej organizácie, keď Claude nie je dostupný."
       },
       "microphone": {
-        "body": "Podržte {shortcut} a hovorte, text sa objaví tam, kde píšete. Najprv povoľte mikrofón, aby vás stella počula.",
-        "bodyMac": "Podržte {shortcut} a hovorte, text sa objaví tam, kde píšete. Najprv povoľte mikrofón, aby vás stella počula, a Prístupnosť, aby mohla text napísať.",
-        "choose": "Mikrofón na diktovanie",
-        "handsFree": "Pri dlhom diktovaní stlačte rýchlo dvakrát {shortcut} a hovorte bez držania. Ďalším stlačením diktovanie dokončíte.",
-        "stopPhrase": "Alebo povedzte „{phrase}“ a odmlčte sa.",
-        "title": "Nech vás stella počuje"
+        "body": "Podržte {shortcut}, hovorte a pustite. Text sa objaví tam, kde píšete.",
+        "title": "Hovorte namiesto písania"
       },
       "screens": {
-        "app": "Úprava",
-        "context": "Kontext",
-        "learning": "Opravy",
         "microphone": "Mikrofón",
-        "transcription": "Prepis",
-        "words": "Slová"
+        "transcription": "Prepis"
       },
       "transcription": {
         "body": "Neskôr to môžete zmeniť v Nastaveniach.",
         "bodyLocal": "Rečový model beží tu, takže diktovanie funguje aj offline.",
-        "cloudBody": "Nič sa nesťahuje. Zvuk sa posiela do aplikácie stella a cez poskytovateľa AI aplikácie stella k poskytovateľovi zvoleného modelu. stella ho neukladá.",
+        "cloudBody": "Vyššia kvalita. Zvuk sa posiela poskytovateľovi AI; stella ho neukladá.",
         "cloudTitle": "stella AI",
         "localBody": "Funguje offline. Zvuk nikdy neopustí tento počítač.",
         "localModel": "Potrebuje rečový model ({size} MB), ktorý sa stiahne raz.",
         "localTitle": "Na tomto počítači",
-        "title": "Kde sa má vaša reč prepisovať?",
+        "title": "Kde sa reč prevádza na text?",
         "titleLocal": "Vaša reč sa prepisuje na tomto počítači"
-      },
-      "words": {
-        "body": "Pridajte mená a výrazy, ktoré má stella písať po vašom, napríklad názov vašej kancelárie, klientov alebo výrazy z iného jazyka. Zoznam začína prázdny.",
-        "examples": {
-          "client": "Meno klienta",
-          "firm": "Názov vašej kancelárie",
-          "term": "Výraz, ktorý používate"
-        },
-        "examplesLabel": "Nápady:",
-        "title": "Naučte aplikáciu stella svoje slová"
       }
     },
     "done": "Hotovo",
@@ -1449,23 +1409,20 @@
     "errorLoad": "stella desktop nemohol načítať nastavenie.",
     "fixBody": "stella desktop ho potrebuje na niečo, čo ste nastavili. Znova ho zapnite alebo zvoľte Teraz nie a už sa nebudeme pýtať.",
     "fixTitle": "Povolenie bolo vypnuté",
-    "getStarted": "Začať",
     "guideAllowed": "stella desktop má povolenie",
     "guideWaiting": "Zapnite stella desktop v zozname vyššie a povoľte tak Prístupnosť.",
     "howActivity": "Aktivita",
-    "howActivityBody": "Pozrite sa, kam sa váš deň podel, a vytvorte z neho koncepty časových záznamov. Vypnuté, kým ju nespustíte.",
+    "howActivityBody": "Premeňte svoj deň na koncepty časových záznamov.",
     "howBody": "Nič sa nezaznamenáva ani neodosiela, kým funkciu nepoužijete.",
     "howClipboard": "Schránka",
-    "howClipboardBody": "Kopírujte ako zvyčajne a stlačením {shortcut} vyberte zo skopírovaného obsahu.",
+    "howClipboardBody": "Stlačením {shortcut} vložíte čokoľvek, čo ste predtým skopírovali.",
     "howDictation": "Diktovanie",
-    "howDictationBody": "Podržte skratku a hovorte, text sa zobrazí v aplikácii, ktorú používate. Zapnúť ho môžete v jednom z ďalších krokov.",
+    "howDictationBody": "Podržte skratku a hovorte, namiesto aby ste písali.",
     "howDocuments": "Otvoriť v aplikácii na dokumenty",
-    "howDocumentsBody": "Pri dokumente v aplikácii stella zvoľte Otvoriť. Po uložení sa úprava vráti do aplikácie stella ako nová verzia.",
+    "howDocumentsBody": "Z každého uloženia vznikne v aplikácii stella nová verzia.",
     "howDocumentsNamed": "Otvoriť v aplikácii {app}",
     "howSigning": "Podpisovanie PDF",
-    "howSigningBodyMac": "Pri PDF v aplikácii stella zvoľte „Podpísať v aplikácii stella desktop“. Certifikát zostane vo vašej kľúčenke alebo na čipovej karte a podpísané PDF sa do aplikácie stella vráti ako nová verzia.",
-    "howSigningBodyPc": "Pri PDF v aplikácii stella zvoľte „Podpísať v aplikácii stella desktop“. Certifikát zostane v úložisku certifikátov alebo na čipovej karte a podpísané PDF sa do aplikácie stella vráti ako nová verzia.",
-    "howTitle": "Ako stella desktop funguje",
+    "howSigningBody": "Podpisujte vlastným certifikátom.",
     "introduceActivityBody": "Aktivita je teraz pre váš účet dostupná: uvidíte, kam sa podel váš pracovný deň, a premeníte ho na koncepty časových záznamov.",
     "introduceActivityTitle": "Novinka: prehľad aktivity",
     "introduceDictationTitle": "Novinka: diktovanie",
@@ -1482,16 +1439,39 @@
     "notNow": "Teraz nie",
     "openActivity": "Otvoriť aktivitu",
     "openSettings": "Otvoriť nastavenia",
-    "permissionsBody": "Každé povolenie je na vás. Neskôr ich môžete zmeniť v Nastaveniach.",
-    "permissionsTitleMac": "Nastavte tento Mac",
-    "permissionsTitlePc": "Nastavte tento počítač",
     "progress": "Krok {current} z {total}",
+    "ready": {
+      "activity": "Váš deň a koncepty záznamov z neho.",
+      "clipboard": "Použite znova, čo ste skopírovali.",
+      "dictation": "Podržte, hovorte a pustite.",
+      "notifications": "Keď je dokument pripravený",
+      "openAtLogin": "Aby skratky vždy fungovali"
+    },
+    "scenes": {
+      "clauseRepairs": "Nájomca bez zbytočného odkladu oznámi prenajímateľovi každú škodu.",
+      "clauseTerm": "Nájom sa dojednáva na päť rokov odo dňa odovzdania.",
+      "clip": "Prenajímateľ vráti zábezpeku do 30 dní.",
+      "draftReady": "Časový záznam na kontrolu",
+      "entry": "Kontrola návrhu nájomnej zmluvy a návrh zmien ustanovenia o zábezpeke.",
+      "heard": "ehm no prosím pošlite mi tú tú podpísanú nájomnú zmluvu do do piatka",
+      "matterEmployment": "Pracovnoprávny spor",
+      "matterShares": "Kúpa akcií",
+      "matterTrademark": "Registrácia ochrannej známky",
+      "sidebar": {
+        "chat": "Chat",
+        "library": "Knižnica",
+        "matters": "Spisy",
+        "organization": "Vaša organizácia",
+        "search": "Hľadať"
+      },
+      "typed": "Pošlite mi, prosím, podpísanú nájomnú zmluvu do piatka.",
+      "versionSaved": "Verzia 4 uložená"
+    },
+    "setByOrganization": "Nastavila vaša organizácia",
     "skip": "Preskočiť",
     "skipRest": "Preskočiť zvyšok",
-    "staysLocalMac": "Zostáva v tomto Macu",
-    "staysLocalPc": "Zostáva v tomto počítači",
     "tryAgain": "Skúsiť znova",
-    "tryBody": "Skopírujte ľubovoľný text a stlačením {shortcut} otvorte históriu schránky.",
+    "tryBody": "Nájdite čokoľvek, čo ste predtým skopírovali. Skopírujte nejaký text a stlačte {shortcut}.",
     "tryChange": "Zmeniť skratku",
     "tryExtraModifier": "To je {pressed}. Použite {shortcut}.",
     "tryKeepGoing": "Pokračujte…",
@@ -1500,8 +1480,7 @@
     "tryUnfocused": "Najprv sem kliknite. stella desktop vidí klávesy, iba keď je toto okno vpredu.",
     "tryWaiting": "Čakám na skratku",
     "tryWrongKey": "To je {pressed}. Podržte {modifiers} a stlačte {key}.",
-    "welcomeBodyMac": "Upravujte dokumenty vo vlastných aplikáciách a majte skopírovaný obsah poruke. Všetko sa začína na lište ponúk.",
-    "welcomeBodyOther": "Upravujte dokumenty vo vlastných aplikáciách a majte skopírovaný obsah poruke. Všetko sa začína v oblasti oznámení.",
+    "welcomeBody": "Vaša práca v aplikácii stella, dostupná z každej aplikácie v počítači.",
     "welcomeTitle": "Vitajte v aplikácii stella desktop"
   },
   "settings": {
@@ -1525,6 +1504,8 @@
     "copyDiagnostics": "Kopírovať diagnostiku",
     "desktopBenefit": "Dokumenty Office a lokálna história schránky",
     "developmentBuild": "Vývojová zostava",
+    "diagnostics": "Niečo nefunguje?",
+    "diagnosticsDescription": "Vložte diagnostické údaje do správy pre podporu.",
     "disconnect": "Odpojiť",
     "disconnectConfirmation": "Prepisy a naučené opravy diktovania uložené v tomto počítači pre tento účet sa vymažú. Z webovej aplikácie stella sa nič nevymaže.",
     "disconnectTitle": "Odpojiť tento počítač?",
@@ -1670,9 +1651,19 @@
     "waiting": "Čakám na klávesy…",
     "windowsKeyReserved": "Skratky s klávesom Windows si Windows vyhradzuje pre seba. Použite Ctrl alebo Alt."
   },
+  "signingCertificates": {
+    "expired": "Platnosť vypršala",
+    "issuedBy": "Vydal {issuer}, platí do {date}",
+    "lookAgain": "Vyhľadať znova",
+    "looking": "Hľadajú sa certifikáty…",
+    "title": "Vaše certifikáty",
+    "unreadable": "Certifikáty sa nepodarilo načítať. Vyhľadajte ich znova.",
+    "validUntil": "Platí do {date}"
+  },
   "signingDriver": {
     "choose": "Vybrať súbor ovládača",
-    "description": "Ak stella desktop sama nenájde ovládač vašej čipovej karty alebo tokenu, vyberte súbor ovládača (PKCS #11) od poskytovateľa karty. Používa sa len na podpisovanie PDF.",
+    "chosenTitle": "Ovládač karty",
+    "description": "Vyberte súbor ovládača od poskytovateľa karty.",
     "notice": {
       "action_failed": "Nepodarilo sa to. Skúste to znova.",
       "missing": "Tento súbor už neexistuje. Vyberte súbor ovládača znova.",
@@ -1680,7 +1671,7 @@
       "not_a_library": "Tento súbor nie je ovládač karty. Vyberte súbor PKCS #11 od poskytovateľa karty."
     },
     "remove": "Odstrániť",
-    "title": "Ovládač čipovej karty"
+    "title": "Chýba v zozname vaša karta alebo token?"
   },
   "transcribe": {
     "cleaned": {
@@ -1726,8 +1717,9 @@
     },
     "drop": {
       "choose": "Vybrať súbor",
-      "description": "Súbory z diktafónu, hlasové poznámky a správy, záznamy z rokovaní alebo zvuk z videa.",
+      "description": "Diktát, hlasová poznámka, rokovanie alebo video. Dostanete čistý text na skopírovanie alebo uloženie.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR a video MP4 alebo MOV. Najviac 4 hodiny.",
+      "formatsLabel": "Ktoré súbory možno použiť?",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR a video MP4 alebo MOV. Najviac 4 hodiny.",
       "record": "Nahrávať",
       "release": "Pustite ju a začne sa prepis",

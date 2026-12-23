@@ -5,6 +5,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { LockIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Switch } from "@stll/ui/switch";
@@ -32,7 +33,7 @@ export const ScreenHeader = ({
   title: string;
 }) => (
   <>
-    <h1 className="text-xl font-semibold text-balance">{title}</h1>
+    <h1 className="text-3xl font-light tracking-tight text-balance">{title}</h1>
     <p className="text-muted-foreground mt-1 text-sm leading-relaxed text-pretty">
       {body}
     </p>
@@ -122,6 +123,7 @@ export const ChoiceCard = ({
   description,
   details,
   disabled = false,
+  locked = false,
   note,
   onChoose,
   title,
@@ -131,6 +133,8 @@ export const ChoiceCard = ({
   description: string;
   details?: ReactNode;
   disabled?: boolean;
+  /** Someone else decided; the note says who. */
+  locked?: boolean;
   note?: string | undefined;
   onChoose: () => void;
   title: string;
@@ -157,9 +161,10 @@ export const ChoiceCard = ({
         </span>
         {note === undefined ? null : (
           <span
-            className="text-muted-foreground mt-1 block text-xs"
+            className="text-muted-foreground mt-1 flex items-center gap-1.5 text-xs"
             role="note"
           >
+            {locked ? <LockIcon className="size-3.5 shrink-0" /> : null}
             {note}
           </span>
         )}

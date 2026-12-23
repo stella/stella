@@ -1,19 +1,29 @@
-import { useTranslations } from "use-intl";
+import { useState } from "react";
+import type { ReactNode } from "react";
 
-import { Button } from "@stll/ui/button";
-import { CheckCircle2Icon } from "@stll/ui/icons";
+import { useLocale, useTranslations } from "use-intl";
 
+import { ScrollArea } from "@stll/ui/scroll-area";
+
+import { PermissionsSection } from "../mainview/PermissionsSection";
+import { FeatureIcon } from "../shared/FeatureIcon";
+import { holdKeyCaps } from "../shared/hold-key";
+import { Keycaps } from "../shared/Keycaps";
+import { PERMISSIONS } from "../shared/permissions";
+import { shortcutKeycaps } from "../shared/shortcut-keys";
 import type { DesktopPlatform } from "../shared/shortcut-keys";
-import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
+import {
+  DESKTOP_PLATFORM,
+  useClipboardShortcut,
+  useKeyboardLayout,
+} from "../shared/use-clipboard-shortcut";
+import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
+import { FeatureRow } from "./FeatureRow";
+import { reportOnboardingFailure } from "./onboarding-telemetry";
 import type { OnboardingSnapshot } from "./onboarding-types";
+import { DoneScene } from "./SetupScenes";
 import { StepFooter } from "./StepFooter";
-import { TrayLocationPreview } from "./TrayLocationPreview";
-
-const DONE_BODY = {
-  mac: "doneBodyMac",
-  other: "doneBodyOther",
-  windows: "doneBodyWindows",
-} as const satisfies Record<DesktopPlatform, string>;
+import { useDictation } from "./use-dictation";
 
 type DoneStepProps = {
   onFinish: () => void;
@@ -21,10 +31,25 @@ type DoneStepProps = {
   snapshot: OnboardingSnapshot;
 };
 
+const DONE_BODY = {
+  mac: "doneBodyMac",
+  other: "doneBodyOther",
+  windows: "doneBodyWindows",
+} as const satisfies Record<DesktopPlatform, string>;
+
+/** What the last step lists, each with its item in the app's menu. */
+type ReadyFeature = {
+  caps: ReactNode;
+  icon: ReactNode;
+  id: "activity" | "clipboard" | "dictation";
+  title: string;
+};
+
 /**
- * The last step: where the app lives, its icon drawn where the OS reports
- * it. Permissions, notifications among them, have their own step before
- * this one and their own page in Settings.
+ * The end of setup: what is ready and the keys that start it, then what
+ * belongs to the app as a whole (Dictation and Activity ask for their own
+ * permissions beside what they enable), beside where the
+ * app sits. Pointing at a feature marks its item in the menu.
  */
 export const DoneStep = ({
   onFinish,
@@ -32,30 +57,93 @@ export const DoneStep = ({
   snapshot,
 }: DoneStepProps) => {
   const t = useTranslations("onboarding");
+  const appT = useTranslations();
+  const locale = useLocale();
+  const layout = useKeyboardLayout();
+  const [shortcut] = useClipboardShortcut(reportOnboardingFailure);
+  const dictation = useDictation().snapshot;
+  const [pointed, setPointed] = useState<ReadyFeature["id"]>("clipboard");
+  const keyboard = { layout, locale, platform: DESKTOP_PLATFORM };
+  const features: ReadyFeature[] = [
+    {
+      caps: shortcut ? (
+        <Keycaps caps={shortcutKeycaps({ keys: shortcut.keys, ...keyboard })} />
+      ) : null,
+      icon: <FeatureIcon feature="clipboard" />,
+      id: "clipboard",
+      title: t("howClipboard"),
+    },
+  ];
+  if (snapshot.dictationAvailable && dictation?.enabled === true) {
+    features.push({
+      caps: (
+        <Keycaps
+          caps={holdKeyCaps({
+            holdKey: dictation.holdKey,
+            keys: dictation.keys,
+            right: (key) => appT("dictation.holdKey.right", { key }),
+            ...keyboard,
+          })}
+        />
+      ),
+      icon: <FeatureIcon feature="dictation" />,
+      id: "dictation",
+      title: t("howDictation"),
+    });
+  }
+  if (snapshot.activityAvailable) {
+    features.push({
+      caps: null,
+      icon: <FeatureIcon feature="activity" />,
+      id: "activity",
+      title: t("howActivity"),
+    });
+  }
   return (
     <>
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-        {snapshot.trayLocation ? (
-          <TrayLocationPreview location={snapshot.trayLocation} />
-        ) : (
-          <CheckCircle2Icon
-            aria-hidden="true"
-            className="text-success-foreground size-14"
+      <DoneScene
+        highlighted={pointed}
+        icons={snapshot.menuBarIcons}
+        menu={snapshot.trayMenu}
+        trayLocation={snapshot.trayLocation}
+      />
+      <h1 className="text-3xl font-light tracking-tight">{t("doneTitle")}</h1>
+      <p className="text-muted-foreground mt-2 text-sm leading-relaxed text-pretty">
+        {t(DONE_BODY[DESKTOP_PLATFORM])}
+      </p>
+      {/* Scrolls above the footer where a language or a scale needs more
+          room than the window has. */}
+      <ScrollArea axis="vertical" className="-mx-3 mt-4">
+        <ul className="flex flex-col gap-1">
+          {features.map(({ caps, icon, id, title }) => (
+            <FeatureRow
+              description={t(`ready.${id}`)}
+              icon={icon}
+              key={id}
+              onPoint={() => setPointed(id)}
+              title={title}
+              trailing={caps}
+            />
+          ))}
+        </ul>
+        <div className="bg-card mx-3 mt-4 overflow-hidden rounded-xl border">
+          <PermissionsSection
+            descriptions={{
+              notifications: t("ready.notifications"),
+              openAtLogin: t("ready.openAtLogin"),
+            }}
+            only={PERMISSIONS.filter(
+              (permission) =>
+                !snapshot.activityPermissions.includes(permission) &&
+                !snapshot.dictationPermissions.includes(permission),
+            )}
+            window={DESKTOP_TELEMETRY_WINDOWS.onboarding}
           />
-        )}
-        <h1 className="mt-2 text-xl font-semibold">{t("doneTitle")}</h1>
-        <p className="text-muted-foreground max-w-md text-sm leading-relaxed text-pretty">
-          {t(DONE_BODY[DESKTOP_PLATFORM])}
-        </p>
-      </div>
+        </div>
+      </ScrollArea>
       <StepFooter
-        primary={<Button onClick={onFinish}>{t("done")}</Button>}
-        secondary={
-          <Button onClick={onOpenSettings} variant="outline">
-            {t("openSettings")}
-          </Button>
-        }
-        snapshot={snapshot}
+        primary={{ label: t("done"), onAct: onFinish }}
+        secondary={{ label: t("openSettings"), onAct: onOpenSettings }}
       />
     </>
   );

@@ -23,9 +23,7 @@ const { default: OnboardingApp } =
 const {
   ACTIVITY_INTRODUCTION,
   ACTIVITY_OFF,
-  DRAFTS_OFFERED,
   installNativeSide,
-  SCOPE_KEY,
   nativeSide,
   sentCommands,
 } = await import("./onboarding-activity-native");
@@ -89,34 +87,36 @@ const answerDetails = async (view: View, choice: DetailsChoice) => {
   await act(nextMacrotask);
 };
 
-/** From the details screen to the screen after it, choosing app names. */
-const pastDetails = async (view: View) => {
-  await heading(view, setup.details.title);
-  await answerDetails(view, "appNamesOnly");
-  await click(view, onboarding.continue);
-};
+const screenNames = (view: View) =>
+  [...view.container.querySelectorAll("[data-slot=step]")].map(
+    (step) => step.textContent,
+  );
 
-/** From a started first screen to the drafts screen. */
-const toDrafts = async (view: View) => {
-  await click(view, onboarding.continue);
-  await pastDetails(view);
-  await click(view, onboarding.continue);
-};
+const advanced = {
+  args: { from: "activity", input: "continue" },
+  command: "onboarding_advance",
+} as const;
 
 test("the first screen tells what is recorded and sent, and starts nothing on its own", async () => {
   const native = nativeSide();
   const view = await renderSetup(native);
 
-  await heading(view, onboarding.activityTitle);
+  await heading(view, onboarding.howActivity);
   const steps = [...view.container.querySelectorAll("[data-slot=step]")];
   expect(steps.map((step) => step.textContent)).toEqual([
     setup.screens.recording,
     setup.screens.details,
-    setup.screens.calls,
-    setup.screens.aiDrafts,
   ]);
   expect(steps[0]?.getAttribute("aria-current")).toBe("step");
-  // The same facts as every other surface, from their one owner.
+  await view.findByText(onboarding.activityEssentials);
+  // The same facts as every other surface, from their one owner, folded
+  // under one line until asked for.
+  const disclosure = view.getByRole("button", {
+    name: onboarding.activityDisclosureTitle,
+  });
+  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+  await click(view, onboarding.activityDisclosureTitle);
+  expect(disclosure.getAttribute("aria-expanded")).toBe("true");
   await view.findByText(
     (content) =>
       content.includes(activity.disclosure.aiDraftProvider) &&
@@ -155,10 +155,10 @@ test("the details screen offers both answers, neither chosen, and continues only
   for (const choice of ["appNamesOnly", "withDetails"] as const) {
     expect(isChecked(detailsChoice(view, choice))).toBe(false);
   }
-  // What each answer records and where it stays, from the disclosure.
-  view.getByText(activity.disclosure.recorded.app);
-  view.getByText(activity.disclosure.recorded.details);
-  view.getByText(activity.disclosure.detailsStay);
+  // What each answer records, and where it stays.
+  view.getByText(setup.details.body);
+  view.getByText(setup.details.choiceNotes.appNamesOnly);
+  view.getByText(setup.details.choiceNotes.withDetails);
   expect(view.queryByText(settings.permissionAccessibility)).toBeNull();
   const next = view.getByRole("button", { name: onboarding.continue });
   // A disabled button with a reason stays focusable: `aria-disabled`.
@@ -187,9 +187,13 @@ test("the details screen offers both answers, neither chosen, and continues only
   await waitFor(() => {
     expect(view.queryByText(settings.permissionAccessibility)).toBeNull();
   });
+  // The last screen leaves the step with the tour's Continue, and setup
+  // asks for no drafting consent on the way.
+  expect(view.queryByRole("button", { name: onboarding.skipRest })).toBeNull();
   await click(view, onboarding.continue);
-  await heading(view, setup.calls.title);
+  expect(native.calls).toContainEqual(advanced);
   expect(native.activity.captureDetails).toBe(false);
+  expect(sentCommands(native)).not.toContain("billing_draft_grant_consent");
 });
 
 test("where policy keeps browser titles off, the details screen says so instead of offering browsers", async () => {
@@ -218,101 +222,49 @@ test("a choice saved before is not shown as chosen; the screen asks again", asyn
   }
   expect(view.queryByText(settings.permissionAccessibility)).toBeNull();
   // Leaving without an answer keeps what was saved.
+  await click(view, onboarding.back);
+  await heading(view, onboarding.howActivity);
   await click(view, onboarding.skipRest);
+  expect(native.calls).toContainEqual(advanced);
   expect(sentCommands(native)).not.toContain("activity_set_capture_details");
   expect(native.activity.captureDetails).toBe(true);
 });
 
-test("the calls screen writes the stored choice", async () => {
-  const native = nativeSide({ activity: RECORDING });
+test("a refused window-title choice says so, is not shown as chosen and can be tried again", async () => {
+  const native = nativeSide({ activity: RECORDING, captureRefusals: 1 });
   const view = await renderSetup(native);
   await click(view, onboarding.continue);
-  await pastDetails(view);
-  await heading(view, setup.calls.title);
+  await heading(view, setup.details.title);
 
-  fireEvent.click(view.getByRole("switch", { name: activity.detectCalls }));
-  await act(nextMacrotask);
-  expect(native.calls).toContainEqual({
-    args: { enabled: false },
-    command: "activity_set_detect_calls",
-  });
-  expect(native.activity.detectCalls).toBe(false);
-});
-
-test("the drafts screen asks with the card's consent and grants it on the account", async () => {
-  const native = nativeSide({ activity: RECORDING });
-  const view = await renderSetup(native);
-  await toDrafts(view);
-  await heading(view, activity.billingDraftsTitle);
-
-  await view.findByText((content) =>
-    content.includes(activity.disclosure.aiDraftProvider),
-  );
-  const allow = view.getByRole("switch", { name: setup.aiDrafts.allow });
-  expect(allow.getAttribute("aria-checked")).toBe("false");
-  fireEvent.click(allow);
-  await waitFor(() => {
-    expect(native.drafts.consent).toBe("granted");
-  });
-  expect(native.calls).toContainEqual({
-    args: { revision: DRAFTS_OFFERED.revision, scopeKey: SCOPE_KEY },
-    command: "billing_draft_grant_consent",
-  });
-  // The last screen leaves the step with the tour's Continue.
-  expect(view.queryByRole("button", { name: onboarding.skipRest })).toBeNull();
-});
-
-test("a grant the server refuses says so and can be tried again", async () => {
-  const native = nativeSide({ activity: RECORDING, grantRefusals: 1 });
-  const view = await renderSetup(native);
-  await toDrafts(view);
-  await heading(view, activity.billingDraftsTitle);
-
-  const allow = () => view.getByRole("switch", { name: setup.aiDrafts.allow });
-  fireEvent.click(allow());
+  await answerDetails(view, "withDetails");
   await view.findByText(activity.errorUpdate);
-  expect(native.drafts.consent).toBe("revoked");
-  await waitFor(() => {
-    expect(allow().getAttribute("aria-checked")).toBe("false");
-  });
+  expect(isChecked(detailsChoice(view, "withDetails"))).toBe(false);
+  expect(
+    view
+      .getByRole("button", { name: onboarding.continue })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
 
-  fireEvent.click(allow());
+  await answerDetails(view, "withDetails");
   await waitFor(() => {
-    expect(native.drafts.consent).toBe("granted");
-  });
-  await waitFor(() => {
-    expect(allow().getAttribute("aria-checked")).toBe("true");
+    expect(isChecked(detailsChoice(view, "withDetails"))).toBe(true);
   });
   expect(view.queryByText(activity.errorUpdate)).toBeNull();
+  expect(native.activity.captureDetails).toBe(true);
 });
 
-test("a withdrawal the server has not confirmed shows as pending and is sent again from the screen", async () => {
-  const native = nativeSide({
-    activity: RECORDING,
-    drafts: { ...DRAFTS_OFFERED, consent: "granted" },
-    withdrawRefusals: 1,
-  });
+test("a window-title choice that keeps failing can be skipped, and only then", async () => {
+  const native = nativeSide({ activity: RECORDING, captureRefusals: 1 });
   const view = await renderSetup(native);
-  await toDrafts(view);
-  await heading(view, activity.billingDraftsTitle);
+  await click(view, onboarding.continue);
+  await heading(view, setup.details.title);
+  expect(view.queryByRole("button", { name: onboarding.skip })).toBeNull();
 
-  const allow = await view.findByRole("switch", {
-    name: setup.aiDrafts.allow,
-  });
-  await waitFor(() => {
-    expect(allow.getAttribute("aria-checked")).toBe("true");
-  });
-  fireEvent.click(allow);
-  await view.findByText(activity.billingDraftsWithdrawPending);
-  expect(native.drafts.consent).toBe("granted");
-
-  await click(view, activity.retry);
-  await waitFor(() => {
-    expect(native.drafts.consent).toBe("revoked");
-  });
-  await waitFor(() => {
-    expect(view.queryByText(activity.billingDraftsWithdrawPending)).toBeNull();
-  });
+  await answerDetails(view, "withDetails");
+  await view.findByText(activity.errorUpdate);
+  await click(view, onboarding.skip);
+  expect(native.calls).toContainEqual(advanced);
+  expect(native.activity.captureDetails).toBe(RECORDING.captureDetails);
 });
 
 test("the introduction offers to open activity once recording has started, paused or not", async () => {
@@ -321,57 +273,30 @@ test("the introduction offers to open activity once recording has started, pause
     onboarding: ACTIVITY_INTRODUCTION,
   });
   const view = await renderSetup(native);
-  await toDrafts(view);
-  await heading(view, activity.billingDraftsTitle);
+  await click(view, onboarding.continue);
+  await heading(view, setup.details.title);
   view.getByRole("button", { name: onboarding.openActivity });
   expect(sentCommands(native)).not.toContain("activity_set_recording_status");
 });
 
-test("without drafting for the firm, calls is the last screen", async () => {
-  const native = nativeSide({
-    activity: RECORDING,
-    drafts: { ...DRAFTS_OFFERED, effectiveMode: "off" },
-  });
-  const view = await renderSetup(native);
-  await heading(view, onboarding.activityTitle);
-  const steps = [...view.container.querySelectorAll("[data-slot=step]")];
-  expect(steps.map((step) => step.textContent)).toEqual([
-    setup.screens.recording,
-    setup.screens.details,
-    setup.screens.calls,
-  ]);
-});
-
-test("where details cannot be read or policy keeps them off, their screen is left out", async () => {
+test("where details cannot be read or policy keeps them off, the overview is the only screen", async () => {
   for (const detailsAccess of ["unavailable", "managed"] as const) {
     const native = nativeSide({ activity: { ...RECORDING, detailsAccess } });
     const view = await renderSetup(native);
+    await heading(view, onboarding.howActivity);
+    expect(screenNames(view)).toEqual([setup.screens.recording]);
     await click(view, onboarding.continue);
-    await heading(view, setup.calls.title);
+    expect(native.calls).toContainEqual(advanced);
     expect(sentCommands(native)).not.toContain("activity_set_capture_details");
     await act(nextMacrotask);
     cleanup();
   }
 });
 
-test("where policy turns drafts off, calls is the last screen and nothing asks for consent", async () => {
-  const native = nativeSide({ activity: RECORDING, draftPolicy: "managedOff" });
-  const view = await renderSetup(native);
-  await heading(view, onboarding.activityTitle);
-  const steps = [...view.container.querySelectorAll("[data-slot=step]")];
-  expect(steps.map((step) => step.textContent)).toEqual([
-    setup.screens.recording,
-    setup.screens.details,
-    setup.screens.calls,
-  ]);
-  expect(sentCommands(native)).not.toContain("billing_draft_grant_consent");
-});
-
 test("Skip the rest leaves the step with what was chosen", async () => {
   const native = nativeSide({ activity: RECORDING });
   const view = await renderSetup(native);
-  await click(view, onboarding.continue);
-  await heading(view, setup.details.title);
+  await heading(view, onboarding.howActivity);
 
   await click(view, onboarding.skipRest);
   expect(sentCommands(native)).toContain("onboarding_advance");
@@ -385,21 +310,20 @@ test("a state that cannot be read says so and reads again", async () => {
   await view.findByText(onboarding.errorLoad);
   native.activityUnreadable = false;
   await click(view, onboarding.tryAgain);
-  await heading(view, onboarding.activityTitle);
+  await heading(view, onboarding.howActivity);
 });
 
 test("the introduction runs the same screens and ends in Done", async () => {
   const native = nativeSide({ onboarding: ACTIVITY_INTRODUCTION });
   const view = await renderSetup(native);
 
-  await heading(view, onboarding.activityTitle);
+  await heading(view, onboarding.howActivity);
   await view.findByText(onboarding.introduceActivityBody);
   view.getByRole("navigation", { name: onboarding.introduceActivityTitle });
 
   await click(view, activity.welcomeStart);
-  await pastDetails(view);
-  await click(view, onboarding.continue);
-  await heading(view, activity.billingDraftsTitle);
+  await heading(view, setup.details.title);
+  await answerDetails(view, "appNamesOnly");
   view.getByRole("button", { name: onboarding.openActivity });
   await click(view, onboarding.done);
   expect(sentCommands(native)).toContain("onboarding_dismiss");

@@ -6,7 +6,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatest } from "@stll/ui/effects";
 import { usePrefersReducedMotion } from "@stll/ui/hooks/use-prefers-reduced-motion";
 import {
   Select,
@@ -17,6 +17,8 @@ import {
 } from "@stll/ui/select";
 import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 
+import { DOT_SCOPE_PHASES, SILENT_DBFS } from "../dictation/dot-scope.logic";
+import { DotScope } from "../dictation/DotScope";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
@@ -29,7 +31,7 @@ import type { DesktopTelemetryWindow } from "../telemetry/desktop-telemetry";
 import {
   isMicrophoneLevel,
   isMicrophonesSnapshot,
-  meterFraction,
+  METER_FLOOR_DB,
   MICROPHONE_LEVEL_EVENT,
   MICROPHONE_TEST_ENDED_EVENT,
   microphoneChoice,
@@ -42,7 +44,7 @@ import type {
   MicrophonesSnapshot,
 } from "./dictation-microphone";
 
-/** With reduced motion the meter shows a level twice a second, not 25. */
+/** With reduced motion the level is read out twice a second, not 25 times. */
 const REDUCED_MOTION_INTERVAL_MS = 500;
 
 /**
@@ -302,13 +304,7 @@ export const DictationMicrophoneChoice = ({
               >
                 {testing ? t("stopTest") : t("test")}
               </Button>
-              {testing || level !== null ? (
-                <LevelMeter
-                  level={level}
-                  label={t("level")}
-                  still={reducedMotion}
-                />
-              ) : null}
+              {testing ? <LevelMeter level={level} label={t("level")} /> : null}
             </div>
             {message === null ? null : (
               <p
@@ -347,41 +343,26 @@ export const DictationMicrophoneChoice = ({
   );
 };
 
-/** The input level as a bar, with its recent peak; levels only. */
+/** What the microphone hears, drawn as a dictation draws it. */
 const LevelMeter = ({
   label,
   level,
-  still,
 }: {
   label: string;
   level: MicrophoneLevel | null;
-  still: boolean;
 }) => {
-  const fill = meterFraction(level?.levelDb ?? -Infinity);
-  const peak = meterFraction(level?.peakDb ?? -Infinity);
+  const levelDb = level?.levelDb ?? SILENT_DBFS;
+  const loudnessRef = useLatest(levelDb);
   return (
     <div
       aria-label={label}
       aria-valuemax={0}
-      aria-valuemin={-60}
-      aria-valuenow={Math.round(Math.max(-60, level?.levelDb ?? -60))}
-      className="bg-muted relative h-2 w-40 overflow-hidden rounded-full"
+      aria-valuemin={METER_FLOOR_DB}
+      aria-valuenow={Math.round(Math.max(METER_FLOOR_DB, levelDb))}
       data-slot="microphone-meter"
       role="meter"
     >
-      <div
-        className={
-          still
-            ? "bg-primary absolute inset-0 origin-left rtl:origin-right"
-            : "bg-primary absolute inset-0 origin-left transition-transform duration-75 ease-out motion-reduce:transition-none rtl:origin-right"
-        }
-        style={{ transform: `scaleX(${fill})` }}
-      />
-      <div
-        aria-hidden="true"
-        className="bg-foreground-muted absolute inset-y-0 w-0.5"
-        style={{ insetInlineStart: `calc(${peak * 100}% - 1px)` }}
-      />
+      <DotScope loudnessRef={loudnessRef} phase={DOT_SCOPE_PHASES.listening} />
     </div>
   );
 };

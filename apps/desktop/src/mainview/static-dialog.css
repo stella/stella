@@ -1,0 +1,239 @@
+/* The small standing dialogs (takeover request, self-hosted connection, PDF
+ * signing): plain documents that load no React, in the design system's own
+ * tokens. Buttons take the shared button classes (`static-dialog-buttons.ts`). */
+@import "tailwindcss" source(none);
+@import "@stll/ui/theme.css";
+@source "../../../../packages/ui/src/components/button-classes.ts";
+@source "../../../../packages/ui/src/components/button.shared.ts";
+@source "../../../../packages/ui/src/lib/touch-target.ts";
+
+/* Desktop windows are always driven by a pointer; see index.css. */
+@theme {
+  --breakpoint-sm: 0rem;
+}
+
+body {
+  @apply bg-background text-foreground flex justify-center overflow-hidden antialiased select-none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.window-drag-region {
+  @apply fixed inset-x-0 top-0 z-1 h-7;
+}
+
+.dialog {
+  @apply w-full shrink-0 px-6 pt-14 pb-5;
+}
+
+/* The takeover request opens at one fixed size, without a title-bar inset. */
+.dialog:has(> .avatar) {
+  @apply pt-7;
+}
+
+.mark,
+.avatar {
+  @apply bg-muted text-foreground mx-auto mb-4 grid size-12 place-items-center;
+}
+
+.mark {
+  @apply rounded-xl;
+}
+
+.mark svg {
+  @apply h-6 w-6;
+}
+
+.avatar {
+  @apply text-muted-foreground rounded-full text-base font-medium;
+}
+
+.title {
+  @apply mb-1 text-center text-base font-semibold text-balance;
+}
+
+.subtitle {
+  @apply text-muted-foreground mb-5 text-center text-sm text-pretty;
+}
+
+.file-name {
+  @apply bg-muted text-muted-foreground mx-auto mb-5 block w-fit max-w-full truncate rounded-md px-2.5 py-1 text-xs;
+}
+
+/* Signing: the file and the certificate are read at a glance; the rest
+ * waits under Details. */
+.document-mark {
+  @apply mx-auto mb-5 w-fit;
+}
+
+.document-mark svg {
+  @apply h-18 w-auto;
+}
+
+/* The page as the reader knows it: whole, on white in both themes. */
+.document-page {
+  @apply mx-auto mb-4 h-56 max-w-full rounded-sm bg-white object-contain shadow-lg ring-1 ring-black/8;
+}
+
+.question {
+  @apply text-muted-foreground mb-1 text-center text-sm;
+}
+
+.document-name {
+  @apply text-center text-2xl leading-tight font-medium tracking-tight text-balance wrap-anywhere select-text;
+}
+
+.document-matter {
+  @apply text-muted-foreground mt-1.5 mb-7 text-center text-sm wrap-anywhere;
+}
+
+.more {
+  @apply mb-5;
+}
+
+/* The shared chevron in place of the browser's triangle. */
+.more summary::-webkit-details-marker {
+  display: none;
+}
+
+.more summary::before {
+  @apply size-4 shrink-0 bg-current transition-transform duration-150 motion-reduce:transition-none;
+  content: "";
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+html[dir="rtl"] .more summary::before {
+  @apply -scale-x-100;
+}
+
+.more[open] summary::before,
+html[dir="rtl"] .more[open] summary::before {
+  @apply scale-x-100 rotate-90;
+}
+
+.more summary {
+  @apply text-muted-foreground hover:text-foreground focus-visible:ring-ring/24 flex w-fit cursor-pointer list-none items-center gap-1 rounded-md text-sm outline-none focus-visible:ring-[3px];
+}
+
+.more-content {
+  @apply mt-3 grid justify-items-start gap-2.5;
+}
+
+.more-note {
+  @apply text-muted-foreground text-xs text-pretty;
+}
+
+.details {
+  @apply bg-card mb-5 grid gap-2.5 rounded-xl border px-4 py-3;
+}
+
+.label {
+  @apply text-muted-foreground block text-xs;
+}
+
+/* A value keeps its own direction and lines up with its label. */
+.value {
+  @apply block text-left text-sm wrap-anywhere select-text;
+}
+
+html[dir="rtl"] .value {
+  @apply text-right;
+}
+
+.picker {
+  @apply mb-5 block;
+}
+
+.token-prompt,
+.notice-text,
+.status-detail {
+  @apply text-muted-foreground text-xs wrap-anywhere;
+}
+
+.token-panel {
+  @apply mb-5 grid gap-2;
+}
+
+.pin-warning {
+  @apply text-warning-foreground text-xs;
+}
+
+.pin-warning[data-tone="error"],
+.status[data-tone="error"] {
+  @apply text-destructive-foreground;
+}
+
+.status[data-tone="success"] {
+  @apply text-success-foreground;
+}
+
+.notices {
+  @apply mb-5 grid gap-2.5;
+}
+
+.notice {
+  @apply bg-card flex items-center gap-3 rounded-xl border px-4 py-3;
+}
+
+.notice-text {
+  @apply flex-1;
+}
+
+select,
+input {
+  @apply border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/24 mt-1 h-8 w-full rounded-lg border px-2.5 text-sm outline-none focus-visible:ring-[3px];
+}
+
+.select {
+  @apply relative block;
+}
+
+.select select {
+  @apply appearance-none truncate pe-9;
+}
+
+/* The certificate reads as large as the file it signs. */
+.select-large select {
+  @apply mt-1.5 h-12 rounded-xl px-4 text-base font-medium;
+}
+
+/* The shared select's own arrows (`chevrons-up-down`), in the muted colour. */
+.select::after {
+  @apply bg-muted-foreground pointer-events-none absolute end-3 bottom-2 size-4;
+  content: "";
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5M7 9l5-5 5 5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.select-large::after {
+  @apply bottom-4;
+}
+
+input {
+  @apply select-text;
+}
+
+.status {
+  @apply mb-5 text-center text-sm;
+}
+
+.status-detail {
+  @apply mt-1 block select-text;
+}
+
+/* The answer the window exists for fills the row; the others stay small
+ * beside it. */
+.actions {
+  @apply flex justify-end gap-2;
+}
+
+.actions button {
+  @apply h-11 px-4;
+}
+
+.actions button[data-variant="primary"] {
+  @apply flex-1 text-base;
+}
