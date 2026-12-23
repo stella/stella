@@ -31,6 +31,8 @@ import { expect, test } from "../helpers/test";
 const LAYOUT = '[data-slot="onboarding-layout"]';
 /** What a phone's keyboard leaves of the 844 px. */
 const HEIGHT_OVER_KEYBOARD = 508;
+/** Boxes that differ by less look the same height. */
+const HEIGHT_EPSILON_PX = 0.5;
 
 const LANGUAGES = [
   {
@@ -184,6 +186,23 @@ for (const { caseLaw, device, locale, skip, words } of RUNS) {
           layout.locator("[data-step-action=secondary]"),
         ).toHaveCount(0);
       };
+      // A text field grows under a finger; the menu beside it keeps up.
+      const expectOneHeight = async () => {
+        const boxes = layout.locator(
+          '[data-slot="choice-card"] :is([data-slot="select-trigger"], [data-slot="input-control"])',
+        );
+        await expect(boxes).toHaveCount(2);
+        const heights = await boxes.evaluateAll((elements) =>
+          elements.map((element) => element.getBoundingClientRect().height),
+        );
+        expect(
+          Math.max(...heights) - Math.min(...heights),
+          `the provider and its key: ${heights.join(" and ")}`,
+        ).toBeLessThanOrEqual(HEIGHT_EPSILON_PX);
+      };
+      expect(
+        await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
+      ).toBe(device.name === "phone");
       // Nothing is chosen for the person, so nothing asks for more.
       await expectStep(words.aiTitle, "unanswered");
       await expect(choice("subscription")).not.toBeChecked();
@@ -193,6 +212,7 @@ for (const { caseLaw, device, locale, skip, words } of RUNS) {
 
       await choice("key").check();
       await expectStep(words.aiTitle, "provider");
+      await expectOneHeight();
       await expectRoomToType(key);
       await expectForward(skip);
       const answer = picture.locator("[data-setup-focus]");
@@ -218,6 +238,7 @@ for (const { caseLaw, device, locale, skip, words } of RUNS) {
       await expect(layout.getByRole("alert")).toContainText(
         "The key was refused.",
       );
+      await expectOneHeight();
       await expect(answer).toHaveAttribute("data-setup-focus", "hidden");
       await expectForward(skip);
       if (device.runsDesktopApp) {

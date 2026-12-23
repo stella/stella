@@ -200,7 +200,8 @@ export const AIStep = ({
                 <div className="flex flex-col gap-3" ref={fieldsRef}>
                   <div
                     className={cn(
-                      "grid items-center gap-2",
+                      // The rows stretch both boxes to the taller one.
+                      "grid auto-rows-fr gap-2",
                       // A server's name is longer than half a phone's row.
                       draft.provider !== "openai_compatible" && "grid-cols-2",
                     )}
