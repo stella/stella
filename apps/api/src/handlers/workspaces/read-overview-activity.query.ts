@@ -598,10 +598,9 @@ end`;
           stored: and(
             eq(auditLogs.activityCategory, category),
             or(
-              notInArray(
-                auditLogs.resourceType,
-                ENTITY_ACTIVITY_RESOURCE_TYPES,
-              ),
+              notInArray(auditLogs.resourceType, [
+                ...ENTITY_ACTIVITY_RESOURCE_TYPES,
+              ]),
               sql`coalesce(${legacyResourceKind()}, '') <> 'task'`,
             ),
           ),
