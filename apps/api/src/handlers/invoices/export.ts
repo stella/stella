@@ -6,6 +6,7 @@ import { InvoiceExportUnsupportedError } from "@stll/invoicing";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
+import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
@@ -26,6 +27,7 @@ import {
   deliverFile,
   fileDeliveryRestTextInput,
 } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { extractLangFromRequest } from "@/api/lib/locale";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
@@ -54,37 +56,39 @@ const exportInvoicesBody = v.object({
   ),
 });
 
+const config = {
+  effect: "write",
+  moneyResponse: moneyExportSchema,
+  contract: "patch",
+  contentDelivery: { type: "audited" },
+  description:
+    "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns file metadata and a short-lived download URL.",
+  permissions: withBillingRead({ workspace: ["read"] }),
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  featureAccess: { featureId: "time-billing", type: "required" },
+  access: "write",
+  mcp: {
+    type: "capability",
+    reason: "billing_admin",
+    consumesServices: false,
+  },
+  params: workspaceParams({}),
+  body: exportInvoicesBody,
+  realtime: noResourceSetUpdates(
+    "Stores a generated export download; nothing a web view lists changes.",
+  ),
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Reads issued invoices and writes only a temporary export object and its download audit event; no matter or invoice row changes.",
+  },
+} satisfies WorkspaceHandlerConfig;
+
 // permissions-exempt: the export is a temporary copy of issued invoices the
 // caller can already read in this matter; nothing in the matter changes.
 export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
   createSafeHandler(
-    {
-      effect: "write",
-      moneyResponse: moneyExportSchema,
-      contract: "patch",
-      contentDelivery: { type: "audited" },
-      description:
-        "Export a matter's issued invoices, advance invoices and credit notes (drafts and void invoices excluded) as a spreadsheet, an accounting import file (POHODA, Money S3, ABRA Flexi, ESO9), ISDOC, UBL (EN 16931), Peppol BIS Billing 3.0 for Slovak sellers or Polish KSeF FA(3) e-invoices, or a LEDES 1998B e-billing file. Pass invoiceIds to export a selection; one export holds at most 500 invoices. Refused when a format cannot hold the data. Returns file metadata and a short-lived download URL.",
-      permissions: withBillingRead({ workspace: ["read"] }),
-      accountAccess: ACCOUNT_ACCESS.sandbox,
-      featureAccess: { featureId: "time-billing", type: "required" },
-      access: "write",
-      mcp: {
-        type: "capability",
-        reason: "billing_admin",
-        consumesServices: false,
-      },
-      params: workspaceParams({}),
-      body: exportInvoicesBody,
-      realtime: noResourceSetUpdates(
-        "Stores a generated export download; nothing a web view lists changes.",
-      ),
-      aggregateMutation: {
-        type: "independent",
-        reason:
-          "Reads issued invoices and writes only a temporary export object and its download audit event; no matter or invoice row changes.",
-      },
-    },
+    config,
     async function* ({
       safeDb,
       workspaceId,
@@ -205,6 +209,7 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
             owner: {
               organizationId,
               userId: user.id,
+              rights: deliveryRights(config),
               source: {
                 type: "stored",
                 workspaceId,

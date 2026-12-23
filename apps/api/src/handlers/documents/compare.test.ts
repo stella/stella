@@ -10,6 +10,7 @@ import {
 } from "@stll/folio-core";
 import { FolioDocxReviewer, parseDocx } from "@stll/folio-core/server";
 
+import { env } from "@/api/env";
 import {
   createDocumentCompareHandler,
   mapCompareDocxError,
@@ -26,6 +27,12 @@ import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-conte
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+
+/** A saved redline is read through this API, which checks its reader. */
+const SAVED_REDLINE_URL = new URL(
+  "/v1/file-content/grant",
+  env.PUBLIC_URL ?? env.BETTER_AUTH_URL,
+).href;
 
 const organizationId = toSafeId<"organization">(
   "00000000-0000-4000-8000-000000000001",
@@ -249,7 +256,7 @@ const createHarness = ({
         fileName: "Agreement redline.docx",
         encrypted: false,
         unscannedContent: [],
-        presignedUrl: "https://files.example/redline.docx",
+        presignedUrl: SAVED_REDLINE_URL,
         expiresAt: "2099-09-20T12:00:00.000Z",
         sha256: "a".repeat(64),
         sizeBytes: 123,
@@ -529,7 +536,7 @@ describe("documents.compare", () => {
             ),
             download: {
               status: "available",
-              downloadUrl: expect.stringContaining("/file-content/delivery/"),
+              downloadUrl: SAVED_REDLINE_URL,
               expiresAt: expect.any(String),
               fileName: "Agreement redline.docx",
               contentType: DOCX_MIME_TYPE,

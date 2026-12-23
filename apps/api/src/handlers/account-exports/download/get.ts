@@ -13,6 +13,7 @@ import {
 } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import { SELF_CHECKED_DELIVERY } from "@/api/lib/file-delivery/grant";
 import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import { getMcpBaseUrl } from "@/api/mcp/constants";
 
@@ -95,6 +96,7 @@ const personalDataExportDownloadLink = createSafeSessionHandler(
             status.id,
           ),
           expiresAt: status.expiresAt.toISOString(),
+          owner: SELF_CHECKED_DELIVERY,
         }),
       ),
     });

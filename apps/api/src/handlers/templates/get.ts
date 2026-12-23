@@ -12,6 +12,7 @@ import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { storedKeyForOrganization } from "@/api/lib/file-key";
 import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
@@ -138,6 +139,7 @@ const getTemplate = createSafeRootHandler(
         owner: {
           organizationId,
           userId: user.id,
+          rights: deliveryRights(config),
           source: {
             type: "stored",
             workspaceId: null,

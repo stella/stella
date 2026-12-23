@@ -93,6 +93,10 @@ testPostgresWriteWorkflow(
               },
               metadata: {
                 userId,
+                rights: {
+                  permissions: { billing: ["read"], workspace: ["read"] },
+                  featureId: "time-billing",
+                },
                 organizationId,
                 fileName: "invoice-INV-421.pdf",
                 contentType: PDF_MIME_TYPE,

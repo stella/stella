@@ -5,6 +5,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 
 import { getTemplateVersionHandler } from "../versions";
@@ -49,6 +50,7 @@ const getTemplateVersion = createSafeRootHandler(
         try: async () =>
           await getTemplateVersionHandler({
             signal: request.signal,
+            rights: deliveryRights(config),
             scopedDb,
             userId: user.id,
             source: callerDownloadSource(session),

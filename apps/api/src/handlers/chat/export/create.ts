@@ -55,6 +55,7 @@ import {
   deliverFile,
   fileDeliveryRestTextInput,
 } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { extractLangFromRequest } from "@/api/lib/locale";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
@@ -319,6 +320,7 @@ const createMessageExport = createSafeRootHandler(
           owner: {
             organizationId: session.activeOrganizationId,
             userId: user.id,
+            rights: deliveryRights(config),
             source: {
               type: "stored",
               workspaceId: thread.workspaceId ?? null,

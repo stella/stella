@@ -17,6 +17,11 @@ import {
   type FileDeliveryGrant,
   readFileDeliveryGrant,
 } from "@/api/lib/file-delivery/grant";
+import {
+  deliveryMatterIds,
+  fileDeliveryReaderUnavailable,
+  mayOpenDelivery,
+} from "@/api/lib/file-delivery/reader-rights";
 import { markContentDeliveryIntent } from "@/api/lib/files/content-delivery";
 import { deliverStorageLink } from "@/api/lib/files/storage-link-delivery";
 import { openWithinDeadline } from "@/api/lib/files/storage-open-deadline";
@@ -32,7 +37,6 @@ import {
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
-import { VISIBLE_WORKSPACE_FILTER } from "@/api/lib/workspaces/visible-workspace-sql";
 
 const STORAGE_OPEN_TIMEOUT_MS = 30_000;
 
@@ -78,20 +82,6 @@ type RedeemDeliveryDependencies = {
   openObject?: typeof openS3ObjectStreamWithSignal;
 };
 
-/** Every matter whose content the file holds: the reader needs all of them. */
-const deliveryMatterIds = (
-  source: NonNullable<FileDeliveryGrant["ownedFile"]>["source"],
-) => {
-  const ids = source.type === "stored" ? source.requiredWorkspaceIds : [];
-  return [
-    ...new Set(
-      source.workspaceId === undefined || source.workspaceId === null
-        ? ids
-        : [source.workspaceId, ...ids],
-    ),
-  ].map(brandPersistedWorkspaceId);
-};
-
 export const createRedeemDeliveryEndpoint = ({
   database = createRootMembershipScopedDb,
   openObject = openS3ObjectStreamWithSignal,
@@ -101,34 +91,24 @@ export const createRedeemDeliveryEndpoint = ({
     verifyDeliveryGrant,
     async function* ({ caller, request, query }) {
       const file = caller.ownedFile;
-      const matterIds =
-        file === undefined ? [] : deliveryMatterIds(file.source);
-      if (file !== undefined && matterIds.length > 0) {
-        const { source } = file;
-        const organizationId = brandPersistedOrganizationId(
-          file.organizationId,
-        );
-        const userId = brandPersistedUserId(file.userId);
-        const scopedDb = database({ organizationId, userId });
-        const readable = yield* Result.await(
-          Result.tryPromise(
-            async () =>
-              await scopedDb(
-                async (tx) =>
-                  await tx.query.workspaces.findMany({
-                    columns: { id: true },
-                    where: {
-                      id: { in: matterIds },
-                      status: VISIBLE_WORKSPACE_FILTER,
-                    },
-                    limit: matterIds.length,
-                  }),
-              ),
-          ),
-        );
-        if (readable.length !== matterIds.length) {
-          return Result.err(unavailable());
-        }
+      const { source } = file;
+      const organizationId = brandPersistedOrganizationId(file.organizationId);
+      const scopedDb = database({
+        organizationId,
+        userId: brandPersistedUserId(file.userId),
+      });
+      const mayOpen = yield* Result.await(
+        Result.tryPromise({
+          try: async () =>
+            await scopedDb(async (tx) => await mayOpenDelivery(tx, file)),
+          catch: (cause) =>
+            fileDeliveryUnavailable(fileDeliveryReaderUnavailable(cause)),
+        }),
+      );
+      if (!mayOpen) {
+        return Result.err(unavailable());
+      }
+      if (deliveryMatterIds(source).length > 0) {
         let key: string;
         switch (source.type) {
           case "temporary":

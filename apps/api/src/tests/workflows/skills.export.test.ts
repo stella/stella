@@ -81,6 +81,7 @@ testRlsWriteWorkflow(
         delivery: {
           metadata: {
             userId,
+            rights: { permissions: { chat: ["create"] }, featureId: null },
             organizationId,
             fileName: `${slug}.skill`,
             contentType: "application/zip",

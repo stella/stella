@@ -58,6 +58,10 @@ testWriteWorkflow(
         delivery: {
           metadata: {
             userId,
+            rights: {
+              permissions: { billing: ["read"], workspace: ["read"] },
+              featureId: "time-billing",
+            },
             organizationId,
             fileName: "invoice-RE-2026-01-pohoda.xml",
             contentType: "application/xml",

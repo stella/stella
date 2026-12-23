@@ -349,6 +349,7 @@ const createHarness = ({
           context,
           granularity: "word",
           mode: "strict",
+          rights: { permissions: { workspace: ["read"] }, featureId: null },
           signal: AbortSignal.any([]),
           targetTrackedChanges: "accept",
           targetUploadId: toSafeId<"fileComparisonUpload">(TARGET_UPLOAD_ID),

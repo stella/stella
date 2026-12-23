@@ -126,6 +126,10 @@ testWriteWorkflow(
         delivery: {
           metadata: {
             userId,
+            rights: {
+              permissions: { billing: ["read"], workspace: ["read"] },
+              featureId: "time-billing",
+            },
             organizationId,
             fileName: "invoices-2026-02-issue.zip",
             contentType: "application/zip",

@@ -40,6 +40,7 @@ import {
   fileDeliverySchema,
   fileDeliveryTextInput,
 } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import {
   FILE_DELIVERY_LEGACY_PATHS,
   fileDeliveryOutputAliases,
@@ -891,6 +892,9 @@ export const handleReformatIntoTemplateDownloadTool = async (
     kind: "delivery",
     organizationId: context.organizationId,
     readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+    rights: deliveryRights(
+      REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION.permissions,
+    ),
     scopedDb: context.scopedDb,
     signal: context.request?.signal ?? AbortSignal.any([]),
     source: { kind: "background", reason: "MCP template reformat" },

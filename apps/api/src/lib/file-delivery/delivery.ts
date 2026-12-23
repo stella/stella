@@ -13,7 +13,9 @@ import {
   type FileDeliveryGrantStoreUnavailable,
   issueFileDeliveryLink,
   type OwnedDeliveryFile,
+  SELF_CHECKED_DELIVERY,
 } from "@/api/lib/file-delivery/grant";
+import type { FileDeliveryReaderUnavailable } from "@/api/lib/file-delivery/reader-rights";
 import {
   extractFileDeliveryText,
   fileDeliveryTextCursorSchema,
@@ -103,14 +105,13 @@ export const fileDeliveryTextReadInput = {
   ),
 };
 
-type DeliveryOwner = Pick<
-  OwnedDeliveryFile,
-  "organizationId" | "userId" | "source"
->;
+type DeliveryOwner =
+  | Pick<OwnedDeliveryFile, "organizationId" | "userId" | "rights" | "source">
+  | typeof SELF_CHECKED_DELIVERY;
 
-/** A delivery whose link could not be prepared, as a route answers it. */
+/** A delivery whose link could not be prepared or checked, as a route answers it. */
 export const fileDeliveryUnavailable = (
-  error: FileDeliveryGrantStoreUnavailable,
+  error: FileDeliveryGrantStoreUnavailable | FileDeliveryReaderUnavailable,
 ): HandlerError =>
   new HandlerError({
     status: 503,
@@ -131,7 +132,7 @@ export const describeFileDelivery = async ({
   source_url: sourceUrl,
   text,
   owner,
-}: FileDelivery & { owner?: DeliveryOwner }): Promise<
+}: FileDelivery & { owner: DeliveryOwner }): Promise<
   Result<FileDelivery, HandlerError>
 > =>
   (
@@ -139,8 +140,8 @@ export const describeFileDelivery = async ({
       url: downloadUrl,
       expiresAt,
       ownedFile:
-        owner === undefined
-          ? undefined
+        owner === SELF_CHECKED_DELIVERY
+          ? owner
           : { ...owner, fileName, contentType, sizeBytes, sha256 },
     })
   )
@@ -164,7 +165,7 @@ type DeliverFileOptions = Omit<
   textCursor?: number | undefined;
   /** The bytes' SHA-256 (hex) when the caller already computed it. */
   sha256?: string | undefined;
-  owner?: DeliveryOwner;
+  owner: DeliveryOwner;
 };
 
 export const deliverFile = async ({

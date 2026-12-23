@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { fileDeliveryLink } from "@stll/api-contract/storage-link";
+import type { PermissionInput } from "@stll/permissions";
 import { sha256Base64Url } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
@@ -14,6 +15,10 @@ import {
   installedFileDeliveryGrantStore,
 } from "@/api/lib/file-delivery/grant-store";
 import { createValkeyFileDeliveryGrantStore } from "@/api/lib/file-delivery/valkey-grant-store";
+import {
+  machineApiKeyPermissionsSchema,
+  parseMachineApiKeyPermissions,
+} from "@/api/lib/machine-api-key-config";
 
 /**
  * A delivery link names its grant by 32 random bytes and nothing else, so
@@ -30,9 +35,28 @@ const TAG_LENGTH = 16;
 const SIGV4_DATE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/u;
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
+/** A permission this release does not know keeps the grant shut. */
+const knownPermissionsSchema = v.pipe(
+  machineApiKeyPermissionsSchema,
+  v.rawTransform(({ dataset, addIssue, NEVER }): PermissionInput => {
+    const parsed = parseMachineApiKeyPermissions(dataset.value);
+    if (parsed.type === "valid") {
+      return parsed.permissions;
+    }
+    addIssue({ message: `Unusable delivery permissions: ${parsed.type}` });
+    return NEVER;
+  }),
+);
+
 const ownedFileSchema = v.strictObject({
   organizationId: v.string(),
   userId: v.string(),
+  // What the operation that made the file required of its reader, checked
+  // again whenever the file is opened.
+  rights: v.strictObject({
+    permissions: knownPermissionsSchema,
+    featureId: v.nullable(v.string()),
+  }),
   source: v.variant("type", [
     v.strictObject({
       type: v.literal("temporary"),
@@ -55,11 +79,29 @@ const ownedFileSchema = v.strictObject({
 });
 
 export type OwnedDeliveryFile = v.InferOutput<typeof ownedFileSchema>;
+export type DeliveryRights = OwnedDeliveryFile["rights"];
+
+type DeliveringOperation = {
+  permissions: PermissionInput;
+  featureAccess?: { featureId: string; type: "required" };
+};
+
+/** The rights to open a file, read from the operation that delivers it. */
+export const deliveryRights = ({
+  permissions,
+  featureAccess,
+}: DeliveringOperation): DeliveryRights => ({
+  permissions,
+  featureId: featureAccess?.featureId ?? null,
+});
+
+/** An address of this API whose own handler checks its reader. */
+export const SELF_CHECKED_DELIVERY = "self-checked";
 
 const grantSchema = v.strictObject({
   url: v.string(),
   expiresAt: v.number(),
-  ownedFile: v.optional(ownedFileSchema),
+  ownedFile: ownedFileSchema,
 });
 
 export type FileDeliveryGrant = v.InferOutput<typeof grantSchema>;
@@ -165,7 +207,7 @@ export const issueFileDeliveryLink = async ({
 }: {
   url: string;
   expiresAt: string;
-  ownedFile: OwnedDeliveryFile | undefined;
+  ownedFile: OwnedDeliveryFile | typeof SELF_CHECKED_DELIVERY;
   now?: number;
 }): Promise<
   Result<
@@ -178,11 +220,10 @@ export const issueFileDeliveryLink = async ({
     return panic("File delivery destinations must use HTTP or HTTPS");
   }
   const baseUrl = deliveryBaseUrl();
-  if (
-    destination.origin === new URL(baseUrl).origin &&
-    ownedFile === undefined
-  ) {
-    return Result.ok({ downloadUrl: url, expiresAt });
+  if (ownedFile === SELF_CHECKED_DELIVERY) {
+    return destination.origin === new URL(baseUrl).origin
+      ? Result.ok({ downloadUrl: url, expiresAt })
+      : panic("A self-checked delivery must be an address of this API");
   }
 
   const deadline = Math.min(

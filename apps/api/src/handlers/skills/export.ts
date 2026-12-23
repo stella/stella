@@ -27,6 +27,7 @@ import {
   deliverFile,
   fileDeliveryRestTextQuery,
 } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
@@ -176,6 +177,7 @@ export const createSkillExport = (
           owner: {
             organizationId,
             userId: user.id,
+            rights: deliveryRights(config),
             source: {
               type: "stored",
               workspaceId: null,

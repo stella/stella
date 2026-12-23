@@ -14,7 +14,10 @@ import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { readOwnedFileDelivery } from "@/api/lib/file-delivery/owned-source";
 import { CORS_EXPOSED_HEADERS } from "@/api/lib/security-headers";
 import { serveForTest } from "@/api/tests/helpers/test-server";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createScopedDbMock,
+  selectDeliveryReader,
+} from "@/api/tests/scoped-db-mock";
 
 const route = "/v1/file-content/delivery/:grant";
 
@@ -30,6 +33,7 @@ test("a delivery grant hands a fetch its signed URL and redirects a normal downl
       owner: {
         userId: "user_1",
         organizationId: "org_1",
+        rights: { permissions: { workspace: ["read"] }, featureId: null },
         source: {
           type: "stored",
           key: "org_1/template",
@@ -41,9 +45,14 @@ test("a delivery grant hands a fetch its signed URL and redirects a normal downl
     })
   ).unwrap();
   const origin = "https://app.example.test";
+  const { scopedDb } = createScopedDbMock({ select: selectDeliveryReader });
   await using server = serveForTest(
     createHttpApp({
-      routes: routes({ [route]: { GET: createRedeemDeliveryEndpoint() } }),
+      routes: routes({
+        [route]: {
+          GET: createRedeemDeliveryEndpoint({ database: () => scopedDb }),
+        },
+      }),
       middleware: [
         responseCachePolicy,
         cors({
@@ -98,12 +107,14 @@ test("a generated matter delivery checks current access before opening storage",
       owner: {
         organizationId,
         userId,
+        rights: { permissions: { workspace: ["read"] }, featureId: null },
         source: { type: "temporary", uploadId, workspaceId },
       },
     })
   ).unwrap();
   let allowed = true;
   const { scopedDb } = createScopedDbMock({
+    select: selectDeliveryReader,
     query: {
       workspaces: {
         findMany: async () => (allowed ? [{ id: workspaceId }] : []),

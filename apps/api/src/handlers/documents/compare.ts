@@ -38,6 +38,11 @@ import {
   type FileDelivery,
   fileDeliveryRestTextInput,
 } from "@/api/lib/file-delivery/delivery";
+import {
+  type DeliveryRights,
+  deliveryRights,
+  SELF_CHECKED_DELIVERY,
+} from "@/api/lib/file-delivery/grant";
 import { FileDeliveryCapacityError } from "@/api/lib/file-delivery/store";
 import {
   compareScannedDocx,
@@ -240,6 +245,8 @@ export type DocumentCompareProps = {
     id: string | null;
   };
   user: { id: SafeId<"user"> };
+  /** What the calling operation requires of a reader of its redlines. */
+  rights: DeliveryRights;
   recordAuditEvent: AuditRecorder;
   /** Caller's cancellation, ANDed with this operation's own deadline. */
   abortSignal: AbortSignal;
@@ -560,6 +567,7 @@ export const createDocumentCompareGenerator = (
     body,
     session,
     user,
+    rights,
     recordAuditEvent,
     abortSignal,
   }: DocumentCompareProps): SafeHandlerGenerator<DocumentCompareResponse> {
@@ -866,6 +874,7 @@ export const createDocumentCompareGenerator = (
         fileName,
         organizationId: session.activeOrganizationId,
         readSessionAuthority,
+        rights,
         scopedDb,
         signal: comparisonSignal,
         source: downloadSource,
@@ -1159,6 +1168,7 @@ export const createDocumentCompareGenerator = (
                 sha256,
                 downloadUrl: presignedUrl,
                 expiresAt,
+                owner: SELF_CHECKED_DELIVERY,
               });
         if (described !== null && Result.isOk(described)) {
           download = { status: "available", ...described.value };
@@ -1197,7 +1207,11 @@ export const createDocumentCompareHandler = (
     readSessionAuthority,
   );
   return createSafeHandler(config, (ctx) =>
-    compare({ ...ctx, abortSignal: ctx.request.signal }),
+    compare({
+      ...ctx,
+      rights: deliveryRights(config),
+      abortSignal: ctx.request.signal,
+    }),
   );
 };
 

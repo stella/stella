@@ -13,7 +13,14 @@ import { verifyStoredDelivery } from "./verify-stored-delivery";
 test("a valid delivery link cannot hide replacement of the stored bytes", async () => {
   const store = startFakeS3();
   try {
-    const owner = { organizationId: "org", userId: "user" };
+    const owner = {
+      organizationId: "org",
+      userId: "user",
+      rights: {
+        permissions: { workspace: ["read" as const] },
+        featureId: null,
+      },
+    };
     const source = {
       type: "stored" as const,
       keyspace: "exports" as const,

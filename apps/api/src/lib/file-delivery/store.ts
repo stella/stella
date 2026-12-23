@@ -11,6 +11,7 @@ import {
   deliverFile,
   type FileDelivery,
 } from "@/api/lib/file-delivery/delivery";
+import type { DeliveryRights } from "@/api/lib/file-delivery/grant";
 import { putTemporaryS3Object } from "@/api/lib/s3";
 import { presignDownloadUrl } from "@/api/lib/s3-presign";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
@@ -52,6 +53,7 @@ export type StoreFileDeliveryOptions = {
   kind: "redline" | "delivery";
   organizationId: SafeId<"organization">;
   readSessionAuthority: SyntheticSessionAuthorityReader;
+  rights: DeliveryRights;
   /** Sets `app.user_id` and `app.organization_id`, which the row's RLS policy pins. */
   scopedDb: ScopedDb;
   signal: AbortSignal;
@@ -100,6 +102,7 @@ export const storeFileDelivery = async (
     kind,
     organizationId,
     readSessionAuthority,
+    rights,
     scopedDb,
     signal,
     source,
@@ -227,6 +230,7 @@ export const storeFileDelivery = async (
     owner: {
       organizationId,
       userId,
+      rights,
       source: {
         type: "temporary",
         uploadId: id,

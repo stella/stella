@@ -29,6 +29,7 @@ import {
   deliverFile,
   fileDeliveryRestTextQuery,
 } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
@@ -193,6 +194,7 @@ export const createInvoicePdfExport = (
             owner: {
               organizationId: session.activeOrganizationId,
               userId: user.id,
+              rights: deliveryRights(config),
               source: {
                 type: "stored",
                 workspaceId,

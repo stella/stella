@@ -63,6 +63,7 @@ export const measureReadFileDeliveryText = async ({
       owner: {
         organizationId,
         userId,
+        rights: { permissions: { workspace: ["read"] }, featureId: null },
         source: { type: "temporary", uploadId: id },
       },
     })

@@ -296,6 +296,7 @@ import {
   createScopedDbMock,
   createSelectQueryMock,
   findNoDocumentProcessingRun,
+  selectDeliveryReader,
   toSafeDbMock,
 } from "@/api/tests/scoped-db-mock";
 
@@ -17214,7 +17215,9 @@ let outputCensusRequested = false;
 const OWNED_DELIVERY_FIXTURE_EXPIRY = "2099-01-01T00:00:00.000Z";
 
 test("reports the text size limit for an owned file delivery", async () => {
-  const context = createContext();
+  const context = createContext({
+    scopedDb: createScopedDbMock({ select: selectDeliveryReader }).scopedDb,
+  });
   const delivery = (
     await describeFileDelivery({
       fileName: "agreement.pdf",
@@ -17226,6 +17229,7 @@ test("reports the text size limit for an owned file delivery", async () => {
       owner: {
         organizationId: context.organizationId,
         userId: context.userId,
+        rights: { permissions: { workspace: ["read"] }, featureId: null },
         source: {
           type: "temporary",
           uploadId: toSafeId<"fileComparisonUpload">(

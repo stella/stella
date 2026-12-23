@@ -118,7 +118,7 @@ import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { savepointDouble } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
-import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
+import { selectDeliveryReader, toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import type { RegistryReadToolName } from "./ref-field-map";
 import { READ_TOOL_REF_FIELD_MAP } from "./ref-field-map";
@@ -708,6 +708,7 @@ const OVERSIZED_OWNED_DELIVERY_URL = (
     owner: {
       organizationId: ORGANIZATION_ID,
       userId: toSafeId<"user">("user_1"),
+      rights: { permissions: { workspace: ["read"] }, featureId: null },
       source: {
         type: "temporary",
         uploadId: toSafeId<"fileComparisonUpload">(uid(3001)),
@@ -724,6 +725,7 @@ const CONTRACT_CORPUS = {
         text_cursor: 0,
         download_url: OVERSIZED_OWNED_DELIVERY_URL,
       }),
+      tx: () => ({ select: selectDeliveryReader }),
       expectRefPaths: [],
       expectPayloadContains: ['"status":"too_large"'],
     },

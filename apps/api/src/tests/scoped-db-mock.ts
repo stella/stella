@@ -175,6 +175,10 @@ export const createSelectQueryMock = <TRow>(rows: TRow[]) => {
   return { from };
 };
 
+/** Answers the read of who a file delivery's reader is now: an owner. */
+export const selectDeliveryReader = () =>
+  createSelectQueryMock([{ role: "owner", billingAccess: false }]);
+
 const fixtureSelect =
   (tx: unknown, options?: ScopedDbMockOptions) => (selection: unknown) => {
     const columns =

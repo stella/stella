@@ -129,6 +129,7 @@ export const noticeDelivery = (
   metadata: {
     userId: owner.userId,
     organizationId: owner.organizationId,
+    rights: { permissions: { template: ["use" as const] }, featureId: null },
     fileName: "filled-notice.docx",
     contentType: DOCX_MIME_TYPE,
     diagnostics: {

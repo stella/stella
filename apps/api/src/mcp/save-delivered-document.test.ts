@@ -13,7 +13,10 @@ import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createScopedDbMock,
+  selectDeliveryReader,
+} from "@/api/tests/scoped-db-mock";
 
 test("saving a delivered file reports when deduplication prevents the requested placement", async () => {
   const storage = startFakeS3();
@@ -48,6 +51,7 @@ test("saving a delivered file reports when deduplication prevents the requested 
         owner: {
           organizationId,
           userId,
+          rights: { permissions: { workspace: ["read"] }, featureId: null },
           source: { type: "temporary", uploadId },
         },
       })
@@ -65,6 +69,7 @@ test("saving a delivered file reports when deduplication prevents the requested 
         ),
     );
     const { safeDb, scopedDb } = createScopedDbMock({
+      select: selectDeliveryReader,
       query: {
         fileComparisonUploads: { findFirst: async () => ({ id: uploadId }) },
       },

@@ -14,6 +14,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
@@ -358,6 +359,7 @@ const fillTemplateHandler = createSafeRootHandler(
               filled: result,
               organizationId: session.activeOrganizationId,
               readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+              rights: deliveryRights(config),
               scopedDb,
               signal: request.signal,
               source: callerDownloadSource(session),

@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import type * as v from "valibot";
 
 import type { SbirkaError } from "@stll/business-registries/sbirka";
+import type { PermissionInput } from "@stll/permissions";
 import { sha256Base64Url } from "@stll/sha256/bun";
 import { stripDiacritics } from "@stll/text-normalize";
 
@@ -17,6 +18,7 @@ import type { LIST_SBIRKA_FILINGS_PROJECTION } from "@/api/lib/business-registri
 import { callerAbortRefusal } from "@/api/lib/errors/request-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import {
   FileDeliveryCapacityError,
   storeFileDelivery,
@@ -38,6 +40,11 @@ import {
 
 /** Filings one page returns when the caller names no limit. */
 export const SBIRKA_FILINGS_PAGE_SIZE = 30;
+
+/** Reading a filing takes no more than being able to work in stella. */
+export const SBIRKA_FILING_PERMISSIONS = {
+  workspace: ["read"],
+} as const satisfies PermissionInput;
 
 export type SbirkaFilingPage = v.InferInput<
   typeof LIST_SBIRKA_FILINGS_PROJECTION
@@ -367,6 +374,7 @@ export const deliverSbirkaFiling = async ({
       kind: "delivery",
       organizationId,
       readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+      rights: deliveryRights({ permissions: SBIRKA_FILING_PERMISSIONS }),
       scopedDb,
       signal,
       source,

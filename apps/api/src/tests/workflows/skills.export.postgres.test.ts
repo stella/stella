@@ -77,6 +77,7 @@ testPostgresWriteWorkflow(
               },
               metadata: {
                 userId,
+                rights: { permissions: { chat: ["create"] }, featureId: null },
                 organizationId,
                 fileName: `${slug}.skill`,
                 contentType: SKILL_PACKAGE_FILE_TYPES.skill.mediaType,

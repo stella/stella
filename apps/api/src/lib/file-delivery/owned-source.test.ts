@@ -8,13 +8,14 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import {
   FileDeliverySourceTooLarge,
+  FileDeliverySourceUnavailable,
   readOwnedFileDelivery,
 } from "@/api/lib/file-delivery/owned-source";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
-import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
+import { selectDeliveryReader, toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 test("reads only the caller's live delivery directly from scoped storage", async () => {
   const store = startFakeS3();
@@ -40,14 +41,18 @@ test("reads only the caller's live delivery directly from scoped storage", async
         owner: {
           organizationId,
           userId,
+          rights: { permissions: { workspace: ["read"] }, featureId: null },
           source: { type: "temporary", uploadId, workspaceId },
         },
       })
     ).unwrap();
+    let readable = [{ id: workspaceId }];
     const scopedDb: ScopedDb = async (run) =>
       await run(
         transactionDouble({
+          select: selectDeliveryReader,
           query: {
+            workspaces: { findMany: async () => readable },
             fileComparisonUploads: {
               findFirst: async () => ({ id: uploadId }),
             },
@@ -86,6 +91,7 @@ test("reads only the caller's live delivery directly from scoped storage", async
         owner: {
           organizationId,
           userId,
+          rights: { permissions: { workspace: ["read"] }, featureId: null },
           source: {
             type: "stored",
             workspaceId: null,
@@ -104,6 +110,23 @@ test("reads only the caller's live delivery directly from scoped storage", async
       url: report.downloadUrl,
     });
     expect(partial.isErr()).toBe(true);
+    readable = [];
+    const unreadable = await readOwnedFileDelivery(options);
+    expect(
+      unreadable.isErr() && FileDeliverySourceUnavailable.is(unreadable.error),
+    ).toBe(true);
+    readable = [{ id: workspaceId }];
+    const unchecked = await readOwnedFileDelivery({
+      ...options,
+      safeDb: toSafeDbMock(
+        async () => await Promise.reject(new Error("connection refused")),
+      ),
+    });
+    expect(unchecked.isErr() && unchecked.error).toMatchObject({
+      status: 503,
+      code: "upstream_unavailable",
+      retryable: true,
+    });
     const oversized = await readOwnedFileDelivery({ ...options, maxBytes: 2 });
     expect(
       oversized.isErr() && FileDeliverySourceTooLarge.is(oversized.error),

@@ -23,6 +23,7 @@ import {
   fileDeliverySchema,
   fileDeliveryTextInput,
 } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import {
   FILE_DELIVERY_LEGACY_PATHS,
   fileDeliveryOutputAliases,
@@ -725,6 +726,12 @@ const runComparison = async (
   { input, context, access }: CompareToolRun,
   dependencies: CompareDocumentsDependencies = DEFAULT_COMPARE_DOCUMENTS_DEPENDENCIES,
 ): Promise<InternalToolResult<CompareDocumentsOutput>> => {
+  const rights = deliveryRights(
+    (access === "read"
+      ? COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION
+      : COMPARE_DOCUMENTS_TOOL_DEFINITION
+    ).permissions,
+  );
   if (input.source.type === "uploads") {
     if (input.output_mode === "version") {
       return structuredErrorResult({
@@ -750,6 +757,7 @@ const runComparison = async (
       mode: input.mode,
       includeText: input.include_text,
       outputMode: input.output_mode,
+      rights,
       signal: context.request?.signal ?? AbortSignal.any([]),
       targetTrackedChanges: input.target_tracked_changes,
       targetUploadId: brandPersistedFileComparisonUploadId(
@@ -827,6 +835,7 @@ const runComparison = async (
       },
       session: { activeOrganizationId: context.organizationId, id: null },
       user: { id: context.userId },
+      rights,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
       // The MCP transport carries the client's request; the chat projection
       // does not dispatch this tool, and the comparison's own deadline bounds

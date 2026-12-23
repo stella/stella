@@ -12,7 +12,10 @@ import {
   safeHandlerResponseSchemas,
 } from "@/api/lib/api-handlers";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import { deliverSbirkaFiling } from "@/api/lib/business-registries/sbirka-filings";
+import {
+  deliverSbirkaFiling,
+  SBIRKA_FILING_PERMISSIONS,
+} from "@/api/lib/business-registries/sbirka-filings";
 import {
   fileDeliverySchema,
   fileDeliveryTextInput,
@@ -60,7 +63,7 @@ const createBusinessRegistryFilingDelivery = createSafeRootHandler(
       "Fetch one Czech Collection of Deeds filing's original attachment as an expiring file delivery. " +
       "Pass a filing id listed by contacts.business-registries.filings.list; a filing with several attachments answers attachment_required with the choices in attachments. " +
       "Read more text with read_file_delivery_text; file it into a matter by passing downloadUrl to save_document.",
-    permissions: { workspace: ["read"] },
+    permissions: SBIRKA_FILING_PERMISSIONS,
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: {
       type: "capability",

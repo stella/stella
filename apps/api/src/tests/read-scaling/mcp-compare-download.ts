@@ -111,6 +111,16 @@ export const measureCompareDocumentsDownload = async ({
             contentType: DOCX_MIME_TYPE,
             downloadUrl: "https://files.example.org/scaling/Agreement.docx",
             expiresAt: REDLINE_FIXTURE_EXPIRY,
+            owner: {
+              organizationId: options.organizationId,
+              userId: options.userId,
+              rights: options.rights,
+              source: {
+                type: "temporary",
+                uploadId: createSafeId<"fileComparisonUpload">(),
+                workspaceId: options.sourceWorkspaceId,
+              },
+            },
           })
         ).unwrap(),
       ),

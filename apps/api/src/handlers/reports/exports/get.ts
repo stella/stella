@@ -24,6 +24,7 @@ import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import {
@@ -186,6 +187,7 @@ const readReportExport = createSafeHandler(
             owner: {
               organizationId: scope.organizationId,
               userId: user.id,
+              rights: deliveryRights(config),
               source: {
                 type: "stored",
                 workspaceId,

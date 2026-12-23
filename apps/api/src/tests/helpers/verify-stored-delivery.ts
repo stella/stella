@@ -15,7 +15,7 @@ import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploa
 
 type DeliveryMetadata = Pick<
   OwnedDeliveryFile,
-  "organizationId" | "userId" | "fileName" | "contentType"
+  "organizationId" | "userId" | "rights" | "fileName" | "contentType"
 >;
 
 type DeliveryExpectation = DeliveryMetadata &
@@ -158,6 +158,7 @@ export const verifyStoredDelivery = async (
   deepStrictEqual(grant, {
     organizationId: delivery.organizationId,
     userId: delivery.userId,
+    rights: delivery.rights,
     source,
     ...metadata,
   });

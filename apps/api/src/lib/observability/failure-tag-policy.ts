@@ -312,6 +312,7 @@ export const TAGGED_FAILURE_REASON = {
   FileDeliveryDigestMismatchError: "tagged_failure",
   FileDeliverySourceTooLarge: "tagged_failure",
   FileDeliveryGrantStoreUnavailable: "upstream_unavailable",
+  FileDeliveryReaderUnavailable: "upstream_unavailable",
   FileDeliverySourceUnavailable: "tagged_failure",
   FileDerivativeRepairError: "tagged_failure",
   FileObjectCopyError: "tagged_failure",

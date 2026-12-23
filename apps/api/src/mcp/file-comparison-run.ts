@@ -40,6 +40,7 @@ import {
 } from "@/api/lib/db/file-object-transitions";
 import { resolveDocxEditAuthorName } from "@/api/lib/entity-versions/resolve-docx-edit-author-name";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { DeliveryRights } from "@/api/lib/file-delivery/grant";
 import {
   FileScanRejectedError,
   scanUpload,
@@ -131,6 +132,7 @@ export type FileComparisonRunOptions = {
   includeText?: boolean | undefined;
   textCursor?: number | undefined;
   outputMode?: "preview" | "download" | undefined;
+  rights: DeliveryRights;
   signal: AbortSignal;
   targetTrackedChanges: TrackedChangeDisposition;
   targetUploadId: SafeId<"fileComparisonUpload">;
@@ -497,6 +499,7 @@ const deliver = async ({
   dependencies,
   includeText,
   textCursor,
+  rights,
   signal,
   targetName,
 }: {
@@ -505,6 +508,7 @@ const deliver = async ({
   dependencies: FileComparisonRunDependencies;
   includeText: boolean | undefined;
   textCursor: number | undefined;
+  rights: DeliveryRights;
   signal: AbortSignal;
   targetName: string;
 }) => {
@@ -515,6 +519,7 @@ const deliver = async ({
       fileName,
       organizationId: context.organizationId,
       readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+      rights,
       scopedDb: context.scopedDb,
       signal,
       source: { kind: "background", reason: "MCP credential request" },
@@ -681,6 +686,7 @@ const compareClaimedInputs = async ({
     includeText,
     textCursor,
     outputMode,
+    rights,
     signal,
     targetTrackedChanges,
     targetUploadId,
@@ -775,6 +781,7 @@ const compareClaimedInputs = async ({
           dependencies,
           includeText,
           textCursor,
+          rights,
           signal,
           targetName: target.declaredName,
         });
@@ -837,6 +844,7 @@ export const runFileComparison = async (
     includeText,
     textCursor,
     outputMode,
+    rights,
     signal,
     targetTrackedChanges,
     targetUploadId,
@@ -998,6 +1006,7 @@ export const runFileComparison = async (
       includeText,
       textCursor,
       outputMode,
+      rights,
       signal,
       targetTrackedChanges,
       targetUploadId,

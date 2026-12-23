@@ -17,6 +17,11 @@ export default {
           "Rebuilds a member's authority over one skill from their live membership, for work that runs without a request.",
       },
       {
+        path: "apps/api/src/lib/file-delivery/reader-rights.ts",
+        reason:
+          "Rebuilds the authority of a delivered file's reader from their live membership; the link is opened without a session.",
+      },
+      {
         path: "apps/api/src/lib/machine-api-keys/personal-lifecycle.ts",
         reason:
           "Builds the key owner authority from a locked live membership before minting.",

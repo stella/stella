@@ -4,7 +4,9 @@ import fc from "fast-check";
 
 import { EDGE_REQUEST_LIMITS } from "@stll/api-contract/edge-request-limits";
 import { fileDeliveryLink } from "@stll/api-contract/storage-link";
+import { withBillingRead } from "@stll/permissions";
 import { assertProperty, propertySeed } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Base64Url } from "@stll/sha256/bun";
 
 import "@/api/tests/setup-env";
@@ -17,10 +19,12 @@ import {
   type OwnedDeliveryFile,
   ownedDeliveryFileFromUrl,
   readFileDeliveryGrant,
+  SELF_CHECKED_DELIVERY,
 } from "@/api/lib/file-delivery/grant";
 import { installedFileDeliveryGrantStore } from "@/api/lib/file-delivery/grant-store";
 import { checkBuiltUrl } from "@/api/tests/built-url";
 import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const REDEEM_ROUTE = "/v1/file-content/delivery/:grant";
 const FAR_EXPIRY = "2099-01-01T00:00:00.000Z";
@@ -28,6 +32,21 @@ const apiBaseUrl = () => env.PUBLIC_URL ?? env.BETTER_AUTH_URL;
 
 const tokenOf = (downloadUrl: string): string =>
   new URL(downloadUrl).pathname.split("/").at(-1) ?? "";
+
+/** A file whose record matters to no check of the test. */
+const ANY_FILE: OwnedDeliveryFile = {
+  organizationId: "org",
+  userId: "user",
+  rights: { permissions: { workspace: ["read"] }, featureId: null },
+  source: {
+    type: "temporary",
+    uploadId: "00000000-0000-4000-8000-000000000001",
+  },
+  fileName: "example.txt",
+  contentType: "text/plain",
+  sizeBytes: 3,
+  sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+};
 
 const grantStore = () =>
   installedFileDeliveryGrantStore() ??
@@ -43,18 +62,7 @@ test("an expiring stella link describes its bytes and identifies storage only to
       url: signedUrl,
       expiresAt: "2026-12-02T09:05:00.000Z",
       now: issuedAt,
-      ownedFile: {
-        ...owner,
-        source: {
-          type: "temporary",
-          uploadId: "00000000-0000-4000-8000-000000000001",
-        },
-        fileName: "example.txt",
-        contentType: "text/plain",
-        sizeBytes: 3,
-        sha256:
-          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-      },
+      ownedFile: { ...ANY_FILE, ...owner },
     })
   ).unwrap();
   // The storage URL's own expiry is earlier than the requested one.
@@ -93,6 +101,7 @@ test("a delivery describes its bytes and keeps its publisher link", async () => 
       owner: {
         organizationId: "org",
         userId: "user",
+        rights: ANY_FILE.rights,
         source: {
           type: "temporary",
           uploadId: "00000000-0000-4000-8000-000000000001",
@@ -117,7 +126,7 @@ test("a grant read back under another link's slot does not open", async () => {
       await issueFileDeliveryLink({
         url,
         expiresAt: FAR_EXPIRY,
-        ownedFile: undefined,
+        ownedFile: ANY_FILE,
       })
     ).unwrap().downloadUrl;
   const mine = tokenOf(await issue("https://storage.example.test/mine"));
@@ -140,7 +149,7 @@ test("a stored grant whose ciphertext was altered does not open", async () => {
       await issueFileDeliveryLink({
         url: "https://storage.example.test/object",
         expiresAt: FAR_EXPIRY,
-        ownedFile: undefined,
+        ownedFile: ANY_FILE,
       })
     ).unwrap().downloadUrl,
   );
@@ -155,6 +164,51 @@ test("a stored grant whose ciphertext was altered does not open", async () => {
   await store.write(slot, sealed.toString("base64url"), 60_000);
 
   expect(await redeemFileDeliveryLink(token)).toBeNull();
+});
+
+test("a grant whose permissions this release does not know does not open", async () => {
+  const issued = async (permissions: Record<string, string[]>) =>
+    tokenOf(
+      (
+        await issueFileDeliveryLink({
+          url: "https://storage.example.test/object",
+          expiresAt: FAR_EXPIRY,
+          ownedFile: {
+            ...ANY_FILE,
+            rights: asTestRaw<OwnedDeliveryFile["rights"]>({
+              permissions,
+              featureId: null,
+            }),
+          },
+        })
+      ).unwrap().downloadUrl,
+    );
+  for (const permissions of [
+    {},
+    { retired: ["read"] },
+    { workspace: ["read", "retired"] },
+  ]) {
+    expect(await redeemFileDeliveryLink(await issued(permissions))).toBeNull();
+  }
+});
+
+test("only an address of this API passes as one that checks its own reader", async () => {
+  const issue = async (url: string) =>
+    await issueFileDeliveryLink({
+      url,
+      expiresAt: FAR_EXPIRY,
+      ownedFile: SELF_CHECKED_DELIVERY,
+    });
+  const own = new URL("/v1/me/data-exports/1/download", apiBaseUrl()).href;
+  expect((await issue(own)).unwrap()).toEqual({
+    downloadUrl: own,
+    expiresAt: FAR_EXPIRY,
+  });
+  expect(
+    await rejectionOf(issue("https://storage.example.test/object")),
+  ).toMatchObject({
+    message: "A self-checked delivery must be an address of this API",
+  });
 });
 
 test("a token that was never issued, or is not a token, redeems nothing", async () => {
@@ -199,6 +253,14 @@ const ownedFile: fc.Arbitrary<OwnedDeliveryFile> = fc
   .record({
     organizationId: fc.oneof(uuid, anyText(256)),
     userId: fc.oneof(uuid, anyText(256)),
+    rights: fc.record({
+      permissions: fc.constantFrom(
+        { workspace: ["read" as const] },
+        withBillingRead({ workspace: ["read"] }),
+        { template: ["use" as const] },
+      ),
+      featureId: fc.option(anyText(64), { nil: null }),
+    }),
     source: fc.oneof(
       fc.record({
         type: fc.constant("temporary" as const),
@@ -245,30 +307,26 @@ describe("delivery link length", () => {
     const lengths = new Set<number>();
     await assertProperty(
       "every delivery link fits the edge and its route's parameter, whatever the file",
-      fc.asyncProperty(
-        storageUrl,
-        fc.option(ownedFile, { nil: undefined }),
-        async (url, file) => {
-          const link = (
-            await issueFileDeliveryLink({
-              url,
-              expiresAt: FAR_EXPIRY,
-              ownedFile: file,
-            })
-          ).unwrap();
-          const check = await checkBuiltUrl({
-            url: link.downloadUrl,
-            apiBaseUrl: apiBaseUrl(),
-            method: "GET",
-            routePath: REDEEM_ROUTE,
-          });
-          expect(check).toMatchObject({ fitsEdge: true, paramsAccepted: true });
-          lengths.add(check.edgePathBytes);
-          expect(await redeemFileDeliveryLink(tokenOf(link.downloadUrl))).toBe(
+      fc.asyncProperty(storageUrl, ownedFile, async (url, file) => {
+        const link = (
+          await issueFileDeliveryLink({
             url,
-          );
-        },
-      ),
+            expiresAt: FAR_EXPIRY,
+            ownedFile: file,
+          })
+        ).unwrap();
+        const check = await checkBuiltUrl({
+          url: link.downloadUrl,
+          apiBaseUrl: apiBaseUrl(),
+          method: "GET",
+          routePath: REDEEM_ROUTE,
+        });
+        expect(check).toMatchObject({ fitsEdge: true, paramsAccepted: true });
+        lengths.add(check.edgePathBytes);
+        expect(await redeemFileDeliveryLink(tokenOf(link.downloadUrl))).toBe(
+          url,
+        );
+      }),
       { numRuns: 200, seed: propertySeed() },
     );
     // One length for every link: nothing about the file reaches it.

@@ -5,7 +5,13 @@ import { Temporal } from "@stll/time";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { fileDeliveryUnavailable } from "@/api/lib/file-delivery/delivery";
 import { ownedDeliveryFileFromUrl } from "@/api/lib/file-delivery/grant";
+import {
+  deliveryMatterIds,
+  fileDeliveryReaderUnavailable,
+  mayOpenDelivery,
+} from "@/api/lib/file-delivery/reader-rights";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   readTenantS3ArrayBuffer,
@@ -61,7 +67,22 @@ export const readOwnedFileDelivery = async ({
     const file = yield* Result.await(
       ownedDeliveryFileFromUrl(url, { organizationId, userId }, issuedAt),
     );
-    if (file === null) {
+    if (
+      file === null ||
+      deliveryMatterIds(file.source).some(
+        (id) => !accessibleWorkspaceIds.has(id),
+      )
+    ) {
+      return Result.err(unavailable());
+    }
+    const mayOpen = yield* Result.await(
+      safeDb(async (tx) => await mayOpenDelivery(tx, file)).then((read) =>
+        read.mapError((cause) =>
+          fileDeliveryUnavailable(fileDeliveryReaderUnavailable(cause)),
+        ),
+      ),
+    );
+    if (!mayOpen) {
       return Result.err(unavailable());
     }
     if (file.sizeBytes === 0) {
@@ -83,12 +104,6 @@ export const readOwnedFileDelivery = async ({
     let key: string;
     let workspaceId: string | null = null;
     if (source.type === "temporary") {
-      if (
-        source.workspaceId !== undefined &&
-        !accessibleWorkspaceIds.has(source.workspaceId)
-      ) {
-        return Result.err(unavailable());
-      }
       const uploadId = brandPersistedFileComparisonUploadId(source.uploadId);
       const row = yield* Result.await(
         safeDb((tx) =>
@@ -113,14 +128,6 @@ export const readOwnedFileDelivery = async ({
       key = fileComparisonObjectKey({ organizationId, uploadId });
     } else {
       workspaceId = source.workspaceId;
-      if (
-        (workspaceId !== null && !accessibleWorkspaceIds.has(workspaceId)) ||
-        source.requiredWorkspaceIds.some(
-          (id) => !accessibleWorkspaceIds.has(id),
-        )
-      ) {
-        return Result.err(unavailable());
-      }
       key = source.key;
     }
 

@@ -92,6 +92,7 @@ testPostgresWriteWorkflow(
               expectedContents: "Rent is due on Monday.",
               metadata: {
                 userId,
+                rights: { permissions: { chat: ["create"] }, featureId: null },
                 organizationId,
                 fileName: "Lease review.docx",
                 contentType: DOCX_MIME_TYPE,

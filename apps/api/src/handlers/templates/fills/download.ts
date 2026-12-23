@@ -7,6 +7,7 @@ import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { fillByIdLogic } from "@/api/lib/templates/fill-by-id-logic";
 import { deliverTemplateFill } from "@/api/lib/templates/fill-delivery";
@@ -78,6 +79,7 @@ const fillTemplateById = createSafeRootHandler(
         filled,
         organizationId: session.activeOrganizationId,
         readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+        rights: deliveryRights(config),
         scopedDb,
         signal: request.signal,
         source: callerDownloadSource(session),

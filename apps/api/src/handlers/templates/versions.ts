@@ -18,6 +18,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
+import type { DeliveryRights } from "@/api/lib/file-delivery/grant";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { storedKeyForOrganization } from "@/api/lib/file-key";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -164,6 +165,7 @@ export const listTemplateVersionsHandler = async ({
 
 type GetVersionProps = {
   signal: AbortSignal;
+  rights: DeliveryRights;
   userId: SafeId<"user">;
   source: SignedDownloadSource;
   scopedDb: ScopedDb;
@@ -175,6 +177,7 @@ type GetVersionProps = {
 
 export const getTemplateVersionHandler = async ({
   signal,
+  rights,
   userId,
   source,
   scopedDb,
@@ -260,6 +263,7 @@ export const getTemplateVersionHandler = async ({
         owner: {
           organizationId,
           userId,
+          rights,
           source: {
             type: "stored",
             workspaceId: null,

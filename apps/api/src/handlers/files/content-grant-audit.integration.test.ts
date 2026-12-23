@@ -41,11 +41,12 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { encodeDosCodePage } from "@stll/mojibake/dos-code-pages";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 import { dbClock } from "@stll/test-kit/db";
 
-import { session } from "@/api/db/auth-schema";
+import { member, session, user } from "@/api/db/auth-schema";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
@@ -101,6 +102,10 @@ import { dataBoxPayloadIdentity } from "@/api/lib/email/correspondence/data-box/
 import { parseDataBoxMessage } from "@/api/lib/email/correspondence/data-box/zfo";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
+import {
+  type DeliveryRights,
+  FILE_DELIVERY_GRANT_LENGTH,
+} from "@/api/lib/file-delivery/grant";
 import { DOCUMENT_ARCHIVE_MAX_BYTES } from "@/api/lib/files/archive-preview-protocol";
 import { xmlDocumentPreviewText } from "@/api/lib/files/e-invoice-text";
 import {
@@ -157,6 +162,7 @@ import {
 import { makeEAktaFixture } from "@/api/tests/fixtures/signed-dossier";
 import { FIXTURE_MESSAGE, zfoFile } from "@/api/tests/fixtures/zfo";
 import { makeZipArchive } from "@/api/tests/fixtures/zip-archive";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -753,6 +759,16 @@ const redeemThroughEndpoint = async (grant: string, now: number) => {
   );
 };
 
+type RedeemDatabase = NonNullable<
+  NonNullable<Parameters<typeof createRedeemDeliveryEndpoint>[0]>["database"]
+>;
+
+/** The same address with a token no delivery was issued under. */
+const unknownDelivery = (url: string) =>
+  url.replace(contentGrantFromUrl(url), () =>
+    "A".repeat(FILE_DELIVERY_GRANT_LENGTH),
+  );
+
 describe("file URL grants", () => {
   test.each(["temporary", "stored", "several matters"] as const)(
     "%s delivery checks the matter on every fetch and navigation",
@@ -778,6 +794,7 @@ describe("file URL grants", () => {
           owner: {
             organizationId: ids.orgA,
             userId: ids.userA1,
+            rights: { permissions: { workspace: ["read"] }, featureId: null },
             source:
               type === "temporary"
                 ? {
@@ -880,6 +897,134 @@ describe("file URL grants", () => {
       expect(opens).toBe(modes.length + 1);
     },
   );
+
+  test("a file outside any matter opens under its reader's current rights", async () => {
+    // A reader of the test's own: a membership that ends takes its matter
+    // assignments along, and other tests read as the shared one.
+    const readerId = mintAuthProviderId<"user">();
+    const membershipRow = {
+      id: Bun.randomUUIDv7(),
+      organizationId: ids.orgA,
+      userId: readerId,
+      role: "member",
+      createdAt: new Date("2026-12-01T09:00:00.000Z"),
+    };
+    await testDb.insert(user).values({
+      id: readerId,
+      name: "Delivery reader",
+      email: `${readerId}@example.test`,
+    });
+    await testDb.insert(member).values(membershipRow);
+    const storageUrl = "https://storage.example.test/object";
+    const issue = async (rights: DeliveryRights) =>
+      (
+        await deliverFile({
+          bytes: new Uint8Array([1]),
+          fileName: "report.docx",
+          contentType: DOCX_MIME_TYPE,
+          downloadUrl: storageUrl,
+          expiresAt: "2099-01-01T00:00:00.000Z",
+          owner: {
+            organizationId: ids.orgA,
+            userId: readerId,
+            rights,
+            source: {
+              type: "temporary",
+              uploadId: createSafeId<"fileComparisonUpload">(),
+            },
+          },
+        })
+      ).unwrap().downloadUrl;
+    const redeem = async (
+      url: string,
+      database: RedeemDatabase = (grantee) =>
+        driverScopedDb(
+          createScopedDb(
+            testDb,
+            CURRENT_MEMBERSHIP,
+            grantee.organizationId,
+            grantee.userId,
+          ),
+        ),
+    ) => {
+      const route = "/v1/file-content/delivery/:grant" satisfies ApiRoutePath;
+      return await createRedeemDeliveryEndpoint({ database }).run({
+        route,
+        ctx: {
+          route,
+          routeEntry: undefined,
+          path: new URL(url).pathname,
+          params: { grant: contentGrantFromUrl(url) },
+          request: new Request(url),
+          query: {},
+          server: null,
+          set: createResponseSet(),
+        },
+        readBody: async () => await Promise.resolve(undefined),
+      });
+    };
+    const opens = async (url: string) => {
+      const response = await redeem(url);
+      if (response instanceof Response) {
+        expect(response.headers.get("location")).toBe(storageUrl);
+        return true;
+      }
+      expect(response).toEqual(await redeem(unknownDelivery(url)));
+      return false;
+    };
+    const membership = eq(member.id, membershipRow.id);
+    const setBillingAccess = async (billingAccess: boolean) => {
+      await testDb.update(member).set({ billingAccess }).where(membership);
+    };
+    const setPause = async (accessPauseId: string | null) => {
+      await testDb
+        .update(user)
+        .set({ accessPauseId })
+        .where(eq(user.id, readerId));
+    };
+    const plain = await issue({
+      permissions: { workspace: ["read"] },
+      featureId: null,
+    });
+    const billing = await issue({
+      permissions: BILLING_MATTER_READ_PERMISSION,
+      featureId: null,
+    });
+    const hidden = await issue({
+      permissions: { workspace: ["read"] },
+      featureId: "feature-no-one-has",
+    });
+    try {
+      await setBillingAccess(true);
+      expect(await opens(billing)).toBe(true);
+      expect(await opens(billing)).toBe(true);
+      await setBillingAccess(false);
+      expect(await opens(billing)).toBe(false);
+      expect(await opens(plain)).toBe(true);
+      expect(await opens(hidden)).toBe(false);
+
+      await setPause(Bun.randomUUIDv7());
+      expect(await opens(plain)).toBe(false);
+      await setPause(null);
+      expect(await opens(plain)).toBe(true);
+
+      await testDb.delete(member).where(membership);
+      expect(await opens(plain)).toBe(false);
+      await testDb.insert(member).values(membershipRow);
+      expect(await opens(plain)).toBe(true);
+
+      expect(
+        await redeem(
+          plain,
+          () => async () =>
+            await Promise.reject(new Error("connection refused")),
+        ),
+      ).toMatchObject({ code: 503, response: { retryable: true } });
+    } finally {
+      await testDb.delete(member).where(membership);
+      await testDb.delete(user).where(eq(user.id, readerId));
+    }
+  });
 
   test("a dedicated principal receives a session-bound signed URL", async () => {
     const { download } = await setupDedicatedDownload();

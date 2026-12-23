@@ -10,6 +10,7 @@ import { classifyFailure } from "@stll/errors";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
+import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
@@ -26,6 +27,7 @@ import { loadInvoiceReport } from "@/api/lib/billing/invoice-report";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
+import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { extractLangFromRequest } from "@/api/lib/locale";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
@@ -33,38 +35,40 @@ import { callerDownloadSource } from "@/api/lib/s3-presign";
 
 const TTL_SECONDS = 300;
 
+const config = {
+  effect: "write",
+  moneyResponse: moneyExportSchema,
+  contract: "patch",
+  contentDelivery: { type: "audited" },
+  description:
+    "Download a monthly ZIP of accessible invoice PDFs, document, payment and VAT tables, and optional accounting XML by seller and currency. Use the same month, basis and revision as invoice-reports.monthly.get. Choose none for no XML.",
+  permissions: BILLING_MATTER_READ_PERMISSION,
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  featureAccess: { featureId: "time-billing", type: "required" },
+  access: "write",
+  mcp: {
+    type: "capability",
+    reason: "billing_admin",
+    consumesServices: false,
+  },
+  body: v.strictObject({
+    ...INVOICE_REPORT_QUERY.entries,
+    format: v.picklist(INVOICE_REPORT_FORMATS),
+    revision: v.pipe(v.string(), v.maxLength(64), v.regex(/^[a-f0-9]{64}$/u)),
+  }),
+  realtime: noResourceSetUpdates(
+    "Temporary download with no change to the invoice list.",
+  ),
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Creates a temporary export and its download audit event without changing the invoices.",
+  },
+} satisfies HandlerConfig;
+
 // permissions-exempt: creates an audited temporary copy of visible billing data only.
 const exportMonthlyInvoiceReport = createSafeRootHandler(
-  {
-    effect: "write",
-    moneyResponse: moneyExportSchema,
-    contract: "patch",
-    contentDelivery: { type: "audited" },
-    description:
-      "Download a monthly ZIP of accessible invoice PDFs, document, payment and VAT tables, and optional accounting XML by seller and currency. Use the same month, basis and revision as invoice-reports.monthly.get. Choose none for no XML.",
-    permissions: BILLING_MATTER_READ_PERMISSION,
-    accountAccess: ACCOUNT_ACCESS.sandbox,
-    featureAccess: { featureId: "time-billing", type: "required" },
-    access: "write",
-    mcp: {
-      type: "capability",
-      reason: "billing_admin",
-      consumesServices: false,
-    },
-    body: v.strictObject({
-      ...INVOICE_REPORT_QUERY.entries,
-      format: v.picklist(INVOICE_REPORT_FORMATS),
-      revision: v.pipe(v.string(), v.maxLength(64), v.regex(/^[a-f0-9]{64}$/u)),
-    }),
-    realtime: noResourceSetUpdates(
-      "Temporary download with no change to the invoice list.",
-    ),
-    aggregateMutation: {
-      type: "independent",
-      reason:
-        "Creates a temporary export and its download audit event without changing the invoices.",
-    },
-  },
+  config,
   async function* ({
     safeDb,
     body,
@@ -245,6 +249,7 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
           owner: {
             organizationId,
             userId: user.id,
+            rights: deliveryRights(config),
             source: {
               type: "stored",
               workspaceId: null,
