@@ -563,7 +563,6 @@ export const upsertSearchDocument = async (
       offset < citations.length;
       offset += CITATION_BATCH_SIZE
     ) {
-      // db-await-in-loop: bound statement parameters while publishing this version atomically.
       await tx
         .insert(documentCitations)
         .values(citations.slice(offset, offset + CITATION_BATCH_SIZE));

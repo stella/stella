@@ -45,7 +45,6 @@ export const prepareDocumentCitations = async (
     offset < occurrences.length;
     offset += CITATION_BATCH_SIZE
   ) {
-    // db-await-in-loop: resolve one bounded batch at a time before locking the matter.
     const chunk = occurrences.slice(offset, offset + CITATION_BATCH_SIZE);
     const batch = await resolveDocumentCitations(chunk);
     if (batch.isErr()) {

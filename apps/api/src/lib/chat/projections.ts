@@ -692,7 +692,7 @@ export const READ_DOCUMENT_DEFAULT_PROJECTION = v.strictObject({
         page: v.nullable(v.number()),
         resolution: v.picklist(["resolved", "unresolved", "ambiguous"]),
         decisionId: v.nullable(passthroughId()),
-        legislationDocumentId: v.nullable(passthroughId()),
+        consolidationId: v.nullable(passthroughId()),
         readerPath: v.nullable(v.string()),
       }),
     ),

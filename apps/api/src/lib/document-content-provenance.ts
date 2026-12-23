@@ -20,6 +20,42 @@ import { chooseExtractionSource } from "@/api/lib/extraction-runs/extraction-sou
 import { LIMITS } from "@/api/lib/limits";
 import type { AuthorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 
+export const CITATION_PREVIEW_LIMIT = 100;
+
+// Keep this allowlist with the extraction owner. The relation joins citations
+// at the exact extraction timestamp without reading the encrypted document.
+export const extractionWithCitationPreview = {
+  extractedContent: {
+    with: {
+      citations: {
+        columns: {
+          entityVersionId: true,
+          ordinal: true,
+          kind: true,
+          rawText: true,
+          start: true,
+          end: true,
+          page: true,
+          jurisdiction: true,
+          resolution: true,
+          decisionId: true,
+          legislationDocumentId: true,
+          readerPath: true,
+        },
+        orderBy: { ordinal: "asc" },
+        limit: CITATION_PREVIEW_LIMIT + 1,
+      },
+    },
+    columns: {
+      extractedAt: true,
+      sourceEntityVersionId: true,
+      sourceFieldId: true,
+      sourceFileId: true,
+      sourceSha256Hex: true,
+    },
+  },
+} as const;
+
 type ExtractedContentProvenance = {
   extractedAt: Date;
   sourceEntityVersionId: string | null;

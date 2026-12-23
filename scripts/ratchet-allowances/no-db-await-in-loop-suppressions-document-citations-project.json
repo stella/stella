@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/document-citations/project.ts",
-  "delta": 1,
-  "reason": "Bound concurrent database and memory use by processing one batch of 200 references at a time before taking the document lock."
-}

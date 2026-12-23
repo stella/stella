@@ -232,3 +232,25 @@ test("a failed public read is not a confident miss and oversized input does not 
   expect(excess.isErr()).toBe(true);
   expect(decisionReads).toBe(before);
 });
+
+test("a public version without a database AST leaves the reference unresolved", async () => {
+  const withoutBlocks: LegislationReadDb = async (read) =>
+    await legislationDb(async (tx) => {
+      const result = await read(tx);
+      if (Array.isArray(result)) {
+        for (const row of result) {
+          Object.assign(row, { documentAst: null });
+        }
+      }
+      return result;
+    });
+  const rows = (
+    await resolveDocumentCitations(provision(), {
+      legislationDb: withoutBlocks,
+      caseLawDb,
+      asOf: "2023-01-01",
+    })
+  ).unwrap();
+  expect(rows.at(0)?.resolution).toBe("unresolved");
+  expect(rows.at(0)?.readerPath).toBeNull();
+});

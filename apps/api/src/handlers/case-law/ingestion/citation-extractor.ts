@@ -2457,6 +2457,46 @@ type ScanOptions = {
   occurrences?: PrintedDecisionCitation[];
 };
 
+const matchesDocketGrammar = (
+  pattern: RegExp,
+  caseNumber: string | undefined,
+) => {
+  // A bare letter run under a court's label is also how a ministry
+  // writes a file number, so the docket grammar decides whether this
+  // capture is a case number at all.
+  if (
+    CZE_GATED_PATTERNS.has(pattern) &&
+    (caseNumber === undefined ||
+      DECISION_DOCKET_GRAMMARS.CZE.parse(caseNumber) === null)
+  ) {
+    return false;
+  }
+  if (
+    pattern === PL_NSA_WSA_DOTTED_PATTERN &&
+    (caseNumber === undefined ||
+      polishAdministrativeDocketOf(foldPolishDottedRegister(caseNumber)) ===
+        null)
+  ) {
+    return false;
+  }
+  return true;
+};
+
+const printedSpan = (
+  section: ReturnType<typeof citationSection>,
+  matchStart: number,
+  matchEnd: number,
+  citationText: string,
+) => {
+  const from = section.offsets?.starts[matchStart] ?? matchStart;
+  const to = section.offsets?.ends[matchEnd] ?? matchEnd;
+  const span = section.printed.slice(from, to);
+  return {
+    printedCitation: section.offsets === undefined ? citationText : span.trim(),
+    start: from + span.length - span.trimStart().length,
+  };
+};
+
 const citationsOf = (
   sections: { index: number; text: string }[],
   language: string | undefined,
@@ -2499,23 +2539,7 @@ const citationsOf = (
         });
         const { citationText, caseNumber, matchEnd } = projected;
         kioRunEnd = projected.kioRunEnd;
-        // A bare letter run under a court's label is also how a ministry
-        // writes a file number, so the docket grammar decides whether this
-        // capture is a case number at all.
-        if (
-          CZE_GATED_PATTERNS.has(pattern) &&
-          (caseNumber === undefined ||
-            DECISION_DOCKET_GRAMMARS.CZE.parse(caseNumber) === null)
-        ) {
-          continue;
-        }
-        if (
-          pattern === PL_NSA_WSA_DOTTED_PATTERN &&
-          (caseNumber === undefined ||
-            polishAdministrativeDocketOf(
-              foldPolishDottedRegister(caseNumber),
-            ) === null)
-        ) {
+        if (!matchesDocketGrammar(pattern, caseNumber)) {
           continue;
         }
         const cueGate = CUE_GATED_PATTERN_BY_PATTERN.get(pattern);
@@ -2581,20 +2605,13 @@ const citationsOf = (
           end: matchEnd,
         };
 
-        const printedCitation =
-          section.offsets === undefined
-            ? citationText
-            : section.printed
-                .slice(
-                  section.offsets.starts[match.index],
-                  section.offsets.ends[matchEnd],
-                )
-                .trim();
+        const { printedCitation, start } = printedSpan(
+          section,
+          match.index,
+          matchEnd,
+          citationText,
+        );
         if (occurrences !== undefined) {
-          const from = section.offsets?.starts[match.index] ?? match.index;
-          const to = section.offsets?.ends[matchEnd] ?? matchEnd;
-          const span = section.printed.slice(from, to);
-          const start = from + span.length - span.trimStart().length;
           occurrences.push({
             start,
             end: start + printedCitation.length,

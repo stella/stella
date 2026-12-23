@@ -11,7 +11,7 @@ import {
   versionSortKey,
   windowAppliesOn,
 } from "@/api/lib/legal-search/legislation-validity-window";
-import { versionAstColumns } from "@/api/lib/legal-search/legislation-version-blocks";
+import { versionAstColumns } from "@/api/lib/legal-search/legislation-version-projection";
 import { batchWorkIdentifierCondition } from "@/api/lib/legal-search/legislation-work-identifiers";
 import type {
   LegislationReadDb,

@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import {
   createCaseLawDecisionPath,
@@ -10,6 +11,8 @@ import {
   createStatutePath,
   createStatuteRouteParams,
 } from "@stll/api-contract/statute-route";
+import { mapWithConcurrency } from "@stll/concurrency";
+import { chunk } from "@stll/concurrency/chunk";
 
 import {
   caseLawDecisionIdentifiers,
@@ -30,7 +33,8 @@ import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { provisionAnchorLineage } from "@/api/lib/case-law/provision-anchor-lineage";
 import { CASE_LAW_SURFACE_COUNTRIES } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
-import { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
+import { readCappedByGroup } from "@/api/lib/db/read-bounded";
+import { persistedCorpusAstSchema } from "@/api/lib/legal-search/corpus-ast";
 import { resolveStatuteExpressionBatch } from "@/api/lib/legal-search/statute-expression-batch";
 import {
   legislationPublicReadDb,
@@ -145,10 +149,10 @@ const decisionTargets = async (
     ...probe,
     position,
   }));
-  const rows = await db(async (tx) => {
+  const { rows, overflowed } = await db(async (tx) => {
     const d = publishedCaseLawDecisions;
     const ids = caseLawDecisionIdentifiers;
-    const candidates = tx
+    const matching = tx
       .select({
         decisionId: d.id,
         country: d.country,
@@ -179,25 +183,31 @@ const decisionTargets = async (
           ))`,
         ),
       )
-      .groupBy(d.id, d.country, d.court, d.language, d.slug, d.caseNumber)
-      .limit(2)
-      .as("candidates");
-    return await tx
-      .select({
-        position: sql<number>`q.position`,
-        decisionId: candidates.decisionId,
-        country: candidates.country,
-        court: candidates.court,
-        language: candidates.language,
-        slug: candidates.slug,
-        caseNumber: candidates.caseNumber,
-      })
-      .from(
-        sql`jsonb_to_recordset(${JSON.stringify(requests)}::text::jsonb)
+      .groupBy(d.id, d.country, d.court, d.language, d.slug, d.caseNumber);
+    // The second distinct decision is enough to rule out a unique match.
+    return await readCappedByGroup(matching, {
+      cap: 1,
+      readRows: async (limited) => {
+        const candidates = limited.as("candidates");
+        return await tx
+          .select({
+            position: sql<number>`q.position`,
+            decisionId: candidates.decisionId,
+            country: candidates.country,
+            court: candidates.court,
+            language: candidates.language,
+            slug: candidates.slug,
+            caseNumber: candidates.caseNumber,
+          })
+          .from(
+            sql`jsonb_to_recordset(${JSON.stringify(requests)}::text::jsonb)
         AS q(position integer, type text, key text, country text, before date, date date, court text, kinds text[], sheet text)`,
-      )
-      .innerJoinLateral(candidates, sql`true`)
-      .limit(2 * requests.length);
+          )
+          .innerJoinLateral(candidates, sql`true`)
+          .limit(2 * requests.length);
+      },
+      groupKeyOf: (row) => row.position,
+    });
   });
   const byPosition = Map.groupBy(rows, (row) => row.position);
   for (const [position, { occurrences }] of entries.entries()) {
@@ -206,20 +216,19 @@ const decisionTargets = async (
     if (!matches || !hit) {
       continue;
     }
-    const target =
-      matches.length === 1
-        ? ({
-            resolution: "resolved",
-            readerPath: createCaseLawDecisionPath(
-              createCaseLawDecisionRouteParams({
-                ...hit,
-                languageAlternates: null,
-              }),
-            ),
-            decisionId: hit.decisionId,
-            legislationDocumentId: null,
-          } as const)
-        : AMBIGUOUS;
+    const target = !overflowed.has(position)
+      ? ({
+          resolution: "resolved",
+          readerPath: createCaseLawDecisionPath(
+            createCaseLawDecisionRouteParams({
+              ...hit,
+              languageAlternates: null,
+            }),
+          ),
+          decisionId: hit.decisionId,
+          legislationDocumentId: null,
+        } as const)
+      : AMBIGUOUS;
     for (const occurrence of occurrences) {
       targets.set(occurrence, target);
     }
@@ -241,10 +250,11 @@ const provisionTargets = async (
       JSON.stringify([item.jurisdiction, item.eli]),
     ).values(),
   ];
-  for (let start = 0; start < acts.length; start += ACT_BATCH_SIZE) {
-    const batch = acts
-      .slice(start, start + ACT_BATCH_SIZE)
-      .flatMap((occurrences) => {
+  await mapWithConcurrency({
+    items: chunk(acts, ACT_BATCH_SIZE),
+    limit: 1,
+    operation: async (group) => {
+      const batch = group.flatMap((occurrences) => {
         const first = occurrences.at(0);
         return first?.jurisdiction
           ? [
@@ -257,49 +267,55 @@ const provisionTargets = async (
             ]
           : [];
       });
-    const rows = await resolveStatuteExpressionBatch(batch, db, "pages");
-    for (const row of rows) {
-      const act = batch.at(row.position);
-      if (!act) {
-        continue;
-      }
-      const structure = await readVersionBlocks({
-        row,
-        legislationDb: db,
-        step: "documentCitations.resolve",
-        surface: "pages",
-      });
-      if (structure.type !== "blocks") {
-        continue;
-      }
-      // The ID route fixes this wording even when a newer one becomes current.
-      const path = createStatutePath(
-        createStatuteRouteParams({
-          country: row.country,
-          documentId: row.id,
-          eli: row.eli,
-          slug: null,
-          version: null,
-        }),
-      );
-      const wanted = Map.groupBy(act.occurrences, (item) => item.anchor);
-      for (const block of structure.blocks) {
-        for (const anchor of provisionAnchorLineage({
-          jurisdiction: act.country,
-          anchor: block.anchorId,
-        })) {
-          for (const occurrence of arrayOrEmpty(wanted.get(anchor))) {
-            targets.set(occurrence, {
-              resolution: "resolved",
-              decisionId: null,
-              legislationDocumentId: row.id,
-              readerPath: `${path}#${encodeURIComponent(anchor)}`,
-            });
+      const rows = await resolveStatuteExpressionBatch(batch, db, "pages");
+      for (const row of rows) {
+        const act = batch.at(row.position);
+        if (!act) {
+          continue;
+        }
+        // The document worker only has tenant storage access. If a version
+        // lives in corpus object storage the projection withholds its AST.
+        // Keep the mention unresolved until a public reader can check it.
+        const structure = v.safeParse(
+          persistedCorpusAstSchema,
+          row.documentAst,
+        );
+        if (
+          !structure.success ||
+          structure.output === null ||
+          !("blocks" in structure.output)
+        ) {
+          continue;
+        }
+        // The ID route fixes this wording even when a newer one becomes current.
+        const path = createStatutePath(
+          createStatuteRouteParams({
+            country: row.country,
+            documentId: row.id,
+            eli: row.eli,
+            slug: null,
+            version: null,
+          }),
+        );
+        const wanted = Map.groupBy(act.occurrences, (item) => item.anchor);
+        for (const block of structure.output.blocks) {
+          for (const anchor of provisionAnchorLineage({
+            jurisdiction: act.country,
+            anchor: block.anchorId,
+          })) {
+            for (const occurrence of arrayOrEmpty(wanted.get(anchor))) {
+              targets.set(occurrence, {
+                resolution: "resolved",
+                decisionId: null,
+                legislationDocumentId: row.id,
+                readerPath: `${path}#${encodeURIComponent(anchor)}`,
+              });
+            }
           }
         }
       }
-    }
-  }
+    },
+  });
   return targets;
 };
 

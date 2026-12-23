@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/search/index-entity.ts",
-  "delta": 1,
-  "reason": "Bound concurrent database and memory use by processing 200 rows per insert within the atomic replacement transaction."
-}

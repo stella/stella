@@ -1263,7 +1263,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
               page,
               resolution,
               decisionId,
-              legislationDocumentId,
+              consolidationId: legislationDocumentId,
               readerPath,
             }),
           ),

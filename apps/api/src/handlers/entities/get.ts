@@ -7,6 +7,8 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import {
+  CITATION_PREVIEW_LIMIT,
+  extractionWithCitationPreview,
   resolveCurrentExtractionFileField,
   resolveCurrentFileSourceField,
   resolveDesignatedExtractionFileField,
@@ -14,8 +16,6 @@ import {
 } from "@/api/lib/document-content-provenance";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-
-const CITATION_PREVIEW_LIMIT = 100;
 
 const readEntityByIdParamsSchema = workspaceParams({
   entityId: resourceIdSchema("entity", { description: "Document entity ID" }),
@@ -55,35 +55,7 @@ export const readEntityByIdHandler = async function* ({
           name: true,
         },
         with: {
-          extractedContent: {
-            with: {
-              citations: {
-                columns: {
-                  entityVersionId: true,
-                  ordinal: true,
-                  kind: true,
-                  rawText: true,
-                  start: true,
-                  end: true,
-                  page: true,
-                  jurisdiction: true,
-                  resolution: true,
-                  decisionId: true,
-                  legislationDocumentId: true,
-                  readerPath: true,
-                },
-                orderBy: { ordinal: "asc" },
-                limit: CITATION_PREVIEW_LIMIT + 1,
-              },
-            },
-            columns: {
-              extractedAt: true,
-              sourceEntityVersionId: true,
-              sourceFieldId: true,
-              sourceFileId: true,
-              sourceSha256Hex: true,
-            },
-          },
+          ...extractionWithCitationPreview,
           currentVersion: {
             columns: {
               createdAt: true,

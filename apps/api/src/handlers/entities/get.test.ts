@@ -60,10 +60,24 @@ describe("readEntityByIdHandler", () => {
         with: expect.objectContaining({
           extractedContent: {
             with: {
-              citations: expect.objectContaining({
+              citations: {
+                columns: {
+                  entityVersionId: true,
+                  ordinal: true,
+                  kind: true,
+                  rawText: true,
+                  start: true,
+                  end: true,
+                  page: true,
+                  jurisdiction: true,
+                  resolution: true,
+                  decisionId: true,
+                  legislationDocumentId: true,
+                  readerPath: true,
+                },
                 limit: 101,
                 orderBy: { ordinal: "asc" },
-              }),
+              },
             },
             columns: {
               extractedAt: true,

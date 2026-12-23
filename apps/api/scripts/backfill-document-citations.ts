@@ -48,7 +48,7 @@ export const backfillDocumentCitations = async (
   });
   if (values.write) {
     for (const { entityId } of page.items) {
-      // db-await-in-loop: each entity rebuild owns its locks and decrypted text.
+      // Each entity rebuild owns its locks and decrypted text.
       await refresh(entityId);
     }
   }
