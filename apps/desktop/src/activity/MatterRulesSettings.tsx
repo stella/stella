@@ -107,7 +107,7 @@ const RuleRow = ({
   /** The rule names a credential or account number, which recorded details
    * no longer show: it is never changed for the member, only flagged. */
   review: boolean;
-  onSave: (value: string) => Promise<boolean>;
+  onSave: (value: string) => void;
   onDelete: () => Promise<boolean>;
 }) => {
   const t = useTranslations("activity");
@@ -142,7 +142,7 @@ const RuleRow = ({
           onSubmit={(event) => {
             event.preventDefault();
             if (changed) {
-              void onSave(candidate);
+              onSave(candidate);
             }
           }}
         >
@@ -228,7 +228,8 @@ const RulesFailure = ({
  * editable and deletable, kept only on this computer. */
 export const MatterRulesSettings = ({ date }: { date: string }) => {
   const t = useTranslations("activity");
-  const { state, saveFailed, update, retry } = useMatterRules();
+  const { state, saveFailed, update, updateFromDialog, retry } =
+    useMatterRules();
   const rules = state.type === "ready" ? state.value.rules : [];
   const reviewRuleIds = new Set(
     state.type === "ready" ? state.value.reviewRuleIds : [],
@@ -281,16 +282,13 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
           rules={rules}
           matter={matterLabel(rule.matterId)}
           onDelete={async () =>
-            await update(
-              (current) => ({
-                ...current,
-                rules: current.rules.filter(({ id }) => id !== rule.id),
-              }),
-              "dialog",
-            )
+            await updateFromDialog((current) => ({
+              ...current,
+              rules: current.rules.filter(({ id }) => id !== rule.id),
+            }))
           }
-          onSave={async (value) =>
-            await update((current) => ({
+          onSave={(value) =>
+            update((current) => ({
               ...current,
               rules: current.rules.map((saved) =>
                 saved.id === rule.id

@@ -158,13 +158,12 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
   const pending = useRef<Promise<unknown>>(Promise.resolve());
   /** Applies `change` to the latest value. When another window saved first
    * it reads again and applies the same change once more; a second conflict
-   * drops the change and says so. Resolves to whether it was saved. A failure
-   * sets `saveFailed`, unless the dialog that asked shows it. */
-  const update = async (
+   * drops the change and says so. Resolves to whether it was saved. */
+  const apply = async (
     change: (value: T) => T,
-    errorOwner: "page" | "dialog" = "page",
-  ): Promise<boolean> => {
-    const applied = pending.current
+    errorOwner: "page" | "dialog",
+  ): Promise<boolean> =>
+    await pending.current
       .then(async () => {
         const first = await save(latest.current, change);
         const outcome =
@@ -192,8 +191,22 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
         setSaveFailed(errorOwner === "page");
         return false;
       });
-    pending.current = applied;
-    return await applied;
+  /** Saves a change made on the page, which shows a failure (`saveFailed`). */
+  const update = (change: (value: T) => T) => {
+    pending.current = apply(change, "page");
   };
-  return { state, saveFailed, update, retry: reloadReported };
+  /** Saves what a dialog asked about. The dialog awaits the answer and says
+   * when the change was not saved. */
+  const updateFromDialog = async (change: (value: T) => T) => {
+    const saved = apply(change, "dialog");
+    pending.current = saved;
+    return await saved;
+  };
+  return {
+    state,
+    saveFailed,
+    update,
+    updateFromDialog,
+    retry: reloadReported,
+  };
 }

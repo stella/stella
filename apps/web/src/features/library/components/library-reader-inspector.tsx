@@ -25,7 +25,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useCopyControl } from "@/components/copy-control";
-import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
+import { PermanentMarkDeleteButton } from "@/components/legal-reader/annotations/permanent-mark-delete-button";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useOpenLibraryCitation } from "@/features/library/library-citation-anchors";
 import {
@@ -40,7 +40,6 @@ import {
 import { useFormatter } from "@/i18n/formatting-context";
 import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
-import { detachedUserAction } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 
 export type ReaderInspectorTab = "notes" | "citations" | "book";
@@ -97,51 +96,6 @@ type LibraryReaderInspectorProps = {
     sourceFilename: string;
   };
   parts: readonly ReaderEditionPart[];
-};
-
-type AnnotationDeleteButtonProps = {
-  annotation: Pick<ReaderAnnotationItem, "id" | "kind">;
-  onDelete: (annotationId: string) => Promise<unknown>;
-};
-
-/** A highlight is made again with one selection; a comment's words are not. */
-const AnnotationDeleteButton = ({
-  annotation,
-  onDelete,
-}: AnnotationDeleteButtonProps) => {
-  const t = useTranslations();
-  const icon = <Trash2Icon className="size-3" />;
-  if (annotation.kind === "highlight") {
-    return (
-      <Button
-        aria-label={t("common.delete")}
-        onClick={() => {
-          detachedUserAction(onDelete(annotation.id), {
-            context: "library.annotation-delete",
-            failureMessage: t("errors.actionFailed"),
-          });
-        }}
-        size="icon-xs"
-        variant="ghost"
-      >
-        {icon}
-      </Button>
-    );
-  }
-  return (
-    <DeleteCommentConfirm
-      failureFallback={t("errors.actionFailed")}
-      onConfirm={async () => {
-        await onDelete(annotation.id);
-        return "done";
-      }}
-      trigger={
-        <Button aria-label={t("common.delete")} size="icon-xs" variant="ghost">
-          {icon}
-        </Button>
-      }
-    />
-  );
 };
 
 const BookDetailsTab = ({
@@ -619,10 +573,15 @@ export const LibraryReaderInspector = ({
                                 <LockIcon className="size-3" />
                               )}
                             </Button>
-                            <AnnotationDeleteButton
-                              annotation={annotation}
+                            <PermanentMarkDeleteButton
+                              aria-label={t("common.delete")}
+                              mark={annotation}
                               onDelete={onDeleteAnnotation}
-                            />
+                              size="icon-xs"
+                              variant="ghost"
+                            >
+                              <Trash2Icon className="size-3" />
+                            </PermanentMarkDeleteButton>
                           </div>
                         ) : null}
                       </div>

@@ -90,13 +90,16 @@ export const AnnotatedStatuteText = ({
         count={annotations.guestCount}
       />
       <OrphanedAnnotationsNotice
-        onRemove={(id) => {
-          detached(
-            annotations.controller.remove(id),
-            "legal-reader.annotation-remove",
-          );
-        }}
         orphaned={orphaned}
+        removal={{
+          type: "undoable",
+          run: (id) => {
+            detached(
+              annotations.controller.remove(id),
+              "legal-reader.annotation-remove",
+            );
+          },
+        }}
       />
       <StatuteText
         {...statuteText}

@@ -29,11 +29,7 @@ const RULE = {
   matterId: MATTER_ID,
 };
 
-test.each([
-  { name: "is refused", answer: { type: "unavailable" } },
-  { name: "conflicts twice", answer: { type: "conflict" } },
-])("a rule whose delete $name keeps the question open", async ({ answer }) => {
-  const saves: unknown[] = [];
+const renderRules = (save: (args: unknown) => unknown) => {
   mockIPC(
     (command, args) => {
       switch (command) {
@@ -52,22 +48,32 @@ test.each([
             },
           ];
         case "activity_save_matter_rules":
-          saves.push(args);
-          if (answer.type === "unavailable") {
-            throw new Error("The store is locked");
-          }
-          return answer;
+          return save(args);
         default:
           return null;
       }
     },
     { shouldMockEvents: true },
   );
-  const view = render(
+  return render(
     <DesktopIntlProvider language="en" messages={defaultMessages}>
       <MatterRulesSettings date="2026-03-10" />
     </DesktopIntlProvider>,
   );
+};
+
+test.each([
+  { name: "is refused", answer: { type: "unavailable" } },
+  { name: "conflicts twice", answer: { type: "conflict" } },
+])("a rule whose delete $name keeps the question open", async ({ answer }) => {
+  const saves: unknown[] = [];
+  const view = renderRules((args) => {
+    saves.push(args);
+    if (answer.type === "unavailable") {
+      throw new Error("The store is locked");
+    }
+    return answer;
+  });
   fireEvent.click(
     await view.findByRole("button", { name: messages.matterRuleDelete }),
   );
@@ -83,4 +89,23 @@ test.each([
   expect(failure.textContent).toBe(messages.matterLearningSaveFailed);
   expect(saves).not.toEqual([]);
   expect(view.getByDisplayValue(RULE.value)).toBeTruthy();
+});
+
+test("a rule edit that is not saved says so on the page", async () => {
+  const view = renderRules(() => {
+    throw new Error("The store is locked");
+  });
+  const field = await view.findByDisplayValue(RULE.value);
+  fireEvent.change(field, { target: { value: "Signed renewal" } });
+
+  await act(async () => {
+    fireEvent.click(
+      view.getByRole("button", { name: defaultMessages.clipboard.save }),
+    );
+  });
+
+  expect((await view.findByRole("alert")).textContent).toBe(
+    messages.matterLearningSaveFailed,
+  );
+  expect(view.getByDisplayValue("Signed renewal")).toBeTruthy();
 });

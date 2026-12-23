@@ -1208,7 +1208,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       )}
       <GuestAnnotationPrompt count={annotations.guestCount} />
       <OrphanedAnnotationsNotice
-        onRemove={annotations.removeOrphaned}
+        removal={{ type: "undoable", run: annotations.removeOrphaned }}
         orphaned={shownOrphans(annotations.orphaned, wholeShown)}
       />
       <h1 className="sr-only" data-slot="decision-title">
