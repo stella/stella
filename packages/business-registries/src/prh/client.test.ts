@@ -2,8 +2,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { lookupByBusinessId, searchByName } from "./client.js";
-import { PrhRequestError, PrhValidationError } from "./errors.js";
+// Finnish Patent and Registration Office, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+// Adapted from PRH (https://avoindata.prh.fi/opendata-registerednotices-api/v3/)
+// with synthetic identifiers. Preserve repeated notices and pre-coverage rows.
+import notices from "../fi/__fixtures__/registration-notices.json";
+import {
+  lookupByBusinessId,
+  readRegistrationHistory,
+  searchByName,
+} from "./client.js";
+import { PrhAPIError, PrhRequestError, PrhValidationError } from "./errors.js";
+import { parseCompany } from "./parse.js";
 import type { PrhCompaniesResponse } from "./types.js";
 
 const FIXTURE_DIR = new URL("__fixtures__/", import.meta.url);
@@ -88,6 +97,16 @@ describe("lookupByBusinessId (fixture)", () => {
         (entry) => entry.name === "Nokia Corporation" && entry.isCurrent,
       ),
     ).toBe(true);
+  });
+
+  test("rejects a different company on an exact lookup", async () => {
+    const body = await readFixture("search-supercell.json");
+    restore = installFetchStub(async () => Response.json(body));
+    expect(
+      await rejectionOf(
+        lookupByBusinessId("0112038-9", { observer: "unobserved" }),
+      ),
+    ).toBeInstanceOf(PrhAPIError);
   });
 
   test("returns null when PRH yields totalResults: 0", async () => {
@@ -234,5 +253,82 @@ describe("searchByName validation", () => {
     expect(
       await rejectionOf(searchByName("  ", { observer: "unobserved" })),
     ).toBeInstanceOf(PrhValidationError);
+  });
+});
+
+describe("Finnish Trade Register history", () => {
+  const read = async (response: Response) => {
+    const body = await readFixture("lookup-nokia.json");
+    const company = body.companies.at(0);
+    if (!company) {
+      throw new TypeError("missing Nokia company fixture");
+    }
+    const restore = installFetchStub(async () => response);
+    try {
+      return await readRegistrationHistory(
+        { ...parseCompany(company), businessId: notices.businessId.value },
+        {
+          observer: "unobserved",
+        },
+      );
+    } finally {
+      restore();
+    }
+  };
+
+  test("deduplicates repeated published notices and excludes pre-coverage rows", async () => {
+    expect(await read(Response.json(notices))).toMatchObject({
+      status: "ok",
+      sourceUrl:
+        "https://avoindata.prh.fi/opendata-registerednotices-api/v3/1234567-1",
+      retrievedAt: expect.any(String),
+      coverageFrom: "2014-11-07",
+      excludesPrivateTraders: true,
+      asOf: "2026-11-10",
+      notices: [notices.publicNotices[0]],
+    });
+  });
+
+  test("includes the first covered day and orders newest first", async () => {
+    const first = {
+      registrationDate: "2014-11-07",
+      recordNumber: "2014/000005",
+    };
+    const history = await read(
+      Response.json({
+        ...notices,
+        publicNotices: [first, ...notices.publicNotices],
+      }),
+    );
+    expect(history).toMatchObject({
+      status: "ok",
+      notices: [notices.publicNotices[0], first],
+    });
+  });
+
+  test.each([
+    {
+      rows: notices.publicNotices.slice(2),
+      status: "outside-publication-window",
+    },
+    { rows: [], status: "no-covered-notices" },
+    {
+      rows: [{ registrationDate: "2025-02-30", recordNumber: "2025/234" }],
+      status: "unavailable",
+    },
+  ])("classifies $status", async ({ rows, status }) => {
+    expect(
+      (await read(Response.json({ ...notices, publicNotices: rows }))).status,
+    ).toBe(status);
+  });
+
+  test("never attaches another company's notices", async () => {
+    expect(
+      (
+        await read(
+          Response.json({ ...notices, businessId: { value: "1234567-0" } }),
+        )
+      ).status,
+    ).toBe("unavailable");
   });
 });

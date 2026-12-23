@@ -1,3 +1,4 @@
+import { useRouteContext } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
@@ -21,6 +22,7 @@ type Expense = {
   billable: boolean;
   markup: number;
   status: string;
+  userId: string | null;
   userName: string | null;
 };
 
@@ -51,7 +53,15 @@ export const ExpenseRow = ({
 }: ExpenseRowProps) => {
   const t = useTranslations();
   const canUpdateExpense = usePermissions({ expense: ["update"] });
-  const canDeleteExpense = usePermissions({ expense: ["delete"] });
+  const mayDeleteExpenses = usePermissions({ expense: ["delete"] });
+  const approvesExpenses = usePermissions({ expense: ["approve"] });
+  const userId = useRouteContext({
+    from: "/_protected",
+    select: (context) => context.user.id,
+  });
+  // The API deletes a draft for whoever recorded it or an approver.
+  const canDeleteExpense =
+    mayDeleteExpenses && (approvesExpenses || expense.userId === userId);
 
   return (
     <ExpenseRowFrame

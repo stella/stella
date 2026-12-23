@@ -3,7 +3,6 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
 import { DownloadIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import {
@@ -16,6 +15,7 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 
+import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -118,7 +118,7 @@ export const InvoiceExportMenu = ({
       <Menu>
         <MenuTrigger
           render={
-            <Button
+            <InvoiceActionButton
               aria-busy={exportFile.isPending}
               disabled={exportFile.isPending}
               disabledReason={t("common.preparing")}

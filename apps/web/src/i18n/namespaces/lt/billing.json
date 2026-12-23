@@ -159,6 +159,7 @@
       "issueFailed": "Juodraštis išsaugotas, bet sąskaitos išrašyti nepavyko.",
       "issueInvoice": "Išrašyti sąskaitą",
       "issuedTitle": "Sąskaita {number} išrašyta",
+      "issuedWithoutNumberTitle": "Sąskaita išrašyta",
       "lines": "Sąskaitos eilutės",
       "loggedHours": "užregistruota {hours} val.",
       "noCharge": "Be mokesčio",
@@ -366,6 +367,8 @@
         "sentPartial": "Sąskaita išsiųsta, bet šiais adresais jos pristatyti nepavyko: {addresses}",
         "title": "Siųsti sąskaitą {number}"
       },
+      "statusOutOfDate": "Pakeitimas atliktas, bet šis puslapis neatnaujintas",
+      "statusUnconfirmed": "Sąskaitos būsenos patvirtinti nepavyko",
       "statuses": {
         "draft": "Juodraštis",
         "finalized": "Užbaigta",
@@ -417,17 +420,21 @@
       "title": "Numerių serijos"
     },
     "quickEntry": {
+      "editWindowLimit": "Laiką galima registruoti ne daugiau kaip {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}} atgal (anksčiausia data: {date}). Dėl ankstesnių datų kreipkitės į administratorių.",
       "entrySaved": "Laiko įrašas išsaugotas",
       "expenseSaved": "Išlaida išsaugota",
       "expenseTitle": "Pridėti išlaidą",
       "futureDate": "Pasirinkite šiandieną arba ankstesnę datą.",
       "invalidDate": "Pasirinkite galiojančią darbo datą.",
+      "lockedThroughLimit": "Laikas užrakintas iki {date} imtinai. Pasirinkite vėlesnę datą.",
       "minimumUnit": "Laikas apvalinamas į didesnę pusę iki mažiausio atsiskaitymo vieneto.",
       "narrativeRequired": "Prieš išsaugodami laiką pridėkite aprašymą.",
-      "outsideEditWindow": "Ši data nepatenka į redagavimo terminą.",
+      "outsideEditWindow": "Ši data nepatenka į redagavimo terminą. Paprašykite administratoriaus atlikti pakeitimą.",
       "periodLocked": "Šis mėnuo užrakintas.",
       "positiveDurationRequired": "Įveskite trukmę, didesnę už nulį.",
       "rateReadFailed": "Prieš išsaugodami bandykite dar kartą įkelti įkainį.",
+      "recordedInLockedPeriod": "Šis mėnuo užrakintas. Paprašykite administratoriaus jį atrakinti.",
+      "recordedOutsideWindow": "Šis įrašas senesnis nei {days, plural, one {# diena} few {# dienos} many {# dienos} other {# dienų}}, todėl negalite jo keisti ar perkelti į kitą dieną. Paprašykite tai padaryti administratoriaus.",
       "saveAndAddExpense": "Išsaugoti ir pridėti išlaidą",
       "saveAndNew": "Išsaugoti ir pridėti kitą įrašą",
       "viewDay": "Peržiūrėti dieną"
@@ -567,9 +574,6 @@
       "privacyNote": "Šiuos pasiūlymus matote tik jūs. Niekas neįrašoma, kol pasiūlymo nepriimate.",
       "title": "Pasiūlymai pagal jūsų veiklą",
       "unnamedRecord": "Bylos įrašas"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Pasirinkite darbo datą, kuriai galima pridėti naujų laiko įrašų."
     },
     "timeEntry": {
       "checkRate": "Patikrinkite valandinį įkainį ir valiutą."

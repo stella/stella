@@ -372,11 +372,15 @@ describe("the act a bare provision reference is linked to", () => {
           fc.record({
             chosen: fc.constant(chosen),
             before: fc.oneof(
-              chain(chosen),
+              chain(chosen).map((text) => ({ text, isListOnly: true })),
               fc
-                .tuple(chain(chosen), otherAct(chosen))
-                .map((of) => of.join(" ")),
-              otherAct(chosen),
+                .oneof(
+                  fc
+                    .tuple(chain(chosen), otherAct(chosen))
+                    .map((of) => of.join(" ")),
+                  otherAct(chosen),
+                )
+                .map((text) => ({ text, isListOnly: false })),
             ),
             joint: fc.constantFrom(" a ", ", ", ". ", "; ", " (srov. "),
             cited: reference(chosen),
@@ -389,7 +393,7 @@ describe("the act a bare provision reference is linked to", () => {
         ),
         async ({
           chosen,
-          before,
+          before: { text: before, isListOnly },
           joint,
           cited,
           head,
@@ -412,17 +416,86 @@ describe("the act a bare provision reference is linked to", () => {
 
           expect(alone?.targetProvisionAnchor).toBeString();
           if (between === " ") {
-            expect(provisions).toMatchObject([
-              {
-                startOffset: open.length,
-                rawText: `${cited} ${act}`,
-                targetProvisionAnchor: alone?.targetProvisionAnchor,
-              },
-            ]);
+            expect(provisions.at(-1)).toMatchObject({
+              startOffset: open.length,
+              rawText: `${cited} ${act}`,
+              targetProvisionAnchor: alone?.targetProvisionAnchor,
+            });
+            // Only a list the reference closes shares its act.
+            if (!isListOnly || ![" a ", ", "].includes(joint)) {
+              expect(provisions).toHaveLength(1);
+            }
           } else if (before.includes("§")) {
             // Among several references, only a direct one is told apart.
             expect(provisions).toEqual([]);
           }
+        },
+      ),
+    );
+  });
+
+  test("library list before an act number is that act's, item by item", async () => {
+    await assertProperty(
+      "library list before an act number is that act's, item by item",
+      fc.asyncProperty(
+        locale.chain((chosen) =>
+          fc.record({
+            chosen: fc.constant(chosen),
+            open: opening,
+            first: reference(chosen),
+            rest: fc.array(
+              fc.tuple(
+                fc.constantFrom(...chosen.connectors).filter(
+                  // The profiles join no list by it.
+                  (joint) => joint !== " resp. ",
+                ),
+                fc.integer({ min: 1, max: 9 }),
+                fc.boolean(),
+              ),
+              { maxLength: 4 },
+            ),
+            head: fc.constantFrom(...chosen.heads),
+            number: fc.integer({ min: 401, max: 999 }),
+            before: fc.option(fc.constantFrom(...chosen.known), { nil: null }),
+            close: closing,
+          }),
+        ),
+        async ({ chosen, open, first, rest, head, number, before, close }) => {
+          // Letters are listed by letters; here each item counts sections or
+          // subsections, upwards.
+          const lead = first.replace(/ písm\. .\)$/u, "");
+          let section = Number.parseInt(/\d+/u.exec(lead)?.at(0) ?? "", 10);
+          let list = lead;
+          const items = [lead];
+          for (const [joint, step, isBare] of rest) {
+            section += step;
+            const item =
+              isBare && !list.includes(chosen.subsection)
+                ? String(section)
+                : `§ ${String(section)}`;
+            items.push(item);
+            list += joint + item;
+          }
+          const collection = chosen.jurisdiction === "CZE" ? "Sb." : "Z. z.";
+          const act = `${head} č. ${String(number)}/2090 ${collection}`;
+          const governed = before === null ? "" : `${before} `;
+          const found = await extract({
+            locale: chosen,
+            text: `${open}${governed}${list} ${act}${close}`,
+          });
+          const printed = items.map((item, index) =>
+            index === items.length - 1 ? `${item} ${act}` : item,
+          );
+          const linked = found.filter(({ targetEli }) =>
+            targetEli?.endsWith(`/2090/${String(number)}`),
+          );
+          // An act named before the list leaves all but its last item open.
+          expect(linked.map(({ rawText }) => rawText)).toEqual(
+            before === null ? printed : printed.slice(-1),
+          );
+          expect(found.map(({ rawText }) => rawText).toSorted()).toEqual(
+            printed.toSorted(),
+          );
         },
       ),
     );

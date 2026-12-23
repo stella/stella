@@ -27,7 +27,8 @@ export const MCP_CHAT_TOOL_POLICY_KINDS = {
   "delete_time_entry": "mutation",
   "add_matter_member": "mutation",
   "remove_matter_member": "mutation",
-  "update_organization_settings": "mutation"
+  "update_organization_settings": "mutation",
+  "search_memory": "internal"
 } as const;
 
 export const MCP_CHAT_TOOL_GRANT_POLICIES = {

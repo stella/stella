@@ -24,7 +24,10 @@ import { SEARCH_SORTS } from "@/api/lib/legal-search/corpus-search-order";
 import { CORPUS_INDEX_GENERATION_MAX_LENGTH } from "@/api/lib/legal-search/index-naming";
 import { LIMITS } from "@/api/lib/limits";
 import { encodePaginationCursor } from "@/api/lib/pagination";
-import { brandPersistedEntityVersionId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedAiMemoryId,
+  brandPersistedEntityVersionId,
+} from "@/api/lib/safe-id-boundaries";
 import { encodeCursor } from "@/api/lib/search/cursor";
 import { encodeGlobalSearchCursor } from "@/api/lib/search/pagination";
 import { isRecord } from "@/api/lib/type-guards";
@@ -42,6 +45,7 @@ import {
 import { READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION } from "@/api/mcp/file-delivery-text-tool";
 import capabilityCatalog from "@/api/mcp/generated/capability-catalog";
 import { cursorInput } from "@/api/mcp/input-schemas";
+import { encodeSearchMemoryCursor } from "@/api/mcp/memory-tools";
 import {
   ALL_MCP_TOOL_DEFINITIONS,
   getStaticMcpToolOutputContract,
@@ -203,6 +207,11 @@ const cursorFixtures: Readonly<Record<string, string | number>> = {
   "advanced.list_capabilities.nextCursor": encodePaginationCursor([
     longestString(capabilityCatalog.map((entry) => entry.id)),
   ]),
+  "advanced.search_memory.nextCursor": encodeSearchMemoryCursor({
+    createdAtCursor: TIMESTAMP,
+    id: brandPersistedAiMemoryId(UUID),
+    pinned: false,
+  }),
   "advanced.lookup_court_proceeding.proceeding.docket.nextCursor":
     encodePaginationCursor([sha256Base64Url(""), Number.MAX_SAFE_INTEGER]),
 };

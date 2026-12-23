@@ -209,6 +209,7 @@
         "./capabilities/library.collections.delete.json",
         "./capabilities/library.collections.list.json",
         "./capabilities/library.collections.update.json",
+        "./capabilities/library.counts.get.json",
         "./capabilities/library.create.json",
         "./capabilities/library.delete.json",
         "./capabilities/library.editions.annotations.create.json",

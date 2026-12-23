@@ -6,7 +6,7 @@
  * `tool-outputs.db.test.ts` by driving the production MCP request context
  * (`buildMcpSecurityPrincipal` -> `resolveMemberAuthorization`,
  * `createMcpOperationDatabases`, `loadAccessibleMcpWorkspaces`,
- * `filterUsableMcpWorkspaces`) across six
+ * `filterUsableMcpWorkspaces`) across seven
  * adversarial boundaries:
  *
  * 1. Cross-tenant (Org A owner -> Org B resources across all DB-backed tools)
@@ -16,12 +16,13 @@
  * 3. Token-scoped workspace narrowing (`tokenWorkspaceIds` pinning an owner)
  * 4. Archived matter write freeze (reads allowed, every mutation rejected)
  * 5. External collaborator role boundary + entity-kind / matter-pairing guards
- * 6. Live revocation after matter-assignment removal
+ * 6. Saved memories (another organization, colleague, matter or chat, and a
+ *    call without a chat)
+ * 7. Live revocation after matter-assignment removal
  */
 
 import {
   afterAll,
-  beforeAll,
   describe,
   expect,
   onTestFinished,
@@ -30,11 +31,17 @@ import {
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
+import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
+  aiMemories,
+  chatThreads,
+  desktopRunnerRuns,
+  desktopRunners,
   entities,
   entityVersions,
   fileComparisonUploads,
@@ -46,6 +53,7 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -56,6 +64,8 @@ import { cents } from "@/api/lib/money";
 import { isRecord } from "@/api/lib/type-guards";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import { extractMcpSession } from "@/api/mcp/auth";
+import { AGENT_RUN_TOKEN_PURPOSE } from "@/api/mcp/constants";
 import {
   handleMcpToolCall,
   type McpCallToolName,
@@ -127,6 +137,8 @@ type Fixture = {
   invoiceB: SafeId<"invoice">;
 };
 
+const testState = createTestState({ file: import.meta.path, config: env });
+
 let testDb: TestDatabase;
 let fx: Fixture;
 
@@ -135,13 +147,19 @@ const textOf = (result: Awaited<ReturnType<typeof handleMcpToolCall>>) => {
   return item?.type === "text" ? item.text : "";
 };
 
+const requireSeeded = (
+  result: Awaited<ReturnType<typeof handleMcpToolCall>>,
+) => {
+  if (result.isError === true) {
+    throw new TypeError(`Expected success, got error: ${textOf(result)}`);
+  }
+};
+
 const safeIdFromStructured = <T extends SafeIdType>(
   result: Awaited<ReturnType<typeof handleMcpToolCall>>,
   key: string,
 ): SafeId<T> => {
-  if (result.isError === true) {
-    throw new TypeError(`Expected success, got error: ${textOf(result)}`);
-  }
+  requireSeeded(result);
   const structured = result.structuredContent;
   if (!isRecord(structured) || typeof structured[key] !== "string") {
     throw new TypeError(`Missing string key "${key}" in structuredContent`);
@@ -309,7 +327,7 @@ const seedTimeEntry = async (params: {
   return id;
 };
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   testDb = await getTestDb();
 
   const firmA = await createOrgAndOwner("Firm Alpha");
@@ -461,7 +479,7 @@ beforeAll(async () => {
     matter_id: matterA_archived,
     status: "archived",
   });
-  expect(archivedRes.isError).not.toBe(true);
+  requireSeeded(archivedRes);
 
   // Clauses & Playbooks in both orgs
   const clauseA = safeIdFromStructured<"clause">(
@@ -504,7 +522,7 @@ beforeAll(async () => {
       },
     ],
   });
-  expect(siteNoteBRes.isError).not.toBe(true);
+  requireSeeded(siteNoteBRes);
 
   // Time entries
   const timeEntryA1_owner = await seedTimeEntry({
@@ -1879,7 +1897,267 @@ describe("MCP adversarial runtime isolation", () => {
     });
   });
 
-  describe("6. Live revocation after matter-assignment removal", () => {
+  describe("6. Saved memories across chats", () => {
+    const desktopId = Bun.randomUUIDv7();
+    const QUERY = "zebrawood";
+    const MATTER_FACT = "The hearing bundle uses zebrawood tabs.";
+    const CONFINED = "Prefers zebrawood headings in this matter.";
+    const PERSONAL = "Prefers zebrawood headings everywhere.";
+    const FIRM = "The firm binds zebrawood covers.";
+    const RESTRICTED_FACT = "The secret bid is bound in zebrawood.";
+    const ASSOCIATES = "The associate likes zebrawood too.";
+    const OTHER_FIRM = "Another firm avoids zebrawood.";
+    const OTHER_FIRM_PERSONAL = "Another firm's owner prefers zebrawood.";
+    const OTHER_FIRM_FACT = "Another firm's matter mentions zebrawood.";
+
+    testState.beforeAll(async () => {
+      testState.setConfig("FEATURE_AI_MEMORY", true);
+      const matterFact = (workspaceId: SafeId<"workspace">) => ({
+        kind: "fact" as const,
+        scope: "workspace" as const,
+        sourceDataWorkspaceIds: [workspaceId],
+        workspaceId,
+      });
+      const personal = ({ organizationId, userId }: Actor) => ({
+        createdBy: userId,
+        organizationId,
+        scope: "user" as const,
+        userId,
+      });
+      const rows = [
+        { content: MATTER_FACT, ...matterFact(fx.matterA_accessible) },
+        { content: RESTRICTED_FACT, ...matterFact(fx.matterA_restricted) },
+        {
+          content: CONFINED,
+          ...personal(fx.ownerA),
+          sourceDataWorkspaceIds: [fx.matterA_accessible],
+        },
+        { content: PERSONAL, ...personal(fx.ownerA) },
+        { content: FIRM, scope: "organization" as const },
+        { content: ASSOCIATES, ...personal(fx.memberA) },
+        {
+          content: OTHER_FIRM,
+          createdBy: fx.ownerB.userId,
+          organizationId: fx.orgB,
+          scope: "organization" as const,
+        },
+        { content: OTHER_FIRM_PERSONAL, ...personal(fx.ownerB) },
+        {
+          content: OTHER_FIRM_FACT,
+          createdBy: fx.ownerB.userId,
+          organizationId: fx.orgB,
+          ...matterFact(fx.matterB),
+        },
+      ];
+      await testDb.insert(aiMemories).values(
+        rows.map((row) => {
+          const id = createSafeId<"aiMemory">();
+          return {
+            id,
+            createdBy: fx.ownerA.userId,
+            dedupKey: sha256Hex(id),
+            kind: "preference" as const,
+            organizationId: fx.orgA,
+            source: "tool" as const,
+            ...row,
+          };
+        }),
+      );
+      for (const { organizationId, userId } of [
+        fx.ownerA,
+        fx.memberA,
+        fx.ownerB,
+      ]) {
+        await testDb.insert(desktopRunners).values({
+          userId,
+          organizationId,
+          desktopId,
+          deviceJkt: "jkt",
+          keyId: "key",
+          sessionId: Bun.randomUUIDv7(),
+          instanceId: "api-elsewhere",
+          connection: "connected",
+          protocol: DESKTOP_RUNNER_PROTOCOL.current,
+          appVersion: "1.4.0",
+          sidecarVersion: "1.4.0",
+          harnesses: [],
+          connectedAt: FIXED_CREATED_AT,
+          lastSeenAt: FIXED_CREATED_AT,
+        });
+      }
+    });
+
+    type ChatRun = { runId: string; matterIds: SafeId<"workspace">[] };
+
+    /**
+     * An open run of a new chat about `about`. Its token reaches every matter
+     * in `matterIds`, as one minted for a chat with no pins does.
+     */
+    const startRun = async (
+      { organizationId, userId }: Actor,
+      about: SafeId<"workspace">[],
+      matterIds: SafeId<"workspace">[],
+    ): Promise<ChatRun> => {
+      const threadId = createSafeId<"chatThread">();
+      const runId = Bun.randomUUIDv7();
+      await testDb.insert(chatThreads).values({
+        id: threadId,
+        contextMatterIds: about,
+        organizationId,
+        title: "Memo",
+        userId,
+        workspaceId: null,
+      });
+      await testDb.insert(desktopRunnerRuns).values({
+        runId,
+        userId,
+        organizationId,
+        desktopId,
+        deviceJkt: "jkt",
+        harness: "codex",
+        harnessVersion: "1.0.0",
+        workspaceIds: matterIds,
+        state: "running",
+        leaseExpiresAt: new Date(DELIVERY_FIXTURE_EXPIRY),
+        chatThreadId: threadId,
+      });
+      return { runId, matterIds };
+    };
+
+    /** The one query every case asks, from a run's chat or, without one, an outside client. */
+    const search = async (actor: Actor, run?: ChatRun, scope?: "matter") => {
+      const session = extractMcpSession({
+        sub: actor.userId,
+        org_id: actor.organizationId,
+        scope: "stella:read stella:chat",
+        ...(run === undefined
+          ? { client_id: "outside-client", iat: 1_767_225_600 }
+          : {
+              purpose: AGENT_RUN_TOKEN_PURPOSE,
+              run_id: run.runId,
+              workspace_ids: run.matterIds,
+            }),
+      }).unwrap();
+      return await handleMcpToolCall({
+        mode: run === undefined ? "advanced" : "default",
+        toolName: "search_memory",
+        args: { query: QUERY, ...(scope === undefined ? {} : { scope }) },
+        context: await buildMcpSecurityPrincipal({
+          credential: session.credential,
+          db: testDb,
+          grantedScopes: session.scopes,
+          organizationId: actor.organizationId,
+          tokenWorkspaceIds: session.workspaceIds?.map((id) =>
+            toSafeId<"workspace">(id),
+          ),
+          userId: actor.userId,
+        }),
+      });
+    };
+
+    const found = async (actor: Actor, run?: ChatRun, scope?: "matter") => {
+      const result = await search(actor, run, scope);
+      const structured = result.structuredContent;
+      if (!isRecord(structured) || !Array.isArray(structured["results"])) {
+        throw new TypeError(`Expected memories, got: ${textOf(result)}`);
+      }
+      return structured["results"]
+        .flatMap((memory: unknown) =>
+          isRecord(memory) && typeof memory["content"] === "string"
+            ? [memory["content"]]
+            : [],
+        )
+        .toSorted();
+    };
+
+    const ownersMatters = () => [fx.matterA_accessible, fx.matterA_restricted];
+
+    test("another organization's memories stay with that organization", async () => {
+      const run = await startRun(
+        fx.ownerA,
+        [fx.matterA_accessible],
+        ownersMatters(),
+      );
+      expect(await found(fx.ownerA, run)).toEqual(
+        [MATTER_FACT, CONFINED, PERSONAL, FIRM].toSorted(),
+      );
+      // A chat of firm A that names firm B's matter gets nothing from it.
+      const foreign = await startRun(fx.ownerA, [fx.matterB], [fx.matterB]);
+      expect(await found(fx.ownerA, foreign)).toEqual(
+        [PERSONAL, FIRM].toSorted(),
+      );
+
+      const theirs = await startRun(fx.ownerB, [fx.matterB], [fx.matterB]);
+      expect(await found(fx.ownerB, theirs)).toEqual(
+        [OTHER_FIRM, OTHER_FIRM_PERSONAL, OTHER_FIRM_FACT].toSorted(),
+      );
+    });
+
+    test("a member's personal memories reach no colleague, in the same matter or none", async () => {
+      const about = [fx.matterA_accessible];
+      const members = await startRun(fx.memberA, about, about);
+      expect(await found(fx.memberA, members)).toEqual(
+        [MATTER_FACT, ASSOCIATES, FIRM].toSorted(),
+      );
+      const owners = await startRun(fx.ownerA, about, about);
+      expect(await found(fx.ownerA, owners)).toEqual(
+        [MATTER_FACT, CONFINED, PERSONAL, FIRM].toSorted(),
+      );
+    });
+
+    test("a matter the member cannot open keeps its memories, though the chat and token name it", async () => {
+      const about = [fx.matterA_restricted];
+      const members = await startRun(fx.memberA, about, about);
+      expect(await found(fx.memberA, members)).toEqual(
+        [ASSOCIATES, FIRM].toSorted(),
+      );
+      const owners = await startRun(fx.ownerA, about, about);
+      expect(await found(fx.ownerA, owners)).toContain(RESTRICTED_FACT);
+    });
+
+    test("a memory confined to one matter stays out of its owner's chat about another", async () => {
+      // The token reaches both matters each time; only the chat differs.
+      const elsewhere = await startRun(
+        fx.ownerA,
+        [fx.matterA_restricted],
+        ownersMatters(),
+      );
+      expect(await found(fx.ownerA, elsewhere)).toEqual(
+        [RESTRICTED_FACT, PERSONAL, FIRM].toSorted(),
+      );
+      const there = await startRun(
+        fx.ownerA,
+        [fx.matterA_accessible],
+        ownersMatters(),
+      );
+      expect(await found(fx.ownerA, there)).toContain(CONFINED);
+    });
+
+    test("a run of another member's chat is refused", async () => {
+      const about = [fx.matterA_accessible];
+      const owners = await startRun(fx.ownerA, about, about);
+      const refused = await search(fx.memberA, owners);
+      expectDenied(refused, "search_memory(ownerA's run)");
+      expect(textOf(refused)).toContain("no longer available");
+      expect(textOf(refused)).not.toContain(QUERY);
+
+      expect(await found(fx.ownerA, owners)).toContain(MATTER_FACT);
+    });
+
+    test("a call without a chat finds no memory a matter fed", async () => {
+      expect(await found(fx.ownerA)).toEqual([PERSONAL, FIRM].toSorted());
+      expect(await found(fx.ownerA, undefined, "matter")).toEqual([]);
+      const run = await startRun(fx.ownerA, ownersMatters(), ownersMatters());
+      expect(await found(fx.ownerA, run)).toEqual(
+        [MATTER_FACT, RESTRICTED_FACT, CONFINED, PERSONAL, FIRM].toSorted(),
+      );
+      expect(await found(fx.ownerA, run, "matter")).toEqual(
+        [MATTER_FACT, RESTRICTED_FACT].toSorted(),
+      );
+    });
+  });
+
+  describe("7. Live revocation after matter-assignment removal", () => {
     test("removing memberA from matterA_accessible immediately revokes all reads and writes", async () => {
       // Confirm access before removal
       const before = await callTool(fx.memberA, "read_document", {

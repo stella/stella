@@ -1186,6 +1186,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/library/collections": "crud",
   "PATCH /v1/library/collections/:collectionId": "crud",
   "DELETE /v1/library/collections/:collectionId": "crud",
+  "GET /v1/library/counts": "crud",
   "GET /v1/library/works": "crud",
   "PUT /v1/library/works": "crud",
   "GET /v1/library/works/:workId": "crud",

@@ -615,6 +615,7 @@
       "invoiceSellerTaxIdMissing": "O perfil do vendedor não tem um número de identificação fiscal válido (NIP).",
       "invoiceSellerVatIdMissing": "O perfil do vendedor não tem o número de IVA.",
       "invoiceTaxableSupplyDateMissing": "A fatura não tem a data do fato gerador.",
+      "invoiceTransitionUnavailable": "O status atual da fatura não permite esta ação.",
       "legalHoldActive": "A exclusão está bloqueada porque esses registros devem ser preservados.",
       "legalSourceEntityLimitReached": "Este assunto atingiu o limite de itens, portanto não foi possível criar o documento.",
       "legalSourceFilePropertyMissing": "Este assunto não tem uma propriedade de arquivo, portanto não foi possível criar o documento.",

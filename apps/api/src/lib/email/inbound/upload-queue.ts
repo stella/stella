@@ -1,5 +1,6 @@
 import { isDataBoxMessageMimeType } from "@stll/api-contract/data-box";
 import { isEmailMimeType } from "@stll/api-contract/mime-types";
+import { REALTIME_EVENT_TYPE } from "@stll/api-contract/realtime-events";
 
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
@@ -22,6 +23,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
+import { broadcast } from "@/api/lib/sse";
 
 const FILING_FAILED_SINK = failureSink({
   event: "correspondence.upload.filing_failed",
@@ -36,6 +38,7 @@ type ProcessUploadedMailJobOptions = {
   readFile?: typeof readTenantStoredFile;
   fileMail?: typeof fileUploadedMail;
   retireMail?: typeof retireUploadedMailSource;
+  broadcastEvent?: typeof broadcast;
 };
 
 /**
@@ -51,6 +54,7 @@ export const processUploadedMailJob = async ({
   readFile = readTenantStoredFile,
   fileMail = fileUploadedMail,
   retireMail = retireUploadedMailSource,
+  broadcastEvent = broadcast,
 }: ProcessUploadedMailJobOptions) => {
   const scope = {
     organizationId: brandPersistedOrganizationId(data.organizationId),
@@ -94,6 +98,13 @@ export const processUploadedMailJob = async ({
   });
   if (filed.isErr()) {
     throw filed.error;
+  }
+  // A duplicate can refresh a replaced file or finish a retry after a lost
+  // commit acknowledgement. Readers re-fetch under their own permissions.
+  if (filed.value.status !== "skipped") {
+    broadcastEvent(scope.workspaceId, {
+      type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED,
+    });
   }
   return filed.value;
 };

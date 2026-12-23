@@ -166,7 +166,7 @@ const readTaskById = createSafeHandler(
                 },
               },
             },
-            currentVersion: true,
+            currentVersion: { columns: { emailFilingRefusal: false } },
             createdByUser: {
               columns: {
                 id: true,

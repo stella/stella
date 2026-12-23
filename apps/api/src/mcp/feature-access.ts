@@ -11,7 +11,9 @@ export type McpFeatureAccessBindings = {
 export type McpFeatureAccessContext = {
   featureAccessSnapshot?: McpRequestContext["featureAccessSnapshot"];
   testDependencies?: McpRequestContext["testDependencies"];
-} & Partial<Pick<McpRequestContext, "organizationId" | "userId">>;
+} & Partial<
+  Pick<McpRequestContext, "organizationId" | "sessionCredentialType" | "userId">
+>;
 
 type McpDescriptorFeatureArgs = {
   context: McpFeatureAccessContext | undefined;

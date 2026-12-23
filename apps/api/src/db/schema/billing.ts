@@ -23,6 +23,7 @@ import {
   BILLING_CODE_SCOPES,
   BILLING_CODE_TYPES,
   RATE_TABLE_SCOPES,
+  TIME_ENTRY_BILLABLE_DEFAULT,
 } from "@stll/api-contract/billing";
 import {
   DESKTOP_TIME_ENTRY_BATCH_STATUSES,
@@ -209,7 +210,7 @@ export const timeEntries = p.pgTable(
     narrative: p.text().notNull(),
     narrativeLanguage: p.varchar("narrative_language", { length: 64 }),
     invoiceNarrative: p.text("invoice_narrative"),
-    billable: p.boolean().notNull().default(true),
+    billable: p.boolean().notNull().default(TIME_ENTRY_BILLABLE_DEFAULT),
     noCharge: p.boolean("no_charge").notNull().default(false),
     status: p
       .text("status", { enum: TIME_ENTRY_STATUSES })

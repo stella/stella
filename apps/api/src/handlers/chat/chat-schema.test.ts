@@ -70,7 +70,10 @@ import { normalizeStoredChatToolExecutor } from "@/api/handlers/chat/legacy-tool
 import { UPDATE_ENTITY_FIELDS_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { createOrgTools } from "@/api/handlers/chat/tools/org-tools";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
-import type { PersistedChatMessageContentV3 } from "@/api/handlers/chat/types";
+import type {
+  ChatPart,
+  PersistedChatMessageContentV3,
+} from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createGeneratedDocumentActiveDraftContext } from "@/api/lib/chat/active-draft-context";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
@@ -1311,6 +1314,57 @@ describe("validateMessage", () => {
         ),
       ).toBe(true);
     }
+  });
+
+  test("a stored call under a retired tool name neither blocks nor changes with the turn that continues it", async () => {
+    const gate = {
+      type: "tool-call",
+      id: "gate",
+      name: "mcp__external__gate",
+      arguments: "{}",
+      input: {},
+      state: "approval-requested",
+      approval: { id: "approval-gate", needsApproval: true },
+    } as const;
+    // Written by an earlier release: no current tool type has this name.
+    const stored = asTestRaw<ChatPart>({
+      type: "tool-call",
+      id: "stored-search",
+      name: "search-memory",
+      arguments: '{"query":"memo"}',
+      input: { query: "memo" },
+      state: "complete",
+      output: { query: "memo" },
+    });
+    const content = toPersistedChatMessageContentV3({
+      data: [stored, gate].map(normalizeStoredChatToolExecutor),
+    });
+    const result = await validateMessageWithPersistence({
+      refRegistry: createChatRefRegistry(),
+      message: {
+        id: chatMessageId("msg_retired_tool"),
+        role: "assistant",
+        parts: [
+          stored,
+          {
+            ...gate,
+            state: "approval-responded",
+            approval: { ...gate.approval, approved: true },
+          },
+        ],
+      },
+      persistedMessage: { role: "assistant", content },
+      safeDb: noDbReads,
+      threadId: chatThreadId("thread_retired_tool"),
+      userId: userId("user_retired_tool"),
+      tools: {
+        mcp__external__gate: { name: gate.name, description: "Approval" },
+      },
+    });
+    if (Result.isError(result)) {
+      throw result.error;
+    }
+    expect(result.value.message.parts.at(0)).toMatchObject(stored);
   });
 
   test("legacy history and continuation keep the same owners across tool registrations", async () => {

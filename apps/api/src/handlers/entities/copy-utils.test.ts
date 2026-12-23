@@ -54,6 +54,7 @@ const version = ({
   createdBy: null,
   source: null,
   collaborationContributorUserIds: null,
+  emailFilingRefusal: null,
   detectedLanguage: null,
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   deletedAt: null,
@@ -122,7 +123,13 @@ describe("remapFileIds", () => {
   test("remaps per entity rather than by shared source file id", () => {
     const sourceEntities: EntitySnapshot[] = [
       documentWith(firstEntityId, [
-        version({ id: "version_1", fields: [fileField("field_1")] }),
+        {
+          ...version({ id: "version_1", fields: [fileField("field_1")] }),
+          emailFilingRefusal: {
+            sourceFileId: sharedSourceFile.id,
+            reason: "no_sender",
+          },
+        },
       ]),
       documentWith(secondEntityId, [
         version({ id: "version_2", fields: [fileField("field_2")] }),
@@ -152,6 +159,11 @@ describe("remapFileIds", () => {
     ];
 
     const remapped = remapFileIds(sourceEntities, mappings);
+    expect(remapped.at(0)?.versions.at(0)?.emailFilingRefusal).toEqual({
+      sourceFileId: firstNewFileId,
+      reason: "no_sender",
+    });
+    expect(remapped.at(1)?.versions.at(0)?.emailFilingRefusal).toBeNull();
     const firstContent = remapped.at(0)?.versions.at(0)?.fields.at(0)?.content;
     const secondContent = remapped.at(1)?.versions.at(0)?.fields.at(0)?.content;
 

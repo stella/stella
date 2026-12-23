@@ -533,6 +533,7 @@ describe("ACP adapter over a stdio agent", () => {
         id: "call-3",
         name: "search_across_matters",
         input: { query: "lease" },
+        servedBy: "stella",
       },
       {
         id: `${FAKE_ACP_SESSION}:plan:1`,

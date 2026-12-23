@@ -5,7 +5,6 @@ import type {
   BUILT_IN_CHAT_TOOL_POLICY_KINDS,
 } from "@stll/api-contract/chat-tool-policy";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
-import type { MCP_CHAT_TOOL_POLICY_KINDS } from "@stll/api-contract/mcp-chat-tool-policy";
 
 import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { copyChatToolPolicy } from "@/api/handlers/chat/tools/tool-policy";
@@ -60,6 +59,7 @@ export const SUBAGENT_REGISTRY_READ_ATTRIBUTION = {
   search: unattributable,
   prepare_feedback: unattributable,
   read_site_notes: unattributable,
+  search_memory: unattributable,
   list_matters: refs,
   list_contacts: unattributable,
   search_across_matters: refs,
@@ -111,7 +111,7 @@ export const SUBAGENT_REGISTRY_READ_ATTRIBUTION = {
 /** The chat's own tools a subagent may run: none needs approval. */
 type SubagentExecutedChatToolName = Exclude<
   keyof typeof BUILT_IN_CHAT_TOOL_POLICY_KINDS,
-  keyof typeof MCP_CHAT_TOOL_POLICY_KINDS | ApprovalRequiredBuiltInChatToolName
+  ApprovalRequiredBuiltInChatToolName
 >;
 
 /**
@@ -147,7 +147,7 @@ const SUBAGENT_TOOL_READ_ATTRIBUTION = {
   "load-skill": unattributable,
   "read-skill-resource": unattributable,
   "search-chat-history": unattributable,
-  "search-memory": unattributable,
+  search_memory: unattributable,
   search_library: unattributable,
   read_library_section: unattributable,
   "search-past-chats": unattributable,

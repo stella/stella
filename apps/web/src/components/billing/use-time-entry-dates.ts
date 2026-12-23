@@ -1,0 +1,144 @@
+import { useQuery } from "@tanstack/react-query";
+import { panic } from "better-result";
+import { useTranslations } from "use-intl";
+
+import {
+  timeEntryDateFloor,
+  timeEntryDateLimits,
+  timeEntryDateRefusal,
+  UNKNOWN_TIME_ENTRY_DATE_LIMITS,
+} from "@stll/api-contract/time-entry-date";
+import type { TimeEntryDateRefusal } from "@stll/api-contract/time-entry-date";
+import { memberHasPermissions } from "@stll/permissions";
+
+import {
+  MEDIUM_DATE,
+  plainDateEpoch,
+} from "@/components/billing/format-plain-date";
+import { todayIn } from "@/components/billing/work-week.logic";
+import { useFormatter } from "@/i18n/formatting-context";
+import { roleOptions } from "@/lib/auth-queries";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { queryView } from "@/lib/query-view.logic";
+import { useQueryViewError } from "@/lib/use-query-view";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
+
+/** The day an existing entry is stored on, in the time zone it was logged in. */
+export type RecordedDay = { dateWorked: string; timezoneId: string };
+
+type UseTimeEntryDatesOptions = {
+  /** The zone the caller sends with the entry: the API reads "today" in it. */
+  timezoneId: string;
+  /** Where the edited entry is stored now; null for time not yet recorded. */
+  recordedDay: RecordedDay | null;
+};
+
+/**
+ * The days the member can record time on, by the API's own rule. Until the
+ * organization's policy and the member's role are read, no limit that depends
+ * on them is claimed: the API still decides.
+ */
+export const useTimeEntryDates = ({
+  timezoneId,
+  recordedDay,
+}: UseTimeEntryDatesOptions) => {
+  const user = useAuthenticatedUser();
+  const t = useTranslations("billing.quickEntry");
+  const format = useFormatter();
+  const policyView = queryView(
+    useQuery(
+      organizationSettingsOptions({
+        organizationId: user.activeOrganizationId,
+        userId: user.id,
+      }),
+    ),
+  );
+  useQueryViewError(policyView, "useTimeEntryDates:policy-query");
+  // `usePermissions` fails closed while the role is unknown, which here would
+  // claim a limit an approver does not have. It also reports the failed read.
+  const roleView = queryView(useQuery(roleOptions));
+  const today = todayIn(timezoneId);
+  const limits =
+    policyView.type !== "items"
+      ? UNKNOWN_TIME_ENTRY_DATE_LIMITS
+      : timeEntryDateLimits({
+          policy: policyView.items,
+          canApprove:
+            roleView.type !== "items" ||
+            memberHasPermissions({
+              role: roleView.items,
+              billingAccess: false,
+              permissions: { timeEntry: ["approve"] },
+            }),
+        });
+  const floor = timeEntryDateFloor({ today, limits });
+
+  const formatDate = (date: string) =>
+    format.dateTime(plainDateEpoch(date), MEDIUM_DATE);
+  const explain = (refusal: TimeEntryDateRefusal) => {
+    switch (refusal.type) {
+      case "period_locked":
+        return t("lockedThroughLimit", {
+          date: formatDate(refusal.lockedThrough),
+        });
+      case "invalid_date":
+        return t("invalidDate");
+      case "future_date":
+        return t("futureDate");
+      case "outside_edit_window":
+        return t("editWindowLimit", {
+          days: refusal.windowDays,
+          date: formatDate(refusal.windowStart),
+        });
+      default:
+        refusal satisfies never;
+        return panic("Unhandled time entry date refusal");
+    }
+  };
+
+  // The API holds an entry to the day it is stored on, in the zone it was
+  // logged in, before it looks at a new day: moving an old entry to an open
+  // day needs an approver too.
+  const explainStored = (refusal: TimeEntryDateRefusal) => {
+    switch (refusal.type) {
+      case "outside_edit_window":
+        return t("recordedOutsideWindow", { days: refusal.windowDays });
+      case "period_locked":
+        return t("recordedInLockedPeriod");
+      case "invalid_date":
+      case "future_date":
+        return explain(refusal);
+      default:
+        refusal satisfies never;
+        return panic("Unhandled time entry date refusal");
+    }
+  };
+  const storedRefusal =
+    recordedDay === null
+      ? null
+      : timeEntryDateRefusal({
+          dateWorked: recordedDay.dateWorked,
+          today: todayIn(recordedDay.timezoneId),
+          limits,
+        });
+  const editRefusal =
+    storedRefusal === null ? null : explainStored(storedRefusal);
+
+  return {
+    today,
+    earliestDate: floor?.earliestDate,
+    /** What limits past days; null when nothing known does. */
+    limitNote: floor === null ? null : explain(floor.reason),
+    /** Why the stored entry is closed to every edit; null when it is open. */
+    editRefusal,
+    /** Why the entry cannot be saved on the day; null when it can. */
+    refusalOf: (dateWorked: string) => {
+      // An edit that keeps its day is judged only where it was logged.
+      if (editRefusal !== null || dateWorked === recordedDay?.dateWorked) {
+        return editRefusal;
+      }
+      const refusal = timeEntryDateRefusal({ dateWorked, today, limits });
+      return refusal === null ? null : explain(refusal);
+    },
+  };
+};

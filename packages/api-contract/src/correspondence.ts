@@ -51,6 +51,15 @@ export type CorrespondenceScanVerdict =
 
 export const CORRESPONDENCE_MAX_ATTACHMENTS = 25;
 
+/** File metadata is scoped to the upload generation, never to a delivery. */
+export const EMAIL_FILING_REFUSALS = [
+  "malformed_message",
+  "message_too_large",
+  "no_sender",
+  "no_matter_access",
+] as const;
+export type EmailFilingRefusal = (typeof EMAIL_FILING_REFUSALS)[number];
+
 export const CORRESPONDENCE_DROP_REASONS = [
   "unknown_recipient",
   "revoked_address",

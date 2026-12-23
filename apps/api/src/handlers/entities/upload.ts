@@ -1069,6 +1069,7 @@ export const uploadEntityHandler = async function* ({
           id: entityVersionId,
           workspaceId,
           entityId,
+          createdBy: userId,
           versionNumber: 1,
           stamp: entityStamp.stamp,
         });

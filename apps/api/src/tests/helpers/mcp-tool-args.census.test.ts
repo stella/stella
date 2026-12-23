@@ -181,8 +181,9 @@ const ALLOWED: readonly Allowance[] = [
   {
     file: "src/mcp/gateway/list-tools.test.ts",
     rule: "unchecked-tool-name",
-    count: 1,
-    reason: "Calls a skill tool, which only the gateway registers.",
+    count: 2,
+    reason:
+      "Calls a skill tool, which only the gateway registers, and calls every tool by name on each surface that does not serve it.",
   },
   {
     file: "src/mcp/gateway/skill-tool-contract.integration.test.ts",

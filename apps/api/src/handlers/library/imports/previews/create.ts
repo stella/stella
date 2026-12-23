@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
@@ -13,20 +13,19 @@ import { mapWithConcurrency } from "@stll/concurrency";
 import { Temporal } from "@stll/time";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
-import { libraryEditions, libraryWorks } from "@/api/db/schema";
+import { libraryEditions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { arrayOrEmpty } from "@/api/lib/array";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
-import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   cutoffOfNewEdition,
   type DerivedLibraryFileMetadata,
-  type ExistingWorkCandidate,
+  groupLibraryImport,
   type LibraryImportPlan,
   planLibraryImport,
 } from "@/api/lib/library/derive-metadata";
+import { readLibraryImportMatches } from "@/api/lib/library/library-import-matches";
 import { readScannedMetadata } from "@/api/lib/library/opening-text";
 import {
   type LibrarySourceFormat,
@@ -37,6 +36,7 @@ import {
 import { reportStatedLinks } from "@/api/lib/library/stated-link-report";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
+import { brandPersistedLibraryEditionId } from "@/api/lib/safe-id-boundaries";
 
 const LINK_REPORT_CONCURRENCY = 2;
 
@@ -204,53 +204,23 @@ export const executeInspectLibraryImport = async ({
 }): Promise<Result<InspectedLibraryImport, HandlerError | SafeDbError>> => {
   const descriptions = await readScannedMetadata(inputs);
   const derivedFiles = descriptions.map(({ derived }) => derived);
-  const existingWorks = await safeDb(async (tx) => {
-    const { rows: works } = await readCapped(
-      tx
-        .select({
-          id: libraryWorks.id,
-          title: libraryWorks.title,
-          authors: libraryWorks.authors,
-          primaryActEli: libraryWorks.primaryActEli,
-        })
-        .from(libraryWorks)
-        .where(eq(libraryWorks.organizationId, organizationId))
-        .orderBy(desc(libraryWorks.updatedAt)),
-      500,
-    );
-
-    const { rows: editions } = await readCapped(
-      tx
-        .select({
-          id: libraryEditions.id,
-          workId: libraryEditions.workId,
-          editionLabel: libraryEditions.editionLabel,
-          isbn: libraryEditions.isbn,
-          sourceSha256Hex: libraryEditions.sourceSha256Hex,
-          editorialCutoffDate: libraryEditions.editorialCutoffDate,
-        })
-        .from(libraryEditions)
-        .where(eq(libraryEditions.organizationId, organizationId))
-        .orderBy(desc(libraryEditions.createdAt)),
-      2000,
-    );
-
-    const editionsByWork = new Map<string, ExistingWorkCandidate["editions"]>();
-    for (const edition of editions) {
-      const bucket = arrayOrEmpty(editionsByWork.get(edition.workId));
-      bucket.push({
-        editionId: edition.id,
-        editionLabel: edition.editionLabel,
-        isbn: edition.isbn,
-        sourceSha256Hex: edition.sourceSha256Hex,
-      });
-      editionsByWork.set(edition.workId, bucket);
-    }
-
-    // The target may be older than the editions compared above.
-    const [targetEdition] =
-      target?.type === "existing_edition"
-        ? await tx
+  const grouped = groupLibraryImport(derivedFiles);
+  const held = await safeDb(async (tx) => {
+    const matches = await readLibraryImportMatches(tx, {
+      organizationId,
+      books: grouped.groups.map(({ bibliography }) => bibliography),
+      sha256Hexes: derivedFiles.map(({ sha256Hex }) => sha256Hex),
+    });
+    const editionIds = [
+      ...matches.suggestedTargets.flatMap((suggested) =>
+        suggested.kind === "append_parts" ? [suggested.editionId] : [],
+      ),
+      ...(target?.type === "existing_edition" ? [target.editionId] : []),
+    ].map(brandPersistedLibraryEditionId);
+    const editions =
+      editionIds.length === 0
+        ? []
+        : await tx
             .select({
               id: libraryEditions.id,
               editorialCutoffDate: libraryEditions.editorialCutoffDate,
@@ -258,32 +228,25 @@ export const executeInspectLibraryImport = async ({
             .from(libraryEditions)
             .where(
               and(
-                eq(libraryEditions.id, target.editionId),
                 eq(libraryEditions.organizationId, organizationId),
+                inArray(libraryEditions.id, editionIds),
               ),
             )
-            .limit(1)
-        : [];
-
+            .limit(editionIds.length);
     return {
-      works: works.map((work): ExistingWorkCandidate => ({
-        workId: work.id,
-        title: work.title,
-        authors: work.authors,
-        primaryActEli: work.primaryActEli,
-        editions: arrayOrEmpty(editionsByWork.get(work.id)),
-      })),
+      matches,
       cutoffByEdition: new Map<string, string | null>(
-        [...editions, ...(targetEdition ? [targetEdition] : [])].map(
-          ({ id, editorialCutoffDate }) => [id, editorialCutoffDate],
-        ),
+        editions.map(({ id, editorialCutoffDate }) => [
+          id,
+          editorialCutoffDate,
+        ]),
       ),
     };
   });
-  if (Result.isError(existingWorks)) {
-    return Result.err(existingWorks.error);
+  if (Result.isError(held)) {
+    return Result.err(held.error);
   }
-  const { works, cutoffByEdition } = existingWorks.value;
+  const { matches, cutoffByEdition } = held.value;
   if (
     target?.type === "existing_edition" &&
     !cutoffByEdition.has(target.editionId)
@@ -297,10 +260,7 @@ export const executeInspectLibraryImport = async ({
     );
   }
 
-  const plan = planLibraryImport({
-    files: derivedFiles,
-    existingWorks: works,
-  });
+  const plan = planLibraryImport(grouped, matches);
   const cutoffByFile = new Map(
     plan.groups.flatMap((group) => {
       const cutoff = cutoffOfImport({

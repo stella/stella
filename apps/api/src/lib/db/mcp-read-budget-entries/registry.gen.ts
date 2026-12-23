@@ -16,7 +16,8 @@ import entry14 from "./search_across_matters";
 import entry15 from "./search_case_law";
 import entry16 from "./search_guidance";
 import entry17 from "./search_legislation";
-import entry18 from "./verify_quote";
+import entry18 from "./search_memory";
+import entry19 from "./verify_quote";
 
 export default {
   "compare_documents_download": entry0,
@@ -37,5 +38,6 @@ export default {
   "search_case_law": entry15,
   "search_guidance": entry16,
   "search_legislation": entry17,
-  "verify_quote": entry18,
+  "search_memory": entry18,
+  "verify_quote": entry19,
 } as const;

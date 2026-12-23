@@ -58,7 +58,7 @@ import {
 } from "@/api/mcp/gateway/static-tool-visibility";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
-  getStaticMcpToolDefinition,
+  getServedMcpToolDefinition,
   getStaticMcpToolOutputContract,
 } from "@/api/mcp/static-tool-definitions";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
@@ -240,7 +240,10 @@ export const getGatewayMcpToolDefinition = async ({
   toolName: string;
   externalGatewayDependencies?: ExternalGatewayDependencies;
 }): Promise<McpToolDefinition | undefined> => {
-  const staticTool = getStaticMcpToolDefinition(toolName, mode);
+  const staticTool = getServedMcpToolDefinition(toolName, {
+    mode,
+    session: context,
+  });
   if (staticTool) {
     // A tool hidden from the member role stays unknown, even on a call by
     // name, before any authority refusal could reveal it.
@@ -509,7 +512,10 @@ export const toMcpTools = (
       return description;
     }
     // A dynamic tool's description is tenant-authored: scoped, never retained.
-    return getStaticMcpToolDefinition(name, mode) === undefined
+    return getServedMcpToolDefinition(name, {
+      mode,
+      session: context ?? {},
+    }) === undefined
       ? scopeMcpDescriptorProse(description, hidden.ids)
       : scopeStaticMcpDescriptorProse(description, hidden);
   };

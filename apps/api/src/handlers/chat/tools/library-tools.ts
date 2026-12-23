@@ -23,13 +23,13 @@ import {
 } from "@/api/lib/custom-schema";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import {
-  libraryWorkCursor,
   listLibraryWorks,
   readActiveLibrarySectionText,
   readLibraryHitPlaces,
   searchLibrary,
   searchLibraryEditionSections,
 } from "@/api/lib/library/library-reads";
+import { decodeLibraryWorkCursor } from "@/api/lib/library/library-work-page";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
@@ -54,6 +54,7 @@ const LIBRARY_READ_PERMISSION = {
 } satisfies PermissionInput;
 const LIBRARY_QUERY_MAX_CHARS = 200;
 const LIBRARY_BOOKS_PAGE_SIZE = 25;
+const LIBRARY_BOOKS_SORT = "updated";
 const LIBRARY_LINE_MAX_CHARS = 512;
 const SEARCHABLE_CHARACTER = /[\p{L}\p{N}]/u;
 
@@ -153,7 +154,9 @@ const listBooks = async (
 ) =>
   await Result.gen(async function* () {
     const after =
-      cursor === undefined ? undefined : libraryWorkCursor.decode(cursor);
+      cursor === undefined
+        ? undefined
+        : decodeLibraryWorkCursor(cursor, LIBRARY_BOOKS_SORT);
     if (after === null) {
       return invalidInput(
         "This cursor is not from the book list. Omit it to start again.",
@@ -165,7 +168,8 @@ const listBooks = async (
         limit: LIBRARY_BOOKS_PAGE_SIZE,
         organizationId,
         safeDb,
-        search: undefined,
+        filters: {},
+        sort: LIBRARY_BOOKS_SORT,
       })
     ).mapError(readFailure);
     return Result.ok({

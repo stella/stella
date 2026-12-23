@@ -136,6 +136,14 @@ type MissingTimeEntrySource = Exclude<
 true satisfies MissingTimeEntrySource extends never ? true : never;
 
 /**
+ * Whether a new client entry bills when its author has not said otherwise.
+ * Every form that opens an empty entry, and the API when a create omits the
+ * flag, start from it. It never applies to an existing entry, nor to a
+ * suggestion, which carries its own default.
+ */
+export const TIME_ENTRY_BILLABLE_DEFAULT = true;
+
+/**
  * What the timekeeper did with a suggested entry. A suggestion that was not
  * acted on has no row: it is recomputed from activity on every read.
  */

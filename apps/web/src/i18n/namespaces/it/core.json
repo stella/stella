@@ -615,6 +615,7 @@
       "invoiceSellerTaxIdMissing": "Il profilo emittente non ha un codice fiscale valido (NIP).",
       "invoiceSellerVatIdMissing": "Il profilo emittente non ha una partita IVA.",
       "invoiceTaxableSupplyDateMissing": "La fattura non ha una data di effettuazione dell’operazione.",
+      "invoiceTransitionUnavailable": "Lo stato attuale della fattura non consente questa azione.",
       "legalHoldActive": "L’eliminazione è bloccata perché questi record devono essere conservati.",
       "legalSourceEntityLimitReached": "Questa pratica ha raggiunto il limite di elementi, quindi non è stato possibile creare il documento.",
       "legalSourceFilePropertyMissing": "In questa pratica manca una proprietà file, quindi non è stato possibile creare il documento.",

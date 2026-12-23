@@ -10,8 +10,9 @@
  * pairing a membership-scoped database with a narrowed workspace list.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import { TRANSACTION_DEADLINE } from "@/api/db/scoped";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
@@ -19,9 +20,11 @@ import {
   resolveMemberAuthorization,
 } from "@/api/lib/auth";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readOpenRunChatThread } from "@/api/lib/desktop-runner/store";
 import { isMemberRole } from "@/api/lib/member-roles";
+import type { McpSession } from "@/api/mcp/auth";
+import { createRunChatScopeReader } from "@/api/mcp/chat-facts";
 import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
-import type { McpOAuthScope } from "@/api/mcp/constants";
 import {
   createMcpOperationDatabases,
   loadAccessibleMcpWorkspaces,
@@ -46,8 +49,10 @@ type McpSecurityPrincipalOptions = {
    * Optional workspace attenuation claim. When defined, `createMcpOperationDatabases`
    * switches Postgres RLS into `explicit` mode (mirroring `resolveMcpSessionContext`).
    */
-  tokenWorkspaceIds?: readonly SafeId<"workspace">[];
-  grantedScopes?: readonly McpOAuthScope[];
+  tokenWorkspaceIds?: readonly SafeId<"workspace">[] | undefined;
+  grantedScopes?: readonly string[];
+  /** The credential of the session; a run's chat is read from `db`. */
+  credential?: McpSession["credential"] | undefined;
   toolConfirmation?: ToolConfirmation;
   request?: Request;
   recordAuditEvent?: AuditRecorder;
@@ -63,6 +68,7 @@ export const buildMcpSecurityPrincipal = async ({
   userId,
   tokenWorkspaceIds,
   grantedScopes = MCP_ALL_RESOURCE_SCOPES,
+  credential,
   toolConfirmation = TOOL_CONFIRMATION.caller,
   request,
   recordAuditEvent = noopAuditRecorder,
@@ -148,6 +154,20 @@ export const buildMcpSecurityPrincipal = async ({
     ),
     accessibleWorkspaces: usableWorkspaces,
     billingAccess: authorization.billingAccess,
+    ...(credential === undefined
+      ? {}
+      : { credential, sessionCredentialType: credential.type }),
+    ...(credential?.type === "agent_run"
+      ? {
+          readRunChatScope: createRunChatScopeReader({
+            reader: { organizationId, userId },
+            readOpenRunChatThread: async (options) =>
+              Result.ok(await readOpenRunChatThread(db, options)),
+            runId: credential.runId,
+            safeDb: safeDbFromScoped(bootstrapScope.scopedDb),
+          }),
+        }
+      : {}),
     createOperationDatabaseScope,
     featureAccessSnapshot,
     grantedScopes,

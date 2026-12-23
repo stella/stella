@@ -16,13 +16,16 @@ import {
   parseLocaleDecimal,
   parseLocaleMinorUnits,
 } from "@stll/money";
-import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Field, FieldError } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  InvoiceActionButton,
+  useInvoiceBlock,
+} from "@/features/billing/invoice-transition";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -224,6 +227,8 @@ export const InvoiceLineEditor = ({
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
   const isDirty = useSelector(form.store, (state) => !state.isDefaultValue);
   const isBusy = isSubmitting || update.isPending || remove.isPending;
+  const block = useInvoiceBlock();
+  const isLocked = isBusy || block !== undefined;
   const busyReason = remove.isPending
     ? t("common.removing")
     : t("common.saving");
@@ -273,7 +278,7 @@ export const InvoiceLineEditor = ({
               <Field name={field.name}>
                 <Input
                   aria-label={t("common.description")}
-                  disabled={isBusy}
+                  disabled={isLocked}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
@@ -288,7 +293,7 @@ export const InvoiceLineEditor = ({
                 <Input
                   aria-label={t("billing.invoices.lineOverrides.quantity")}
                   dir="ltr"
-                  disabled={isBusy}
+                  disabled={isLocked}
                   inputMode="decimal"
                   readOnly={isFlatFeeLine}
                   value={field.state.value}
@@ -307,7 +312,7 @@ export const InvoiceLineEditor = ({
                 <Input
                   aria-label={t("billing.invoiceComposer.rate")}
                   dir="ltr"
-                  disabled={isBusy}
+                  disabled={isLocked}
                   inputMode="decimal"
                   readOnly={isFlatFeeLine}
                   value={field.state.value}
@@ -344,7 +349,7 @@ export const InvoiceLineEditor = ({
             </p>
           )}
           {!isFlatFeeLine && (
-            <Button
+            <InvoiceActionButton
               disabled={isBusy}
               disabledReason={busyReason}
               onClick={() => remove.mutate({ workspaceId })}
@@ -353,10 +358,10 @@ export const InvoiceLineEditor = ({
               variant="ghost"
             >
               {t("common.remove")}
-            </Button>
+            </InvoiceActionButton>
           )}
           {edited && (
-            <Button
+            <InvoiceActionButton
               disabled={isBusy}
               disabledReason={busyReason}
               onClick={() =>
@@ -367,7 +372,7 @@ export const InvoiceLineEditor = ({
               variant="ghost"
             >
               {t("billing.invoices.lineOverrides.resetRecorded")}
-            </Button>
+            </InvoiceActionButton>
           )}
           <form.Subscribe
             selector={(state) => ({
@@ -377,7 +382,7 @@ export const InvoiceLineEditor = ({
           >
             {({ dirty, pending }) =>
               dirty && (
-                <Button
+                <InvoiceActionButton
                   disabled={isBusy && !pending}
                   disabledReason={busyReason}
                   loading={pending}
@@ -385,7 +390,7 @@ export const InvoiceLineEditor = ({
                   type="submit"
                 >
                   {t("common.save")}
-                </Button>
+                </InvoiceActionButton>
               )
             }
           </form.Subscribe>

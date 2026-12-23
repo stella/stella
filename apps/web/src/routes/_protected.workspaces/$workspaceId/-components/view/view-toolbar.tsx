@@ -69,7 +69,7 @@ import { toAPIError } from "@/lib/errors/api";
 import type { ToAPIErrorProps } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { userErrorMessage } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { getExportBaseName, getExportFileName } from "@/lib/export-download";
 import {
   PLAYBOOK_PICKER_LIMIT,
@@ -552,6 +552,9 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
         },
         timeoutMs: 60_000,
       });
+      if (response.status === 413 || response.status === 409) {
+        return response.status;
+      }
       if (!response.ok) {
         throw new ClientOperationError({
           action: "exportTableView",
@@ -578,6 +581,15 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
       return;
     }
 
+    if (typeof result.value === "number") {
+      notifyUserProblem(
+        "expected",
+        result.value === 413
+          ? t("settings.organization.auditLogsExportTooLarge")
+          : t("workspaces.views.exportRowsChanged"),
+      );
+      return;
+    }
     downloadFile(result.value.blob, result.value.fileName);
   };
 
