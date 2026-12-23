@@ -333,11 +333,7 @@ const fileFieldJoin = (mimeTypes: readonly string[]) => {
     SELECT
       files.field_id,
       files.property_id,
-      files.mime_type,
-      (
-        SELECT array_agg(DISTINCT available.mime_type ORDER BY available.mime_type)
-        FROM files available
-      ) AS mime_types
+      files.mime_type
     FROM files
     WHERE TRUE
       ${mimeFilter}
@@ -1609,8 +1605,10 @@ const readGlobalFacet = async (
     accessibleWorkspaceIds,
     selectedWorkspaceIds: [],
   });
-  const selectedFileFieldJoin = fileFieldJoin(mimeTypes);
-  const allFileFieldJoin = fileFieldJoin([]);
+  // Only a file type selection needs the documents' files here.
+  const selectedFileTypeJoin = sqlWhen(mimeTypes.length > 0, () =>
+    heldMimeTypeJoin(mimeTypes),
+  );
 
   if (facet === "editor") {
     if (!hasSelectedEntityType(selected)) {
@@ -1618,22 +1616,26 @@ const readGlobalFacet = async (
     }
     const rows = await database.execute(
       sql`
-      SELECT editor.id AS value, editor.name AS label, count(*)::int AS count
-      FROM search_documents sd
-      LEFT JOIN entities e
-        ON e.id = sd.entity_id
-        AND e.workspace_id = sd.workspace_id
-      JOIN "user" editor ON editor.id = e.last_edited_by
-      ${selectedFileFieldJoin}
-      WHERE sd.organization_id = ${organizationId}
-        ${entityTypeFilter}
-        ${entityMimeFilter}
-        ${entityUpdatedFilter}
-        ${entityTextSearchFilter}
+      SELECT editor.id AS value, editor.name AS label, edited.count
+      FROM (
+        SELECT e.last_edited_by, count(*)::int AS count
+        FROM search_documents sd
+        LEFT JOIN entities e
+          ON e.id = sd.entity_id
+          AND e.workspace_id = sd.workspace_id
+        ${selectedFileTypeJoin}
+        WHERE sd.organization_id = ${organizationId}
+          ${entityTypeFilter}
+          ${entityMimeFilter}
+          ${entityUpdatedFilter}
+          ${entityTextSearchFilter}
+          ${entityWorkspaceFilter}
+        GROUP BY e.last_edited_by
+      ) edited
+      JOIN "user" editor ON editor.id = edited.last_edited_by
+      WHERE TRUE
         ${labelLikeFilter(sql`editor.name`, search)}
-        ${entityWorkspaceFilter}
-      GROUP BY editor.id, editor.name
-      ORDER BY count DESC, editor.name ASC
+      ORDER BY edited.count DESC, editor.name ASC, editor.id ASC
       LIMIT ${limit}
     `,
       "objects",
@@ -1652,10 +1654,8 @@ const readGlobalFacet = async (
       LEFT JOIN entities e
         ON e.id = sd.entity_id
         AND e.workspace_id = sd.workspace_id
-      ${allFileFieldJoin}
-      CROSS JOIN LATERAL unnest(
-        coalesce(file_field.mime_types, ARRAY[]::text[])
-      ) AS mime_type(value)
+      ${fileMimeTypesJoin}
+      CROSS JOIN LATERAL unnest(document_files.mime_types) AS mime_type(value)
       WHERE sd.organization_id = ${organizationId}
         ${entityTypeFilter}
         ${entityEditorFilter}
@@ -1688,7 +1688,7 @@ const readGlobalFacet = async (
       LEFT JOIN entities e
         ON e.id = sd.entity_id
         AND e.workspace_id = sd.workspace_id
-      ${selectedFileFieldJoin}
+      ${selectedFileTypeJoin}
       WHERE sd.organization_id = ${organizationId}
         ${entityTypeFilter}
         ${entityEditorFilter}

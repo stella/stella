@@ -605,7 +605,6 @@ describe("global search SQL scope", () => {
       expect(compiled.sql).toContain("ec.source_field_id = f.id");
       expect(compiled.sql).toContain("f.property_id");
       expect(compiled.sql).toContain("files.mime_type = ANY");
-      expect(compiled.sql).toContain("array_agg(DISTINCT available.mime_type");
       expect(compiled.sql).toContain("files.is_extracted_source DESC");
       expect(compiled.sql).toContain("files.field_id ASC");
       expect(compiled.params).toContain("application/pdf");

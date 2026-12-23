@@ -395,6 +395,17 @@ describe("search reads follow the request scope", () => {
     );
   });
 
+  test("editors the caller cannot see take no place in a cut editor facet", async () => {
+    const { buckets } = await searchGlobalFacet(
+      facetQuery("editor", { limit: 1 }),
+      requestScope(viewer),
+    );
+    // One document each, so the first name leads.
+    expect(buckets).toEqual([
+      { value: colleague, label: displayName(colleague), count: 1 },
+    ]);
+  });
+
   test("the editor facet search box matches visible profiles only", async () => {
     const scopedDb = requestScope(viewer);
     const [departedMatch, colleagueMatch] = await Promise.all([
