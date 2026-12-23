@@ -81,7 +81,7 @@ type StatedBook = ReturnType<typeof statedOf>;
  * Only what the person changed: the rest may have been corrected by someone
  * else since the dialog opened.
  */
-export const changedDetails = (
+const changedDetails = (
   before: StatedBook,
   after: StatedBook,
 ): Partial<StatedBook> => ({

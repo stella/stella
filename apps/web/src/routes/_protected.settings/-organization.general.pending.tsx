@@ -29,7 +29,7 @@ import { OrganizationTimeZoneCardPending } from "@/routes/_protected.settings/or
  */
 
 /** One of the page's titled sections: its heading over its card. */
-export const GeneralSection = ({
+const GeneralSection = ({
   children,
   title,
 }: {

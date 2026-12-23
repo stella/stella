@@ -49,7 +49,7 @@ const nameOf = ({ name }: LibraryContributor): ContributorName =>
   name.type === "unsplit" ? { type: "display-name", name: name.name } : name;
 
 /** The book as the citation engine takes it: no style names a translator. */
-export const citableBook = ({ edition, work }: LibraryBook): BookSource => ({
+const citableBook = ({ edition, work }: LibraryBook): BookSource => ({
   type: "book",
   authors: work.contributors
     .filter(({ role }) => role === "author")

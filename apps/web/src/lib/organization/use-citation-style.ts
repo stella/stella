@@ -17,9 +17,9 @@ import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { optionalOrganizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useResourceMutation } from "@/lib/workspace-realtime";
+import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
 
 /** The styles a person cites in, and how they change them for themselves. */
 export type OwnCitationStyles = ActiveCitationStyles & {
