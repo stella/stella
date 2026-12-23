@@ -700,11 +700,13 @@ export const DoneScene = ({
   highlighted,
   icons,
   menu,
+  taskbarDate,
   trayLocation,
 }: {
   highlighted: TrayMenuEntry["feature"];
   icons: OnboardingSnapshot["menuBarIcons"];
   menu: OnboardingSnapshot["trayMenu"];
+  taskbarDate: OnboardingSnapshot["taskbarDate"];
   trayLocation: OnboardingSnapshot["trayLocation"];
 }) =>
   trayLocation === null ? (
@@ -716,6 +718,7 @@ export const DoneScene = ({
         icons={icons}
         location={trayLocation}
         menu={menu}
+        taskbarDate={taskbarDate}
       />
     </Scene>
   );

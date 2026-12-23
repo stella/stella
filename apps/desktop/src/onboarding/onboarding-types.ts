@@ -74,6 +74,9 @@ export type OnboardingSnapshot = {
    *  last step. */
   trayMenu: TrayMenuEntry[][];
   menuBarIcons: MenuBarIcons;
+  /** Today as the Windows taskbar writes it, in the format the user set;
+   *  `null` elsewhere, before the last step and when Windows cannot tell. */
+  taskbarDate: string | null;
 };
 
 /** Who this computer is connected as (`onboarding_get_account`); `name` is
@@ -161,6 +164,7 @@ export const isOnboardingSnapshot = (
   value["dictationPermissions"].every(isPermission) &&
   (value["trayLocation"] === null || isTrayLocation(value["trayLocation"])) &&
   isMenuBarIcons(value["menuBarIcons"]) &&
+  (value["taskbarDate"] === null || typeof value["taskbarDate"] === "string") &&
   Array.isArray(value["trayMenu"]) &&
   value["trayMenu"].every(
     (group) => Array.isArray(group) && group.every(isTrayMenuEntry),

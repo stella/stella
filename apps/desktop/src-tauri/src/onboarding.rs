@@ -385,6 +385,9 @@ pub struct OnboardingSnapshot {
   pub tray_menu: Vec<Vec<crate::tray::TrayMenuEntry>>,
   /// The symbols beside the icon; read for the last step only.
   pub menu_bar_icons: crate::menu_bar_icons::MenuBarIcons,
+  /// Today as the clock beside the icon writes it on Windows; read for the
+  /// last step only.
+  pub taskbar_date: Option<String>,
 }
 
 async fn permission_rows(app: &AppHandle) -> Result<Vec<PermissionRow>, String> {
@@ -483,6 +486,11 @@ async fn snapshot(app: &AppHandle) -> Result<OnboardingSnapshot, String> {
       crate::menu_bar_icons::read()
     } else {
       crate::menu_bar_icons::MenuBarIcons::default()
+    },
+    taskbar_date: if step == Step::Done {
+      read_taskbar_date()
+    } else {
+      None
     },
   })
 }
@@ -969,6 +977,21 @@ fn tray_location(icon: WorkArea, screen: WorkArea) -> Option<TrayLocation> {
 fn read_tray_location(app: &AppHandle) -> Option<TrayLocation> {
   let placement = crate::tray::status_icon_placement(app)?;
   tray_location(placement.frame, placement.screen)
+}
+
+#[cfg(target_os = "windows")]
+fn read_taskbar_date() -> Option<String> {
+  let date = stella_desktop_macos::taskbar_date();
+  if date.is_none() {
+    tracing::warn!("Windows did not write today's date");
+  }
+  date
+}
+
+/// The Mac's menu bar has one format per language, which the window knows.
+#[cfg(not(target_os = "windows"))]
+const fn read_taskbar_date() -> Option<String> {
+  None
 }
 
 #[cfg(test)]

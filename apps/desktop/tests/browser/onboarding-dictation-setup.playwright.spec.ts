@@ -46,6 +46,7 @@ const STEP: OnboardingSnapshot = {
     search: null,
     wifi: null,
   },
+  taskbarDate: null,
 };
 
 /** Dictation on, the speech model still to download, stella AI offered. */

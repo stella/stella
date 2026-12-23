@@ -1,5 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
+import tauriConfig from "../../src-tauri/tauri.conf.json" with { type: "json" };
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import {
   ONBOARDING_STEPS,
@@ -35,12 +38,43 @@ const done = (trayLocation: TrayLocation | null): OnboardingSnapshot => ({
     search: null,
     wifi: null,
   },
+  taskbarDate: null,
 });
 
 const MAC = { language: "en", platform: "mac", scheme: "light" } as const;
 
+/** What the native side hands to the system for the icon. */
+const TRAY_ICON = path.join(
+  import.meta.dirname,
+  "../../src-tauri",
+  tauriConfig.app.trayIcon.iconPath,
+);
+
 test.afterEach(async ({ page }) => {
   expect(await unexpectedNativeCalls(page)).toEqual([]);
+});
+
+test("on Windows the last step draws the shipped icon and the date as Windows writes it", async ({
+  page,
+}) => {
+  await openOnboardingWindow(
+    page,
+    {
+      ...done({ along: 0.94, edge: "bottom" }),
+      taskbarDate: "2026. 12. 23.",
+    },
+    { ...MAC, platform: "windows" },
+  );
+
+  const bar = page.locator("[data-tray-bar]");
+  await expect(bar.getByText("2026. 12. 23.", { exact: true })).toBeVisible();
+  const drawn = await bar
+    .locator("[data-tray-icon] img")
+    .evaluate(async (icon: HTMLImageElement) => {
+      const file = await fetch(icon.src, { signal: AbortSignal.timeout(5000) });
+      return [...new Uint8Array(await file.arrayBuffer())];
+    });
+  expect(Buffer.from(drawn).equals(readFileSync(TRAY_ICON))).toBe(true);
 });
 
 const readDrawing = async (page: Page) => {

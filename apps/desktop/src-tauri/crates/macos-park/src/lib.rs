@@ -178,6 +178,11 @@ mod work_priority;
 pub use work_priority::prefer_user_initiated;
 
 #[cfg(target_os = "windows")]
+mod windows_clock;
+#[cfg(target_os = "windows")]
+pub use windows_clock::taskbar_date;
+
+#[cfg(target_os = "windows")]
 mod windows_languages;
 #[cfg(target_os = "windows")]
 pub use windows_languages::{keyboard_languages, preferred_languages};

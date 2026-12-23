@@ -119,6 +119,7 @@ const tour = (step: OnboardingSnapshot["step"]): OnboardingSnapshot => ({
     search: null,
     wifi: null,
   },
+  taskbarDate: step === "done" ? "12/23/2026" : null,
 });
 
 /** Every screen the setup window shows: the tour's steps and both other modes.
