@@ -6,7 +6,12 @@ const tags = {
   organizationLogin: "@core-organization-login",
   professionalUse: "@core-professional-use",
   permissionsTwoPeople: "@core-permissions-two-people",
+  legalHold: "@core-legal-hold",
 } as const;
+
+const listedMatters = v.object({
+  workspaces: v.array(v.object({ id: v.string() })),
+});
 
 export const accessArea = {
   tags,
@@ -19,6 +24,14 @@ export const accessArea = {
       "matter",
       "remove-member",
       "matter-members",
+      "navigation",
+    ],
+    // A refused deletion is no evidence; only the two that went through count.
+    [tags.legalHold]: [
+      "delete-file",
+      "tree",
+      "delete-matter",
+      "matters",
       "navigation",
     ],
   },
@@ -36,6 +49,10 @@ export const accessArea = {
         v.transform(({ userId }) => ({ memberUserId: userId })),
       ),
     },
+    "delete-matter": {
+      pattern: /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u,
+      domain: "matters",
+    },
     "remove-member": {
       pattern:
         /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members\/(?<memberUserId>[^/]+)$/u,
@@ -45,6 +62,19 @@ export const accessArea = {
   asks: {},
   reads: {
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
+    // Counts only when the deleted matter is no longer listed.
+    matters: {
+      pattern: /^GET \/v1\/workspaces$/u,
+      accepts: ({ value, targets }) => {
+        const list = v.safeParse(listedMatters, value);
+        const deleted = targets.get("workspaceId");
+        return (
+          list.success &&
+          deleted !== undefined &&
+          !list.output.workspaces.some(({ id }) => id === deleted)
+        );
+      },
+    },
     "matter-members": {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
     },
