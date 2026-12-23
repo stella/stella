@@ -653,6 +653,7 @@ export {
   RESOURCE_ID_TYPE,
   RESOURCE_NAME_PREFIX,
   RESOURCE_TYPE,
+  SKILL_ACCESS_RESOURCE_TYPES,
   toResourceName,
 } from "./resource-ref";
 export type { ResourceName, ResourceRef, ResourceType } from "./resource-ref";
