@@ -17,6 +17,39 @@ export type DesktopAppOptions = {
 const DEBUG_PORT = 9333;
 const LOG_FILE = "legal.stella.desktop/logs/desktop.log";
 
+/**
+ * Copies, and when Windows refuses says who has the clipboard open and who
+ * owns it, never what it holds. A program may open it without a window, as
+ * stella does; "in use" with "no window" means exactly that.
+ */
+const COPY_SCRIPT = String.raw`
+Add-Type -Namespace Clip -Name User32 -MemberDefinition '
+[DllImport("user32.dll")] public static extern IntPtr GetOpenClipboardWindow();
+[DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();
+[DllImport("user32.dll")] public static extern bool OpenClipboard(IntPtr window);
+[DllImport("user32.dll")] public static extern bool CloseClipboard();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+'
+function Get-Program([IntPtr]$window) {
+  if ($window -eq [IntPtr]::Zero) { return 'no window' }
+  [uint32]$id = 0
+  [void][Clip.User32]::GetWindowThreadProcessId($window, [ref]$id)
+  (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName
+}
+try {
+  Set-Clipboard -Value $env:CLIP_TEXT -ErrorAction Stop
+} catch {
+  $opener = [Clip.User32]::GetOpenClipboardWindow()
+  $free = [Clip.User32]::OpenClipboard([IntPtr]::Zero)
+  if ($free) { [void][Clip.User32]::CloseClipboard() }
+  $state = if ($free) { 'free again' } else { 'in use' }
+  $owner = Get-Program ([Clip.User32]::GetClipboardOwner())
+  $code = '0x{0:X8}' -f $_.Exception.HResult
+  [Console]::Error.WriteLine("Copy refused with $code. Clipboard: $state, opened by $(Get-Program $opener), owned by $owner.")
+  throw
+}
+`;
+
 /** This computer outside the app: its clipboard, keyboard and screen. */
 class Computer {
   readonly #environment: NodeJS.ProcessEnv;
@@ -43,9 +76,7 @@ class Computer {
   }
 
   copy(text: string) {
-    this.#powershell("Set-Clipboard -Value $env:CLIP_TEXT", {
-      CLIP_TEXT: text,
-    });
+    this.#powershell(COPY_SCRIPT, { CLIP_TEXT: text });
   }
 
   clipboard() {
