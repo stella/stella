@@ -1,5 +1,5 @@
 use crate::logging::best_effort;
-use crate::unanswered_upload::UnansweredUpload;
+use crate::unanswered_upload::{self, RetiredDocument, UnansweredUpload};
 use futures_util::{StreamExt, future::join_all};
 use notify::{
   Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
@@ -2101,6 +2101,14 @@ impl SessionManager {
     }
     session.checkpoint_in_flight = false;
 
+    // Later edits may replace it. Only the current generation gets here, so an
+    // earlier attempt never removes a newer one's copy.
+    if matches!(result, CheckpointResult::Refused(_)) {
+      UnansweredUpload::beside(Path::new(&session.file_path), &session.session_token)
+        .discard()
+        .await;
+    }
+
     match result {
       CheckpointResult::Unchanged { sha } => {
         if session.changed_during_remote_save {
@@ -2160,7 +2168,7 @@ impl SessionManager {
         // After a restart with the earlier token, the copy still leads to the
         // current one.
         if token_stored {
-          answered.discard();
+          answered.discard().await;
         }
 
         session.last_checkpoint_sha = Some(next_sha.clone());
@@ -2190,7 +2198,7 @@ impl SessionManager {
         self.close_remote_session(session_id, &message).await;
         false
       }
-      CheckpointResult::Error(message) => {
+      CheckpointResult::Refused(message) | CheckpointResult::Error(message) => {
         let session = self.sessions.get_mut(session_id).unwrap();
         session.last_error = Some(message);
         session.status = SessionStatus::Error;
@@ -2212,6 +2220,51 @@ impl SessionManager {
         }
         false
       }
+    }
+  }
+
+  /// An upload prepared before its session was retired writes its copy after
+  /// the retirement looked for one.
+  async fn retire_late_upload(&self, session_id: &str, file_path: &str) {
+    if self.sessions.contains_key(session_id) {
+      return;
+    }
+    let source = PathBuf::from(file_path);
+    let copy = self
+      .retired_sessions
+      .iter()
+      .find(|record| record.session_id == session_id)
+      .map(|record| record.copy.clone());
+    let retired = match copy {
+      // Its own retirement is still to come and takes the copy along.
+      Some(CopyRetirement::Pending { .. }) => return,
+      Some(CopyRetirement::Quarantined {
+        path, landed_sha, ..
+      }) => tokio::task::spawn_blocking(move || {
+        let found = if path.exists() {
+          RetiredDocument::Present
+        } else {
+          RetiredDocument::Missing
+        };
+        unanswered_upload::retire_with_document(
+          &source,
+          &path,
+          found,
+          landed_sha.as_deref(),
+        )
+        .map(|_| ())
+      })
+      .await
+      .map_err(|error| error.to_string())
+      .flatten(),
+      // The document is in a version, or was gone before this upload began.
+      Some(CopyRetirement::Removed) | None => {
+        UnansweredUpload::beside(&source, "").discard().await;
+        Ok(())
+      }
+    };
+    if let Err(error) = retired {
+      tracing::warn!(%error, "failed to retire a late upload copy");
     }
   }
 
@@ -2303,16 +2356,14 @@ impl SessionManager {
         );
       }
 
-      // Refused for its content, so never stored: later edits may replace it.
-      if matches!(status.as_u16(), 400 | 413 | 422) {
-        unanswered.discard();
-      }
-
-      return CheckpointResult::Error(
-        error_body.and_then(|e| e.message).unwrap_or_else(|| {
-          "stella desktop could not save the latest checkpoint.".to_string()
-        }),
-      );
+      let message = error_body.and_then(|e| e.message).unwrap_or_else(|| {
+        "stella desktop could not save the latest checkpoint.".to_string()
+      });
+      return if matches!(status.as_u16(), 400 | 413 | 422) {
+        CheckpointResult::Refused(message)
+      } else {
+        CheckpointResult::Error(message)
+      };
     }
 
     match response.json::<CheckpointResponse>().await {
@@ -2712,8 +2763,6 @@ impl SessionManager {
     session.retry_notice_shown = false;
     session.status = SessionStatus::Error;
     session.takeover_detected = true;
-    UnansweredUpload::beside(Path::new(&session.file_path), &session.session_token)
-      .discard();
     let file_name = session.file_name.clone();
 
     self.persist_sessions().await;
@@ -2765,8 +2814,6 @@ impl SessionManager {
       .remove(session_id)
       .expect("session was present while retiring");
     session.cancel_timers();
-    UnansweredUpload::beside(Path::new(&session.file_path), &session.session_token)
-      .discard();
     self.session_ids_by_key.remove(&session.key);
     self.unconfirmed_sessions.remove(session_id);
     self.persist_sessions_result().await?;
@@ -3048,6 +3095,8 @@ enum CheckpointResult {
   },
   TakenOver(String),
   SessionClosed(String),
+  /// Refused for its content, so never stored.
+  Refused(String),
   Error(String),
 }
 
@@ -3335,11 +3384,12 @@ pub async fn retry_session(manager: Arc<Mutex<SessionManager>>, session_id: &str
         let result =
           SessionManager::do_sync_checkpoint(&client, file_system.as_ref(), &input)
             .await;
-        manager
-          .lock()
-          .await
+        let mut mgr = manager.lock().await;
+        let ready = mgr
           .apply_checkpoint(session_id, input.fingerprint, input.generation, result)
-          .await
+          .await;
+        mgr.retire_late_upload(session_id, &input.file_path).await;
+        ready
       }
       None => manager
         .lock()
@@ -5020,11 +5070,168 @@ mod tests {
     let client = manager.lock().await.http_client.clone();
     let refused =
       SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
-    assert!(matches!(refused, CheckpointResult::Error(_)));
+    assert!(matches!(refused, CheckpointResult::Refused(_)));
+    let mut mgr = manager.lock().await;
+    let upload =
+      UnansweredUpload::beside(Path::new(&input.file_path), &input.session_token);
+    // An answer to an attempt the session has moved on from changes nothing.
+    mgr
+      .apply_checkpoint(
+        "idle-0",
+        input.fingerprint.clone(),
+        uuid::Uuid::new_v4(),
+        CheckpointResult::Refused("refused".into()),
+      )
+      .await;
+    assert!(upload.is_waiting().await);
+    mgr
+      .apply_checkpoint(
+        "idle-0",
+        input.fingerprint.clone(),
+        input.generation,
+        refused,
+      )
+      .await;
+    assert!(!upload.is_waiting().await);
+    drop(mgr);
     SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
     assert_eq!(sent.lock().unwrap().last().unwrap().1, b"second edit");
     server.abort();
     std::fs::remove_dir_all(manager.lock().await.store_path.parent().unwrap()).unwrap();
+  }
+
+  #[derive(Clone, Copy)]
+  enum Ending {
+    SignedOut,
+    SwitchedAccount,
+    MissingToken,
+  }
+
+  /// Every way a session ends while a save waits for its answer.
+  #[tokio::test]
+  async fn an_ended_session_leaves_no_upload_copy_behind() {
+    use document_sessions::TokenRetirement;
+    for ending in [
+      Ending::SignedOut,
+      Ending::SwitchedAccount,
+      Ending::MissingToken,
+    ] {
+      // The document as it rests, and what recovery must hold afterwards.
+      for (rests, recovered) in [
+        (Some(&b"sent"[..]), vec![&b"sent"[..]]),
+        (None, vec![&b"sent"[..]]),
+        (Some(&b"cut sh"[..]), vec![&b"cut sh"[..], &b"sent"[..]]),
+      ] {
+        let sandbox =
+          std::env::temp_dir().join(format!("desktop-ended-{}", uuid::Uuid::new_v4()));
+        let owner = AccountOwner::fixture("account");
+        let mut manager = test_manager();
+        manager.store_path = sandbox.join("sessions.json");
+        manager.edit_root = sandbox.join("editing");
+        manager.account_owner = Some(owner.clone());
+        let mut stored = persisted_session_for_test("ended");
+        stored.account_owner = Some(owner.clone());
+        stored.editor_state = EditorState::Closed;
+        let source = manager
+          .edit_root
+          .join(owner.as_str())
+          .join("ended/document.docx");
+        stored.file_path = source.to_string_lossy().into_owned();
+        crate::local_store::create_private_dir(source.parent().unwrap()).unwrap();
+        if let Some(bytes) = rests {
+          crate::local_store::write_test_fixture(&source, bytes).unwrap();
+        }
+        let upload = UnansweredUpload::beside(&source, "token");
+        upload.keep(b"sent").await.unwrap();
+
+        if matches!(ending, Ending::MissingToken) {
+          manager
+            .unconfirmed_sessions
+            .insert(stored.id.clone(), stored);
+          manager.store_access = SessionStoreAccess::Ready;
+          manager.persist_sessions_result().await.unwrap();
+          manager
+            .initialize_with_tokens(Some(owner), |_| async { Ok(None) })
+            .await
+            .unwrap();
+        } else {
+          manager.store_access = SessionStoreAccess::Ready;
+          let session = desktop_session_for_test(stored, "token");
+          manager.sessions.insert(session.id.clone(), session);
+          let next = matches!(ending, Ending::SwitchedAccount)
+            .then(|| AccountOwner::fixture("other"));
+          manager.set_account_owner(next).await.unwrap();
+        }
+        // Retirement goes on, across restarts, once the editor is known closed.
+        for record in &mut manager.retired_sessions {
+          record.editor_state = EditorState::Closed;
+          record.token = TokenRetirement::Deleted;
+          document_sessions::retire_session(
+            record,
+            &manager.edit_root,
+            &document_sessions::NativeRetirementIo,
+          )
+          .unwrap();
+        }
+
+        assert!(!upload.is_waiting().await);
+        assert!(!source.exists());
+        let CopyRetirement::Quarantined { path, .. } =
+          &manager.retired_sessions[0].copy
+        else {
+          panic!("the sent text stays recoverable");
+        };
+        let mut found: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+          .unwrap()
+          .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+          .collect();
+        found.sort();
+        assert_eq!(found, recovered);
+        std::fs::remove_dir_all(sandbox).unwrap();
+      }
+    }
+  }
+
+  /// An upload that was prepared before a sign-out keeps its copy after it.
+  #[tokio::test]
+  async fn a_late_upload_copy_is_retired_with_its_ended_session() {
+    let (manager, fs, _) = idle_test_manager();
+    let (base_url, _, server) = upload_server(vec![None]).await;
+    let mut mgr = manager.lock().await;
+    let session = mgr.sessions.get_mut("idle-0").unwrap();
+    session.api_base_url = base_url;
+    let path = session.file_path.clone();
+    crate::local_store::create_private_dir(Path::new(&path).parent().unwrap()).unwrap();
+    fs.put(&path, b"first edit", 2);
+    let input = mgr.prepare_checkpoint("idle-0").await.unwrap();
+    let client = mgr.http_client.clone();
+    mgr.sessions.remove("idle-0");
+    let recovered = mgr.quarantine_root().join("idle-0/document.docx");
+    crate::local_store::create_private_dir(recovered.parent().unwrap()).unwrap();
+    crate::local_store::write_test_fixture(&recovered, b"first edit").unwrap();
+    let mut record = RetiredSession::plan(
+      persisted_session_for_test("idle-0"),
+      CheckpointLanding::Unconfirmed,
+      &mgr.quarantine_root(),
+    )
+    .unwrap();
+    record.copy = CopyRetirement::Quarantined {
+      source: PathBuf::from(&path),
+      path: recovered.clone(),
+      landed_sha: None,
+    };
+    mgr.retired_sessions.push(record);
+
+    SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
+    let upload = UnansweredUpload::beside(Path::new(&path), &input.session_token);
+    assert!(upload.is_waiting().await);
+    mgr.retire_late_upload("idle-0", &path).await;
+    assert!(!upload.is_waiting().await);
+    assert_eq!(std::fs::read(&recovered).unwrap(), b"first edit");
+    let root = mgr.store_path.parent().unwrap().to_path_buf();
+    drop(mgr);
+    server.abort();
+    std::fs::remove_dir_all(root).unwrap();
   }
 
   /// The server's answer was applied, but the keychain kept the earlier token,
@@ -5097,7 +5304,8 @@ mod tests {
     // The live event says who holds the session, so it is always believed.
     mgr.mark_session_taken_over_public("idle-0", "moved").await;
     assert!(mgr.sessions["idle-0"].takeover_detected);
-    assert!(!upload.is_waiting().await);
+    // Its copy stays with the document until the session is retired.
+    assert!(upload.is_waiting().await);
     assert!(mgr.accept_probed_takeover("idle-3", token, "moved").await);
     assert!(mgr.sessions["idle-3"].takeover_detected);
     let root = mgr.store_path.parent().unwrap().to_path_buf();

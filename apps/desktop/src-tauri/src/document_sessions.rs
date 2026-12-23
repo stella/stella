@@ -5,7 +5,11 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use crate::{local_store, session_store::PersistedDesktopSession};
+use crate::{
+  local_store,
+  session_store::PersistedDesktopSession,
+  unanswered_upload::{self, RetiredDocument},
+};
 
 pub const RECOVERY_LIST_LIMIT: usize = 50;
 
@@ -231,18 +235,27 @@ fn retire_copy(
         .parent()
         .ok_or("invalid document recovery directory")?;
       local_store::create_private_dir(parent).map_err(|error| error.to_string())?;
-      match io.move_copy(source, destination) {
-        Ok(()) => {}
+      let found = match io.move_copy(source, destination) {
+        Ok(()) => RetiredDocument::Present,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
           match local_store::open_private(local_store::OpenMode::Read, destination) {
-            Ok(_) => {}
+            Ok(_) => RetiredDocument::Present,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-              return Ok(CopyRetirement::Removed);
+              RetiredDocument::Missing
             }
             Err(error) => return Err(error.to_string()),
           }
         }
         Err(error) => return Err(error.to_string()),
+      };
+      let retired = unanswered_upload::retire_with_document(
+        source,
+        destination,
+        found,
+        landed_sha.as_deref(),
+      )?;
+      if retired == RetiredDocument::Missing {
+        return Ok(CopyRetirement::Removed);
       }
       (source, destination, landed_sha)
     }
