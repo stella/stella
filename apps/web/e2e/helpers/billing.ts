@@ -1,6 +1,8 @@
 import type { APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+import { Temporal } from "@stll/time";
+
 import { apiPost, apiPut } from "./api";
 import type { ApiOk } from "./route-mock";
 
@@ -38,11 +40,16 @@ export const createBilledMatter = async (
   return { id, name };
 };
 
-/** A Czech seller without its register entry, which issuing requires. */
-export const createIncompleteSeller = async (request: APIRequestContext) => {
+type SellerOptions = { registerEntry?: string };
+
+const postSeller = async (
+  request: APIRequestContext,
+  { registerEntry }: SellerOptions,
+) => {
   const legalName = "Hartvich a partneři, advokátní kancelář, s.r.o.";
   await apiPost(request, "/seller-profiles", {
     legalName,
+    ...(registerEntry === undefined ? {} : { registerEntry }),
     registrationId: "14710498",
     vatId: "CZ14710498",
     vatPayer: true,
@@ -54,6 +61,16 @@ export const createIncompleteSeller = async (request: APIRequestContext) => {
   });
   return { legalName };
 };
+
+/** A Czech seller without its register entry, which issuing requires. */
+export const createIncompleteSeller = async (request: APIRequestContext) =>
+  await postSeller(request, {});
+
+/** A Czech VAT payer whose invoices can be issued. */
+export const createSeller = async (request: APIRequestContext) =>
+  await postSeller(request, {
+    registerEntry: "C 371204 vedená u Městského soudu v Praze",
+  });
 
 /** Turns billing on in an organization that has none of its settings yet. */
 export const setUpBilling = async (request: APIRequestContext) => {
@@ -86,4 +103,48 @@ export const createBilledClient = async (request: APIRequestContext) => {
     },
   });
   return { id, displayName };
+};
+
+type ApprovedTimeOptions = { narrative: string; durationMinutes: number };
+
+/** Time worked on the 10th of last month, already approved for billing. */
+export const createApprovedTime = async (
+  request: APIRequestContext,
+  matterId: string,
+  { narrative, durationMinutes }: ApprovedTimeOptions,
+) => {
+  const dateWorked = Temporal.Now.plainDateISO("UTC")
+    .subtract({ months: 1 })
+    .with({ day: 10 })
+    .toString();
+  const { id } = await apiPut<ApiOk<"v1/time-entries/:workspaceId", "put">>(
+    request,
+    `/time-entries/${matterId}`,
+    { dateWorked, timezoneId: "UTC", durationMinutes, narrative },
+  );
+  await apiPost(request, "/time-entries/approve", { ids: [id] });
+  return { id, dateWorked };
+};
+
+/** An invoice for the entries, issued on the 15th of last month and sent. */
+export const createSentInvoice = async (
+  request: APIRequestContext,
+  matterId: string,
+  timeEntryIds: string[],
+) => {
+  const invoiceDate = Temporal.Now.plainDateISO("UTC")
+    .subtract({ months: 1 })
+    .with({ day: 15 })
+    .toString();
+  const { id } = await apiPut<ApiOk<"v1/invoices/:workspaceId", "put">>(
+    request,
+    `/invoices/${matterId}`,
+    { invoiceDate, currency: BILLING_CURRENCY, timeEntryIds },
+  );
+  for (const action of ["finalize", "send"]) {
+    await apiPost(request, `/invoices/${matterId}/${id}/transition`, {
+      action,
+    });
+  }
+  return { id, invoiceDate };
 };

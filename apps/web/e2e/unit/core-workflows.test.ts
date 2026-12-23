@@ -754,6 +754,90 @@ test("another invoice cannot stand for the created one", async () => {
   ]);
 });
 
+test("another invoice cannot stand for the paid one", async () => {
+  const tag = CORE_WORKFLOW.invoicePayment;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const post = (path: string) =>
+    workflow.response({
+      ok,
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/invoices/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/invoices/${path}` },
+      value: undefined,
+    }));
+  try {
+    post("m/one/payments");
+    await read("m/two");
+    await read("m/one");
+    post("m/two/payments/p/void");
+    post("m/one/payments/p/void");
+    await read("m/one");
+    post("m/two/payments");
+    post("m/one/payments");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
+    await read("other/one");
+    await read("m/one");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("the corrected original cannot stand for its replacement", async () => {
+  const tag = CORE_WORKFLOW.invoiceCorrection;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const post = (path: string, reply: unknown) =>
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve(reply),
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/invoices/m/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (id: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/invoices/m/${id}` },
+      value: undefined,
+    }));
+  const reload = () =>
+    workflow.navigation({ ok, url: () => "http://localhost/invoices" });
+  try {
+    post("original/corrections", {
+      creditNoteId: "credit",
+      replacementInvoiceId: "replacement",
+    });
+    reload();
+    await read("original");
+    await read("replacement");
+    post("credit/transition", { id: "credit" });
+    post("replacement/transition", { id: "replacement" });
+    reload();
+    await read("credit");
+    await read("replacement");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
 test("a successful PATCH without its target ID cannot prove a task rename", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
