@@ -109,4 +109,4 @@ export const contactsArea = {
         /^GET \/v1\/library\/editions\/(?<editionId>[^/]+)\/sections\/(?<sectionId>[^/]+)\/annotations$/u,
     },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;
