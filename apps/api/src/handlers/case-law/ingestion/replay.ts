@@ -88,6 +88,7 @@ import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipelin
 import { partialObservationMetadata } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   findIdentityRowTx,
+  type IdentityRow,
   persistedSourceDocumentIdOf,
   readObservedDecision,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
@@ -2357,7 +2358,7 @@ const readDocumentKeptChange = async ({
   shape,
 }: {
   composed: IngestionResult;
-  existing: Awaited<ReturnType<typeof findIdentityRowTx>>;
+  existing: IdentityRow | undefined;
   row: ReplayDecisionRow;
   scopedDb: ScopedDb;
   shape: ReturnType<typeof classifyObservation> | undefined;
@@ -2491,9 +2492,10 @@ const readReplayRowChange = async ({
     observation: observed,
   });
   // The row as the writer reads it, without the lock its write takes.
-  const existing = await scopedDb(
-    async (tx) => await findIdentityRowTx(tx, row.id),
+  const stored = await scopedDb(
+    async (tx) => await findIdentityRowTx(tx, { matchedBy: "id", id: row.id }),
   );
+  const existing = stored.type === "found" ? stored.row : undefined;
   const mirrorPending =
     row.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING;
   const shape =
