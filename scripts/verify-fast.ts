@@ -253,7 +253,7 @@ export const planFastPreflightSteps = (
     normalized.some(
       (file) =>
         file === "docs/capability-coverage.md" ||
-        file === "apps/web/e2e/core/workflows.ts" ||
+        /^apps\/web\/e2e\/core\/(?:workflows|areas\/.+)\.ts$/u.test(file) ||
         file === "packages/scripts/src/chat-matrix-scenarios.ts" ||
         file.endsWith("-mutation-matrix.json") ||
         file.startsWith("apps/api/src/handlers/") ||

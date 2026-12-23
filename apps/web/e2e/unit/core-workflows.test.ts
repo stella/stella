@@ -5,12 +5,23 @@ import {
 } from "@playwright/test";
 import { panic } from "better-result";
 import { expect, onTestFinished, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import nodePath from "node:path";
 
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
 } from "@stll/api-contract/audit-log";
 
+import { accessArea } from "../core/areas/access";
+import type { WorkflowArea } from "../core/areas/area";
+import { chatArea } from "../core/areas/chat";
+import { contactsArea } from "../core/areas/contacts";
+import { documentsArea } from "../core/areas/documents";
+import { emailArea } from "../core/areas/email";
+import { legalArea } from "../core/areas/legal";
+import { mattersArea } from "../core/areas/matters";
+import { moneyArea } from "../core/areas/money";
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
@@ -40,6 +51,55 @@ const passing = Object.values(CORE_WORKFLOW).map((tag) => ({
     },
   ],
 }));
+
+test("no area replaces a name, a tag or a request that another area registers", () => {
+  const areas: Record<string, WorkflowArea> = {
+    access: accessArea,
+    chat: chatArea,
+    contacts: contactsArea,
+    documents: documentsArea,
+    email: emailArea,
+    legal: legalArea,
+    matters: mattersArea,
+    money: moneyArea,
+  };
+  expect(
+    readdirSync(nodePath.join(import.meta.dir, "../core/areas")).toSorted(),
+  ).toEqual(
+    ["area", ...Object.keys(areas)].map((area) => `${area}.ts`).toSorted(),
+  );
+
+  const registered = Object.values(areas);
+  // The type cannot refuse a stray key in an area without journeys.
+  for (const { tags: own, required } of registered) {
+    expect(Object.keys(required).toSorted()).toEqual(
+      Object.values(own).toSorted(),
+    );
+  }
+  // The browser may ask for what the test also reads for itself.
+  const requests = registered.flatMap(({ writes, reads }) =>
+    [...Object.values(writes), ...Object.values(reads)].map(({ pattern }) =>
+      pattern.source.replaceAll(/\?<\w+>/gu, ""),
+    ),
+  );
+  const tags = registered.flatMap((area) => Object.values(area.tags));
+  expect(tags.toSorted()).toEqual(Object.values(CORE_WORKFLOW).toSorted());
+  for (const names of [
+    registered.flatMap((area) => Object.keys(area.tags)),
+    registered.flatMap(({ writes, asks, reads }) => [
+      ...Object.keys(writes),
+      ...Object.keys(asks),
+      ...Object.keys(reads),
+    ]),
+    tags,
+    requests,
+  ]) {
+    expect(names.length).toBeGreaterThan(0);
+    expect(
+      names.filter((name, index) => names.indexOf(name) !== index),
+    ).toEqual([]);
+  }
+});
 
 test("each workflow needs its own first-attempt success", () => {
   expect(workflowFailures(passing)).toEqual([]);

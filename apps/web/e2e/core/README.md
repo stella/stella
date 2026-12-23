@@ -12,9 +12,10 @@ unchanged. The final keystrokes must appear after close in exactly one version.
 
 ## Adding a workflow
 
-1. Give each user outcome a stable tag in `workflows.ts`. Attach it to one
-   Playwright test. Reuse an existing spec when it exercises that outcome.
-   Put extended nightly journeys in `core/`.
+1. Give each user outcome a stable tag in its area's file under `areas/`, with
+   the evidence it requires. Attach the tag to one Playwright test. Reuse an
+   existing spec when it exercises that outcome. Put extended nightly journeys
+   in `core/`.
 2. Seed prerequisites through the API. Take the action through the product.
    Check the durable result independently of the component that initiated it.
    Include the unchanged case when the action creates a version or sends a write.
@@ -27,12 +28,22 @@ unchanged. The final keystrokes must appear after close in exactly one version.
    and timeouts do not count as detecting the change.
 
 For a workflow that replaces one resource, use the same named capture in
-`evidence.ts` on both its write and its independent read. The observer retains
+the area file on both its write and its independent read. The observer retains
 the identifiers locally across navigations and ignores unrelated responses.
 It also checks task and file rename targets from the request body. Keep
 asserting exact content and counts in the browser test. The observer cannot
-verify the values read, identify a file from a signed download, or infer a
-new object's ID from a create response.
+verify the values read or identify a file from a signed download.
+
+`areas/area.ts` describes what an area registers: the request patterns, the
+capability domain, and where identifiers come from. `creates` takes a new
+object's ID from the create response. `accepts` refuses a read that does not
+show the changed resource. A journey may use kinds that another area registers;
+two areas may not register the same request.
+
+`asks` names a browser request that saves nothing, such as a search or a public
+page, for a journey that begins with one. It covers no domain.
+
+`watchColleague` adds a second person's browser to the evidence.
 
 ## Execution
 
