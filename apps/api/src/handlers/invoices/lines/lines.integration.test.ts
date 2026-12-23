@@ -14,7 +14,6 @@ import { calculateDocumentTotals } from "@stll/invoicing";
 import { assertProperty } from "@stll/property-testing";
 
 import { user as authUser } from "@/api/db/auth-schema";
-import type { SafeDb } from "@/api/db/safe-db";
 import {
   BILLING_STATUS,
   expenses,
@@ -26,6 +25,7 @@ import {
   timeEntries,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import deleteExpense from "@/api/handlers/expenses/delete";
 import updateExpense from "@/api/handlers/expenses/update";
 import createInvoice from "@/api/handlers/invoices/create";
@@ -587,7 +587,7 @@ describe("invoice lines", () => {
       const exportContext = {
         organizationId: ids.orgA,
         workspaceId: ids.wsA1,
-        safeDb: asTestRaw<SafeDb>(
+        safeDb: asTestRaw<SnapshotSafeDb>(
           createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
         ),
         query: {

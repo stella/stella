@@ -13,6 +13,7 @@ import { allOf } from "@/api/db/predicates";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { timeEntries } from "@/api/db/schema";
 import { readInSnapshot } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -48,7 +49,7 @@ const TIME_ENTRY_EXPORT_LIMITS: TimeEntryExportLimits = {
 };
 
 export type TimeEntryExportHandlerProps = {
-  safeDb: SafeDb;
+  safeDb: SnapshotSafeDb;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
   query: v.InferOutput<typeof timeEntryExportQuerySchema>;

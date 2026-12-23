@@ -16,20 +16,19 @@ import {
   libraryEditions,
   organizationSettings,
 } from "@/api/db/schema";
+import { withSnapshotRunner } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import { advisoryExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
-export const toSafeDbMock =
-  (scopedDb: ScopedDb): SafeDb =>
-  async <T>(
+/** The double has one transaction, so a snapshot read runs on it as well. */
+export const toSafeDbMock = (scopedDb: ScopedDb): SnapshotSafeDb => {
+  const safeDb: SafeDb = async <T>(
     callback: (transaction: Transaction) => Promise<T>,
     _retry?: SafeDbRetryConfig,
-  ) => {
-    const result = await Result.tryPromise(
-      async () => await scopedDb(callback),
-    );
-    return result;
-  };
+  ) => await Result.tryPromise(async () => await scopedDb(callback));
+  return withSnapshotRunner(safeDb, safeDb);
+};
 
 /**
  * A transaction double with what a real transaction offers code that nests

@@ -5,9 +5,9 @@ import { eq, inArray } from "drizzle-orm";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 
 import { user as authUser } from "@/api/db/auth-schema";
-import type { SafeDb } from "@/api/db/safe-db";
 import { featureEnrolments, invoices, timeEntries } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import type { SnapshotSafeDb } from "@/api/db/scoped";
 import { exportCsvHandler } from "@/api/handlers/time-entries/csv/export";
 import { exportLedesHandler } from "@/api/handlers/time-entries/ledes/export";
 import { exportPdfHandler } from "@/api/handlers/time-entries/pdf/export";
@@ -105,7 +105,7 @@ const seedEntries = async () => {
 const exportContext = () => ({
   organizationId: ids.orgA,
   workspaceId: ids.wsA2,
-  safeDb: asTestRaw<SafeDb>(
+  safeDb: asTestRaw<SnapshotSafeDb>(
     createSafeDb(db, [ids.wsA2], ids.orgA, ids.userAdmin),
   ),
   query: { dateFrom: DAY, dateTo: DAY },

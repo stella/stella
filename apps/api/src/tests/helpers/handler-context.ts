@@ -52,7 +52,7 @@ export type BaseTestHandlerContext = {
   memberRole: AuthorizedMemberRole;
   session: { activeOrganizationId: SafeId<"organization"> };
   user: { id: SafeId<"user">; email: string };
-  safeDb: SafeDb;
+  safeDb: MemberCaller["safeDb"];
   scopedDb: ScopedDb;
   recordAuditEvent: AuditRecorder;
   createAuditRecorder: (opts?: {

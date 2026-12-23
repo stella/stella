@@ -550,22 +550,40 @@ type SafeDbRunner<TTransaction extends ScopedTransactionBase> = <T>(
 
 const READ_SNAPSHOT_RUNNER: unique symbol = Symbol("stella.readSnapshotRunner");
 
+/** A handle that can also open a snapshot: what every member handler gets. */
+export type SnapshotSafeDb<TTransaction = Transaction> =
+  SafeDb<TTransaction> & {
+    readonly [READ_SNAPSHOT_RUNNER]: SafeDb<TTransaction>;
+  };
+
+/**
+ * Name what opens a snapshot for a handle built outside the factories here.
+ * The result is a new handle, so one that can be narrowed to fewer workspaces
+ * is refused: a copy without its attenuator could not be narrowed any more.
+ */
+export const withSnapshotRunner = <TTransaction>(
+  safeDb: SafeDb<TTransaction>,
+  runInSnapshot: SafeDb<TTransaction>,
+): SnapshotSafeDb<TTransaction> => {
+  if (hasWorkspaceScopeAttenuator(safeDb)) {
+    return panic("A handle with a workspace scope already opens snapshots");
+  }
+  const withRunner = async <T>(
+    fn: (tx: TTransaction) => Promise<T>,
+    retry?: SafeDbRetryConfig<SafeDbError>,
+  ) => await safeDb(fn, retry);
+  withRunner[READ_SNAPSHOT_RUNNER] = runInSnapshot;
+  return withRunner;
+};
+
 /**
  * Run a read of several statements on one snapshot, in the handle's own
- * scope. The transaction refuses writes. A handle that no factory here built
- * is refused, never run without the snapshot.
+ * scope. The transaction refuses writes.
  */
 export const readInSnapshot = async <TTransaction, T>(
-  safeDb: SafeDb<TTransaction> & {
-    readonly [READ_SNAPSHOT_RUNNER]?: SafeDb<TTransaction>;
-  },
+  safeDb: SnapshotSafeDb<TTransaction>,
   read: (tx: TTransaction) => Promise<T>,
-): Promise<Result<T, SafeDbError>> => {
-  const run = safeDb[READ_SNAPSHOT_RUNNER];
-  return run === undefined
-    ? panic("This database handle cannot open a snapshot")
-    : await run(read);
-};
+): Promise<Result<T, SafeDbError>> => await safeDb[READ_SNAPSHOT_RUNNER](read);
 
 /** An explicit workspace scope that a request context opens under its deadline. */
 export const createExplicitScopedDb = <
@@ -796,13 +814,13 @@ type SafeDbRunnerOptions<TTransaction extends ScopedTransactionBase> = Omit<
   /** The same scope over an explicit subset of its workspaces. */
   narrow: (
     workspaceIds: readonly SafeId<"workspace">[],
-  ) => SafeDbRunner<TTransaction>;
+  ) => SnapshotSafeDb<TTransaction>;
 };
 
 const safeDbRunner = <TTransaction extends ScopedTransactionBase>({
   narrow,
   ...scope
-}: SafeDbRunnerOptions<TTransaction>): SafeDbRunner<TTransaction> => {
+}: SafeDbRunnerOptions<TTransaction>): SnapshotSafeDb<TTransaction> => {
   const runWith =
     (isolation?: "read-snapshot"): SafeDbRunner<TTransaction> =>
     async (fn, retry) =>
@@ -836,7 +854,7 @@ export const createExplicitSafeDb = <
     featureAccessSnapshot,
     deadline,
   }: ExplicitScopedDbOptions,
-): SafeDbRunner<TTransaction> => {
+): SnapshotSafeDb<TTransaction> => {
   const frozenWorkspaceIds = snapshotExplicitWorkspaceIds(workspaceIds);
   return safeDbRunner({
     database,
@@ -882,7 +900,7 @@ export const createMembershipSafeDb = <
     featureAccessSnapshot,
     deadline,
   }: MembershipScopedDbOptions,
-): SafeDbRunner<TTransaction> =>
+): SnapshotSafeDb<TTransaction> =>
   safeDbRunner({
     database,
     workspaceScope: {
