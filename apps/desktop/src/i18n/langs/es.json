@@ -631,7 +631,7 @@
       "scope": "Solo se comparte el texto sin formato de los grupos seleccionados con los dispositivos en los que has iniciado sesión en esta cuenta y organización de stella. Los archivos, las imágenes y el texto con formato se quedan aquí.",
       "snapshot": "Esto sustituirá los grupos que enviaste antes. Los cambios posteriores no se envían solos.",
       "unavailable": "Todavía no se ha enviado ningún grupo.",
-      "unlockFailed": "No se pudieron cargar los grupos que enviaste. Vuelve a enviarlos desde el ordenador en el que están."
+      "unlockFailed": "No se pudieron cargar los grupos que enviaste. Vuelve a abrir este cuadro de diálogo para intentarlo de nuevo."
     },
     "plainText": "Texto sin formato",
     "plainTextPreview": "Vista previa sin formato",
@@ -784,10 +784,10 @@
       "keyNotFound": "No se encontró la clave privada del certificado. Elige otro certificado.",
       "keychainLocked": "Tu llavero está bloqueado. Desbloquéalo e inténtalo de nuevo.",
       "keychainLockedCertificateStore": "Tu almacén de certificados está bloqueado. Desbloquéalo y vuelve a intentarlo.",
-      "keychainTimeout": "Tu llavero no respondió a tiempo. Inténtalo de nuevo.",
-      "keychainTimeoutCertificateStore": "Tu almacén de certificados no respondió a tiempo. Vuelve a intentarlo.",
-      "keychainUnavailable": "No se pudo leer tu llavero. Comprueba que esté desbloqueado e inténtalo de nuevo.",
-      "keychainUnavailableCertificateStore": "No se pudo leer tu almacén de certificados. Reinicia el ordenador e inténtalo de nuevo.",
+      "keychainTimeout": "Tu llavero no respondió a tiempo. Vuelve a iniciar la firma en stella.",
+      "keychainTimeoutCertificateStore": "Tu almacén de certificados no respondió a tiempo. Vuelve a iniciar la firma en stella.",
+      "keychainUnavailable": "No se pudo leer tu llavero. Vuelve a iniciar la firma en stella.",
+      "keychainUnavailableCertificateStore": "No se pudo leer tu almacén de certificados. Vuelve a iniciar la firma en stella.",
       "networkUnreachable": "No se pudo conectar con stella. Comprueba tu conexión e inténtalo de nuevo.",
       "permissionRevoked": "Ya no tienes permiso para modificar este documento.",
       "pinIncorrect": "No se aceptó el PIN o la contraseña. Inténtalo de nuevo.",
@@ -796,17 +796,17 @@
       "responseUnreadable": "stella envió una respuesta que esta app no puede leer. Actualiza la app e inténtalo de nuevo.",
       "sessionEnded": "Esta sesión de firma ha terminado. Vuelve a iniciar la firma en stella.",
       "signatureInvalid": "La firma no coincide con el certificado. Inténtalo de nuevo o elige otro certificado.",
-      "signingFailed": "El llavero no firmó el documento. Inténtalo de nuevo.",
-      "signingFailedCertificateStore": "El almacén de certificados no firmó el documento. Inténtalo de nuevo.",
+      "signingFailed": "El llavero no firmó el documento. Vuelve a iniciar la firma en stella.",
+      "signingFailedCertificateStore": "El almacén de certificados no firmó el documento. Vuelve a iniciar la firma en stella.",
       "stampName": "El nombre del titular del certificado no se puede mostrar en un sello visible. Vuelve a firmar con una firma invisible.",
       "stampOverflow": "El texto del sello no cabe en su recuadro. Vuelve a firmar con un sello más grande o una firma invisible.",
       "stampPlacement": "No se pudo colocar el sello. Vuelve a firmar y colócalo de nuevo.",
       "startAgain": "La firma no pudo continuar. Vuelve a iniciar la firma en stella.",
       "temporarilyUnavailable": "stella no pudo terminar la firma ahora mismo. Inténtalo de nuevo.",
       "tokenNotPresent": "La tarjeta inteligente o el token no está conectado. Conéctalo e inténtalo de nuevo.",
-      "tokenSigningFailed": "La tarjeta inteligente o el token no firmó el documento. Comprueba que esté conectado e inténtalo de nuevo.",
-      "tokenTimeout": "La tarjeta inteligente o el token no respondió a tiempo. Inténtalo de nuevo.",
-      "tokenUnreadable": "No se pudo leer la tarjeta inteligente o el token. Inténtalo de nuevo.",
+      "tokenSigningFailed": "La tarjeta inteligente o el token no firmó el documento. Vuelve a iniciar la firma en stella.",
+      "tokenTimeout": "La tarjeta inteligente o el token no respondió a tiempo. Vuelve a iniciar la firma en stella.",
+      "tokenUnreadable": "No se pudo leer la tarjeta inteligente o el token. Vuelve a iniciar la firma en stella.",
       "unsupportedAlgorithm": "La clave de este certificado no puede crear la firma que necesita este documento. Elige otro certificado.",
       "wouldBreakSignatures": "Firmar este PDF invalidaría las firmas que ya tiene, así que no se ha firmado."
     },
@@ -1176,6 +1176,7 @@
       "taken": "Otra app está usando {shortcut}. El menú Dictar del icono de stella ofrece lo mismo.",
       "title": "Atajo para el último dictado"
     },
+    "settingsUnread": "No se pudieron cargar sus ajustes.",
     "shortcutTaken": "Otra aplicación está usando {shortcut}.",
     "sounds": {
       "description": "Reproducir un sonido breve y suave cuando empieza la grabación y cuando termina.",
@@ -1255,7 +1256,7 @@
     "title": "Carpetas vinculadas"
   },
   "localMcp": {
-    "activityDescription": "Las aplicaciones que conectes pueden leer los días registrados, los títulos de ventana y los asuntos. Los títulos pueden nombrar clientes; las contraseñas y los números de cuenta se eliminan.",
+    "activityDescription": "Las aplicaciones que conectes pueden leer los días registrados, los títulos de ventana y los asuntos. Los títulos pueden nombrar clientes.",
     "activityTitle": "Compartir cronología de Actividad",
     "configCopied": "Configuración copiada",
     "configDescription": "Añade esto en Claude Desktop, Claude Code, Codex o Cursor para que pueda leer los datos que compartas aquí.",
@@ -1620,7 +1621,7 @@
       "downloadProgress": "{percent} % descargado",
       "downloading": "Descargando la versión {version}. stella desktop se reiniciará cuando esté instalada.",
       "install": "Instalar y reiniciar",
-      "installFailed": "No se pudo instalar la actualización. Salga de stella desktop, vuelva a abrirlo e inténtelo de nuevo.",
+      "installFailed": "No se pudo instalar la actualización. Inténtelo de nuevo.",
       "installInProgress": "Se está instalando una actualización.",
       "installing": "Instalando la versión {version}. stella desktop se reiniciará al terminar.",
       "support": "¿Algo no funciona bien? Escriba a nuestro soporte: <email>{address}</email>",
@@ -1737,9 +1738,9 @@
       "load": "No se pudo cargar esta ventana. Inténtelo de nuevo.",
       "modelMissing": "El modelo de voz no está en este ordenador. Descárgalo en Configuración, en Dictado.",
       "start": "No se pudo iniciar la transcripción. Inténtalo de nuevo.",
-      "thisComputer": "El modelo de voz de este ordenador no pudo transcribir parte de la grabación. Se conserva el texto obtenido hasta ahora. Para obtener el resto, vuelve a transcribir la grabación.",
-      "tooLong": "La grabación dura más de 4 horas. Se conserva el texto obtenido hasta ahora. Para transcribir el resto, divide la grabación en archivos más cortos.",
-      "unreadable": "La grabación no se pudo leer hasta el final. Se conserva el texto obtenido hasta ahora. Para obtener el resto, vuelve a exportar la grabación."
+      "thisComputer": "El modelo de voz de este ordenador no pudo transcribir parte de la grabación. Se conserva el texto obtenido hasta ahora.",
+      "tooLong": "La grabación dura más de 4 horas. Se conserva el texto obtenido hasta ahora.",
+      "unreadable": "La grabación no se pudo leer hasta el final. Se conserva el texto obtenido hasta ahora."
     },
     "history": {
       "actions": "Acciones de la transcripción",
@@ -1788,7 +1789,7 @@
       "title": "Asunto"
     },
     "matterFolder": {
-      "audioFailed": "No se pudo guardar la grabación en el asunto. Puedes subirla al asunto en stella.",
+      "audioFailed": "No se pudo guardar la grabación en el asunto.",
       "audioMissing": "La grabación ya no está abierta en esta ventana, así que no se guardó en el asunto.",
       "audioTooLarge": "La grabación supera {size}, así que no se guardó en el asunto.",
       "cleanedDocxFileName": "{title} - texto revisado.docx",

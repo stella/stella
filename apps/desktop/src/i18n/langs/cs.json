@@ -631,7 +631,7 @@
       "scope": "Se zařízeními, na kterých jste přihlášeni ke stejnému účtu a organizaci v aplikaci stella, se sdílí jen prostý text z vybraných skupin. Soubory, obrázky a formátovaný text zůstanou zde.",
       "snapshot": "Tím nahradíte skupiny, které jste odeslali dříve. Pozdější změny se samy neodešlou.",
       "unavailable": "Zatím nebyly odeslány žádné skupiny.",
-      "unlockFailed": "Odeslané skupiny se nepodařilo načíst. Odešlete je znovu z počítače, ve kterém jsou uložené."
+      "unlockFailed": "Odeslané skupiny se nepodařilo načíst. Znovu otevřete toto okno a zkuste to ještě jednou."
     },
     "plainText": "Prostý text",
     "plainTextPreview": "Náhled prostého textu",
@@ -784,10 +784,10 @@
       "keyNotFound": "Soukromý klíč certifikátu nebyl nalezen. Zvolte jiný certifikát.",
       "keychainLocked": "Klíčenka je zamčená. Odemkněte ji a zkuste to znovu.",
       "keychainLockedCertificateStore": "Vaše úložiště certifikátů je zamčené. Odemkněte ho a zkuste to znovu.",
-      "keychainTimeout": "Klíčenka neodpověděla včas. Zkuste to znovu.",
-      "keychainTimeoutCertificateStore": "Úložiště certifikátů neodpovědělo včas. Zkuste to znovu.",
-      "keychainUnavailable": "Klíčenku se nepodařilo načíst. Zkontrolujte, zda je odemčená, a zkuste to znovu.",
-      "keychainUnavailableCertificateStore": "Úložiště certifikátů se nepodařilo načíst. Restartujte počítač a zkuste to znovu.",
+      "keychainTimeout": "Klíčenka neodpověděla včas. Začněte podepisovat znovu v aplikaci stella.",
+      "keychainTimeoutCertificateStore": "Úložiště certifikátů neodpovědělo včas. Začněte podepisovat znovu v aplikaci stella.",
+      "keychainUnavailable": "Klíčenku se nepodařilo načíst. Začněte podepisovat znovu v aplikaci stella.",
+      "keychainUnavailableCertificateStore": "Úložiště certifikátů se nepodařilo načíst. Začněte podepisovat znovu v aplikaci stella.",
       "networkUnreachable": "Nepodařilo se spojit s aplikací stella. Zkontrolujte připojení a zkuste to znovu.",
       "permissionRevoked": "Už nemáte oprávnění tento dokument měnit.",
       "pinIncorrect": "PIN nebo heslo nebylo přijato. Zkuste to znovu.",
@@ -796,17 +796,17 @@
       "responseUnreadable": "stella poslala odpověď, kterou aplikace neumí přečíst. Aktualizujte aplikaci a zkuste to znovu.",
       "sessionEnded": "Tato podpisová relace skončila. Začněte podepisovat znovu v aplikaci stella.",
       "signatureInvalid": "Podpis neodpovídá certifikátu. Zkuste to znovu nebo zvolte jiný certifikát.",
-      "signingFailed": "Klíčenka dokument nepodepsala. Zkuste to znovu.",
-      "signingFailedCertificateStore": "Úložiště certifikátů dokument nepodepsalo. Zkuste to znovu.",
+      "signingFailed": "Klíčenka dokument nepodepsala. Začněte podepisovat znovu v aplikaci stella.",
+      "signingFailedCertificateStore": "Úložiště certifikátů dokument nepodepsalo. Začněte podepisovat znovu v aplikaci stella.",
       "stampName": "Jméno držitele certifikátu nelze zobrazit ve viditelném razítku. Podepište znovu neviditelným podpisem.",
       "stampOverflow": "Text razítka se nevejde do jeho rámečku. Podepište znovu s větším razítkem nebo neviditelným podpisem.",
       "stampPlacement": "Razítko se nepodařilo umístit. Podepište znovu a umístěte ho znovu.",
       "startAgain": "Podepisování nemohlo pokračovat. Začněte podepisovat znovu v aplikaci stella.",
       "temporarilyUnavailable": "stella teď podepsání nedokončila. Zkuste to znovu.",
       "tokenNotPresent": "Čipová karta nebo token není připojen. Připojte ho a zkuste to znovu.",
-      "tokenSigningFailed": "Čipová karta nebo token dokument nepodepsal. Zkontrolujte, zda jsou připojené, a zkuste to znovu.",
-      "tokenTimeout": "Čipová karta nebo token neodpověděl včas. Zkuste to znovu.",
-      "tokenUnreadable": "Čipovou kartu nebo token se nepodařilo přečíst. Zkuste to znovu.",
+      "tokenSigningFailed": "Čipová karta nebo token dokument nepodepsal. Začněte podepisovat znovu v aplikaci stella.",
+      "tokenTimeout": "Čipová karta nebo token neodpověděl včas. Začněte podepisovat znovu v aplikaci stella.",
+      "tokenUnreadable": "Čipovou kartu nebo token se nepodařilo přečíst. Začněte podepisovat znovu v aplikaci stella.",
       "unsupportedAlgorithm": "Klíčem tohoto certifikátu nelze vytvořit podpis, který dokument vyžaduje. Zvolte jiný certifikát.",
       "wouldBreakSignatures": "Podepsáním tohoto PDF by přestaly platit podpisy, které už obsahuje, proto nebylo podepsáno."
     },
@@ -1176,6 +1176,7 @@
       "taken": "Zkratku {shortcut} používá jiná aplikace. Totéž nabízí nabídka Diktování u ikony aplikace stella.",
       "title": "Zkratka pro poslední diktát"
     },
+    "settingsUnread": "Vaše nastavení se nepodařilo načíst.",
     "shortcutTaken": "Zkratku {shortcut} používá jiná aplikace.",
     "sounds": {
       "description": "Přehrát krátký tichý zvuk, když nahrávání začne a když skončí.",
@@ -1255,7 +1256,7 @@
     "title": "Propojené složky"
   },
   "localMcp": {
-    "activityDescription": "Aplikace, které připojíte, mohou číst zaznamenané dny, názvy oken a spisy. V názvech se mohou objevit jména klientů; hesla a čísla účtů se odstraňují.",
+    "activityDescription": "Aplikace, které připojíte, mohou číst zaznamenané dny, názvy oken a spisy. V názvech se mohou objevit jména klientů.",
     "activityTitle": "Sdílet časovou osu Aktivity",
     "configCopied": "Konfigurace zkopírována",
     "configDescription": "Přidejte tuto konfiguraci do Claude Desktop, Claude Code, Codex nebo Cursor, aby aplikace mohla číst data, která zde sdílíte.",
@@ -1620,7 +1621,7 @@
       "downloadProgress": "Staženo {percent} %",
       "downloading": "Stahuje se verze {version}. Po instalaci se aplikace stella desktop restartuje.",
       "install": "Nainstalovat a restartovat",
-      "installFailed": "Aktualizaci se nepodařilo nainstalovat. Ukončete aplikaci stella desktop, znovu ji otevřete a zkuste to ještě jednou.",
+      "installFailed": "Aktualizaci se nepodařilo nainstalovat. Zkuste to znovu.",
       "installInProgress": "Instaluje se aktualizace.",
       "installing": "Instaluje se verze {version}. Po dokončení se aplikace stella desktop restartuje.",
       "support": "Něco nefunguje? Napište naší podpoře: <email>{address}</email>",
@@ -1737,9 +1738,9 @@
       "load": "Okno se nepodařilo načíst. Zkuste to znovu.",
       "modelMissing": "Řečový model v tomto počítači není. Stáhněte si ho v Nastavení v části Diktování.",
       "start": "Přepis se nepodařilo spustit. Zkuste to znovu.",
-      "thisComputer": "Řečový model v tomto počítači nedokázal přepsat část nahrávky. Dosavadní text zůstává. Chcete-li získat zbytek, přepište nahrávku znovu.",
-      "tooLong": "Nahrávka je delší než 4 hodiny. Dosavadní text zůstává. Chcete-li přepsat zbytek, rozdělte nahrávku na kratší soubory.",
-      "unreadable": "Nahrávku se nepodařilo přečíst až do konce. Dosavadní text zůstává. Chcete-li získat zbytek, uložte nahrávku znovu z původní aplikace."
+      "thisComputer": "Řečový model v tomto počítači nedokázal přepsat část nahrávky. Dosavadní text zůstává.",
+      "tooLong": "Nahrávka je delší než 4 hodiny. Dosavadní text zůstává.",
+      "unreadable": "Nahrávku se nepodařilo přečíst až do konce. Dosavadní text zůstává."
     },
     "history": {
       "actions": "Akce přepisu",
@@ -1788,7 +1789,7 @@
       "title": "Spis"
     },
     "matterFolder": {
-      "audioFailed": "Nahrávku se nepodařilo uložit do spisu. Můžete ji do spisu nahrát v aplikaci stella.",
+      "audioFailed": "Nahrávku se nepodařilo uložit do spisu.",
       "audioMissing": "Nahrávka už v tomto okně není otevřená, proto se do spisu neuložila.",
       "audioTooLarge": "Nahrávka je větší než {size}, proto se do spisu neuložila.",
       "cleanedDocxFileName": "{title} – upravený text.docx",

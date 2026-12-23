@@ -624,14 +624,14 @@
       "nativeConfirm": "Envoyer le texte brut des groupes sélectionnés à ce compte stella ?",
       "publish": "Envoyer des groupes à vos autres appareils",
       "receive": "Groupes sur vos autres appareils",
-      "remove": "Supprimer des groupes de vos autres appareils",
+      "remove": "Supprimer les groupes de vos autres appareils",
       "removeDescription": "Supprimer les groupes que vous avez envoyés pour cette organisation ? Vos clips sur cet ordinateur sont conservés.",
       "removeFailed": "Impossible de supprimer les groupes envoyés. Réessayez.",
       "removed": "Les groupes envoyés ont été supprimés.",
       "scope": "Seul le texte brut des groupes sélectionnés est partagé avec les appareils connectés à ce compte et à cette organisation dans stella. Les fichiers, les images et le texte mis en forme restent ici.",
       "snapshot": "Les groupes que vous avez envoyés auparavant seront remplacés. Les modifications ultérieures ne sont pas envoyées d’elles-mêmes.",
       "unavailable": "Aucun groupe n’a encore été envoyé.",
-      "unlockFailed": "Impossible de charger les groupes envoyés. Envoyez-les à nouveau depuis l’ordinateur sur lequel ils se trouvent."
+      "unlockFailed": "Impossible de charger les groupes envoyés. Rouvrez cette boîte de dialogue pour réessayer."
     },
     "plainText": "Texte brut",
     "plainTextPreview": "Aperçu en texte brut",
@@ -784,10 +784,10 @@
       "keyNotFound": "La clé privée du certificat est introuvable. Choisissez un autre certificat.",
       "keychainLocked": "Votre trousseau est verrouillé. Déverrouillez-le, puis réessayez.",
       "keychainLockedCertificateStore": "Votre magasin de certificats est verrouillé. Déverrouillez-le et réessayez.",
-      "keychainTimeout": "Votre trousseau n’a pas répondu à temps. Réessayez.",
-      "keychainTimeoutCertificateStore": "Votre magasin de certificats n’a pas répondu à temps. Réessayez.",
-      "keychainUnavailable": "Votre trousseau n’a pas pu être lu. Vérifiez qu’il est déverrouillé, puis réessayez.",
-      "keychainUnavailableCertificateStore": "Votre magasin de certificats n’a pas pu être lu. Redémarrez votre ordinateur, puis réessayez.",
+      "keychainTimeout": "Votre trousseau n’a pas répondu à temps. Relancez la signature dans stella.",
+      "keychainTimeoutCertificateStore": "Votre magasin de certificats n’a pas répondu à temps. Relancez la signature dans stella.",
+      "keychainUnavailable": "Votre trousseau n’a pas pu être lu. Relancez la signature dans stella.",
+      "keychainUnavailableCertificateStore": "Votre magasin de certificats n’a pas pu être lu. Relancez la signature dans stella.",
       "networkUnreachable": "stella est injoignable. Vérifiez votre connexion, puis réessayez.",
       "permissionRevoked": "Vous n’avez plus l’autorisation de modifier ce document.",
       "pinIncorrect": "Le code PIN ou le mot de passe n’a pas été accepté. Réessayez.",
@@ -796,17 +796,17 @@
       "responseUnreadable": "stella a envoyé une réponse que cette app ne peut pas lire. Mettez l’app à jour, puis réessayez.",
       "sessionEnded": "Cette session de signature est terminée. Relancez la signature dans stella.",
       "signatureInvalid": "La signature ne correspond pas au certificat. Réessayez ou choisissez un autre certificat.",
-      "signingFailed": "Le trousseau n’a pas signé le document. Réessayez.",
-      "signingFailedCertificateStore": "Le magasin de certificats n’a pas signé le document. Réessayez.",
+      "signingFailed": "Le trousseau n’a pas signé le document. Relancez la signature dans stella.",
+      "signingFailedCertificateStore": "Le magasin de certificats n’a pas signé le document. Relancez la signature dans stella.",
       "stampName": "Le nom du titulaire du certificat ne peut pas figurer dans un cachet visible. Signez à nouveau avec une signature invisible.",
       "stampOverflow": "Le texte du cachet ne tient pas dans son cadre. Signez à nouveau avec un cachet plus grand ou une signature invisible.",
       "stampPlacement": "Le cachet n’a pas pu être placé. Signez à nouveau et replacez-le.",
       "startAgain": "La signature n’a pas pu se poursuivre. Relancez la signature dans stella.",
       "temporarilyUnavailable": "stella n’a pas pu terminer la signature pour le moment. Réessayez.",
       "tokenNotPresent": "La carte à puce ou le jeton n’est pas connecté. Connectez-le, puis réessayez.",
-      "tokenSigningFailed": "La carte à puce ou le jeton n’a pas signé le document. Vérifiez qu’il est connecté, puis réessayez.",
-      "tokenTimeout": "La carte à puce ou le jeton n’a pas répondu à temps. Réessayez.",
-      "tokenUnreadable": "La carte à puce ou le jeton n’a pas pu être lu. Réessayez.",
+      "tokenSigningFailed": "La carte à puce ou le jeton n’a pas signé le document. Relancez la signature dans stella.",
+      "tokenTimeout": "La carte à puce ou le jeton n’a pas répondu à temps. Relancez la signature dans stella.",
+      "tokenUnreadable": "La carte à puce ou le jeton n’a pas pu être lu. Relancez la signature dans stella.",
       "unsupportedAlgorithm": "La clé de ce certificat ne peut pas produire la signature que ce document exige. Choisissez un autre certificat.",
       "wouldBreakSignatures": "Signer ce PDF invaliderait les signatures qu’il contient déjà ; il n’a donc pas été signé."
     },
@@ -1176,6 +1176,7 @@
       "taken": "Une autre app utilise {shortcut}. Le menu Dicter de l’icône stella propose la même chose.",
       "title": "Raccourci pour la dernière dictée"
     },
+    "settingsUnread": "Impossible de charger vos paramètres.",
     "shortcutTaken": "Une autre application utilise {shortcut}.",
     "sounds": {
       "description": "Émettre un son bref et discret au début et à la fin de l’enregistrement.",
@@ -1255,7 +1256,7 @@
     "title": "Dossiers liés"
   },
   "localMcp": {
-    "activityDescription": "Les applications que vous connectez peuvent lire les journées enregistrées, les titres de fenêtres et les dossiers. Les titres peuvent nommer des clients ; les mots de passe et les numéros de compte sont supprimés.",
+    "activityDescription": "Les applications que vous connectez peuvent lire les journées enregistrées, les titres de fenêtres et les dossiers. Les titres peuvent nommer des clients.",
     "activityTitle": "Partager la chronologie d'Activité",
     "configCopied": "Configuration copiée",
     "configDescription": "Ajoutez ceci dans Claude Desktop, Claude Code, Codex ou Cursor pour qu’il puisse lire les données que vous partagez ici.",
@@ -1620,7 +1621,7 @@
       "downloadProgress": "{percent} % téléchargés",
       "downloading": "Téléchargement de la version {version}. stella desktop redémarrera une fois l'installation terminée.",
       "install": "Installer et redémarrer",
-      "installFailed": "Impossible d'installer la mise à jour. Quittez stella desktop, ouvrez-le à nouveau et réessayez.",
+      "installFailed": "Impossible d'installer la mise à jour. Réessayez.",
       "installInProgress": "Une mise à jour est en cours d’installation.",
       "installing": "Installation de la version {version}. stella desktop redémarrera une fois l'installation terminée.",
       "support": "Quelque chose ne va pas ? Écrivez à notre support : <email>{address}</email>",
@@ -1737,9 +1738,9 @@
       "load": "Cette fenêtre n’a pas pu se charger. Réessayez.",
       "modelMissing": "Le modèle vocal n’est pas sur cet ordinateur. Téléchargez-le dans Paramètres, sous Dictée.",
       "start": "Impossible de lancer la transcription. Réessayez.",
-      "thisComputer": "Le modèle vocal de cet ordinateur n’a pas pu transcrire une partie de l’enregistrement. Le texte obtenu jusqu’ici est conservé. Pour obtenir le reste, transcrivez à nouveau l’enregistrement.",
-      "tooLong": "L’enregistrement dure plus de 4 heures. Le texte obtenu jusqu’ici est conservé. Pour transcrire le reste, divisez l’enregistrement en fichiers plus courts.",
-      "unreadable": "L’enregistrement n’a pas pu être lu jusqu’au bout. Le texte obtenu jusqu’ici est conservé. Pour obtenir le reste, exportez à nouveau l’enregistrement."
+      "thisComputer": "Le modèle vocal de cet ordinateur n’a pas pu transcrire une partie de l’enregistrement. Le texte obtenu jusqu’ici est conservé.",
+      "tooLong": "L’enregistrement dure plus de 4 heures. Le texte obtenu jusqu’ici est conservé.",
+      "unreadable": "L’enregistrement n’a pas pu être lu jusqu’au bout. Le texte obtenu jusqu’ici est conservé."
     },
     "history": {
       "actions": "Actions sur la transcription",
@@ -1788,7 +1789,7 @@
       "title": "Dossier"
     },
     "matterFolder": {
-      "audioFailed": "Impossible d’enregistrer l’enregistrement dans le dossier. Vous pouvez le téléverser dans le dossier dans stella.",
+      "audioFailed": "Impossible d’enregistrer l’enregistrement dans le dossier.",
       "audioMissing": "L’enregistrement n’est plus ouvert dans cette fenêtre et n’a donc pas été enregistré dans le dossier.",
       "audioTooLarge": "L’enregistrement dépasse {size} et n’a donc pas été enregistré dans le dossier.",
       "cleanedDocxFileName": "{title} - texte révisé.docx",

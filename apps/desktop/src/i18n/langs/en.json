@@ -631,7 +631,7 @@
       "scope": "Only plain text from selected groups is shared with devices signed into this stella account and organization. Files, images and rich text stay here.",
       "snapshot": "This replaces the groups you sent before. Later changes are not sent on their own.",
       "unavailable": "No groups have been sent yet.",
-      "unlockFailed": "Couldn’t load the groups you sent. Send them again from the computer they are on."
+      "unlockFailed": "Couldn’t load the groups you sent. Reopen this dialog to try again."
     },
     "plainText": "Plain text",
     "plainTextPreview": "Plain text preview",
@@ -784,10 +784,10 @@
       "keyNotFound": "The certificate's private key could not be found. Choose another certificate.",
       "keychainLocked": "Your keychain is locked. Unlock it and try again.",
       "keychainLockedCertificateStore": "Your certificate store is locked. Unlock it and try again.",
-      "keychainTimeout": "Your keychain did not respond in time. Try again.",
-      "keychainTimeoutCertificateStore": "Your certificate store did not respond in time. Try again.",
-      "keychainUnavailable": "Your keychain could not be read. Check that it is unlocked, then try again.",
-      "keychainUnavailableCertificateStore": "Your certificate store could not be read. Restart your computer, then try again.",
+      "keychainTimeout": "Your keychain did not respond in time. Start signing again in stella.",
+      "keychainTimeoutCertificateStore": "Your certificate store did not respond in time. Start signing again in stella.",
+      "keychainUnavailable": "Your keychain could not be read. Start signing again in stella.",
+      "keychainUnavailableCertificateStore": "Your certificate store could not be read. Start signing again in stella.",
       "networkUnreachable": "stella could not be reached. Check your connection and try again.",
       "permissionRevoked": "You no longer have permission to change this document.",
       "pinIncorrect": "The PIN or password was not accepted. Try again.",
@@ -796,17 +796,17 @@
       "responseUnreadable": "stella sent a response this app could not read. Update the app and try again.",
       "sessionEnded": "This signing session has ended. Start signing again in stella.",
       "signatureInvalid": "The signature did not match the certificate. Try again or choose another certificate.",
-      "signingFailed": "The keychain did not sign the document. Try again.",
-      "signingFailedCertificateStore": "The certificate store did not sign the document. Try again.",
+      "signingFailed": "The keychain did not sign the document. Start signing again in stella.",
+      "signingFailedCertificateStore": "The certificate store did not sign the document. Start signing again in stella.",
       "stampName": "The certificate holder's name cannot be shown in a visible stamp. Sign again with an invisible signature.",
       "stampOverflow": "The stamp's text does not fit its box. Sign again with a larger stamp or an invisible signature.",
       "stampPlacement": "The stamp could not be placed. Sign again and place it anew.",
       "startAgain": "Signing could not continue. Start signing again in stella.",
       "temporarilyUnavailable": "stella could not finish signing just now. Try again.",
       "tokenNotPresent": "The smart card or token is not connected. Connect it and try again.",
-      "tokenSigningFailed": "The smart card or token did not sign the document. Check that it is connected, then try again.",
-      "tokenTimeout": "The smart card or token did not respond in time. Try again.",
-      "tokenUnreadable": "The smart card or token could not be read. Try again.",
+      "tokenSigningFailed": "The smart card or token did not sign the document. Start signing again in stella.",
+      "tokenTimeout": "The smart card or token did not respond in time. Start signing again in stella.",
+      "tokenUnreadable": "The smart card or token could not be read. Start signing again in stella.",
       "unsupportedAlgorithm": "This certificate's key cannot make the signature this document needs. Choose another certificate.",
       "wouldBreakSignatures": "Signing this PDF would invalidate the signatures it already has, so it was not signed."
     },
@@ -1176,6 +1176,7 @@
       "taken": "Another app is using {shortcut}. The Dictate menu of the stella icon offers the same.",
       "title": "Shortcut for the last dictation"
     },
+    "settingsUnread": "Your settings could not be loaded.",
     "shortcutTaken": "Another app is using {shortcut}.",
     "sounds": {
       "description": "Play a short, quiet sound when recording starts and when it stops.",
@@ -1255,7 +1256,7 @@
     "title": "Linked folders"
   },
   "localMcp": {
-    "activityDescription": "Apps you connect can read recorded days, window titles and matters. Titles can name clients; passwords and account numbers are removed.",
+    "activityDescription": "Apps you connect can read recorded days, window titles and matters. Titles can name clients.",
     "activityTitle": "Share Activity timeline",
     "configCopied": "Config copied",
     "configDescription": "Add this to Claude Desktop, Claude Code, Codex or Cursor so it can read the data you share here.",
@@ -1620,7 +1621,7 @@
       "downloadProgress": "{percent}% downloaded",
       "downloading": "Downloading version {version}. stella desktop restarts once it is installed.",
       "install": "Install and restart",
-      "installFailed": "The update could not be installed. Quit stella desktop, open it again and retry.",
+      "installFailed": "The update could not be installed. Try again.",
       "installInProgress": "An update is being installed.",
       "installing": "Installing version {version}. stella desktop restarts when it is done.",
       "support": "Something feels wrong? Email our support: <email>{address}</email>",
@@ -1737,9 +1738,9 @@
       "load": "This window could not load. Try again.",
       "modelMissing": "The speech model is not on this computer. Download it in Settings, under Dictation.",
       "start": "The transcription could not start. Try again.",
-      "thisComputer": "The speech model on this computer could not transcribe part of the recording. The text so far is kept. To get the rest, transcribe the recording again.",
-      "tooLong": "The recording is longer than 4 hours. The text so far is kept. To transcribe the rest, split the recording into shorter files.",
-      "unreadable": "The recording could not be read to the end. The text so far is kept. To get the rest, export the recording again."
+      "thisComputer": "The speech model on this computer could not transcribe part of the recording. The text so far is kept.",
+      "tooLong": "The recording is longer than 4 hours. The text so far is kept.",
+      "unreadable": "The recording could not be read to the end. The text so far is kept."
     },
     "history": {
       "actions": "Transcript actions",
@@ -1788,7 +1789,7 @@
       "title": "Matter"
     },
     "matterFolder": {
-      "audioFailed": "The recording could not be saved to the matter. You can upload it to the matter in stella.",
+      "audioFailed": "The recording could not be saved to the matter.",
       "audioMissing": "The recording is no longer open in this window, so it was not saved to the matter.",
       "audioTooLarge": "The recording is larger than {size}, so it was not saved to the matter.",
       "cleanedDocxFileName": "{title} cleaned up.docx",

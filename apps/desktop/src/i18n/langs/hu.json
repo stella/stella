@@ -631,7 +631,7 @@
       "scope": "Csak a kiválasztott csoportok egyszerű szövegét osztjuk meg azokkal az eszközökkel, amelyeken ebbe a stella-fiókba és szervezetbe jelentkezett be. A fájlok, a képek és a formázott szöveg itt maradnak.",
       "snapshot": "Ez felülírja a korábban elküldött csoportokat. A későbbi módosítások nem küldődnek el maguktól.",
       "unavailable": "Még nincs elküldött csoport.",
-      "unlockFailed": "Nem sikerült betölteni az elküldött csoportokat. Küldje el őket újra arról a számítógépről, amelyen vannak."
+      "unlockFailed": "Nem sikerült betölteni az elküldött csoportokat. Az újrapróbálkozáshoz nyissa meg újra ezt az ablakot."
     },
     "plainText": "Egyszerű szöveg",
     "plainTextPreview": "Egyszerű szöveges előnézet",
@@ -784,10 +784,10 @@
       "keyNotFound": "A tanúsítvány titkos kulcsa nem található. Válasszon másik tanúsítványt.",
       "keychainLocked": "A kulcskarika zárolva van. Oldja fel, majd próbálja újra.",
       "keychainLockedCertificateStore": "A tanúsítványtároló zárolva van. Oldja fel, és próbálja újra.",
-      "keychainTimeout": "A kulcskarika nem válaszolt időben. Próbálja újra.",
-      "keychainTimeoutCertificateStore": "A tanúsítványtároló nem válaszolt időben. Próbálja újra.",
-      "keychainUnavailable": "A kulcskarika nem olvasható. Ellenőrizze, hogy fel van-e oldva, majd próbálja újra.",
-      "keychainUnavailableCertificateStore": "A tanúsítványtárolót nem sikerült beolvasni. Indítsa újra a számítógépet, majd próbálja újra.",
+      "keychainTimeout": "A kulcskarika nem válaszolt időben. Indítsa újra az aláírást a stella alkalmazásban.",
+      "keychainTimeoutCertificateStore": "A tanúsítványtároló nem válaszolt időben. Indítsa újra az aláírást a stella alkalmazásban.",
+      "keychainUnavailable": "A kulcskarika nem olvasható. Indítsa újra az aláírást a stella alkalmazásban.",
+      "keychainUnavailableCertificateStore": "A tanúsítványtárolót nem sikerült beolvasni. Indítsa újra az aláírást a stella alkalmazásban.",
       "networkUnreachable": "A stella nem érhető el. Ellenőrizze a kapcsolatot, majd próbálja újra.",
       "permissionRevoked": "Már nincs jogosultsága a dokumentum módosításához.",
       "pinIncorrect": "A PIN-kódot vagy a jelszót nem fogadta el a rendszer. Próbálja újra.",
@@ -796,17 +796,17 @@
       "responseUnreadable": "A stella olyan választ küldött, amelyet ez az alkalmazás nem tud beolvasni. Frissítse az alkalmazást, majd próbálja újra.",
       "sessionEnded": "Ez az aláírási munkamenet véget ért. Indítsa újra az aláírást a stella alkalmazásban.",
       "signatureInvalid": "Az aláírás nem egyezik a tanúsítvánnyal. Próbálja újra, vagy válasszon másik tanúsítványt.",
-      "signingFailed": "A kulcskarika nem írta alá a dokumentumot. Próbálja újra.",
-      "signingFailedCertificateStore": "A tanúsítványtároló nem írta alá a dokumentumot. Próbálja újra.",
+      "signingFailed": "A kulcskarika nem írta alá a dokumentumot. Indítsa újra az aláírást a stella alkalmazásban.",
+      "signingFailedCertificateStore": "A tanúsítványtároló nem írta alá a dokumentumot. Indítsa újra az aláírást a stella alkalmazásban.",
       "stampName": "A tanúsítvány birtokosának neve nem jeleníthető meg látható bélyegzőben. Írja alá újra láthatatlan aláírással.",
       "stampOverflow": "A bélyegző szövege nem fér el a keretében. Írja alá újra nagyobb bélyegzővel vagy láthatatlan aláírással.",
       "stampPlacement": "A bélyegzőt nem sikerült elhelyezni. Írja alá újra, és helyezze el ismét.",
       "startAgain": "Az aláírás nem folytatható. Indítsa újra az aláírást a stella alkalmazásban.",
       "temporarilyUnavailable": "A stella most nem tudta befejezni az aláírást. Próbálja újra.",
       "tokenNotPresent": "Az intelligens kártya vagy a token nincs csatlakoztatva. Csatlakoztassa, majd próbálja újra.",
-      "tokenSigningFailed": "Az intelligens kártya vagy a token nem írta alá a dokumentumot. Ellenőrizze, hogy csatlakoztatva van-e, majd próbálja újra.",
-      "tokenTimeout": "Az intelligens kártya vagy a token nem válaszolt időben. Próbálja újra.",
-      "tokenUnreadable": "Az intelligens kártyát vagy a tokent nem sikerült beolvasni. Próbálja újra.",
+      "tokenSigningFailed": "Az intelligens kártya vagy a token nem írta alá a dokumentumot. Indítsa újra az aláírást a stella alkalmazásban.",
+      "tokenTimeout": "Az intelligens kártya vagy a token nem válaszolt időben. Indítsa újra az aláírást a stella alkalmazásban.",
+      "tokenUnreadable": "Az intelligens kártyát vagy a tokent nem sikerült beolvasni. Indítsa újra az aláírást a stella alkalmazásban.",
       "unsupportedAlgorithm": "Ennek a tanúsítványnak a kulcsával nem hozható létre a dokumentumhoz szükséges aláírás. Válasszon másik tanúsítványt.",
       "wouldBreakSignatures": "Az aláírás érvénytelenítené a PDF-ben már meglévő aláírásokat, ezért nem lett aláírva."
     },
@@ -1176,6 +1176,7 @@
       "taken": "Egy másik alkalmazás használja ezt: {shortcut}. A stella ikon Diktálás menüje ugyanezt kínálja.",
       "title": "Billentyűparancs az utolsó diktáláshoz"
     },
+    "settingsUnread": "A beállításokat nem sikerült betölteni.",
     "shortcutTaken": "Egy másik alkalmazás használja ezt: {shortcut}.",
     "sounds": {
       "description": "Rövid, halk hang lejátszása, amikor a felvétel elindul, és amikor véget ér.",
@@ -1255,7 +1256,7 @@
     "title": "Csatolt mappák"
   },
   "localMcp": {
-    "activityDescription": "A csatlakoztatott alkalmazások olvashatják a rögzített napokat, az ablakcímeket és az ügyeket. A címek ügyfeleket nevezhetnek meg; a jelszavakat és a számlaszámokat eltávolítjuk.",
+    "activityDescription": "A csatlakoztatott alkalmazások olvashatják a rögzített napokat, az ablakcímeket és az ügyeket. A címek ügyfeleket nevezhetnek meg.",
     "activityTitle": "Tevékenység idővonal megosztása",
     "configCopied": "Konfiguráció másolva",
     "configDescription": "Adja hozzá ezt a Claude Desktop, Claude Code, Codex vagy Cursor alkalmazáshoz, hogy olvashassa az itt megosztott adatokat.",
@@ -1620,7 +1621,7 @@
       "downloadProgress": "{percent}% letöltve",
       "downloading": "A(z) {version} verzió letöltése folyamatban. A stella desktop a telepítés után újraindul.",
       "install": "Telepítés és újraindítás",
-      "installFailed": "A frissítést nem sikerült telepíteni. Lépjen ki a stella desktop alkalmazásból, nyissa meg újra, és próbálja meg ismét.",
+      "installFailed": "A frissítést nem sikerült telepíteni. Próbálja újra.",
       "installInProgress": "Egy frissítés telepítése folyamatban van.",
       "installing": "A(z) {version} verzió telepítése folyamatban. A stella desktop ezután újraindul.",
       "support": "Valami nem stimmel? Írjon ügyfélszolgálatunknak: <email>{address}</email>",
@@ -1737,9 +1738,9 @@
       "load": "Az ablakot nem sikerült betölteni. Próbálja újra.",
       "modelMissing": "A beszédmodell nincs ezen a számítógépen. Töltse le a Beállítások Diktálás részében.",
       "start": "Az átírást nem sikerült elindítani. Próbálja újra.",
-      "thisComputer": "A számítógépen lévő beszédmodell nem tudta átírni a felvétel egy részét. Az eddigi szöveg megmarad. A többihez írassa át újra a felvételt.",
-      "tooLong": "A felvétel hosszabb 4 óránál. Az eddigi szöveg megmarad. A többi átírásához ossza a felvételt rövidebb fájlokra.",
-      "unreadable": "A felvételt nem sikerült végig beolvasni. Az eddigi szöveg megmarad. A többihez exportálja újra a felvételt."
+      "thisComputer": "A számítógépen lévő beszédmodell nem tudta átírni a felvétel egy részét. Az eddigi szöveg megmarad.",
+      "tooLong": "A felvétel hosszabb 4 óránál. Az eddigi szöveg megmarad.",
+      "unreadable": "A felvételt nem sikerült végig beolvasni. Az eddigi szöveg megmarad."
     },
     "history": {
       "actions": "Átirat műveletei",
@@ -1788,7 +1789,7 @@
       "title": "Ügy"
     },
     "matterFolder": {
-      "audioFailed": "A felvételt nem sikerült az ügybe menteni. A stella alkalmazásban feltöltheti az ügybe.",
+      "audioFailed": "A felvételt nem sikerült az ügybe menteni.",
       "audioMissing": "A felvétel már nincs megnyitva ebben az ablakban, ezért nem került az ügybe.",
       "audioTooLarge": "A felvétel nagyobb, mint {size}, ezért nem került az ügybe.",
       "cleanedDocxFileName": "{title} – szerkesztett szöveg.docx",

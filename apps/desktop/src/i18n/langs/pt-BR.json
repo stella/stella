@@ -631,7 +631,7 @@
       "scope": "Apenas o texto simples dos grupos selecionados é compartilhado com os dispositivos em que você entrou nesta conta e nesta organização do stella. Arquivos, imagens e texto formatado permanecem aqui.",
       "snapshot": "Isso substitui os grupos que você enviou antes. As alterações posteriores não são enviadas sozinhas.",
       "unavailable": "Nenhum grupo foi enviado ainda.",
-      "unlockFailed": "Não foi possível carregar os grupos que você enviou. Envie-os novamente pelo computador em que estão."
+      "unlockFailed": "Não foi possível carregar os grupos que você enviou. Abra esta janela de novo para tentar mais uma vez."
     },
     "plainText": "Texto simples",
     "plainTextPreview": "Prévia em texto simples",
@@ -784,10 +784,10 @@
       "keyNotFound": "A chave privada do certificado não foi encontrada. Escolha outro certificado.",
       "keychainLocked": "Seu conjunto de chaves está bloqueado. Desbloqueie-o e tente novamente.",
       "keychainLockedCertificateStore": "Seu repositório de certificados está bloqueado. Desbloqueie-o e tente novamente.",
-      "keychainTimeout": "Seu conjunto de chaves não respondeu a tempo. Tente novamente.",
-      "keychainTimeoutCertificateStore": "Seu repositório de certificados não respondeu a tempo. Tente novamente.",
-      "keychainUnavailable": "Não foi possível ler seu conjunto de chaves. Verifique se ele está desbloqueado e tente novamente.",
-      "keychainUnavailableCertificateStore": "Não foi possível ler seu repositório de certificados. Reinicie o computador e tente novamente.",
+      "keychainTimeout": "Seu conjunto de chaves não respondeu a tempo. Inicie a assinatura novamente na stella.",
+      "keychainTimeoutCertificateStore": "Seu repositório de certificados não respondeu a tempo. Inicie a assinatura novamente na stella.",
+      "keychainUnavailable": "Não foi possível ler seu conjunto de chaves. Inicie a assinatura novamente na stella.",
+      "keychainUnavailableCertificateStore": "Não foi possível ler seu repositório de certificados. Inicie a assinatura novamente na stella.",
       "networkUnreachable": "Não foi possível conectar à stella. Verifique sua conexão e tente novamente.",
       "permissionRevoked": "Você não tem mais permissão para alterar este documento.",
       "pinIncorrect": "O PIN ou a senha não foi aceito. Tente novamente.",
@@ -796,17 +796,17 @@
       "responseUnreadable": "A stella enviou uma resposta que este app não consegue ler. Atualize o app e tente novamente.",
       "sessionEnded": "Esta sessão de assinatura terminou. Inicie a assinatura novamente na stella.",
       "signatureInvalid": "A assinatura não corresponde ao certificado. Tente novamente ou escolha outro certificado.",
-      "signingFailed": "O conjunto de chaves não assinou o documento. Tente novamente.",
-      "signingFailedCertificateStore": "O repositório de certificados não assinou o documento. Tente novamente.",
+      "signingFailed": "O conjunto de chaves não assinou o documento. Inicie a assinatura novamente na stella.",
+      "signingFailedCertificateStore": "O repositório de certificados não assinou o documento. Inicie a assinatura novamente na stella.",
       "stampName": "O nome do titular do certificado não pode ser exibido em um carimbo visível. Assine novamente com uma assinatura invisível.",
       "stampOverflow": "O texto do carimbo não cabe na área dele. Assine novamente com um carimbo maior ou uma assinatura invisível.",
       "stampPlacement": "Não foi possível posicionar o carimbo. Assine novamente e posicione-o outra vez.",
       "startAgain": "A assinatura não pôde continuar. Inicie a assinatura novamente na stella.",
       "temporarilyUnavailable": "A stella não conseguiu concluir a assinatura agora. Tente novamente.",
       "tokenNotPresent": "O cartão inteligente ou token não está conectado. Conecte-o e tente novamente.",
-      "tokenSigningFailed": "O cartão inteligente ou token não assinou o documento. Verifique se ele está conectado e tente novamente.",
-      "tokenTimeout": "O cartão inteligente ou token não respondeu a tempo. Tente novamente.",
-      "tokenUnreadable": "Não foi possível ler o cartão inteligente ou token. Tente novamente.",
+      "tokenSigningFailed": "O cartão inteligente ou token não assinou o documento. Inicie a assinatura novamente na stella.",
+      "tokenTimeout": "O cartão inteligente ou token não respondeu a tempo. Inicie a assinatura novamente na stella.",
+      "tokenUnreadable": "Não foi possível ler o cartão inteligente ou token. Inicie a assinatura novamente na stella.",
       "unsupportedAlgorithm": "A chave deste certificado não consegue criar a assinatura que este documento exige. Escolha outro certificado.",
       "wouldBreakSignatures": "Assinar este PDF invalidaria as assinaturas que ele já tem, por isso ele não foi assinado."
     },
@@ -1176,6 +1176,7 @@
       "taken": "Outro app está usando {shortcut}. O menu Ditar do ícone do stella oferece o mesmo.",
       "title": "Atalho para o último ditado"
     },
+    "settingsUnread": "Não foi possível carregar suas configurações.",
     "shortcutTaken": "Outro aplicativo está usando {shortcut}.",
     "sounds": {
       "description": "Tocar um som curto e discreto quando a gravação começa e quando termina.",
@@ -1255,7 +1256,7 @@
     "title": "Pastas vinculadas"
   },
   "localMcp": {
-    "activityDescription": "Os aplicativos que você conectar podem ler os dias registrados, os títulos de janelas e os casos. Os títulos podem citar clientes; senhas e números de conta são removidos.",
+    "activityDescription": "Os aplicativos que você conectar podem ler os dias registrados, os títulos de janelas e os casos. Os títulos podem citar clientes.",
     "activityTitle": "Compartilhar linha do tempo de Atividade",
     "configCopied": "Configuração copiada",
     "configDescription": "Adicione isto no Claude Desktop, Claude Code, Codex ou Cursor para que ele possa ler os dados que você compartilhar aqui.",
@@ -1620,7 +1621,7 @@
       "downloadProgress": "{percent}% baixado",
       "downloading": "Baixando a versão {version}. O stella desktop será reiniciado após a instalação.",
       "install": "Instalar e reiniciar",
-      "installFailed": "Não foi possível instalar a atualização. Encerre o stella desktop, abra-o novamente e tente outra vez.",
+      "installFailed": "Não foi possível instalar a atualização. Tente novamente.",
       "installInProgress": "Uma atualização está sendo instalada.",
       "installing": "Instalando a versão {version}. O stella desktop será reiniciado ao terminar.",
       "support": "Algo parece errado? Envie um e-mail para o nosso suporte: <email>{address}</email>",
@@ -1737,9 +1738,9 @@
       "load": "Não foi possível carregar esta janela. Tente novamente.",
       "modelMissing": "O modelo de voz não está neste computador. Baixe-o em Configurações, em Ditado.",
       "start": "Não foi possível iniciar a transcrição. Tente novamente.",
-      "thisComputer": "O modelo de voz deste computador não conseguiu transcrever parte da gravação. O texto obtido até agora foi mantido. Para obter o restante, transcreva a gravação novamente.",
-      "tooLong": "A gravação tem mais de 4 horas. O texto obtido até agora foi mantido. Para transcrever o restante, divida a gravação em arquivos menores.",
-      "unreadable": "Não foi possível ler a gravação até o fim. O texto obtido até agora foi mantido. Para obter o restante, exporte a gravação novamente."
+      "thisComputer": "O modelo de voz deste computador não conseguiu transcrever parte da gravação. O texto obtido até agora foi mantido.",
+      "tooLong": "A gravação tem mais de 4 horas. O texto obtido até agora foi mantido.",
+      "unreadable": "Não foi possível ler a gravação até o fim. O texto obtido até agora foi mantido."
     },
     "history": {
       "actions": "Ações da transcrição",
@@ -1788,7 +1789,7 @@
       "title": "Caso"
     },
     "matterFolder": {
-      "audioFailed": "Não foi possível salvar a gravação no caso. Você pode enviá-la ao caso na stella.",
+      "audioFailed": "Não foi possível salvar a gravação no caso.",
       "audioMissing": "A gravação não está mais aberta nesta janela, por isso não foi salva no caso.",
       "audioTooLarge": "A gravação é maior que {size}, por isso não foi salva no caso.",
       "cleanedDocxFileName": "{title} - texto revisado.docx",

@@ -913,9 +913,9 @@ const escapePattern = (text: string) =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 /** The button names carry their shortcut hint after the label. */
 const acceptName = (messages: Messages) =>
-  new RegExp(`^${escapePattern(messages.activity.accept)}`, "u");
+  new RegExp(`^${escapePattern(messages.activity.review.createEntry)}`, "u");
 const rejectName = (messages: Messages) =>
-  new RegExp(`^${escapePattern(messages.activity.reject)}`, "u");
+  new RegExp(`^${escapePattern(messages.onboarding.skip)}`, "u");
 
 const suggestionCard = (page: Page, matter: string) =>
   page.getByRole("region", { name: matter, exact: true });

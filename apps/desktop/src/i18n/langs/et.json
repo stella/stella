@@ -631,7 +631,7 @@
       "scope": "Seadmetega, kus olete sisse logitud samale stella kontole ja samasse organisatsiooni, jagatakse ainult valitud rühmade lihtteksti. Failid, pildid ja vormindatud tekst jäävad siia.",
       "snapshot": "See asendab varem saadetud rühmad. Hilisemaid muudatusi iseenesest ei saadeta.",
       "unavailable": "Ühtegi rühma pole veel saadetud.",
-      "unlockFailed": "Saadetud rühmi ei saanud laadida. Saatke need uuesti arvutist, kus need asuvad."
+      "unlockFailed": "Saadetud rühmi ei saanud laadida. Uuesti proovimiseks avage see dialoogiaken uuesti."
     },
     "plainText": "Lihttekst",
     "plainTextPreview": "Lihtteksti eelvaade",
@@ -784,10 +784,10 @@
       "keyNotFound": "Sertifikaadi privaatvõtit ei leitud. Valige mõni teine sertifikaat.",
       "keychainLocked": "Teie võtmehoidla on lukus. Avage see ja proovige uuesti.",
       "keychainLockedCertificateStore": "Teie sertifikaadisalv on lukus. Avage see ja proovige uuesti.",
-      "keychainTimeout": "Teie võtmehoidla ei vastanud õigel ajal. Proovige uuesti.",
-      "keychainTimeoutCertificateStore": "Sertifikaadisalv ei vastanud õigel ajal. Proovige uuesti.",
-      "keychainUnavailable": "Teie võtmehoidlat ei õnnestunud lugeda. Kontrollige, et see oleks avatud, ja proovige uuesti.",
-      "keychainUnavailableCertificateStore": "Sertifikaadisalve ei õnnestunud lugeda. Taaskäivitage arvuti ja proovige uuesti.",
+      "keychainTimeout": "Teie võtmehoidla ei vastanud õigel ajal. Alustage allkirjastamist rakenduses stella uuesti.",
+      "keychainTimeoutCertificateStore": "Sertifikaadisalv ei vastanud õigel ajal. Alustage allkirjastamist rakenduses stella uuesti.",
+      "keychainUnavailable": "Teie võtmehoidlat ei õnnestunud lugeda. Alustage allkirjastamist rakenduses stella uuesti.",
+      "keychainUnavailableCertificateStore": "Sertifikaadisalve ei õnnestunud lugeda. Alustage allkirjastamist rakenduses stella uuesti.",
       "networkUnreachable": "Rakendusega stella ei saa ühendust. Kontrollige ühendust ja proovige uuesti.",
       "permissionRevoked": "Teil pole enam õigust seda dokumenti muuta.",
       "pinIncorrect": "PIN-koodi või parooli ei aktsepteeritud. Proovige uuesti.",
@@ -796,17 +796,17 @@
       "responseUnreadable": "stella saatis vastuse, mida see rakendus lugeda ei oska. Uuendage rakendust ja proovige uuesti.",
       "sessionEnded": "See allkirjastamise seanss on lõppenud. Alustage allkirjastamist rakenduses stella uuesti.",
       "signatureInvalid": "Allkiri ei vasta sertifikaadile. Proovige uuesti või valige mõni teine sertifikaat.",
-      "signingFailed": "Võtmehoidla ei allkirjastanud dokumenti. Proovige uuesti.",
-      "signingFailedCertificateStore": "Sertifikaadisalv ei allkirjastanud dokumenti. Proovige uuesti.",
+      "signingFailed": "Võtmehoidla ei allkirjastanud dokumenti. Alustage allkirjastamist rakenduses stella uuesti.",
+      "signingFailedCertificateStore": "Sertifikaadisalv ei allkirjastanud dokumenti. Alustage allkirjastamist rakenduses stella uuesti.",
       "stampName": "Sertifikaadi omaniku nime ei saa nähtavas templis näidata. Allkirjastage uuesti nähtamatu allkirjaga.",
       "stampOverflow": "Templi tekst ei mahu oma kasti. Allkirjastage uuesti suurema templi või nähtamatu allkirjaga.",
       "stampPlacement": "Templit ei õnnestunud paigutada. Allkirjastage uuesti ja paigutage see uuesti.",
       "startAgain": "Allkirjastamist ei saanud jätkata. Alustage allkirjastamist rakenduses stella uuesti.",
       "temporarilyUnavailable": "stella ei saanud allkirjastamist praegu lõpetada. Proovige uuesti.",
       "tokenNotPresent": "Kiipkaart või turvavõti pole ühendatud. Ühendage see ja proovige uuesti.",
-      "tokenSigningFailed": "Kiipkaart või turvavõti ei allkirjastanud dokumenti. Kontrollige, et see oleks ühendatud, ja proovige uuesti.",
-      "tokenTimeout": "Kiipkaart või turvavõti ei vastanud õigel ajal. Proovige uuesti.",
-      "tokenUnreadable": "Kiipkaarti või turvavõtit ei õnnestunud lugeda. Proovige uuesti.",
+      "tokenSigningFailed": "Kiipkaart või turvavõti ei allkirjastanud dokumenti. Alustage allkirjastamist rakenduses stella uuesti.",
+      "tokenTimeout": "Kiipkaart või turvavõti ei vastanud õigel ajal. Alustage allkirjastamist rakenduses stella uuesti.",
+      "tokenUnreadable": "Kiipkaarti või turvavõtit ei õnnestunud lugeda. Alustage allkirjastamist rakenduses stella uuesti.",
       "unsupportedAlgorithm": "Selle sertifikaadi võtmega ei saa luua allkirja, mida see dokument nõuab. Valige mõni teine sertifikaat.",
       "wouldBreakSignatures": "Selle PDF-i allkirjastamine muudaks selles juba olevad allkirjad kehtetuks, seega seda ei allkirjastatud."
     },
@@ -1176,6 +1176,7 @@
       "taken": "Teine rakendus kasutab kiirklahvi {shortcut}. stella ikooni menüü Dikteerimine pakub sama.",
       "title": "Viimase dikteeringu kiirklahv"
     },
+    "settingsUnread": "Teie seadeid ei saanud laadida.",
     "shortcutTaken": "{shortcut} on teise rakenduse kasutuses.",
     "sounds": {
       "description": "Esita lühike vaikne heli, kui salvestamine algab ja kui see lõpeb.",
@@ -1255,7 +1256,7 @@
     "title": "Lingitud kaustad"
   },
   "localMcp": {
-    "activityDescription": "Teie ühendatud rakendused saavad lugeda salvestatud päevi, akende pealkirju ja toimikuid. Pealkirjades võib olla klientide nimesid; paroolid ja kontonumbrid eemaldatakse.",
+    "activityDescription": "Teie ühendatud rakendused saavad lugeda salvestatud päevi, akende pealkirju ja toimikuid. Pealkirjades võib olla klientide nimesid.",
     "activityTitle": "Jaga Tegevuse ajajoont",
     "configCopied": "Seadistus kopeeritud",
     "configDescription": "Lisage see Claude Desktopi, Claude Code'i, Codexisse või Cursorisse, et see saaks lugeda siin jagatud andmeid.",
@@ -1620,7 +1621,7 @@
       "downloadProgress": "{percent}% alla laaditud",
       "downloading": "Laaditakse alla versiooni {version}. Pärast installimist taaskäivitub stella desktop.",
       "install": "Installi ja taaskäivita",
-      "installFailed": "Värskendust ei saanud installida. Sulgege stella desktop, avage see uuesti ja proovige veel kord.",
+      "installFailed": "Värskendust ei saanud installida. Proovige uuesti.",
       "installInProgress": "Värskendust installitakse.",
       "installing": "Installitakse versiooni {version}. Seejärel taaskäivitub stella desktop.",
       "support": "Midagi on valesti? Kirjutage meie toele: <email>{address}</email>",
@@ -1737,9 +1738,9 @@
       "load": "Seda akent ei õnnestunud laadida. Proovige uuesti.",
       "modelMissing": "Kõnemudelit pole selles arvutis. Laadige see seadetes jaotises Dikteerimine alla.",
       "start": "Transkribeerimist ei õnnestunud alustada. Proovige uuesti.",
-      "thisComputer": "Selle arvuti kõnemudel ei suutnud osa salvestisest transkribeerida. Seni saadud tekst jääb alles. Ülejäänu saamiseks transkribeerige salvestis uuesti.",
-      "tooLong": "Salvestis on pikem kui 4 tundi. Seni saadud tekst jääb alles. Ülejäänu transkribeerimiseks jagage salvestis lühemateks failideks.",
-      "unreadable": "Salvestist ei õnnestunud lõpuni lugeda. Seni saadud tekst jääb alles. Ülejäänu saamiseks eksportige salvestis uuesti."
+      "thisComputer": "Selle arvuti kõnemudel ei suutnud osa salvestisest transkribeerida. Seni saadud tekst jääb alles.",
+      "tooLong": "Salvestis on pikem kui 4 tundi. Seni saadud tekst jääb alles.",
+      "unreadable": "Salvestist ei õnnestunud lõpuni lugeda. Seni saadud tekst jääb alles."
     },
     "history": {
       "actions": "Transkriptsiooni toimingud",
@@ -1788,7 +1789,7 @@
       "title": "Toimik"
     },
     "matterFolder": {
-      "audioFailed": "Salvestist ei õnnestunud toimikusse salvestada. Saate selle rakenduses stella toimikusse üles laadida.",
+      "audioFailed": "Salvestist ei õnnestunud toimikusse salvestada.",
       "audioMissing": "Salvestis pole selles aknas enam avatud, seega seda toimikusse ei salvestatud.",
       "audioTooLarge": "Salvestis on suurem kui {size}, seega seda toimikusse ei salvestatud.",
       "cleanedDocxFileName": "{title} – toimetatud tekst.docx",

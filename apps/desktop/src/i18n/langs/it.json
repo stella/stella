@@ -631,7 +631,7 @@
       "scope": "Solo il testo semplice dei gruppi selezionati viene condiviso con i dispositivi su cui hai effettuato l’accesso a questo account e a questa organizzazione in stella. I file, le immagini e il testo formattato rimangono qui.",
       "snapshot": "Verranno sostituiti i gruppi che hai inviato in precedenza. Le modifiche successive non vengono inviate da sole.",
       "unavailable": "Non è ancora stato inviato nessun gruppo.",
-      "unlockFailed": "Impossibile caricare i gruppi inviati. Inviali di nuovo dal computer su cui si trovano."
+      "unlockFailed": "Impossibile caricare i gruppi inviati. Riapri questa finestra per riprovare."
     },
     "plainText": "Testo semplice",
     "plainTextPreview": "Anteprima del testo semplice",
@@ -784,10 +784,10 @@
       "keyNotFound": "Non è stato possibile trovare la chiave privata del certificato. Scegli un altro certificato.",
       "keychainLocked": "Il Portachiavi è bloccato. Sbloccalo e riprova.",
       "keychainLockedCertificateStore": "L’archivio certificati è bloccato. Sbloccalo e riprova.",
-      "keychainTimeout": "Il Portachiavi non ha risposto in tempo. Riprova.",
-      "keychainTimeoutCertificateStore": "L’archivio certificati non ha risposto in tempo. Riprova.",
-      "keychainUnavailable": "Non è stato possibile leggere il Portachiavi. Controlla che sia sbloccato, poi riprova.",
-      "keychainUnavailableCertificateStore": "Non è stato possibile leggere l’archivio certificati. Riavvia il computer, poi riprova.",
+      "keychainTimeout": "Il Portachiavi non ha risposto in tempo. Avvia di nuovo la firma in stella.",
+      "keychainTimeoutCertificateStore": "L’archivio certificati non ha risposto in tempo. Avvia di nuovo la firma in stella.",
+      "keychainUnavailable": "Non è stato possibile leggere il Portachiavi. Avvia di nuovo la firma in stella.",
+      "keychainUnavailableCertificateStore": "Non è stato possibile leggere l’archivio certificati. Avvia di nuovo la firma in stella.",
       "networkUnreachable": "Non è stato possibile raggiungere stella. Controlla la connessione e riprova.",
       "permissionRevoked": "Non hai più il permesso di modificare questo documento.",
       "pinIncorrect": "Il PIN o la password non sono stati accettati. Riprova.",
@@ -796,17 +796,17 @@
       "responseUnreadable": "stella ha inviato una risposta che questa app non è riuscita a leggere. Aggiorna l’app e riprova.",
       "sessionEnded": "Questa sessione di firma è terminata. Avvia di nuovo la firma in stella.",
       "signatureInvalid": "La firma non corrisponde al certificato. Riprova o scegli un altro certificato.",
-      "signingFailed": "Il Portachiavi non ha firmato il documento. Riprova.",
-      "signingFailedCertificateStore": "L’archivio certificati non ha firmato il documento. Riprova.",
+      "signingFailed": "Il Portachiavi non ha firmato il documento. Avvia di nuovo la firma in stella.",
+      "signingFailedCertificateStore": "L’archivio certificati non ha firmato il documento. Avvia di nuovo la firma in stella.",
       "stampName": "Il nome del titolare del certificato non può essere mostrato in un timbro visibile. Firma di nuovo con una firma invisibile.",
       "stampOverflow": "Il testo del timbro non entra nel suo riquadro. Firma di nuovo con un timbro più grande o con una firma invisibile.",
       "stampPlacement": "Non è stato possibile posizionare il timbro. Firma di nuovo e posizionalo da capo.",
       "startAgain": "Non è stato possibile proseguire con la firma. Avvia di nuovo la firma in stella.",
       "temporarilyUnavailable": "stella non ha potuto completare la firma in questo momento. Riprova.",
       "tokenNotPresent": "La smart card o il token non è connesso. Connettilo e riprova.",
-      "tokenSigningFailed": "La smart card o il token non ha firmato il documento. Controlla che sia collegato, poi riprova.",
-      "tokenTimeout": "La smart card o il token non ha risposto in tempo. Riprova.",
-      "tokenUnreadable": "Non è stato possibile leggere la smart card o il token. Riprova.",
+      "tokenSigningFailed": "La smart card o il token non ha firmato il documento. Avvia di nuovo la firma in stella.",
+      "tokenTimeout": "La smart card o il token non ha risposto in tempo. Avvia di nuovo la firma in stella.",
+      "tokenUnreadable": "Non è stato possibile leggere la smart card o il token. Avvia di nuovo la firma in stella.",
       "unsupportedAlgorithm": "La chiave di questo certificato non può produrre la firma richiesta da questo documento. Scegli un altro certificato.",
       "wouldBreakSignatures": "Firmare questo PDF invaliderebbe le firme che ha già, quindi non è stato firmato."
     },
@@ -1176,6 +1176,7 @@
       "taken": "Un’altra app sta usando {shortcut}. Lo stesso è disponibile nel menu Dettatura dell’icona di stella.",
       "title": "Scorciatoia da tastiera per l’ultima dettatura"
     },
+    "settingsUnread": "Non è stato possibile caricare le tue impostazioni.",
     "shortcutTaken": "Un’altra app sta usando {shortcut}.",
     "sounds": {
       "description": "Riproduci un suono breve e discreto all’avvio e all’arresto della registrazione.",
@@ -1255,7 +1256,7 @@
     "title": "Cartelle collegate"
   },
   "localMcp": {
-    "activityDescription": "Le app che colleghi possono leggere i giorni registrati, i titoli delle finestre e le pratiche. I titoli possono contenere nomi di clienti; password e numeri di conto vengono rimossi.",
+    "activityDescription": "Le app che colleghi possono leggere i giorni registrati, i titoli delle finestre e le pratiche. I titoli possono contenere nomi di clienti.",
     "activityTitle": "Condividi la cronologia di Activity",
     "configCopied": "Configurazione copiata",
     "configDescription": "Aggiungi questo a Claude Desktop, Claude Code, Codex o Cursor perché possa leggere i dati che condividi qui.",
@@ -1620,7 +1621,7 @@
       "downloadProgress": "{percent}% scaricato",
       "downloading": "Download della versione {version} in corso. stella desktop si riavvia al termine dell’installazione.",
       "install": "Installa e riavvia",
-      "installFailed": "Non è stato possibile installare l’aggiornamento. Esci da stella desktop, riaprila e riprova.",
+      "installFailed": "Non è stato possibile installare l’aggiornamento. Riprova.",
       "installInProgress": "È in corso l’installazione di un aggiornamento.",
       "installing": "Installazione della versione {version}. stella desktop si riavvia al termine.",
       "support": "Qualcosa non va? Scrivi alla nostra assistenza: <email>{address}</email>",
@@ -1737,9 +1738,9 @@
       "load": "Non è stato possibile caricare questa finestra. Riprova.",
       "modelMissing": "Il modello vocale non è presente su questo computer. Scaricalo in Impostazioni, sotto Dettatura.",
       "start": "Non è stato possibile avviare la trascrizione. Riprova.",
-      "thisComputer": "Il modello vocale su questo computer non è riuscito a trascrivere una parte della registrazione. Il testo ottenuto finora è stato conservato. Per ottenere il resto, trascrivi di nuovo la registrazione.",
-      "tooLong": "La registrazione supera le 4 ore. Il testo ottenuto finora è stato conservato. Per trascrivere il resto, dividi la registrazione in file più brevi.",
-      "unreadable": "Non è stato possibile leggere la registrazione fino alla fine. Il testo ottenuto finora è stato conservato. Per ottenere il resto, esporta di nuovo la registrazione."
+      "thisComputer": "Il modello vocale su questo computer non è riuscito a trascrivere una parte della registrazione. Il testo ottenuto finora è stato conservato.",
+      "tooLong": "La registrazione supera le 4 ore. Il testo ottenuto finora è stato conservato.",
+      "unreadable": "Non è stato possibile leggere la registrazione fino alla fine. Il testo ottenuto finora è stato conservato."
     },
     "history": {
       "actions": "Azioni della trascrizione",
@@ -1788,7 +1789,7 @@
       "title": "Pratica"
     },
     "matterFolder": {
-      "audioFailed": "Non è stato possibile salvare la registrazione nella pratica. Puoi caricarla nella pratica in stella.",
+      "audioFailed": "Non è stato possibile salvare la registrazione nella pratica.",
       "audioMissing": "La registrazione non è più aperta in questa finestra, quindi non è stata salvata nella pratica.",
       "audioTooLarge": "La registrazione supera {size}, quindi non è stata salvata nella pratica.",
       "cleanedDocxFileName": "{title} ripulito.docx",

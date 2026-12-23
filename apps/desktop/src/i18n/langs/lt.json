@@ -631,7 +631,7 @@
       "scope": "Su įrenginiais, kuriuose prisijungėte prie šios „stella“ paskyros ir organizacijos, bendrinamas tik pasirinktų grupių paprastasis tekstas. Failai, vaizdai ir formatuotas tekstas lieka čia.",
       "snapshot": "Bus pakeistos anksčiau išsiųstos grupės. Vėlesni pakeitimai savaime nesiunčiami.",
       "unavailable": "Dar neišsiųsta nė viena grupė.",
-      "unlockFailed": "Nepavyko įkelti išsiųstų grupių. Išsiųskite jas dar kartą iš kompiuterio, kuriame jos yra."
+      "unlockFailed": "Nepavyko įkelti išsiųstų grupių. Jei norite bandyti dar kartą, iš naujo atverkite šį langą."
     },
     "plainText": "Paprastas tekstas",
     "plainTextPreview": "Paprasto teksto peržiūra",
@@ -784,10 +784,10 @@
       "keyNotFound": "Sertifikato privačiojo rakto rasti nepavyko. Pasirinkite kitą sertifikatą.",
       "keychainLocked": "Jūsų raktinė užrakinta. Atrakinkite ją ir bandykite dar kartą.",
       "keychainLockedCertificateStore": "Sertifikatų saugykla užrakinta. Atrakinkite ją ir bandykite dar kartą.",
-      "keychainTimeout": "Jūsų raktinė laiku neatsakė. Bandykite dar kartą.",
-      "keychainTimeoutCertificateStore": "Sertifikatų saugykla laiku neatsakė. Bandykite dar kartą.",
-      "keychainUnavailable": "Jūsų raktinės nuskaityti nepavyko. Patikrinkite, ar ji atrakinta, tada bandykite dar kartą.",
-      "keychainUnavailableCertificateStore": "Nepavyko nuskaityti sertifikatų saugyklos. Iš naujo paleiskite kompiuterį, tada bandykite dar kartą.",
+      "keychainTimeout": "Jūsų raktinė laiku neatsakė. Pradėkite pasirašymą iš naujo programoje stella.",
+      "keychainTimeoutCertificateStore": "Sertifikatų saugykla laiku neatsakė. Pradėkite pasirašymą iš naujo programoje stella.",
+      "keychainUnavailable": "Jūsų raktinės nuskaityti nepavyko. Pradėkite pasirašymą iš naujo programoje stella.",
+      "keychainUnavailableCertificateStore": "Nepavyko nuskaityti sertifikatų saugyklos. Pradėkite pasirašymą iš naujo programoje stella.",
       "networkUnreachable": "Nepavyksta susisiekti su „stella“. Patikrinkite ryšį ir bandykite dar kartą.",
       "permissionRevoked": "Nebeturite teisės keisti šio dokumento.",
       "pinIncorrect": "PIN kodas arba slaptažodis nepriimtas. Bandykite dar kartą.",
@@ -796,17 +796,17 @@
       "responseUnreadable": "„stella“ atsiuntė atsakymą, kurio ši programa negali nuskaityti. Atnaujinkite programą ir bandykite dar kartą.",
       "sessionEnded": "Ši pasirašymo sesija baigėsi. Pradėkite pasirašymą „stella“ iš naujo.",
       "signatureInvalid": "Parašas neatitinka sertifikato. Bandykite dar kartą arba pasirinkite kitą sertifikatą.",
-      "signingFailed": "Raktinė dokumento nepasirašė. Bandykite dar kartą.",
-      "signingFailedCertificateStore": "Sertifikatų saugykla nepasirašė dokumento. Bandykite dar kartą.",
+      "signingFailed": "Raktinė dokumento nepasirašė. Pradėkite pasirašymą iš naujo programoje stella.",
+      "signingFailedCertificateStore": "Sertifikatų saugykla nepasirašė dokumento. Pradėkite pasirašymą iš naujo programoje stella.",
       "stampName": "Sertifikato savininko vardo negalima parodyti matomame spaude. Pasirašykite iš naujo nematomu parašu.",
       "stampOverflow": "Spaudo tekstas netelpa jo laukelyje. Pasirašykite iš naujo didesniu spaudu arba nematomu parašu.",
       "stampPlacement": "Spaudo padėti nepavyko. Pasirašykite iš naujo ir padėkite jį dar kartą.",
       "startAgain": "Pasirašymo tęsti nepavyko. Pradėkite pasirašymą „stella“ iš naujo.",
       "temporarilyUnavailable": "„stella“ šiuo metu nepavyko užbaigti pasirašymo. Bandykite dar kartą.",
       "tokenNotPresent": "Lustinė kortelė arba žetonas neprijungtas. Prijunkite jį ir bandykite dar kartą.",
-      "tokenSigningFailed": "Lustinė kortelė arba žetonas nepasirašė dokumento. Patikrinkite, ar įrenginys prijungtas, tada bandykite dar kartą.",
-      "tokenTimeout": "Lustinė kortelė arba žetonas laiku neatsakė. Bandykite dar kartą.",
-      "tokenUnreadable": "Nepavyko nuskaityti lustinės kortelės arba žetono. Bandykite dar kartą.",
+      "tokenSigningFailed": "Lustinė kortelė arba žetonas nepasirašė dokumento. Pradėkite pasirašymą iš naujo programoje stella.",
+      "tokenTimeout": "Lustinė kortelė arba žetonas laiku neatsakė. Pradėkite pasirašymą iš naujo programoje stella.",
+      "tokenUnreadable": "Nepavyko nuskaityti lustinės kortelės arba žetono. Pradėkite pasirašymą iš naujo programoje stella.",
       "unsupportedAlgorithm": "Šio sertifikato raktu negalima sukurti šiam dokumentui reikalingo parašo. Pasirinkite kitą sertifikatą.",
       "wouldBreakSignatures": "Pasirašius šį PDF, jame jau esantys parašai taptų negaliojantys, todėl jis nepasirašytas."
     },
@@ -1176,6 +1176,7 @@
       "taken": "Kita programa naudoja {shortcut}. stella piktogramos meniu Diktavimas siūlo tą patį.",
       "title": "Paskutinio diktavimo spartusis klavišas"
     },
+    "settingsUnread": "Nepavyko įkelti jūsų nustatymų.",
     "shortcutTaken": "{shortcut} naudoja kita programa.",
     "sounds": {
       "description": "Groti trumpą tylų garsą, kai įrašymas prasideda ir kai baigiasi.",
@@ -1255,7 +1256,7 @@
     "title": "Susieti aplankai"
   },
   "localMcp": {
-    "activityDescription": "Jūsų prijungtos programos gali skaityti įrašytas dienas, langų pavadinimus ir bylas. Pavadinimuose gali būti klientų vardų; slaptažodžiai ir sąskaitų numeriai pašalinami.",
+    "activityDescription": "Jūsų prijungtos programos gali skaityti įrašytas dienas, langų pavadinimus ir bylas. Pavadinimuose gali būti klientų vardų.",
     "activityTitle": "Bendrinti Veiklos laiko juostą",
     "configCopied": "Konfigūracija nukopijuota",
     "configDescription": "Pridėkite tai prie Claude Desktop, Claude Code, Codex arba Cursor, kad programa galėtų skaityti duomenis, kuriais čia dalijatės.",
@@ -1620,7 +1621,7 @@
       "downloadProgress": "Atsisiųsta {percent} %",
       "downloading": "Atsisiunčiama versija {version}. Įdiegus stella desktop pasileis iš naujo.",
       "install": "Įdiegti ir paleisti iš naujo",
-      "installFailed": "Naujinimo įdiegti nepavyko. Uždarykite stella desktop, atverkite ją iš naujo ir bandykite dar kartą.",
+      "installFailed": "Naujinimo įdiegti nepavyko. Bandykite dar kartą.",
       "installInProgress": "Diegiamas naujinimas.",
       "installing": "Diegiama versija {version}. Baigus stella desktop pasileis iš naujo.",
       "support": "Kažkas ne taip? Parašykite mūsų palaikymo komandai: <email>{address}</email>",
@@ -1737,9 +1738,9 @@
       "load": "Šio lango nepavyko įkelti. Bandykite dar kartą.",
       "modelMissing": "Kalbos modelio šiame kompiuteryje nėra. Atsisiųskite jį skiltyje Nustatymai, Diktavimas.",
       "start": "Nepavyko pradėti transkribavimo. Bandykite dar kartą.",
-      "thisComputer": "Šio kompiuterio kalbos modelis nepajėgė transkribuoti dalies įrašo. Iki šiol gautas tekstas išlieka. Norėdami gauti likusį tekstą, transkribuokite įrašą dar kartą.",
-      "tooLong": "Įrašas ilgesnis nei 4 valandos. Iki šiol gautas tekstas išlieka. Norėdami transkribuoti likusią dalį, padalykite įrašą į trumpesnius failus.",
-      "unreadable": "Įrašo nepavyko perskaityti iki galo. Iki šiol gautas tekstas išlieka. Norėdami gauti likusį tekstą, dar kartą eksportuokite įrašą."
+      "thisComputer": "Šio kompiuterio kalbos modelis nepajėgė transkribuoti dalies įrašo. Iki šiol gautas tekstas išlieka.",
+      "tooLong": "Įrašas ilgesnis nei 4 valandos. Iki šiol gautas tekstas išlieka.",
+      "unreadable": "Įrašo nepavyko perskaityti iki galo. Iki šiol gautas tekstas išlieka."
     },
     "history": {
       "actions": "Transkripcijos veiksmai",
@@ -1788,7 +1789,7 @@
       "title": "Byla"
     },
     "matterFolder": {
-      "audioFailed": "Nepavyko išsaugoti įrašo byloje. Galite įkelti jį į bylą programoje stella.",
+      "audioFailed": "Nepavyko išsaugoti įrašo byloje.",
       "audioMissing": "Įrašas šiame lange nebeatidarytas, todėl jis neišsaugotas byloje.",
       "audioTooLarge": "Įrašas didesnis nei {size}, todėl jis neišsaugotas byloje.",
       "cleanedDocxFileName": "{title} – sutvarkytas tekstas.docx",

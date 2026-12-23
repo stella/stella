@@ -631,7 +631,7 @@
       "scope": "Ar ierīcēm, kurās esat pierakstījies šajā stella kontā un organizācijā, tiek kopīgots tikai atlasīto grupu vienkāršais teksts. Faili, attēli un formatētais teksts paliek šeit.",
       "snapshot": "Tiks aizstātas iepriekš nosūtītās grupas. Turpmākās izmaiņas netiek nosūtītas pašas no sevis.",
       "unavailable": "Vēl neviena grupa nav nosūtīta.",
-      "unlockFailed": "Neizdevās ielādēt nosūtītās grupas. Nosūtiet tās vēlreiz no datora, kurā tās atrodas."
+      "unlockFailed": "Neizdevās ielādēt nosūtītās grupas. Lai mēģinātu vēlreiz, atkārtoti atveriet šo dialoglodziņu."
     },
     "plainText": "Vienkāršs teksts",
     "plainTextPreview": "Vienkārša teksta priekšskatījums",
@@ -784,10 +784,10 @@
       "keyNotFound": "Sertifikāta privātā atslēga netika atrasta. Izvēlieties citu sertifikātu.",
       "keychainLocked": "Jūsu atslēgu saišķis ir bloķēts. Atbloķējiet to un mēģiniet vēlreiz.",
       "keychainLockedCertificateStore": "Sertifikātu krātuve ir bloķēta. Atbloķējiet to un mēģiniet vēlreiz.",
-      "keychainTimeout": "Jūsu atslēgu saišķis laikus neatbildēja. Mēģiniet vēlreiz.",
-      "keychainTimeoutCertificateStore": "Sertifikātu krātuve neatbildēja laikā. Mēģiniet vēlreiz.",
-      "keychainUnavailable": "Jūsu atslēgu saišķi nevarēja nolasīt. Pārbaudiet, vai tas ir atbloķēts, un pēc tam mēģiniet vēlreiz.",
-      "keychainUnavailableCertificateStore": "Sertifikātu krātuvi neizdevās nolasīt. Restartējiet datoru un pēc tam mēģiniet vēlreiz.",
+      "keychainTimeout": "Jūsu atslēgu saišķis laikus neatbildēja. Sāciet parakstīšanu vēlreiz lietotnē stella.",
+      "keychainTimeoutCertificateStore": "Sertifikātu krātuve neatbildēja laikā. Sāciet parakstīšanu vēlreiz lietotnē stella.",
+      "keychainUnavailable": "Jūsu atslēgu saišķi nevarēja nolasīt. Sāciet parakstīšanu vēlreiz lietotnē stella.",
+      "keychainUnavailableCertificateStore": "Sertifikātu krātuvi neizdevās nolasīt. Sāciet parakstīšanu vēlreiz lietotnē stella.",
       "networkUnreachable": "Nevar sazināties ar stella. Pārbaudiet savienojumu un mēģiniet vēlreiz.",
       "permissionRevoked": "Jums vairs nav atļaujas mainīt šo dokumentu.",
       "pinIncorrect": "PIN kods vai parole netika pieņemta. Mēģiniet vēlreiz.",
@@ -796,17 +796,17 @@
       "responseUnreadable": "stella nosūtīja atbildi, ko šī lietotne nevar nolasīt. Atjauniniet lietotni un mēģiniet vēlreiz.",
       "sessionEnded": "Šī parakstīšanas sesija ir beigusies. Sāciet parakstīšanu stella no jauna.",
       "signatureInvalid": "Paraksts neatbilst sertifikātam. Mēģiniet vēlreiz vai izvēlieties citu sertifikātu.",
-      "signingFailed": "Atslēgu saišķis neparakstīja dokumentu. Mēģiniet vēlreiz.",
-      "signingFailedCertificateStore": "Sertifikātu krātuve neparakstīja dokumentu. Mēģiniet vēlreiz.",
+      "signingFailed": "Atslēgu saišķis neparakstīja dokumentu. Sāciet parakstīšanu vēlreiz lietotnē stella.",
+      "signingFailedCertificateStore": "Sertifikātu krātuve neparakstīja dokumentu. Sāciet parakstīšanu vēlreiz lietotnē stella.",
       "stampName": "Sertifikāta turētāja vārdu nevar parādīt redzamā zīmogā. Parakstiet vēlreiz ar neredzamu parakstu.",
       "stampOverflow": "Zīmoga teksts neietilpst tā rāmī. Parakstiet vēlreiz ar lielāku zīmogu vai neredzamu parakstu.",
       "stampPlacement": "Zīmogu neizdevās novietot. Parakstiet vēlreiz un novietojiet to no jauna.",
       "startAgain": "Parakstīšanu nevarēja turpināt. Sāciet parakstīšanu stella no jauna.",
       "temporarilyUnavailable": "stella pašlaik nevarēja pabeigt parakstīšanu. Mēģiniet vēlreiz.",
       "tokenNotPresent": "Viedkarte vai marķieris nav pievienots. Pievienojiet to un mēģiniet vēlreiz.",
-      "tokenSigningFailed": "Viedkarte vai marķieris neparakstīja dokumentu. Pārbaudiet, vai ierīce ir pievienota, un pēc tam mēģiniet vēlreiz.",
-      "tokenTimeout": "Viedkarte vai marķieris laikā neatbildēja. Mēģiniet vēlreiz.",
-      "tokenUnreadable": "Viedkarti vai marķieri neizdevās nolasīt. Mēģiniet vēlreiz.",
+      "tokenSigningFailed": "Viedkarte vai marķieris neparakstīja dokumentu. Sāciet parakstīšanu vēlreiz lietotnē stella.",
+      "tokenTimeout": "Viedkarte vai marķieris laikā neatbildēja. Sāciet parakstīšanu vēlreiz lietotnē stella.",
+      "tokenUnreadable": "Viedkarti vai marķieri neizdevās nolasīt. Sāciet parakstīšanu vēlreiz lietotnē stella.",
       "unsupportedAlgorithm": "Ar šī sertifikāta atslēgu nevar izveidot šim dokumentam vajadzīgo parakstu. Izvēlieties citu sertifikātu.",
       "wouldBreakSignatures": "Šī PDF parakstīšana padarītu nederīgus parakstus, kas tajā jau ir, tāpēc tas netika parakstīts."
     },
@@ -1176,6 +1176,7 @@
       "taken": "Cita lietotne izmanto {shortcut}. stella ikonas izvēlne Diktēšana piedāvā to pašu.",
       "title": "Pēdējā diktāta īsinājumtaustiņš"
     },
+    "settingsUnread": "Jūsu iestatījumus neizdevās ielādēt.",
     "shortcutTaken": "{shortcut} izmanto cita lietotne.",
     "sounds": {
       "description": "Atskaņot īsu, klusu skaņu, kad ieraksts sākas un kad tas beidzas.",
@@ -1255,7 +1256,7 @@
     "title": "Saistītās mapes"
   },
   "localMcp": {
-    "activityDescription": "Jūsu pievienotās lietotnes var lasīt ierakstītās dienas, logu nosaukumus un lietas. Nosaukumos var būt klientu vārdi; paroles un kontu numuri tiek noņemti.",
+    "activityDescription": "Jūsu pievienotās lietotnes var lasīt ierakstītās dienas, logu nosaukumus un lietas. Nosaukumos var būt klientu vārdi.",
     "activityTitle": "Kopīgot Aktivitātes laika joslu",
     "configCopied": "Konfigurācija nokopēta",
     "configDescription": "Pievienojiet to Claude Desktop, Claude Code, Codex vai Cursor, lai lietotne varētu lasīt datus, ko šeit kopīgojat.",
@@ -1620,7 +1621,7 @@
       "downloadProgress": "Lejupielādēti {percent}%",
       "downloading": "Notiek versijas {version} lejupielāde. Pēc instalēšanas stella desktop tiks restartēta.",
       "install": "Instalēt un restartēt",
-      "installFailed": "Atjauninājumu neizdevās instalēt. Aizveriet stella desktop, atveriet to no jauna un mēģiniet vēlreiz.",
+      "installFailed": "Atjauninājumu neizdevās instalēt. Mēģiniet vēlreiz.",
       "installInProgress": "Notiek atjauninājuma instalēšana.",
       "installing": "Notiek versijas {version} instalēšana. Pēc tam stella desktop tiks restartēta.",
       "support": "Kaut kas nav kārtībā? Rakstiet mūsu atbalstam: <email>{address}</email>",
@@ -1737,9 +1738,9 @@
       "load": "Šo logu neizdevās ielādēt. Mēģiniet vēlreiz.",
       "modelMissing": "Runas modeļa šajā datorā nav. Lejupielādējiet to sadaļā Iestatījumi, Diktēšana.",
       "start": "Neizdevās sākt transkribēšanu. Mēģiniet vēlreiz.",
-      "thisComputer": "Šī datora runas modelis nespēja transkribēt daļu ieraksta. Līdz šim iegūtais teksts paliek. Lai iegūtu pārējo, transkribējiet ierakstu vēlreiz.",
-      "tooLong": "Ieraksts ir garāks par 4 stundām. Līdz šim iegūtais teksts paliek. Lai transkribētu pārējo, sadaliet ierakstu īsākos failos.",
-      "unreadable": "Ierakstu neizdevās nolasīt līdz galam. Līdz šim iegūtais teksts paliek. Lai iegūtu pārējo, eksportējiet ierakstu vēlreiz."
+      "thisComputer": "Šī datora runas modelis nespēja transkribēt daļu ieraksta. Līdz šim iegūtais teksts paliek.",
+      "tooLong": "Ieraksts ir garāks par 4 stundām. Līdz šim iegūtais teksts paliek.",
+      "unreadable": "Ierakstu neizdevās nolasīt līdz galam. Līdz šim iegūtais teksts paliek."
     },
     "history": {
       "actions": "Transkripcijas darbības",
@@ -1788,7 +1789,7 @@
       "title": "Lieta"
     },
     "matterFolder": {
-      "audioFailed": "Ierakstu neizdevās saglabāt lietā. Varat augšupielādēt to lietā lietotnē stella.",
+      "audioFailed": "Ierakstu neizdevās saglabāt lietā.",
       "audioMissing": "Ieraksts šajā logā vairs nav atvērts, tāpēc tas netika saglabāts lietā.",
       "audioTooLarge": "Ieraksts ir lielāks par {size}, tāpēc tas netika saglabāts lietā.",
       "cleanedDocxFileName": "{title} – rediģēts teksts.docx",
