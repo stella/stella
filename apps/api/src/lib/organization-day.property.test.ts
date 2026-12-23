@@ -189,8 +189,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the LEDES invoice is dated on the organization's day",
-    async () => {
-      await assertProperty(
+    () => {
+      assertProperty(
         "the LEDES invoice is dated on the organization's day",
         fc.property(moment, ({ zone, at, oracle }) => {
           const ledes = renderLedes({
@@ -208,8 +208,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the PDF timesheet is generated on the organization's day",
-    async () => {
-      await assertProperty(
+    () => {
+      assertProperty(
         "the PDF timesheet is generated on the organization's day",
         fc.property(moment, ({ zone, at, oracle }) => {
           const pdf = renderTimesheetPdf({

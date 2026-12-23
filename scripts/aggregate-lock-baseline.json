@@ -568,7 +568,7 @@
     "file": "apps/api/src/db/scoped.ts",
     "fingerprint": "e8de14cb539f110d42fdd4bfff5d8b53eac469fc1f15bbb59d38e723325ca0f7",
     "count": 1,
-    "reason": "The scoped transaction runner opens the same transaction; it also passes on whether a service actor's settings statement holds the organization row, through the lock owner, and starts a snapshot read as repeatable read and read only. Lock order is unchanged."
+    "reason": "The scoped transaction runner opens the same transaction and takes its locks in the same order, through the lock owner. A snapshot read first sends SET TRANSACTION, which locks nothing and makes the transaction read only, so it cannot take a row lock; every other caller sends the same statements as before."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
