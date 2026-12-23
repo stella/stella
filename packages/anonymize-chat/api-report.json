@@ -31,6 +31,11 @@
           "space": "value"
         },
         {
+          "name": "ChatAnonEntityLabel",
+          "kind": "type",
+          "space": "type"
+        },
+        {
           "name": "ChatAnonInputLimitError",
           "kind": "class",
           "space": "type+value"
@@ -77,6 +82,11 @@
         },
         {
           "name": "FORCED_SENSITIVE_VALUE_MAX_LENGTH",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "GENERIC_CHAT_ANON_ENTITY_LABEL",
           "kind": "variable",
           "space": "value"
         },
@@ -142,6 +152,11 @@
         },
         {
           "name": "runChatAnonPipeline",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "toChatAnonEntityLabel",
           "kind": "variable",
           "space": "value"
         }
