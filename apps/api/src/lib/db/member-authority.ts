@@ -206,7 +206,7 @@ type CurrentOrganizationMemberPermissionOptions = {
 };
 
 /** Hold and recheck organization authority for the rest of the transaction. */
-const hasCurrentOrganizationMemberPermission = async ({
+export const hasCurrentOrganizationMemberPermission = async ({
   db,
   organizationId,
   permissions,

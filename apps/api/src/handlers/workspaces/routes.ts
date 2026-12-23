@@ -20,6 +20,7 @@ import listCorrespondenceDrops from "@/api/handlers/workspaces/correspondence/dr
 import getCorrespondence from "@/api/handlers/workspaces/correspondence/get";
 import listCorrespondence from "@/api/handlers/workspaces/correspondence/list";
 import updateCorrespondence from "@/api/handlers/workspaces/correspondence/update";
+import countOverviewActivityExport from "@/api/handlers/workspaces/count-overview-activity";
 import createWorkspaces from "@/api/handlers/workspaces/create";
 import confirmMatterDeadline from "@/api/handlers/workspaces/deadlines/confirmations/create";
 import createMatterDeadline from "@/api/handlers/workspaces/deadlines/create";
@@ -122,6 +123,9 @@ export const workspacesRoute = mount(
         "/overview/activity": { GET: readOverviewActivity },
         "/overview/activity/actors": { GET: readOverviewActivityActors },
         "/overview/activity/export": { GET: exportOverviewActivity },
+        "/overview/activity/export/count": {
+          GET: countOverviewActivityExport,
+        },
         "/duplicate": { POST: duplicateWorkspace },
         "/active": { POST: updateActiveWorkspace },
         "/archive": { POST: archiveWorkspace },

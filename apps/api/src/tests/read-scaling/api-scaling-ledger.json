@@ -31,6 +31,12 @@
       }
     },
     {
+      "id": "GET /v1/audit-logs/export/count",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
       "id": "GET /v1/auth/capabilities",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1430,6 +1436,12 @@
     },
     {
       "id": "GET /v1/workspaces/:workspaceId/overview/activity/actors",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
+      "id": "GET /v1/workspaces/:workspaceId/overview/activity/export/count",
       "reason": {
         "type": "awaits-read-scenario"
       }

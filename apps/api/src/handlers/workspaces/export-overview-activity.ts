@@ -1,4 +1,3 @@
-import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { MatterActivityFilters } from "@stll/api-contract/matter-activity";
@@ -6,18 +5,20 @@ import { Temporal } from "@stll/time";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { escapeCSV } from "@/api/lib/csv";
-import { LIMITS } from "@/api/lib/limits";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { secureDocumentResponse } from "@/api/lib/secure-document-response";
+import { paginationCursorSchema } from "@/api/lib/custom-schema";
+import { readableMattersOfMember } from "@/api/lib/db/member-authority";
+import { deliverLogExport } from "@/api/lib/log-export/deliver";
+import type { LogExportDependencies } from "@/api/lib/log-export/deliver";
+import { logExportPartSchema } from "@/api/lib/log-export/part";
 
 import {
   matterActivityFilterQueryProperties,
   toMatterActivityFilters,
 } from "./matter-activity-query";
 import { activityDetailText } from "./read-overview-activity.logic";
-import { readOverviewActivityExport } from "./read-overview-activity.query";
+import { walkOverviewActivity } from "./read-overview-activity.query";
 import type { MatterActivityItem } from "./read-overview-activity.query";
 
 const MATTER_ACTIVITY_EXPORT_FORMATS = ["csv", "json"] as const;
@@ -32,142 +33,134 @@ const config = {
   permissions: { workspace: ["read"] },
   mcp: { type: "internal", reason: "ui_navigation_state" },
   access: "read",
-  encodeJsonFile: (payload: {
-    version: 1;
-    exportedAt: string;
-    filters: MatterActivityFilters;
-    items: readonly MatterActivityItem[];
-  }) => JSON.stringify(payload),
-  transport: {
-    type: "file-response",
-    response: {
-      mediaTypes: [
-        "text/csv; charset=utf-8",
-        "application/json; charset=utf-8",
-      ] as const,
-    },
-    alternative: {
-      type: "none",
-      reason:
-        "no capability returns the matter's complete filtered activity history",
-    },
-  },
   query: v.object({
     ...matterActivityFilterQueryProperties,
+    cursor: v.exactOptional(paginationCursorSchema()),
     format: v.picklist([...MATTER_ACTIVITY_EXPORT_FORMATS]),
+    part: logExportPartSchema,
   }),
 } satisfies WorkspaceHandlerConfig;
 
-const matterActivityCsv = (items: readonly MatterActivityItem[]): string => {
-  const rows = [
-    [
-      "Time",
-      "Actor",
-      "Actor type",
-      "Action",
-      "Detail",
-      "Category",
-      "Target type",
-      "Target",
-      "Origin",
-      "Run ID",
-      "Event ID",
-    ].join(","),
-  ];
+const CSV_LINE_END = "\r\n";
 
-  for (const item of items) {
-    rows.push(
-      [
-        item.activityAt,
-        item.performer.name ?? "",
-        item.performer.type,
-        item.action,
-        activityDetailText(item.detail),
-        item.category,
-        item.target.kind,
-        item.target.name ?? "",
-        [item.trigger.type, item.trigger.source].filter(Boolean).join(":"),
-        item.runId ?? "",
-        item.id,
-      ]
-        .map(escapeCSV)
-        .join(","),
-    );
+const CSV_HEADER = [
+  "Time",
+  "Actor",
+  "Actor type",
+  "Action",
+  "Detail",
+  "Category",
+  "Target type",
+  "Target",
+  "Origin",
+  "Run ID",
+  "Event ID",
+].join(",");
+
+const csvLine = (item: MatterActivityItem): string =>
+  [
+    item.activityAt,
+    item.performer.name ?? "",
+    item.performer.type,
+    item.action,
+    activityDetailText(item.detail),
+    item.category,
+    item.target.kind,
+    item.target.name ?? "",
+    [item.trigger.type, item.trigger.source].filter(Boolean).join(":"),
+    item.runId ?? "",
+    item.id,
+  ]
+    .map(escapeCSV)
+    .join(",");
+
+const activityFile = (
+  format: MatterActivityExportFormat,
+  filters: MatterActivityFilters,
+) => {
+  if (format === "csv") {
+    return {
+      contentType: "text/csv; charset=utf-8",
+      opening: `${CSV_HEADER}${CSV_LINE_END}`,
+      page: (items: readonly MatterActivityItem[]) =>
+        items.map((item) => `${csvLine(item)}${CSV_LINE_END}`).join(""),
+      closing: "",
+    };
   }
-
-  return `${rows.join("\r\n")}\r\n`;
+  const exportedAt = Temporal.Now.instant().toString({
+    fractionalSecondDigits: 3,
+  });
+  return {
+    contentType: "application/json; charset=utf-8",
+    opening: `{"version":1,"exportedAt":${JSON.stringify(exportedAt)},"filters":${JSON.stringify(filters)},"items":[`,
+    page: (items: readonly MatterActivityItem[], offset: number) =>
+      items
+        .map(
+          (item, index) =>
+            `${offset + index === 0 ? "" : ","}${JSON.stringify(item)}`,
+        )
+        .join(""),
+    closing: "]}",
+  };
 };
 
-const exportOverviewActivity = createSafeHandler(
-  config,
-  async function* ({
-    query,
-    recordAuditEvent,
-    safeDb,
-    session,
-    workspaceId,
-    user,
-    featureAccessSnapshot,
-  }) {
-    const filters = toMatterActivityFilters(query);
-    const items = yield* Result.await(
-      readOverviewActivityExport({
-        filters,
-        cap: LIMITS.exportRowLimit,
-        organizationId: session.activeOrganizationId,
-        userId: user.id,
-        featureAccessSnapshot,
+export const createExportOverviewActivity = (
+  dependencies: LogExportDependencies = {},
+) =>
+  createSafeHandler(
+    config,
+    async function* ({
+      query: { cursor = null, format, part = 1, ...filterQuery },
+      recordAuditEvent,
+      safeDb,
+      session,
+      workspaceId,
+      user,
+      featureAccessSnapshot,
+    }) {
+      const organizationId = session.activeOrganizationId;
+      const filters = toMatterActivityFilters(filterQuery);
+      return yield* deliverLogExport<MatterActivityItem>({
         safeDb,
+        recordAuditEvent,
+        organizationId,
         workspaceId,
-      }),
-    );
-
-    yield* Result.await(
-      safeDb(async (tx) => {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.DOWNLOAD,
+        userId: user.id,
+        session,
+        resource: {
           resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
           resourceId: workspaceId,
-          metadata: { format: query.format, rowCount: items.length },
-        });
-      }),
-    );
+        },
+        content: "matter_activity",
+        format,
+        part,
+        file: activityFile(format, filters),
+        walk: async (pages) =>
+          await walkOverviewActivity({
+            ...pages,
+            cursor,
+            featureAccessSnapshot,
+            filters,
+            organizationId,
+            safeDb,
+            userId: user.id,
+            workspaceId,
+          }),
+        mayReceive: async (tx) =>
+          (
+            await readableMattersOfMember({
+              db: tx,
+              organizationId,
+              userId: user.id,
+              permissions: config.permissions,
+              workspaceIds: [workspaceId],
+            })
+          ).has(workspaceId),
+        dependencies,
+      });
+    },
+  );
 
-    return Result.ok(
-      matterActivityExportResponse({
-        exportedAt: Temporal.Now.instant().toString({
-          fractionalSecondDigits: 3,
-        }),
-        filters,
-        format: query.format,
-        items,
-      }),
-    );
-  },
-);
-
-const matterActivityExportResponse = ({
-  exportedAt,
-  filters,
-  format,
-  items,
-}: {
-  exportedAt: string;
-  filters: MatterActivityFilters;
-  format: MatterActivityExportFormat;
-  items: readonly MatterActivityItem[];
-}): Response =>
-  secureDocumentResponse({
-    body:
-      format === "csv"
-        ? matterActivityCsv(items)
-        : config.encodeJsonFile({ version: 1, exportedAt, filters, items }),
-    contentType:
-      format === "csv"
-        ? "text/csv; charset=utf-8"
-        : "application/json; charset=utf-8",
-    disposition: "attachment",
-    fileName: sanitizeFilename(`matter-activity.${format}`),
-  });
+const exportOverviewActivity = createExportOverviewActivity();
 
 export default exportOverviewActivity;

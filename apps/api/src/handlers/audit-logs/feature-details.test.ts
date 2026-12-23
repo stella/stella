@@ -1,7 +1,7 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { AUDIT_LOG_EXPORT_CSV_HEADER } from "@/api/lib/audit-log-export";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -30,7 +30,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
-import exportAuditLogs from "./export";
+import { walkAuditLogLines } from "./export";
 import readAuditLogs from "./list";
 
 const PRINCIPAL = {
@@ -171,6 +171,30 @@ const contextFor = ({
   };
 };
 
+const exportedLines = async ({
+  safeDb,
+  featureAccessSnapshot,
+}: ReturnType<typeof contextFor>): Promise<string[]> => {
+  const exported: string[] = [];
+  const walked = await walkAuditLogLines({
+    ...PRINCIPAL,
+    safeDb,
+    featureAccessSnapshot,
+    filter: {},
+    cursor: null,
+    onPage: async (lines) => {
+      exported.push(...lines);
+      return await Promise.resolve(Result.ok(undefined));
+    },
+    mayContinue: () => true,
+  });
+  expect(walked.unwrap()).toEqual({
+    rowCount: exported.length,
+    nextCursor: null,
+  });
+  return exported;
+};
+
 describe("audit details follow feature enrolment", () => {
   for (const resourceType of BILLING_RESOURCES) {
     for (const enrolled of [false, true]) {
@@ -199,17 +223,14 @@ describe("audit details follow feature enrolment", () => {
       });
 
       test(`${resourceType} export details are ${changesStatus}`, async () => {
-        const result = await exportAuditLogs.handler(
-          asTestRaw<Parameters<typeof exportAuditLogs.handler>[0]>(
-            contextFor({ resourceType, enrolled }),
-          ),
+        const lines = await exportedLines(
+          contextFor({ resourceType, enrolled }),
         );
-        expect(result).toBe(
-          `${AUDIT_LOG_EXPORT_CSV_HEADER}\n` +
-            `2026-07-16T12:00:00.000Z,${PRINCIPAL.userId},Test User,test@example.test,update,${resourceType},resource_test,${
-              enrolled ? '"{""amount"":{""old"":100,""new"":200}}"' : ""
-            },${changesStatus}`,
-        );
+        expect(lines).toEqual([
+          `2026-07-16T12:00:00.000Z,${PRINCIPAL.userId},Test User,test@example.test,update,${resourceType},resource_test,${
+            enrolled ? '"{""amount"":{""old"":100,""new"":200}}"' : ""
+          },${changesStatus}`,
+        ]);
       });
     }
   }
@@ -281,12 +302,7 @@ describe("audit operation details follow verification enrolment", () => {
             },
           ],
         });
-        const csv = await exportAuditLogs.handler(
-          asTestRaw<Parameters<typeof exportAuditLogs.handler>[0]>(fixture()),
-        );
-        if (typeof csv !== "string") {
-          throw new TypeError("Expected the export to return CSV text");
-        }
+        const csv = (await exportedLines(fixture())).join("\n");
         expect(csv).toContain(",legal_list_item,resource_test,");
         expect(
           csv.endsWith(visible ? ",visible" : ",feature_unavailable"),

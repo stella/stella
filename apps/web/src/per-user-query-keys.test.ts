@@ -1119,6 +1119,10 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       "workspacesKeys.activity(activeOrganizationId, key)": KEY_TYPE_HAS_USER,
     },
   },
+  "workspaces/count-overview-activity.ts": {
+    kind: "not-per-user",
+    reason: "asked once before a download, not cached",
+  },
   "workspaces/export-overview-activity.ts": {
     kind: "not-per-user",
     reason: DOWNLOAD,

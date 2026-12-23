@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { type InferOk, panic, Result } from "better-result";
 import {
   and,
   desc,
@@ -44,9 +44,11 @@ import {
 import type { AuditReadContext } from "@/api/lib/audit-log-details";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { walkAuditLogPages } from "@/api/lib/db/read-all-pages";
+import type { AuditLogWalk } from "@/api/lib/db/read-all-pages";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
+import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import {
@@ -641,577 +643,663 @@ export type MatterActivityPage = {
 
 type ActivityReadTransaction = Pick<
   PgAsyncDatabase<PgQueryResultHKT>,
-  "select" | "selectDistinct"
+  "$count" | "select" | "selectDistinct"
 > & { query: Pick<Transaction["query"], "workspaces"> };
 
-type ReadOverviewActivityPageOptions = {
+type OverviewActivityScope = {
   featureAccessSnapshot: FeatureAccessSnapshot | undefined;
   userId: string | null;
-  cursor: string | null;
   filters: MatterActivityFilters;
-  limit: number;
   organizationId: SafeId<"organization">;
-  safeDb: <T>(
-    read: (tx: ActivityReadTransaction) => Promise<T>,
-  ) => Promise<Result<T, SafeDbError>>;
   workspaceId: SafeId<"workspace">;
 };
 
-type ReadOverviewActivityExportOptions = Omit<
-  ReadOverviewActivityPageOptions,
-  "cursor" | "limit"
-> & { cap: number };
+type ActivityReader = <T>(
+  read: (tx: ActivityReadTransaction) => Promise<T>,
+) => Promise<Result<T, SafeDbError>>;
 
-type ReadOverviewActivityOptions = Omit<
-  ReadOverviewActivityPageOptions,
-  "cursor" | "limit"
-> & {
-  read:
-    | { type: "page"; cursor: string | null; limit: number }
-    | { type: "export"; cap: number };
+type ReadOverviewActivityPageOptions = OverviewActivityScope & {
+  cursor: string | null;
+  limit: number;
+  safeDb: ActivityReader;
 };
 
-const normalizeActivityReadWindow = (
-  read: ReadOverviewActivityOptions["read"],
-) => {
-  switch (read.type) {
-    case "page":
-      return {
-        limit: normalizeTenantPageLimit(read.limit),
-        cursorValue: read.cursor,
-      };
-    case "export":
-      return { limit: read.cap, cursorValue: null };
-    default: {
-      read satisfies never;
-      return panic("Unsupported activity read mode");
-    }
+type ActivityExpressions = ReturnType<typeof createActivityExpressions>;
+
+const activityCategoryCondition = (
+  category: ActivityCategory,
+  {
+    legacyCategoryCondition,
+    taskEntityResourceCondition,
+  }: Pick<
+    ActivityExpressions,
+    "legacyCategoryCondition" | "taskEntityResourceCondition"
+  >,
+): SQL => {
+  if (category === "automation") {
+    return (
+      or(
+        eq(auditLogs.activityCategory, "automation"),
+        and(
+          isNull(auditLogs.activityCategory),
+          or(
+            ne(auditLogs.performerType, "user"),
+            legacyCategoryCondition("automation"),
+          ),
+        ),
+      ) ?? sql`false`
+    );
   }
+  const storedOrLegacyCategory =
+    or(
+      eq(auditLogs.activityCategory, category),
+      and(
+        isNull(auditLogs.activityCategory),
+        legacyCategoryCondition(category),
+      ),
+    ) ?? sql`false`;
+  if (category === "tasks") {
+    return (
+      or(storedOrLegacyCategory, taskEntityResourceCondition()) ?? sql`false`
+    );
+  }
+  if (category === "documents") {
+    return (
+      and(
+        storedOrLegacyCategory,
+        sql`NOT coalesce(${taskEntityResourceCondition()}, false)`,
+      ) ?? sql`false`
+    );
+  }
+  return storedOrLegacyCategory;
 };
 
-const readOverviewActivity = async ({
-  read,
-  filters,
+/** What the page, the export and its count select by, checked once. */
+const activitySelection = ({
   featureAccessSnapshot,
   userId,
+  filters,
   organizationId,
-  safeDb,
   workspaceId,
-}: ReadOverviewActivityOptions): Promise<
-  Result<MatterActivityPage, HandlerError | SafeDbError>
-> =>
-  await Result.gen(async function* () {
-    const {
-      projectedChanges,
-      resolvedAuditEntityIdSnapshot,
-      auditEntityNameSnapshot,
-      auditEntityMimeTypeSnapshot,
-      siblingVersionEntityNameSnapshot,
-      siblingDeletedEntityName,
-      siblingDeletedEntityMimeType,
-      legacyResourceKind,
-      taskEntityResourceCondition,
-      legacyWorkspaceTeamEvent,
-      auditReviewDocumentName,
-      auditCorrespondenceSubject,
-      teamContactNameSnapshot,
-      teamUserIdSnapshot,
-      legacyCategoryCondition,
-      activityActionCondition,
-      activityColumns,
-    } = createActivityExpressions({
-      featureAccessSnapshot,
-      principal: { organizationId, userId },
-    });
-    const { limit, cursorValue } = normalizeActivityReadWindow(read);
-    const fromDate =
-      filters.from === null ? null : timestampMicroseconds(filters.from);
-    const toExclusiveDate =
-      filters.toExclusive === null
-        ? null
-        : timestampMicroseconds(filters.toExclusive);
-    if (
-      (filters.from !== null && fromDate === null) ||
-      (filters.toExclusive !== null && toExclusiveDate === null) ||
-      (fromDate !== null &&
-        toExclusiveDate !== null &&
-        fromDate >= toExclusiveDate)
-    ) {
-      return Result.err(
-        new HandlerError({ status: 400, message: "Invalid date range" }),
-      );
-    }
-    const filteredCursor = bindActivityCursorToFilters({
-      codec: activityCursor,
-      filters,
-    });
-    const cursor = cursorValue ? filteredCursor.decode(cursorValue) : null;
-    if (cursorValue !== null && cursor === null) {
-      return Result.err(
-        new HandlerError({ status: 400, message: "Invalid cursor" }),
-      );
-    }
-
-    const conditions = [
-      eq(auditLogs.organizationId, organizationId),
-      eq(auditLogs.workspaceId, workspaceId),
-      visibleActivityCondition(),
-    ];
-
-    if (filters.action !== "all") {
-      conditions.push(activityActionCondition(filters.action));
-    }
-    if (filters.actorId !== null) {
-      conditions.push(
-        and(
-          eq(auditLogs.performerType, "user"),
-          sql`coalesce(${auditLogs.performerId}, ${auditLogs.userId}) = ${filters.actorId}`,
-        ) ?? sql`false`,
-      );
-    }
-    if (fromDate !== null) {
-      conditions.push(
-        sql`${auditLogs.createdAt} >= ${filters.from}::timestamptz`,
-      );
-    }
-    if (toExclusiveDate !== null) {
-      conditions.push(
-        sql`${auditLogs.createdAt} < ${filters.toExclusive}::timestamptz`,
-      );
-    }
-
-    if (filters.category === "automation") {
-      conditions.push(
-        or(
-          eq(auditLogs.activityCategory, "automation"),
-          and(
-            isNull(auditLogs.activityCategory),
-            or(
-              ne(auditLogs.performerType, "user"),
-              legacyCategoryCondition("automation"),
-            ),
-          ),
-        ) ?? sql`false`,
-      );
-    } else if (filters.category !== "all") {
-      const legacyCondition = legacyCategoryCondition(filters.category);
-      const storedOrLegacyCategory =
-        or(
-          eq(auditLogs.activityCategory, filters.category),
-          and(isNull(auditLogs.activityCategory), legacyCondition),
-        ) ?? sql`false`;
-      if (filters.category === "tasks") {
-        conditions.push(
-          or(storedOrLegacyCategory, taskEntityResourceCondition()) ??
-            sql`false`,
-        );
-      } else if (filters.category === "documents") {
-        conditions.push(
-          and(
-            storedOrLegacyCategory,
-            sql`NOT coalesce(${taskEntityResourceCondition()}, false)`,
-          ) ?? sql`false`,
-        );
-      } else {
-        conditions.push(storedOrLegacyCategory);
-      }
-    }
-    if (cursor) {
-      const cursorCondition = filteredCursor.keysetAfter({
-        cursor,
-        idColumn: auditLogs.id,
-        direction: "descending",
-      });
-      if (cursorCondition) {
-        conditions.push(cursorCondition);
-      }
-    }
-
-    const result = yield* Result.await(
-      safeDb(async (tx) => {
-        const query = tx
-          .select({
-            action: sql<VisibleActivityAction>`${auditLogs.action}`,
-            changes: projectedChanges.as("activity_changes"),
-            activityCategory: auditLogs.activityCategory,
-            correspondenceSubjectSnapshot: auditCorrespondenceSubject(),
-            approvalStatus: auditLogs.approvalStatus,
-            approvedByUserId: auditLogs.approvedByUserId,
-            createdAt: auditLogs.createdAt,
-            createdAtCursor: activityCursor.cursorValue.as("created_at_cursor"),
-            entityIdSnapshot: resolvedAuditEntityIdSnapshot(),
-            entityMimeTypeSnapshot: sql<string | null>`coalesce(
-              ${auditEntityMimeTypeSnapshot()},
-              ${siblingDeletedEntityMimeType()}
-            )`,
-            entityNameSnapshot: sql<string | null>`coalesce(
-              ${auditEntityNameSnapshot()},
-              ${siblingDeletedEntityName()},
-              ${siblingVersionEntityNameSnapshot()}
-            )`,
-            id: auditLogs.id,
-            legacyKind: legacyResourceKind(),
-            legacyWorkspaceTeamEvent: legacyWorkspaceTeamEvent(),
-            linkChange: sql<string | null>`${auditLogs.metadata} ->> 'change'`,
-            linkSourceId: sql<
-              string | null
-            >`${auditLogs.metadata} ->> 'sourceEntityId'`,
-            linkTargetId: sql<
-              string | null
-            >`${auditLogs.metadata} ->> 'targetEntityId'`,
-            performerId: auditLogs.performerId,
-            performerName: auditLogs.performerName,
-            performerType: auditLogs.performerType,
-            resourceId: auditLogs.resourceId,
-            resourceType: auditLogs.resourceType,
-            reviewDocumentNameSnapshot: auditReviewDocumentName(),
-            relationshipChange: auditRelationshipChangeSql(activityColumns),
-            runId: auditLogs.runId,
-            triggerSource: auditLogs.triggerSource,
-            triggerType: auditLogs.triggerType,
-            triggerUserId: auditLogs.triggerUserId,
-            teamContactNameSnapshot: teamContactNameSnapshot(),
-            teamUserIdSnapshot: teamUserIdSnapshot(),
-            userId: auditLogs.userId,
-          })
-          .from(auditLogs)
-          .where(allOf(conditions))
-          .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id));
-
-        const bounded =
-          read.type === "export"
-            ? await readBounded(query, read.cap)
-            : { type: "complete" as const, rows: await query.limit(limit + 1) };
-        if (bounded.type === "overflow") {
-          return bounded;
-        }
-        const { rows } = bounded;
-
-        const directEntityIds = rows
-          .filter((row) => row.resourceType === AUDIT_RESOURCE_TYPE.ENTITY)
-          .map((row) => brandPersistedEntityId(row.resourceId));
-        const directVersionIds = rows
-          .filter(
-            (row) => row.resourceType === AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
-          )
-          .map((row) => brandPersistedEntityVersionId(row.resourceId));
-        const fieldResources = rows
-          .filter((row) => row.resourceType === AUDIT_RESOURCE_TYPE.FIELD)
-          .map((row) => ({
-            resourceId: row.resourceId,
-            parsed: parseFieldAuditResourceId(row.resourceId),
-          }));
-        const fieldIds = fieldResources.flatMap(({ parsed }) =>
-          parsed?.type === "field" ? [parsed.fieldId] : [],
-        );
-        const compositeFieldVersions = fieldResources.flatMap(
-          ({ parsed, resourceId }) =>
-            parsed?.type === "cell"
-              ? [[resourceId, parsed.entityVersionId] as const]
-              : [],
-        );
-        const fieldRows =
-          fieldIds.length === 0
-            ? []
-            : await tx
-                .select({
-                  entityVersionId: fields.entityVersionId,
-                  id: fields.id,
-                })
-                .from(fields)
-                .where(
-                  and(
-                    eq(fields.workspaceId, workspaceId),
-                    inArray(fields.id, fieldIds),
-                  ),
-                );
-        const versionIds = [
-          ...new Set([
-            ...directVersionIds,
-            ...fieldRows.map((row) => row.entityVersionId),
-            ...compositeFieldVersions.map(([, versionId]) => versionId),
-          ]),
-        ];
-        const versionRows =
-          versionIds.length === 0
-            ? []
-            : await tx
-                .select({
-                  id: entityVersions.id,
-                  entityId: entityVersions.entityId,
-                })
-                .from(entityVersions)
-                .where(
-                  and(
-                    eq(entityVersions.workspaceId, workspaceId),
-                    inArray(entityVersions.id, versionIds),
-                  ),
-                );
-        // A review row names its run; what the reader needs is the document
-        // that was reviewed, which the run row holds. The audit metadata
-        // carries the same identity for a run that has since been deleted.
-        const reviewRunIds = rows
-          .filter(
-            (row) =>
-              row.resourceType === AUDIT_RESOURCE_TYPE.DOCUMENT_REVIEW_RUN,
-          )
-          .map((row) => brandPersistedDocumentReviewRunId(row.resourceId));
-        const reviewRunRows =
-          reviewRunIds.length === 0
-            ? []
-            : await tx
-                .select({
-                  entityId: documentReviewRuns.entityId,
-                  id: documentReviewRuns.id,
-                })
-                .from(documentReviewRuns)
-                .where(
-                  and(
-                    eq(documentReviewRuns.workspaceId, workspaceId),
-                    inArray(documentReviewRuns.id, reviewRunIds),
-                  ),
-                );
-        const entityIds = [
-          ...new Set([
-            ...directEntityIds,
-            ...versionRows.map((row) => row.entityId),
-            ...reviewRunRows.map((row) => brandPersistedEntityId(row.entityId)),
-            ...rows.flatMap((row) => {
-              const linkedEntityId = activityLinkedEntityId(row);
-              return [row.entityIdSnapshot, linkedEntityId].flatMap((id) =>
-                id ? [brandPersistedEntityId(id)] : [],
-              );
-            }),
-          ]),
-        ];
-        const entityFile = sql<EntityFile | null>`(
-          select jsonb_build_object(
-            'id', ${fields.id},
-            'propertyId', ${fields.propertyId},
-            'fileName', ${fields.content}->>'fileName',
-            'mimeType', ${fields.content}->>'mimeType',
-            'pdfFileId', ${fields.content}->>'pdfFileId',
-            'encrypted', ${fields.content}->'encrypted',
-            'hasThumbnail', ${fields.content}->>'thumbnailFileId' is not null,
-            'placeholder', ${fields.content}->>'placeholder'
-          )
-          from ${fields}
-          where ${fields.workspaceId} = ${entities.workspaceId}
-            and ${fields.entityVersionId} = ${entities.currentVersionId}
-            and ${fields.content}->>'type' = 'file'
-          order by ${fields.id}
-          limit 1
-        )`;
-        const entityRows =
-          entityIds.length === 0
-            ? []
-            : await tx
-                .select({
-                  file: entityFile,
-                  id: entities.id,
-                  kind: entities.kind,
-                  name: entities.name,
-                })
-                .from(entities)
-                .where(
-                  and(
-                    eq(entities.workspaceId, workspaceId),
-                    inArray(entities.id, entityIds),
-                  ),
-                );
-        const workspace = await tx.query.workspaces.findFirst({
-          where: {
-            id: { eq: workspaceId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { color: true, name: true },
-        });
-
-        const actorIds = [
-          ...new Set(
-            rows
-              .flatMap((row) => [
-                row.performerType === "user"
-                  ? (row.performerId ?? row.userId)
-                  : null,
-                row.triggerUserId,
-                row.approvedByUserId,
-                row.teamUserIdSnapshot,
-              ])
-              .filter((id): id is string => id !== null),
-          ),
-        ];
-        const actors = await readActivityActorIdentities(tx, actorIds);
-        return {
-          type: "complete" as const,
-          actors,
-          compositeFieldVersions,
-          entityRows,
-          fieldRows,
-          reviewRunRows,
-          rows,
-          versionRows,
-          workspace,
-        };
-      }),
-    );
-
-    if (result.type === "overflow") {
-      return Result.err(
-        new HandlerError({
-          status: 413,
-          message: `The export exceeds ${result.cap} rows. Narrow the filters and try again.`,
-        }),
-      );
-    }
-
-    const actorMap = new Map(
-      result.actors.map((actor) => [
-        actor.id,
-        {
-          deletedAt: actor.deletedAt?.toISOString() ?? null,
-          id: actor.id,
-          image: actor.image,
-          name: actor.name || actor.email,
-          type: "user" as const,
-        },
-      ]),
-    );
-    const entityMap = new Map(
-      result.entityRows.map((entity) => [entity.id, toEntityTarget(entity)]),
-    );
-    const versionEntityMap = new Map(
-      result.versionRows.map((version) => [version.id, version.entityId]),
-    );
-    const reviewRunEntityMap = new Map<string, string>(
-      result.reviewRunRows.map((run) => [run.id, run.entityId]),
-    );
-    const fieldVersionMap = new Map([
-      ...result.fieldRows.map(
-        (field) => [field.id, field.entityVersionId] as const,
-      ),
-      ...result.compositeFieldVersions,
-    ]);
-    const page = createCursorPage({
-      rows: result.rows,
-      limit,
-      cursorForItem: (item) =>
-        filteredCursor.encode(item.createdAtCursor, item.id),
-    });
-
-    const payload: MatterActivityPage = {
-      items: page.items.map((row) => {
-        const performerId = row.performerId ?? row.userId;
-        const category = resolveActivityCategory({
-          kind: row.legacyKind,
-          persistedCategory: row.activityCategory,
-          resourceType: row.resourceType,
-          workspaceTeamEvent: row.legacyWorkspaceTeamEvent,
-        });
-        const performer =
-          row.performerType === "user"
-            ? (actorMap.get(performerId) ?? {
-                deletedAt: null,
-                id: performerId,
-                image: null,
-                name: null,
-                type: "user" as const,
-              })
-            : {
-                name: row.performerName,
-                type: row.performerType,
-              };
-
-        const linkedEntityId = activityLinkedEntityId(row);
-
-        return {
-          action: resolveActivityAction({
-            action: row.action,
-            relationshipChange: row.relationshipChange,
-          }),
-          activityAt: row.createdAt.toISOString(),
-          approval: {
-            status: row.approvalStatus,
-            user: row.approvedByUserId
-              ? (actorMap.get(row.approvedByUserId) ?? null)
-              : null,
-          },
-          category,
-          changedFields: activityChangedFields({
-            changes: row.changes,
-            entityKind: row.legacyKind,
-            resourceType: row.resourceType,
-          }),
-          detail: resolveActivityDetail({
-            changes: row.changes,
-            linkChange: row.linkChange,
-            linkedName:
-              linkedEntityId === null
-                ? null
-                : (entityMap.get(brandPersistedEntityId(linkedEntityId))
-                    ?.name ?? null),
-            resourceType: row.resourceType,
-          }),
-          id: row.id,
-          performer,
-          runId: resolveActivityRunId({
-            resourceId: row.resourceId,
-            resourceType: row.resourceType,
-            runId: row.runId,
-          }),
-          target: targetForRow({
-            category,
-            correspondenceSubjectSnapshot: row.correspondenceSubjectSnapshot,
-            entityMap,
-            entityIdSnapshot: row.entityIdSnapshot,
-            entityKindSnapshot: row.legacyKind,
-            entityMimeTypeSnapshot: row.entityMimeTypeSnapshot,
-            entityNameSnapshot: row.entityNameSnapshot,
-            fieldVersionMap,
-            matterColor: result.workspace?.color ?? null,
-            matterName: result.workspace?.name ?? null,
-            resourceId: row.resourceId,
-            resourceType: row.resourceType,
-            reviewDocumentNameSnapshot: row.reviewDocumentNameSnapshot,
-            reviewRunEntityMap,
-            teamTargetName: row.teamUserIdSnapshot
-              ? (actorMap.get(row.teamUserIdSnapshot)?.name ?? null)
-              : row.teamContactNameSnapshot,
-            versionEntityMap,
-          }),
-          trigger: {
-            source: row.triggerSource,
-            type: row.triggerType,
-            user: row.triggerUserId
-              ? (actorMap.get(row.triggerUserId) ?? null)
-              : null,
-          },
-        };
-      }),
-      limit: page.limit,
-      nextCursor: page.nextCursor,
-    };
-
-    return Result.ok(payload);
+}: OverviewActivityScope) => {
+  const expressions = createActivityExpressions({
+    featureAccessSnapshot,
+    principal: { organizationId, userId },
   });
+  const fromDate =
+    filters.from === null ? null : timestampMicroseconds(filters.from);
+  const toExclusiveDate =
+    filters.toExclusive === null
+      ? null
+      : timestampMicroseconds(filters.toExclusive);
+  if (
+    (filters.from !== null && fromDate === null) ||
+    (filters.toExclusive !== null && toExclusiveDate === null) ||
+    (fromDate !== null &&
+      toExclusiveDate !== null &&
+      fromDate >= toExclusiveDate)
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: "invalid_date_range",
+        message: "Invalid date range",
+      }),
+    );
+  }
+  const conditions = [
+    eq(auditLogs.organizationId, organizationId),
+    eq(auditLogs.workspaceId, workspaceId),
+    visibleActivityCondition(),
+  ];
+
+  if (filters.action !== "all") {
+    conditions.push(expressions.activityActionCondition(filters.action));
+  }
+  if (filters.actorId !== null) {
+    conditions.push(
+      and(
+        eq(auditLogs.performerType, "user"),
+        sql`coalesce(${auditLogs.performerId}, ${auditLogs.userId}) = ${filters.actorId}`,
+      ) ?? sql`false`,
+    );
+  }
+  if (fromDate !== null) {
+    conditions.push(
+      sql`${auditLogs.createdAt} >= ${filters.from}::timestamptz`,
+    );
+  }
+  if (toExclusiveDate !== null) {
+    conditions.push(
+      sql`${auditLogs.createdAt} < ${filters.toExclusive}::timestamptz`,
+    );
+  }
+
+  if (filters.category !== "all") {
+    conditions.push(activityCategoryCondition(filters.category, expressions));
+  }
+  return Result.ok({
+    conditions,
+    cursor: bindActivityCursorToFilters({ codec: activityCursor, filters }),
+    expressions,
+  });
+};
+
+type ActivitySelection = InferOk<ReturnType<typeof activitySelection>>;
+type ActivityCursor = NonNullable<
+  ReturnType<ActivitySelection["cursor"]["decode"]>
+>;
+
+const decodeActivityCursor = (
+  cursor: string | null,
+  codec: ActivitySelection["cursor"],
+): Result<ActivityCursor | null, HandlerError> => {
+  if (cursor === null) {
+    return Result.ok(null);
+  }
+  const decoded = codec.decode(cursor);
+  return decoded === null
+    ? Result.err(
+        new HandlerError({
+          status: 400,
+          code: "invalid_cursor",
+          message: "Invalid cursor",
+        }),
+      )
+    : Result.ok(decoded);
+};
+
+const ACTIVITY_ORDER = [desc(auditLogs.createdAt), desc(auditLogs.id)] as const;
+
+/** The selected entries after a cursor; the caller orders and limits them. */
+const selectActivityRows = (
+  tx: ActivityReadTransaction,
+  { conditions, cursor: codec, expressions }: ActivitySelection,
+  after: ActivityCursor | null,
+) => {
+  const {
+    projectedChanges,
+    resolvedAuditEntityIdSnapshot,
+    auditEntityNameSnapshot,
+    auditEntityMimeTypeSnapshot,
+    siblingVersionEntityNameSnapshot,
+    siblingDeletedEntityName,
+    siblingDeletedEntityMimeType,
+    legacyResourceKind,
+    legacyWorkspaceTeamEvent,
+    auditReviewDocumentName,
+    auditCorrespondenceSubject,
+    teamContactNameSnapshot,
+    teamUserIdSnapshot,
+    activityColumns,
+  } = expressions;
+  const cursorCondition =
+    after === null
+      ? undefined
+      : codec.keysetAfter({
+          cursor: after,
+          idColumn: auditLogs.id,
+          direction: "descending",
+        });
+  return tx
+    .select({
+      action: sql<VisibleActivityAction>`${auditLogs.action}`,
+      changes: projectedChanges.as("activity_changes"),
+      activityCategory: auditLogs.activityCategory,
+      correspondenceSubjectSnapshot: auditCorrespondenceSubject(),
+      approvalStatus: auditLogs.approvalStatus,
+      approvedByUserId: auditLogs.approvedByUserId,
+      createdAt: auditLogs.createdAt,
+      createdAtCursor: activityCursor.cursorValue.as("created_at_cursor"),
+      entityIdSnapshot: resolvedAuditEntityIdSnapshot(),
+      entityMimeTypeSnapshot: sql<string | null>`coalesce(
+        ${auditEntityMimeTypeSnapshot()},
+        ${siblingDeletedEntityMimeType()}
+      )`,
+      entityNameSnapshot: sql<string | null>`coalesce(
+        ${auditEntityNameSnapshot()},
+        ${siblingDeletedEntityName()},
+        ${siblingVersionEntityNameSnapshot()}
+      )`,
+      id: auditLogs.id,
+      legacyKind: legacyResourceKind(),
+      legacyWorkspaceTeamEvent: legacyWorkspaceTeamEvent(),
+      linkChange: sql<string | null>`${auditLogs.metadata} ->> 'change'`,
+      linkSourceId: sql<
+        string | null
+      >`${auditLogs.metadata} ->> 'sourceEntityId'`,
+      linkTargetId: sql<
+        string | null
+      >`${auditLogs.metadata} ->> 'targetEntityId'`,
+      performerId: auditLogs.performerId,
+      performerName: auditLogs.performerName,
+      performerType: auditLogs.performerType,
+      resourceId: auditLogs.resourceId,
+      resourceType: auditLogs.resourceType,
+      reviewDocumentNameSnapshot: auditReviewDocumentName(),
+      relationshipChange: auditRelationshipChangeSql(activityColumns),
+      runId: auditLogs.runId,
+      triggerSource: auditLogs.triggerSource,
+      triggerType: auditLogs.triggerType,
+      triggerUserId: auditLogs.triggerUserId,
+      teamContactNameSnapshot: teamContactNameSnapshot(),
+      teamUserIdSnapshot: teamUserIdSnapshot(),
+      userId: auditLogs.userId,
+    })
+    .from(auditLogs)
+    .where(
+      allOf(
+        cursorCondition === undefined
+          ? conditions
+          : [...conditions, cursorCondition],
+      ),
+    );
+};
+
+type ActivityRow = Awaited<ReturnType<typeof selectActivityRows>>[number];
+
+/** The records the entries name, read for as many entries as there are. */
+const readActivityRecords = async (
+  tx: ActivityReadTransaction,
+  rows: readonly ActivityRow[],
+  {
+    organizationId,
+    workspaceId,
+  }: Pick<OverviewActivityScope, "organizationId" | "workspaceId">,
+) => {
+  const directEntityIds = rows
+    .filter((row) => row.resourceType === AUDIT_RESOURCE_TYPE.ENTITY)
+    .map((row) => brandPersistedEntityId(row.resourceId));
+  const directVersionIds = rows
+    .filter((row) => row.resourceType === AUDIT_RESOURCE_TYPE.ENTITY_VERSION)
+    .map((row) => brandPersistedEntityVersionId(row.resourceId));
+  const fieldResources = rows
+    .filter((row) => row.resourceType === AUDIT_RESOURCE_TYPE.FIELD)
+    .map((row) => ({
+      resourceId: row.resourceId,
+      parsed: parseFieldAuditResourceId(row.resourceId),
+    }));
+  const fieldIds = fieldResources.flatMap(({ parsed }) =>
+    parsed?.type === "field" ? [parsed.fieldId] : [],
+  );
+  const compositeFieldVersions = fieldResources.flatMap(
+    ({ parsed, resourceId }) =>
+      parsed?.type === "cell"
+        ? [[resourceId, parsed.entityVersionId] as const]
+        : [],
+  );
+  const fieldRows =
+    fieldIds.length === 0
+      ? []
+      : await tx
+          .select({
+            entityVersionId: fields.entityVersionId,
+            id: fields.id,
+          })
+          .from(fields)
+          .where(
+            and(
+              eq(fields.workspaceId, workspaceId),
+              inArray(fields.id, fieldIds),
+            ),
+          );
+  const versionIds = [
+    ...new Set([
+      ...directVersionIds,
+      ...fieldRows.map((row) => row.entityVersionId),
+      ...compositeFieldVersions.map(([, versionId]) => versionId),
+    ]),
+  ];
+  const versionRows =
+    versionIds.length === 0
+      ? []
+      : await tx
+          .select({
+            id: entityVersions.id,
+            entityId: entityVersions.entityId,
+          })
+          .from(entityVersions)
+          .where(
+            and(
+              eq(entityVersions.workspaceId, workspaceId),
+              inArray(entityVersions.id, versionIds),
+            ),
+          );
+  // A review row names its run; what the reader needs is the document
+  // that was reviewed, which the run row holds. The audit metadata
+  // carries the same identity for a run that has since been deleted.
+  const reviewRunIds = rows
+    .filter(
+      (row) => row.resourceType === AUDIT_RESOURCE_TYPE.DOCUMENT_REVIEW_RUN,
+    )
+    .map((row) => brandPersistedDocumentReviewRunId(row.resourceId));
+  const reviewRunRows =
+    reviewRunIds.length === 0
+      ? []
+      : await tx
+          .select({
+            entityId: documentReviewRuns.entityId,
+            id: documentReviewRuns.id,
+          })
+          .from(documentReviewRuns)
+          .where(
+            and(
+              eq(documentReviewRuns.workspaceId, workspaceId),
+              inArray(documentReviewRuns.id, reviewRunIds),
+            ),
+          );
+  const entityIds = [
+    ...new Set([
+      ...directEntityIds,
+      ...versionRows.map((row) => row.entityId),
+      ...reviewRunRows.map((row) => brandPersistedEntityId(row.entityId)),
+      ...rows.flatMap((row) => {
+        const linkedEntityId = activityLinkedEntityId(row);
+        return [row.entityIdSnapshot, linkedEntityId].flatMap((id) =>
+          id ? [brandPersistedEntityId(id)] : [],
+        );
+      }),
+    ]),
+  ];
+  const entityFile = sql<EntityFile | null>`(
+    select jsonb_build_object(
+      'id', ${fields.id},
+      'propertyId', ${fields.propertyId},
+      'fileName', ${fields.content}->>'fileName',
+      'mimeType', ${fields.content}->>'mimeType',
+      'pdfFileId', ${fields.content}->>'pdfFileId',
+      'encrypted', ${fields.content}->'encrypted',
+      'hasThumbnail', ${fields.content}->>'thumbnailFileId' is not null,
+      'placeholder', ${fields.content}->>'placeholder'
+    )
+    from ${fields}
+    where ${fields.workspaceId} = ${entities.workspaceId}
+      and ${fields.entityVersionId} = ${entities.currentVersionId}
+      and ${fields.content}->>'type' = 'file'
+    order by ${fields.id}
+    limit 1
+  )`;
+  const entityRows =
+    entityIds.length === 0
+      ? []
+      : await tx
+          .select({
+            file: entityFile,
+            id: entities.id,
+            kind: entities.kind,
+            name: entities.name,
+          })
+          .from(entities)
+          .where(
+            and(
+              eq(entities.workspaceId, workspaceId),
+              inArray(entities.id, entityIds),
+            ),
+          );
+  const workspace = await tx.query.workspaces.findFirst({
+    where: {
+      id: { eq: workspaceId },
+      organizationId: { eq: organizationId },
+    },
+    columns: { color: true, name: true },
+  });
+
+  const actorIds = [
+    ...new Set(
+      rows
+        .flatMap((row) => [
+          row.performerType === "user" ? (row.performerId ?? row.userId) : null,
+          row.triggerUserId,
+          row.approvedByUserId,
+          row.teamUserIdSnapshot,
+        ])
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+  const actors = await readActivityActorIdentities(tx, actorIds);
+  return {
+    actors,
+    compositeFieldVersions,
+    entityRows,
+    fieldRows,
+    reviewRunRows,
+    rows,
+    versionRows,
+    workspace,
+  };
+};
+
+type ActivityRecords = Awaited<ReturnType<typeof readActivityRecords>>;
+
+const toActivityItems = (result: ActivityRecords): MatterActivityItem[] => {
+  const actorMap = new Map(
+    result.actors.map((actor) => [
+      actor.id,
+      {
+        deletedAt: actor.deletedAt?.toISOString() ?? null,
+        id: actor.id,
+        image: actor.image,
+        name: actor.name || actor.email,
+        type: "user" as const,
+      },
+    ]),
+  );
+  const entityMap = new Map(
+    result.entityRows.map((entity) => [entity.id, toEntityTarget(entity)]),
+  );
+  const versionEntityMap = new Map(
+    result.versionRows.map((version) => [version.id, version.entityId]),
+  );
+  const reviewRunEntityMap = new Map<string, string>(
+    result.reviewRunRows.map((run) => [run.id, run.entityId]),
+  );
+  const fieldVersionMap = new Map([
+    ...result.fieldRows.map(
+      (field) => [field.id, field.entityVersionId] as const,
+    ),
+    ...result.compositeFieldVersions,
+  ]);
+  return result.rows.map((row) => {
+    const performerId = row.performerId ?? row.userId;
+    const category = resolveActivityCategory({
+      kind: row.legacyKind,
+      persistedCategory: row.activityCategory,
+      resourceType: row.resourceType,
+      workspaceTeamEvent: row.legacyWorkspaceTeamEvent,
+    });
+    const performer =
+      row.performerType === "user"
+        ? (actorMap.get(performerId) ?? {
+            deletedAt: null,
+            id: performerId,
+            image: null,
+            name: null,
+            type: "user" as const,
+          })
+        : {
+            name: row.performerName,
+            type: row.performerType,
+          };
+
+    const linkedEntityId = activityLinkedEntityId(row);
+
+    return {
+      action: resolveActivityAction({
+        action: row.action,
+        relationshipChange: row.relationshipChange,
+      }),
+      activityAt: row.createdAt.toISOString(),
+      approval: {
+        status: row.approvalStatus,
+        user: row.approvedByUserId
+          ? (actorMap.get(row.approvedByUserId) ?? null)
+          : null,
+      },
+      category,
+      changedFields: activityChangedFields({
+        changes: row.changes,
+        entityKind: row.legacyKind,
+        resourceType: row.resourceType,
+      }),
+      detail: resolveActivityDetail({
+        changes: row.changes,
+        linkChange: row.linkChange,
+        linkedName:
+          linkedEntityId === null
+            ? null
+            : (entityMap.get(brandPersistedEntityId(linkedEntityId))?.name ??
+              null),
+        resourceType: row.resourceType,
+      }),
+      id: row.id,
+      performer,
+      runId: resolveActivityRunId({
+        resourceId: row.resourceId,
+        resourceType: row.resourceType,
+        runId: row.runId,
+      }),
+      target: targetForRow({
+        category,
+        correspondenceSubjectSnapshot: row.correspondenceSubjectSnapshot,
+        entityMap,
+        entityIdSnapshot: row.entityIdSnapshot,
+        entityKindSnapshot: row.legacyKind,
+        entityMimeTypeSnapshot: row.entityMimeTypeSnapshot,
+        entityNameSnapshot: row.entityNameSnapshot,
+        fieldVersionMap,
+        matterColor: result.workspace?.color ?? null,
+        matterName: result.workspace?.name ?? null,
+        resourceId: row.resourceId,
+        resourceType: row.resourceType,
+        reviewDocumentNameSnapshot: row.reviewDocumentNameSnapshot,
+        reviewRunEntityMap,
+        teamTargetName: row.teamUserIdSnapshot
+          ? (actorMap.get(row.teamUserIdSnapshot)?.name ?? null)
+          : row.teamContactNameSnapshot,
+        versionEntityMap,
+      }),
+      trigger: {
+        source: row.triggerSource,
+        type: row.triggerType,
+        user: row.triggerUserId
+          ? (actorMap.get(row.triggerUserId) ?? null)
+          : null,
+      },
+    };
+  });
+};
 
 export const readOverviewActivityPage = async ({
   cursor,
-  limit,
-  ...options
-}: ReadOverviewActivityPageOptions) =>
-  await readOverviewActivity({
-    ...options,
-    read: { type: "page", cursor, limit },
+  limit: requestedLimit,
+  safeDb,
+  ...scope
+}: ReadOverviewActivityPageOptions): Promise<
+  Result<MatterActivityPage, HandlerError | SafeDbError>
+> =>
+  await Result.gen(async function* () {
+    const limit = normalizeTenantPageLimit(requestedLimit);
+    const selection = yield* activitySelection(scope);
+    const after = yield* decodeActivityCursor(cursor, selection.cursor);
+    const records = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await readActivityRecords(
+            tx,
+            await selectActivityRows(tx, selection, after)
+              .orderBy(...ACTIVITY_ORDER)
+              .limit(limit + 1),
+            scope,
+          ),
+      ),
+    );
+    const { nextCursor } = createCursorPage({
+      rows: records.rows,
+      limit,
+      cursorForItem: (item) =>
+        selection.cursor.encode(item.createdAtCursor, item.id),
+    });
+    return Result.ok({
+      items: toActivityItems(records).slice(0, limit),
+      limit,
+      nextCursor,
+    });
   });
 
-export const readOverviewActivityExport = async ({
-  cap,
-  ...options
-}: ReadOverviewActivityExportOptions) =>
-  (
-    await readOverviewActivity({ ...options, read: { type: "export", cap } })
-  ).map((page) => page.items);
+type WalkOverviewActivityOptions = OverviewActivityScope & {
+  /** Where an earlier file of the export ended, or null for the first. */
+  cursor: string | null;
+  safeDb: ActivityReader;
+  onPage: (
+    items: readonly MatterActivityItem[],
+  ) => Promise<Result<void, HandlerError | SafeDbError>>;
+  mayContinue: () => boolean;
+};
+
+/** Hands on every selected entry, a page at a time. */
+export const walkOverviewActivity = async ({
+  cursor,
+  safeDb,
+  onPage,
+  mayContinue,
+  ...scope
+}: WalkOverviewActivityOptions): Promise<
+  Result<AuditLogWalk, HandlerError | SafeDbError>
+> =>
+  await Result.gen(async function* () {
+    const selection = yield* activitySelection(scope);
+    const walked = yield* Result.await(
+      walkAuditLogPages<
+        { cursor: string; item: MatterActivityItem },
+        HandlerError | SafeDbError
+      >({
+        pageRows: LIMITS.logExportPageRows,
+        after: cursor,
+        readRows: async (after, limit) => {
+          const position = decodeActivityCursor(after, selection.cursor);
+          if (Result.isError(position)) {
+            return Result.err(position.error);
+          }
+          return await safeDb(async (tx) => {
+            const records = await readActivityRecords(
+              tx,
+              await selectActivityRows(tx, selection, position.value)
+                .orderBy(...ACTIVITY_ORDER)
+                .limit(limit),
+              scope,
+            );
+            return toActivityItems(records).map((item, index) => {
+              const row =
+                records.rows.at(index) ?? panic("Each entry becomes one item");
+              return {
+                cursor: selection.cursor.encode(row.createdAtCursor, row.id),
+                item,
+              };
+            });
+          });
+        },
+        cursorForRow: (row) => row.cursor,
+        onPage: async (page) => await onPage(page.map(({ item }) => item)),
+        mayContinue,
+      }),
+    );
+    return Result.ok(walked);
+  });
+
+/** How many entries `walkOverviewActivity` hands on for the same filters. */
+export const countOverviewActivity = async ({
+  safeDb,
+  ...scope
+}: OverviewActivityScope & { safeDb: ActivityReader }): Promise<
+  Result<number, HandlerError | SafeDbError>
+> =>
+  await Result.gen(async function* () {
+    const { conditions } = yield* activitySelection(scope);
+    const rowCount = yield* Result.await(
+      safeDb(async (tx) => await tx.$count(auditLogs, allOf(conditions))),
+    );
+    return Result.ok(rowCount);
+  });
 
 type EntityRow = {
   file: EntityFile | null;

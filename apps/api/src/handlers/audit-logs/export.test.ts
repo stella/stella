@@ -1,24 +1,16 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { AUDIT_LOG_EXPORT_CSV_HEADER } from "@/api/lib/audit-log-export";
 import { toSafeId } from "@/api/lib/branded-types";
-import { LIMITS } from "@/api/lib/limits";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
-import exportAuditLogs from "./export";
-
-type ExportAuditLogsContext = Parameters<typeof exportAuditLogs.handler>[0];
+import { walkAuditLogLines } from "./export";
 
 describe("exportAuditLogs", () => {
   test("exports the standard chat change projection", async () => {
     const userId = toSafeId<"user">("user_test");
     let selectCount = 0;
-    let auditCallCount = 0;
     const { safeDb } = createScopedDbMock({
       select: () => {
         selectCount += 1;
@@ -29,7 +21,11 @@ describe("exportAuditLogs", () => {
                 orderBy: () => ({
                   limit: async () => [
                     {
+                      id: toSafeId<"auditLog">(
+                        "00000000-0000-4000-8000-000000000001",
+                      ),
                       createdAt: new Date("2026-07-16T12:00:00.000Z"),
+                      createdAtCursor: "2026-07-16T12:00:00.000000Z",
                       userId,
                       action: AUDIT_ACTION.UPDATE,
                       resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
@@ -56,74 +52,27 @@ describe("exportAuditLogs", () => {
         };
       },
     });
-    const context = asTestRaw<ExportAuditLogsContext>({
-      memberRole: sessionMemberRole("owner"),
-      query: {},
-      recordAuditEvent: auditRecorderDouble(() => {
-        auditCallCount += 1;
-      }),
-      request: new Request("https://example.test/v1/audit-logs/export"),
-      route: "/v1/audit-logs/export" satisfies ApiRoutePath,
+    const exported: string[] = [];
+
+    const walked = await walkAuditLogLines({
       safeDb,
-      session: {
-        activeOrganizationId: toSafeId<"organization">("organization_test"),
+      organizationId: toSafeId<"organization">("organization_test"),
+      userId,
+      featureAccessSnapshot: undefined,
+      filter: {},
+      cursor: null,
+      onPage: async (lines) => {
+        exported.push(...lines);
+        return await Promise.resolve(Result.ok(undefined));
       },
-      set: { headers: {} },
-      user: { id: userId },
+      mayContinue: () => true,
     });
 
-    const result = await exportAuditLogs.handler(context);
-
-    expect(result).toBe(
-      `${AUDIT_LOG_EXPORT_CSV_HEADER}\n` +
-        '2026-07-16T12:00:00.000Z,user_test,Test User,test@example.com,update,chat_thread,thread_test,"{""chatModel"":{""old"":""model_a"",""new"":""model_b""}}",visible',
-    );
-    expect(result).not.toContain("Earlier title");
-    expect(result).not.toContain("Later title");
-    expect(auditCallCount).toBe(1);
-  });
-
-  test("rejects an incomplete export without recording a download", async () => {
-    let auditCallCount = 0;
-    const rows = Array.from(
-      { length: LIMITS.exportRowLimit + 1 },
-      (_, index) => ({ userId: `user_${index}` }),
-    );
-    const { safeDb } = createScopedDbMock({
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            orderBy: () => ({
-              limit: async () => rows,
-            }),
-          }),
-        }),
-      }),
-    });
-    const context = asTestRaw<ExportAuditLogsContext>({
-      memberRole: sessionMemberRole("owner"),
-      query: {},
-      recordAuditEvent: auditRecorderDouble(() => {
-        auditCallCount += 1;
-      }),
-      request: new Request("https://example.test/v1/audit-logs/export"),
-      route: "/v1/audit-logs/export" satisfies ApiRoutePath,
-      safeDb,
-      session: {
-        activeOrganizationId: toSafeId<"organization">("organization_test"),
-      },
-      set: { headers: {} },
-      user: { id: toSafeId<"user">("user_test") },
-    });
-
-    const result = await exportAuditLogs.handler(context);
-
-    expect(result).toEqual({
-      code: 413,
-      response: {
-        message: `The export exceeds ${LIMITS.exportRowLimit} rows. Narrow the filters and try again.`,
-      },
-    });
-    expect(auditCallCount).toBe(0);
+    expect(walked.unwrap()).toEqual({ rowCount: 1, nextCursor: null });
+    expect(exported).toEqual([
+      '2026-07-16T12:00:00.000Z,user_test,Test User,test@example.com,update,chat_thread,thread_test,"{""chatModel"":{""old"":""model_a"",""new"":""model_b""}}",visible',
+    ]);
+    expect(exported.join("\n")).not.toContain("Earlier title");
+    expect(exported.join("\n")).not.toContain("Later title");
   });
 });

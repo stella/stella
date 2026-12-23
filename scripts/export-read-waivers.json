@@ -1,45 +1,5 @@
 [
   {
-    "file": "apps/api/src/handlers/audit-logs/export.ts",
-    "function": "exportAuditLogs",
-    "reason": "All or nothing: readBounded gives no rows past the limit. The log itself has no write cap. To be replaced by one complete file, read in pages.",
-    "told": "413: The export exceeds 10000 rows. Narrow the filters and try again.",
-    "holds": [
-      {
-        "file": "apps/api/src/lib/limits.ts",
-        "text": "exportRowLimit: 10_000"
-      },
-      {
-        "file": "apps/api/src/handlers/audit-logs/export.ts",
-        "text": "bounded.type === \"overflow\""
-      },
-      {
-        "file": "apps/api/src/handlers/audit-logs/export.ts",
-        "text": "Narrow the filters and try again."
-      }
-    ]
-  },
-  {
-    "file": "apps/api/src/handlers/workspaces/read-overview-activity.query.ts",
-    "function": "readOverviewActivity",
-    "reason": "All or nothing: the export branch uses readBounded. The other limit is the page the overview shows, which carries nextCursor. Activity has no write cap. To be replaced by one complete file, read in pages.",
-    "told": "413: The export exceeds 10000 rows. Narrow the filters and try again.",
-    "holds": [
-      {
-        "file": "apps/api/src/lib/limits.ts",
-        "text": "exportRowLimit: 10_000"
-      },
-      {
-        "file": "apps/api/src/handlers/workspaces/read-overview-activity.query.ts",
-        "text": "await readBounded(query, read.cap)"
-      },
-      {
-        "file": "apps/api/src/handlers/workspaces/read-overview-activity.query.ts",
-        "text": "result.type === \"overflow\""
-      }
-    ]
-  },
-  {
     "file": "apps/api/src/lib/billing/invoice-export-records.ts",
     "function": "loadInvoiceExport",
     "reason": "All or nothing: readBounded gives no invoices past the limit, and both exports check for it first. A matter may hold more (LIMITS.invoicesPerWorkspace). To be replaced by one complete file, read in pages.",

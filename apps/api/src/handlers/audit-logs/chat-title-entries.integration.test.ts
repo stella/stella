@@ -26,6 +26,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { expandThreadDataScopeOnTx } from "@/api/lib/chat/data-scope";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { createLogExportStorage } from "@/api/tests/helpers/log-export-storage";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -35,13 +36,15 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-import exportAuditLogs from "./export";
+import { createExportAuditLogs } from "./export";
 import { queryAuditLogPage } from "./query";
 
 setDefaultTimeout(120_000);
 
 type RenameContext = Parameters<typeof renameThread.handler>[0];
-type ExportContext = Parameters<typeof exportAuditLogs.handler>[0];
+type ExportContext = Parameters<
+  ReturnType<typeof createExportAuditLogs>["handler"]
+>[0];
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -182,7 +185,8 @@ const exportEntries = async (
   resourceId: string,
   resourceType: ChatAuditResourceType = AUDIT_RESOURCE_TYPE.CHAT_THREAD,
 ) => {
-  const result = await exportAuditLogs.handler(
+  const storage = createLogExportStorage();
+  const result = await createExportAuditLogs(storage.dependencies).handler(
     asTestRaw<ExportContext>({
       memberRole: sessionMemberRole("owner"),
       query: { resourceType, resourceId },
@@ -190,15 +194,16 @@ const exportEntries = async (
       request: new Request("http://localhost/v1/audit-logs/export"),
       route: "/v1/audit-logs/export" satisfies ApiRoutePath,
       safeDb: reader,
-      session: { activeOrganizationId: ids.orgA },
-      set: { headers: {} },
+      session: { activeOrganizationId: ids.orgA, id: "session" },
       user: { id: ids.userAdmin },
     }),
   );
-  if (typeof result !== "string") {
-    throw new TypeError(`export failed: ${JSON.stringify(result)}`);
-  }
-  return result;
+  const { key, text } = storage.onlyFile();
+  expect(result).toMatchObject({
+    downloadUrl: `https://storage.example.test/${key}`,
+    nextCursor: null,
+  });
+  return text;
 };
 
 const titleUpdate = {

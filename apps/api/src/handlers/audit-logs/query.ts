@@ -66,7 +66,7 @@ import {
  */
 const AUDIT_RESOURCE_ID_FILTER_MAX_BYTES = 256;
 
-const auditLogCursor = createTimestampIdCursorCodec({
+export const auditLogCursor = createTimestampIdCursorCodec({
   column: auditLogs.createdAt,
   brandId: brandPersistedAuditLogId,
 });

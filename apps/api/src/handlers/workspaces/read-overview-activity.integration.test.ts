@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -23,6 +23,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withTenantActionSizePolicy } from "@/api/lib/rate-limit/action-size-limits";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { createLogExportStorage } from "@/api/tests/helpers/log-export-storage";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -32,13 +33,18 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-import exportOverviewActivity from "./export-overview-activity";
+import { createExportOverviewActivity } from "./export-overview-activity";
 import { toMatterActivityFilters } from "./matter-activity-query";
 import readOverviewActivity from "./read-overview-activity";
 import readOverviewActivityActors from "./read-overview-activity-actors";
 import {
-  readOverviewActivityExport,
+  countOverviewActivity,
   readOverviewActivityPage,
+  walkOverviewActivity,
+} from "./read-overview-activity.query";
+import type {
+  MatterActivityItem,
+  MatterActivityPage,
 } from "./read-overview-activity.query";
 
 setDefaultTimeout(120_000);
@@ -223,7 +229,7 @@ const readActivityOfWorkspaceA1 = async (
 };
 
 describe("matter overview activity", () => {
-  test("export completeness is independent of the tenant page size", async () => {
+  test("an export and its count hold every entry the pages show", async () => {
     const options = {
       filters: toMatterActivityFilters({}),
       organizationId: ids.orgA,
@@ -232,41 +238,41 @@ describe("matter overview activity", () => {
       safeDb: createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
       workspaceId: ids.wsA1,
     };
-    const complete = (
-      await readOverviewActivityExport({ ...options, cap: 100 })
-    ).unwrap();
-    expect(complete.length).toBeGreaterThan(1);
-
+    const shown: MatterActivityItem[] = [];
     await withTenantActionSizePolicy(
       { pageSize: 1, requestBytes: 100_000, responseBytes: 100_000 },
       async () => {
-        const page = (
-          await readOverviewActivityPage({
-            ...options,
-            cursor: null,
-            limit: 100,
-          })
-        ).unwrap();
-        expect(page.items).toHaveLength(1);
-        expect(page.nextCursor).not.toBeNull();
-
-        const exact = (
-          await readOverviewActivityExport({ ...options, cap: complete.length })
-        ).unwrap();
-        expect(exact).toEqual(complete);
-
-        const cap = complete.length - 1;
-        const overflow = await readOverviewActivityExport({ ...options, cap });
-        expect(overflow.isErr()).toBe(true);
-        if (overflow.isErr()) {
-          expect(overflow.error).toMatchObject({
-            status: 413,
-            message: `The export exceeds ${cap} rows. Narrow the filters and try again.`,
-          });
-        }
+        let cursor: string | null = null;
+        do {
+          const page: MatterActivityPage = (
+            await readOverviewActivityPage({ ...options, cursor, limit: 100 })
+          ).unwrap();
+          expect(page.items.length).toBeLessThanOrEqual(1);
+          shown.push(...page.items);
+          cursor = page.nextCursor;
+        } while (cursor !== null);
       },
     );
+    expect(shown.length).toBeGreaterThan(1);
+
+    const exported: MatterActivityItem[] = [];
+    const walked = await walkOverviewActivity({
+      ...options,
+      cursor: null,
+      onPage: async (items) => {
+        exported.push(...items);
+        return await Promise.resolve(Result.ok(undefined));
+      },
+      mayContinue: () => true,
+    });
+    expect(exported).toEqual(shown);
+    expect(walked.unwrap()).toEqual({
+      rowCount: shown.length,
+      nextCursor: null,
+    });
+    expect((await countOverviewActivity(options)).unwrap()).toBe(shown.length);
   });
+
   test("reports the matter's own activity", async () => {
     const items = await readActivityOfWorkspaceA1();
 
@@ -324,34 +330,48 @@ describe("matter overview activity", () => {
     }
   });
 
-  test("exports one bounded workspace-scoped download", async () => {
+  test("exports the whole workspace-scoped activity as a stored file", async () => {
     const context = {
       memberRole: sessionMemberRole("owner"),
       recordAuditEvent: auditRecorderDouble(),
       safeDb: createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-      session: { activeOrganizationId: ids.orgA },
+      session: { activeOrganizationId: ids.orgA, id: "session" },
       user: { id: ids.userA1 },
       workspaceId: ids.wsA1,
     };
-    const jsonResult = await exportOverviewActivity.handler(
-      asTestRaw<Parameters<typeof exportOverviewActivity.handler>[0]>({
-        request: new Request("https://api.example.test/activity"),
-        route:
-          "/v1/workspaces/:workspaceId/overview/activity" satisfies ApiRoutePath,
-        ...context,
-        query: { format: "json" },
-      }),
-    );
-    const jsonResponse = asTestRaw<Response>(jsonResult);
+    const exportFile = async (format: "csv" | "json") => {
+      const storage = createLogExportStorage();
+      const result = await createExportOverviewActivity(
+        storage.dependencies,
+      ).handler(
+        asTestRaw<
+          Parameters<
+            ReturnType<typeof createExportOverviewActivity>["handler"]
+          >[0]
+        >({
+          request: new Request("https://api.example.test/activity"),
+          route:
+            "/v1/workspaces/:workspaceId/overview/activity" satisfies ApiRoutePath,
+          ...context,
+          query: { format },
+        }),
+      );
+      const file = storage.onlyFile();
+      expect(file.key).toStartWith(`exports/${ids.orgA}/${ids.wsA1}/`);
+      expect(result).toMatchObject({
+        downloadUrl: `https://storage.example.test/${file.key}`,
+        fileName: `matter-activity.${format}`,
+        nextCursor: null,
+      });
+      return file;
+    };
+    const jsonFile = await exportFile("json");
     const json = asTestRaw<{
       filters: { category: string };
       items: ActivityItem[];
       version: number;
-    }>(await jsonResponse.json());
+    }>(JSON.parse(jsonFile.text));
 
-    expect(jsonResponse.headers.get("Content-Disposition")).toContain(
-      'attachment; filename="matter-activity.json"',
-    );
     expect(json.version).toBe(1);
     expect(json.filters.category).toBe("all");
     expect(json.items.map(({ id }) => id)).toContain(agentActivityInOwnMatter);
@@ -362,20 +382,9 @@ describe("matter overview activity", () => {
       activityInOtherOrganization,
     );
 
-    const csvResult = await exportOverviewActivity.handler(
-      asTestRaw<Parameters<typeof exportOverviewActivity.handler>[0]>({
-        request: new Request("https://api.example.test/activity"),
-        route:
-          "/v1/workspaces/:workspaceId/overview/activity" satisfies ApiRoutePath,
-        ...context,
-        query: { format: "csv" },
-      }),
-    );
-    const csvResponse = asTestRaw<Response>(csvResult);
-    expect(csvResponse.headers.get("Content-Type")).toBe(
-      "text/csv; charset=utf-8",
-    );
-    expect(await csvResponse.text()).toContain('"\t=2+2"');
+    const csvFile = await exportFile("csv");
+    expect(csvFile.contentType).toBe("text/csv; charset=utf-8");
+    expect(csvFile.text).toContain('"\t=2+2"');
   });
 
   test("a folder create surfaces the folder kind, not a document", async () => {
