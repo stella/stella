@@ -253,6 +253,35 @@ describe("the expansion vocabulary", () => {
     DB_TEST_TIMEOUT_MS,
   );
 
+  test("holds no word of a decision redacted before the build", async () => {
+    const REDACTED_COURT = "Vymazanýsoud";
+    const REDACTED_TEXT = "Vymazanéslovo.";
+    const id = await seedDecision({
+      court: REDACTED_COURT,
+      language: "sk",
+      text: REDACTED_TEXT,
+    });
+    // Shown, the decision's own words are counted.
+    const before = await vocabularyOf("sk", 1000);
+    expect(before.tokens.get("vymazanýsoud")).toBe(1);
+    expect(before.tokens.get("vymazanéslovo")).toBe(1);
+
+    // A redacted row holds no payload; the schema refuses one that does.
+    await db
+      .update(caseLawDecisions)
+      .set({
+        contentHash: null,
+        redactedAt: new Date("2026-03-02T12:00:00Z"),
+        textS3Key: null,
+      })
+      .where(eq(caseLawDecisions.id, id));
+
+    const after = await vocabularyOf("sk", 1000);
+    expect(after.counted).toBe(before.counted - 1);
+    expect(after.tokens.has("vymazanýsoud")).toBe(false);
+    expect(after.tokens.has("vymazanéslovo")).toBe(false);
+  });
+
   test("counts a text that cannot be read apart from one without words", async () => {
     const id = await seedDecision({ language: "pl", text: "Nieczytelny." });
     const [row] = await db
