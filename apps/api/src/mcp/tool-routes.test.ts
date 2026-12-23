@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { MCP_MODES } from "@/api/mcp/constants";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
-import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import { listServedMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import { MCP_STATIC_TOOL_NAMES } from "@/api/mcp/static-tool-names";
 import type { McpToolName } from "@/api/mcp/static-tool-names";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
@@ -18,9 +18,18 @@ const AUDIENCES = [
 const isToolName = (name: string): name is McpToolName =>
   Object.hasOwn(TOOL_ROUTES, name);
 
-/** Each listing a client can see: a mode, as one audience reads it. */
-const listings = MCP_MODES.flatMap((mode) => {
-  const definitions = listStaticMcpToolDefinitions(mode);
+const SURFACES = [
+  ...MCP_MODES.map((mode) => ({ label: mode, mode, session: {} })),
+  {
+    label: "agent run",
+    mode: "default",
+    session: { sessionCredentialType: "agent_run" },
+  },
+] as const;
+
+/** Each listing a client can see: a surface, as one audience reads it. */
+const listings = SURFACES.flatMap(({ label, mode, session }) => {
+  const definitions = listServedMcpToolDefinitions({ mode, session });
   const descriptions = new Map(
     toMcpTools(definitions, { mode }).map(({ name, description }) => [
       name,
@@ -28,7 +37,7 @@ const listings = MCP_MODES.flatMap((mode) => {
     ]),
   );
   return AUDIENCES.map((audience) => ({
-    listing: `${mode}/${audience}`,
+    listing: `${label}/${audience}`,
     tools: definitions.flatMap((definition) =>
       isMcpToolVisibleTo(definition, audience) && isToolName(definition.name)
         ? [

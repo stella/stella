@@ -38,7 +38,9 @@ const toStableInput = (value: unknown): StableStringifyInput => {
   }
   if (typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(value).map(([key, child]) => [key, toStableInput(child)]),
+      Object.entries(value).flatMap(([key, child]) =>
+        child === undefined ? [] : [[key, toStableInput(child)]],
+      ),
     );
   }
   return undefined;
@@ -46,9 +48,10 @@ const toStableInput = (value: unknown): StableStringifyInput => {
 
 /**
  * The identity of a call's arguments: the same object in any key order has
- * the same hash, so the server's copy and the harness's report compare.
+ * the same hash, and a key without a value is no key, so the server's copy
+ * and the harness's report compare.
  */
-export const appCallArgumentsHash = (args: Record<string, unknown>): string =>
+export const appCallArgumentsHash = (args: unknown): string =>
   sha256Hex(stableStringify(toStableInput(args)));
 
 type RecordAppCallOptions = {

@@ -197,6 +197,12 @@
       "externalMcpDescription": "لن يُرسَل سوى المعلومات اللازمة لاستدعاء هذه الأداة.",
       "externalMcpQuestion": "هل يمكن أن ترسل stella هذا الطلب إلى {provider}؟",
       "externalMcpToolQuestion": "هل يمكن أن تشغّل stella الأداة «{tool}» في {provider}؟",
+      "memory": {
+        "noMatter": "لن يُحفظ: لا يوجد ملف لهذه الدردشة",
+        "onlyYou": "ملاحظاتي، تراها أنت وحدك",
+        "replaces": "يحل محل",
+        "savedIn": "يُحفظ في"
+      },
       "searchAllPastChatsDescription": "سيشمل البحث أيضًا دردشاتك المتعلقة بملفات قانونية أخرى.",
       "searchAllPastChatsQuestion": "هل تريد البحث في جميع دردشاتك؟",
       "uploadedDocumentPlaceholder": "(مستند مرفوع)"

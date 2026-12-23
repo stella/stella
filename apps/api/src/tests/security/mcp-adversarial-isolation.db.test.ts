@@ -6,7 +6,7 @@
  * `tool-outputs.db.test.ts` by driving the production MCP request context
  * (`buildMcpSecurityPrincipal` -> `resolveMemberAuthorization`,
  * `createMcpOperationDatabases`, `loadAccessibleMcpWorkspaces`,
- * `filterUsableMcpWorkspaces`) across seven
+ * `filterUsableMcpWorkspaces`) across eight
  * adversarial boundaries:
  *
  * 1. Cross-tenant (Org A owner -> Org B resources across all DB-backed tools)
@@ -18,20 +18,22 @@
  * 5. External collaborator role boundary + entity-kind / matter-pairing guards
  * 6. Saved memories (another organization, colleague, matter or chat, and a
  *    call without a chat)
- * 7. Live revocation after matter-assignment removal
+ * 7. Memories a run saves (another organization, colleague or matter)
+ * 8. Live revocation after matter-assignment removal
  */
 
 import {
   afterAll,
+  afterEach,
+  beforeEach,
   describe,
   expect,
   onTestFinished,
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
-import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
@@ -39,9 +41,6 @@ import { createTestState } from "@stll/test-state";
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
   aiMemories,
-  chatThreads,
-  desktopRunnerRuns,
-  desktopRunners,
   entities,
   entityVersions,
   fileComparisonUploads,
@@ -64,6 +63,7 @@ import { cents } from "@/api/lib/money";
 import { isRecord } from "@/api/lib/type-guards";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import { agentRunScopes } from "@/api/mcp/agent-run-token";
 import { extractMcpSession } from "@/api/mcp/auth";
 import { AGENT_RUN_TOKEN_PURPOSE } from "@/api/mcp/constants";
 import {
@@ -75,6 +75,11 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import {
+  approveRunCall,
+  seedChatRun,
+  seedComputer,
+} from "@/api/tests/helpers/chat-run-fixture";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { enrolTimeBilling } from "@/api/tests/helpers/time-billing-enrolment";
@@ -1963,27 +1968,8 @@ describe("MCP adversarial runtime isolation", () => {
           };
         }),
       );
-      for (const { organizationId, userId } of [
-        fx.ownerA,
-        fx.memberA,
-        fx.ownerB,
-      ]) {
-        await testDb.insert(desktopRunners).values({
-          userId,
-          organizationId,
-          desktopId,
-          deviceJkt: "jkt",
-          keyId: "key",
-          sessionId: Bun.randomUUIDv7(),
-          instanceId: "api-elsewhere",
-          connection: "connected",
-          protocol: DESKTOP_RUNNER_PROTOCOL.current,
-          appVersion: "1.4.0",
-          sidecarVersion: "1.4.0",
-          harnesses: [],
-          connectedAt: FIXED_CREATED_AT,
-          lastSeenAt: FIXED_CREATED_AT,
-        });
+      for (const owner of [fx.ownerA, fx.memberA, fx.ownerB]) {
+        await seedComputer(testDb, { desktopId, owner });
       }
     });
 
@@ -1994,32 +1980,15 @@ describe("MCP adversarial runtime isolation", () => {
      * in `matterIds`, as one minted for a chat with no pins does.
      */
     const startRun = async (
-      { organizationId, userId }: Actor,
+      owner: Actor,
       about: SafeId<"workspace">[],
       matterIds: SafeId<"workspace">[],
     ): Promise<ChatRun> => {
-      const threadId = createSafeId<"chatThread">();
-      const runId = Bun.randomUUIDv7();
-      await testDb.insert(chatThreads).values({
-        id: threadId,
+      const { runId } = await seedChatRun(testDb, {
         contextMatterIds: about,
-        organizationId,
-        title: "Memo",
-        userId,
-        workspaceId: null,
-      });
-      await testDb.insert(desktopRunnerRuns).values({
-        runId,
-        userId,
-        organizationId,
         desktopId,
-        deviceJkt: "jkt",
-        harness: "codex",
-        harnessVersion: "1.0.0",
-        workspaceIds: matterIds,
-        state: "running",
-        leaseExpiresAt: new Date(DELIVERY_FIXTURE_EXPIRY),
-        chatThreadId: threadId,
+        owner,
+        tokenMatterIds: matterIds,
       });
       return { runId, matterIds };
     };
@@ -2157,7 +2126,164 @@ describe("MCP adversarial runtime isolation", () => {
     });
   });
 
-  describe("7. Live revocation after matter-assignment removal", () => {
+  describe("7. Memories a run on the member's computer saves", () => {
+    const NOTE = { content: "Alpha strategy note", kind: "fact" as const };
+    const FOR_MATTER = { ...NOTE, scope: "matter" as const };
+    const OWN = { content: "Prefers short memos" };
+    type Note = { content: string; kind?: "fact"; replaces?: string };
+
+    const allActors = () => [fx.ownerA, fx.memberA, fx.collabA, fx.ownerB];
+    const memories = async (organizationId: SafeId<"organization">) =>
+      await testDb
+        .select()
+        .from(aiMemories)
+        .where(eq(aiMemories.organizationId, organizationId));
+
+    /** One approved call of a run whose chat has `matterId` as its matter. */
+    const remember = async (
+      actor: Actor,
+      matterId: SafeId<"workspace"> | null,
+      args: Note & { scope?: "matter" },
+      caller = actor,
+    ) => {
+      const desktopId = Bun.randomUUIDv7();
+      await seedComputer(testDb, { desktopId, owner: actor });
+      // The run names every matter: only the server's own rules narrow it.
+      const { runId } = await seedChatRun(testDb, {
+        desktopId,
+        matterId,
+        owner: actor,
+        tokenMatterIds: [
+          fx.matterA_accessible,
+          fx.matterA_restricted,
+          fx.matterA_archived,
+          fx.matterB,
+        ],
+      });
+      await approveRunCall(testDb, {
+        runId,
+        shownArguments: args,
+        toolName: "remember",
+      });
+      return await handleMcpToolCall({
+        mode: "default",
+        toolName: "remember",
+        args,
+        context: await buildMcpSecurityPrincipal({
+          credential: { type: "agent_run", runId },
+          db: testDb,
+          grantedScopes: agentRunScopes("desktop_chat"),
+          organizationId: caller.organizationId,
+          userId: caller.userId,
+        }),
+      });
+    };
+
+    const forgetAll = async () => {
+      await testDb
+        .delete(aiMemories)
+        .where(inArray(aiMemories.organizationId, [fx.orgA, fx.orgB]));
+    };
+
+    testState.beforeAll(async () => {
+      testState.setConfig("FEATURE_AI_MEMORY", true);
+      await forgetAll();
+      await testDb
+        .update(user)
+        .set({ emailVerified: true })
+        .where(
+          inArray(
+            user.id,
+            allActors().map(({ userId }) => userId),
+          ),
+        );
+    });
+
+    beforeEach(() => {
+      testState.setConfig("FEATURE_AI_MEMORY", true);
+    });
+
+    afterEach(forgetAll);
+
+    test("is a matter's only where its member may write that matter", async () => {
+      for (const [label, actor, matterId] of [
+        ["an unassigned matter", fx.memberA, fx.matterA_restricted],
+        ["an archived matter", fx.ownerA, fx.matterA_archived],
+        ["no matter", fx.ownerA, null],
+      ] as const) {
+        expectDenied(await remember(actor, matterId, FOR_MATTER), label);
+      }
+      expect(await memories(fx.orgA)).toEqual([]);
+      expect(await memories(fx.orgB)).toEqual([]);
+
+      expectAllowed(
+        await remember(fx.memberA, fx.matterA_accessible, FOR_MATTER),
+        "control: memberA in matterA_accessible",
+      );
+      expectAllowed(
+        await remember(fx.ownerB, fx.matterB, FOR_MATTER),
+        "control: ownerB in matterB",
+      );
+      expect(await memories(fx.orgA)).toMatchObject([
+        { createdBy: fx.memberA.userId, workspaceId: fx.matterA_accessible },
+      ]);
+      expect(await memories(fx.orgB)).toMatchObject([
+        { createdBy: fx.ownerB.userId, workspaceId: fx.matterB },
+      ]);
+    });
+
+    test("is not saved by another member or firm through the run", async () => {
+      for (const caller of [fx.memberA, fx.ownerB]) {
+        expectDenied(
+          await remember(fx.ownerA, null, OWN, caller),
+          `ownerA's run called by ${caller.userId}`,
+        );
+      }
+      expect(await memories(fx.orgA)).toEqual([]);
+      expect(await memories(fx.orgB)).toEqual([]);
+      expectAllowed(
+        await remember(fx.ownerA, null, OWN),
+        "control: ownerA's own run",
+      );
+    });
+
+    test("replaces no memory its member could not", async () => {
+      for (const actor of [fx.ownerB, fx.memberA, fx.ownerA]) {
+        expectAllowed(await remember(actor, null, OWN), "a first memory");
+      }
+      const idOf = async (actor: Actor) =>
+        safeIdFromStructured<"aiMemory">(
+          await remember(actor, null, OWN),
+          "memoryId",
+        );
+      const statusOf = async (id: SafeId<"aiMemory">) =>
+        (
+          await testDb
+            .select({ status: aiMemories.status })
+            .from(aiMemories)
+            .where(eq(aiMemories.id, id))
+        ).at(0)?.status;
+      const foreign = [await idOf(fx.ownerB), await idOf(fx.memberA)];
+      for (const [index, replaces] of foreign.entries()) {
+        await remember(fx.ownerA, null, {
+          content: `Prefers long memos ${String(index)}`,
+          replaces,
+        });
+        expect(await statusOf(replaces)).toBe("active");
+      }
+      const own = await idOf(fx.ownerA);
+      expectAllowed(
+        await remember(fx.ownerA, null, {
+          content: "Prefers plain memos",
+          replaces: own,
+        }),
+        "control: ownerA replaces their own",
+      );
+      expect(await statusOf(own)).toBe("archived");
+    });
+  });
+
+  describe("8. Live revocation after matter-assignment removal", () => {
     test("removing memberA from matterA_accessible immediately revokes all reads and writes", async () => {
       // Confirm access before removal
       const before = await callTool(fx.memberA, "read_document", {
