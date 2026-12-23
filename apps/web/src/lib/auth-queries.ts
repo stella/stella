@@ -207,7 +207,11 @@ export const ensureMemberPermission = async (
   options: EnsureMemberPermissionOptions<PermissionInput>,
 ): Promise<boolean> => (await ensurePermissionGrant(options)) !== null;
 
-/** Refreshes authentication queries; the host finishes frame cleanup after unmount. */
+/**
+ * Loads the session again after a write that changed it, past the server's
+ * session cookie cache, which can still hold the session from before the
+ * write. The host finishes frame cleanup after unmount.
+ */
 export const refreshAuthQueries = async (queryClient: QueryClient) => {
   // Load the reset owner at the call boundary; it reads these query options.
   const { settleAuthTransition } = await import("@/lib/session-cache-guard");
@@ -227,6 +231,7 @@ export const refreshAuthQueries = async (queryClient: QueryClient) => {
       resourceQueryOptions(
         {
           ...sessionOptions,
+          queryFn: async () => await fetchSession({ bypassCookieCache: true }),
           staleTime: 0,
         },
         { type: "independent" },

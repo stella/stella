@@ -168,7 +168,7 @@ const SearchDialog = () => {
         }}
         open={open}
       >
-        <CommandDialogPopup>
+        <CommandDialogPopup aria-label="Commands">
           <input aria-label="Search" dir="ltr" />
         </CommandDialogPopup>
       </CommandDialog>

@@ -12,6 +12,7 @@ import {
   DIALOG_MOTION,
   MODAL_BACKDROP_CLASS_NAME,
 } from "../lib/overlay-motion-dialog";
+import { requireDialogName } from "../lib/require-dialog-name";
 import { SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
@@ -89,6 +90,7 @@ const AlertDialogPopup = ({
           "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
       )}
       layer={layer}
+      ref={requireDialogName}
     >
       <AlertDialogPrimitive.Popup
         className={cn(

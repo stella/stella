@@ -169,6 +169,7 @@ export const AdvanceInvoiceDialog = ({
   open,
   onOpenChange,
 }: AdvanceInvoiceDialogProps) => {
+  const t = useTranslations();
   const createAdvanceInvoice = useCreateAdvanceInvoice();
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
@@ -177,6 +178,9 @@ export const AdvanceInvoiceDialog = ({
           <Suspense
             fallback={
               <div className="flex flex-col gap-3 p-4">
+                <DialogTitle className="sr-only">
+                  {t("billing.invoices.newAdvance")}
+                </DialogTitle>
                 <Skeleton className="h-5 w-40" />
                 <Skeleton className="h-9 w-full" />
                 <Skeleton className="h-9 w-full" />
