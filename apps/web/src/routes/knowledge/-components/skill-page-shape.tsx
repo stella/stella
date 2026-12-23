@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { SKILL_FILE_NAME } from "@stll/skills/format";
+import { SKILL_FILE_NAME } from "@stll/skills/skill-file-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { cn } from "@stll/ui/utils";
 

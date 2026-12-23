@@ -38,6 +38,10 @@
       "types": "./src/network-hosts.ts",
       "import": "./src/network-hosts.ts"
     },
+    "./skill-file-name": {
+      "types": "./src/skill-file-name.ts",
+      "import": "./src/skill-file-name.ts"
+    },
     "./static-import-graph": {
       "types": "./src/static-import-graph.ts",
       "import": "./src/static-import-graph.ts"
