@@ -76,7 +76,11 @@ import {
   type ReadOutcome,
   type ReadUnavailableCause,
 } from "@stll/case-law-ingestion-core/read-outcome";
-import { isUnreadablePdfError } from "@stll/case-law-parsers/sk-courts";
+import {
+  isUnreadablePdfError,
+  NO_SK_OMITTED_LINES,
+  type SkOmittedLines,
+} from "@stll/case-law-parsers/sk-courts";
 import { sanitizeErrorForOutput } from "@stll/errors";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
@@ -256,7 +260,7 @@ export type SkDocumentFetch = (
  */
 export type SkDocumentRetentionCheck = (input: {
   readonly decision: PendingDocument & StoredDecisionHeader;
-  readonly omittedMetadataRows: readonly string[];
+  readonly omittedLines: SkOmittedLines;
   /** The PDF bytes the document was parsed from. */
   readonly pdfBytes: Uint8Array;
   readonly blocks: Block[];
@@ -1891,7 +1895,7 @@ const challengePageRefusal = (
 type ParsedDocument = {
   type: "parsed";
   document: BackfilledDocument | undefined;
-  omittedMetadataRows: readonly string[];
+  omittedLines: SkOmittedLines;
 };
 
 type ParseFetchedDocumentResult =
@@ -1912,11 +1916,11 @@ const parseReadableDocument = async (
   bytes: Uint8Array,
 ): Promise<ReadableDocumentParse> => {
   assertPdfBody(bytes);
-  let omittedMetadataRows: readonly string[] = [];
+  let omittedLines = NO_SK_OMITTED_LINES;
   const parsed = await Result.tryPromise({
     try: async () =>
-      await parsePendingDocument(decision, bytes, (rows) => {
-        omittedMetadataRows = rows;
+      await parsePendingDocument(decision, bytes, (omitted) => {
+        omittedLines = omitted;
       }),
     catch: (error) => error,
   });
@@ -1928,7 +1932,7 @@ const parseReadableDocument = async (
   }
   return parsed.value.isErr()
     ? { type: "failed", error: parsed.value.error }
-    : { type: "parsed", document: parsed.value.value, omittedMetadataRows };
+    : { type: "parsed", document: parsed.value.value, omittedLines };
 };
 
 /**
@@ -2110,7 +2114,11 @@ const settleFetchedDocument = async ({
           };
     }
     case "absent":
-      return { type: "parsed", document: undefined, omittedMetadataRows: [] };
+      return {
+        type: "parsed",
+        document: undefined,
+        omittedLines: NO_SK_OMITTED_LINES,
+      };
     case "refused":
       return {
         type: "settled",
@@ -2302,7 +2310,7 @@ const processClaimedDocument = async ({
   if (fetched.type === "document") {
     checkRetention({
       decision,
-      omittedMetadataRows: parsed.omittedMetadataRows,
+      omittedLines: parsed.omittedLines,
       pdfBytes: fetched.bytes,
       blocks: document.documentAst.blocks,
     });
