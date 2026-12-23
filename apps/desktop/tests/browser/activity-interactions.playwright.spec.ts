@@ -1036,7 +1036,7 @@ for (const history of ["keep", "delete"] as const) {
   }) => {
     await installNativeBoundary({ page, view: "settings" });
     await captureMode(page, "Example Editor", "captureModeNothing").click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
     expect(await tauriInvocations(page)).not.toContainEqual(
       expect.objectContaining({ command: "activity_exclude_app" }),
     );
@@ -1048,7 +1048,7 @@ for (const history of ["keep", "delete"] as const) {
             : enMessages.activity.deleteHistory,
       })
       .click();
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("alertdialog")).toBeHidden();
     expect(await tauriInvocations(page)).toContainEqual({
       command: "activity_exclude_app",
       args: {
@@ -1066,7 +1066,7 @@ test("canceling exclusion leaves recording and history unchanged", async ({
   await installNativeBoundary({ page, view: "settings" });
   await captureMode(page, "Example Editor", "captureModeNothing").click();
   await page.getByRole("button", { name: enMessages.activity.cancel }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
   // Details are off in this fixture, so the editor records its name only.
   await expect(
     captureMode(page, "Example Editor", "captureModeAppOnly"),
@@ -1675,10 +1675,13 @@ for (const currentKeyStatus of ["available", "keyMissing"] as const) {
       })
       .click();
     await page
-      .getByRole("dialog")
-      .getByRole("button", { name: enMessages.activity.delete, exact: true })
+      .getByRole("alertdialog")
+      .getByRole("button", {
+        name: enMessages.activity.deleteOtherAccountHistory,
+        exact: true,
+      })
       .click();
-    await expect(page.getByRole("dialog")).toContainText(
+    await expect(page.getByRole("alertdialog")).toContainText(
       enMessages.activity.unrecoverableOtherHistoryConfirmation,
     );
     expect(await tauriInvocations(page)).toContainEqual({
@@ -1693,8 +1696,11 @@ for (const currentKeyStatus of ["available", "keyMissing"] as const) {
       args: { recovery: "discardUnrecoverable" },
     });
     await page
-      .getByRole("dialog")
-      .getByRole("button", { name: enMessages.activity.delete, exact: true })
+      .getByRole("alertdialog")
+      .getByRole("button", {
+        name: enMessages.activity.deleteOtherAccountHistory,
+        exact: true,
+      })
       .click();
     expect(await tauriInvocations(page)).toContainEqual({
       command: "activity_delete_other_account_history",
@@ -1787,12 +1793,15 @@ test("stored pending retry permits confirmed unreadable repair while ordinary de
   });
   await expect(repair).toBeEnabled();
   await repair.click();
-  await expect(page.getByRole("dialog")).toContainText(
+  await expect(page.getByRole("alertdialog")).toContainText(
     enMessages.activity.unreadableEraseConfirmation,
   );
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.unreadableEraseAction,
+      exact: true,
+    })
     .click();
   await expect(repair).toHaveCount(0);
   await expect(deleteDay).toBeEnabled();
@@ -1816,15 +1825,18 @@ test("unreadable activity erase requires confirmation of lost pending recovery",
       exact: true,
     })
     .click();
-  await expect(page.getByRole("dialog")).toContainText(
+  await expect(page.getByRole("alertdialog")).toContainText(
     enMessages.activity.unreadableEraseConfirmation,
   );
   expect(await tauriInvocations(page)).not.toContainEqual(
     expect.objectContaining({ command: "activity_delete_all" }),
   );
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.unreadableEraseAction,
+      exact: true,
+    })
     .click();
   expect(await tauriInvocations(page)).toContainEqual({
     command: "activity_delete_all",
@@ -1848,15 +1860,21 @@ test("inactive unreadable history reaches its dedicated confirmed recovery path"
     })
     .click();
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteOtherAccountHistory,
+      exact: true,
+    })
     .click();
-  await expect(page.getByRole("dialog")).toContainText(
+  await expect(page.getByRole("alertdialog")).toContainText(
     enMessages.activity.unrecoverableOtherHistoryConfirmation,
   );
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteOtherAccountHistory,
+      exact: true,
+    })
     .click();
   expect(await tauriInvocations(page)).toContainEqual({
     command: "activity_delete_other_account_history",
@@ -1880,17 +1898,23 @@ test("mixed inactive recovery failures use one confirmation and one discard mode
     })
     .click();
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteOtherAccountHistory,
+      exact: true,
+    })
     .click();
-  await expect(page.getByRole("dialog")).toContainText(
+  await expect(page.getByRole("alertdialog")).toContainText(
     enMessages.activity.unrecoverableOtherHistoryConfirmation,
   );
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteOtherAccountHistory,
+      exact: true,
+    })
     .click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(
     (await tauriInvocations(page)).filter(
       ({ command }) => command === "activity_delete_other_account_history",
@@ -1938,7 +1962,7 @@ for (const view of ["activity", "settings"] as const) {
         exact: true,
       }),
     ).toHaveCount(0);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 }
 
@@ -1983,7 +2007,7 @@ test("an open erase dialog disappears safely when saved history becomes incompat
   await page
     .getByRole("button", { name: enMessages.activity.deleteDay, exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
   await page.evaluate(
     (next) => {
       const update: ((snapshot: typeof next) => void) | undefined = Reflect.get(
@@ -1997,7 +2021,7 @@ test("an open erase dialog disappears safely when saved history becomes incompat
     },
     { ...SNAPSHOT, deletionStatus: "incompatible" },
   );
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveText(
     enMessages.activity.incompatibleActivity,
   );
@@ -2023,10 +2047,13 @@ test("inactive incompatible history closes consent and requests an app update", 
     })
     .click();
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteOtherAccountHistory,
+      exact: true,
+    })
     .click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText(
     enMessages.activity.incompatibleActivity,
   );
@@ -2052,15 +2079,18 @@ test("missing-key erase requires explicit confirmation that draft recovery will 
   await page
     .getByRole("button", { name: enMessages.activity.deleteAll, exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toContainText(
+  await expect(page.getByRole("alertdialog")).toContainText(
     enMessages.activity.missingKeyEraseConfirmation,
   );
   expect(await tauriInvocations(page)).not.toContainEqual(
     expect.objectContaining({ command: "activity_delete_all" }),
   );
   await page
-    .getByRole("dialog")
-    .getByRole("button", { name: enMessages.activity.delete, exact: true })
+    .getByRole("alertdialog")
+    .getByRole("button", {
+      name: enMessages.activity.deleteAll,
+      exact: true,
+    })
     .click();
   expect(await tauriInvocations(page)).toContainEqual({
     command: "activity_delete_all",
@@ -2120,7 +2150,7 @@ for (const state of [
       exact: true,
     });
     await openDelete.click();
-    await expect(page.getByRole("dialog")).toContainText(
+    await expect(page.getByRole("alertdialog")).toContainText(
       "Delete 3 saved days from other accounts on this device? This cannot be undone.",
     );
     expect(await tauriInvocations(page)).not.toContainEqual(
@@ -2129,10 +2159,10 @@ for (const state of [
       }),
     );
     await page
-      .getByRole("dialog")
+      .getByRole("alertdialog")
       .getByRole("button", { name: enMessages.activity.cancel, exact: true })
       .click();
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("alertdialog")).toBeHidden();
     expect(await tauriInvocations(page)).not.toContainEqual(
       expect.objectContaining({
         command: "activity_delete_other_account_history",
@@ -2140,10 +2170,13 @@ for (const state of [
     );
     await openDelete.click();
     await page
-      .getByRole("dialog")
-      .getByRole("button", { name: enMessages.activity.delete, exact: true })
+      .getByRole("alertdialog")
+      .getByRole("button", {
+        name: enMessages.activity.deleteOtherAccountHistory,
+        exact: true,
+      })
       .click();
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("alertdialog")).toBeHidden();
     await expect(openDelete).toBeHidden();
     expect(await tauriInvocations(page)).toContainEqual({
       command: "activity_delete_other_account_history",
@@ -2973,7 +3006,7 @@ test("the settings app list reuses local app visuals and keeps a neutral fallbac
   await expect(fallback.locator("svg").first()).toBeVisible();
   await captureMode(page, "Example Editor", "captureModeNothing").click();
   await expect(
-    page.getByRole("dialog").getByRole("heading").locator("img"),
+    page.getByRole("alertdialog").getByRole("heading").locator("img"),
   ).toHaveAttribute("src", iconDataUrl);
 });
 
