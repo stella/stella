@@ -28,10 +28,8 @@ import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-ann
 import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/delete";
 import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
-import {
-  libraryProcessingMode,
-  processLibraryParseRevision,
-} from "@/api/lib/library/process-revision";
+import { assembleMultiPartLibraryRevision } from "@/api/lib/library/assemble-revision";
+import { libraryProcessingMode } from "@/api/lib/library/process-revision";
 import {
   findLibraryBacklinksForDecision,
   findLibraryBacklinksForProvision,
@@ -286,14 +284,28 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
           .where(eq(organizationSettings.organizationId, ids.orgA));
       });
       try {
-        const result = await processLibraryParseRevision({
+        const result = await assembleMultiPartLibraryRevision({
           safeDb: executeRowsSafeDb(
             createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
           ),
           organizationId: ids.orgA,
           editionId,
           revisionId,
-          file,
+          replacesRevisionId: null,
+          parts: [
+            {
+              sourceFileId: createSafeId<"librarySourceFile">(),
+              logicalPartId: "part-001",
+              ordinal: 0,
+              partLabel: "Scan",
+              volumeLabel: null,
+              sha256Hex: "c".repeat(64),
+              file,
+            },
+          ],
+          processingMode: await executeRowsScopedDb(scopedDbA())(
+            async (tx) => await libraryProcessingMode(tx, ids.orgA),
+          ),
           lawReaders: {
             readActProvisions: async () =>
               await Promise.resolve(Result.ok({ type: "not_held" })),

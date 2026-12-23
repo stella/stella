@@ -767,6 +767,8 @@
     "importCommitAction": "Importuj {count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
     "importDialogDescription": "Metadane odczytano z przesłanych plików. Sprawdź je lub popraw przed dodaniem do biblioteki organizacji.",
     "importDialogTitle": "Importuj {count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}} do biblioteki",
+    "importEditionChanged": "Plik nie został dodany, ponieważ w tym samym czasie ktoś inny dodał plik do tego wydania. Dodaj swój ponownie.",
+    "importEditionFilesIncomplete": "Plik nie został dodany. Nie można ustalić wszystkich plików, z których odczytano to wydanie, a tekst brakującego zostałby utracony. Zaimportuj książkę ze wszystkimi plikami jako nowe wydanie.",
     "importNothingSaved": "Książka nie została zaimportowana i nic nie zapisano, ponieważ potrzebna usługa nie odpowiedziała. Spróbuj ponownie za kilka minut.",
     "importing": "Importowanie…",
     "inYourLibrary": "W Twojej bibliotece",

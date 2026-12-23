@@ -4785,6 +4785,8 @@
   "internalLibrary.importCommitAction": "Import {count, plural, one {# file} other {# files}}",
   "internalLibrary.importDialogDescription": "Metadata was derived from your uploaded files. Review or adjust below before adding to your organization library.",
   "internalLibrary.importDialogTitle": "Import {count, plural, one {# file} other {# files}} into Library",
+  "internalLibrary.importEditionChanged": "The file was not added, because someone else added a file to this edition at the same time. Add yours again.",
+  "internalLibrary.importEditionFilesIncomplete": "The file was not added. Not all files this edition was read from can be listed, and the text of a missing one would be lost. Import the book with all its files as a new edition.",
   "internalLibrary.importNothingSaved": "The book was not imported and nothing was saved, because a service it needs did not answer. Try again in a few minutes.",
   "internalLibrary.importing": "Importing…",
   "internalLibrary.inYourLibrary": "In your Library",

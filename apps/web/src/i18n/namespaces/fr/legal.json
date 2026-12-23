@@ -767,6 +767,8 @@
     "importCommitAction": "Importer {count, plural, one {# fichier} many {# fichiers} other {# fichiers}}",
     "importDialogDescription": "Les métadonnées proviennent des fichiers téléversés. Vérifiez-les ou corrigez-les avant l’ajout à la bibliothèque de votre organisation.",
     "importDialogTitle": "Importer {count, plural, one {# fichier} many {# fichiers} other {# fichiers}} dans la bibliothèque",
+    "importEditionChanged": "Le fichier n’a pas été ajouté, car une autre personne a ajouté un fichier à cette édition au même moment. Ajoutez de nouveau le vôtre.",
+    "importEditionFilesIncomplete": "Le fichier n’a pas été ajouté. Les fichiers dont cette édition est issue ne peuvent pas tous être retrouvés, et le texte d’un fichier manquant serait perdu. Importez le livre avec tous ses fichiers comme nouvelle édition.",
     "importNothingSaved": "Le livre n’a pas été importé et rien n’a été enregistré, car un service nécessaire n’a pas répondu. Réessayez dans quelques minutes.",
     "importing": "Importation en cours…",
     "inYourLibrary": "Dans votre bibliothèque",

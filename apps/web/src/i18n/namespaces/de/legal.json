@@ -767,6 +767,8 @@
     "importCommitAction": "{count, plural, one {# Datei} other {# Dateien}} importieren",
     "importDialogDescription": "Die Metadaten wurden aus den hochgeladenen Dateien ermittelt. Prüfen oder korrigieren Sie sie, bevor Sie sie zur Bibliothek Ihrer Organisation hinzufügen.",
     "importDialogTitle": "{count, plural, one {# Datei} other {# Dateien}} in die Bibliothek importieren",
+    "importEditionChanged": "Die Datei wurde nicht hinzugefügt, weil gleichzeitig jemand anderes dieser Auflage eine Datei hinzugefügt hat. Fügen Sie Ihre erneut hinzu.",
+    "importEditionFilesIncomplete": "Die Datei wurde nicht hinzugefügt. Es lassen sich nicht alle Dateien ermitteln, aus denen diese Auflage gelesen wurde; der Text einer fehlenden ginge verloren. Importieren Sie das Buch mit allen Dateien als neue Auflage.",
     "importNothingSaved": "Das Buch wurde nicht importiert und nichts gespeichert, weil ein benötigter Dienst nicht geantwortet hat. Versuchen Sie es in ein paar Minuten erneut.",
     "importing": "Wird importiert …",
     "inYourLibrary": "In Ihrer Bibliothek",

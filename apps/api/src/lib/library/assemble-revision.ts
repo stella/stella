@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { sql } from "drizzle-orm";
 
 import { pushEach } from "@stll/collections";
@@ -17,6 +17,7 @@ import {
   type AuditRecorder,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockLibraryEdition } from "@/api/lib/db/aggregate-lock";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { LibraryCaseLawCitationExtractor } from "@/api/lib/library/extract-citations";
 import type {
@@ -34,6 +35,11 @@ import {
 
 import { bindBookSections } from "./bind-book-sections";
 import type { LawReaders } from "./stated-law-before-saving";
+
+/** Another revision became the edition's text while this one was read. */
+export class LibraryRevisionSupersededError extends TaggedError(
+  "LibraryRevisionSupersededError",
+)<{ message: string }> {}
 
 export type MultiPartRevisionInput = {
   sourceFileId: SafeId<"librarySourceFile">;
@@ -60,6 +66,7 @@ const commitAssembledRevision = async ({
   organizationId,
   editionId,
   revisionId,
+  replacesRevisionId,
   assembledSections,
   maxProcessorVersion,
   parseStatus,
@@ -71,6 +78,7 @@ const commitAssembledRevision = async ({
   organizationId: SafeId<"organization">;
   editionId: SafeId<"libraryEdition">;
   revisionId: SafeId<"libraryRevision">;
+  replacesRevisionId: SafeId<"libraryRevision"> | null;
   assembledSections: readonly AssembledSection[];
   maxProcessorVersion: number;
   parseStatus: "incomplete" | "ready";
@@ -79,6 +87,16 @@ const commitAssembledRevision = async ({
   recordAuditEvent: AuditRecorder;
 }) =>
   await safeDb(async (tx) => {
+    if (parseStatus === "ready") {
+      const edition = await lockLibraryEdition(tx, {
+        organizationId,
+        editionId,
+      });
+      // The other revision may hold a file this one was built without.
+      if ((edition?.activeRevisionId ?? null) !== replacesRevisionId) {
+        return "superseded" as const;
+      }
+    }
     const CHUNK = 100;
     for (let i = 0; i < assembledSections.length; i += CHUNK) {
       const batch = assembledSections.slice(i, i + CHUNK);
@@ -126,6 +144,7 @@ const commitAssembledRevision = async ({
         },
       },
     });
+    return "published" as const;
   });
 
 /**
@@ -139,6 +158,7 @@ export const assembleMultiPartLibraryRevision = async ({
   organizationId,
   editionId,
   revisionId,
+  replacesRevisionId,
   parts,
   processingMode,
   lawReaders,
@@ -149,6 +169,8 @@ export const assembleMultiPartLibraryRevision = async ({
   organizationId: SafeId<"organization">;
   editionId: SafeId<"libraryEdition">;
   revisionId: SafeId<"libraryRevision">;
+  /** The active revision whose files `parts` was built from. */
+  replacesRevisionId: SafeId<"libraryRevision"> | null;
   parts: readonly MultiPartRevisionInput[];
   processingMode: DocumentProcessingMode;
   /** What was read of the law before the revision was stored. */
@@ -156,7 +178,10 @@ export const assembleMultiPartLibraryRevision = async ({
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
   recordAuditEvent: AuditRecorder;
 }): Promise<
-  Result<ProcessedLibraryRevision, IngestBookError | SafeDbError>
+  Result<
+    ProcessedLibraryRevision,
+    IngestBookError | LibraryRevisionSupersededError | SafeDbError
+  >
 > => {
   const orderedParts = parts.toSorted((a, b) => a.ordinal - b.ordinal);
   const parseCache = new Map<
@@ -275,6 +300,7 @@ export const assembleMultiPartLibraryRevision = async ({
     organizationId,
     editionId,
     revisionId,
+    replacesRevisionId,
     assembledSections,
     maxProcessorVersion,
     parseStatus,
@@ -292,6 +318,19 @@ export const assembleMultiPartLibraryRevision = async ({
       errorMessage: committed.error.message,
     });
     return committed;
+  }
+  if (committed.value === "superseded") {
+    const superseded = new LibraryRevisionSupersededError({
+      message: "Another file was added to this edition at the same time.",
+    });
+    await markRevisionParseFailed({
+      safeDb,
+      organizationId,
+      revisionId,
+      errorCode: "revision_superseded",
+      errorMessage: superseded.message,
+    });
+    return Result.err(superseded);
   }
 
   const citations = await extractAndPersistCitations({

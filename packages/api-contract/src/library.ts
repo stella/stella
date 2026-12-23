@@ -132,6 +132,19 @@ export const LIBRARY_WORK_NOT_FOUND_CODE = "library_work_not_found" as const;
 export const LIBRARY_EDITION_NOT_FOUND_CODE =
   "library_edition_not_found" as const;
 
+/**
+ * Refusal code returned when a file cannot be added to an edition, because
+ * the files its text was read from cannot all be listed.
+ */
+export const LIBRARY_EDITION_FILES_INCOMPLETE_CODE =
+  "library_edition_files_incomplete" as const;
+
+/**
+ * Refusal code returned when another file was added to an edition while the
+ * request read its own.
+ */
+export const LIBRARY_EDITION_CHANGED_CODE = "library_edition_changed" as const;
+
 /** Refusal code returned when a library section shard does not exist. */
 export const LIBRARY_SECTION_NOT_FOUND_CODE =
   "library_section_not_found" as const;

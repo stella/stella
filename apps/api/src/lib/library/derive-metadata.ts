@@ -19,6 +19,7 @@ import {
   extractFirstValidIsbn,
   validateIsbnChecksum,
 } from "@/api/lib/library/isbn";
+import { logicalPartIdAt } from "@/api/lib/library/logical-part-id";
 import type { MarkdownBook } from "@/api/lib/library/markdown-book";
 import { OPENING_TEXT_MAX_CHARS } from "@/api/lib/library/opening-text-length";
 import type { LibrarySourceFormat } from "@/api/lib/library/source-upload";
@@ -1275,7 +1276,7 @@ const buildGroupProposal = ({
     }
     return {
       fileIndex: item.fileIndex,
-      logicalPartId: `part-${String(ordinal + 1).padStart(3, "0")}`,
+      logicalPartId: logicalPartIdAt(ordinal),
       ordinal,
       filename: item.meta.filename,
       partLabel:
