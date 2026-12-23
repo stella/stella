@@ -26,7 +26,7 @@
 
 import type { ESTree, Plugin } from "@oxlint/plugins";
 
-import { classBaseName } from "./utils.ts";
+import { classBaseName, elementName } from "./utils.ts";
 
 // `utils.ts` splits class strings at brackets too, which would cut
 // `via-(--option-blue)` in two.
@@ -70,20 +70,6 @@ const gradientFunctions = (value: string): string[] =>
 const GRADIENT_ELEMENT = /^(?:linear|radial)gradient$/iu;
 const GRADIENT_MARKUP = /<(?:linear|radial)gradient\b/iu;
 
-/** `LinearGradient` for both `<LinearGradient>` and `<Svg.LinearGradient>`. */
-const elementName = (name: ESTree.JSXElementName): string => {
-  switch (name.type) {
-    case "JSXIdentifier":
-      return name.name;
-    case "JSXMemberExpression":
-      return name.property.name;
-    case "JSXNamespacedName":
-      return name.name.name;
-    default:
-      return "";
-  }
-};
-
 const paintsColour = (value: string): boolean => {
   if (gradientFunctions(value).some((text) => COLOURED_VALUE.test(text))) {
     return true;
@@ -123,9 +109,12 @@ export default {
           }
         };
         return {
-          JSXOpeningElement(node) {
-            if (GRADIENT_ELEMENT.test(elementName(node.name))) {
-              context.report({ node, messageId: "drawnGradient" });
+          JSXElement(node) {
+            if (GRADIENT_ELEMENT.test(elementName(node) ?? "")) {
+              context.report({
+                node: node.openingElement,
+                messageId: "drawnGradient",
+              });
             }
           },
           Literal(node) {
