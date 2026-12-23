@@ -160,8 +160,10 @@ test("a setting the organization decided says so instead of looking broken", asy
     hasText: en.onboarding.dictationSetup.transcription.cloudTitle,
   });
   await expect(answer.getByRole("radio")).toBeDisabled();
-  await expect(answer.getByRole("note")).toHaveText(
-    en.onboarding.setByOrganization,
+  // Who decided stands where the answer says what it means.
+  await expect(answer).toContainText(en.onboarding.setByOrganization);
+  await expect(answer).not.toContainText(
+    en.onboarding.dictationSetup.transcription.cloudBody,
   );
 });
 

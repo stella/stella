@@ -151,6 +151,15 @@ first level they take in at a glance, and it is short.
   apps/desktop/tests/browser/static-dialog-fit.playwright.spec.ts,
   apps/web/e2e/specs/onboarding.spec.ts,
   apps/outlook/e2e/sign-in.spec.ts]
+- **A setup step asks one thing.** Each choice is a title and one short
+  line; an answer that is not offered says why on that line. Controls show
+  only inside the choice that was made, and extras, such as a second key,
+  wait for Settings. Nothing is chosen for the person when choosing turns
+  something on. Until there is something to save, the one way on is "Skip";
+  then "Continue" takes its place. On a phone the steps name only the open
+  one. [test:
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
 - **Everything technical waits for a click.** Versions, addresses, issuers,
   dates and assurances ("encrypted", "nothing is uploaded") go under one
   closed "Details", or in small muted text at the edge, said once. A fact

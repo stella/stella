@@ -19,3 +19,7 @@ export type SetupAction = SetupActionLook & { onAct: () => void };
 
 /** The main action of a screen that is a form: it submits the form. */
 export type SetupSubmit = SetupActionLook & { submits: true };
+
+/** What stands in the main action's place while a step holds nothing to save:
+ *  it goes on without an answer. */
+export type SetupSkip = SetupActionLook & { onAct: () => void; skips: true };

@@ -294,20 +294,24 @@ const CloudChoice = ({
       />
     );
   };
-  const unavailable =
-    cloud.reason === null
-      ? undefined
+  /** What it means, unless something keeps it from being chosen: then why. */
+  const description = () => {
+    if (locked) {
+      return onboardingT("setByOrganization");
+    }
+    return cloud.reason === null
+      ? t("cloudBody")
       : destinationT(unavailableMessage(cloud.reason));
+  };
   return (
     <ChoiceCard
       checked={chosen}
-      description={t("cloudBody")}
+      description={description()}
       details={details()}
       // Chosen only once its model is known; a choice already made stays
       // chosen, so it can be read.
       disabled={locked || (cloud.offered === null && !chosen)}
       locked={locked}
-      note={locked ? onboardingT("setByOrganization") : unavailable}
       onChoose={() => {
         void controls.setDestination("cloud");
       }}

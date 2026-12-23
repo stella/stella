@@ -15,6 +15,8 @@ const LIMITS = {
   titleLines: 2,
   /** One line that says why; it may wrap once. */
   reasonLines: 2,
+  /** One line that says what a choice means; it may wrap once. */
+  choiceLines: 2,
   /** How much larger the title is than the text under it. */
   titleStep: 1.8,
   /** The least of the stage the picture spans; less reads as empty. */
@@ -27,7 +29,7 @@ const LIMITS = {
  * Everything about a setup screen that breaks a rule every setup screen
  * keeps, each as a sentence: a title read at a glance, one line that says
  * why, a picture of the product on the glass, exactly one main action in
- * view, one kind of row, cards that run from where the title starts to where
+ * view, one kind of row, choices of a title and one line, cards that run from where the title starts to where
  * the main action ends, nothing under the row of actions, controls composed
  * with their text, no text on see-through glass, the steps first, a stage
  * with nothing but its picture, no line of text cut by the stage's edge, no
@@ -38,6 +40,7 @@ const LIMITS = {
 export const findSetupFaults = async (screen: Locator): Promise<string[]> => [
   ...(await screen.evaluate(measureScreen, LIMITS)),
   ...(await screen.evaluate(findOddRows)),
+  ...(await screen.evaluate(findCrowdedChoices, LIMITS)),
   ...(await screen.evaluate(findCardsOffTheEdge)),
   ...(await screen.evaluate(findWordsUnderActions)),
   ...(await findLooseParts(screen)),
@@ -378,6 +381,48 @@ function measureScreen(root: Element, limits: typeof LIMITS): string[] {
   }
 }
 
+/** Choices that say more than a title and one line, or that show controls for
+ *  an answer nobody has chosen. */
+function findCrowdedChoices(root: Element, limits: typeof LIMITS): string[] {
+  return [...root.querySelectorAll("[data-slot=choice-card]")].flatMap(
+    (card) => {
+      const label = card.querySelector("label");
+      const [title, ...rest] = label?.querySelectorAll("span > span") ?? [];
+      const name = title?.textContent.trim() ?? "";
+      const said = rest.filter(
+        ({ parentElement, textContent }) =>
+          textContent.trim() !== "" && parentElement === title?.parentElement,
+      );
+      const rows = new Set<number>();
+      for (const line of said) {
+        const words = document.createRange();
+        words.selectNodeContents(line);
+        for (const { bottom, height, width } of words.getClientRects()) {
+          if (height > 0 && width > 0) {
+            rows.add(Math.round(bottom));
+          }
+        }
+      }
+      const isChosen =
+        label?.querySelector("input")?.matches(":checked") ?? false;
+      const controls = [
+        ...card.querySelectorAll("a, button, input, select, textarea"),
+      ].filter((control) => !label?.contains(control));
+      return [
+        ...(said.length === 1
+          ? []
+          : [`the choice "${name}" says ${String(said.length)} things`]),
+        ...(rows.size > limits.choiceLines
+          ? [`the choice "${name}" takes ${String(rows.size)} lines`]
+          : []),
+        ...(isChosen || controls.length === 0
+          ? []
+          : [`the choice "${name}" shows its details before it is chosen`]),
+      ];
+    },
+  );
+}
+
 /** Rows with an icon tile that are drawn in more than one way: another tile,
  *  another edge or another size of title. */
 function findOddRows(root: Element): string[] {
@@ -603,8 +648,9 @@ function findSeeThroughText(root: Element): string[] {
 }
 
 /** Steps that are not the first thing on the screen: something stands above
- *  them, a screen reader hears something before them, or a step's name does
- *  not fit on its line. A screen of its own, such as a sign-in, has none. */
+ *  them, a screen reader hears something before them, a step's name does not
+ *  fit on its line, or a row as narrow as a phone's names more than the open
+ *  step. A screen of its own, such as a sign-in, has none. */
 function findMisplacedSteps(root: Element): string[] {
   const steps = root.querySelector("[data-slot=step-progress]");
   const title = root.querySelector("h1");
@@ -664,6 +710,17 @@ function findMisplacedSteps(root: Element): string[] {
   }
   if (row.size > 1) {
     faults.push("its steps take more than one row");
+  }
+  // The row's own breakpoint, `@sm`; a name only read aloud is a pixel wide.
+  const named = [...steps.children].filter(
+    ({ lastElementChild: name }) =>
+      (name?.getBoundingClientRect().width ?? 0) > 1,
+  );
+  if (
+    place.width < 384 &&
+    !named.every((step) => step.matches("[aria-current=step]"))
+  ) {
+    faults.push("its steps name more than the open one");
   }
   if (place.left < 0 || place.right > window.innerWidth) {
     faults.push("its steps run off the screen");

@@ -8,7 +8,7 @@ import { authSkyPhaseAt } from "@stll/ui/auth-sky.logic";
 
 import { App } from "@/app";
 import { OutlookIntlProvider } from "@/i18n";
-import { browserStorage } from "@/lib/device-storage";
+import { paneStorage } from "@/lib/device-storage";
 import { recordPaneStart } from "@/lib/first-start";
 import type { PaneStart } from "@/lib/first-start";
 import { getOfficeRuntime } from "@/lib/office";
@@ -40,7 +40,7 @@ waitForOffice()
     render(
       recordPaneStart({
         partitionKey: getOfficeRuntime()?.context.partitionKey,
-        storage: browserStorage(),
+        storage: paneStorage(),
       }),
     ),
   )

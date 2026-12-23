@@ -4,7 +4,11 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 
 import { LockIcon } from "../icons";
-import { Label } from "./label";
+import { cn } from "../lib/utils";
+import {
+  CHOICE_CARD_BOX_CLASS_NAME,
+  CHOICE_CARD_LABEL_CLASS_NAME,
+} from "./label-classes";
 
 /**
  * How a setup screen offers a choice, on every surface: one card per answer
@@ -36,17 +40,18 @@ export const ChoiceGroup = ({
 
 type ChoiceCardProps = {
   checked: boolean;
+  /** One short line: what the answer means or, where it is not offered, why.
+   *  There is no second one, so a choice reads at a glance. */
   description: string;
-  /** Under the card, lined up with its text: controls that belong to the
-   *  answer (a download, a model, a key). */
+  /** Controls that belong to the answer (a download, a model, a key). They
+   *  show inside the card, once it is chosen. */
   details?: ReactNode;
   disabled?: boolean;
-  /** Someone else decided; the note says who. */
+  /** Someone else decided; the description says who. */
   locked?: boolean;
-  /** At the card's end: the marks of what the answer brings. */
+  /** At the card's end, where the card has room beside the text: the marks of
+   *  what the answer brings, all of them named in the description. */
   marks?: ReactNode;
-  /** What the answer needs, or why it is not offered. */
-  note?: string | undefined;
   onChoose: () => void;
   title: string;
   value: string;
@@ -61,57 +66,54 @@ export const ChoiceCard = ({
   disabled = false,
   locked = false,
   marks,
-  note,
   onChoose,
   title,
   value,
 }: ChoiceCardProps) => {
   const name = use(ChoiceName) ?? panic("A ChoiceCard needs a ChoiceGroup");
-  const card = (
-    <Label variant="choice-card">
-      <input
-        checked={checked}
-        className="accent-primary mt-0.5 size-4 shrink-0"
-        disabled={disabled}
-        name={name}
-        onChange={onChoose}
-        type="radio"
-        value={value}
-      />
-      <span className="min-w-0 flex-1">
-        <span className="text-foreground block text-sm font-medium">
-          {title}
+  return (
+    <div
+      className={cn("@container/choice", CHOICE_CARD_BOX_CLASS_NAME)}
+      data-checked={checked ? "" : undefined}
+      data-slot="choice-card"
+    >
+      <label className={CHOICE_CARD_LABEL_CLASS_NAME}>
+        <input
+          checked={checked}
+          className="accent-primary mt-0.5 size-4 shrink-0"
+          disabled={disabled}
+          name={name}
+          onChange={onChoose}
+          type="radio"
+          value={value}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="text-foreground block text-sm font-medium">
+            {title}
+          </span>
+          <span className="text-muted-foreground mt-0.5 flex gap-1.5 text-sm leading-relaxed text-pretty">
+            {locked ? (
+              <span className="flex h-lh items-center">
+                <LockIcon className="size-3.5 shrink-0" />
+              </span>
+            ) : null}
+            {description}
+          </span>
         </span>
-        <span className="text-muted-foreground mt-0.5 block text-sm leading-relaxed text-pretty">
-          {description}
-        </span>
-        {note === undefined ? null : (
+        {marks === undefined ? null : (
           <span
-            className="text-muted-foreground mt-1 flex items-center gap-1.5 text-xs"
-            role="note"
+            aria-hidden="true"
+            className="hidden shrink-0 items-center gap-2 self-center @sm/choice:flex"
           >
-            {locked ? <LockIcon className="size-3.5 shrink-0" /> : null}
-            {note}
+            {marks}
           </span>
         )}
-      </span>
-      {marks === undefined ? null : (
-        <span
-          aria-hidden="true"
-          className="flex shrink-0 items-center gap-2 self-center"
-        >
-          {marks}
-        </span>
-      )}
-    </Label>
-  );
-  // One wrapper whether or not details show, so details appearing on a
-  // choice keep its radio, and the focus on it, in place. The card's
-  // padding, radio and gap: the details start where its text does.
-  return (
-    <div className="flex flex-col gap-2">
-      {card}
-      {details === undefined ? null : <div className="ps-10">{details}</div>}
+      </label>
+      {/* The label's padding, radio and gap: the details start where its text
+          does. */}
+      {checked && details !== undefined ? (
+        <div className="ps-10 pe-3 pb-3">{details}</div>
+      ) : null}
     </div>
   );
 };

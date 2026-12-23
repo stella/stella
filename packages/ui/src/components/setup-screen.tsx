@@ -3,7 +3,11 @@ import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { SETUP_FOOTER_CLASS_NAME } from "./setup-frame";
-import type { SetupAction, SetupSubmit } from "./setup-screen.shared";
+import type {
+  SetupAction,
+  SetupSkip,
+  SetupSubmit,
+} from "./setup-screen.shared";
 
 export type { SetupAction, SetupSubmit } from "./setup-screen.shared";
 
@@ -13,9 +17,10 @@ type SetupFooterProps = {
   children?: ReactNode;
   className?: string | undefined;
   /** What comes next: exactly one, always closing the row; null only while
-   *  the step has nothing to go on with yet. */
-  primary: SetupAction | SetupSubmit | null;
-  /** The way around it, such as Skip. */
+   *  the step has nothing to go on with yet. A step nobody has to answer
+   *  skips here until there is something to save, and never beside it. */
+  primary: SetupAction | SetupSkip | SetupSubmit | null;
+  /** Another way on, such as the browser instead of the app. */
   secondary?: SetupAction | null | undefined;
 };
 
@@ -54,7 +59,7 @@ export const SetupActionButton = ({
   kind,
   size,
 }: {
-  action: SetupAction | SetupSubmit;
+  action: SetupAction | SetupSkip | SetupSubmit;
   className?: string | undefined;
   kind: "back" | "primary" | "secondary";
   size?: "default" | "lg";
@@ -69,8 +74,20 @@ export const SetupActionButton = ({
     onClick={"submits" in action ? undefined : action.onAct}
     size={size}
     type={"submits" in action ? "submit" : "button"}
-    variant={kind === "primary" ? "default" : "ghost"}
+    variant={actionVariant(kind, "skips" in action)}
   >
     {action.label}
   </Button>
 );
+
+/** What saves an answer is filled; going on without one stands back, so the
+ *  question leads. */
+const actionVariant = (
+  kind: "back" | "primary" | "secondary",
+  isSkip: boolean,
+) => {
+  if (kind !== "primary") {
+    return "ghost";
+  }
+  return isSkip ? "outline" : "default";
+};
