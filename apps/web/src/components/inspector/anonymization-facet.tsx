@@ -490,7 +490,7 @@ export const AnonymizationFacet = ({
         workspaceId: string;
         entries: readonly {
           canonical: string;
-          label: string;
+          label: ChatAnonEntityLabel;
           variants?: readonly string[];
         }[];
       },

@@ -496,7 +496,11 @@ describe("listed terms and their labels", () => {
                 }
                 return await base.createNativePipelineFromConfig();
               },
-            } satisfies ChatAnonRuntime<undefined>,
+            } satisfies ChatAnonRuntime<
+              undefined,
+              ReturnType<typeof base.createPipelineContext>,
+              Awaited<ReturnType<typeof base.createNativePipelineFromConfig>>
+            >,
             dictionaries,
             text: "abc",
             workspaceId: "ws",

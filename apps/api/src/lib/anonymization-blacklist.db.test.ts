@@ -76,7 +76,7 @@ const matterScopedId = createSafeId<"anonymizationBlacklistEntry">();
 const CREATED_AT = new Date("2026-01-02T03:04:05.000Z");
 
 type RunChangeOptions = {
-  add: { canonical: string; label: string }[];
+  add: Parameters<typeof normalizeAnonymizationBlacklistEntry>[0][];
   remove: string[];
   by?: SafeId<"user">;
 };
