@@ -112,7 +112,7 @@ export const InvoiceTransitionButton = ({
       size={size}
       variant={variant}
       {...(confirmation === undefined
-        ? { onClick: () => detached(run(action), "invoices.transition") }
+        ? { onClick: () => detached(run(action), "invoices.change-status") }
         : {})}
     >
       {children}
