@@ -2,7 +2,12 @@ import { EventType } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 
-import { type HarnessEvent, harnessEventsToChunks } from "@stll/agent-engine";
+import {
+  type HarnessEvent,
+  harnessEventsToChunks,
+  harnessSessionId,
+  type HarnessToolCall,
+} from "@stll/agent-engine";
 import {
   CHAT_TURN_STEERING,
   type ChatTurnSteering,
@@ -12,6 +17,7 @@ import { DESKTOP_RUNNER_DESKTOP_MESSAGE } from "@stll/api-contract/desktop-runne
 import { createLocalChatRun } from "@/api/handlers/chat/local-run-chunks";
 import type { LocalRunContext } from "@/api/handlers/chat/local-run-chunks";
 import { toSafeId } from "@/api/lib/branded-types";
+import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
 import type {
   DesktopRunnerRunView,
@@ -290,3 +296,76 @@ export const adoptedSource =
       abortSignal,
       handOverSignal,
     });
+
+type AskOptions = {
+  kind?: "mcp_tool" | "command";
+  opened?: boolean;
+  requestId?: string;
+};
+
+/** What a computer reports whose harness asks about `toolCall`, offering every answer. */
+export const askingChunks = async (
+  toolCall: { name: string; input: unknown },
+  {
+    kind = "mcp_tool",
+    opened = true,
+    requestId = Bun.randomUUIDv7(),
+  }: AskOptions = {},
+) => {
+  const asked: HarnessToolCall = {
+    id: "call-1",
+    ...toolCall,
+    ...(toolCall.name.startsWith("mcp__other__") ? {} : { servedBy: "stella" }),
+  };
+  const events: HarnessEvent[] = [
+    {
+      type: "session.started",
+      sessionId: harnessSessionId("session-grant"),
+      continuation: { type: "fresh" },
+    },
+    { type: "tool.started", toolCall: asked },
+    {
+      type: "approval.requested",
+      request: {
+        requestId,
+        kind,
+        toolCall: asked,
+        paths: [],
+        fields: [],
+        grants: [],
+        lasting: null,
+        toolNamedBy: "harness",
+        reason: null,
+        options: [
+          { id: "accept", decision: "approve" },
+          { id: "acceptForSession", decision: "approve_for_session" },
+          { id: "decline", decision: "deny" },
+        ],
+      },
+    },
+    { type: "turn.completed", usage: null, boundary: null },
+  ];
+  return (await harnessChunks(events)).filter(
+    ({ type }) => opened || type !== EventType.TOOL_CALL_START,
+  );
+};
+
+/** A computer that asks so, and the position its question has among the events. */
+export const askingComputer = async (
+  ...asked: Parameters<typeof askingChunks>
+) => {
+  const computer = createComputer();
+  const chunks = await askingChunks(...asked);
+  computer.events(chunks);
+  computer.finish();
+  return { computer, askedAt: chunks.findIndex(isAsk) + 1 };
+};
+
+/** Every chunk the turn sent the member's chat. */
+export const readTurn = async (source: AsyncIterable<PublicStreamChunk>) => {
+  const chunks: PublicStreamChunk[] = [];
+  for await (const chunk of source) {
+    chunks.push(chunk);
+  }
+  return chunks;
+};

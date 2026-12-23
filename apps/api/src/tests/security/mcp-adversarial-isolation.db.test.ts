@@ -2291,15 +2291,21 @@ describe("MCP adversarial runtime isolation", () => {
       });
       expect(before.isError).not.toBe(true);
 
-      // Remove memberA's assignment from matterA_accessible
-      await testDb
+      // Remove memberA's assignment from matterA_accessible, for this test only:
+      // the other sections share it, in whatever order they run.
+      const removed = await testDb
         .delete(workspaceMembers)
         .where(
           and(
             eq(workspaceMembers.workspaceId, fx.matterA_accessible),
             eq(workspaceMembers.userId, fx.memberA.userId),
           ),
-        );
+        )
+        .returning();
+      expect(removed).toHaveLength(1);
+      onTestFinished(async () => {
+        await testDb.insert(workspaceMembers).values(removed);
+      });
 
       const postRevocation: readonly [string, ToolRun][] = [
         [
