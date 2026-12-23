@@ -24,6 +24,7 @@ import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readCapped } from "@/api/lib/db/read-bounded";
+import { withContributors } from "@/api/lib/library/contributors";
 import {
   LIBRARY_EDITION_COLUMNS,
   LIBRARY_WORK_COLUMNS,
@@ -32,7 +33,6 @@ import {
   listLibraryWorkIds,
   type ListLibraryWorkIdsOptions,
 } from "@/api/lib/library/library-work-page";
-import { withContributors } from "@/api/lib/library/contributors";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,

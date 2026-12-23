@@ -360,6 +360,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `library.editions.search` | read | stella:read | — | generic invoke → `stella capability library editions-search` |
 | `library.editions.sections.citations.list` | read | stella:read | — | generic invoke → `stella capability library editions-sections-citations-list` |
 | `library.editions.sections.get` | read | stella:read | — | generic invoke → `stella capability library editions-sections-get` |
+| `library.editions.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-update` |
 | `library.get` | read | stella:read | — | generic invoke → `stella capability library get` |
 | `library.imports.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. Use library.imports.uploads.create then library.imports.uploads.commits.create instead: Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.commits.create with the manifest and upload IDs. |
 | `library.imports.previews.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. Use library.imports.uploads.create then library.imports.uploads.previews.create instead: Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.previews.create with the upload IDs. |
@@ -522,6 +523,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `organization-settings.letterhead.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings letterhead-get` |
 | `organization-settings.letterhead.update` | write | stella:admin_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: Letterhead setup requires the source DOCX with its embedded images and page settings. |
 | `organization-settings.members.billing-access.update` | write | stella:admin_write | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings members-billing-access-update` |
+| `organization-settings.my-citation-style.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings my-citation-style-update` |
 | `organization-settings.practice-jurisdictions.update` | write | stella:admin_write | — | covered by `set_practice_jurisdictions` |
 | `organization-settings.preview` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings preview` |
 | `organization-settings.sanctions-monitoring.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings sanctions-monitoring-update` |
@@ -942,7 +944,7 @@ mechanics, and similar), not gaps in coverage.
 | human_confirmation | 5 |
 | mcp_transport | 12 |
 | native_device | 6 |
-| native_tool_ui | 26 |
+| native_tool_ui | 27 |
 | organization_export | 2 |
 | provider_secret | 49 |
 | public_indexing | 15 |
