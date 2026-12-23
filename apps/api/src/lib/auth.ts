@@ -348,6 +348,7 @@ import {
 } from "@/api/lib/auth/social-sign-in-outcome";
 import { socialTokenExchangePlugin } from "@/api/lib/auth/social-token-exchange";
 import { readCurrentLiveSseSessions } from "@/api/lib/auth/sse-session-liveness-reader";
+import type { SessionLookup } from "@/api/lib/auth/sso-organization-guard";
 import {
   createSsoOrganizationGuardPlugin,
   refuseConsentUnlessSsoAdmits,
@@ -2029,6 +2030,25 @@ export const createAuth = (
   };
 
   const rawAuthAdapter = createAuthenticationAdapter(rootDb);
+  /** Whether the stored session a cached snapshot names still holds. */
+  const hasLiveSession = async ({
+    sessionId,
+    userId,
+  }: SessionLookup): Promise<boolean> => {
+    const rows = await rawAuthAdapter
+      .reader()
+      .select({ id: authSession.id })
+      .from(authSession)
+      .where(
+        and(
+          eq(authSession.id, sessionId),
+          eq(authSession.userId, userId),
+          liveSessionPredicate(new Date()),
+        ),
+      )
+      .limit(1);
+    return rows.length === 1;
+  };
   /**
    * The account and grant a provider token is issued under. Tokens without a
    * user (client credentials) carry no account credential.
@@ -3231,8 +3251,9 @@ export const createAuth = (
       createScimProvisioningPlugin({
         credentialHashSecret: scimCredentialHashSecret(),
       }),
-      // Holds the organization endpoints to the same SSO decision.
-      createSsoOrganizationGuardPlugin(),
+      // Holds the organization endpoints to a stored session and to the same
+      // SSO decision.
+      createSsoOrganizationGuardPlugin({ hasLiveSession }),
       createMemberInvitationSectionsPlugin(
         createAuthMiddleware,
         () => new Date(),
@@ -3778,27 +3799,7 @@ export const createAuth = (
     : auth;
   return {
     ...instrumentedAuth,
-    hasLiveSession: async ({
-      sessionId,
-      userId,
-    }: {
-      sessionId: string;
-      userId: SafeId<"user">;
-    }) => {
-      const rows = await rawAuthAdapter
-        .reader()
-        .select({ id: authSession.id })
-        .from(authSession)
-        .where(
-          and(
-            eq(authSession.id, sessionId),
-            eq(authSession.userId, userId),
-            liveSessionPredicate(new Date()),
-          ),
-        )
-        .limit(1);
-      return rows.length === 1;
-    },
+    hasLiveSession,
     organizationCreateEndpoint: organizationPlugin.endpoints.createOrganization,
     organizationUpdateEndpoint: organizationPlugin.endpoints.updateOrganization,
   };
@@ -4084,14 +4085,6 @@ const rejectValidateAuth = (
   ...rejection,
 });
 
-/**
- * Account routes confirm the session still exists in storage. Organization
- * routes may serve the cached cookie snapshot because their member lookup runs
- * live on every request; an account route has no such lookup, so the stored
- * session is the only thing that ends when the session or the account does.
- * The snapshot still supplies the session itself; one indexed read checks it
- * is live, instead of a full uncached session load.
- */
 /** A caller an access step admitted, or the answer refusing it. */
 export type CallerOutcome<TCaller> =
   | { readonly ok: true; readonly caller: TCaller }
@@ -4107,45 +4100,47 @@ export type SessionCaller = {
   readonly user: { readonly id: SafeId<"user">; readonly email: string };
 };
 
+/**
+ * The caller's session while its stored row holds, or null, for a request no
+ * member lookup follows (an account route). The cached snapshot supplies the
+ * session itself; one indexed read checks the row behind it, instead of a
+ * full uncached session load. A failed read rejects.
+ */
+export const readLiveSession = async ({
+  request,
+  set,
+}: Pick<RequestContext, "request" | "set">) => {
+  const auth = getAuth();
+  const { headers, response } = await auth.api.getSession({
+    headers: request.headers,
+    returnHeaders: true,
+  });
+  appendSetCookieHeaders(set.headers, headers);
+  if (response === null) {
+    return null;
+  }
+  const live = await auth.hasLiveSession({
+    sessionId: response.session.id,
+    userId: toSafeId<"user">(response.user.id),
+  });
+  return live ? response : null;
+};
+
 export const authenticateSession = async (
   { request, set }: Pick<RequestContext, "request" | "set">,
   access: HandoffAccessMetadata,
 ): Promise<CallerOutcome<SessionCaller>> => {
-  const sessionResult = await Result.tryPromise(async () => {
-    const resolved = await getAuth().api.getSession({
-      headers: request.headers,
-      returnHeaders: true,
-    });
-    appendSetCookieHeaders(set.headers, resolved.headers);
-    return resolved.response;
-  });
-
+  const sessionResult = await Result.tryPromise(
+    async () => await readLiveSession({ request, set }),
+  );
   if (Result.isError(sessionResult)) {
     return { ok: false, answer: authUnavailableAnswer(sessionResult.error) };
   }
-
-  const session = sessionResult.value?.session;
-  const user = sessionResult.value?.user;
-  if (!session || !user) {
+  if (sessionResult.value === null) {
     return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
   }
-
+  const { session, user } = sessionResult.value;
   const userId = toSafeId<"user">(user.id);
-  // Session-only requests have no membership lookup. Check the same live
-  // account and session as the uncached path even when a snapshot was used.
-  const liveResult = await Result.tryPromise(
-    async () =>
-      await getAuth().hasLiveSession({
-        sessionId: session.id,
-        userId,
-      }),
-  );
-  if (Result.isError(liveResult)) {
-    return { ok: false, answer: authUnavailableAnswer(liveResult.error) };
-  }
-  if (!liveResult.value) {
-    return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
-  }
 
   const stepUp = handoffStepUpRefusal({
     originConsentId: session.originConsentId ?? null,
