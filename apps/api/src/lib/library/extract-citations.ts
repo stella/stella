@@ -12,9 +12,9 @@ import type {
   LibraryCitationEvidence,
   LibraryCitationOrigin,
   LibraryCitationRelation,
-  LibraryCitationResolutionReason,
   LibraryCitationResolutionStatus,
   LibraryCitationTargetKind,
+  LibraryStoredResolutionReason,
   LibraryTemporalBasis,
   LibraryWorkKind,
 } from "@stll/api-contract/library";
@@ -63,8 +63,18 @@ import {
   readCitedActs,
 } from "./cited-acts";
 import type { MarkdownTextSpan } from "./markdown-book";
-import { actUnitOf, readProvisionActContexts } from "./provision-act-context";
+import {
+  actUnitOf,
+  namesAmendingAct,
+  readProvisionActContexts,
+} from "./provision-act-context";
 import type { SectionActScope, SectionStatements } from "./section-statements";
+import {
+  closingSourceOf,
+  isSharedNameOpen,
+  PASSAGE_PIECES,
+  type PassagePiece,
+} from "./shared-act-name";
 import {
   actsOfStatedLinks,
   bookWordingOf,
@@ -77,7 +87,7 @@ import {
 } from "./stated-citations";
 import { type OffsetSpan, outsideSpans } from "./text-spans";
 
-export const LIBRARY_CITATION_EXTRACTOR_VERSION = 7;
+export const LIBRARY_CITATION_EXTRACTOR_VERSION = 8;
 
 export type LibraryCitationSectionInput = {
   id: SafeId<"librarySection">;
@@ -108,8 +118,8 @@ export type ExtractedLibraryCitationOccurrence = {
   actContextBasis: LibraryActContextBasis;
   temporalBasis: LibraryTemporalBasis;
   origin: LibraryCitationOrigin;
-  /** Why a stated target is not confirmed; null for a detected one. */
-  resolutionReason: LibraryCitationResolutionReason | null;
+  /** Why the target is not confirmed, where that is told. */
+  resolutionReason: LibraryStoredResolutionReason | null;
   /** The address the author wrote, for a stated link. */
   statedAddress: string | null;
   /** The day whose wording of the act the citation was read against. */
@@ -215,6 +225,8 @@ const noHeldLaws: HeldLawReader = async () =>
 type StatuteTarget =
   /** Another act than the book's, which nothing here identifies. */
   | { type: "unknown_act" }
+  /** Named by a name an older act bore too, and which is meant is not told. */
+  | { type: "shared_name" }
   | { type: "act_alone"; jurisdiction: string; eli: string }
   | { type: "eu_provision"; eli: string; anchor: string }
   | {
@@ -228,6 +240,7 @@ type StatuteTarget =
 type StatuteTargetFields = Pick<
   ExtractedLibraryCitationOccurrence,
   | "actContextBasis"
+  | "resolutionReason"
   | "resolutionStatus"
   | "targetEli"
   | "targetJurisdiction"
@@ -236,7 +249,6 @@ type StatuteTargetFields = Pick<
 
 const DETECTED = {
   origin: "detected",
-  resolutionReason: null,
   statedAddress: null,
 } as const;
 
@@ -251,6 +263,7 @@ type PendingStatuteOccurrence = {
 };
 
 const UNKNOWN_ACT = {
+  resolutionReason: null,
   resolutionStatus: "unresolved",
   targetJurisdiction: null,
   targetEli: null,
@@ -277,8 +290,11 @@ const statuteTargetFields = (
   switch (target.type) {
     case "unknown_act":
       return UNKNOWN_ACT;
+    case "shared_name":
+      return { ...UNKNOWN_ACT, resolutionReason: "act_name_shared" };
     case "act_alone":
       return {
+        resolutionReason: null,
         resolutionStatus: "unresolved",
         targetJurisdiction: trimBounded(
           target.jurisdiction,
@@ -290,6 +306,7 @@ const statuteTargetFields = (
       };
     case "eu_provision":
       return {
+        resolutionReason: null,
         resolutionStatus: "resolved",
         targetJurisdiction: "EU",
         targetEli: boundedEli(target.eli),
@@ -312,6 +329,7 @@ const statuteTargetFields = (
         return UNKNOWN_ACT;
       }
       return {
+        resolutionReason: null,
         resolutionStatus:
           isHeld && provisions.anchors.has(anchor) ? "resolved" : "unresolved",
         targetJurisdiction: jurisdiction,
@@ -365,6 +383,21 @@ type PieceContext = {
   actContextBasis: LibraryActContextBasis;
   statedLinks: readonly WordedLink[];
   codeSpans: readonly MarkdownTextSpan[];
+};
+
+/** The pieces that may still belong to the passage a piece stands in. */
+const passageAfter = (
+  pieces: readonly PieceContext[],
+  index: number,
+): PassagePiece[] => {
+  const piece = pieces[index] ?? panic("A piece is not among its own pieces");
+  return pieces
+    .slice(index + 1, index + 1 + PASSAGE_PIECES)
+    .filter(
+      ({ sectionId, noteId }) =>
+        sectionId === piece.sectionId && noteId === piece.noteId,
+    )
+    .map(({ text, evidence }) => ({ text, isHeading: evidence === "heading" }));
 };
 
 type CollectPiecesOptions = {
@@ -515,7 +548,11 @@ const gazetteTargetOf = ({
   // A number in a later sentence, or one that only says which act amended the
   // reference's own (`ve znění zákona č. …`), is not the act the reference is
   // cited from.
-  if (reference?.context.type === "unnamed") {
+  if (
+    reference !== undefined &&
+    (reference.context.type === "unnamed" ||
+      namesAmendingAct(text.slice(reference.end, match.start), profile))
+  ) {
     return actAlone;
   }
   return {
@@ -570,14 +607,19 @@ const listedOccurrences = ({
 };
 
 type OwnTargetOptions = {
-  reference: Pick<ProvisionActReference, "text" | "unit" | "context">;
+  reference: ProvisionActReference;
+  piece: PieceContext;
+  /** What follows the piece in its section or note. */
+  following: readonly PassagePiece[];
   act: NationalAct;
   citedOn: string;
 };
 
 /** The provision of the book's act a reference means, if it means one. */
 const ownTargetOf = ({
-  reference: { text, unit, context },
+  reference: { text, unit, context, list },
+  piece,
+  following,
   act: { jurisdiction, suffix, corpusEli, work },
   citedOn,
 }: OwnTargetOptions): StatuteTarget => {
@@ -585,6 +627,25 @@ const ownTargetOf = ({
   const actUnit = actUnitOf(work, profile);
   if (context.type === "other_act" || (actUnit !== null && actUnit !== unit)) {
     return { type: "unknown_act" };
+  }
+  // A heading says itself what it comments on; no source closes it.
+  if (
+    context.type === "scope_act" &&
+    context.nameSharedSince !== null &&
+    piece.evidence !== "heading"
+  ) {
+    const after = piece.text.slice(list.end);
+    if (
+      isSharedNameOpen({
+        since: context.nameSharedSince,
+        before: piece.text.slice(0, list.start),
+        after,
+        source: closingSourceOf({ after, following, profile, citedOn }),
+        profile,
+      })
+    ) {
+      return { type: "shared_name" };
+    }
   }
   const resolved = resolveProvisionCitation({
     text: `${text} ${suffix}`,
@@ -604,12 +665,15 @@ const ownTargetOf = ({
 
 const extractStatuteOccurrencesFromPiece = ({
   piece,
+  following,
   citedOn,
   temporalBasis,
   workKind,
   citingJurisdiction,
 }: {
   piece: PieceContext;
+  /** What follows the piece in its section or note. */
+  following: readonly PassagePiece[];
   citedOn: string;
   temporalBasis: LibraryTemporalBasis;
   workKind: LibraryWorkKind;
@@ -780,7 +844,7 @@ const extractStatuteOccurrencesFromPiece = ({
     const target: StatuteTarget =
       scopeAct === null
         ? { type: "unknown_act" }
-        : ownTargetOf({ reference, act: scopeAct, citedOn });
+        : ownTargetOf({ reference, piece, following, act: scopeAct, citedOn });
     addProvision({
       start,
       end,
@@ -964,9 +1028,10 @@ export const extractLibraryRevisionCitations = async ({
   const pendingStatutes: PendingStatuteOccurrence[] = [];
   const pendingCaseLaw: PendingCaseLawOccurrence[] = [];
 
-  for (const piece of pieces) {
+  for (const [index, piece] of pieces.entries()) {
     const statuteHits = extractStatuteOccurrencesFromPiece({
       piece,
+      following: passageAfter(pieces, index),
       citedOn,
       temporalBasis,
       workKind,
@@ -1073,6 +1138,7 @@ export const extractLibraryRevisionCitations = async ({
       actContextBasis: "none",
       temporalBasis: "unknown",
       ...DETECTED,
+      resolutionReason: null,
       appliedOn: null,
     });
   }

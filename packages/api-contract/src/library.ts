@@ -107,6 +107,20 @@ export const LIBRARY_CITATION_RESOLUTION_REASONS = [
 export type LibraryCitationResolutionReason =
   (typeof LIBRARY_CITATION_RESOLUTION_REASONS)[number];
 
+/** Why a citation read from the text is left open on purpose. */
+export const LIBRARY_OPEN_CITATION_REASONS = [
+  /** An older act bore the name too, and the text does not say which it means. */
+  "act_name_shared",
+] as const;
+
+/** Why a stored citation is not confirmed, stated or detected. */
+export const LIBRARY_STORED_RESOLUTION_REASONS = [
+  ...LIBRARY_CITATION_RESOLUTION_REASONS,
+  ...LIBRARY_OPEN_CITATION_REASONS,
+] as const;
+export type LibraryStoredResolutionReason =
+  (typeof LIBRARY_STORED_RESOLUTION_REASONS)[number];
+
 /** Public legal corpus target kind referenced by a library occurrence. */
 export const LIBRARY_CITATION_TARGET_KINDS = [
   "statute_provision",
