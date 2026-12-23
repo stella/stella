@@ -70,6 +70,7 @@
     "./edgar/identifier-format": "./src/edgar/identifier-format.ts",
     "./entity-checks": "./src/entity-checks/index.ts",
     "./eru": "./src/eru/index.ts",
+    "./fr": "./src/fr/index.ts",
     "./gcis": "./src/gcis/index.ts",
     "./krs": "./src/krs/index.ts",
     "./krs/default-format": "./src/krs/default-format.ts",
