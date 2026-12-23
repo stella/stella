@@ -4,6 +4,7 @@ import type {
   AiCellSettlement,
   ApiFileSecurityRejectionDetails,
 } from "@stll/api-contract";
+import type { EmailFilingRefusal } from "@stll/api-contract/correspondence";
 import { DESKTOP_HANDOFF_FAILURE_REASONS } from "@stll/api-contract/desktop-handoff";
 import type { DocumentTranslationSourceLanguageCode } from "@stll/api-contract/document-translation";
 
@@ -404,6 +405,11 @@ export const entityVersions = p.pgTable(
     workspaceId: safeWorkspaceId("workspace_id").notNull(),
     entityId: safeUuid<"entity">("entity_id").notNull(),
     versionNumber: p.integer("version_number").notNull().default(1),
+    /** Refusal for the projected email file in this version, cleared on a successful replay. */
+    emailFilingRefusal: jsonb("email_filing_refusal").$type<{
+      sourceFileId: string;
+      reason: EmailFilingRefusal;
+    }>(),
     /** Frozen human-readable reference (e.g. "2026/001/015.v3"). */
     stamp: p.varchar("stamp", { length: 128 }),
     /** User-assigned workflow label (e.g. "Internal draft", "Final version"). */

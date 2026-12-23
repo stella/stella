@@ -1,8 +1,10 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
+import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import type {
   CorrespondenceOriginalSignature,
+  EmailFilingRefusal,
   ParsedCorrespondence,
 } from "@stll/api-contract/correspondence";
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
@@ -60,7 +62,9 @@ import {
 } from "@/api/lib/file-scan/scan-upload";
 import { observeScanFailures } from "@/api/lib/file-scan/scan-upload-handler";
 import { readCertifiedEmailMessage } from "@/api/lib/files/email-to-html";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
+import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
@@ -637,6 +641,10 @@ const attemptUploadedMail = async ({
       createRecord,
     });
   }
+  // Check the outer file before parsing a potentially smaller PEC original.
+  if (bytes.byteLength > FILE_SIZE_LIMIT_BYTES.document) {
+    return skipped("message_too_large");
+  }
   // A certified email (Italian PEC) files on its own channel. Its record is
   // the original message it carries, or the provider's notice without one.
   // A file the reader cannot split into parts files as the email it parses
@@ -693,6 +701,73 @@ const attemptUploadedMail = async ({
   return filingOutcome(created);
 };
 
+const filingRefusal = (
+  outcome: UploadedMailOutcome,
+): EmailFilingRefusal | null => {
+  if (outcome.status !== "skipped") {
+    return null;
+  }
+  const { reason } = outcome;
+  if (reason === "no_uploader") {
+    return "no_matter_access";
+  }
+  if (reason === "invalid_content") {
+    return "malformed_message";
+  }
+  return reason === "no_sender" ||
+    reason === "message_too_large" ||
+    reason === "malformed_message" ||
+    reason === "no_matter_access"
+    ? reason
+    : null;
+};
+
+// Store only the reason on the matching file, never a sender, parser error or
+// message text. Replays can clear an earlier refusal without touching siblings.
+const reconcileFilingNotice = async (
+  {
+    scope,
+    sourceFileId,
+    scopedDbForSource = scopedDbForSourceDefault,
+  }: FileUploadedMailOptions,
+  versionId: SafeId<"entityVersion">,
+  outcome: UploadedMailOutcome,
+) => {
+  const reason = filingRefusal(outcome);
+  const refusal = reason === null ? null : { sourceFileId, reason };
+  const updated = await scopedDbForSource(scope)(
+    async (tx) =>
+      // audit: skip - Derived processing status only. Filing and retirement record the correspondence audit.
+      await tx
+        .update(entityVersions)
+        .set({ emailFilingRefusal: refusal })
+        .where(
+          and(
+            eq(entityVersions.id, versionId),
+            eq(entityVersions.entityId, scope.entityId),
+            eq(entityVersions.workspaceId, scope.workspaceId),
+            isNull(entityVersions.deletedAt),
+            reason === null
+              ? sql`${entityVersions.emailFilingRefusal}->>'sourceFileId' = ${sourceFileId}`
+              : sql`${entityVersions.emailFilingRefusal} IS DISTINCT FROM ${JSON.stringify(refusal)}::text::jsonb`,
+            sql`EXISTS (
+            SELECT 1 FROM ${entities}
+            WHERE ${entities.id} = ${scope.entityId}
+              AND ${entities.workspaceId} = ${scope.workspaceId}
+              AND ${entities.currentVersionId} = ${versionId}
+          )`,
+          ),
+        )
+        .returning({ id: entityVersions.id }),
+  );
+  for (const { id } of updated) {
+    broadcastWorkspaceResourceUpdated(
+      scope.workspaceId,
+      resourceRef({ type: RESOURCE_TYPE.ENTITY_VERSION, id }),
+    );
+  }
+};
+
 /** Every terminal non-filing result reconciles the attempted source generation. */
 export const fileUploadedMail = async (
   options: FileUploadedMailOptions,
@@ -706,28 +781,41 @@ export const fileUploadedMail = async (
   }
   const file = read.value;
   const outcome = await attemptUploadedMail({ ...options, file });
-  if (outcome.isErr() || outcome.value.status !== "skipped") {
-    return outcome;
-  }
-  // Missing or stale jobs must never detach the current generation. All other
-  // refusals, including access denial, retire under the captured version token.
   if (
+    outcome.isErr() ||
     file === null ||
     (file.currentVersionId !== null && !file.sourceMatches)
   ) {
     return outcome;
   }
-  const retired = await retireUploadedMailVersion({
-    scope: options.scope,
-    expectedSourceVersionId: file.currentVersionId,
-    scopedDbForSource: options.scopedDbForSource ?? scopedDbForSourceDefault,
-  });
+  const result = outcome.value;
+  if (result.status === "skipped") {
+    // Refusals, including access denial, retire under the captured version token.
+    const retired = await retireUploadedMailVersion({
+      scope: options.scope,
+      expectedSourceVersionId: file.currentVersionId,
+      scopedDbForSource: options.scopedDbForSource ?? scopedDbForSourceDefault,
+    });
+    if (
+      retired.isErr() ||
+      (retired.value.status === "skipped" &&
+        retired.value.reason === "source_changed")
+    ) {
+      return retired;
+    }
+  }
+  const versionId = file.currentVersionId;
   if (
-    retired.isErr() ||
-    (retired.value.status === "skipped" &&
-      retired.value.reason === "source_changed")
+    versionId !== null &&
+    (options.mimeType === EML_MIME_TYPE || options.mimeType === MSG_MIME_TYPE)
   ) {
-    return retired;
+    const notice = await Result.tryPromise({
+      try: async () => await reconcileFilingNotice(options, versionId, result),
+      catch: unavailable,
+    });
+    if (notice.isErr()) {
+      return notice;
+    }
   }
   return outcome;
 };

@@ -25,6 +25,7 @@ import {
   type OutlookMsgRecipient,
   parseOutlookMsg,
 } from "@/api/lib/files/outlook-msg";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   type SanitizedFileName,
   sanitizeFilename,
@@ -323,8 +324,11 @@ const explicitZoneDate = (value: string): string | null => {
   return Number.isFinite(epoch) ? new Date(epoch).toISOString() : null;
 };
 
-const checkRaw = (raw: Uint8Array): Result<number, InboundMessageError> => {
-  if (raw.byteLength > INBOUND_MAIL_LIMITS.rawBytes) {
+const checkRaw = (
+  raw: Uint8Array,
+  maxBytes: number,
+): Result<number, InboundMessageError> => {
+  if (raw.byteLength > maxBytes) {
     return fail("rawTooLarge");
   }
   const headerEnd = findInboundHeaderEnd(raw);
@@ -342,8 +346,8 @@ const rawDateHeader = (raw: Uint8Array, headerEnd: number): string | null => {
   return dates.length === 1 ? (dates.at(0) ?? null) : null;
 };
 
-const parseMime = async (raw: Uint8Array) => {
-  const headerEnd = checkRaw(raw);
+const parseMime = async (raw: Uint8Array, maxBytes: number) => {
+  const headerEnd = checkRaw(raw, maxBytes);
   if (headerEnd.isErr()) {
     return headerEnd;
   }
@@ -432,8 +436,8 @@ const isExecutableContent = (bytes: Uint8Array) =>
  * What filing does with a message's attachments. `store_each` stores every
  * attachment as its own matter file, so an executable type rejects the whole
  * message. `retain_in_file` leaves them inside an email file the upload path
- * already stored and scanned; nothing is extracted, so they are only counted,
- * bounded and fingerprinted.
+ * already stored and scanned; the document limit bounds the file, and its
+ * parts are fingerprinted without creating attachment records.
  */
 type AttachmentPolicy = "store_each" | "retain_in_file";
 
@@ -445,23 +449,12 @@ const ATTACHMENT_POLICY_BY_SOURCE = {
   AttachmentPolicy
 >;
 
-const rejectsUnsafeAttachments = (policy: AttachmentPolicy) => {
-  switch (policy) {
-    case "store_each":
-      return true;
-    case "retain_in_file":
-      return false;
-    default:
-      policy satisfies never;
-      return panic("Unhandled attachment policy");
-  }
-};
-
 const checkedAttachments = (
   stated: MessageFields["attachments"],
   policy: AttachmentPolicy,
 ): Result<InboundAttachment[], InboundMessageError> => {
-  if (stated.length > INBOUND_MAIL_LIMITS.attachmentCount) {
+  const storeEach = policy === "store_each";
+  if (storeEach && stated.length > INBOUND_MAIL_LIMITS.attachmentCount) {
     return fail("tooManyAttachments");
   }
   const attachments: InboundAttachment[] = [];
@@ -470,9 +463,8 @@ const checkedAttachments = (
       attachment.mimeType.toLowerCase().split(";").at(0)?.trim() ?? "";
     const fileName = sanitizeFilename(attachment.filename ?? "attachment");
     const extension = fileName.split(".").at(-1)?.toLowerCase() ?? "";
-    const rejectsUnsafe = rejectsUnsafeAttachments(policy);
     if (
-      rejectsUnsafe &&
+      storeEach &&
       (UNSAFE_ATTACHMENT_EXTENSIONS.has(extension) ||
         UNSAFE_ATTACHMENT_MIME_TYPES.has(mimeType))
     ) {
@@ -482,10 +474,10 @@ const checkedAttachments = (
       typeof attachment.content === "string"
         ? new TextEncoder().encode(attachment.content)
         : new Uint8Array(attachment.content);
-    if (bytes.byteLength > INBOUND_MAIL_LIMITS.attachmentBytes) {
+    if (storeEach && bytes.byteLength > INBOUND_MAIL_LIMITS.attachmentBytes) {
       return fail("attachmentTooLarge");
     }
-    if (rejectsUnsafe && isExecutableContent(bytes)) {
+    if (storeEach && isExecutableContent(bytes)) {
       return fail("unsafeAttachment");
     }
     attachments.push({ fileName, mimeType, bytes });
@@ -787,7 +779,7 @@ const parseInlineForward = (
 export const parseInboundMessage = async (
   raw: Uint8Array,
 ): Promise<Result<ParsedInboundMessage, InboundMessageError>> => {
-  const outer = await parseMime(raw);
+  const outer = await parseMime(raw, INBOUND_MAIL_LIMITS.rawBytes);
   if (outer.isErr()) {
     return outer;
   }
@@ -826,7 +818,7 @@ export const parseInboundMessage = async (
     if (bytes.byteLength > INBOUND_MAIL_LIMITS.attachmentBytes) {
       return fail("attachmentTooLarge");
     }
-    const attached = await parseMime(bytes);
+    const attached = await parseMime(bytes, INBOUND_MAIL_LIMITS.rawBytes);
     const fromHeaders = attached.isOk()
       ? attached.value.email.headers.filter(({ key }) => key === "from")
       : [];
@@ -882,7 +874,7 @@ export type EmailFileFormat = (typeof EMAIL_FILE_FORMATS)[number];
 const parseOutlookFile = (
   bytes: ArrayBuffer,
 ): Result<NormalizedInboundMessage, InboundMessageError> => {
-  if (bytes.byteLength > INBOUND_MAIL_LIMITS.rawBytes) {
+  if (bytes.byteLength > FILE_SIZE_LIMIT_BYTES.document) {
     return fail("rawTooLarge");
   }
   const parsed = Result.try({
@@ -908,7 +900,7 @@ type ParseEmailFileOptions = {
 };
 
 /**
- * Reads a stored email file as one message under the inbound limits. The file
+ * Reads a stored email file as one message under the document size limit. The file
  * is the message itself, so a forward inside it is not extracted, and its
  * attachments stay inside it under the upload attachment policy.
  */
@@ -920,7 +912,10 @@ export const parseEmailFile = async ({
 > => {
   switch (format) {
     case "eml": {
-      const parsed = await parseMime(new Uint8Array(bytes));
+      const parsed = await parseMime(
+        new Uint8Array(bytes),
+        FILE_SIZE_LIMIT_BYTES.document,
+      );
       if (parsed.isErr()) {
         return parsed;
       }

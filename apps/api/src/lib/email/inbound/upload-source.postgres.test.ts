@@ -461,6 +461,35 @@ if (!databaseUrl || !runPostgresTests) {
               attempt,
               outcome: { status: "skipped", reason: scenario.reason },
             });
+            if (!("deleted" in scenario) && !("superseded" in scenario)) {
+              const [version, current] = await fixtureScopedDb(
+                async (tx) =>
+                  await tx
+                    .select({ refusal: entityVersions.emailFilingRefusal })
+                    .from(entityVersions)
+                    .where(eq(entityVersions.entityId, entityId))
+                    .orderBy(entityVersions.versionNumber),
+              );
+              expect(version?.refusal).toBeNull();
+              const reason = scenario.reason;
+              const expected = {
+                invalid_content: "malformed_message",
+                no_sender: "no_sender",
+                not_email: undefined,
+                no_uploader: "no_matter_access",
+                no_matter_access: "no_matter_access",
+                correspondence_attachment: undefined,
+                malformed_message: "malformed_message",
+                data_box_not_signed_data: undefined,
+                message_too_large: "message_too_large",
+                attachment_rejected: undefined,
+              } as const;
+              expect(current?.refusal).toEqual(
+                expected[reason] === undefined
+                  ? null
+                  : { sourceFileId: currentFileId, reason: expected[reason] },
+              );
+            }
             const expectedRecords =
               "deleted" in scenario ? [] : [{ id: oldId }];
             expect(
@@ -520,6 +549,26 @@ if (!databaseUrl || !runPostgresTests) {
                 .from(entities)
                 .where(eq(entities.id, entityId)),
             ).toHaveLength("deleted" in scenario ? 0 : 1);
+          }
+          if ("invalidContent" in scenario) {
+            const replay = await fileUploadedMail({
+              database: testDb,
+              scope,
+              sourceFileId: currentFileId,
+              mimeType,
+              bytes,
+              scopedDbForUploader,
+              scopedDbForSource,
+            });
+            expect(replay.isOk() && replay.value.status).toBe("duplicate");
+            const versions = await fixtureScopedDb(
+              async (tx) =>
+                await tx
+                  .select({ refusal: entityVersions.emailFilingRefusal })
+                  .from(entityVersions)
+                  .where(eq(entityVersions.entityId, entityId)),
+            );
+            expect(versions).toEqual([{ refusal: null }, { refusal: null }]);
           }
         } finally {
           if (change === "remove_access") {
