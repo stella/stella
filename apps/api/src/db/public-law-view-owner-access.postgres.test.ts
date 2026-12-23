@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -73,8 +73,7 @@ const seed = async (tx: Tx) => {
   const portal = await sourceOf(tx, ADAPTER_KEYS.CZ_NS);
   const collection = await sourceOf(tx, ADAPTER_KEYS.CZ_NS_SBIRKA);
   const sentences = await sourceOf(tx, IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES);
-  const [direct, canonical, withdrawn, removed, retired] = [
-    createSafeId<"caseLawDecision">(),
+  const [direct, canonical, removed, retired] = [
     createSafeId<"caseLawDecision">(),
     createSafeId<"caseLawDecision">(),
     createSafeId<"caseLawDecision">(),
@@ -93,11 +92,7 @@ const seed = async (tx: Tx) => {
   });
   await tx
     .insert(caseLawDecisions)
-    .values([
-      decision(direct),
-      decision(canonical),
-      { ...decision(withdrawn), redactedAt: new Date("2026-01-02T00:00:00Z") },
-    ]);
+    .values([decision(direct), decision(canonical), decision(retired)]);
   await tx.execute(
     sql`INSERT INTO case_law_removed_decisions (decision_id) VALUES (${removed})`,
   );
@@ -126,6 +121,8 @@ const seed = async (tx: Tx) => {
       ),
     );
   });
+  // A retired decision leaves its alias and loses its own row.
+  await tx.delete(caseLawDecisions).where(eq(caseLawDecisions.id, retired));
   return { direct, canonical };
 };
 
