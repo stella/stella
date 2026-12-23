@@ -63,8 +63,10 @@ test(
     // Approving twice rapidly must save exactly one file in the matter.
     await createButton.dblclick(ready);
 
-    await expect(transcript.getByText("Open in editor")).toBeVisible(ready);
-    expect(uploadRequests).toBe(1);
+    await expect(
+      transcript.getByText("Document created", { exact: true }),
+    ).toBeVisible(ready);
+    expect(uploadRequests, "approving twice must send only one upload").toBe(1);
 
     const tree = await apiPost<FilesystemTree>(
       request,

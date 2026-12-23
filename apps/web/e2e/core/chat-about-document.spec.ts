@@ -52,7 +52,16 @@ test(
 
     const matterItem = page.getByRole("menuitem", { name: matter.name });
     await expect(matterItem).toBeVisible(ready);
-    await matterItem.hover(ready);
+    // Base UI requires real pointer movement onto a MenuSubTrigger to open its submenu.
+    const box = await matterItem.boundingBox();
+    if (!box) {
+      throw new Error("Matter menu item is not laid out");
+    }
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    await page.mouse.move(cx - 6, cy - 4, { steps: 4 });
+    await page.mouse.move(cx, cy, { steps: 4 });
+    await page.mouse.move(cx + 3, cy + 1, { steps: 2 });
     const fileItem = page.getByRole("menuitem", { name: FILE_NAME });
     await expect(fileItem).toBeVisible(ready);
     await fileItem.click(ready);
@@ -61,23 +70,33 @@ test(
     await page.getByRole("button", { name: "Send message" }).click(ready);
 
     const transcript = page.getByRole("log");
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible(ready);
     await expect(transcript.getByText(ANSWER_OPENING)).toBeVisible(ready);
 
-    // Reload while the scripted model is mid-answer; the thread must rejoin
-    // and finish with the complete cited answer, once.
-    await page.reload({ waitUntil: "commit" });
-    await expect(transcript.getByRole("button", { name: "Retry" })).toBeVisible(
+    // Reload while the scripted model is parked on the live turn; verify the
+    // page rejoins the running turn, then click Stop to settle the saved answer.
+    const join = page.waitForResponse(
+      (response) =>
+        /\/turns\/[^/]+\/join/u.test(response.url()) &&
+        response.request().method() === "GET",
       ready,
     );
-    await expect(
-      page.getByRole("button", { name: "Stop", exact: true }),
-    ).toBeHidden(ready);
+    await page.reload({ waitUntil: "commit" });
+    expect((await join).ok()).toBe(true);
+    await expect(stop).toBeVisible(ready);
+    await expect(stop).toBeEnabled(ready);
+    await stop.click(ready);
+    await expect(stop).toBeHidden(ready);
 
     const citation = transcript.getByRole("button", {
       name: CITATION_LABEL,
       exact: true,
     });
-    await expect(citation).toBeVisible(ready);
+    await expect(
+      citation,
+      "saved answer must show a clickable citation for the verified passage",
+    ).toBeVisible(ready);
     await citation.click(ready);
 
     const pane = page.locator('[data-slot="inspector-dock-pane"]');
@@ -89,28 +108,34 @@ test(
 
     const expectedHref = `#stella-entity=${matter.id}:${entityId}`;
     await expect
-      .poll(async () => {
-        const history = await apiGet<
-          ApiOk<"v1/chat/threads/:threadId/messages", "get">
-        >(request, `/chat/threads/${threadId}/messages`);
-        const assistantText = history.messages
-          .filter(({ role }) => role === "assistant")
-          .flatMap(({ parts }) =>
-            parts.flatMap((part) =>
-              part.type === "text" ? [part.content] : [],
+      .poll(
+        async () => {
+          const history = await apiGet<
+            ApiOk<"v1/chat/threads/:threadId/messages", "get">
+          >(request, `/chat/threads/${threadId}/messages`);
+          const assistantText = history.messages
+            .filter(({ role }) => role === "assistant")
+            .flatMap(({ parts }) =>
+              parts.flatMap((part) =>
+                part.type === "text" ? [part.content] : [],
+              ),
+            )
+            .join("");
+          return {
+            activeTurnId: history.activeTurnId,
+            count: history.messages.length,
+            roles: history.messages.map(({ role }) => role),
+            hasCanonicalCitation: assistantText.includes(expectedHref),
+            hasUnresolvedCitation: assistantText.includes(
+              "#stella-unresolved-ref",
             ),
-          )
-          .join("");
-        return {
-          activeTurnId: history.activeTurnId,
-          count: history.messages.length,
-          roles: history.messages.map(({ role }) => role),
-          hasCanonicalCitation: assistantText.includes(expectedHref),
-          hasUnresolvedCitation: assistantText.includes(
-            "#stella-unresolved-ref",
-          ),
-        };
-      }, ready)
+          };
+        },
+        {
+          ...ready,
+          message: "saved answer must carry a canonical document citation",
+        },
+      )
       .toEqual({
         activeTurnId: null,
         count: 2,

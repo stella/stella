@@ -99,7 +99,7 @@ test(
 
     await apiPost(colleague.api, `/clauses/${clause.id}`, {
       body: [{ text: COLLEAGUE_TEXT }],
-      saveAsVersion: true,
+      snapshotVersion: true,
     });
 
     await expect(
@@ -151,7 +151,10 @@ test(
     const { links } = await apiGet<
       ApiOk<"v1/templates/:templateId/clauses", "get">
     >(request, `/templates/${template.id}/clauses`);
-    expect(links.every(({ isOutdated }) => !isOutdated)).toBe(true);
+    expect(
+      links.every(({ isOutdated }) => !isOutdated),
+      "synced template links must no longer be outdated",
+    ).toBe(true);
 
     const afterFill = await apiPost<
       ApiOk<"v1/templates/:templateId/fill-to/:workspaceId", "post">

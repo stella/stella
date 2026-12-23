@@ -42,9 +42,18 @@ test(
     });
 
     // Interruption: base instructions change while the proposal is in review.
+    const beforePatch = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
+      request,
+      `/skills/${created.id}`,
+    );
     const basePatch = await request.patch(
       `${process.env["E2E_API_URL"] ?? "http://localhost:3001"}/v1/skills/${created.id}`,
-      { data: { body: BASE_EDIT_BODY } },
+      {
+        data: {
+          body: BASE_EDIT_BODY,
+          expectedCopyVersion: beforePatch.copyVersion,
+        },
+      },
     );
     expect(basePatch.ok()).toBe(true);
 
@@ -67,12 +76,12 @@ test(
     await expect(updateBase).toBeVisible(ready);
     await updateBase.click(ready);
 
-    const publish = page.getByRole("button", {
-      name: "Publish now",
+    const accept = page.getByRole("button", {
+      name: "Accept",
       exact: true,
     });
-    await expect(publish).toBeEnabled(ready);
-    await publish.click(ready);
+    await expect(accept).toBeEnabled(ready);
+    await accept.click(ready);
     await expect(
       page.getByText("Accepted", { exact: true }).first(),
     ).toBeVisible(ready);
@@ -81,7 +90,10 @@ test(
       request,
       `/skills/${created.id}`,
     );
-    expect(stored.body).toContain("VERIFY-PROPOSED-RULE-V2");
+    expect(
+      stored.body,
+      "accepted skill proposal must be published into the skill body",
+    ).toContain("VERIFY-PROPOSED-RULE-V2");
 
     // Next chat uses the newly published skill version.
     await page.goto("/chat", { waitUntil: "commit" });

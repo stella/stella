@@ -80,7 +80,8 @@ test(
     await expect(transcript.getByText("LEAKED_PROTECTED_NAME")).toHaveCount(0);
 
     // Interruption: unavailable model error surfaces cleanly with Resend.
-    await composer.fill(MOCK_CHAT_PROMPT.modelUnavailable);
+    await composer.click(ready);
+    await composer.pressSequentially(MOCK_CHAT_PROMPT.modelUnavailable);
     await page.getByRole("button", { name: "Send message" }).click(ready);
     await expect(
       transcript.getByRole("button", { name: "Resend" }),
@@ -98,7 +99,10 @@ test(
         parts.flatMap((part) => (part.type === "text" ? [part.content] : [])),
       )
       .join("");
-    expect(assistantText).toContain(VERIFIED_REPLY);
+    expect(
+      assistantText,
+      "anonymized chat must not leak protected term",
+    ).toContain(VERIFIED_REPLY);
     expect(assistantText).not.toContain("LEAKED_PROTECTED_NAME");
   },
 );

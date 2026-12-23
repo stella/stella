@@ -121,12 +121,14 @@ test(
         colleague.getByRole("status").filter({
           hasText: "This chat is no longer shared with you.",
         }),
+        "colleague open view must announce that sharing ended",
       ).toBeVisible(ready);
       await colleague.reload({ waitUntil: "commit" });
       await expect(
         colleague.getByRole("status").filter({
           hasText: "This chat is no longer shared with you.",
         }),
+        "colleague open view must announce that sharing ended",
       ).toBeVisible(ready);
       await expect(colleague.getByText(QUESTION)).toHaveCount(0);
       expect(

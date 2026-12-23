@@ -83,13 +83,30 @@ test(
     await page.goto(tableUrl, { waitUntil: "commit" });
     await openSavedView(page, "Table", ready);
 
+    const startWorkflowPath = `/v1/workspaces/${matter.id}/workflow/start`;
+    const waitForWorkflowStart = async (trigger: () => Promise<void>) => {
+      const [started] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === "POST" &&
+            new URL(res.url()).pathname.replace(/\/$/u, "") ===
+              startWorkflowPath,
+          ready,
+        ),
+        trigger(),
+      ]);
+      expect(started.ok()).toBe(true);
+    };
+
     await page
       .getByRole("button", { name: COLUMN_NAME, exact: true })
       .first()
       .click(ready);
-    await page
-      .getByRole("button", { name: "Run column (this page)", exact: true })
-      .click(ready);
+    await waitForWorkflowStart(async () => {
+      await page
+        .getByRole("button", { name: "Run column (this page)", exact: true })
+        .click(ready);
+    });
 
     // Interruption: leave the table while the background table job runs.
     await page.goto("/workspaces", { waitUntil: "commit" });
@@ -119,14 +136,17 @@ test(
       .poll(async () => await readCellValue(first.entityId), ready)
       .toBe(CORRECTED_ANSWER);
 
-    // Rerun the AI column; the manually corrected cell must survive.
+    // Rerun the AI column; wait for POST /workflow/start to commit, then wait
+    // for the job to finish before reading back.
     await page
       .getByRole("button", { name: COLUMN_NAME, exact: true })
       .first()
       .click(ready);
-    await page
-      .getByRole("button", { name: "Rerun column (this page)", exact: true })
-      .click(ready);
+    await waitForWorkflowStart(async () => {
+      await page
+        .getByRole("button", { name: "Rerun column (this page)", exact: true })
+        .click(ready);
+    });
 
     await expect
       .poll(async () => {
@@ -142,7 +162,10 @@ test(
     await expect(
       firstRow.getByText(CORRECTED_ANSWER, { exact: true }),
     ).toBeVisible(ready);
-    expect(await readCellValue(first.entityId)).toBe(CORRECTED_ANSWER);
+    expect(
+      await readCellValue(first.entityId),
+      "manually corrected cell must survive a column rerun",
+    ).toBe(CORRECTED_ANSWER);
     expect(await readCellValue(second.entityId)).toBe(GENERATED_ANSWER);
   },
 );

@@ -165,9 +165,11 @@ test(
       name: "Dismiss finding",
       exact: true,
     });
-    await expect(acceptButtons.first()).toBeVisible(ready);
+    await expect(acceptButtons).toHaveCount(2, ready);
     await acceptButtons.first().click(ready);
-    await expect(dismissButtons.first()).toBeVisible(ready);
+    // Wait for the first finding to settle so Dismiss targets the second finding.
+    await expect(acceptButtons).toHaveCount(1, ready);
+    await expect(dismissButtons).toHaveCount(1, ready);
     await dismissButtons.first().click(ready);
 
     await expect(
@@ -217,6 +219,7 @@ test(
     const secondRun = await readRun(secondRunId);
     expect(
       secondRun.findings.map(({ issue, decision }) => ({ issue, decision })),
+      "rerun must carry over prior accept and dismiss decisions",
     ).toEqual(firstDecisions);
   },
 );

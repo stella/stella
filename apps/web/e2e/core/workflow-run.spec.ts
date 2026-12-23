@@ -29,6 +29,7 @@ test(
 
     await apiPost(request, "/flows", {
       name: FLOW_NAME,
+      description: "Summarize terms and require partner sign-off.",
       enabled: true,
       trigger: { type: "manual" },
       steps: [
@@ -113,7 +114,9 @@ test(
         .toBe("completed");
 
       const completed = await readRun();
-      expect(completed.status).toBe("completed");
+      expect(completed.status, "approved workflow run must complete").toBe(
+        "completed",
+      );
 
       const tree = await apiPost<FilesystemTree>(
         request,

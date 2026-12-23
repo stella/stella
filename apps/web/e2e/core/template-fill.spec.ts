@@ -136,7 +136,10 @@ test(
       panic("Filled template document has no stored DOCX field");
     const bytes = await apiDownloadFileField(request, matter.id, fileField.id);
     const text = plainDocumentText(await readDocumentXml(bytes));
-    expect(text).toContain(`Client: ${client.displayName}.`);
+    expect(
+      text,
+      "filled DOCX must contain the matter client's display name",
+    ).toContain(`Client: ${client.displayName}.`);
     expect(text).toContain(`Governing law: ${GOVERNING_LAW}.`);
     expect(text).not.toMatch(/\{\{|\}\}/u);
 
