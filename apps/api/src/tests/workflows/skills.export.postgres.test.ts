@@ -85,6 +85,7 @@ testPostgresWriteWorkflow(
                   workspaceId: null,
                   keyspace: "exports",
                   keyPrefix: `exports/${organizationId}/skills/${skillId}/`,
+                  requiredWorkspaceIds: [],
                 },
               },
               besideDownload: {
