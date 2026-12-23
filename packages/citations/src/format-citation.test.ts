@@ -501,8 +501,102 @@ describe("EU Interinstitutional Style Guide", () => {
       "Specimen, J. Q. and Template, P., <i>The Invented Contract</i>, 2nd edition, Sample Press, London, 2022.",
     );
     expect(note("eu", literature(ARTICLE, page("560", "562")))).toBe(
-      "Placeholder, P., ‘Theory and Values’, <i>Review of Invented Law</i>, Vol. 72, 2009, pp. 560-562",
+      "Placeholder, P., ‘Theory and Values’, <i>Review of Invented Law</i>, Vol. 72, 2009, pp. 560–562",
     );
+  });
+});
+
+describe("the EU guide in the language of the work", () => {
+  const book = { ...AUTHORED, edition: { type: "number", number: 4 } } as const;
+
+  test.each([
+    ["cs", "Specimen, J. Q. a Template, P.", "4. vydání", "s. 7", "s. 7–9"],
+    ["sk", "Specimen, J. Q. a Template, P.", "4. vyd.", "s. 7", "s. 7 – 9"],
+    ["de", "Specimen, J. Q. und Template, P.", "4. Ausgabe", "S. 7", "S. 7-9"],
+    [
+      "en",
+      "Specimen, J. Q. and Template, P.",
+      "4th edition",
+      "p. 7",
+      "pp. 7–9",
+    ],
+    ["es", "Specimen, J. Q., y Template, P.", "4.ª ed.", "p. 7", "pp. 7-9"],
+    ["et", "Specimen, J. Q. ja Template, P.", "4. väljaanne", "lk 7", "lk 7–9"],
+    ["fr", "Specimen, J. Q., et Template, P.", "4e édition", "p. 7", "p. 7-9"],
+    ["hu", "Specimen, J. Q. és Template, P.", "4. kiadás", "7. o.", "7–9. o."],
+    [
+      "it",
+      "Specimen, J. Q. e Template, P.",
+      "quarta edizione",
+      "pag. 7",
+      "pagg. 7-9",
+    ],
+    [
+      "lt",
+      "Specimen, J. Q., ir Template, P.",
+      "4-asis leidimas",
+      "p. 7",
+      "p. 7–9",
+    ],
+    [
+      "lv",
+      "Specimen, J. Q. un Template, P.",
+      "4. izdevums",
+      "7. lpp.",
+      "7.–9. lpp.",
+    ],
+    ["pl", "Specimen, J. Q. i Template, P.", "wyd. 4", "s. 7", "s. 7–9"],
+    [
+      "pt-BR",
+      "Specimen, J. Q. e Template, P.",
+      "4.ª edição",
+      "p. 7",
+      "pp. 7-9",
+    ],
+    // The guide has no edition in these: its English words stand.
+    [
+      "ar",
+      "Specimen, J. Q. and Template, P.",
+      "4th edition",
+      "p. 7",
+      "pp. 7–9",
+    ],
+    [
+      "la",
+      "Specimen, J. Q. and Template, P.",
+      "4th edition",
+      "p. 7",
+      "pp. 7–9",
+    ],
+    [
+      null,
+      "Specimen, J. Q. and Template, P.",
+      "4th edition",
+      "p. 7",
+      "pp. 7–9",
+    ],
+  ])("%s", (language, names, edition, one, several) => {
+    const written = (place: string) =>
+      `${names}, <i>The Invented Contract</i>, ${edition}, Sample Press, London, 2022, ${place}`;
+    const source = { ...book, language };
+    expect(note("eu", literature(source, page("7")))).toBe(written(one));
+    expect(note("eu", literature(source, page("7", "9")))).toBe(
+      written(several),
+    );
+  });
+
+  test("a passage of a Czech commentary", () => {
+    expect(note("eu", literature(COMMENTARY, marginalNumber("45")))).toBe(
+      "Zkušební, K., „§ 2913“, in: Vzorný, P. a Příkladová, D. (eds.), <i>Občanský zákoník. Komentář</i>, 2. vydání, Vymyšlené nakladatelství, Praha, 2023, bod 45",
+    );
+    expect(note("eu", literature(COMMENTARY), LATER)).toBe(
+      "Zkušební, „§ 2913“, in: <i>Občanský zákoník</i>",
+    );
+  });
+
+  test("a Slovak article names its volume and issue", () => {
+    const article = { ...ARTICLE, issue: "3", language: "sk", volume: "34" };
+    expect(note("eu", literature(article))).toContain(", roč. 34, č. 3, 2009");
   });
 });
 
