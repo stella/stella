@@ -83,7 +83,9 @@ should recognise it without reading the name.
   in `@stll/ui` when two surfaces need it. A matter is `MatterIcon`, a file
   `DocumentMark`, dictation `DictateIcon`, a recording `FileAudioIcon`, a
   live voice `DotScope`, the progress of a setup `StepProgress`, the brand's
-  background `FlutedGlass`. Search for the owner before drawing anything: a
+  background `FlutedGlass`. A setup screen is `SetupHeading`, `SetupFooter`
+  and a `SetupScene` on the `SetupStage`; a sign-in is a `SetupCover`.
+  Search for the owner before drawing anything: a
   coloured dot, a second wave or a new glyph in its place is a second
   language. A preview of stella is built from the parts stella is built from,
   such as `SidebarPreviewFrame`. [review]
@@ -128,13 +130,26 @@ first level they take in at a glance, and it is short.
   line that names the gain ("See your matters here"), then the control. How
   it works ("Sign-in opens in your browser") sits beside the control.
   [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
+- **The steps come first at every width; then the picture, then the
+  question.** On a narrow screen that is the order from top to bottom, and a
+  step's name keeps to one line. [test:
+  apps/web/e2e/specs/onboarding.spec.ts,
   apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **A title breaks where its sentence breaks:** after a comma, a colon or a
+  semicolon. A clause that fits on a line is never split. Never put a line
+  break in a text: `SetupHeading` and `SetupCover` set the lines. [test:
+  packages/ui/src/components/setup-heading.playwright.spec.ts]
 - **One main action, always in the same place, and the largest button.** It
   is whatever comes next: "Sign in", then "Continue" once that is done.
   Never a greyed-out Continue beside the button that does the work, and
   never the same action twice. [test:
   apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
-  apps/desktop/tests/browser/static-dialog-fit.playwright.spec.ts]
+  apps/desktop/tests/browser/static-dialog-fit.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
 - **Everything technical waits for a click.** Versions, addresses, issuers,
   dates and assurances ("encrypted", "nothing is uploaded") go under one
   closed "Details", or in small muted text at the edge, said once. A fact
@@ -157,7 +172,9 @@ what looks cheaper, and fix that.
   menu bar shows the bar and its menu, not a document under them. A half
   with nothing to show gets what the person needs next (what is ready, the
   keys that start it), or the screen gets smaller. [test:
-  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
 - **Composed, not assembled.** A group reads as one thing: its name first,
   its current value as the quiet line under it (press it to change it), its
   one action at the end of the same row. Four signs that parts were only put
@@ -169,12 +186,17 @@ what looks cheaper, and fix that.
   a "Microphone" card under a row named Microphone, a cut-off device name and
   "Test microphone" on a line of its own; now the one row names the device
   and ends in "Test".
-  [test: apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
 - **One list, one kind of row.** Rows that stand together share their icon
   tile, text sizes and edges, whatever they hold; only what stands at the end
-  differs (keys, a button, a switch). Features on open rows above permissions
-  in a card read as two screens glued together. [test:
-  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  differs (keys, a button, a switch); on a setup screen the row is `IconRow`.
+  Features on open rows above permissions in a card read as two screens glued
+  together. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts]
 - **The picture answers the choice.** Picking an option changes the picture
   at once, before saving finishes: names blur when they will not be
   recorded, messy speech becomes the clean sentence. A refused save puts it
@@ -198,13 +220,17 @@ what looks cheaper, and fix that.
   apps/desktop/tests/dictation-film.test.ts]
 - **Pieces on the brand glass are solid.** Text never sits on a see-through
   panel over it. [test:
-  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
 
 ## Every request says why
 
 - **Name the gain before the request.** A sign-in, a permission or a download
   says in one short line what the person gets: "To type what you say". [test:
-  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts,
+  apps/web/e2e/specs/onboarding.spec.ts,
+  apps/outlook/e2e/sign-in.spec.ts]
 - **Say who decided.** A setting the organization controls is left out, or
   shown with its value, `LockIcon` and "Set by your organization". Never a
   dead control without a reason. [test:
