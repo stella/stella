@@ -51,6 +51,10 @@ export const PRUNABLE_BASELINE_WRITERS = [
     baselines: [{ path: BASELINE_PATHS.aggregateLocks, collection: [] }],
   },
   {
+    write: ["bun", "scripts/journey-coverage.ts", "--write"],
+    baselines: [{ path: BASELINE_PATHS.journeyGaps, collection: [] }],
+  },
+  {
     write: ["bun", "scripts/transfer-read-guard.ts", "--write"],
     baselines: [{ path: BASELINE_PATHS.transferRead, collection: [] }],
   },

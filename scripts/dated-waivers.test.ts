@@ -510,15 +510,15 @@ const exceptionInventory = (contents: string) =>
   }).filter(({ kind }) => kind === "release-age-exception");
 
 test("all waiver kinds retain their keys when unrelated lines shift their locators", () => {
+  const idOnly: Readonly<Record<string, string>> = {
+    "scripts/guard-rollouts/fixture-guard.json": '{"id":"fixture-guard"}',
+    "apps/web/e2e/core/exceptions/fixture-gaps.json": '{"id":"fixture-gaps"}',
+  };
   const quarantined =
     '// test-quarantine-expires: 2026-10-05\ntest.skip("case", () => {});';
   const entriesAt = (prefix: string) =>
     collectWaivers({
-      read: (file) =>
-        prefix +
-        (file === "scripts/guard-rollouts/fixture-guard.json"
-          ? '{"id":"fixture-guard"}'
-          : read(file)),
+      read: (file) => prefix + (idOnly[file] ?? read(file)),
       docs: [doc],
       audit: [{ id: "GHSA-test", package: "pkg", expiresOn: "2026-10-03" }],
       bunfigs: ["bunfig.toml"],
@@ -539,6 +539,9 @@ test("all waiver kinds retain their keys when unrelated lines shift their locato
       flakyTestQuarantines: [flaky],
       pendingContractMigrations: [
         { name: "pending-contract", expiresAt: "2026-10-01" },
+      ],
+      journeyExceptions: [
+        { id: "fixture-gaps", expiresAt: "2026-10-01T00:00:00.000Z" },
       ],
     });
   const original = entriesAt("");
@@ -907,6 +910,24 @@ const entryFixtures = {
       });
     },
   },
+  "journey-exception": {
+    kind: "journey-exception",
+    source: "apps/web/e2e/core/exceptions/fixture-gaps.json",
+    id: "fixture-gaps",
+    // One exception per file: the unrelated change is a reformat of that file.
+    render: ({ expiresAt, edited, sibling }) =>
+      `${JSON.stringify(
+        {
+          id: "fixture-gaps",
+          owner: "owner",
+          reason: edited ? "changed" : "original",
+          expiresAt,
+          covers: ["area:money"],
+        },
+        null,
+        sibling ? 4 : 2,
+      )}\n`,
+  },
   "pending-contract-migration": {
     kind: "pending-contract-migration",
     source: PENDING_CONTRACT_MIGRATIONS_SOURCE,
@@ -970,6 +991,7 @@ for (const fixture of Object.values(entryFixtures)) {
       case "guard-rollout":
       case "suppression-waiver":
       case "pending-contract-migration":
+      case "journey-exception":
         expect(failures).toEqual([
           `${entry.source}:1 dated waiver expired: ${entry.id}`,
         ]);

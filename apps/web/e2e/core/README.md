@@ -46,6 +46,29 @@ from the route files, such as `/time/approvals`. The observer follows the
 address bar of every tab, records the screen's name without its identifiers, and
 fails a journey that never opened a screen it covers.
 
+## What needs a journey
+
+Every resource a person can save, every screen and every queue needs a journey.
+`scripts/journey-coverage.ts` takes the resources from the capability document,
+the screens from the route files and the queues from the worker registry.
+`bun scripts/workflow-evidence.ts` refuses a new one without a journey, and
+refuses a change that removes the only journey of an existing one.
+
+The writes a journey covers come from its required evidence, so register the
+write kind; there is nothing else to declare. Queues are the exception: the
+browser cannot see one, so name it under `covers` only when the spec reads back
+its finished work.
+
+- `journey-gaps-baseline.json` lists what had no journey when the check began.
+  It only shrinks. After adding a journey, run
+  `bun scripts/journey-coverage.ts --write`; CI autofix does the same.
+- `exceptions/<id>.json` excuses something new for at most 30 days, with an
+  owner and a reason. `area:<name>` in `covers` puts a date on the known gaps
+  of one area.
+
+The check sees resources, not buttons: a second action on a resource that has a
+journey passes without one of its own.
+
 `watchColleague` adds a second person's browser to the evidence.
 
 ## Execution

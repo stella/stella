@@ -54,6 +54,9 @@ type RouteWriteKind = keyof typeof writes;
 type RouteReadKind = keyof typeof reads;
 type BrowserWriteKind = RouteWriteKind | "send-second-thread";
 
+/** Every registered write, for checks that read the registry as data. */
+export const WRITE_KINDS: WriteKinds = writes;
+
 const isRouteWrite = (kind: string): kind is RouteWriteKind =>
   Object.hasOwn(writes, kind);
 const isRouteRead = (kind: string): kind is RouteReadKind =>
