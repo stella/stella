@@ -110,6 +110,8 @@ const WORD_LOOKBACK = 200;
 /** What a passage may break after, best first; then after any white space. */
 const PASSAGE_BREAKS = ["\n", ". "] as const;
 
+const lastSpace = (text: string): number => text.search(/\s\S*$/u);
+
 const wholeCharacterOffset = (text: string, offset: number): number => {
   // Read inside a surrogate pair, a code point is the pair's second half.
   const point = text.codePointAt(offset) ?? 0;
@@ -120,10 +122,8 @@ const wholeCharacterOffset = (text: string, offset: number): number => {
 
 const wordStart = (text: string, offset: number): number => {
   const from = Math.max(0, offset - WORD_LOOKBACK);
-  const word = text.slice(from, offset).search(/\S+$/u);
-  return from + word > 0 && word > 0
-    ? from + word
-    : wholeCharacterOffset(text, offset);
+  const space = lastSpace(text.slice(from, offset));
+  return space === -1 ? wholeCharacterOffset(text, offset) : from + space + 1;
 };
 
 /** Where a passage that may reach `limit` ends: after a sentence or a word. */
@@ -139,7 +139,7 @@ export const passageEnd = (text: string, limit: number): number => {
       return from + at + boundary.length;
     }
   }
-  const space = tail.search(/\s\S*$/u);
+  const space = lastSpace(tail);
   return space === -1 ? wholeCharacterOffset(text, limit) : from + space + 1;
 };
 

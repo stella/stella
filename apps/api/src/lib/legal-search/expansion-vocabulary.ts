@@ -258,9 +258,9 @@ const countBatchWords = async (
   const words = new Map<string, number>();
   for (const row of rows) {
     const word = row["word"];
-    const documents = Number(row["documents"]);
-    if (typeof word !== "string" || !Number.isFinite(documents)) {
-      continue;
+    const documents = row["documents"];
+    if (typeof word !== "string" || typeof documents !== "number") {
+      return panic("The word count returned a row without a word or a count");
     }
     // Shape-filtered here, not after the scan: an OCR-heavy corpus holds
     // enough one-off garbage to grow the caller's map without bound.
