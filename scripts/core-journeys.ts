@@ -1,8 +1,10 @@
-// bun scripts/core-journeys.ts --verdict <file> --parts <file> [--second-run <file>]
+// bun scripts/core-journeys.ts --verdict <file> --parts <file>
+//   --local-runs <file> --commit <sha> --ref <ref> [--second-run <file>]
 //
 // The one verdict of a core journeys run, from the merged first run of every
 // part. The second run of a failed journey only names it flaky: it never turns
-// a failure into a pass. A missing or incomplete verdict fails.
+// a failure into a pass. A missing or incomplete verdict fails. Suites with a
+// workflow of their own count with their result for the same commit.
 import { panic, Result } from "better-result";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
@@ -16,6 +18,11 @@ import {
   WORKFLOW_OUTCOME,
   type WorkflowTag,
 } from "../apps/web/e2e/core/workflows";
+import {
+  LOCAL_RUN_SUITE,
+  type OwnSuiteResult,
+  ownSuiteResult,
+} from "./core-journeys-own-suites";
 import { type JourneyPart, partsSchema } from "./core-journeys-parts";
 import { writeCapabilities } from "./workflow-evidence";
 
@@ -146,6 +153,7 @@ type JourneyReportOptions = {
   firstRun: FirstRun | undefined;
   parts: readonly JourneyPart[] | undefined;
   secondRun: SecondRun;
+  ownSuites: readonly OwnSuiteResult[];
   writes: readonly string[];
 };
 
@@ -153,6 +161,7 @@ export const journeyReport = ({
   firstRun,
   parts,
   secondRun,
+  ownSuites,
   writes,
 }: JourneyReportOptions) => {
   if (!firstRun || !parts) {
@@ -197,6 +206,11 @@ export const journeyReport = ({
   if (problems.length === 0 && firstRun.status !== "passed") {
     problems.push(`The run ended as ${firstRun.status}`);
   }
+  for (const { name, passed, detail } of ownSuites) {
+    if (!passed) {
+      problems.push(`${name}: ${detail}`);
+    }
+  }
   const passed = rows.flatMap((row) =>
     row.result === WORKFLOW_OUTCOME.passed ? [row.tag] : [],
   );
@@ -229,6 +243,12 @@ export const journeyReport = ({
         `| ${journeyName(tag)} | ${result} | ${failures.join("; ")} |`,
     ),
     "",
+    "### Suites with their own workflow",
+    "",
+    ...(ownSuites.length === 0
+      ? ["NOT COUNTED: they run for commits on main only"]
+      : ownSuites.map(({ name, detail }) => `- ${name}: ${detail}`)),
+    "",
     `### NOT COVERED (${String(uncovered.length)})`,
     "",
     "Capability domains with saved changes that no passed journey saves in:",
@@ -252,6 +272,9 @@ if (import.meta.main) {
     options: {
       verdict: { type: "string" },
       parts: { type: "string" },
+      "local-runs": { type: "string" },
+      commit: { type: "string" },
+      ref: { type: "string" },
       "second-run": { type: "string" },
     },
   });
@@ -269,6 +292,22 @@ if (import.meta.main) {
       second === undefined
         ? { status: "none" }
         : parseSecondRun(readJson(second)),
+    // Only main's commits have runs of these suites.
+    ownSuites:
+      (values.ref ?? panic("--ref <ref> is required")) === "refs/heads/main"
+        ? [
+            ownSuiteResult({
+              name: LOCAL_RUN_SUITE,
+              runs: valueOf(
+                readJson(
+                  values["local-runs"] ??
+                    panic("--local-runs <file> is required"),
+                ),
+              ),
+              commit: values.commit ?? panic("--commit <sha> is required"),
+            }),
+          ]
+        : [],
     writes: writeCapabilities(
       readFileSync(nodePath.join(root, "docs/capability-coverage.md"), "utf-8"),
     ),
