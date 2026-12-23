@@ -264,7 +264,9 @@ test.each(cases)(
       );
       await waitFor(() => expect(fields?.disabled).toBe(false));
       expect(fields?.hasAttribute("inert")).toBe(false);
-      expect(toast).toHaveBeenCalledTimes(1);
+      // The payment dialog shows its own failure; the editor sends a notice.
+      expect(screen.queryAllByRole("alert")).toHaveLength(payment ? 1 : 0);
+      expect(toast).toHaveBeenCalledTimes(payment ? 0 : 1);
       expect(changes).toEqual([]);
       expect(field).toHaveProperty("value", firstValue);
       await type(nextValue);

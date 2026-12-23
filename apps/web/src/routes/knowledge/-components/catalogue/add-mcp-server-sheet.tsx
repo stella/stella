@@ -9,6 +9,8 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { useDialogFailure } from "@stll/ui/dialog-failure";
+import type { DialogFailureTarget } from "@stll/ui/dialog-failure";
 import { KeyRoundIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -93,6 +95,7 @@ export const AddMcpServerSheet = ({
   const queryClient = useQueryClient();
   const urlFormId = useId();
   const tokenFormId = useId();
+  const failure = useDialogFailure();
   const [wizard, setWizard] = useState<WizardState>(initialWizard);
 
   const invalidate = () => invalidateMcpQueries(queryClient, organizationId);
@@ -102,8 +105,9 @@ export const AddMcpServerSheet = ({
     onOpenChange(false);
   };
 
-  const handleApiError = (error: unknown) => {
+  const handleApiError = (error: unknown, dialog?: DialogFailureTarget) => {
     notifyUserError(error, t("knowledge.mcp.errorTitle"), {
+      dialog,
       description: userErrorFromThrown(
         error,
         t("knowledge.mcp.errorDescription"),
@@ -123,8 +127,11 @@ export const AddMcpServerSheet = ({
   const connectMutation = useMutation({
     mutationFn: connectMutationFn,
     // Creation already succeeded. Return to the updated catalogue instead of
-    // offering another create. The awaiting mutation reports the error.
-    onError: close,
+    // offering another create, and report over the page.
+    onError: (error) => {
+      close();
+      handleApiError(error);
+    },
     onSuccess: ({ connector, data }) => {
       if (data.type === "bearer") {
         setWizard({ step: "token", createdConnector: connector, token: "" });
@@ -175,13 +182,13 @@ export const AddMcpServerSheet = ({
           return;
         case "created":
           invalidate();
-          await connectMutation.mutateAsync(data.connector);
+          connectMutation.mutate(data.connector);
           return;
         default:
           panic(data satisfies never);
       }
     },
-    onError: handleApiError,
+    onError: (error) => handleApiError(error, failure),
   });
 
   const saveTokenMutationFn = resourceMutation({
@@ -206,7 +213,7 @@ export const AddMcpServerSheet = ({
       invalidate();
       close();
     },
-    onError: handleApiError,
+    onError: (error) => handleApiError(error, failure),
   });
 
   const busy =
@@ -268,6 +275,7 @@ export const AddMcpServerSheet = ({
       }}
     >
       <SheetPopup
+        failure={failure}
         className="w-full sm:max-w-[460px]"
         side="inline-end"
         closeLabel={t("common.close")}

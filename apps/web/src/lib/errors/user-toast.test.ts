@@ -133,6 +133,19 @@ describe("notifyUserProblem", () => {
   });
 });
 
+test("a failure takes no callback for the end of a toast", () => {
+  const add = spyOn(stellaToast, "add").mockReturnValue("failure-toast");
+  notifyUserProblem("expected", FAILURE, {
+    // @ts-expect-error a failure shown in a dialog has no toast to close
+    onClose: () => undefined,
+  });
+  notifyUserProblem("expected", FAILURE, {
+    // @ts-expect-error a failure shown in a dialog has no toast to remove
+    onRemove: () => undefined,
+  });
+  expect(add).toHaveBeenCalledTimes(2);
+});
+
 describe("detachedUserAction", () => {
   test("a failed press is reported and shown", async () => {
     const capture = spyOn(getAnalytics(), "captureError").mockImplementation(

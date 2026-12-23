@@ -8,6 +8,7 @@ import { panic } from "better-result";
 
 import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract";
 import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
+import type { DialogFailureTarget } from "@stll/ui/dialog-failure";
 
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -39,7 +40,12 @@ type CreateWorkspaceVars = {
   visibility?: MatterVisibility;
 };
 
-export const useCreateWorkspace = () => {
+type CreateWorkspaceOptions = {
+  /** The dialog the matter is created from; it shows the failure. */
+  dialog?: DialogFailureTarget | undefined;
+};
+
+export const useCreateWorkspace = ({ dialog }: CreateWorkspaceOptions = {}) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
@@ -85,7 +91,9 @@ export const useCreateWorkspace = () => {
         fingerprintKey: "useCreateWorkspace:failure",
         scope: { type: "handler", handlerId: "useCreateWorkspace:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"), {
+        dialog,
+      });
     },
   });
 };

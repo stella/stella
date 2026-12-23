@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -16,6 +16,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useEnclosingDialogFailure } from "@stll/ui/dialog-failure";
 import { useExternalSyncEffect, useIsMounted } from "@stll/ui/effects";
 import { Label } from "@stll/ui/label";
 import { stellaToast } from "@stll/ui/toast";
@@ -88,6 +89,48 @@ export const CopyToMatterDialog = ({
   </Dialog>
 );
 
+type OperationChoiceProps = {
+  mode: MoveMode;
+  onChange: (mode: MoveMode) => void;
+  submitting: boolean;
+};
+
+const OperationChoice = ({
+  mode,
+  onChange,
+  submitting,
+}: OperationChoiceProps) => {
+  const t = useTranslations();
+  const operationId = useId();
+  return (
+    <div aria-labelledby={operationId} className="space-y-2" role="group">
+      <Label id={operationId} render={<span />}>
+        {t("workspaces.copyToMatter.operation")}
+      </Label>
+      <div className="flex gap-2">
+        <Button
+          disabled={submitting}
+          disabledReason={t("common.loading")}
+          onClick={() => onChange("copy")}
+          size="sm"
+          variant={mode === "copy" ? "default" : "outline"}
+        >
+          {t("workspaces.copyToMatter.copyOption")}
+        </Button>
+        <Button
+          disabled={submitting}
+          disabledReason={t("common.loading")}
+          onClick={() => onChange("move")}
+          size="sm"
+          variant={mode === "move" ? "default" : "outline"}
+        >
+          {t("workspaces.copyToMatter.moveOption")}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
 type CopyToMatterFormProps = Omit<
   CopyToMatterDialogProps,
   "open" | "initialTargetWorkspaceId"
@@ -150,6 +193,7 @@ const CopyToMatterForm = ({
   initialTargetWorkspaceId,
 }: CopyToMatterFormProps) => {
   const isMounted = useIsMounted();
+  const dialog = useEnclosingDialogFailure();
   // Only the submitting form is frozen. A new opening may prepare a
   // different destination while it waits for the shared submit slot.
   const flight = useSingleFlight();
@@ -212,7 +256,7 @@ const CopyToMatterForm = ({
     const moved: string[] = [];
     const resolved = await resolveTarget(destination);
     if (Result.isError(resolved)) {
-      notifyUserError(resolved.error, t("errors.actionFailed"));
+      notifyUserError(resolved.error, t("errors.actionFailed"), { dialog });
       return { outcome: "refused" as const, moved };
     }
     const { workspaceId: targetWorkspaceId, parentId: targetParentId } =
@@ -280,6 +324,7 @@ const CopyToMatterForm = ({
     if (failedCount === entityIds.length) {
       notifyUserError(firstError, t("errors.actionFailed"), {
         description: firstErrorMessage ?? undefined,
+        dialog,
       });
       return { outcome: "refused" as const, moved };
     }
@@ -403,30 +448,11 @@ const CopyToMatterForm = ({
       </DialogHeader>
 
       <DialogPanel className="space-y-4" inert={submitting}>
-        {/* Copy/Move toggle */}
-        <div className="space-y-2">
-          <Label>{t("workspaces.copyToMatter.operation")}</Label>
-          <div className="flex gap-2">
-            <Button
-              disabled={submitting}
-              disabledReason={t("common.loading")}
-              onClick={() => setMode("copy")}
-              size="sm"
-              variant={mode === "copy" ? "default" : "outline"}
-            >
-              {t("workspaces.copyToMatter.copyOption")}
-            </Button>
-            <Button
-              disabled={submitting}
-              disabledReason={t("common.loading")}
-              onClick={() => setMode("move")}
-              size="sm"
-              variant={mode === "move" ? "default" : "outline"}
-            >
-              {t("workspaces.copyToMatter.moveOption")}
-            </Button>
-          </div>
-        </div>
+        <OperationChoice
+          mode={mode}
+          onChange={setMode}
+          submitting={submitting}
+        />
 
         <MatterTargetPicker
           excludeWorkspaceId={sourceWorkspaceId}

@@ -15,6 +15,7 @@ import { localeInputText, parseLocaleMinorUnits } from "@stll/money";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogFooter, DialogPopup } from "@stll/ui/dialog";
+import { useEnclosingDialogFailure } from "@stll/ui/dialog-failure";
 import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -361,6 +362,7 @@ const RecordPaymentForm = ({
   const invalidate = useInvalidateInvoices();
   const refund = kind === "refund";
   const paidOnLabelId = useId();
+  const failure = useEnclosingDialogFailure();
   const isMounted = useIsMounted();
   // An unconfirmed request may already be recorded and counted in the refreshed
   // limit. Sending the same amount again replays it; the server has the last word.
@@ -457,6 +459,7 @@ const RecordPaymentForm = ({
             toAPIError(response.error),
             t("billing.failedToSave"),
             {
+              dialog: failure,
               unconfirmedWriteMessage: t(
                 refund
                   ? "billing.refunds.unconfirmed"
@@ -485,7 +488,9 @@ const RecordPaymentForm = ({
       catch: (cause) => cause,
     });
     if (result.isErr()) {
-      notifyUserError(result.error, t("billing.failedToSave"));
+      notifyUserError(result.error, t("billing.failedToSave"), {
+        dialog: failure,
+      });
     }
   };
 

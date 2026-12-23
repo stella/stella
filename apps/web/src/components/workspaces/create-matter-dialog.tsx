@@ -24,6 +24,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useDialogFailure } from "@stll/ui/dialog-failure";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -45,7 +46,6 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { useCreateContact } from "@/lib/contacts/mutations";
 import { contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
-import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -82,14 +82,6 @@ export const SelectedClient = ({
     </Button>
   </div>
 );
-
-const toActionErrorTitle = ({
-  error,
-  fallback,
-}: {
-  error: unknown;
-  fallback: string;
-}) => userErrorFromThrown(error, fallback);
 
 export const CreateMatterDialog = () => {
   const { closeDialog, dialog, finishClosing, returnFocus } =
@@ -149,8 +141,9 @@ const CreateMatterDialogBody = ({
   const navigate = useNavigate();
   const currentUser = useAuthenticatedUser();
   const queryClient = useQueryClient();
-  const createWorkspace = useCreateWorkspace();
-  const createContact = useCreateContact();
+  const failure = useDialogFailure();
+  const createWorkspace = useCreateWorkspace({ dialog: failure });
+  const createContact = useCreateContact({ dialog: failure });
   const [name, setName] = useState("");
   const [selectedClient, setSelectedClient] = useState(draftClient);
   const newMatterVisibility = useNewMatterVisibility(selectedClient !== null);
@@ -177,14 +170,8 @@ const CreateMatterDialogBody = ({
         }),
     );
 
+    // The mutation has reported its failure.
     if (Result.isError(result)) {
-      notifyUserError(
-        result.error,
-        toActionErrorTitle({
-          error: result.error,
-          fallback: t("errors.actionFailed"),
-        }),
-      );
       return;
     }
 
@@ -221,14 +208,8 @@ const CreateMatterDialogBody = ({
         }),
     );
 
+    // The mutation has reported its failure.
     if (Result.isError(result)) {
-      notifyUserError(
-        result.error,
-        toActionErrorTitle({
-          error: result.error,
-          fallback: t("errors.actionFailed"),
-        }),
-      );
       return;
     }
 
@@ -239,13 +220,7 @@ const CreateMatterDialogBody = ({
         async () => await onCreated(workspaceId),
       );
       if (Result.isError(callbackResult)) {
-        notifyUserError(
-          callbackResult.error,
-          toActionErrorTitle({
-            error: callbackResult.error,
-            fallback: t("errors.actionFailed"),
-          }),
-        );
+        notifyUserError(callbackResult.error, t("errors.actionFailed"));
       }
     }
 
@@ -275,7 +250,11 @@ const CreateMatterDialogBody = ({
         });
 
   return (
-    <DialogPopup className="max-w-md" finalFocus={returnFocus}>
+    <DialogPopup
+      className="max-w-md"
+      failure={failure}
+      finalFocus={returnFocus}
+    >
       <DialogFormState
         dirty={
           name !== "" ||
