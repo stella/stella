@@ -47,6 +47,7 @@ native behavior.
 | Logic and contracts | `bun --filter @stll/desktop test`         | State transitions, serialization, capability boundaries                               |
 | Renderer            | `bun --filter @stll/desktop test:browser` | Real UI in Chromium and WebKit, keyboard, pointer, menus, layout; native IPC is faked |
 | Native macOS        | `bun --filter @stll/desktop test:native`  | Real AppKit/WKWebView panel lifecycle                                                 |
+| Built app (Windows) | `desktop-journey.yml`, nightly            | The release build with the real clipboard, shortcut, storage and windows              |
 
 Install renderer runtimes from `apps/desktop` with
 `bunx playwright install chromium webkit`. For focused runs, append a spec
@@ -64,6 +65,10 @@ CI runs renderer tests and executes native tests on macOS. Windows currently
 compiles native tests only. Neither browser WebKit nor the native lifecycle
 fixture proves OS-wide hotkeys, Finder paste, runtime IPC authorization, or
 live account-backed search; those require separate integration coverage.
+
+The built-app journey changes the clipboard, and starts and ends the app, so
+run it only on a computer without a person's data. It needs no hook in the app:
+Microsoft's web view opens its debugging port when the starting process asks.
 
 For new interaction regressions, assert observable focus/output and reject
 unexpected IPC/network activity for the entire test. Pair native-window fixes
