@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
 import { panic } from "better-result";
 
-import { DESKTOP_HANDOFF_LIFETIME_SECONDS } from "@stll/api-contract/desktop-handoff";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiDownloadFileField, apiGet, apiUploadDocx } from "../helpers/api";
@@ -19,8 +18,8 @@ import { createTestWorkspace } from "../helpers/workspace";
 import { CORE_WORKFLOW } from "./workflows";
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
-// Nobody picks the first link up, so the page waits out its whole life.
-const linkExpired = { timeout: (DESKTOP_HANDOFF_LIFETIME_SECONDS + 30) * 1000 };
+// The page asks about an unopened link every few seconds.
+const EXPIRY_NOTICE_MS = 30_000;
 const TEST_TIMEOUT_MS = 300_000;
 
 const FILE_NAME = "Lease amendment.pdf";
@@ -54,16 +53,22 @@ const handOff = async (page: Page, start: () => Promise<void>) => {
   expect(response.ok()).toBe(true);
   const {
     deepLinkUrl,
+    expiresAt,
   }: ApiOk<"v1/entities/:workspaceId/pdf-signing-handoffs", "post"> =
     await response.json();
-  return deepLinkUrl;
+  const sentAt = response.headers()["date"] ?? panic("The reply has no date");
+  return {
+    deepLinkUrl,
+    lifetimeMs: Date.parse(expiresAt) - Date.parse(sentAt),
+  };
 };
 
 test(
   "a marked PDF is signed on the computer after a first link expired",
   { tag: CORE_WORKFLOW.signPdf },
   async ({ page, request }, testInfo) => {
-    // timeout: the first signing link has to live out its two minutes.
+    // timeout: the first signing link has to live out its life, two minutes
+    // unless the stack shortens it.
     test.setTimeout(TEST_TIMEOUT_MS);
     const matter = await createTestWorkspace(request, "lease-signing");
     const original = textPdf(PAGES);
@@ -134,14 +139,16 @@ test(
 
     await expect(
       page.getByText("stella desktop did not open the PDF"),
-    ).toBeVisible(linkExpired);
-    const refused = await signer.redeem(unanswered);
+    ).toBeVisible({
+      timeout: unanswered.lifetimeMs + EXPIRY_NOTICE_MS,
+    });
+    const refused = await signer.redeem(unanswered.deepLinkUrl);
     expect(refused.status, "an expired link signs nothing").toBe(404);
     const link = await handOff(page, async () => {
       await page.getByRole("button", { exact: true, name: "Retry" }).click();
     });
-    expect(link).not.toBe(unanswered);
-    expect(await signer.sign(link)).toEqual({
+    expect(link.deepLinkUrl).not.toBe(unanswered.deepLinkUrl);
+    expect(await signer.sign(link.deepLinkUrl)).toEqual({
       documentName: FILE_NAME,
       baseVersion: 2,
       version: 3,
