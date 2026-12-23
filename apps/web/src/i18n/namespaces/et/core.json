@@ -643,7 +643,7 @@
       "alreadyOrganizationMember": "See inimene on juba selle organisatsiooni liige.",
       "anonymizationTermConflict": "Üks termin kattub keelduloendi teise kirjega, mis on lihtsalt teisiti kirjutatud. Jätke see välja või eemaldage enne teine kirje.",
       "anonymizationTermLimitReached": "Keelduloend on jõudnud terminite piirini. Eemaldage terminid, mida te enam ei vaja, või lisage neid vähem.",
-      "billingGuidelineRestrictedSkill": "Kõigil pole juurdepääsu oskusele, millesse see fail kuulub, seega ei saa see olla arveldusjuhis. Andke oskusele juurdepääs kogu meeskonnale või valige teine fail.",
+      "billingGuidelineRestrictedSkill": "Kõigil pole juurdepääsu oskusele, millesse see fail kuulub, seega ei saa see olla arveldusjuhis. Andke oskusele juurdepääs kogu organisatsioonile või valige teine fail.",
       "browserSiteGrantLimitReached": "Lubada saab kuni 100 veebisaiti. Eemalda kõigepealt üks jaotises Seaded, Ühendused.",
       "chatCommentMentionNotReader": "Mainida saab ainult inimesi, kes saavad seda vestlust juba avada. Eemaldage nimi ja proovige uuesti.",
       "chatMessageNotFound": "Seda sõnumit vestluses enam pole.",

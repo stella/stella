@@ -643,7 +643,7 @@
       "alreadyOrganizationMember": "Táto osoba už je členom tejto organizácie.",
       "anonymizationTermConflict": "Jedna z položiek už v zozname je, len s iným zápisom. Vynechajte ju alebo najprv odstráňte tú pôvodnú.",
       "anonymizationTermLimitReached": "Toľko položiek sa do zoznamu nezmestí. Odstráňte tie, ktoré už nepotrebujete, alebo ich pridajte menej.",
-      "billingGuidelineRestrictedSkill": "K zručnosti s týmto súborom nemajú prístup všetci, preto z neho nemožno urobiť pravidlá pre výkazy práce. Dajte k zručnosti prístup celému tímu, alebo vyberte iný súbor.",
+      "billingGuidelineRestrictedSkill": "K zručnosti s týmto súborom nemajú prístup všetci, preto z neho nemožno urobiť pravidlá pre výkazy práce. Dajte k zručnosti prístup celej organizácii, alebo vyberte iný súbor.",
       "browserSiteGrantLimitReached": "Povoliť možno najviac 100 webov. Najprv niektorý odoberte v Nastaveniach, v časti Pripojenia.",
       "chatCommentMentionNotReader": "Označiť možno len toho, kto už tento chat môže otvoriť. Odstráňte meno a skúste to znova.",
       "chatMessageNotFound": "Táto správa už v chate nie je.",

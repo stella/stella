@@ -643,7 +643,7 @@
       "alreadyOrganizationMember": "Šī persona jau ir šīs organizācijas dalībnieks.",
       "anonymizationTermConflict": "Viens termins sakrīt ar citu saraksta ierakstu, tikai rakstīts citādi. Izlaidiet to vai vispirms noņemiet otru ierakstu.",
       "anonymizationTermLimitReached": "Saraksts ir sasniedzis terminu limitu. Noņemiet terminus, kas vairs nav vajadzīgi, vai pievienojiet mazāk.",
-      "billingGuidelineRestrictedSkill": "Ne visiem ir piekļuve prasmei, kurai pieder šis fails, tāpēc tas nevar būt norēķinu vadlīnijas. Piešķiriet piekļuvi prasmei visai komandai vai izvēlieties citu failu.",
+      "billingGuidelineRestrictedSkill": "Ne visiem ir piekļuve prasmei, kurai pieder šis fails, tāpēc tas nevar būt norēķinu vadlīnijas. Piešķiriet piekļuvi prasmei visai organizācijai vai izvēlieties citu failu.",
       "browserSiteGrantLimitReached": "Var atļaut ne vairāk kā 100 vietnes. Vispirms noņemiet kādu sadaļā Iestatījumi, Savienojumi.",
       "chatCommentMentionNotReader": "Pieminēt var tikai tos, kas jau var atvērt šo tērzēšanu. Noņemiet vārdu un mēģiniet vēlreiz.",
       "chatMessageNotFound": "Šī ziņojuma tērzēšanā vairs nav.",
