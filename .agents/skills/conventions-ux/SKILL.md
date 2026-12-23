@@ -134,6 +134,18 @@ what looks cheaper, and fix that.
   overlap it. A half with nothing to show gets what the person needs next
   (what is ready, the keys that start it), or the screen gets smaller. [test:
   apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **Composed, not assembled.** A group reads as one thing: its name first,
+  its current value as the quiet line under it (press it to change it), its
+  one action at the end of the same row. Four signs that parts were only put
+  in a box: a bordered field and a bordered button inside a bordered card
+  (boxes in a box); a label that repeats the row or heading above it (an
+  echo); a button alone on its line with a hole beside it (an orphan); a
+  value cut off next to free space. Imagine the borders gone: if the parts no
+  longer hold together, the box was doing the design's job. Setup once showed
+  a "Microphone" card under a row named Microphone, a cut-off device name and
+  "Test microphone" on a line of its own; now the one row names the device
+  and ends in "Test".
+  [test: apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
 - **The picture answers the choice.** Picking an option changes the picture
   at once, before saving finishes: names blur when they will not be
   recorded, messy speech becomes the clean sentence. A refused save puts it
@@ -141,8 +153,25 @@ what looks cheaper, and fix that.
   drawn menu lists the real entries. [test:
   apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
 
+- **Cover the words: the picture still says what the feature does.** A closed
+  pile of cards did not say "what you copied"; open clips with their app and
+  time, the older one landing in the document, do. A relation is part of the
+  picture: what is not connected yet stands apart, and its line closes once
+  it is. [review]
+- **What happens is shown happening.** A voice moves, words arrive one by
+  one, the "um" is crossed out and drops away. It is a script: it never
+  listens or reads anything, plays the same each time and rests on the
+  finished result, which is also what reduced motion shows. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+- **Pieces on the brand glass are solid.** Text never sits on a see-through
+  panel over it. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+
 ## Every request says why
 
+- **Name the gain before the request.** A sign-in, a permission or a download
+  says in one short line what the person gets: "To type what you say". [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
 - **Say who decided.** A setting the organization controls is left out, or
   shown with its value, `LockIcon` and "Set by your organization". Never a
   dead control without a reason. [test:
@@ -228,6 +257,10 @@ Keep names and primary content readable before making room for counts,
 avatars or other metadata. Keep secondary information subtle. Reveal
 optional details on focus or hover with a short fade and provide a
 touch equivalent.
+
+- **One mark for one state.** The selected item has its blue ring and no
+  second tint under it; a window closes with the system's own controls, with
+  no "x" of ours beside them. [review]
 
 **Start with the label alone.** Remove any sentence that repeats a heading,
 button or visible state. If someone still needs a fact to choose safely,

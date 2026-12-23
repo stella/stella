@@ -1,5 +1,5 @@
 {
-  "reviewOnlyRules": 175,
+  "reviewOnlyRules": 178,
   "excludedSources": [
     {
       "file": ".ai/local-skills/dev/SKILL.md",
