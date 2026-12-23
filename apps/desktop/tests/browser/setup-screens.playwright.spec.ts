@@ -320,27 +320,33 @@ const screenOf = (step: string) =>
 
 const ENGLISH = { language: "en", platform: "mac", scheme: "light" } as const;
 
+/** What each screen may ask for; every other screen asks for nothing. */
+const ASKED_ON: Partial<Record<string, readonly string[]>> = {
+  dictation: ["microphone", "accessibility"],
+  done: ["notifications", "openAtLogin"],
+};
+
 test("a permission is asked only on the screen of the feature that uses it", async ({
   context,
 }) => {
-  const asked: Record<string, string[]> = {};
   for (const { snapshot } of TOUR_SCREENS) {
     const page = await context.newPage();
     await openOnboardingWindow(page, snapshot, ENGLISH);
-    asked[snapshot.step] = await page
-      .locator("main [data-permission]")
-      .evaluateAll((rows: HTMLElement[]) =>
-        rows.map((row) => row.dataset["permission"] ?? ""),
-      );
+    const rows = page.locator("main [data-permission]");
+    const asked = ASKED_ON[snapshot.step] ?? [];
+    // The rows come with the app's answer about the device, after the title.
+    await expect(rows, snapshot.step).toHaveCount(asked.length);
+    expect(
+      await rows.evaluateAll((elements: HTMLElement[]) =>
+        elements.map(({ dataset }) => dataset["permission"]),
+      ),
+      snapshot.step,
+    ).toEqual(asked);
     await page.close();
   }
-  expect(asked).toMatchObject({
-    connect: [],
-    dictation: ["microphone", "accessibility"],
-    done: ["notifications", "openAtLogin"],
-    tryIt: [],
-    welcome: [],
-  });
+  expect(TOUR_SCREENS.map(({ snapshot }) => snapshot.step)).toEqual(
+    expect.arrayContaining(Object.keys(ASKED_ON)),
+  );
 });
 
 test("a setting the organization decided says so instead of looking broken", async ({
