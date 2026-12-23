@@ -21,7 +21,8 @@ const COLLEAGUE = "Radim Vrbenský";
 const SHARED_WORD = "Kestrel";
 const OFFER = "Kestrel purchase offer.docx";
 const RENT_REVIEW = "Kestrel rent review.docx";
-const DOCUMENT_TEXT = "Stella E2E test document.";
+const OFFER_TEXT = "Stella E2E test document.";
+const RENT_REVIEW_TEXT = "E2E page fit document.";
 const NOT_FOUND = "We could not find what you requested.";
 // Search reads its own copy of names, which a job rebuilds every minute when
 // the write itself did not.
@@ -46,6 +47,7 @@ test(
     });
     await createUploadedDocumentRoute({
       fileName: RENT_REVIEW,
+      fixture: "outlinedDocx",
       request,
       workspace: shared,
     });
@@ -227,17 +229,19 @@ test(
         ),
       ).toMatchObject({ id: hidden.id, name: hidden.name });
 
-      const documentText = theirs.locator(".layout-run-text", {
-        hasText: DOCUMENT_TEXT,
-      });
-      for (const fileName of [RENT_REVIEW, OFFER]) {
+      const documentText = (hasText: string) =>
+        theirs.locator(".layout-run-text", { hasText });
+      for (const [fileName, text] of [
+        [RENT_REVIEW, RENT_REVIEW_TEXT],
+        [OFFER, OFFER_TEXT],
+      ] as const) {
         await theirs.goto("/workspaces", { waitUntil: "commit" });
         await searchFor(theirs);
         await theirs
           .getByRole("option")
           .filter({ hasText: fileName })
           .click(ready);
-        await expect(documentText.first()).toBeVisible(documentReady);
+        await expect(documentText(text).first()).toBeVisible(documentReady);
       }
 
       // Their second tab offers the files they opened, both by name.
@@ -262,7 +266,9 @@ test(
         ready,
       );
       await expect(theirs).toHaveURL(/\/workspaces\/?$/u, ready);
-      await expect(documentText).toHaveCount(0);
+      await expect(documentText(OFFER_TEXT)).toHaveCount(0);
+      // The file of the matter they keep is still open beside the list.
+      await expect(documentText(RENT_REVIEW_TEXT).first()).toBeVisible(ready);
       await expect(theirList.getByText(shared.name).first()).toBeVisible(ready);
       await expect(theirs.getByText(hidden.name)).toHaveCount(0, ready);
       await expect(memberRow).toHaveCount(0, ready);
