@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { defaultConfig } from "@stll/db-load-gate/health";
+
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
@@ -18,6 +20,7 @@ import {
   caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
+import { createChunkGovernor } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import {
   readAdmittedBulkShard,
   readBulkLoadPart,
@@ -38,6 +41,31 @@ import { SETTLED_DECISION_CHUNK_MAX } from "@/api/handlers/case-law/ingestion/pi
 import { toSafeId } from "@/api/lib/branded-types";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+/** A quiet database: every chunk is admitted at once. */
+const pacing = (chunkSize: number) => {
+  const clock = () => 0;
+  const pause = async () => {
+    await Promise.resolve();
+  };
+  return {
+    chunks: createChunkGovernor({
+      governor: {
+        readVerdict: async () =>
+          await Promise.resolve({ kind: "normal" as const, signals: [] }),
+        config: { ...defaultConfig, busyWindows: [] },
+        clock,
+        sleep: pause,
+      },
+      initialSize: chunkSize,
+      minSize: 1,
+      onHold: () => expect.unreachable(),
+    }),
+    pause,
+    clock,
+    log: () => undefined,
+  };
+};
 
 /**
  * What the pre-check must prove: every key a stored row, a reserved identity
@@ -340,7 +368,7 @@ test("a survey reads every shard and counts what a load would start from, writin
   await storeDecision(1, { sourceDocumentId: first.record.sourceDocumentId });
   const decisionsBefore = await db.$count(caseLawDecisions);
 
-  const survey = (
+  const outcome = (
     await surveyBulkLoadPart({
       objects: store,
       outputPrefix: TEST_OUTPUT_PREFIX,
@@ -350,9 +378,14 @@ test("a survey reads every shard and counts what a load would start from, writin
       jurisdiction: JURISDICTION,
       chunkSize: 2,
       writes: "insert",
+      ...pacing(2),
     })
   ).unwrap("the survey reads the part");
 
+  if (outcome.type !== "surveyed") {
+    expect.unreachable();
+  }
+  const { survey } = outcome;
   expect(survey).toEqual({
     shards: 2,
     decisions: admitted.length,
@@ -392,6 +425,7 @@ test("a survey refuses a part that names one publisher document in two shards", 
     jurisdiction: JURISDICTION,
     chunkSize: 50,
     writes: "insert",
+    ...pacing(50),
   });
   expect(survey.isErr() ? survey.error.message : "surveyed").toContain("twice");
 });

@@ -1,13 +1,15 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import type { VerdictKind } from "@stll/db-load-gate/health";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type {
   CaseLawBulkLoadExceptionKind,
   CaseLawBulkLoadWrites,
 } from "@/api/db/schema";
+import type { BulkLoadLog } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import type { ChunkGovernor } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import type {
   AdmittedBulkPart,
   BulkPartObjects,
@@ -70,6 +72,11 @@ export type BulkPartSurvey = {
       exceptions: SurveyCounts<CaseLawBulkLoadExceptionKind>;
     }
 );
+
+type SurveyOutcome =
+  | { type: "surveyed"; survey: BulkPartSurvey }
+  /** The database's load held the survey past the governor's longest hold. */
+  | { type: "governor-stopped"; verdict: VerdictKind };
 
 type SurveyedChunk = {
   members: Uint8Array;
@@ -226,6 +233,10 @@ const surveyReplaceChunk = async (
  * named twice anywhere in the part refuses it, as one named twice in a chunk
  * does: the load would insert the first and except the second as stored, or
  * replace one decision twice.
+ *
+ * Every chunk's reads are admitted by the shared load governor, as a load's
+ * writes are. After each shard the decisions read so far are logged, so a
+ * survey stopped before its end still tells how fast it read.
  */
 export const surveyBulkLoadPart = async ({
   objects,
@@ -236,6 +247,10 @@ export const surveyBulkLoadPart = async ({
   jurisdiction,
   chunkSize,
   writes,
+  chunks,
+  pause,
+  clock,
+  log,
 }: {
   objects: BulkPartObjects;
   outputPrefix: string;
@@ -250,7 +265,12 @@ export const surveyBulkLoadPart = async ({
   chunkSize: number;
   /** What the surveyed load would do with the part's decisions. */
   writes: CaseLawBulkLoadWrites;
-}): Promise<Result<BulkPartSurvey, BulkLoadRefusedError>> => {
+  chunks: ChunkGovernor;
+  /** Waits out the gap the governor puts after a chunk. */
+  pause: (milliseconds: number) => Promise<void>;
+  clock: () => number;
+  log: BulkLoadLog;
+}): Promise<Result<SurveyOutcome, BulkLoadRefusedError>> => {
   if (
     !Number.isSafeInteger(chunkSize) ||
     chunkSize < 1 ||
@@ -288,6 +308,7 @@ export const surveyBulkLoadPart = async ({
     return Result.ok(undefined);
   };
   const seen = new Set<string>();
+  const startedAt = clock();
   for (const shard of part.shards) {
     const loaded = await readAdmittedBulkShard({
       objects,
@@ -316,16 +337,39 @@ export const surveyBulkLoadPart = async ({
       }
       seen.add(record.sourceDocumentId);
     }
-    decisions += records.length;
-    for (const chunk of chunkItems(records, chunkSize)) {
-      const surveyed = { members, records: chunk };
+    let next = 0;
+    while (next < records.length) {
+      // db-await-in-loop: each chunk is admitted by a fresh load verdict.
+      const admission = await chunks.admit();
+      if (admission.type === "stopped") {
+        return Result.ok({
+          type: "governor-stopped",
+          verdict: admission.verdict,
+        });
+      }
+      const end = Math.min(
+        records.length,
+        next + Math.min(admission.size, chunkSize),
+      );
+      const surveyed = { members, records: records.slice(next, end) };
       const checked = await (writes === "insert"
         ? surveyInsertChunk(surveyed)
         : surveyReplaceChunk(context, surveyed, replace));
       if (checked.isErr()) {
         return Result.err(checked.error);
       }
+      // A survey never takes the graph gate.
+      chunks.committed(0);
+      next = end;
+      await pause(admission.sleepMs);
     }
+    decisions += records.length;
+    log("case_law.bulk_load.survey_progress", {
+      shardId: shard.shardId,
+      decisions,
+      partDecisions: part.decisions,
+      elapsedMs: Math.max(0, clock() - startedAt),
+    });
   }
   const surveyedPart = {
     shards: part.shards.length,
@@ -335,26 +379,32 @@ export const surveyBulkLoadPart = async ({
   switch (writes) {
     case "insert":
       return Result.ok({
-        ...surveyedPart,
-        writes,
-        loadable,
-        exceptions: Object.fromEntries(insertExceptions),
+        type: "surveyed",
+        survey: {
+          ...surveyedPart,
+          writes,
+          loadable,
+          exceptions: Object.fromEntries(insertExceptions),
+        },
       });
     case "replace": {
       const counted = (outcome: ReplaceOutcome) =>
         replace.outcomes.get(outcome) ?? 0;
       return Result.ok({
-        ...surveyedPart,
-        writes,
-        textChanged: counted("textChanged"),
-        structureOnly: counted("structureOnly"),
-        parserVersionOnly: counted("parserVersionOnly"),
-        unchanged: counted("unchanged"),
-        held: [...replace.exceptions.values()].reduce(
-          (total, held) => total + held,
-          0,
-        ),
-        exceptions: Object.fromEntries(replace.exceptions),
+        type: "surveyed",
+        survey: {
+          ...surveyedPart,
+          writes,
+          textChanged: counted("textChanged"),
+          structureOnly: counted("structureOnly"),
+          parserVersionOnly: counted("parserVersionOnly"),
+          unchanged: counted("unchanged"),
+          held: [...replace.exceptions.values()].reduce(
+            (total, held) => total + held,
+            0,
+          ),
+          exceptions: Object.fromEntries(replace.exceptions),
+        },
       });
     }
     default:

@@ -1308,6 +1308,32 @@ const tagLoadedPart = async (context: RunContext) => {
   return { marked, stop: null };
 };
 
+/** What a load would write, read under the same governor and stop signal. */
+const surveyAdmittedPart = async (
+  options: BulkLoadRunOptions,
+  part: AdmittedBulkPart,
+  chunks: ChunkGovernor,
+) =>
+  await surveyBulkLoadPart({
+    objects: options.objects,
+    outputPrefix: options.outputPrefix,
+    part,
+    read: options.read,
+    sourceId: options.sourceId,
+    jurisdiction: options.jurisdiction,
+    chunkSize: options.chunking.initial,
+    writes: options.writes,
+    chunks,
+    pause: async (milliseconds) =>
+      await sleepUnlessStopped(
+        options.governor.sleep,
+        milliseconds,
+        options.signal,
+      ),
+    clock: options.governor.clock,
+    log: options.log,
+  });
+
 /**
  * Load one extract part of the bulk transform's output, or, as a dry run,
  * check it and survey what a load would write without writing anything.
@@ -1410,6 +1436,15 @@ export const runBulkLoadPart = async (
       loaded ? [[shardId, manifestSha256] as const] : [],
     ),
   );
+  const chunks = createChunkGovernor({
+    governor: options.governor,
+    initialSize: chunking.initial,
+    minSize: chunking.floor,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    onHold: (hold) => {
+      options.log("case_law.bulk_load.governor_held", hold);
+    },
+  });
   const source = {
     transact: options.read,
     sourceId: options.sourceId,
@@ -1437,23 +1472,17 @@ export const runBulkLoadPart = async (
       return stopped(refusedStop(admission.error));
     }
     if (options.dryRun) {
-      const survey = await surveyBulkLoadPart({
-        objects: options.objects,
-        outputPrefix: options.outputPrefix,
-        part: admitted.value,
-        read: options.read,
-        sourceId: options.sourceId,
-        jurisdiction: options.jurisdiction,
-        chunkSize: chunking.initial,
-        writes: options.writes,
-      });
+      const survey = await surveyAdmittedPart(options, admitted.value, chunks);
       if (survey.isErr()) {
         return stopped(refusedStop(survey.error));
+      }
+      if (survey.value.type === "governor-stopped") {
+        return stopped(survey.value);
       }
       return {
         type: "surveyed",
         admission: admission.value,
-        survey: survey.value,
+        survey: survey.value.survey,
       };
     }
   }
@@ -1461,15 +1490,7 @@ export const runBulkLoadPart = async (
     ...options,
     location,
     admitted: admitted.value,
-    chunks: createChunkGovernor({
-      governor: options.governor,
-      initialSize: chunking.initial,
-      minSize: chunking.floor,
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-      onHold: (hold) => {
-        options.log("case_law.bulk_load.governor_held", hold);
-      },
-    }),
+    chunks,
     leaseCap: { size: chunking.initial },
     measures: [],
     refusedWrites: [],
