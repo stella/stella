@@ -278,4 +278,29 @@ describe("a step a subagent took", () => {
       limit: 2,
     });
   });
+
+  test("a stella tool's input is told as the server receives it", () => {
+    const path = fc
+      .array(fc.stringMatching(/^[a-z]{1,8}$/u), { maxLength: 3 })
+      .map((parts) => ["/workspace", ...parts].join("/"));
+    assertProperty(
+      "a stella tool's input is told as the server receives it",
+      fc.property(
+        fc.dictionary(
+          fc.string({ maxLength: 8 }),
+          fc.oneof(path, fc.array(path, { maxLength: 3 }), fc.jsonValue()),
+        ),
+        (input) => {
+          const name = mcpToolCallName({
+            server: "stella",
+            tool: "save_task",
+            stellaServer: "stella",
+          });
+          expect(
+            shownToolInput({ id: "call-1", name, input }, "/workspace"),
+          ).toEqual(input);
+        },
+      ),
+    );
+  });
 });
