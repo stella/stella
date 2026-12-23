@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, inArray, lte, sql } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -10,6 +10,7 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { brandPersistedContactExtractionUploadId } from "@/api/lib/safe-id-boundaries";
+import { walkDueRows } from "@/api/lib/scheduler/due-row-walk";
 import {
   schedulerFailureCause,
   SchedulerTaskFailure,
@@ -49,7 +50,11 @@ const readExpiredPage = async (
   db: SchedulerDb,
   { after, cutoff }: ExpiredPageOptions,
 ) => {
-  const cursor = after === null ? null : expiryCursor.decode(after);
+  const cursor =
+    after === null
+      ? null
+      : (expiryCursor.decode(after) ??
+        panic("The contact extraction sweep cursor is invalid"));
   return await withAggregateTransaction(
     db,
     async (tx) =>
@@ -94,90 +99,90 @@ type SweepDependencies = {
 /**
  * Delete uploads for contact extraction once they have expired, used or not:
  * the object first, then its row. An upload that cannot be deleted keeps its
- * row for the next run, and the run goes on behind it, so one organization's
- * hold never keeps another's uploads.
+ * row and is tried again once per lap over the expired uploads, so any number
+ * of them never keeps the uploads behind them. The query leaves holds out: a
+ * hold covers a matter or a document, and these keys name neither. The check
+ * at the deletion still has the last word.
  */
 export const createSweepContactExtractionUploadsTask =
   ({
     deleteObject,
     now = () => performance.now(),
   }: SweepDependencies = {}): SchedulerTask =>
-  async ({ db, dueAt, logger, runId, signal }) => {
+  async (context) => {
+    const { db, dueAt, logger, runId, signal } = context;
     const cutoff = new Date(
       dueAt.toDate().getTime() - CONTACT_EXTRACTION_UPLOAD_GRACE_MS,
     ).toISOString();
     const deadline = now() + SWEEP_MAX_DURATION_MS;
-    const counts = { swept: 0, held: 0, failed: 0 };
-    let firstFailure: Error | undefined;
-    let after: string | null = null;
-    for (let page = 0; page < SWEEP_PAGES; page += 1) {
-      signal.throwIfAborted();
-      const expired: Awaited<ReturnType<typeof readExpiredPage>> =
-        // db-await-in-loop: one bounded page per round, up to SWEEP_PAGES.
-        await readExpiredPage(db, { after, cutoff });
-      const deletions = await mapWithConcurrency({
-        items: expired.items,
-        limit: DELETE_CONCURRENCY,
-        operation: async (upload) => ({
-          id: upload.id,
-          deletion: await deleteStagedObject({
-            deleteObject,
-            key: contactExtractionUploadKey({
-              organizationId: upload.organizationId,
-              uploadId: upload.id,
+    const counts = { swept: 0, held: 0 };
+    const failures: Error[] = [];
+    const end = await walkDueRows({
+      context,
+      readPage: async (after) => await readExpiredPage(db, { after, cutoff }),
+      maxPages: SWEEP_PAGES,
+      isOverdue: () => now() >= deadline,
+      work: async (uploads) => {
+        const deletions = await mapWithConcurrency({
+          items: uploads,
+          limit: DELETE_CONCURRENCY,
+          operation: async (upload) => ({
+            id: upload.id,
+            deletion: await deleteStagedObject({
+              deleteObject,
+              key: contactExtractionUploadKey({
+                organizationId: upload.organizationId,
+                uploadId: upload.id,
+              }),
+              signal,
             }),
-            signal,
           }),
-        }),
-      });
-      const cleared: SafeId<"contactExtractionUpload">[] = [];
-      for (const { id, deletion } of deletions) {
-        if (Result.isOk(deletion)) {
-          cleared.push(id);
-          continue;
-        }
-        if (LegalHoldActiveError.is(deletion.error)) {
-          counts.held += 1;
-          continue;
-        }
-        counts.failed += 1;
-        firstFailure ??= schedulerFailureCause(deletion.error);
-        logger.warn("contact_extraction.sweep_delete_failed", {
-          "contactExtractionUpload.id": id,
-          "error.type": errorTag(deletion.error),
         });
-      }
-      if (cleared.length > 0) {
-        // db-await-in-loop: a page's rows go before the next page is read.
-        counts.swept += await withAggregateTransaction(db, async (tx) => {
-          const removed = await tx
-            .delete(contactExtractionUploads)
-            .where(
-              and(
-                inArray(contactExtractionUploads.id, cleared),
-                expiredBy(cutoff),
-              ),
-            )
-            .returning({ id: contactExtractionUploads.id });
-          await recordSystemAudit(
-            tx,
-            "system:contact-extraction-upload-sweep",
-            { subject: runId, counts: { sweptUploads: removed.length } },
-          );
-          return removed.length;
-        });
-      }
-      after = expired.nextCursor;
-      if (after === null || now() >= deadline) {
-        break;
-      }
-    }
+        const cleared: SafeId<"contactExtractionUpload">[] = [];
+        for (const { id, deletion } of deletions) {
+          if (Result.isOk(deletion)) {
+            cleared.push(id);
+            continue;
+          }
+          if (LegalHoldActiveError.is(deletion.error)) {
+            counts.held += 1;
+            continue;
+          }
+          failures.push(schedulerFailureCause(deletion.error));
+          logger.warn("contact_extraction.sweep_delete_failed", {
+            "contactExtractionUpload.id": id,
+            "error.type": errorTag(deletion.error),
+          });
+        }
+        if (cleared.length > 0) {
+          counts.swept += await withAggregateTransaction(db, async (tx) => {
+            const removed = await tx
+              .delete(contactExtractionUploads)
+              .where(
+                and(
+                  inArray(contactExtractionUploads.id, cleared),
+                  expiredBy(cutoff),
+                ),
+              )
+              .returning({ id: contactExtractionUploads.id });
+            await recordSystemAudit(
+              tx,
+              "system:contact-extraction-upload-sweep",
+              { subject: runId, counts: { sweptUploads: removed.length } },
+            );
+            return removed.length;
+          });
+        }
+      },
+    });
 
     logger.info("scheduler.contact_extraction_uploads_swept", {
       "contactExtractionUploads.swept": counts.swept,
       "contactExtractionUploads.held": counts.held,
-      "contactExtractionUploads.failed": counts.failed,
+      "contactExtractionUploads.failed": failures.length,
+      "contactExtractionUploads.end": end,
     });
+    const firstFailure = failures.at(0);
     return firstFailure === undefined
       ? Result.ok(undefined)
       : Result.err(

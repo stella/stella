@@ -1,23 +1,32 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 
-import { contactExtractionUploads, systemAuditRuns } from "@/api/db/schema";
+import {
+  contactExtractionUploads,
+  legalHolds,
+  schedulerJobs,
+  systemAuditRuns,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
   CONTACT_EXTRACTION_SWEEP_PAGE_SIZE,
   CONTACT_EXTRACTION_UPLOAD_GRACE_MS,
   createSweepContactExtractionUploadsTask,
+  SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK,
 } from "@/api/lib/scheduler/tasks/contact-extraction-upload-sweep";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { contactExtractionUploadKey } from "@/api/lib/uploads/contact-extraction-upload";
 import type { DeleteStagedObject } from "@/api/lib/uploads/staged-object-deletion";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
+import { requireNoHoldAcross } from "@/api/lib/workspaces/legal-holds/holds";
+import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -25,6 +34,9 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const JOB_ID = "test.contacts.sweepExtractionUploads";
+const DUE_AT = new Date("2026-12-18T00:00:00Z");
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -37,14 +49,22 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await testDb.delete(contactExtractionUploads);
+  await testDb.delete(schedulerJobs).where(eq(schedulerJobs.id, JOB_ID));
+  await testDb.insert(schedulerJobs).values(
+    createLeasedSchedulerJobFixture({
+      id: JOB_ID,
+      task: SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK,
+      nextRunAt: DUE_AT,
+    }),
+  );
 });
 
 afterAll(async () => {
   await testDb.delete(contactExtractionUploads);
+  await testDb.delete(schedulerJobs).where(eq(schedulerJobs.id, JOB_ID));
   await releaseRlsFixture();
 });
 
-const DUE_AT = new Date("2026-12-18T00:00:00Z");
 const CUTOFF_MS = DUE_AT.getTime() - CONTACT_EXTRACTION_UPLOAD_GRACE_MS;
 
 type Upload = typeof contactExtractionUploads.$inferInsert;
@@ -70,6 +90,15 @@ const uploadRow = (
 const keyOf = (uploadId: SafeId<"contactExtractionUpload">) =>
   contactExtractionUploadKey({ organizationId: ids.orgA, uploadId });
 
+const refusedByHold = () =>
+  Result.err(
+    new LegalHoldActiveError({
+      code: LEGAL_HOLD_ACTIVE,
+      holds: [],
+      message: "Held",
+    }),
+  );
+
 const remaining = async () =>
   (
     await testDb
@@ -79,37 +108,58 @@ const remaining = async () =>
     .map(({ id }) => id)
     .toSorted();
 
-/** Run the sweep over a store that refuses the keys `refuse` answers for. */
+type Refusal = Awaited<ReturnType<DeleteStagedObject>>;
+
+/**
+ * Run the sweep once, from the job row the last run left, over a store that
+ * refuses the keys `refuse` answers for.
+ */
 const sweep = async (
-  refuse: (key: string) => Awaited<ReturnType<DeleteStagedObject>> = () =>
-    undefined,
+  refuse: (key: string) => Refusal | Promise<Refusal> = () => undefined,
 ) => {
   const deletedKeys: string[] = [];
+  const continuations: Date[] = [];
+  const [job] = await testDb
+    .select()
+    .from(schedulerJobs)
+    .where(eq(schedulerJobs.id, JOB_ID));
+  if (job === undefined) {
+    return panic("The sweep's job row is missing");
+  }
   const runId = createSafeId<"schedulerJobRun">();
   const outcome = await createSweepContactExtractionUploadsTask({
     deleteObject: async (key) => {
-      const refused = refuse(key);
+      const refused = await refuse(key);
       if (refused === undefined) {
         deletedKeys.push(key);
       }
-      return await Promise.resolve(refused);
+      return refused;
     },
     now: () => 0,
   })(
     asTestRaw<SchedulerTaskContext>({
       db: testDb,
       dueAt: DueSlot.of({ nextRunAt: DUE_AT }),
+      job,
       logger,
+      payload: job.payload,
       runId,
-      scheduleContinuation: () => undefined,
+      scheduleContinuation: (nextRunAt) => {
+        continuations.push(nextRunAt);
+      },
       signal: new AbortController().signal,
     }),
   );
   const audited = await testDb
     .select({ counts: systemAuditRuns.counts })
     .from(systemAuditRuns)
-    .where(eq(systemAuditRuns.subject, runId));
-  return { audited, deletedKeys, outcome };
+    .where(
+      and(
+        eq(systemAuditRuns.subject, runId),
+        eq(systemAuditRuns.actor, "system:contact-extraction-upload-sweep"),
+      ),
+    );
+  return { audited, continuations, deletedKeys, outcome };
 };
 
 test("an expired upload goes with its object, used or not", async () => {
@@ -166,20 +216,76 @@ test("held uploads stay, and more than a page of them stops nobody else", async 
   const heldKeys = new Set(held.map(({ id }) => keyOf(id)));
 
   const { deletedKeys, outcome } = await sweep((key) =>
-    heldKeys.has(key)
-      ? Result.err(
-          new LegalHoldActiveError({
-            code: LEGAL_HOLD_ACTIVE,
-            holds: [],
-            message: "Held",
-          }),
-        )
-      : undefined,
+    heldKeys.has(key) ? refusedByHold() : undefined,
   );
 
   expect(outcome).toEqual(Result.ok(undefined));
   expect(deletedKeys).toEqual([keyOf(free.id)]);
   expect(await remaining()).toEqual(held.map(({ id }) => id).toSorted());
+});
+
+test("more refused uploads than a run reaches keep nothing of another organization", async () => {
+  const refused = Array.from({ length: 1001 }, (_, index) =>
+    uploadRow(CUTOFF_MS - 2000 + index),
+  );
+  const free = {
+    ...uploadRow(CUTOFF_MS),
+    organizationId: ids.orgB,
+    userId: ids.userB1,
+  };
+  const freeKey = contactExtractionUploadKey({
+    organizationId: ids.orgB,
+    uploadId: free.id,
+  });
+  await testDb.insert(contactExtractionUploads).values([...refused, free]);
+  const refusedKeys = new Set(refused.map(({ id }) => keyOf(id)));
+  const refuse = (key: string) =>
+    refusedKeys.has(key) ? refusedByHold() : undefined;
+
+  const first = await sweep(refuse);
+  expect(first.deletedKeys).toEqual([]);
+  expect(first.continuations).toHaveLength(1);
+
+  const second = await sweep(refuse);
+  expect(second.deletedKeys).toEqual([freeKey]);
+  expect(second.continuations).toEqual([]);
+
+  // The lap is complete, so the refused uploads are tried again from the first.
+  const third = await sweep();
+  expect(third.deletedKeys).toHaveLength(1000);
+  await sweep();
+  expect(await remaining()).toEqual([]);
+});
+
+test("a legal hold on a matter does not reach the organization's uploads", async () => {
+  const upload = uploadRow(CUTOFF_MS);
+  await testDb.insert(contactExtractionUploads).values(upload);
+  const holdId = createSafeId<"legalHold">();
+  await testDb.insert(legalHolds).values({
+    id: holdId,
+    organizationId: ids.orgA,
+    scopeType: "matter",
+    workspaceId: ids.wsA1,
+    reason: "Fixture",
+    placedBy: ids.userA1,
+  });
+
+  const { deletedKeys } = await sweep(async (key) => {
+    const hold = await withAggregateTransaction(
+      testDb,
+      async (tx) =>
+        await requireNoHoldAcross({
+          tx,
+          organizationIds: [ids.orgA],
+          target: { type: "files", objectKeys: [key] },
+        }),
+    );
+    return Result.isError(hold) ? hold : undefined;
+  });
+  await testDb.delete(legalHolds).where(eq(legalHolds.id, holdId));
+
+  expect(deletedKeys).toEqual([keyOf(upload.id)]);
+  expect(await remaining()).toEqual([]);
 });
 
 test("an object that cannot be deleted keeps its row and fails the run", async () => {

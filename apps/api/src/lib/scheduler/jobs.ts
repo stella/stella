@@ -476,6 +476,7 @@ export const DECLARED_SCHEDULER_JOBS = [
     description: "Delete expired contact extraction uploads and their rows",
     id: "contacts.sweepExtractionUploads.hourly",
     mode: "recurring",
+    payloadUpdate: "preserve",
     schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
     task: SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK,
     reads: { budget: "scheduled.contacts.sweepExtractionUploads" },

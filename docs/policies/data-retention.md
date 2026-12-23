@@ -100,7 +100,8 @@ error handler.
 A document uploaded to read contacts from is kept only for that reading. An
 hourly job (`contacts.sweepExtractionUploads`) deletes the object, then its
 row, from 15 minutes after the upload expires, whether it was used or not.
-An upload a legal hold retains stays until the hold is released.
+A legal hold covers a matter or a document; such an upload belongs to neither,
+so a hold does not extend its retention.
 
 ### Template deletion
 
