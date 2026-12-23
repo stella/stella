@@ -123,6 +123,7 @@ const holder = () => {
     target: undefined,
   };
   return {
+    clear: () => act(() => held.target?.clear()),
     fail: () => act(() => fail(held.target)),
     onHandle: (target: DialogFailureTarget) => {
       held.target = target;
@@ -282,52 +283,117 @@ test(
   }),
 );
 
-test("every way to try again takes the last failure away", async () => {
+/** Presses what `selector` names, wherever it stands. */
+const element = (selector: string) => {
+  const found = document.querySelector(selector);
+  if (found === null) {
+    throw new TypeError(`No ${selector}`);
+  }
+  return found;
+};
+const press = (id: string) => () =>
+  fireEvent.click(element(`[data-testid="${id}"]`));
+const enter = (selector: string, keys = {}) =>
+  fireEvent.keyDown(element(selector), { key: "Enter", ...keys });
+
+const ATTEMPTS: [string, () => void][] = [
+  ["submit", () => fireEvent.submit(element("form"))],
+  ["Enter in a field", () => enter("input[name=plain]")],
+  ["Command and Enter", () => enter("textarea", { metaKey: true })],
+  ["an action button", press("action")],
+  ["an item of a menu", press("menu-item")],
+];
+const CORRECTIONS: [string, () => void][] = [
+  ["typing", () => fireEvent.input(element("input[name=plain]"))],
+  ["a new line", () => enter("textarea")],
+  ["Enter in a combobox", () => enter("[role=combobox]")],
+  ["Enter on a select", () => enter("[data-testid=select]")],
+  ["Enter in a menu search", () => enter("[data-testid=outside-field]")],
+  ["a select", press("select")],
+  ["a combobox", press("combobox")],
+  ["an option", press("option")],
+  ["a checkbox", press("checkbox")],
+  ["a date picker", press("date-trigger")],
+  ["the next month", press("next-month")],
+  ["a day", press("day")],
+  ["a tab", press("tab")],
+  ["a field's own button", press("clear-field")],
+  ["closing a notice", press("toast-close")],
+  ["a notice's action", press("toast-action")],
+];
+
+test.each([
+  ...ATTEMPTS.map(([name, run]) => ({ run, left: 0, name })),
+  ...CORRECTIONS.map(([name, run]) => ({ run, left: 1, name })),
+])("$name leaves $left messages", async ({ left, run }) => {
   const work = holder();
   render(
     <>
       <Owner onHandle={work.onHandle}>
         <form onSubmit={(event) => event.preventDefault()}>
-          <input dir="ltr" />
+          <input dir="ltr" name="plain" />
           <textarea dir="ltr" />
+          <button aria-haspopup="listbox" data-testid="select" type="button" />
+          <button
+            aria-controls="list"
+            aria-expanded="false"
+            data-testid="combobox"
+            role="combobox"
+            type="button"
+          />
+          <button
+            aria-checked="false"
+            data-testid="checkbox"
+            role="checkbox"
+            type="button"
+          />
+          <button
+            aria-haspopup="dialog"
+            data-testid="date-trigger"
+            type="button"
+          />
+          <button
+            aria-selected="false"
+            data-testid="tab"
+            role="tab"
+            type="button"
+          />
+          <div data-slot="input-group">
+            <button data-testid="clear-field" type="button" />
+          </div>
+          <button data-testid="action" type="button" />
         </form>
       </Owner>
-      {/* A menu of the dialog stands outside its popup. */}
-      <div data-testid="menu" role="menuitem" />
+      {/* Menus, lists, calendars and notices stand outside the popup. */}
+      <div data-testid="menu-item" role="menuitem" />
+      <input data-testid="outside-field" dir="ltr" />
+      <div aria-selected="false" data-testid="option" role="option" />
+      <div data-slot="date-picker-popup">
+        <button data-testid="next-month" type="button" />
+        <button data-testid="day" type="button" />
+      </div>
+      <button data-testid="toast-close" type="button" />
+      <button data-testid="toast-action" type="button" />
     </>,
   );
   await option();
-  const element = (selector: string) => {
-    const found = document.querySelector(selector);
-    if (found === null) {
-      throw new TypeError(`No ${selector}`);
-    }
-    return found;
-  };
-  const tries: [string, () => void, boolean][] = [
-    ["typing", () => fireEvent.input(element("input")), true],
-    [
-      "a new line",
-      () => fireEvent.keyDown(element("textarea"), { key: "Enter" }),
-      true,
-    ],
-    [
-      "Enter",
-      () => fireEvent.keyDown(element("input"), { key: "Enter" }),
-      false,
-    ],
-    ["submit", () => fireEvent.submit(element("form")), false],
-    [
-      "a press in a menu",
-      () => fireEvent.click(element("[data-testid=menu]")),
-      false,
-    ],
-  ];
-  for (const [name, attempt, stays] of tries) {
-    work.fail();
-    attempt();
-    expect([name, messagesShown().length]).toEqual([name, stays ? 1 : 0]);
-  }
+  work.fail();
+  expect(messagesShown()).toHaveLength(1);
+  run();
+  expect(messagesShown()).toHaveLength(left);
+});
+
+test("work started another way takes the last failure away itself", async () => {
+  const work = holder();
+  render(
+    <Owner onHandle={() => undefined}>
+      <Inside onHandle={work.onHandle} />
+    </Owner>,
+  );
+  await option();
+  work.fail();
+  work.clear();
+  expect(messagesShown()).toEqual([]);
 });
 
 test("a dialog opens again without its last failure", async () => {

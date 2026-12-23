@@ -24,6 +24,7 @@ const createDialogFailureHandle = (): DialogFailureHandle => {
         }
       };
     },
+    clear: () => bound?.clear(),
     show: (failure) => bound?.show(failure) === true,
     withdraw: (failure) => bound?.withdraw(failure),
   };
@@ -58,6 +59,7 @@ export const useEnclosingDialogFailure = (): DialogFailureTarget => {
     };
   }, [enclosing]);
   return {
+    clear: () => enclosing?.clear(),
     show: (failure) => {
       if (!mountedRef.current || enclosing?.show(failure) !== true) {
         return false;

@@ -15,6 +15,12 @@ export type DialogFailure = {
 /** What a caller needs to report a failure in its own dialog. */
 export type DialogFailureTarget = {
   /**
+   * Takes the message away as a new attempt starts. The dialog does so itself
+   * for a submit and its buttons; work started another way, such as from a
+   * picked option, calls it.
+   */
+  clear: () => void;
+  /**
    * Shows the failure and answers true when the dialog is open with no other
    * dialog over it. On false the caller reports over the page.
    */

@@ -81,6 +81,7 @@ export const useCreateWorkspace = ({ dialog }: CreateWorkspaceOptions = {}) => {
         return { id: toSafeId<"workspace">(created.id) };
       },
     }),
+    onMutate: () => dialog?.clear(),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: workspacesKeys.all,

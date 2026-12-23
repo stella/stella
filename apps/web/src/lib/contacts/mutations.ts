@@ -125,6 +125,7 @@ export const useCreateContact = ({ dialog }: CreateContactOptions = {}) => {
       mutationFn: async (vars: CreateContactVars, request: IdempotentRequest) =>
         unwrapApiResponse(await api.contacts.put(vars, request)),
     }),
+    onMutate: () => dialog?.clear(),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useCreateContact:failure",

@@ -24,13 +24,44 @@ type ShownFailure = {
   place: "above-footer" | "end";
 };
 
-const PRESSABLE_SELECTOR =
-  'button, [role="button"], [role="menuitem"], [role="option"]';
+/** Buttons that fill something in or open it, and so correct a failure. */
+const FORM_CONTROL_SELECTOR = [
+  "[aria-expanded]",
+  "[aria-haspopup]",
+  "[aria-pressed]",
+  '[role="checkbox"]',
+  '[role="combobox"]',
+  '[role="gridcell"]',
+  '[role="option"]',
+  '[role="radio"]',
+  '[role="switch"]',
+  '[role="tab"]',
+  // A button in a field, such as one that clears it.
+  '[data-slot="input-group"] *',
+  '[data-slot="number-input"] *',
+  '[data-slot="secret-input"] *',
+  '[data-slot="date-picker-popup"] *',
+].join(", ");
 
-/** Enter starts work unless it breaks a line or picks a candidate word. */
-const isEnterPress = (event: KeyboardEvent) =>
+/** A press that starts work: an action button here, or an item of a menu. */
+const isAction = (popup: HTMLElement, target: Element) => {
+  const pressed = target.closest('button, [role="button"], [role="menuitem"]');
+  return (
+    pressed !== null &&
+    !pressed.matches(FORM_CONTROL_SELECTOR) &&
+    // A menu stands outside the popup, and so do the notices, which are not
+    // this dialog's.
+    (popup.contains(pressed) || pressed.getAttribute("role") === "menuitem")
+  );
+};
+
+/** Enter in a field of this dialog, unless it breaks a line or picks a word. */
+const isEnterInField = (popup: HTMLElement, event: KeyboardEvent) =>
   event.key === "Enter" &&
   !event.isComposing &&
+  event.target instanceof Element &&
+  popup.contains(event.target) &&
+  !event.target.matches(`button, a, ${FORM_CONTROL_SELECTOR}`) &&
   (event.ctrlKey ||
     event.metaKey ||
     !(event.target instanceof HTMLTextAreaElement));
@@ -42,10 +73,10 @@ type DialogFailureScopeProps = React.PropsWithChildren<{
 }>;
 
 /**
- * Wraps the content of every dialog popup. The message stays until the next
- * press of a control, Enter or submit in this dialog or a menu it opened, or
- * until the dialog closes: what follows is a new try with its own outcome. The
- * popups own this; a dialog's content never renders it.
+ * Wraps the content of every dialog popup. The message stays while the person
+ * corrects what it is about, and goes when a new attempt starts (a submit,
+ * Enter in a field, an action button here or an item of a menu) or the dialog
+ * closes. The popups own this; a dialog's content never renders it.
  */
 export const DialogFailureScope = ({
   children,
@@ -63,6 +94,7 @@ export const DialogFailureScope = ({
     }
     const clear = () => setShown(null);
     const unbind = handle.bind({
+      clear,
       show: (failure) => {
         if (!isTopDialog(popup)) {
           return false;
@@ -84,39 +116,35 @@ export const DialogFailureScope = ({
       withdraw: (failure) =>
         setShown((current) => (current?.failure === failure ? null : current)),
     });
-    const onTry = (event: Event) => {
-      const { target } = event;
+    const onClick = ({ target }: MouseEvent) => {
       if (
-        !(target instanceof Element) ||
-        !isTopDialog(popup) ||
+        target instanceof Element &&
+        isTopDialog(popup) &&
         // The message's own action clears it once it has run; removing the
         // button here would take the press away from it.
-        target.closest(FAILURE_SELECTOR) !== null
+        target.closest(FAILURE_SELECTOR) === null &&
+        isAction(popup, target)
       ) {
-        return;
-      }
-      if (event.type !== "click" || target.closest(PRESSABLE_SELECTOR)) {
         clear();
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEnterPress(event)) {
-        onTry(event);
+      if (isEnterInField(popup, event)) {
+        clear();
       }
     };
-    // Captured on the document: a try clears the last message before its own
-    // handler can report a new one, and a menu of this dialog is outside the
-    // popup. Behind an open dialog nothing else can be pressed.
-    document.addEventListener("click", onTry, true);
-    document.addEventListener("keydown", onKeyDown, true);
-    document.addEventListener("submit", onTry, true);
+    // Captured, so an attempt clears the last message before its own handler
+    // can report a new one.
+    document.addEventListener("click", onClick, true);
+    popup.addEventListener("keydown", onKeyDown, true);
+    popup.addEventListener("submit", clear, true);
     const untrack = trackDialog(popup, clear);
     return () => {
       untrack();
       unbind();
-      document.removeEventListener("click", onTry, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-      document.removeEventListener("submit", onTry, true);
+      document.removeEventListener("click", onClick, true);
+      popup.removeEventListener("keydown", onKeyDown, true);
+      popup.removeEventListener("submit", clear, true);
     };
   }, [handle]);
 
