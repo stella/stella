@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-permissions-two-people",
+    "file": "apps/api/src/handlers/workspaces/members/remove.ts",
+    "search": "  await dependencies.revokeWorkspaceSseAccess(workspaceId, userId);\n",
+    "replace": "",
+    "expect": "Matter not found"
+  },
+  {
+    "tag": "@core-invite-accept",
+    "file": "apps/web/src/lib/organization/mutations.ts",
+    "search": "        email,\n        role,\n        resend,",
+    "replace": "        email,\n        role: role === \"intern\" ? \"member\" : role,\n        resend,",
+    "expect": "Intern"
+  },
+  {
+    "tag": "@core-member-removed",
+    "file": "apps/api/src/lib/member-assignment-offboarding.ts",
+    "search": "  await clearMemberTaskAssignments(options);\n",
+    "replace": "",
+    "expect": "assigneeIds"
+  }
+]
