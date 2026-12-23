@@ -16,7 +16,7 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const MARKS_IN_PROMPT = 200;
+const MARKS_READ = 200;
 const FIRST_MARK_AT = Date.UTC(2025, 0, 1);
 const MINUTE_MS = 60_000;
 
@@ -87,16 +87,21 @@ const markNames = (from: number, to: number) =>
     (_, index) => `mark-${String(from + index).padStart(3, "0")}`,
   );
 
-test("past the bound the prompt keeps the newest marks, oldest first, and says older ones exist", async () => {
-  const { marks, prompt } = await sectionWithMarks(MARKS_IN_PROMPT + 3);
+for (const count of [MARKS_READ, MARKS_READ + 3]) {
+  test(`of ${count} marks the prompt keeps the newest, oldest first, and counts every other one`, async () => {
+    const { marks, prompt } = await sectionWithMarks(count);
 
-  expect(marks).toEqual(markNames(3, MARKS_IN_PROMPT + 3));
-  expect(prompt).toContain("older marks exist");
-});
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks).toEqual(markNames(count - marks.length, count));
+    expect(prompt).toContain(
+      `(${count - marks.length} older marks are not listed here`,
+    );
+  });
+}
 
-test("exactly the bound is the whole list", async () => {
-  const { marks, prompt } = await sectionWithMarks(MARKS_IN_PROMPT);
+test("marks that all fit are the whole list", async () => {
+  const { marks, prompt } = await sectionWithMarks(5);
 
-  expect(marks).toEqual(markNames(0, MARKS_IN_PROMPT));
-  expect(prompt).not.toContain("older marks exist");
+  expect(marks).toEqual(markNames(0, 5));
+  expect(prompt).not.toContain("older marks are not listed here");
 });
