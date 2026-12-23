@@ -197,7 +197,9 @@ const writeFile = async <TRow>({
   }
   // The object exists only once the upload ends: a walk that failed or a
   // person who lost access leaves none, and the bucket lifecycle removes the
-  // parts. An object already stored could not be deleted here.
+  // parts. The API role cannot delete under `exports/`, so an object stored
+  // before access ends stays without a link until the lifecycle rule removes
+  // it after 7 days.
   const admitted = await readWhile(mayReceive)(
     async () => await Promise.resolve(),
   );
