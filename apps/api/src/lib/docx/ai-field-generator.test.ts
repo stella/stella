@@ -1027,6 +1027,7 @@ describe("buildAiConditionDecider decision tier", () => {
         orgAIConfig,
         skillContext: { organizationId, userId, safeDb: skillDb },
         generation: {
+          completion: "template.condition",
           dataClass: "customer",
           userId,
           task: "classify",

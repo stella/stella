@@ -66,7 +66,10 @@ import {
   type TestHandlerContextOverrides,
 } from "@/api/tests/helpers/handler-context";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -224,7 +227,7 @@ export const createFirstSendHarness = async ({
           closeClients: close,
           sourceTools: {},
         }),
-        tools: {},
+        tools: asTestConnectorTools({}),
       };
     },
     loadWebSearchProviders: async () => ({

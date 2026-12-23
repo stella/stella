@@ -952,7 +952,7 @@ describe.serial("checked operation ownership", () => {
     "checked-operation-execution",
     "file-reservation-evidence",
     "file-reservation-checks",
-    "model-operation-callers",
+    "model-request-send-mode",
   ]) {
     test(`${id} confines execution to checking owners`, async () => {
       const entry = OWNERSHIP.find((candidate) => candidate.id === id);
@@ -974,6 +974,7 @@ describe.serial("checked operation ownership", () => {
         "apps/api/src/handlers/example/unchecked.ts",
         "apps/api/src/mcp/unchecked.ts",
         "apps/api/src/lib/scheduler/tasks/unchecked.ts",
+        "apps/api/evals/unchecked.ts",
         ...entry.owner,
       ];
       const linesBySource = await lintRuleAcrossFiles(
@@ -987,7 +988,7 @@ describe.serial("checked operation ownership", () => {
         Object.fromEntries(
           sourcePaths.map((sourcePath, index) => [
             sourcePath,
-            index < 3 ? [1, 2, 3, 4] : [],
+            index < 4 ? [1, 2, 3, 4] : [],
           ]),
         ),
       );

@@ -506,6 +506,7 @@ export const buildAiConditionDecider = ({
           ? { ...aiAnalytics.usageMetering, callId: Bun.randomUUIDv7() }
           : undefined,
         generation: {
+          completion: CONDITION_DECISION_ID,
           userId: admission.userId,
           dataClass: "customer",
           task: "classify",

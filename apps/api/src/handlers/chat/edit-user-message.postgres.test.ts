@@ -46,7 +46,10 @@ import {
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -62,7 +65,7 @@ const loadExternalMcpToolsForTest = async () => {
       closeClients: close,
       sourceTools: {},
     }),
-    tools: {},
+    tools: asTestConnectorTools({}),
   };
 };
 

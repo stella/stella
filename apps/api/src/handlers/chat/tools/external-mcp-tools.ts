@@ -50,11 +50,27 @@ import { withTimeout } from "@/api/lib/with-timeout";
 // in-flight transport request when discovery exceeds the budget.
 const EXTERNAL_MCP_DISCOVERY_TIMEOUT_MS = 20_000;
 
+/**
+ * The tools the member's connectors supplied. The class stays in this module,
+ * so a hand-written tool cannot be passed off as a connector's.
+ */
+class ConnectorChatTools {
+  readonly #tools: ChatToolMap;
+
+  constructor(tools: ChatToolMap) {
+    this.#tools = tools;
+  }
+
+  toMap(): ChatToolMap {
+    return this.#tools;
+  }
+}
+
 export type LoadedExternalMcpTools = {
   close: () => Promise<void> | void;
   connectors: LoadedExternalMcpConnector[];
   source: StellaMcpToolSource;
-  tools: ChatToolMap;
+  tools: ConnectorChatTools;
 };
 
 export type StellaMcpToolSource = MCPToolSource;
@@ -182,7 +198,7 @@ export const loadExternalMcpToolsForUser = async ({
     close: closeClients,
     connectors,
     source,
-    tools: Object.fromEntries(loadedTools),
+    tools: new ConnectorChatTools(Object.fromEntries(loadedTools)),
   };
 };
 
