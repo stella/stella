@@ -1,10 +1,10 @@
 // A setup screen offers a choice through `ChoiceGroup` and `ChoiceCard`
-// from apps/desktop/src/onboarding/SetupScreenParts.tsx: one card per
+// from `@stll/ui/setup-choice`: one card per
 // answer with its radio, title and description, one radio group per choice,
 // so every setup screen looks, reads and moves by keyboard alike. A screen
 // that draws its own radio cards drifts from the others.
 //
-// Flagged, in setup screens other than SetupScreenParts.tsx:
+// Flagged, in setup screens:
 //   <input type="radio" name={name} />
 //   <div role="radiogroup" aria-label={title}>
 //   <Label variant="choice-card">
@@ -16,7 +16,7 @@
 //   <input type="checkbox" />
 //
 // Syntax only: a role or type assembled at runtime is out of reach. Scoped
-// by the config's file globs to apps/desktop/src/onboarding.
+// by the config's file globs to the setup screens of the desktop and web apps.
 
 import type { Plugin } from "@oxlint/plugins";
 
@@ -77,7 +77,7 @@ export default {
         messages: {
           handRolled:
             "Setup screens offer a choice through `ChoiceGroup` and " +
-            "`ChoiceCard` from apps/desktop/src/onboarding/SetupScreenParts.tsx, " +
+            "`ChoiceCard` from `@stll/ui/setup-choice`, " +
             "which draw the cards, their radios and the radio group the same " +
             "way on every screen. Add what a card lacks there instead of " +
             "drawing radio cards here.",

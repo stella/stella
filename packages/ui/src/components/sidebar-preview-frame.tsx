@@ -40,7 +40,7 @@ export const SidebarPreviewFrame = ({
   searchHint,
   wordmark,
 }: SidebarPreviewFrameProps) => (
-  <div className="bg-background w-85 overflow-hidden rounded-xl shadow-lg">
+  <div className="bg-background w-85 max-w-full overflow-hidden rounded-xl shadow-lg">
     <div className="border-b px-4 py-3">
       {wordmark ?? <StellaWordmarkLatin className="h-4 w-auto" />}
     </div>

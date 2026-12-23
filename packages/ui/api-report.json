@@ -8356,6 +8356,17 @@
         }
       ]
     },
+    "./icon-row": {
+      "type": "module",
+      "file": "./src/components/icon-row.d.ts",
+      "exports": [
+        {
+          "name": "IconRow",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
     "./icons": {
       "type": "module",
       "file": "./src/icons.d.ts",
@@ -12891,6 +12902,201 @@
         }
       ]
     },
+    "./setup-arrival [default]": {
+      "type": "module",
+      "file": "./src/components/setup-arrival.d.ts",
+      "exports": [
+        {
+          "name": "SetupArrival",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
+    "./setup-arrival [react-native]": {
+      "type": "module",
+      "file": "./src/components/setup-arrival.native.d.ts",
+      "exports": [
+        {
+          "name": "SetupArrival",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
+    "./setup-choice": {
+      "type": "module",
+      "file": "./src/components/setup-choice.d.ts",
+      "exports": [
+        {
+          "name": "ChoiceCard",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "ChoiceGroup",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
+    "./setup-cover [default]": {
+      "type": "module",
+      "file": "./src/components/setup-cover.d.ts",
+      "exports": [
+        {
+          "name": "SetupCover",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
+    "./setup-cover [react-native]": {
+      "type": "module",
+      "file": "./src/components/setup-cover.native.d.ts",
+      "exports": [
+        {
+          "name": "SetupCover",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
+    "./setup-frame": {
+      "type": "module",
+      "file": "./src/components/setup-frame.d.ts",
+      "exports": [
+        {
+          "name": "SETUP_FOOTER_CLASS_NAME",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SetupHeading",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SetupStage",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
+    "./setup-screen": {
+      "type": "module",
+      "file": "./src/components/setup-screen.d.ts",
+      "exports": [
+        {
+          "name": "SetupAction",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "SetupActionButton",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SetupFooter",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SetupSubmit",
+          "kind": "type",
+          "space": "type"
+        }
+      ]
+    },
+    "./setup-screen-checks": {
+      "type": "module",
+      "file": "./src/testing/setup-screen.d.ts",
+      "exports": [
+        {
+          "name": "findBrokenClauses",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "findCoveredWords",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "findHiddenField",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "findLooseParts",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "findSetupFaults",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "readMainActionPlace",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
+    "./setup-stage [default]": {
+      "type": "module",
+      "file": "./src/components/setup-stage.d.ts",
+      "exports": [
+        {
+          "name": "SetupDocument",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SetupDone",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SetupFocus",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SetupFocusState",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "SetupScene",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SetupSurface",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
+    "./setup-stage [react-native]": {
+      "type": "module",
+      "file": "./src/components/setup-stage.native.d.ts",
+      "exports": [
+        {
+          "name": "SetupDone",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "SetupSurface",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
     "./sheet [default]": {
       "type": "module",
       "file": "./src/components/sheet.d.ts",
@@ -14524,6 +14730,7 @@
     "./src/components/hex-color-picker.d.ts": "import type * as React from \"react\";\ntype HexColorPickerLabels = {\n    area: string;\n    areaValue: (value: {\n        brightness: number;\n        saturation: number;\n    }) => string;\n    hue: string;\n};\ntype HexColorPickerProps = {\n    className?: string;\n    color?: string | undefined;\n    labels: HexColorPickerLabels;\n    onChange?: (hex: string) => void;\n};\ndeclare const HexColorPicker: ({ color, onChange, className, labels, }: HexColorPickerProps) => React.JSX.Element;\nexport { HexColorPicker, type HexColorPickerLabels, type HexColorPickerProps };\n",
     "./src/components/highlighted-textarea.d.ts": "import type * as React from \"react\";\ndeclare const HighlightedTextarea: ({ className, id, name, disabled, value, dir, highlightedContent, onScroll, ...props }: HighlightedTextareaProps) => React.JSX.Element;\ntype HighlightedTextareaProps = Omit<React.ComponentProps<\"textarea\">, \"children\" | \"className\" | \"defaultValue\" | \"dir\" | \"style\" | \"value\" | \"wrap\"> & {\n    className?: string;\n    dir?: \"ltr\" | \"rtl\";\n    highlightedContent: React.ReactNode;\n    value: string;\n};\nexport { HighlightedTextarea, type HighlightedTextareaProps };\n",
     "./src/components/horizontal-scroller.d.ts": "import type { ComponentProps } from \"react\";\ntype ScrollDirection = \"ltr\" | \"rtl\";\ntype HorizontalScrollerProps = ComponentProps<\"div\"> & {\n    contentClassName?: string;\n    nextLabel: string;\n    previousLabel: string;\n    viewportClassName?: string;\n};\ntype ScrollState = {\n    canScrollEnd: boolean;\n    canScrollStart: boolean;\n};\nexport declare const HorizontalScroller: ({ children, className, nextLabel, previousLabel, contentClassName, viewportClassName, ...props }: HorizontalScrollerProps) => import(\"react\").JSX.Element;\nexport declare const scrollState: (scrollLeft: number, scrollWidth: number, clientWidth: number, direction: ScrollDirection) => ScrollState;\nexport declare const fitsRow: (scrollWidth: number, rowWidth: number) => boolean;\nexport declare const wheelDeltaPixels: (event: Pick<WheelEvent, \"deltaMode\" | \"deltaY\">, node: Pick<HTMLElement, \"clientWidth\">) => number;\nexport {};\n",
+    "./src/components/icon-row.d.ts": "import type { ComponentProps, ReactNode } from \"react\";\ntype IconRowProps = Omit<ComponentProps<\"div\">, \"className\" | \"onPointerEnter\" | \"title\"> & {\n    actions: ReactNode;\n    children: ReactNode;\n    media: ReactNode;\n    onPoint?: (() => void) | undefined;\n    title: string;\n    titleId?: string;\n};\nexport declare const IconRow: ({ actions, children, media, onPoint, title, titleId, ...props }: IconRowProps) => import(\"react\").JSX.Element;\nexport {};\n",
     "./src/components/identity-text.d.ts": "type IdentityTextProps = {\n    children: string;\n    className?: string;\n};\nexport declare const IdentityText: ({ children, className }: IdentityTextProps) => import(\"react\").JSX.Element;\nexport {};\n",
     "./src/components/inline-drop-indicator.d.ts": "import type { InlineDropPosition } from \"../lib/inline-reorder\";\nexport declare const InlineDropIndicator: ({ position, }: {\n    position: InlineDropPosition | null;\n}) => import(\"react\").JSX.Element | null;\n",
     "./src/components/inline-rename.d.ts": "import type { ComponentProps } from \"react\";\ntype InlineRenameInputProps = Omit<ComponentProps<\"input\">, \"aria-label\" | \"onChange\" | \"onKeyDown\" | \"size\" | \"value\"> & {\n    \"aria-label\": string;\n    fill?: boolean;\n    onCancel: () => void;\n    onCommit: () => void;\n    onValueChange: (value: string) => void;\n    value: string;\n};\nexport declare const InlineRenameInput: ({ value, onValueChange, onCommit, onCancel, onBlur, className, ref, dir, fill, ...props }: InlineRenameInputProps) => import(\"react\").JSX.Element;\nexport {};\n",
@@ -14585,6 +14792,19 @@
     "./src/components/separator.shared.d.ts": "export type SeparatorContract = {\n    orientation?: \"horizontal\" | \"vertical\";\n};\n",
     "./src/components/separator.d.ts": "import type { PropsWithChildren } from \"react\";\nimport { Separator as SeparatorPrimitive } from \"@base-ui/react/separator\";\ndeclare const Separator: ({ className, orientation, ...props }: SeparatorPrimitive.Props) => import(\"react\").JSX.Element;\ntype TextSeparatorProps = PropsWithChildren<{\n    className?: string;\n    labelClassName?: string;\n}>;\ndeclare const TextSeparator: ({ children, className, labelClassName, }: TextSeparatorProps) => import(\"react\").JSX.Element;\ntype ResizeSeparatorProps = {\n    className?: string;\n    keyboardStep: number;\n    label: string;\n    max: number;\n    min: number;\n    onResize: (clientX: number) => void;\n    value: number;\n};\ndeclare const ResizeSeparator: ({ className, label, value, min, max, keyboardStep, onResize, }: ResizeSeparatorProps) => import(\"react\").JSX.Element;\nexport { ResizeSeparator, Separator, TextSeparator };\n",
     "./src/components/settings.d.ts": "import type * as React from \"react\";\nimport type { ListGroupTitleTone } from \"./list-shell\";\ntype SettingsSectionProps = Omit<React.ComponentProps<\"section\">, \"title\"> & {\n    action?: React.ReactNode;\n    children: React.ReactNode;\n    description?: React.ReactNode;\n    title?: React.ReactNode;\n    tone?: ListGroupTitleTone | undefined;\n};\ndeclare const SettingsSection: ({ action, children, description, title, tone, ...props }: SettingsSectionProps) => React.JSX.Element;\ndeclare const settingsRowIds: (id: string) => {\n    control: string;\n    description: string;\n    label: string;\n};\ntype SettingsRowDepth = \"nested\" | \"top\";\ntype SettingsRowInteraction = {\n    id: string;\n    interaction: \"label\";\n} | {\n    id?: string | undefined;\n    interaction?: \"none\" | undefined;\n};\ntype SettingsRowProps = SettingsRowInteraction & {\n    children?: React.ReactNode;\n    depth?: SettingsRowDepth | undefined;\n    description?: React.ReactNode;\n    disabled?: boolean | undefined;\n    footer?: React.ReactNode;\n    media?: React.ReactNode;\n    target?: string | undefined;\n    title: React.ReactNode;\n};\ndeclare const SettingsRow: (props: SettingsRowProps) => React.JSX.Element;\ntype SettingsPanelInset = \"flush\" | \"padded\";\ndeclare const SettingsPanel: ({ inset, ...props }: Omit<React.ComponentProps<\"li\">, \"className\"> & {\n    inset?: SettingsPanelInset | undefined;\n}) => React.JSX.Element;\nexport { SettingsPanel, SettingsRow, settingsRowIds, SettingsSection };\nexport type { SettingsRowDepth, SettingsRowInteraction };\n",
+    "./src/components/setup-arrival.native.d.ts": "import { type SetupArrivalContract } from \"./setup-arrival.shared\";\nexport declare const SetupArrival: ({ done, item, matter }: SetupArrivalContract) => import(\"react\").JSX.Element;\n",
+    "./src/components/setup-arrival.shared.d.ts": "export type SetupArrivalKind = \"email\" | \"scan\";\nexport type SetupArrivalContract<Kind extends string = SetupArrivalKind> = {\n    done: string;\n    item: {\n        detail: string;\n        kind: Kind;\n        title: string;\n    };\n    matter: string;\n};\nexport declare const SETUP_ARRIVAL_FILM: {\n    readonly drop: {\n        readonly delay: 1400;\n        readonly duration: 700;\n    };\n    readonly land: {\n        readonly delay: 1850;\n        readonly duration: 420;\n    };\n    readonly notice: {\n        readonly delay: 2300;\n        readonly duration: 420;\n    };\n};\nexport declare const SETUP_ARRIVAL_EDGE_CLASS_NAME = \"border-border border\";\nexport declare const SETUP_ARRIVAL_WAIT_PX = 68;\nexport declare const SETUP_ARRIVAL_ROW_PX = 49;\nexport declare const SETUP_ARRIVAL_NOTICE_PX = 44;\n",
+    "./src/components/setup-arrival.d.ts": "import { type SetupArrivalContract, type SetupArrivalKind } from \"./setup-arrival.shared\";\ntype Arrival = SetupArrivalContract<\"person\" | SetupArrivalKind>;\nexport declare const SetupArrival: ({ done, item, matter }: Arrival) => import(\"react\").JSX.Element;\nexport {};\n",
+    "./src/components/setup-choice.d.ts": "import type { ReactNode } from \"react\";\nexport declare const ChoiceGroup: ({ children, label, }: {\n    children: ReactNode;\n    label: string;\n}) => import(\"react\").JSX.Element;\ntype ChoiceCardProps = {\n    checked: boolean;\n    description: string;\n    details?: ReactNode;\n    disabled?: boolean;\n    locked?: boolean;\n    marks?: ReactNode;\n    note?: string | undefined;\n    onChoose: () => void;\n    title: string;\n    value: string;\n};\nexport declare const ChoiceCard: ({ checked, description, details, disabled, locked, marks, note, onChoose, title, value, }: ChoiceCardProps) => import(\"react\").JSX.Element;\nexport {};\n",
+    "./src/components/setup-cover.native.d.ts": "import type { SetupCoverContract } from \"./setup-cover.shared\";\ntype SetupCoverProps = SetupCoverContract & {\n    insets: {\n        bottom: number;\n        top: number;\n    };\n};\nexport declare const SetupCover: ({ backdrop, children, header, insets, notice, picture, primary, reason, title, }: SetupCoverProps) => import(\"react\").JSX.Element;\nexport {};\n",
+    "./src/components/setup-cover.shared.d.ts": "import type { ReactNode } from \"react\";\nimport type { SetupAction } from \"./setup-screen.shared\";\nexport type SetupCoverContract = {\n    backdrop: ReactNode;\n    children?: ReactNode;\n    header: ReactNode;\n    notice?: ReactNode;\n    picture: ReactNode;\n    primary: SetupAction;\n    reason: string;\n    title: string;\n};\n",
+    "./src/components/setup-cover.d.ts": "import type { SetupCoverContract } from \"./setup-cover.shared\";\nexport declare const SetupCover: ({ backdrop, children, header, notice, picture, primary, reason, title, }: SetupCoverContract) => import(\"react\").JSX.Element;\n",
+    "./src/components/setup-frame.d.ts": "import type { ComponentProps, ReactNode } from \"react\";\nimport { FlutedGlass } from \"./fluted-glass\";\ntype SetupStageProps = ComponentProps<typeof FlutedGlass> & {\n    children: ReactNode;\n    className: string;\n};\nexport declare const SetupStage: ({ children, className, ...glass }: SetupStageProps) => import(\"react\").JSX.Element;\nexport declare const SetupHeading: ({ className, reason, title, }: {\n    className?: string | undefined;\n    reason: ReactNode;\n    title: ReactNode;\n}) => import(\"react\").JSX.Element;\nexport declare const SETUP_FOOTER_CLASS_NAME = \"bg-background sticky bottom-0 z-10 mt-auto flex items-center gap-2 pt-5 pb-[var(--setup-foot,0px)]\";\nexport {};\n",
+    "./src/components/setup-screen.shared.d.ts": "import type { ReactNode } from \"react\";\ntype SetupActionLook = {\n    busy?: boolean | undefined;\n    icon?: ReactNode;\n    label: string;\n    waitingFor?: string | undefined;\n};\nexport type SetupAction = SetupActionLook & {\n    onAct: () => void;\n};\nexport type SetupSubmit = SetupActionLook & {\n    submits: true;\n};\nexport {};\n",
+    "./src/components/setup-screen.d.ts": "import type { ReactNode } from \"react\";\nimport type { SetupAction, SetupSubmit } from \"./setup-screen.shared\";\nexport type { SetupAction, SetupSubmit } from \"./setup-screen.shared\";\ntype SetupFooterProps = {\n    back?: SetupAction | undefined;\n    children?: ReactNode;\n    className?: string | undefined;\n    primary: SetupAction | SetupSubmit | null;\n    secondary?: SetupAction | null | undefined;\n};\nexport declare const SetupFooter: ({ back, children, className, primary, secondary, }: SetupFooterProps) => import(\"react\").JSX.Element;\nexport declare const SetupActionButton: ({ action, className, kind, size, }: {\n    action: SetupAction | SetupSubmit;\n    className?: string | undefined;\n    kind: \"back\" | \"primary\" | \"secondary\";\n    size?: \"default\" | \"lg\";\n}) => import(\"react\").JSX.Element;\n",
+    "./src/components/setup-stage.native.d.ts": "import { type SetupDoneContract, type SetupSurfaceContract } from \"./setup-stage.shared\";\nexport declare const SetupSurface: ({ children, className }: SetupSurfaceContract) => import(\"react\").JSX.Element;\nexport declare const SetupDone: ({ className, label }: SetupDoneContract) => import(\"react\").JSX.Element;\n",
+    "./src/components/setup-stage.shared.d.ts": "import type { ReactNode } from \"react\";\nexport declare const SETUP_SURFACE_CLASS_NAME = \"bg-background dark:border-border rounded-xl shadow-lg dark:border\";\nexport declare const SETUP_DONE_MARK_CLASS_NAME = \"bg-success/16 flex size-8 shrink-0 items-center justify-center rounded-full\";\nexport type SetupSurfaceContract = {\n    children?: ReactNode;\n    className?: string | undefined;\n};\nexport type SetupDoneContract = {\n    className?: string | undefined;\n    label: string;\n};\n",
+    "./src/components/setup-stage.d.ts": "import type { ReactNode } from \"react\";\nimport { type SetupDoneContract, type SetupSurfaceContract } from \"./setup-stage.shared\";\nexport declare const SetupScene: ({ children, name, }: {\n    children: ReactNode;\n    name: string;\n}) => import(\"react\").JSX.Element;\nexport declare const SetupSurface: ({ children, className }: SetupSurfaceContract) => import(\"react\").JSX.Element;\nexport type SetupFocusState = \"gone\" | \"hidden\" | \"shown\";\nexport declare const SetupFocus: ({ children, className, focus, }: {\n    children: ReactNode;\n    className?: string;\n    focus: SetupFocusState;\n}) => import(\"react\").JSX.Element;\nexport declare const SetupDone: ({ className, label }: SetupDoneContract) => import(\"react\").JSX.Element;\nexport declare const SetupDocument: ({ className, clause, clauseFocus, clauseAfter, clauseBefore, matter, }: {\n    className: string;\n    clause: string;\n    clauseAfter: string;\n    clauseBefore: string;\n    clauseFocus?: SetupFocusState;\n    matter: string;\n}) => import(\"react\").JSX.Element;\n",
     "./src/components/sheet.native.d.ts": "import type { ComponentProps } from \"react\";\nimport type { ViewProps } from \"react-native\";\nimport { ScrollView } from \"react-native\";\nimport { Button } from \"./button.native\";\nimport type { SheetContract } from \"./sheet.shared\";\nimport { Text } from \"./text.native\";\nexport declare const Sheet: ({ children, onOpenChange, open, }: SheetContract) => import(\"react\").JSX.Element;\nexport declare const SheetPopup: ({ className, ...props }: ViewProps & {\n    className?: string | undefined;\n}) => import(\"react\").JSX.Element;\nexport declare const SheetHeader: ({ className, ...props }: ViewProps & {\n    className?: string | undefined;\n}) => import(\"react\").JSX.Element;\nexport declare const SheetTitle: (props: ComponentProps<typeof Text>) => import(\"react\").JSX.Element;\nexport declare const SheetDescription: (props: ComponentProps<typeof Text>) => import(\"react\").JSX.Element;\nexport declare const SheetPanel: ({ contentContainerClassName, ...props }: ComponentProps<typeof ScrollView>) => import(\"react\").JSX.Element;\nexport declare const SheetClose: ({ onPress, size, variant, ...props }: ComponentProps<typeof Button>) => import(\"react\").JSX.Element;\n",
     "./src/components/sheet.shared.d.ts": "import type { ReactNode } from \"react\";\nexport type SheetContract = {\n    children?: ReactNode;\n    onOpenChange?: (open: boolean) => void;\n    open?: boolean;\n};\n",
     "./src/components/sheet.d.ts": "import type * as React from \"react\";\nimport { Dialog as SheetPrimitive } from \"@base-ui/react/dialog\";\ndeclare const Sheet: <Payload>(props: SheetPrimitive.Root.Props<Payload>) => React.JSX.Element;\ndeclare const SheetPortal: React.ForwardRefExoticComponent<Omit<import(\"@base-ui/react\").DialogPortalProps, \"ref\"> & React.RefAttributes<HTMLDivElement>>;\ntype SheetSide = \"block-end\" | \"block-start\" | \"inline-end\" | \"inline-start\";\ndeclare function SheetTrigger({ tooltip, ...props }: SheetPrimitive.Trigger.Props & {\n    tooltip?: React.ReactNode;\n}): React.JSX.Element;\ndeclare function SheetClose({ tooltip, ...props }: SheetPrimitive.Close.Props & {\n    tooltip?: React.ReactNode;\n}): React.JSX.Element;\ndeclare const SheetBackdrop: ({ className, ...props }: SheetPrimitive.Backdrop.Props) => React.JSX.Element;\ntype SheetCloseButtonProps = {\n    closeLabel: string;\n    showCloseButton?: boolean;\n} | {\n    closeLabel?: never;\n    showCloseButton: false;\n};\ndeclare const SheetPopup: ({ className, children, showCloseButton, closeLabel, side, variant, ...props }: SheetPrimitive.Popup.Props & SheetCloseButtonProps & {\n    side?: SheetSide;\n    variant?: \"default\" | \"inset\";\n}) => React.JSX.Element;\ndeclare const SheetHeader: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\ndeclare const SheetFooter: ({ className, variant, ...props }: React.ComponentProps<\"div\"> & {\n    variant?: \"bare\" | \"default\";\n}) => React.JSX.Element;\ndeclare const SheetTitle: ({ className, ...props }: SheetPrimitive.Title.Props) => React.JSX.Element;\ndeclare const SheetDescription: ({ className, ...props }: SheetPrimitive.Description.Props) => React.JSX.Element;\ndeclare const SheetPanel: ({ className, scrollFade, ...props }: React.ComponentProps<\"div\"> & {\n    scrollFade?: boolean;\n}) => React.JSX.Element;\nexport { Sheet, SheetTrigger, SheetPortal, SheetClose, SheetBackdrop, SheetBackdrop as SheetOverlay, SheetPopup, SheetPopup as SheetContent, SheetHeader, SheetFooter, SheetTitle, SheetDescription, SheetPanel, };\nexport type { SheetSide };\n",
@@ -14707,6 +14927,7 @@
     "./src/review/review-word-diff.d.ts": "export type WordDiffOp = {\n    token: string;\n    type: \"delete\" | \"equal\" | \"insert\";\n};\nexport declare const diffWords: (before: string, after: string) => WordDiffOp[];\n",
     "./src/review/text-mark.d.ts": "import type { ComponentProps } from \"react\";\nexport declare const TextMark: ({ variant, tone, state, weight, className, ...props }: TextMarkProps) => import(\"react\").JSX.Element;\nexport type TextMarkVariant = \"dotted\" | \"fill\" | \"strike\" | \"tint\" | \"underline\" | \"wavy\";\nexport type TextMarkTone = \"destructive\" | \"muted\" | \"option-green\" | \"option-purple\" | \"option-red\" | \"option-sky\" | \"option-violet\" | \"option-yellow\" | \"success\" | \"warning\";\nexport type TextMarkState = \"active\" | \"matched\" | \"rest\";\nexport type TextMarkWeight = \"inherit\" | \"medium\";\nexport type TextMarkOptions = {\n    state?: TextMarkState | undefined;\n    tone: TextMarkTone;\n    variant: TextMarkVariant;\n    weight?: TextMarkWeight | undefined;\n};\ntype TextMarkProps = ComponentProps<\"mark\"> & TextMarkOptions;\nexport declare const TEXT_MARK_TONE_COLOR: {\n    readonly \"option-green\": \"var(--option-green)\";\n    readonly \"option-purple\": \"var(--option-purple)\";\n    readonly \"option-red\": \"var(--option-red)\";\n    readonly \"option-sky\": \"var(--option-sky)\";\n    readonly \"option-violet\": \"var(--option-violet)\";\n    readonly \"option-yellow\": \"var(--option-yellow)\";\n    readonly destructive: \"var(--destructive)\";\n    readonly muted: \"var(--muted-foreground)\";\n    readonly success: \"var(--success)\";\n    readonly warning: \"var(--warning)\";\n};\nexport declare const COMMENT_MARK: {\n    readonly tone: \"option-sky\";\n    readonly variant: \"dotted\";\n};\nexport declare const SEARCH_HIT_MARK: {\n    readonly tone: \"warning\";\n    readonly variant: \"fill\";\n    readonly weight: \"medium\";\n};\nexport declare const textMarkClass: ({ variant, tone, state, weight, }: TextMarkOptions) => string;\nexport declare const textMarkBoxClass: ({ variant, tone, state, }: Omit<TextMarkOptions, \"weight\">) => string;\nexport declare const SEARCH_HIT_DESCENDANT_MARK_CLASS = \"[&_mark]:box-decoration-clone [&_mark]:text-foreground [&_mark]:[--text-mark:var(--warning)] [&_mark]:bg-(--text-mark)/30 [&_mark]:dark:bg-(--text-mark)/20 [&_mark]:font-medium\";\ntype TextMarkHighlightRuleOptions = {\n    name: string;\n    state: TextMarkState;\n    tone: TextMarkTone;\n    variant?: TextMarkVariant | undefined;\n};\nexport declare const textMarkHighlightRule: ({ name, variant, tone, state, }: TextMarkHighlightRuleOptions) => string;\nexport {};\n",
     "./src/testing/browser-clock.d.ts": "import type { Page } from \"@playwright/test\";\nexport declare const setFixedBrowserTime: (page: Page, time: Date | number | string) => Promise<void>;\nexport declare const installBrowserClock: (page: Page, time: Date | number | string) => Promise<void>;\n",
+    "./src/testing/setup-screen.d.ts": "import type { Locator } from \"@playwright/test\";\nexport declare const findSetupFaults: (screen: Locator) => Promise<string[]>;\nexport declare const findBrokenClauses: (title: Locator) => Promise<string[]>;\nexport declare const findLooseParts: (screen: Locator) => Promise<string[]>;\nexport declare const findCoveredWords: (screen: Locator) => Promise<string[]>;\nexport declare const findHiddenField: (screen: Locator) => Promise<string[]>;\nexport declare const readMainActionPlace: (screen: Locator) => Promise<string>;\n",
     "./src/testing/tap-targets.d.ts": "import type { Locator } from \"@playwright/test\";\nexport type TapCollision = {\n    at: \"bottom\" | \"centre\" | \"end\" | \"start\" | \"top\";\n    control: string;\n    takenBy: string;\n};\nexport type CrowdedTarget = {\n    control: string;\n    neighbour: string;\n    spacingPx: number;\n};\nexport type TapTargetReport = {\n    collisions: TapCollision[];\n    crowded: CrowdedTarget[];\n};\nexport declare const findTapCollisions: (root: Locator) => Promise<TapTargetReport>;\nexport declare const expectDisjointTapTargets: (root: Locator, label: string) => Promise<void>;\n"
   }
 }

@@ -26,11 +26,20 @@ export const StepProgress = ({
   label,
   steps,
 }: StepProgressProps) => (
-  <ol aria-label={label} className={cn("flex items-start gap-4", className)}>
+  <ol
+    aria-label={label}
+    // Equal columns, until a name needs more: a name stays on one line, and
+    // steps that do not fit side by side go on in a second row.
+    className={cn(
+      "flex flex-wrap items-start gap-x-2 gap-y-3 sm:gap-x-4",
+      className,
+    )}
+    data-slot="step-progress"
+  >
     {steps.map((step, index) => (
       <li
         aria-current={index === currentStep ? "step" : undefined}
-        className="flex min-w-0 flex-1 flex-col gap-1.5"
+        className="flex min-w-fit flex-1 flex-col gap-1.5"
         key={step.key}
       >
         <div
@@ -42,7 +51,7 @@ export const StepProgress = ({
         />
         <span
           className={cn(
-            "text-2xs wrap-anywhere",
+            "text-2xs whitespace-nowrap",
             index <= currentStep
               ? "text-muted-foreground"
               : "text-foreground-muted",

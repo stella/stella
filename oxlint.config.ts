@@ -5403,11 +5403,11 @@ const config = {
     {
       // Setup screens offer a choice through the shared `ChoiceGroup` and
       // `ChoiceCard`; only their owner draws radios and choice cards.
-      files: ["apps/desktop/src/onboarding/**/*.tsx"],
-      excludeFiles: [
-        "apps/desktop/src/onboarding/SetupScreenParts.tsx",
-        "**/*.test.tsx",
+      files: [
+        "apps/desktop/src/onboarding/**/*.tsx",
+        "apps/web/src/routes/onboarding/**/*.tsx",
       ],
+      excludeFiles: ["**/*.test.tsx"],
       rules: {
         "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice": "error",
       },
