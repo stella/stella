@@ -1245,6 +1245,7 @@
     "./file-picker": ["openFilePicker"],
     "./file-size": ["formatFileSize", "getFileSizeDisplay"],
     "./fluted-glass": ["FlutedGlass"],
+    "./fluted-glass-artwork": ["flutedGlassImageUrl", "flutedGlassSvg"],
     "./form": ["Form"],
     "./frame": [
       "Frame",

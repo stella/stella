@@ -10,8 +10,6 @@ import { FlutedGlass } from "@stll/ui/fluted-glass";
 import type { FlutedGlassVariant } from "@stll/ui/fluted-glass";
 import { cn } from "@stll/ui/utils";
 
-import glassDark from "../shared/brand/onboarding-gradient-dark.svg";
-import glassLight from "../shared/brand/onboarding-gradient-light.svg";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import { WindowDragRegion } from "../shared/WindowDragRegion";
@@ -193,11 +191,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
           className="bg-muted relative w-1/2 overflow-hidden"
           data-slot="setup-stage"
         >
-          <FlutedGlass
-            darkSrc={glassDark}
-            lightSrc={glassLight}
-            {...glassOf(flow)}
-          />
+          <FlutedGlass {...glassOf(flow)} />
           <div className="absolute inset-0" ref={setStage} />
         </div>
       </div>

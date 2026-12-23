@@ -344,10 +344,16 @@ const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
 const WORKSPACE_DIR = /^(?:apps|packages)\/[^/]+/u;
 
+/** The step that runs every test under `scripts/` that no other step names.
+ *  `--check-declarations` only reads which inputs they declare. */
+const SCRIPT_TEST_COLLECTOR =
+  /\bbun scripts\/run-unlisted-script-tests\.ts(?! --check-declarations)/u;
+
 /**
  * Why a test path does not guard anything, if it does not. A workspace test
  * runs only when its workspace has a `test` script and CI reaches the `test`
- * task; any other test runs only when a CI command names it.
+ * task; a root script test when a CI command names it or collects it; any
+ * other test only when a CI command names it.
  */
 export const testProblem = (
   inputs: Pick<CiInputs, "exists" | "workspaceScripts">,
@@ -366,9 +372,12 @@ export const testProblem = (
     if (mentionsPath(reach.text, testPath)) {
       return undefined;
     }
-    return testPath.startsWith("scripts/")
-      ? "root script test not run by CI"
-      : "test outside a workspace not run by CI";
+    if (!testPath.startsWith("scripts/")) {
+      return "test outside a workspace not run by CI";
+    }
+    return SCRIPT_TEST_COLLECTOR.test(reach.text)
+      ? undefined
+      : "root script test not run by CI";
   }
   if (inputs.workspaceScripts[workspace]?.["test"] === undefined) {
     return `${workspace} has no test script`;

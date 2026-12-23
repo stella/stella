@@ -1,5 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test";
 
+import { flutedGlassImageUrl } from "@stll/ui/fluted-glass-artwork";
+
 import {
   cleanupPageGradients,
   initializePageGradients,
@@ -14,27 +16,13 @@ const originalNavigator = Object.getOwnPropertyDescriptor(
   "navigator",
 );
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-const originalGetComputedStyle = Object.getOwnPropertyDescriptor(
-  globalThis,
-  "getComputedStyle",
-);
 const originalIntersectionObserver = Object.getOwnPropertyDescriptor(
   globalThis,
   "IntersectionObserver",
 );
-const originalMutationObserver = Object.getOwnPropertyDescriptor(
-  globalThis,
-  "MutationObserver",
-);
 
 const restoreGlobal = (
-  property:
-    | "document"
-    | "getComputedStyle"
-    | "IntersectionObserver"
-    | "MutationObserver"
-    | "navigator"
-    | "window",
+  property: "document" | "IntersectionObserver" | "navigator" | "window",
   descriptor: PropertyDescriptor | undefined,
 ) => {
   if (descriptor === undefined) {
@@ -50,12 +38,10 @@ afterEach(() => {
   restoreGlobal("document", originalDocument);
   restoreGlobal("navigator", originalNavigator);
   restoreGlobal("window", originalWindow);
-  restoreGlobal("getComputedStyle", originalGetComputedStyle);
   restoreGlobal("IntersectionObserver", originalIntersectionObserver);
-  restoreGlobal("MutationObserver", originalMutationObserver);
 });
 
-test("iOS gradients animate one original SVG surface", () => {
+test("iOS animates the glass as one image, only while it is on view", () => {
   const cancel = mock(() => undefined);
   const pause = mock(() => undefined);
   const play = mock(() => undefined);
@@ -74,32 +60,17 @@ test("iOS gradients animate one original SVG surface", () => {
     style: {},
   };
   const renderedChildren: unknown[] = [];
-  const root = {};
-  let syncTransition: () => void = () => undefined;
-  const removeEventListener = mock(() => undefined);
   const container = {
-    addEventListener: (event: string, listener: () => void) => {
-      if (event === "transitionend") {
-        syncTransition = listener;
-      }
-    },
     dataset: { animatedGradient: "" },
-    id: "gradient-light",
+    id: "hero-glass",
     isConnected: true,
-    removeEventListener,
     replaceChildren: (...children: unknown[]) => {
       renderedChildren.push(...children);
     },
   };
   const visibilityDisconnect = mock(() => undefined);
-  const themeDisconnect = mock(() => undefined);
-  let opacity = "0";
-  let syncTheme: () => void = () => undefined;
+  let report: (isIntersecting: boolean) => void = () => undefined;
 
-  Object.defineProperty(globalThis, "getComputedStyle", {
-    configurable: true,
-    value: () => ({ opacity }),
-  });
   Object.defineProperty(globalThis, "IntersectionObserver", {
     configurable: true,
     value: class {
@@ -117,23 +88,12 @@ test("iOS gradients animate one original SVG surface", () => {
       }
 
       observe(target: Element) {
-        this.callback([{ isIntersecting: true, target }]);
+        report = (isIntersecting) => {
+          this.callback([{ isIntersecting, target }]);
+        };
       }
     },
   });
-  Object.defineProperty(globalThis, "MutationObserver", {
-    configurable: true,
-    value: class {
-      disconnect = themeDisconnect;
-
-      constructor(callback: () => void) {
-        syncTheme = callback;
-      }
-
-      observe() {}
-    },
-  });
-
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
     value: {
@@ -152,28 +112,25 @@ test("iOS gradients animate one original SVG surface", () => {
     configurable: true,
     value: {
       createElement: () => image,
-      documentElement: root,
       querySelector: (selector: string) =>
-        selector === "#gradient-light" ? container : null,
+        selector === "#hero-glass" ? container : null,
     },
   });
 
   initializePageGradients();
 
   expect(renderedChildren).toEqual([image]);
-  expect(image.src).toBe("/images/gradients/hero-light.svg");
+  expect(image.src).toBe(flutedGlassImageUrl());
   expect(image.style).toMatchObject({ opacity: "0.38" });
   expect(animate).toHaveBeenCalledTimes(1);
-  expect(pause).toHaveBeenCalledTimes(2);
+  expect(pause).toHaveBeenCalledTimes(1);
   expect(play).toHaveBeenCalledTimes(0);
 
-  opacity = "1";
-  syncTheme();
+  report(true);
   expect(play).toHaveBeenCalledTimes(1);
 
-  opacity = "0";
-  syncTransition();
-  expect(pause).toHaveBeenCalledTimes(3);
+  report(false);
+  expect(pause).toHaveBeenCalledTimes(2);
   expect(animate.mock.calls.at(0)?.at(0)).toEqual({
     opacity: ["0.365", "0.38", "0.353", "0.38", "0.365"],
     transform: [
@@ -187,7 +144,5 @@ test("iOS gradients animate one original SVG surface", () => {
 
   cleanupPageGradients();
   expect(cancel).toHaveBeenCalledTimes(1);
-  expect(removeEventListener).toHaveBeenCalledTimes(1);
   expect(visibilityDisconnect).toHaveBeenCalledTimes(1);
-  expect(themeDisconnect).toHaveBeenCalledTimes(1);
 });

@@ -22,6 +22,7 @@
     "scripts/baseline-shrink.test.ts": ["**"],
     "scripts/bot-refresh-auto-merge.test.ts": ["**"],
     "scripts/brand-claim.test.ts": ["**"],
+    "scripts/brand-glass-images.test.ts": ["**"],
     "scripts/bun-lint-decisions.test.ts": ["**"],
     "scripts/bun-package-path.test.ts": [],
     "scripts/bundle-startup-gates.test.ts": [

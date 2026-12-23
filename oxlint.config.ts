@@ -112,6 +112,10 @@ const colourExemptions = [
     files: ["packages/brand/src/palette.ts"],
   },
   {
+    reason: "The brand's glass, drawn once for every surface.",
+    files: ["packages/ui/src/components/fluted-glass.shared.ts"],
+  },
+  {
     reason:
       "Tests, fixtures and browser-test harnesses assert the colours code " +
       "produces or a file contains; they define no design. Other rules' " +
@@ -5374,11 +5378,21 @@ const config = {
       // pickers draw the spectrum they pick from.
       files: [
         "apps/desktop/src/**/*.{ts,tsx}",
+        "apps/landing/src/**/*.{ts,tsx}",
+        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/outlook/src/**/*.{ts,tsx}",
         "apps/web/src/**/*.{ts,tsx}",
         "packages/ui/src/**/*.{ts,tsx}",
         "packages/workspace-ui/src/**/*.{ts,tsx}",
       ],
       excludeFiles: [
+        // The sign-in sky, whose colours the web's `data-sky` rules own.
+        "apps/mobile/src/components/auth-backdrop-view.tsx",
+        // The product pages' scenes still stand on a faint wash of their own.
+        "apps/landing/src/components/react/previews/CliMcpPreview.tsx",
+        // Third-party logos keep their owners' colours.
+        "packages/ui/src/components/brand-icons.tsx",
+        "packages/ui/src/components/fluted-glass.shared.ts",
         "packages/ui/src/components/fluted-glass.tsx",
         "packages/ui/src/components/color-picker.tsx",
         "packages/ui/src/components/hex-color-picker.tsx",

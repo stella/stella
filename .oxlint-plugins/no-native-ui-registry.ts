@@ -262,6 +262,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "no-coloured-gradient/no-coloured-gradient",
     "a coloured backdrop of a screen's own is reported there",
   ),
+  "fluted-glass-artwork": notComponent("the brand glass's drawing"),
   "hex-color-picker": owned(
     nativeRuleId("color-picker"),
     "the native colour input is reported by the colour picker rule",
