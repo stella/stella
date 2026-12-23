@@ -172,7 +172,8 @@
         "app": "L'app au premier plan, toutes les quelques secondes",
         "browserTitles": "Titres des onglets et domaines, uniquement dans les navigateurs que vous autorisez",
         "calls": "Temps passé en appel, sauf si vous le désactivez",
-        "details": "Titres de fenêtres et, sur Mac, le chemin complet de chaque document ouvert, dossiers compris, seulement si vous les choisissez"
+        "detailsMac": "Titres de fenêtres et chemin complet de chaque document ouvert, dossiers compris, seulement si vous les choisissez",
+        "detailsPc": "Titres de fenêtres, seulement si vous les choisissez"
       },
       "recordedTitle": "Ce qui est enregistré",
       "sent": {
@@ -393,7 +394,8 @@
     "sliversNote": "Également sur cette plage : {apps}, sans dossier",
     "stopReason": {
       "blockedByPolicy": "Désactivée par votre organisation",
-      "keychainNotAnswering": "Le trousseau ne répond pas",
+      "keychainNotAnsweringMac": "Le trousseau ne répond pas",
+      "keychainNotAnsweringPc": "Le coffre à mots de passe ne répond pas",
       "notAvailable": "Non disponible pour ce compte",
       "notConfirmed": "stella pas encore joignable",
       "reconnectNeeded": "Reconnexion nécessaire",
@@ -579,8 +581,8 @@
     "imageTextCopy": "Copier le texte",
     "imageTextFailed": "Le texte n’a pas pu être copié. Réessayez.",
     "imageTextNotFound": "Aucun texte trouvé dans cette image.",
-    "imageTextOpenSettings": "Ouvrir les paramètres Windows",
-    "imageTextPackMissing": "La reconnaissance de texte manque dans Windows pour cette langue : {language}.",
+    "imageTextOpenSettingsWindows": "Ouvrir les paramètres Windows",
+    "imageTextPackMissingWindows": "La reconnaissance de texte manque dans Windows pour cette langue : {language}.",
     "imageTextReading": "Lecture de l’image…",
     "imageTextReadingSlow": "Lecture toujours en cours. La première fois, cela peut prendre jusqu’à une minute.",
     "italic": "Italique",
@@ -652,7 +654,8 @@
     "registryErrorCopy": "Le résultat n’a pas pu être copié. Réessayez.",
     "registryErrorDisconnect": "Impossible de déconnecter votre compte. Réessayez.",
     "registryErrorFormat": "Impossible de modifier le format du résultat. Réessayez.",
-    "registryErrorKeychain": "stella desktop n'a pas pu retirer le compte déconnecté du trousseau. Réessayez.",
+    "registryErrorKeychainMac": "stella desktop n'a pas pu retirer le compte déconnecté du trousseau. Réessayez.",
+    "registryErrorKeychainPc": "stella desktop n'a pas pu retirer le compte déconnecté du coffre à mots de passe de cet ordinateur. Réessayez.",
     "registryErrorRole": "Votre rôle n'inclut pas la recherche dans le registre. Demandez l'accès à un administrateur de votre organisation.",
     "registryErrorSearch": "La recherche dans le registre n'a pas fonctionné. Vérifiez votre connexion Internet et réessayez.",
     "registryErrorSetDefaultFormat": "Impossible d’enregistrer le format par défaut. Réessayez.",
@@ -769,7 +772,7 @@
     "pdfSignDetails": "Détails",
     "pdfSignDownloadDriver": "Télécharger le pilote",
     "pdfSignDriverMissing": "Une carte dans un lecteur a besoin du pilote {vendor}, qui n’est pas installé. Installez-le pour signer avec cette carte.",
-    "pdfSignDriverNeedsUpdate": "Le pilote {vendor} installé ne fonctionne pas avec le processeur de ce Mac. Installez sa version actuelle pour signer avec cette carte.",
+    "pdfSignDriverNeedsUpdate": "Le pilote {vendor} installé ne fonctionne pas avec le processeur de cet ordinateur. Installez sa version actuelle pour signer avec cette carte.",
     "pdfSignErrorCode": "Code d’erreur : {code}",
     "pdfSignErrors": {
       "authenticationRequired": "Votre trousseau demande votre autorisation pour ce certificat. Réessayez et autorisez l’accès lorsque cela vous est demandé.",
@@ -1005,7 +1008,8 @@
       "cloudTranscription": "stella AI n’a pas pu transcrire cette dictée et le modèle vocal n’est pas sur cet ordinateur. Réessayez, ou choisissez « Cet ordinateur » pour « Transcrire avec » et téléchargez le modèle.",
       "focusChanged": "Vous êtes passé à une autre application avant que le texte soit prêt, rien n’a donc été saisi. Réessayez.",
       "focusUnconfirmed": "stella n’a pas pu confirmer quelle application est au premier plan, rien n’a donc été saisi. Réessayez.",
-      "microphone": "stella n'entend pas votre micro. Vérifiez l'accès au micro dans les Réglages Système.",
+      "microphoneMac": "stella n'entend pas votre micro. Vérifiez l'accès au micro dans les Réglages Système.",
+      "microphonePc": "stella n'entend pas votre micro. Vérifiez l'accès au micro dans les Paramètres Windows.",
       "modelMissing": "Téléchargez d'abord le modèle vocal.",
       "nothingHeard": "stella n'a entendu aucune parole. Vérifiez le périphérique d'entrée dans les réglages Son.",
       "passwordField": "Un champ de mot de passe est actif : la dictée n'a été ni conservée ni saisie.",
@@ -1047,7 +1051,7 @@
       "description": "Les autres raccourcis qui utilisent cette touche fonctionnent toujours.",
       "openKeyboardSettings": "Ouvrir les réglages Clavier",
       "right": "{key} droite",
-      "systemResponds": "macOS utilise aussi {shortcut}, par exemple pour les emojis. Choisissez « Ne rien faire » pour cette touche dans les réglages Clavier.",
+      "systemRespondsMac": "macOS utilise aussi {shortcut}, par exemple pour les emojis. Choisissez « Ne rien faire » pour cette touche dans les réglages Clavier.",
       "title": "Touche à maintenir",
       "unavailable": "stella ne peut pas détecter {shortcut} sur cet ordinateur. Choisissez une autre touche.",
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."
@@ -1231,7 +1235,7 @@
     }
   },
   "keepAwake": {
-    "description": "Tant qu'un agent travaille sur cet ordinateur, celui-ci ne se met pas en veille par inactivité, pour que les longues tâches continuent. L'écran peut toujours s'éteindre. Un Mac portable se met tout de même en veille quand vous fermez son écran.",
+    "description": "Tant qu'un agent travaille sur cet ordinateur, celui-ci ne se met pas en veille par inactivité, pour que les longues tâches continuent. L'écran peut toujours s'éteindre. Un ordinateur portable peut tout de même se mettre en veille quand vous fermez son écran.",
     "enabled": "Maintenir cet ordinateur éveillé pendant que les agents travaillent",
     "errorSave": "Impossible d'enregistrer ce réglage. Réessayez.",
     "onBattery": "Aussi sur batterie",
@@ -1303,14 +1307,16 @@
     "unusable": "Inutilisable"
   },
   "notification": {
-    "activityStoppedKeychainBody": "Le trousseau n’a pas répondu à temps. Activité reprendra l’enregistrement dès qu’il répondra.",
+    "activityStoppedKeychainBodyMac": "Le trousseau n’a pas répondu à temps. Activité reprendra l’enregistrement dès qu’il répondra.",
+    "activityStoppedKeychainBodyPc": "Le coffre à mots de passe de cet ordinateur n’a pas répondu à temps. Activité reprendra l’enregistrement dès qu’il répondra.",
     "activityStoppedNotAvailableBody": "Activité n’est pas activée pour ce compte. Activez-la dans stella, sous Paramètres › Compte › Fonctionnalités bêta ; elle nécessite Temps et facturation. Les enregistrements effectués restent sur cet ordinateur.",
     "activityStoppedNotConfirmedBody": "stella n’a pas pu être joint depuis le démarrage de l’application. Activité reprendra l’enregistrement dès que possible.",
     "activityStoppedPolicyBody": "Votre organisation a désactivé Activité sur cet ordinateur. Les enregistrements effectués restent sur cet ordinateur.",
     "activityStoppedReconnectBody": "Reconnectez-vous à votre compte stella pour continuer l’enregistrement.",
     "activityStoppedSamplerStalledBody": "L’enregistrement de l’activité s’est arrêté. Redémarrez stella pour le reprendre.",
     "activityStoppedSignedOutBody": "Connectez-vous de nouveau à votre compte stella pour continuer l’enregistrement.",
-    "activityStoppedStoreKeyBody": "Le trousseau n’a pas fourni à stella la clé de l’activité enregistrée. Ouvrez Activité pour voir ce que vous pouvez faire.",
+    "activityStoppedStoreKeyBodyMac": "Le trousseau n’a pas fourni à stella la clé de l’activité enregistrée. Ouvrez Activité pour voir ce que vous pouvez faire.",
+    "activityStoppedStoreKeyBodyPc": "Le coffre à mots de passe de cet ordinateur n’a pas fourni à stella la clé de l’activité enregistrée. Ouvrez Activité pour voir ce que vous pouvez faire.",
     "activityStoppedStoreUnreadableBody": "L’activité enregistrée sur cet ordinateur ne peut pas être lue. Ouvrez Activité pour voir ce que vous pouvez faire.",
     "activityStoppedTitle": "Activité a cessé d’enregistrer",
     "checkpointDelayedBody": "{fileName} : vos modifications sont enregistrées sur cet ordinateur. stella essaiera à nouveau de les synchroniser",
@@ -1350,7 +1356,8 @@
         "browsers": "Activité demande votre accord pour chaque navigateur.",
         "choiceNotes": {
           "appNamesOnly": "Par exemple Microsoft Word",
-          "withDetails": "Par exemple Renouvellement du bail.docx ; sur Mac, aussi le dossier du document"
+          "withDetailsMac": "Par exemple Renouvellement du bail.docx et le dossier du document",
+          "withDetailsPc": "Par exemple Renouvellement du bail.docx"
         },
         "choices": {
           "appNamesOnly": "Noms des apps uniquement",
@@ -1634,6 +1641,7 @@
     "managed": "Votre organisation a désactivé l’historique du presse-papiers.",
     "needsModifier": "Ajoutez {modifiers} pour que le raccourci ne tape pas simplement une lettre.",
     "recording": "Appuyez sur le nouveau raccourci. Échap pour annuler.",
+    "reservedByWindows": "Windows se réserve les raccourcis avec la touche Windows. Utilisez Ctrl ou Alt.",
     "reset": "Rétablir {shortcut}",
     "same": "C'est déjà votre raccourci.",
     "saving": "Enregistrement du raccourci…",
@@ -1643,8 +1651,7 @@
     "unavailable": "Une autre app utilise {shortcut} : il n'ouvre donc pas le presse-papiers. Choisissez un autre raccourci.",
     "unsupportedKey": "Cette touche ne peut pas faire partie d'un raccourci. Essayez une lettre, un chiffre ou une touche de fonction.",
     "use": "Utiliser {shortcut}",
-    "waiting": "En attente des touches…",
-    "windowsKeyReserved": "Windows se réserve les raccourcis avec la touche Windows. Utilisez Ctrl ou Alt."
+    "waiting": "En attente des touches…"
   },
   "signingCertificates": {
     "expired": "Expiré",
@@ -1662,7 +1669,7 @@
     "notice": {
       "action_failed": "Cela n'a pas fonctionné. Réessayez.",
       "missing": "Ce fichier n’existe plus. Choisissez à nouveau le fichier du pilote.",
-      "needs_update": "Ce pilote ne fonctionne pas avec le processeur de ce Mac. Installez sa version actuelle.",
+      "needs_update": "Ce pilote ne fonctionne pas avec le processeur de cet ordinateur. Installez sa version actuelle.",
       "not_a_library": "Ce fichier n’est pas un pilote de carte. Choisissez le fichier PKCS #11 fourni par l’émetteur de votre carte."
     },
     "remove": "Retirer",
@@ -1841,7 +1848,8 @@
     "activityRecording": "Activité : Enregistrement · {hours} h aujourd’hui",
     "activityRestart": "Redémarrer stella",
     "activityResume": "Reprendre l’enregistrement",
-    "activityStoppedKeychain": "Activité : Arrêtée · Le trousseau ne répond pas",
+    "activityStoppedKeychainMac": "Activité : Arrêtée · Le trousseau ne répond pas",
+    "activityStoppedKeychainPc": "Activité : Arrêtée · Le coffre à mots de passe ne répond pas",
     "activityStoppedNotAvailable": "Activité : Arrêtée · À activer dans les Fonctionnalités bêta de stella",
     "activityStoppedNotConfirmed": "Activité : Arrêtée · stella pas encore joignable",
     "activityStoppedPolicy": "Activité : Arrêtée · Désactivée par votre organisation",

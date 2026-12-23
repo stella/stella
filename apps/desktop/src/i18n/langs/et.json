@@ -172,7 +172,8 @@
         "app": "Milline rakendus on esiplaanil, iga paari sekundi järel",
         "browserTitles": "Vahelehtede pealkirjad ja domeenid ainult lubatud brauserites",
         "calls": "Kõnedes veedetud aeg, kui te seda välja ei lülita",
-        "details": "Akende pealkirjad ja Macis iga avatud dokumendi täielik tee koos kaustadega, ainult kui te need valite"
+        "detailsMac": "Akende pealkirjad ja iga avatud dokumendi täielik tee koos kaustadega, ainult kui te need valite",
+        "detailsPc": "Akende pealkirjad, ainult kui te need valite"
       },
       "recordedTitle": "Mida salvestatakse",
       "sent": {
@@ -393,7 +394,8 @@
     "sliversNote": "Samas vahemikus ka: {apps}, ilma toimikuta",
     "stopReason": {
       "blockedByPolicy": "Teie organisatsioon lülitas välja",
-      "keychainNotAnswering": "Võtmehoidja ei vasta",
+      "keychainNotAnsweringMac": "Võtmehoidja ei vasta",
+      "keychainNotAnsweringPc": "Paroolihoidla ei vasta",
       "notAvailable": "Selle konto jaoks pole saadaval",
       "notConfirmed": "Rakendusega stella pole veel ühendust",
       "reconnectNeeded": "Vaja uuesti ühendada",
@@ -579,8 +581,8 @@
     "imageTextCopy": "Kopeeri tekst",
     "imageTextFailed": "Teksti ei õnnestunud kopeerida. Proovige uuesti.",
     "imageTextNotFound": "Sellelt pildilt ei leitud teksti.",
-    "imageTextOpenSettings": "Ava Windowsi sätted",
-    "imageTextPackMissing": "Windowsis puudub selle keele tekstituvastus: {language}.",
+    "imageTextOpenSettingsWindows": "Ava Windowsi sätted",
+    "imageTextPackMissingWindows": "Windowsis puudub selle keele tekstituvastus: {language}.",
     "imageTextReading": "Pildi lugemine…",
     "imageTextReadingSlow": "Lugemine jätkub. Esimesel korral võib see võtta kuni minuti.",
     "italic": "Kaldkiri",
@@ -652,7 +654,8 @@
     "registryErrorCopy": "Tulemust ei saanud kopeerida. Proovige uuesti.",
     "registryErrorDisconnect": "Teie konto ühenduse katkestamine ebaõnnestus. Proovige uuesti.",
     "registryErrorFormat": "Tulemuse vormingut ei saanud muuta. Proovige uuesti.",
-    "registryErrorKeychain": "stella desktop ei saanud lahtiühendatud kontot võtmehoidjast eemaldada. Proovige uuesti.",
+    "registryErrorKeychainMac": "stella desktop ei saanud lahtiühendatud kontot võtmehoidjast eemaldada. Proovige uuesti.",
+    "registryErrorKeychainPc": "stella desktop ei saanud lahtiühendatud kontot selle arvuti paroolihoidlast eemaldada. Proovige uuesti.",
     "registryErrorRole": "Teie roll ei hõlma registriotsingut. Küsige juurdepääsu oma organisatsiooni administraatorilt.",
     "registryErrorSearch": "Registriotsing ei toiminud. Kontrollige internetiühendust ja proovige uuesti.",
     "registryErrorSetDefaultFormat": "Vaikevormingut ei saanud salvestada. Proovige uuesti.",
@@ -769,7 +772,7 @@
     "pdfSignDetails": "Üksikasjad",
     "pdfSignDownloadDriver": "Laadi draiver alla",
     "pdfSignDriverMissing": "Kaardilugejas oleva kaardi jaoks on vaja draiverit {vendor}, mis pole paigaldatud. Selle kaardiga allkirjastamiseks paigaldage see.",
-    "pdfSignDriverNeedsUpdate": "Paigaldatud {vendor} draiver ei tööta selle Maci protsessoril. Selle kaardiga allkirjastamiseks paigaldage draiveri uusim versioon.",
+    "pdfSignDriverNeedsUpdate": "Paigaldatud {vendor} draiver ei tööta selle arvuti protsessoril. Selle kaardiga allkirjastamiseks paigaldage draiveri uusim versioon.",
     "pdfSignErrorCode": "Veakood: {code}",
     "pdfSignErrors": {
       "authenticationRequired": "Teie võtmehoidla vajab sellele sertifikaadile juurdepääsuks luba. Proovige uuesti ja lubage juurdepääs, kui seda küsitakse.",
@@ -1005,7 +1008,8 @@
       "cloudTranscription": "stella AI ei suutnud seda dikteerimist teisendada ja kõnemudelit pole selles arvutis. Proovige uuesti või valige „Teisenda kasutades“ all „Seda arvutit“ ja laadige mudel alla.",
       "focusChanged": "Lülitusite enne teksti valmimist teise rakendusse, seega midagi ei sisestatud. Proovige uuesti.",
       "focusUnconfirmed": "stella ei suutnud kinnitada, milline rakendus on fookuses, seega midagi ei sisestatud. Proovige uuesti.",
-      "microphone": "stella ei kuule teie mikrofoni. Kontrollige mikrofoni juurdepääsu süsteemiseadetes.",
+      "microphoneMac": "stella ei kuule teie mikrofoni. Kontrollige mikrofoni juurdepääsu süsteemiseadetes.",
+      "microphonePc": "stella ei kuule teie mikrofoni. Kontrollige mikrofoni juurdepääsu Windowsi sätetes.",
       "modelMissing": "Laadige esmalt alla kõnemudel.",
       "nothingHeard": "stella ei kuulnud kõnet. Kontrollige heliseadetes sisendseadet.",
       "passwordField": "Fookuses on paroolivali, seega dikteeritut ei säilitatud ega sisestatud.",
@@ -1047,7 +1051,7 @@
       "description": "Muud seda klahvi kasutavad kiirklahvid töötavad endiselt.",
       "openKeyboardSettings": "Ava klaviatuuriseaded",
       "right": "Parem {key}",
-      "systemResponds": "macOS kasutab samuti klahvi {shortcut}, näiteks emotikonide jaoks. Valige klaviatuuriseadetes „Do Nothing“.",
+      "systemRespondsMac": "macOS kasutab samuti klahvi {shortcut}, näiteks emotikonide jaoks. Valige klaviatuuriseadetes „Do Nothing“.",
       "title": "Allhoitav klahv",
       "unavailable": "stella ei saa selles arvutis klahvi {shortcut} jälgida. Valige teine klahv.",
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."
@@ -1231,7 +1235,7 @@
     }
   },
   "keepAwake": {
-    "description": "Kuni selles arvutis töötab agent, ei lähe arvuti jõudeoleku tõttu unerežiimi ja pikad tööd jätkuvad. Ekraan võib endiselt välja lülituda. Mac-sülearvuti läheb kaane sulgemisel siiski unerežiimi.",
+    "description": "Kuni selles arvutis töötab agent, ei lähe arvuti jõudeoleku tõttu unerežiimi ja pikad tööd jätkuvad. Ekraan võib endiselt välja lülituda. Sülearvuti võib kaane sulgemisel siiski unerežiimi minna.",
     "enabled": "Hoia see arvuti ärkvel, kui agendid töötavad",
     "errorSave": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
     "onBattery": "Ka akutoitel",
@@ -1303,14 +1307,16 @@
     "unusable": "Pole kasutatav"
   },
   "notification": {
-    "activityStoppedKeychainBody": "Võtmehoidja ei vastanud õigel ajal. Tegevus jätkab salvestamist, kui see vastab.",
+    "activityStoppedKeychainBodyMac": "Võtmehoidja ei vastanud õigel ajal. Tegevus jätkab salvestamist, kui see vastab.",
+    "activityStoppedKeychainBodyPc": "Selle arvuti paroolihoidla ei vastanud õigel ajal. Tegevus jätkab salvestamist, kui see vastab.",
     "activityStoppedNotAvailableBody": "Tegevus pole selle konto jaoks sisse lülitatud. Lülita see sisse rakenduses stella: Seaded › Konto › Beetafunktsioonid; selleks on vaja funktsiooni Aeg ja arveldus. Salvestatu jääb sellesse arvutisse.",
     "activityStoppedNotConfirmedBody": "Rakenduse käivitamisest saati pole rakendusega stella ühendust saadud. Tegevus jätkab salvestamist, kui ühendus tekib.",
     "activityStoppedPolicyBody": "Teie organisatsioon lülitas Tegevuse selles arvutis välja. Salvestatu jääb sellesse arvutisse.",
     "activityStoppedReconnectBody": "Salvestamise jätkamiseks ühendage uuesti oma stella konto.",
     "activityStoppedSamplerStalledBody": "Tegevuse salvestamine peatus. Salvestamise jätkamiseks taaskäivitage stella.",
     "activityStoppedSignedOutBody": "Salvestamise jätkamiseks logige uuesti oma stella kontole sisse.",
-    "activityStoppedStoreKeyBody": "Võtmehoidja ei andnud rakendusele stella salvestatud tegevuse võtit. Avage Tegevus, et näha, mida saate teha.",
+    "activityStoppedStoreKeyBodyMac": "Võtmehoidja ei andnud rakendusele stella salvestatud tegevuse võtit. Avage Tegevus, et näha, mida saate teha.",
+    "activityStoppedStoreKeyBodyPc": "Selle arvuti paroolihoidla ei andnud rakendusele stella salvestatud tegevuse võtit. Avage Tegevus, et näha, mida saate teha.",
     "activityStoppedStoreUnreadableBody": "Selles arvutis salvestatud tegevust ei saa lugeda. Avage Tegevus, et näha, mida saate teha.",
     "activityStoppedTitle": "Tegevus lõpetas salvestamise",
     "checkpointDelayedBody": "{fileName}: teie muudatused on salvestatud selles arvutis. stella proovib neid uuesti sünkroonida",
@@ -1350,7 +1356,8 @@
         "browsers": "Tegevused küsivad iga brauseri kohta eraldi.",
         "choiceNotes": {
           "appNamesOnly": "Näiteks Microsoft Word",
-          "withDetails": "Näiteks Üürilepingu pikendamine.docx; Macis ka dokumendi kaust"
+          "withDetailsMac": "Näiteks Üürilepingu pikendamine.docx ja dokumendi kaust",
+          "withDetailsPc": "Näiteks Üürilepingu pikendamine.docx"
         },
         "choices": {
           "appNamesOnly": "Ainult rakenduste nimed",
@@ -1634,6 +1641,7 @@
     "managed": "Teie organisatsioon on lõikelaua ajaloo välja lülitanud.",
     "needsModifier": "Lisage {modifiers}, et otsetee ei sisestaks lihtsalt tähte.",
     "recording": "Vajutage uut otseteed. Esc tühistab.",
+    "reservedByWindows": "Windows hoiab Windowsi klahviga otseteed endale. Kasutage Ctrl- või Alt-klahvi.",
     "reset": "Taasta {shortcut}",
     "same": "See on juba teie otsetee.",
     "saving": "Kiirklahvi salvestamine…",
@@ -1643,8 +1651,7 @@
     "unavailable": "Teine rakendus kasutab otseteed {shortcut}, seega ei ava see lõikelauda. Valige mõni muu otsetee.",
     "unsupportedKey": "See klahv ei saa olla otsetee osa. Proovige tähte, numbrit või funktsiooniklahvi.",
     "use": "Kasuta {shortcut}",
-    "waiting": "Ootan klahve…",
-    "windowsKeyReserved": "Windows hoiab Windowsi klahviga otseteed endale. Kasutage Ctrl- või Alt-klahvi."
+    "waiting": "Ootan klahve…"
   },
   "signingCertificates": {
     "expired": "Aegunud",
@@ -1662,7 +1669,7 @@
     "notice": {
       "action_failed": "See ei õnnestunud. Proovige uuesti.",
       "missing": "Seda faili enam pole. Valige draiverifail uuesti.",
-      "needs_update": "See draiver ei tööta selle Maci protsessoril. Paigaldage selle uusim versioon.",
+      "needs_update": "See draiver ei tööta selle arvuti protsessoril. Paigaldage selle uusim versioon.",
       "not_a_library": "See fail ei ole kaardidraiver. Valige oma kaardi pakkujalt saadud PKCS #11 fail."
     },
     "remove": "Eemalda",
@@ -1841,7 +1848,8 @@
     "activityRecording": "Tegevus: Salvestamine · täna {hours} h",
     "activityRestart": "Taaskäivita stella",
     "activityResume": "Jätka salvestamist",
-    "activityStoppedKeychain": "Tegevus: Seiskunud · Võtmehoidja ei vasta",
+    "activityStoppedKeychainMac": "Tegevus: Seiskunud · Võtmehoidja ei vasta",
+    "activityStoppedKeychainPc": "Tegevus: Seiskunud · Paroolihoidla ei vasta",
     "activityStoppedNotAvailable": "Tegevus: Seiskunud · Lülita sisse rakenduse stella beetafunktsioonides",
     "activityStoppedNotConfirmed": "Tegevus: Seiskunud · Rakendusega stella pole veel ühendust",
     "activityStoppedPolicy": "Tegevus: Seiskunud · Teie organisatsioon lülitas välja",

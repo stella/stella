@@ -172,7 +172,8 @@
         "app": "Quale app è in primo piano, ogni pochi secondi",
         "browserTitles": "Titoli delle schede e domini dei siti, solo nei browser che consenti",
         "calls": "Tempo in chiamata, a meno che tu non lo disattivi",
-        "details": "Titoli delle finestre e, su Mac, il percorso completo di ogni documento aperto, cartelle incluse, solo se li scegli"
+        "detailsMac": "Titoli delle finestre e percorso completo di ogni documento aperto, cartelle incluse, solo se li scegli",
+        "detailsPc": "Titoli delle finestre, solo se li scegli"
       },
       "recordedTitle": "Cosa viene registrato",
       "sent": {
@@ -393,7 +394,8 @@
     "sliversNote": "Anche in questo periodo: {apps}, senza pratica",
     "stopReason": {
       "blockedByPolicy": "Disattivata dal tuo studio",
-      "keychainNotAnswering": "Portachiavi non risponde",
+      "keychainNotAnsweringMac": "Portachiavi non risponde",
+      "keychainNotAnsweringPc": "L’archivio delle password non risponde",
       "notAvailable": "Non disponibile per questo account",
       "notConfirmed": "stella non ancora raggiunta",
       "reconnectNeeded": "Account da ricollegare",
@@ -579,8 +581,8 @@
     "imageTextCopy": "Copia testo",
     "imageTextFailed": "Impossibile copiare il testo. Riprova.",
     "imageTextNotFound": "Nessun testo trovato in questa immagine.",
-    "imageTextOpenSettings": "Apri le impostazioni di Windows",
-    "imageTextPackMissing": "In Windows manca il riconoscimento del testo per questa lingua: {language}.",
+    "imageTextOpenSettingsWindows": "Apri le impostazioni di Windows",
+    "imageTextPackMissingWindows": "In Windows manca il riconoscimento del testo per questa lingua: {language}.",
     "imageTextReading": "Lettura dell’immagine…",
     "imageTextReadingSlow": "Lettura ancora in corso. La prima volta può richiedere fino a un minuto.",
     "italic": "Corsivo",
@@ -652,7 +654,8 @@
     "registryErrorCopy": "Non è stato possibile copiare il risultato. Riprova.",
     "registryErrorDisconnect": "Non è stato possibile disconnettere il tuo account. Riprova.",
     "registryErrorFormat": "Non è stato possibile cambiare il formato del risultato. Riprova.",
-    "registryErrorKeychain": "stella desktop non è riuscita a rimuovere l’account disconnesso dal Portachiavi. Riprova.",
+    "registryErrorKeychainMac": "stella desktop non è riuscita a rimuovere l’account disconnesso dal Portachiavi. Riprova.",
+    "registryErrorKeychainPc": "stella desktop non è riuscita a rimuovere l’account disconnesso dall’archivio delle password di questo computer. Riprova.",
     "registryErrorRole": "Il tuo ruolo non include la ricerca nei registri. Chiedi l’accesso a un amministratore della tua organizzazione.",
     "registryErrorSearch": "La ricerca nel registro non ha funzionato. Controlla la connessione a internet e riprova.",
     "registryErrorSetDefaultFormat": "Non è stato possibile salvare il formato predefinito. Riprova.",
@@ -769,7 +772,7 @@
     "pdfSignDetails": "Dettagli",
     "pdfSignDownloadDriver": "Scarica il driver",
     "pdfSignDriverMissing": "Una carta inserita in un lettore richiede il driver {vendor}, che non è installato. Installalo per firmare con quella carta.",
-    "pdfSignDriverNeedsUpdate": "Il driver {vendor} installato non è compatibile con il processore di questo Mac. Installane la versione più recente per firmare con quella carta.",
+    "pdfSignDriverNeedsUpdate": "Il driver {vendor} installato non è compatibile con il processore di questo computer. Installane la versione più recente per firmare con quella carta.",
     "pdfSignErrorCode": "Codice errore: {code}",
     "pdfSignErrors": {
       "authenticationRequired": "Il Portachiavi richiede che tu consenta l’accesso a questo certificato. Riprova e consenti l’accesso quando richiesto.",
@@ -1005,7 +1008,8 @@
       "cloudTranscription": "stella AI non è riuscita a trascrivere questa dettatura e il modello vocale non è su questo computer. Riprova, oppure imposta «Trascrivi con» su «Questo computer» e scarica il modello.",
       "focusChanged": "Hai passato a un’altra app prima che il testo fosse pronto, quindi non è stato digitato nulla. Riprova.",
       "focusUnconfirmed": "stella non è riuscita a confermare quale app è attiva, quindi non è stato digitato nulla. Riprova.",
-      "microphone": "stella non è riuscita a sentire il tuo microfono. Controlla l’accesso al microfono in Impostazioni di Sistema.",
+      "microphoneMac": "stella non è riuscita a sentire il tuo microfono. Controlla l’accesso al microfono in Impostazioni di Sistema.",
+      "microphonePc": "stella non è riuscita a sentire il tuo microfono. Controlla l’accesso al microfono nelle Impostazioni di Windows.",
       "modelMissing": "Scarica prima il modello vocale.",
       "nothingHeard": "stella non ha sentito alcun parlato. Controlla il dispositivo di input nelle impostazioni Suono.",
       "passwordField": "È attivo un campo password, quindi la dettatura non è stata conservata né digitata.",
@@ -1047,7 +1051,7 @@
       "description": "Le altre scorciatoie con questo tasto continuano a funzionare.",
       "openKeyboardSettings": "Apri le impostazioni Tastiera",
       "right": "{key} destro",
-      "systemResponds": "Anche macOS usa {shortcut}, ad esempio per le emoji. Imposta «Nessuna azione» nelle impostazioni Tastiera.",
+      "systemRespondsMac": "Anche macOS usa {shortcut}, ad esempio per le emoji. Imposta «Nessuna azione» nelle impostazioni Tastiera.",
       "title": "Tasto da tenere premuto",
       "unavailable": "stella non può rilevare {shortcut} su questo computer. Scegli un altro tasto.",
       "waiting": "stella rileverà {shortcut} non appena avrà l’accesso Accessibilità."
@@ -1231,7 +1235,7 @@
     }
   },
   "keepAwake": {
-    "description": "Mentre un agente di programmazione lavora su questo computer, il computer non va in stop quando è inattivo, così le attività lunghe continuano. Lo schermo può comunque spegnersi. Un portatile Mac va comunque in stop quando chiudi il coperchio.",
+    "description": "Mentre un agente di programmazione lavora su questo computer, il computer non va in stop quando è inattivo, così le attività lunghe continuano. Lo schermo può comunque spegnersi. Un portatile può comunque andare in stop quando chiudi il coperchio.",
     "enabled": "Mantieni attivo questo computer mentre gli agenti lavorano",
     "errorSave": "Non è stato possibile salvare questa impostazione. Riprova.",
     "onBattery": "Anche a batteria",
@@ -1303,14 +1307,16 @@
     "unusable": "Non utilizzabile"
   },
   "notification": {
-    "activityStoppedKeychainBody": "Il Portachiavi non ha risposto in tempo. Attività riprende a registrare non appena risponde.",
+    "activityStoppedKeychainBodyMac": "Il Portachiavi non ha risposto in tempo. Attività riprende a registrare non appena risponde.",
+    "activityStoppedKeychainBodyPc": "L’archivio delle password di questo computer non ha risposto in tempo. Attività riprende a registrare non appena risponde.",
     "activityStoppedNotAvailableBody": "Attività non è attivata per questo account. Attivala in stella in Impostazioni › Account › Funzionalità beta; richiede Tempi e fatturazione. Ciò che è stato registrato resta su questo computer.",
     "activityStoppedNotConfirmedBody": "stella non è stata raggiungibile dall’avvio dell’app. Attività riprende a registrare non appena possibile.",
     "activityStoppedPolicyBody": "Il tuo studio ha disattivato Attività su questo computer. Ciò che è stato registrato resta su questo computer.",
     "activityStoppedReconnectBody": "Riconnettiti al tuo account stella per continuare a registrare.",
     "activityStoppedSamplerStalledBody": "Attività ha smesso di registrare. Riavvia stella per riprendere la registrazione.",
     "activityStoppedSignedOutBody": "Accedi di nuovo al tuo account stella per continuare a registrare.",
-    "activityStoppedStoreKeyBody": "Il Portachiavi non ha fornito a stella la chiave dell’attività salvata. Apri Attività per vedere cosa puoi fare.",
+    "activityStoppedStoreKeyBodyMac": "Il Portachiavi non ha fornito a stella la chiave dell’attività salvata. Apri Attività per vedere cosa puoi fare.",
+    "activityStoppedStoreKeyBodyPc": "L’archivio delle password di questo computer non ha fornito a stella la chiave dell’attività salvata. Apri Attività per vedere cosa puoi fare.",
     "activityStoppedStoreUnreadableBody": "L’attività salvata su questo computer non può essere letta. Apri Attività per vedere cosa puoi fare.",
     "activityStoppedTitle": "Attività ha smesso di registrare",
     "checkpointDelayedBody": "{fileName}: le tue modifiche sono salvate su questo computer. stella proverà di nuovo a sincronizzarle",
@@ -1350,7 +1356,8 @@
         "browsers": "Attività lo chiede separatamente per ogni browser.",
         "choiceNotes": {
           "appNamesOnly": "Ad esempio Microsoft Word",
-          "withDetails": "Ad esempio Rinnovo locazione.docx; su Mac, anche la cartella del documento"
+          "withDetailsMac": "Ad esempio Rinnovo locazione.docx e la cartella del documento",
+          "withDetailsPc": "Ad esempio Rinnovo locazione.docx"
         },
         "choices": {
           "appNamesOnly": "Solo nomi delle app",
@@ -1634,6 +1641,7 @@
     "managed": "La tua organizzazione ha disattivato la cronologia degli appunti.",
     "needsModifier": "Aggiungi {modifiers} così la scorciatoia non digita solo una lettera.",
     "recording": "Premi la nuova scorciatoia. Esc annulla.",
+    "reservedByWindows": "Windows riserva a sé le scorciatoie con il tasto Windows. Usa Ctrl o Alt.",
     "reset": "Ripristina {shortcut}",
     "same": "Questa è già la tua scorciatoia.",
     "saving": "Salvataggio della scorciatoia…",
@@ -1643,8 +1651,7 @@
     "unavailable": "Un’altra app usa {shortcut}, quindi non apre gli appunti. Scegli un’altra scorciatoia.",
     "unsupportedKey": "Questo tasto non può far parte di una scorciatoia. Prova una lettera, un numero o un tasto funzione.",
     "use": "Usa {shortcut}",
-    "waiting": "In attesa dei tasti…",
-    "windowsKeyReserved": "Windows riserva a sé le scorciatoie con il tasto Windows. Usa Ctrl o Alt."
+    "waiting": "In attesa dei tasti…"
   },
   "signingCertificates": {
     "expired": "Scaduto",
@@ -1662,7 +1669,7 @@
     "notice": {
       "action_failed": "Operazione non riuscita. Riprova.",
       "missing": "Questo file non esiste più. Scegli di nuovo il file del driver.",
-      "needs_update": "Questo driver non funziona con il processore di questo Mac. Installa la sua versione più recente.",
+      "needs_update": "Questo driver non funziona con il processore di questo computer. Installa la sua versione più recente.",
       "not_a_library": "Questo file non è un driver per smart card. Scegli il file PKCS #11 del fornitore della tua carta."
     },
     "remove": "Rimuovi",
@@ -1841,7 +1848,8 @@
     "activityRecording": "Attività: registrazione in corso · {hours} h oggi",
     "activityRestart": "Riavvia stella",
     "activityResume": "Riprendi registrazione",
-    "activityStoppedKeychain": "Attività: interrotta · Portachiavi non risponde",
+    "activityStoppedKeychainMac": "Attività: interrotta · Portachiavi non risponde",
+    "activityStoppedKeychainPc": "Attività: interrotta · L’archivio delle password non risponde",
     "activityStoppedNotAvailable": "Attività: interrotta · Attivala nelle Funzionalità beta di stella",
     "activityStoppedNotConfirmed": "Attività: interrotta · stella non ancora raggiunta",
     "activityStoppedPolicy": "Attività: interrotta · Disattivata dal tuo studio",

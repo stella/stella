@@ -172,7 +172,8 @@
         "app": "Welche App im Vordergrund ist, alle paar Sekunden",
         "browserTitles": "Tabtitel und Website-Domains, nur in freigegebenen Browsern",
         "calls": "Zeit in Anrufen, solange Sie es nicht abschalten",
-        "details": "Fenstertitel und auf dem Mac der vollständige Pfad jedes geöffneten Dokuments samt Ordnern, nur wenn Sie das wählen"
+        "detailsMac": "Fenstertitel und der vollständige Pfad jedes geöffneten Dokuments samt Ordnern, nur wenn Sie das wählen",
+        "detailsPc": "Fenstertitel, nur wenn Sie das wählen"
       },
       "recordedTitle": "Was aufgezeichnet wird",
       "sent": {
@@ -393,7 +394,8 @@
     "sliversNote": "Außerdem in diesem Zeitraum: {apps}, ohne Akte",
     "stopReason": {
       "blockedByPolicy": "Von Ihrer Organisation deaktiviert",
-      "keychainNotAnswering": "Schlüsselbund antwortet nicht",
+      "keychainNotAnsweringMac": "Schlüsselbund antwortet nicht",
+      "keychainNotAnsweringPc": "Passwortspeicher antwortet nicht",
       "notAvailable": "Für dieses Konto nicht verfügbar",
       "notConfirmed": "stella noch nicht erreicht",
       "reconnectNeeded": "Erneute Verbindung nötig",
@@ -579,8 +581,8 @@
     "imageTextCopy": "Text kopieren",
     "imageTextFailed": "Der Text konnte nicht kopiert werden. Versuchen Sie es erneut.",
     "imageTextNotFound": "In diesem Bild wurde kein Text gefunden.",
-    "imageTextOpenSettings": "Windows-Einstellungen öffnen",
-    "imageTextPackMissing": "In Windows fehlt die Texterkennung für diese Sprache: {language}.",
+    "imageTextOpenSettingsWindows": "Windows-Einstellungen öffnen",
+    "imageTextPackMissingWindows": "In Windows fehlt die Texterkennung für diese Sprache: {language}.",
     "imageTextReading": "Bild wird gelesen…",
     "imageTextReadingSlow": "Wird noch gelesen. Beim ersten Mal kann es bis zu einer Minute dauern.",
     "italic": "Kursiv",
@@ -652,7 +654,8 @@
     "registryErrorCopy": "Das Ergebnis konnte nicht kopiert werden. Versuchen Sie es erneut.",
     "registryErrorDisconnect": "Ihr Konto konnte nicht getrennt werden. Versuchen Sie es erneut.",
     "registryErrorFormat": "Das Ergebnisformat konnte nicht geändert werden. Versuchen Sie es erneut.",
-    "registryErrorKeychain": "stella desktop konnte das getrennte Konto nicht aus dem Schlüsselbund entfernen. Versuchen Sie es erneut.",
+    "registryErrorKeychainMac": "stella desktop konnte das getrennte Konto nicht aus dem Schlüsselbund entfernen. Versuchen Sie es erneut.",
+    "registryErrorKeychainPc": "stella desktop konnte das getrennte Konto nicht aus dem Passwortspeicher dieses Computers entfernen. Versuchen Sie es erneut.",
     "registryErrorRole": "Ihre Rolle umfasst keine Registersuche. Bitten Sie einen Administrator Ihrer Organisation um Zugriff.",
     "registryErrorSearch": "Die Registersuche hat nicht funktioniert. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
     "registryErrorSetDefaultFormat": "Das Standardformat konnte nicht gespeichert werden. Versuchen Sie es erneut.",
@@ -769,7 +772,7 @@
     "pdfSignDetails": "Details",
     "pdfSignDownloadDriver": "Treiber herunterladen",
     "pdfSignDriverMissing": "Eine Karte im Kartenleser braucht den {vendor}-Treiber, der nicht installiert ist. Installieren Sie ihn, um mit dieser Karte zu signieren.",
-    "pdfSignDriverNeedsUpdate": "Der installierte {vendor}-Treiber läuft nicht auf dem Prozessor dieses Macs. Installieren Sie die aktuelle Version, um mit dieser Karte zu signieren.",
+    "pdfSignDriverNeedsUpdate": "Der installierte {vendor}-Treiber läuft nicht auf dem Prozessor dieses Computers. Installieren Sie die aktuelle Version, um mit dieser Karte zu signieren.",
     "pdfSignErrorCode": "Fehlercode: {code}",
     "pdfSignErrors": {
       "authenticationRequired": "Ihr Schlüsselbund benötigt Ihre Erlaubnis für dieses Zertifikat. Versuchen Sie es erneut und erlauben Sie den Zugriff.",
@@ -1005,7 +1008,8 @@
       "cloudTranscription": "stella KI konnte dieses Diktat nicht umwandeln, und das Sprachmodell ist nicht auf diesem Computer. Versuchen Sie es erneut, oder wählen Sie bei „Umwandeln mit“ die Option „Diesem Computer“ und laden Sie das Modell herunter.",
       "focusChanged": "Sie haben zu einer anderen App gewechselt, bevor der Text fertig war, daher wurde nichts eingegeben. Versuchen Sie es erneut.",
       "focusUnconfirmed": "stella konnte nicht feststellen, welche App den Fokus hat, daher wurde nichts eingegeben. Versuchen Sie es erneut.",
-      "microphone": "stella kann Ihr Mikrofon nicht hören. Prüfen Sie den Mikrofonzugriff in den Systemeinstellungen.",
+      "microphoneMac": "stella kann Ihr Mikrofon nicht hören. Prüfen Sie den Mikrofonzugriff in den Systemeinstellungen.",
+      "microphonePc": "stella kann Ihr Mikrofon nicht hören. Prüfen Sie den Mikrofonzugriff in den Windows-Einstellungen.",
       "modelMissing": "Laden Sie zuerst das Sprachmodell herunter.",
       "nothingHeard": "stella hat keine Sprache gehört. Prüfen Sie das Eingabegerät in den Ton-Einstellungen.",
       "passwordField": "Ein Passwortfeld ist ausgewählt, daher wurde das Diktat weder behalten noch eingegeben.",
@@ -1047,7 +1051,7 @@
       "description": "Andere Kurzbefehle mit dieser Taste funktionieren weiterhin.",
       "openKeyboardSettings": "Tastatur-Einstellungen öffnen",
       "right": "{key} rechts",
-      "systemResponds": "macOS nutzt {shortcut} ebenfalls, etwa für Emojis. Stellen Sie die Taste in den Tastatur-Einstellungen auf „Keine Aktion“.",
+      "systemRespondsMac": "macOS nutzt {shortcut} ebenfalls, etwa für Emojis. Stellen Sie die Taste in den Tastatur-Einstellungen auf „Keine Aktion“.",
       "title": "Taste zum Halten",
       "unavailable": "stella kann {shortcut} auf diesem Computer nicht erkennen. Wählen Sie eine andere Taste.",
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."
@@ -1231,7 +1235,7 @@
     }
   },
   "keepAwake": {
-    "description": "Solange ein Coding-Agent auf diesem Computer arbeitet, geht er bei Inaktivität nicht in den Ruhezustand, damit lange Aufgaben weiterlaufen. Der Bildschirm kann sich weiterhin ausschalten. Ein Mac-Notebook schläft trotzdem ein, wenn Sie den Deckel schließen.",
+    "description": "Solange ein Coding-Agent auf diesem Computer arbeitet, geht er bei Inaktivität nicht in den Ruhezustand, damit lange Aufgaben weiterlaufen. Der Bildschirm kann sich weiterhin ausschalten. Ein Notebook kann trotzdem in den Ruhezustand gehen, wenn Sie den Deckel schließen.",
     "enabled": "Diesen Computer wach halten, während Agenten arbeiten",
     "errorSave": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
     "onBattery": "Auch im Akkubetrieb",
@@ -1303,14 +1307,16 @@
     "unusable": "Nicht nutzbar"
   },
   "notification": {
-    "activityStoppedKeychainBody": "Der Schlüsselbund hat nicht rechtzeitig geantwortet. Aktivität zeichnet wieder auf, sobald er antwortet.",
+    "activityStoppedKeychainBodyMac": "Der Schlüsselbund hat nicht rechtzeitig geantwortet. Aktivität zeichnet wieder auf, sobald er antwortet.",
+    "activityStoppedKeychainBodyPc": "Der Passwortspeicher dieses Computers hat nicht rechtzeitig geantwortet. Aktivität zeichnet wieder auf, sobald er antwortet.",
     "activityStoppedNotAvailableBody": "Aktivität ist für dieses Konto nicht eingeschaltet. Schalten Sie sie in stella unter Einstellungen › Konto › Beta-Funktionen ein; sie setzt Zeit & Abrechnung voraus. Bisherige Aufzeichnungen bleiben auf diesem Computer.",
     "activityStoppedNotConfirmedBody": "Seit dem Start konnte stella nicht erreicht werden. Aktivität zeichnet wieder auf, sobald das gelingt.",
     "activityStoppedPolicyBody": "Ihre Organisation hat Aktivität auf diesem Computer deaktiviert. Bisherige Aufzeichnungen bleiben auf diesem Computer.",
     "activityStoppedReconnectBody": "Verbinden Sie Ihr stella-Konto erneut, damit die Aufzeichnung weiterläuft.",
     "activityStoppedSamplerStalledBody": "Die Aktivitätsaufzeichnung wurde unterbrochen. Starten Sie stella neu, um sie fortzusetzen.",
     "activityStoppedSignedOutBody": "Melden Sie sich erneut bei Ihrem stella-Konto an, damit die Aufzeichnung weiterläuft.",
-    "activityStoppedStoreKeyBody": "Der Schlüsselbund hat stella den Schlüssel für die gespeicherte Aktivität nicht gegeben. Öffnen Sie Aktivität, um zu sehen, was Sie tun können.",
+    "activityStoppedStoreKeyBodyMac": "Der Schlüsselbund hat stella den Schlüssel für die gespeicherte Aktivität nicht gegeben. Öffnen Sie Aktivität, um zu sehen, was Sie tun können.",
+    "activityStoppedStoreKeyBodyPc": "Der Passwortspeicher dieses Computers hat stella den Schlüssel für die gespeicherte Aktivität nicht gegeben. Öffnen Sie Aktivität, um zu sehen, was Sie tun können.",
     "activityStoppedStoreUnreadableBody": "Die gespeicherte Aktivität auf diesem Computer kann nicht gelesen werden. Öffnen Sie Aktivität, um zu sehen, was Sie tun können.",
     "activityStoppedTitle": "Aktivität zeichnet nicht mehr auf",
     "checkpointDelayedBody": "{fileName}: Ihre Änderungen sind auf diesem Computer gespeichert. stella versucht erneut, sie zu synchronisieren",
@@ -1350,7 +1356,8 @@
         "browsers": "Aktivität fragt für jeden Browser einzeln.",
         "choiceNotes": {
           "appNamesOnly": "Etwa Microsoft Word",
-          "withDetails": "Etwa Verlängerung Mietvertrag.docx; auf dem Mac auch der Ordner des Dokuments"
+          "withDetailsMac": "Etwa Verlängerung Mietvertrag.docx und der Ordner des Dokuments",
+          "withDetailsPc": "Etwa Verlängerung Mietvertrag.docx"
         },
         "choices": {
           "appNamesOnly": "Nur App-Namen",
@@ -1634,6 +1641,7 @@
     "managed": "Ihre Organisation hat den Zwischenablageverlauf deaktiviert.",
     "needsModifier": "Fügen Sie {modifiers} hinzu, damit das Tastenkürzel nicht nur einen Buchstaben tippt.",
     "recording": "Drücken Sie das neue Tastenkürzel. Esc bricht ab.",
+    "reservedByWindows": "Windows behält Tastenkürzel mit der Windows-Taste für sich. Verwenden Sie Strg oder Alt.",
     "reset": "Auf {shortcut} zurücksetzen",
     "same": "Das ist bereits Ihr Tastenkürzel.",
     "saving": "Tastenkürzel wird gespeichert…",
@@ -1643,8 +1651,7 @@
     "unavailable": "Eine andere App verwendet {shortcut}, daher öffnet es die Zwischenablage nicht. Wählen Sie ein anderes Tastenkürzel.",
     "unsupportedKey": "Diese Taste kann nicht Teil eines Tastenkürzels sein. Versuchen Sie einen Buchstaben, eine Zahl oder eine Funktionstaste.",
     "use": "{shortcut} verwenden",
-    "waiting": "Warte auf Tasten…",
-    "windowsKeyReserved": "Windows behält Tastenkürzel mit der Windows-Taste für sich. Verwenden Sie Strg oder Alt."
+    "waiting": "Warte auf Tasten…"
   },
   "signingCertificates": {
     "expired": "Abgelaufen",
@@ -1662,7 +1669,7 @@
     "notice": {
       "action_failed": "Das hat nicht funktioniert. Versuchen Sie es erneut.",
       "missing": "Diese Datei ist nicht mehr vorhanden. Wählen Sie die Treiberdatei erneut aus.",
-      "needs_update": "Dieser Treiber läuft nicht auf dem Prozessor dieses Macs. Installieren Sie seine aktuelle Version.",
+      "needs_update": "Dieser Treiber läuft nicht auf dem Prozessor dieses Computers. Installieren Sie seine aktuelle Version.",
       "not_a_library": "Diese Datei ist kein Kartentreiber. Wählen Sie die PKCS #11-Datei Ihres Kartenanbieters."
     },
     "remove": "Entfernen",
@@ -1841,7 +1848,8 @@
     "activityRecording": "Aktivität: Aufzeichnung · heute {hours} h",
     "activityRestart": "stella neu starten",
     "activityResume": "Aufzeichnung fortsetzen",
-    "activityStoppedKeychain": "Aktivität: Gestoppt · Schlüsselbund antwortet nicht",
+    "activityStoppedKeychainMac": "Aktivität: Gestoppt · Schlüsselbund antwortet nicht",
+    "activityStoppedKeychainPc": "Aktivität: Gestoppt · Passwortspeicher antwortet nicht",
     "activityStoppedNotAvailable": "Aktivität: Gestoppt · In den Beta-Funktionen von stella einschalten",
     "activityStoppedNotConfirmed": "Aktivität: Gestoppt · stella noch nicht erreicht",
     "activityStoppedPolicy": "Aktivität: Gestoppt · Von Ihrer Organisation deaktiviert",

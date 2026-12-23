@@ -157,6 +157,15 @@ export const SETTINGS_DICTATION = {
   whileDictatingOffered: ["nothing", "lower", "pause"],
 } as const satisfies DictationSettingSnapshot;
 
+/** The same on Windows, which offers other keys and acts on none of them. */
+export const SETTINGS_DICTATION_WINDOWS = {
+  ...SETTINGS_DICTATION,
+  holdKey: "combination",
+  holdKeys: ["combination", "controlWindows", "rightControl"],
+  lockGestures: "doubleTap",
+  systemRespondsToHoldKey: false,
+} as const satisfies DictationSettingSnapshot;
+
 /** The models the organization offers for cleanup besides automatic. */
 export const CLEANUP_MODELS = {
   models: [

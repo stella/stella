@@ -172,7 +172,8 @@
         "app": "Which app is in front, every few seconds",
         "browserTitles": "Tab titles and site domains, only in browsers you allow",
         "calls": "Time on calls, unless you turn it off",
-        "details": "Window titles and, on a Mac, the full path of each open document, folders included, only if you choose them"
+        "detailsMac": "Window titles and the full path of each open document, folders included, only if you choose them",
+        "detailsPc": "Window titles, only if you choose them"
       },
       "recordedTitle": "What is recorded",
       "sent": {
@@ -393,7 +394,8 @@
     "sliversNote": "Also in this period: {apps}, no matter",
     "stopReason": {
       "blockedByPolicy": "Turned off by your organization",
-      "keychainNotAnswering": "Keychain not responding",
+      "keychainNotAnsweringMac": "Keychain not responding",
+      "keychainNotAnsweringPc": "Password store not responding",
       "notAvailable": "Not available for this account",
       "notConfirmed": "stella not reached yet",
       "reconnectNeeded": "Account needs reconnecting",
@@ -579,8 +581,8 @@
     "imageTextCopy": "Copy text",
     "imageTextFailed": "The text could not be copied. Try again.",
     "imageTextNotFound": "No text found in this picture.",
-    "imageTextOpenSettings": "Open Windows settings",
-    "imageTextPackMissing": "Windows is missing text recognition for this language: {language}.",
+    "imageTextOpenSettingsWindows": "Open Windows settings",
+    "imageTextPackMissingWindows": "Windows is missing text recognition for this language: {language}.",
     "imageTextReading": "Reading the picture…",
     "imageTextReadingSlow": "Still reading. The first time can take up to a minute.",
     "italic": "Italic",
@@ -652,7 +654,8 @@
     "registryErrorCopy": "The result could not be copied. Try again.",
     "registryErrorDisconnect": "Your account could not be disconnected. Try again.",
     "registryErrorFormat": "The result format could not be changed. Try again.",
-    "registryErrorKeychain": "stella desktop couldn't remove the disconnected account from the Keychain. Try again.",
+    "registryErrorKeychainMac": "stella desktop couldn't remove the disconnected account from the Keychain. Try again.",
+    "registryErrorKeychainPc": "stella desktop couldn't remove the disconnected account from this computer’s password store. Try again.",
     "registryErrorRole": "Your role does not include registry search. Ask an administrator of your organization for access.",
     "registryErrorSearch": "The registry search did not work. Check your internet connection and try again.",
     "registryErrorSetDefaultFormat": "The default format could not be saved. Try again.",
@@ -769,7 +772,7 @@
     "pdfSignDetails": "Details",
     "pdfSignDownloadDriver": "Download driver",
     "pdfSignDriverMissing": "A card in a reader needs the {vendor} driver, which is not installed. Install it to sign with that card.",
-    "pdfSignDriverNeedsUpdate": "The installed {vendor} driver does not run on this Mac's processor. Install its current version to sign with that card.",
+    "pdfSignDriverNeedsUpdate": "The installed {vendor} driver does not run on this computer's processor. Install its current version to sign with that card.",
     "pdfSignErrorCode": "Error code: {code}",
     "pdfSignErrors": {
       "authenticationRequired": "Your keychain needs you to allow access to this certificate. Try again and allow access when asked.",
@@ -1005,7 +1008,8 @@
       "cloudTranscription": "stella AI could not transcribe this dictation, and the speech model is not on this computer. Try again, or set “Transcribe with” to “This computer” and download the model.",
       "focusChanged": "You switched to another app before the text was ready, so nothing was typed. Try again.",
       "focusUnconfirmed": "stella could not confirm which app has focus, so nothing was typed. Try again.",
-      "microphone": "stella could not hear your microphone. Check Microphone access in System Settings.",
+      "microphoneMac": "stella could not hear your microphone. Check Microphone access in System Settings.",
+      "microphonePc": "stella could not hear your microphone. Check microphone access in Windows Settings.",
       "modelMissing": "Download the speech model first.",
       "nothingHeard": "stella did not hear any speech. Check the input device in Sound settings.",
       "passwordField": "A password field has focus, so the dictation was not kept or typed.",
@@ -1047,7 +1051,7 @@
       "description": "Other shortcuts that use this key still work.",
       "openKeyboardSettings": "Open Keyboard settings",
       "right": "Right {key}",
-      "systemResponds": "macOS uses {shortcut} too, for example for emoji. Set it to “Do Nothing” in Keyboard settings.",
+      "systemRespondsMac": "macOS uses {shortcut} too, for example for emoji. Set it to “Do Nothing” in Keyboard settings.",
       "title": "Key to hold",
       "unavailable": "stella cannot watch {shortcut} on this computer. Choose another key.",
       "waiting": "stella notices {shortcut} once it has Accessibility access."
@@ -1231,7 +1235,7 @@
     }
   },
   "keepAwake": {
-    "description": "While a coding agent works on this computer, it does not go to sleep when left idle, so long tasks keep running. The display can still turn off. A Mac laptop still sleeps when you close its lid.",
+    "description": "While a coding agent works on this computer, it does not go to sleep when left idle, so long tasks keep running. The display can still turn off. A laptop may still go to sleep when you close its lid.",
     "enabled": "Keep this computer awake while agents work",
     "errorSave": "Could not save this setting. Try again.",
     "onBattery": "Also on battery",
@@ -1303,14 +1307,16 @@
     "unusable": "Not usable"
   },
   "notification": {
-    "activityStoppedKeychainBody": "The keychain did not respond in time. Activity records again as soon as it does.",
+    "activityStoppedKeychainBodyMac": "The keychain did not respond in time. Activity records again as soon as it does.",
+    "activityStoppedKeychainBodyPc": "This computer’s password store did not respond in time. Activity records again as soon as it does.",
     "activityStoppedNotAvailableBody": "Activity is not turned on for this account. Turn it on in stella under Settings › Account › Beta Features; it needs Time & Billing. What was recorded stays on this computer.",
     "activityStoppedNotConfirmedBody": "stella could not be reached since the app started. Activity records again as soon as it can.",
     "activityStoppedPolicyBody": "Your organization turned off Activity on this computer. What was recorded stays on this computer.",
     "activityStoppedReconnectBody": "Reconnect to your stella account to keep recording.",
     "activityStoppedSamplerStalledBody": "Activity stopped recording. Restart stella to resume recording.",
     "activityStoppedSignedOutBody": "Sign in to your stella account again to keep recording.",
-    "activityStoppedStoreKeyBody": "The keychain did not give stella the key to saved activity. Open Activity to see what you can do.",
+    "activityStoppedStoreKeyBodyMac": "The keychain did not give stella the key to saved activity. Open Activity to see what you can do.",
+    "activityStoppedStoreKeyBodyPc": "This computer’s password store did not give stella the key to saved activity. Open Activity to see what you can do.",
     "activityStoppedStoreUnreadableBody": "Saved activity on this computer cannot be read. Open Activity to see what you can do.",
     "activityStoppedTitle": "Activity stopped recording",
     "checkpointDelayedBody": "{fileName}: Your changes are saved on this computer. stella will try to sync them again",
@@ -1350,7 +1356,8 @@
         "browsers": "Activity asks about each browser separately.",
         "choiceNotes": {
           "appNamesOnly": "Such as Microsoft Word",
-          "withDetails": "Such as Lease renewal.docx; on a Mac, also the document’s folder"
+          "withDetailsMac": "Such as Lease renewal.docx, and the document’s folder",
+          "withDetailsPc": "Such as Lease renewal.docx"
         },
         "choices": {
           "appNamesOnly": "App names only",
@@ -1634,6 +1641,7 @@
     "managed": "Your organization has turned off clipboard history.",
     "needsModifier": "Add {modifiers} so the shortcut does not just type a letter.",
     "recording": "Press the new shortcut. Esc cancels.",
+    "reservedByWindows": "Windows keeps shortcuts with the Windows key for itself. Use Ctrl or Alt.",
     "reset": "Reset to {shortcut}",
     "same": "That is already your shortcut.",
     "saving": "Saving the shortcut…",
@@ -1643,8 +1651,7 @@
     "unavailable": "Another app uses {shortcut}, so it does not open the clipboard. Choose another shortcut.",
     "unsupportedKey": "That key cannot be part of a shortcut. Try a letter, a number or a function key.",
     "use": "Use {shortcut}",
-    "waiting": "Waiting for keys…",
-    "windowsKeyReserved": "Windows keeps shortcuts with the Windows key for itself. Use Ctrl or Alt."
+    "waiting": "Waiting for keys…"
   },
   "signingCertificates": {
     "expired": "Expired",
@@ -1662,7 +1669,7 @@
     "notice": {
       "action_failed": "That did not work. Try again.",
       "missing": "This file is gone. Choose the driver file again.",
-      "needs_update": "This driver does not run on this Mac's processor. Install its current version.",
+      "needs_update": "This driver does not run on this computer's processor. Install its current version.",
       "not_a_library": "This file is not a card driver. Choose the PKCS #11 file from your card provider."
     },
     "remove": "Remove",
@@ -1841,7 +1848,8 @@
     "activityRecording": "Activity: Recording · {hours} h today",
     "activityRestart": "Restart stella",
     "activityResume": "Resume recording",
-    "activityStoppedKeychain": "Activity: Stopped · Keychain not responding",
+    "activityStoppedKeychainMac": "Activity: Stopped · Keychain not responding",
+    "activityStoppedKeychainPc": "Activity: Stopped · Password store not responding",
     "activityStoppedNotAvailable": "Activity: Stopped · Turn it on in stella Beta Features",
     "activityStoppedNotConfirmed": "Activity: Stopped · stella not reached yet",
     "activityStoppedPolicy": "Activity: Stopped · Turned off by your organization",

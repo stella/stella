@@ -7,6 +7,7 @@ import {
   ONBOARDING_SCREENS,
   openOnboardingWindow,
   unexpectedNativeCalls,
+  wordingForAnotherSystem,
 } from "./desktop-window-harness";
 import {
   CONNECTED_ACCOUNT,
@@ -508,3 +509,22 @@ test("an account that could not be read is said so and read again on request", a
     main.getByText(CONNECTED_ACCOUNT.name, { exact: true }),
   ).toBeVisible();
 });
+
+for (const [platform, details] of [
+  ["mac", en.activity.disclosure.recorded.detailsMac],
+  ["windows", en.activity.disclosure.recorded.detailsPc],
+] as const) {
+  test(`what Activity records is told in the words of the system it runs on (${platform})`, async ({
+    page,
+  }) => {
+    await openOnboardingWindow(page, screenOf("activity"), {
+      ...ENGLISH,
+      platform,
+    });
+    await page
+      .getByRole("button", { name: en.onboarding.activityDisclosureTitle })
+      .click();
+    await expect(page.getByText(details, { exact: true })).toBeVisible();
+    expect(await wordingForAnotherSystem(page, platform)).toEqual([]);
+  });
+}

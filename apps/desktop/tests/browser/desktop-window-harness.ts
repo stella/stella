@@ -22,6 +22,7 @@ import {
   DICTATION_NOTICE_SIZE,
 } from "../desktop-window-sizes";
 import type { DesktopWindowSize } from "../desktop-window-sizes";
+import { linesForAnotherSystem } from "../system-wording";
 import {
   ACCOUNT,
   ACTIVITY_SETTINGS,
@@ -34,6 +35,7 @@ import {
   MICROPHONES,
   PERMISSIONS,
   SETTINGS_DICTATION,
+  SETTINGS_DICTATION_WINDOWS,
   SETUP_PERMISSIONS,
   SHORTCUT,
   SIGNING_CERTIFICATES,
@@ -50,6 +52,12 @@ import {
  * app entry, the native side answers from fixed, realistic snapshots, and
  * the viewport is the window's native size.
  */
+
+/** The lines on screen written for the users of another system. */
+export const wordingForAnotherSystem = async (
+  page: Page,
+  platform: DesktopTestPlatform,
+) => linesForAnotherSystem(await page.locator("body").innerText(), platform);
 
 /** The platform decides copy, title-bar insets and modifier order. */
 export const DESKTOP_USER_AGENTS = {
@@ -656,7 +664,10 @@ export const openSettingsWindow = async (
       appState: APP_STATE,
       cleanupModels: CLEANUP_MODELS,
       cloudModels: CLOUD_MODELS,
-      dictation: SETTINGS_DICTATION,
+      dictation:
+        options.platform === "windows"
+          ? SETTINGS_DICTATION_WINDOWS
+          : SETTINGS_DICTATION,
       language: options.language,
       microphones: MICROPHONES,
       onboarding: null,
