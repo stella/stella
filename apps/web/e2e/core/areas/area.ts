@@ -42,14 +42,17 @@ export type WriteKinds = Readonly<Record<string, WriteKind>>;
 export type AskKinds = Readonly<Record<string, AskKind>>;
 export type ReadKinds = Readonly<Record<string, ReadKind>>;
 
+type AreaTags = Readonly<Record<string, `@core-${string}`>>;
+
 /**
  * The journeys of one area and the evidence only they need. The order of
  * `required` is checked where the areas meet, in `workflows.ts`, so a journey
- * may use a kind that another area registers.
+ * may use a kind that another area registers. `required` names exactly the
+ * area's own tags: any other key could replace another journey's evidence.
  */
-export type WorkflowArea = {
-  tags: Readonly<Record<string, `@core-${string}`>>;
-  required: Readonly<Record<string, readonly string[]>>;
+export type WorkflowArea<Tags extends AreaTags = AreaTags> = {
+  tags: Tags;
+  required: Readonly<Record<Tags[keyof Tags], readonly string[]>>;
   writes: WriteKinds;
   asks: AskKinds;
   reads: ReadKinds;
