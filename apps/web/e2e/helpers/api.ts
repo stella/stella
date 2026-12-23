@@ -119,6 +119,21 @@ export const apiPost = async <T = unknown>(
     return { response, value: (await response.json()) as T };
   });
 
+/** The status of a change that the caller expects to be refused. */
+export const apiPatchStatus = async (
+  request: APIRequestContext,
+  path: string,
+  body: Json,
+): Promise<number> => {
+  const response = await request.patch(url(path), {
+    data: body,
+    timeout: API_REQUEST_TIMEOUT_MS,
+  });
+  const status = response.status();
+  await response.dispose();
+  return status;
+};
+
 export const apiDelete = async (
   request: APIRequestContext,
   path: string,

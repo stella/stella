@@ -19,6 +19,11 @@ type WriteKind = {
   body?: v.GenericSchema<unknown, Record<string, string | undefined>>;
   /** The new object's identifier, taken from the response. */
   creates?: { target: string; id: v.GenericSchema<unknown, string> };
+  /**
+   * A batch answers 200 even when it refuses an entry. The write counts only
+   * when `results` gives the bound entry this status.
+   */
+  moves?: { target: string; status: string };
 };
 
 /**
