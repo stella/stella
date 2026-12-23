@@ -42,6 +42,11 @@ export default {
           "Playwright reads the text of a downloaded invoice to compare it with the stored one.",
       },
       {
+        path: "apps/web/e2e/helpers/pdf.ts",
+        reason:
+          "Playwright reads page rotations and text back from the PDFs a journey saved.",
+      },
+      {
         path: "apps/web/e2e/specs/pdf-save-and-sign.spec.ts",
         reason:
           "Playwright reopens the downloaded version to verify page rotations before signing.",
