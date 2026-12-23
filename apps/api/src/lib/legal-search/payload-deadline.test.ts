@@ -23,6 +23,7 @@ import {
 import { createStoredRawS3Reader } from "@/api/lib/legal-search/stored-raw";
 import { LIMITS } from "@/api/lib/limits";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const TEXT = "Rozsudok v mene Slovenskej republiky.";
 
@@ -143,7 +144,7 @@ test("work left behind by an ended deadline may wait again", async () => {
           expect(refusePayloadDeadlineWait()).not.toBeNull();
           await Promise.resolve();
         },
-        { label: "refused", timeoutMs: 1000 },
+        { label: "refused", timeoutMs: HAPPY_PATH_TIMEOUT_MS },
       ),
     ),
   ).toMatchObject({ _tag: "PayloadDeadlineWaitError" });
@@ -152,7 +153,7 @@ test("work left behind by an ended deadline may wait again", async () => {
       late = ended.promise.then(() => refusePayloadDeadlineWait());
       await Promise.resolve();
     },
-    { label: "left behind", timeoutMs: 1000 },
+    { label: "left behind", timeoutMs: HAPPY_PATH_TIMEOUT_MS },
   );
   ended.resolve(undefined);
   expect(await late).toBeNull();
@@ -162,7 +163,7 @@ test("work left behind by an ended deadline may wait again", async () => {
       expect(runInProcessScope(refusePayloadDeadlineWait)).toBeNull();
       await Promise.resolve();
     },
-    { label: "process work", timeoutMs: 1000 },
+    { label: "process work", timeoutMs: HAPPY_PATH_TIMEOUT_MS },
   );
 });
 
