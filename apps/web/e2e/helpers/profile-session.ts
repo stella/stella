@@ -25,7 +25,7 @@ export const createProfileTestSession = async ({
 }: CreateProfileTestSessionOptions): Promise<{
   cleanup: () => Promise<void>;
 }> => {
-  const { api, email, organizationId, cleanup } =
+  const { api, email, organizationId, cleanup, rollBack } =
     await createTemporaryOrganization({ label, webUrl });
 
   try {
@@ -57,7 +57,6 @@ export const createProfileTestSession = async ({
 
     return { cleanup };
   } catch (error) {
-    await cleanup();
-    throw error;
+    return await rollBack(error);
   }
 };

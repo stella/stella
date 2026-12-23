@@ -1,5 +1,6 @@
 import type { APIRequestContext } from "@playwright/test";
 import { request as playwrightRequest } from "@playwright/test";
+import { Result } from "better-result";
 import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
@@ -62,6 +63,8 @@ export type TemporaryOrganization = {
   addMember: (label: string) => Promise<APIRequestContext>;
   /** Deletes the organization with everything in it, then its users. */
   cleanup: () => Promise<void>;
+  /** Removes what a failed setup left behind, then throws its error. */
+  rollBack: (setupError: unknown) => Promise<never>;
 };
 
 /** An organization with a new owner, for one test alone. */
@@ -102,6 +105,38 @@ export const createTemporaryOrganization = async ({
   };
 
   let organizationId: string | undefined;
+  // Deletes without the audit export, which needs a worker the failed setup
+  // may not have had. Each step runs whatever the one before it answered.
+  const rollBack = async (setupError: unknown): Promise<never> => {
+    const failures: string[] = [];
+    const attempt = async (step: () => Promise<void>) => {
+      const done = await Result.tryPromise(step);
+      if (Result.isError(done)) {
+        failures.push(String(done.error.cause));
+      }
+    };
+    const owner = users.at(0);
+    if (owner !== undefined && organizationId !== undefined) {
+      await attempt(async () => {
+        const deleted = await owner.api.post(
+          `${E2E_API_ORIGIN}/api/auth/organization/delete`,
+          { data: { organizationId } },
+        );
+        expect(deleted.ok(), await deleted.text()).toBe(true);
+      });
+    }
+    for (const { api, email } of users) {
+      await attempt(async () => await deleteTemporaryUser(api, email));
+    }
+    await attempt(dispose);
+    if (failures.length === 0) {
+      throw setupError;
+    }
+    throw new Error(
+      `${String(setupError)}\nIts rollback left data behind: ${failures.join("; ")}`,
+      { cause: setupError },
+    );
+  };
   try {
     const { api, email } = await signUp(label);
     const organization = await api.post(`${E2E_API_ORIGIN}/v1/organizations`, {
@@ -155,20 +190,9 @@ export const createTemporaryOrganization = async ({
           await dispose();
         }
       },
+      rollBack,
     };
   } catch (error) {
-    try {
-      if (organizationId !== undefined) {
-        await users
-          .at(0)
-          ?.api.post(`${E2E_API_ORIGIN}/api/auth/organization/delete`, {
-            data: { organizationId },
-          });
-      }
-      await deleteUsers();
-    } finally {
-      await dispose();
-    }
-    throw error;
+    return await rollBack(error);
   }
 };
