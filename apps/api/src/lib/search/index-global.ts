@@ -936,15 +936,15 @@ const readGlobalSearch = async (
     selectedWorkspaceIds,
   });
 
-  // The page is ranked first; the editor, the file it opens and the headline
-  // are read for its rows only. The lateral `LIMIT`s keep those reads a lookup
-  // per row: a plain join lets the planner scan every entity instead.
+  // The page is ranked first; the matter's name, the editor, the file it opens
+  // and the headline are read for its rows only. The subquery and the lateral
+  // `LIMIT`s keep those reads a lookup per row: a plain join lets the planner
+  // scan every matter or entity instead.
   const rankedDocuments = sql`
     SELECT
       sd.entity_id,
       sd.organization_id,
       sd.workspace_id,
-      w.name AS workspace_name,
       sd.kind,
       sd.title,
       sd.searchable_text,
@@ -952,7 +952,6 @@ const readGlobalSearch = async (
       ${searchTier(sql`sd.title`)},
       ${searchScore({ tsv: sql`sd.tsv`, updatedAt: sql`sd.updated_at` })}
     FROM search_documents sd
-    JOIN workspaces w ON w.id = sd.workspace_id
     ${sqlWhen(
       restrictToEntities,
       () => sql`
@@ -989,7 +988,8 @@ const readGlobalSearch = async (
       SELECT
         sd.entity_id AS id,
         sd.workspace_id,
-        sd.workspace_name,
+        (SELECT w.name FROM workspaces w WHERE w.id = sd.workspace_id)
+          AS workspace_name,
         sd.kind AS type,
         sd.title,
         e.parent_id,
@@ -1123,7 +1123,8 @@ const readGlobalSearch = async (
       SELECT
         t.id AS id,
         t.workspace_id,
-        w.name AS workspace_name,
+        (SELECT w.name FROM workspaces w WHERE w.id = t.workspace_id)
+          AS workspace_name,
         t.title,
         t.title_source,
         t.generation_provenance,
@@ -1152,7 +1153,6 @@ const readGlobalSearch = async (
         t.updated_at
       FROM chat_thread_search_documents cst
       JOIN chat_threads t ON t.id = cst.thread_id
-      LEFT JOIN workspaces w ON w.id = t.workspace_id
       WHERE TRUE
         AND ${chatScope}
         AND cst.preview_generation =

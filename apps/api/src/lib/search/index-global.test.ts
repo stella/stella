@@ -415,7 +415,7 @@ describe("global search SQL scope", () => {
         const compiled = dialect.sqlToQuery(query);
         if (
           compiled.sql.includes("FROM search_documents sd") &&
-          compiled.sql.includes("JOIN workspaces w")
+          compiled.sql.includes("AS file_field_id")
         ) {
           return [
             {
