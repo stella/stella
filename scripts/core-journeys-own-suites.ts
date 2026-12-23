@@ -67,6 +67,13 @@ export const ownSuiteResult = ({
     };
   }
   const { conclusion, html_url: url, status } = newest;
+  if (conclusion === null) {
+    return {
+      name,
+      passed: false,
+      detail: `unknown, ${status ?? "no status"} (${url})`,
+    };
+  }
   switch (conclusion) {
     case "success":
       return { name, passed: true, detail: `passed (${url})` };
@@ -74,10 +81,6 @@ export const ownSuiteResult = ({
     case "timed_out":
       return { name, passed: false, detail: `${conclusion} (${url})` };
     default:
-      return {
-        name,
-        passed: false,
-        detail: `unknown, ${conclusion ?? status ?? "no status"} (${url})`,
-      };
+      return { name, passed: false, detail: `unknown, ${conclusion} (${url})` };
   }
 };
