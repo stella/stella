@@ -1,7 +1,11 @@
 import { panic } from "better-result";
+import * as v from "valibot";
 
+import { findChatAnonPlaceholders } from "@stll/anonymize-chat";
+import { apiDateSchema, apiDateTimeSchema } from "@stll/api-contract/api-date";
 import type {
   RecordCellState,
+  RecordProvenance,
   RecordResult,
 } from "@stll/api-contract/record-cell";
 
@@ -40,45 +44,107 @@ const webOrigin = (value: string): string | null => {
   return protocol === "https:" || protocol === "http:" ? origin : null;
 };
 
+/** The host of a web address written without its scheme, path included. */
+const bareAddressHost = (value: string): string | null => {
+  const pathStart = value.search(/[/?#]/u);
+  const host = value.slice(0, Math.max(pathStart, 0));
+  return !/\s/u.test(value) &&
+    /^[\p{L}\p{N}.:-]+$/u.test(host) &&
+    /\.\p{L}{2,}(?::\d+)?$/u.test(host)
+    ? host
+    : null;
+};
+
+/**
+ * The text with every web address cut to its origin: a path and a query name
+ * people and parties in forms no recognizer reads. Without a scheme only a
+ * text that is nothing else counts as an address.
+ */
+const withoutAddressPaths = (text: string): string =>
+  bareAddressHost(text.trim()) ??
+  text.replaceAll(
+    /https?:\/\/\S+/giu,
+    (address) => webOrigin(address) ?? WITHHELD_VALUE,
+  );
+
 const IDENTIFIER_MIN_DIGITS = 5;
 /** Longer text is prose: there the anonymizer has the words around a number. */
 const IDENTIFIER_MAX_LENGTH = 40;
 
 /**
- * Whether a value can be a register, tax, birth or file number. The
+ * Whether a stored value can be a register, tax, birth or file number. The
  * anonymizer recognizes most of those only by the words before them, and a
  * cell's value stands alone, so any short value with enough digits counts.
  */
 const mayBeIdentifier = (value: string): boolean =>
-  value.length <= IDENTIFIER_MAX_LENGTH &&
+  value.trim().length <= IDENTIFIER_MAX_LENGTH &&
   value.replaceAll(/\P{Nd}/gu, "").length >= IDENTIFIER_MIN_DIGITS;
 
+/** Whether masking left a digit of `stored`: one no placeholder replaced. */
+const keepsDigits = (stored: string, masked: string): boolean => {
+  let rest = masked;
+  for (const placeholder of findChatAnonPlaceholders(masked)) {
+    if (!stored.includes(placeholder)) {
+      rest = rest.replaceAll(placeholder, "");
+    }
+  }
+  return /\p{Nd}/u.test(rest);
+};
+
+/** A file's name without its extension, which tells the kind of file only. */
+const fileStem = (fileName: string): string =>
+  fileName.replace(/\.[a-z][a-z0-9]{0,9}$/iu, "");
+
+/**
+ * A cell's text on its way out. The anonymizer reads it without address paths.
+ * A stored value that can be an identifier leaves only when the anonymizer
+ * replaced every digit of it: a date or an amount then has its placeholder.
+ * `judged` narrows the text to the part that rule looks at.
+ */
+const cellText = (
+  { read, write }: TextUnit,
+  judged: (value: string) => string = (value) => value,
+): TextUnit => {
+  // Judged once, as stored: masking changes a value's length, and one object
+  // may stand in two places of a cell.
+  const stored = read();
+  if (typeof stored !== "string") {
+    return { read: () => stored, write };
+  }
+  const identifies = mayBeIdentifier(judged(stored));
+  return {
+    read: () => withoutAddressPaths(stored),
+    write: (masked) =>
+      write(
+        identifies && keepsDigits(stored, judged(masked))
+          ? WITHHELD_VALUE
+          : masked,
+      ),
+  };
+};
+
+const cellTextList = (values: string[]): TextUnit[] =>
+  listTextUnits(values).map((unit) => cellText(unit));
+
 const recordTextUnits = (record: StoredRecord): TextUnit[] =>
-  Object.keys(record).flatMap((key) => {
-    const value = record[key];
-    return typeof value === "string" && webOrigin(value) === null
-      ? [
-          textUnit(
-            () => value,
-            (next) => {
-              record[key] = next;
-            },
-          ),
-        ]
-      : [];
-  });
+  Object.keys(record).map((key) =>
+    cellText(
+      textUnit(
+        () => {
+          const value = record[key];
+          return typeof value === "string" ? value : null;
+        },
+        (value) => {
+          record[key] = value;
+        },
+      ),
+    ),
+  );
 
-/** What stands for a value without words around it. */
-const settledValue = (value: string): string =>
-  webOrigin(value) ?? (mayBeIdentifier(value) ? WITHHELD_VALUE : value);
-
-const redactRecord = (record: StoredRecord): void => {
+const withholdRecordNumbers = (record: StoredRecord): void => {
   for (const [key, value] of Object.entries(record)) {
     if (typeof value === "number" && mayBeIdentifier(String(value))) {
       record[key] = WITHHELD_VALUE;
-    }
-    if (typeof value === "string") {
-      record[key] = settledValue(value);
     }
   }
 };
@@ -106,93 +172,41 @@ const recordStateTextUnits = (state: RecordCellState): TextUnit[] => [
   ...recordsOf(state).flatMap(recordTextUnits),
   ...(state.status === "input-needs-review"
     ? state.issues.map((issue) =>
-        textUnit(
-          () => issue.message,
-          (value) => {
-            issue.message = value;
-          },
+        cellText(
+          textUnit(
+            () => issue.message,
+            (value) => {
+              issue.message = value;
+            },
+          ),
         ),
       )
     : []),
 ];
 
-/**
- * The values a cell shows by themselves. The switch is exhaustive, so a new
- * column type says whether it holds one before it compiles.
- */
-const cellValueUnits = (content: FieldContent): TextUnit[] => {
-  switch (content.type) {
-    case "text":
-    case "single-select":
-      return [
-        textUnit(
-          () => content.value,
-          (value) => {
-            content.value = value;
-          },
-        ),
-      ];
-    case "multi-select":
-      return listTextUnits(content.value);
-    case "clip":
-      return [
-        textUnit(
-          () => content.snippet,
-          (value) => {
-            content.snippet = value;
-          },
-        ),
-        textUnit(
-          () => content.citation,
-          (value) => {
-            content.citation = value;
-          },
-        ),
-        textUnit(
-          () => content.jurisdiction,
-          (value) => {
-            content.jurisdiction = value;
-          },
-        ),
-        textUnit(
-          () => content.sourceType,
-          (value) => {
-            content.sourceType = value;
-          },
-        ),
-      ];
-    case "file":
-    case "person":
-    case "record":
-    case "date":
-    case "int":
-    case "money":
-    case "error":
-    case "pending":
-    case "unsupported":
-      return [];
-    default:
-      content satisfies never;
-      return panic("Unhandled field content type");
+/** A source's stamp is free text; a point in time says nothing else. */
+const isPointInTime = (stamp: string): boolean =>
+  v.is(apiDateSchema, stamp) || v.is(apiDateTimeSchema, stamp);
+
+const redactProvenance = (provenance: RecordProvenance): void => {
+  provenance.url = webOrigin(provenance.url) ?? WITHHELD_VALUE;
+  // Proves the record as stored; a masked record cannot be checked against it.
+  provenance.sha256 = WITHHELD_VALUE;
+  const { sourceDataAsOf } = provenance;
+  if (sourceDataAsOf !== undefined && !isPointInTime(sourceDataAsOf)) {
+    provenance.sourceDataAsOf = WITHHELD_VALUE;
   }
 };
 
 /**
- * Settles the values the anonymizer cannot judge, after it has run: a web
- * address keeps its origin only, because its path and query name people and
- * parties in forms no recognizer reads; a picture is left out; so is a value
- * standing alone that can be an identifier.
+ * Settles what is not text for the anonymizer: a picture is left out, the
+ * address of a source keeps its origin only, and a record's number that can be
+ * an identifier is withheld.
  */
 export const redactFieldContents = (
   fields: readonly EntityFieldRow[],
 ): void => {
   for (const { content } of fields) {
-    for (const unit of cellValueUnits(content)) {
-      const value = unit.read();
-      if (typeof value === "string") {
-        unit.write(settledValue(value));
-      }
-    }
     if (content.type === "person") {
       content.image = null;
     }
@@ -202,29 +216,22 @@ export const redactFieldContents = (
     if (content.type === "record") {
       const { state } = content;
       for (const record of recordsOf(state)) {
-        redactRecord(record);
+        withholdRecordNumbers(record);
       }
       if (
         state.status !== "input-needs-review" &&
         state.provenance !== undefined
       ) {
-        state.provenance.url =
-          webOrigin(state.provenance.url) ?? WITHHELD_VALUE;
+        redactProvenance(state.provenance);
       }
     }
   }
 };
 
-const isWebAddress = ({ read }: TextUnit): boolean => {
-  const value = read();
-  return typeof value === "string" && webOrigin(value) !== null;
-};
-
 /**
- * Every text of a cell the anonymizer reads. The switch is exhaustive, so a
- * new column type names its text here before it compiles; a type without text
- * says so with an empty list. Addresses and pictures are settled by
- * `redactFieldContents`.
+ * Every text of a cell. The switch is exhaustive, so a new column type names
+ * its text here before it compiles; a type without text says so with an empty
+ * list. What is not text is settled by `redactFieldContents`.
  */
 const fieldContentTextUnits = (
   fields: readonly EntityFieldRow[],
@@ -233,33 +240,74 @@ const fieldContentTextUnits = (
     switch (content.type) {
       case "text":
       case "single-select":
+      case "date":
+        return [
+          cellText(
+            textUnit(
+              () => content.value,
+              (value) => {
+                content.value = value;
+              },
+            ),
+          ),
+        ];
       case "multi-select":
+        return cellTextList(content.value);
       case "clip":
-        return cellValueUnits(content).filter((unit) => !isWebAddress(unit));
-      case "file":
         return [
           textUnit(
-            () => content.fileName,
+            () => content.snippet,
             (value) => {
-              content.fileName = value;
+              content.snippet = value;
             },
+          ),
+          textUnit(
+            () => content.citation,
+            (value) => {
+              content.citation = value;
+            },
+          ),
+          textUnit(
+            () => content.jurisdiction,
+            (value) => {
+              content.jurisdiction = value;
+            },
+          ),
+          textUnit(
+            () => content.sourceType,
+            (value) => {
+              content.sourceType = value;
+            },
+          ),
+        ].map((unit) => cellText(unit));
+      case "file":
+        return [
+          cellText(
+            textUnit(
+              () => content.fileName,
+              (value) => {
+                content.fileName = value;
+              },
+            ),
+            fileStem,
           ),
           ...(content.scanWarnings === undefined
             ? []
-            : listTextUnits(content.scanWarnings)),
+            : cellTextList(content.scanWarnings)),
         ];
       case "person":
         return [
-          textUnit(
-            () => content.name,
-            (value) => {
-              content.name = value;
-            },
+          cellText(
+            textUnit(
+              () => content.name,
+              (value) => {
+                content.name = value;
+              },
+            ),
           ),
         ];
       case "record":
         return recordStateTextUnits(content.state);
-      case "date":
       case "int":
       case "money":
       case "error":
