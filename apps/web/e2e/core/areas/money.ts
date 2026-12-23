@@ -1,12 +1,18 @@
+import * as v from "valibot";
+
 import type { ApiOk } from "../../helpers/route-mock";
-import { responseId, type WorkflowArea } from "./area";
+import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
   timeApproval: "@core-time-approval",
   invoiceIssue: "@core-invoice-issue",
   invoicePayment: "@core-invoice-payment",
   invoiceCorrection: "@core-invoice-correction",
+  expenseToInvoice: "@core-expense-to-invoice",
+  rateApplies: "@core-rate-applies",
 } as const;
+
+const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
 
 export const moneyArea = {
   tags,
@@ -40,6 +46,23 @@ export const moneyArea = {
       "invoice-status",
       "navigation",
       "invoice",
+    ],
+    [tags.expenseToInvoice]: [
+      "record-expense",
+      "expenses",
+      "update-expense",
+      "expenses",
+      "create-invoice",
+      "navigation",
+      "invoice",
+      "expenses",
+    ],
+    [tags.rateApplies]: [
+      "add-rate",
+      "rates",
+      "log-time",
+      "navigation",
+      "time-entry",
     ],
   },
   writes: {
@@ -103,6 +126,28 @@ export const moneyArea = {
         /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/payments\/[^/]+\/void$/u,
       domain: "invoices",
     },
+    "record-expense": {
+      pattern: /^PUT \/v1\/expenses\/(?<workspaceId>[^/]+)$/u,
+      domain: "expenses",
+      creates: {
+        target: "expenseId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/expenses/:workspaceId", "put">,
+        ),
+      },
+    },
+    "update-expense": {
+      pattern: /^PATCH \/v1\/expenses\/(?<workspaceId>[^/]+)$/u,
+      domain: "expenses",
+      body: v.pipe(
+        v.object({ id: identifier }),
+        v.transform(({ id }) => ({ expenseId: id })),
+      ),
+    },
+    "add-rate": {
+      pattern: /^PUT \/v1\/rate-cards\/(?<rateTableId>[^/]+)\/entries$/u,
+      domain: "rates",
+    },
   },
   reads: {
     "time-entry": {
@@ -112,6 +157,19 @@ export const moneyArea = {
     invoice: {
       pattern:
         /^GET \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)$/u,
+    },
+    expenses: {
+      pattern: /^GET \/v1\/expenses\/(?<workspaceId>[^/]+)$/u,
+      accepts: ({ value, targets }) => {
+        const page = v.safeParse(expenseList, value);
+        return (
+          page.success &&
+          page.output.items.some(({ id }) => id === targets.get("expenseId"))
+        );
+      },
+    },
+    rates: {
+      pattern: /^GET \/v1\/rate-cards\/(?<rateTableId>[^/]+)\/entries$/u,
     },
   },
 } as const satisfies WorkflowArea;
