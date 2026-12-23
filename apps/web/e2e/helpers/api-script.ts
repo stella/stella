@@ -19,9 +19,9 @@ export const runApiScript = async (
         env: { ...process.env, NODE_ENV: "development", STELLA_LOCAL_DEV: "1" },
         timeout: timeoutMs,
       },
-      (error, stdout) => {
-        if (error) {
-          reject(error);
+      (error, stdout, stderr) => {
+        if (error !== null) {
+          reject(new Error(`${script} failed: ${stderr}`, { cause: error }));
           return;
         }
         resolve(stdout);
