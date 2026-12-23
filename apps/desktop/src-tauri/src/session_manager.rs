@@ -2799,6 +2799,9 @@ impl SessionManager {
       .expect("session was present while retiring");
     session.cancel_timers();
     self.session_ids_by_key.remove(&session.key);
+    // The session holds its upload copy, which counts as in flight until then
+    // and would leave the retirement below pending.
+    drop(session);
     self.unconfirmed_sessions.remove(session_id);
     self.persist_sessions_result().await?;
     self.retry_retired_sessions(RetirementPass::Pending).await?;
@@ -4201,13 +4204,29 @@ mod tests {
     manager.open_file_probe = Arc::new(FixedOpenFileProbe(editor_state));
     let edits = ClosedEdit::all();
     for edit in &edits {
-      let session = edit.session(&manager.edit_root, editor_state);
+      let mut session = edit.session(&manager.edit_root, editor_state);
+      // Every poll of a session looks at its upload copy, which it then holds.
+      session.unanswered_upload(&mut manager.uploads_in_flight);
       manager.sessions.insert(session.id.clone(), session);
     }
     for edit in &edits {
       reason.close(&mut manager, &edit.id).await;
     }
     assert!(manager.sessions.is_empty(), "{reason:?}");
+    // These two end a session at the next start instead of closing it.
+    let at_next_start = matches!(
+      reason,
+      CloseReason::OwnerChanged | CloseReason::CredentialMissing
+    );
+    if editor_state == EditorState::Closed && !at_next_start {
+      assert!(
+        !manager
+          .retired_sessions
+          .iter()
+          .any(|record| matches!(record.copy, CopyRetirement::Pending { .. })),
+        "{reason:?}"
+      );
+    }
 
     let check = |manager: &SessionManager, step: &str| {
       for edit in edits.iter().filter(|edit| !edit.landed(reason)) {
