@@ -1,5 +1,6 @@
 import type {
   APIResponse,
+  BrowserContext,
   Page,
   Request,
   Response,
@@ -50,6 +51,10 @@ const writes = [
   ["save-template", /^POST \/v1\/templates\/(?<templateId>[^/]+)\/document$/u],
   ["create-task", /^PUT \/v1\/tasks\/(?<workspaceId>[^/]+)$/u],
   ["update-task", /^PATCH \/v1\/tasks\/(?<workspaceId>[^/]+)$/u],
+  ["log-time", /^PUT \/v1\/time-entries\/(?<workspaceId>[^/]+)$/u],
+  ["submit-time", /^POST \/v1\/time-entries\/me\/submissions$/u],
+  ["approve-time", /^POST \/v1\/time-entries\/approve$/u],
+  ["create-invoice", /^PUT \/v1\/invoices\/(?<workspaceId>[^/]+)$/u],
   ["activate", /^POST \/api\/auth\/organization\/set-active$/u],
   ["accept", /^POST \/v1\/me\/professional-use$/u],
 ] as const;
@@ -77,6 +82,14 @@ const reads = [
   ["title", /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/title$/u],
   ["messages", /^GET \/v1\/chat\/threads\/([^/]+)\/messages$/u],
   ["task", /^GET \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u],
+  [
+    "time-entry",
+    /^GET \/v1\/time-entries\/(?<workspaceId>[^/]+)\/(?<timeEntryId>[^/]+)$/u,
+  ],
+  [
+    "invoice",
+    /^GET \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)$/u,
+  ],
   ["acceptance", /^GET \/v1\/me\/professional-use$/u],
 ] as const;
 
@@ -103,6 +116,10 @@ export const WRITE_DOMAIN = {
   "save-template": "templates",
   "create-task": "tasks",
   "update-task": "tasks",
+  "log-time": "time-entries",
+  "submit-time": "time-entries",
+  "approve-time": "time-entries",
+  "create-invoice": "invoices",
   activate: null,
   accept: null,
 } as const satisfies Record<BrowserWriteKind, string | null>;
@@ -146,6 +163,7 @@ type EvidenceOwner = {
   targets: Map<string, string>;
   uploadFields?: Set<string>;
   chatTurns: Map<string, Set<string>>;
+  observe: (response: BrowserResponse) => void;
 };
 
 let current: EvidenceOwner | undefined;
@@ -210,13 +228,13 @@ const inOrder = (owner: EvidenceOwner, apply: () => void) => {
   }
 };
 
-const withIdentity = (
+const withIdentity = <T extends string | readonly string[]>(
   owner: EvidenceOwner,
-  identity: Promise<string | undefined>,
-  bind: (id: string) => void,
+  identity: Promise<T | undefined>,
+  bind: (id: T) => void,
 ) => {
   owner.pending = Promise.all([owner.pending, identity]).then(([, id]) => {
-    if (id) {
+    if (id !== undefined && id.length > 0) {
       bind(id);
     }
     return undefined;
@@ -526,6 +544,8 @@ const identityKeys = {
   open: "sessionId",
   "create-list": "id",
   "create-task": "entityId",
+  "log-time": "id",
+  "create-invoice": "id",
 } as const satisfies {
   open: keyof ApiOk<
     "v1/entities/:workspaceId/desktop-edit-sessions/open",
@@ -533,6 +553,44 @@ const identityKeys = {
   >;
   "create-list": keyof ApiOk<"v1/lists/:workspaceId", "put">;
   "create-task": keyof ApiOk<"v1/tasks/:workspaceId", "put">;
+  "log-time": keyof ApiOk<"v1/time-entries/:workspaceId", "put">;
+  "create-invoice": keyof ApiOk<"v1/invoices/:workspaceId", "put">;
+};
+
+const createdTargets = {
+  "create-list": "listId",
+  "create-task": "taskId",
+  "log-time": "timeEntryId",
+  "create-invoice": "invoiceId",
+} as const;
+
+const createsTarget = (kind: string): kind is keyof typeof createdTargets =>
+  Object.hasOwn(createdTargets, kind);
+
+// These answer 200 even when they refuse an entry, so the outcome counts.
+const batchStatus = {
+  "submit-time": "submitted",
+  "approve-time": "approved",
+} as const;
+
+const movesBatch = (kind: string): kind is keyof typeof batchStatus =>
+  Object.hasOwn(batchStatus, kind);
+
+const batchOutcome = v.object({
+  results: v.array(v.object({ id: v.string(), status: v.string() })),
+});
+
+const batchIdentities = async (response: BrowserResponse, status: string) => {
+  const decoded = await Result.tryPromise(async () => await response.json?.());
+  if (Result.isError(decoded)) {
+    return undefined;
+  }
+  const parsed = v.safeParse(batchOutcome, decoded.value);
+  return parsed.success
+    ? parsed.output.results
+        .filter((result) => result.status === status)
+        .map(({ id }) => id)
+    : undefined;
 };
 
 const responseIdentity = async (response: BrowserResponse, key: string) => {
@@ -633,13 +691,23 @@ const observeBrowserResponse = (
       withIdentity(owner, uploadIdentity(response), (entityId) => {
         bindWrite(owner, kind, { ...target, entityId });
       });
-    } else if (target && (kind === "create-task" || kind === "create-list")) {
+    } else if (movesBatch(kind)) {
+      withIdentity(
+        owner,
+        batchIdentities(response, batchStatus[kind]),
+        (moved) => {
+          const timeEntryId = owner.targets.get("timeEntryId");
+          if (timeEntryId !== undefined && moved.includes(timeEntryId)) {
+            bindWrite(owner, kind, { timeEntryId });
+          }
+        },
+      );
+    } else if (target && createsTarget(kind)) {
       withIdentity(
         owner,
         responseIdentity(response, identityKeys[kind]),
         (id) => {
-          const field = kind === "create-task" ? "taskId" : "listId";
-          bindWrite(owner, kind, { ...target, [field]: id });
+          bindWrite(owner, kind, { ...target, [createdTargets[kind]]: id });
         },
       );
     } else if (target) {
@@ -664,6 +732,7 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
   if (current) {
     return panic("Overlapping core workflow observers");
   }
+  const checks: Promise<boolean>[] = [];
   const owner: EvidenceOwner = {
     pending: undefined,
     sessions: new Map(),
@@ -671,17 +740,17 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
     boundary: 0,
     targets: new Map<string, string>(),
     chatTurns: new Map<string, Set<string>>(),
-  };
-  current = owner;
-  const checks: Promise<boolean>[] = [];
-  return {
-    response: (response: BrowserResponse) => {
+    observe: (response) => {
       if (current === owner && observeBrowserResponse(owner, response)) {
         // Chromium has no network peer for a synthetic response (including
         // HAR replay). Check asynchronously without reordering evidence.
         checks.push(hasNetworkPeer(response));
       }
     },
+  };
+  current = owner;
+  return {
+    response: owner.observe,
     navigation: (response: Pick<Response, "ok" | "url">) => {
       if (
         current === owner &&
@@ -732,5 +801,14 @@ export const watchWorkflow = (page: Page, info: TestInfo) => {
     context.off("response", workflow.response);
     page.off("response", navigation);
     await workflow.stop();
+  };
+};
+
+/** Counts the product writes a second person makes in a browser of their own. */
+export const watchColleague = (context: BrowserContext) => {
+  const { observe } = current ?? panic("No core workflow is being observed");
+  context.on("response", observe);
+  return () => {
+    context.off("response", observe);
   };
 };

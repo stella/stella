@@ -606,6 +606,94 @@ test.each([
   },
 );
 
+test("a refused or unrelated time entry cannot count as submitted or approved", async () => {
+  const tag = CORE_WORKFLOW.timeApproval;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const write = (method: string, path: string, reply: unknown) =>
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve(reply),
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1/time-entries/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (id: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/time-entries/m/${id}` },
+      value: undefined,
+    }));
+  const seen = () =>
+    annotations
+      .filter(({ type }) => type === EVIDENCE_ANNOTATION)
+      .map(({ description }) => description);
+  try {
+    write("PUT", "m", { id: "one" });
+    await read("two");
+    await read("one");
+    expect(seen()).toEqual(["log-time", "time-entry"]);
+    for (const [path, status] of [
+      ["me/submissions", "submitted"],
+      ["approve", "approved"],
+    ] as const) {
+      const before = seen();
+      write("POST", path, { results: [{ id: "one", status: "refused" }] });
+      write("POST", path, { results: [{ id: "two", status }] });
+      write("POST", path, { message: "Unexpected reply" });
+      await read("two");
+      expect(seen()).toEqual(before);
+      write("POST", path, { results: [{ id: "one", status }] });
+      if (path === "approve") {
+        workflow.navigation({ ok, url: () => "http://localhost/time" });
+      }
+      await read("one");
+    }
+  } finally {
+    await workflow.stop();
+  }
+  expect(seen()).toEqual([...REQUIRED_EVIDENCE[tag]]);
+});
+
+test("another invoice cannot stand for the created one", async () => {
+  const tag = CORE_WORKFLOW.invoiceIssue;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/invoices/${path}` },
+      value: undefined,
+    }));
+  try {
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve({ id: "one" }),
+      request: () => ({
+        method: () => "PUT",
+        url: () => "http://localhost/v1/invoices/m",
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+    for (const other of ["m/two", "other/one"]) {
+      await read(other);
+    }
+    await read("m/one");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
+    await read("m/two");
+    await read("m/one");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
 test("a successful PATCH without its target ID cannot prove a task rename", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =

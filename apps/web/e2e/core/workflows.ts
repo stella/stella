@@ -38,6 +38,8 @@ export const CORE_WORKFLOW = {
   listItem: "@core-list-item",
   searchTask: "@core-search-task",
   sendAfterStop: "@core-chat-send-after-stop",
+  timeApproval: "@core-time-approval",
+  invoiceIssue: "@core-invoice-issue",
 } as const;
 
 export type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
@@ -186,6 +188,23 @@ export const REQUIRED_EVIDENCE = {
     "navigation",
     "lists",
     "list-items",
+  ],
+  [CORE_WORKFLOW.timeApproval]: [
+    "log-time",
+    "time-entry",
+    "submit-time",
+    "time-entry",
+    "approve-time",
+    "navigation",
+    "time-entry",
+  ],
+  // The issuing reply is lost on purpose, so no response can stand for it. The
+  // journey reads the issued status and amounts back instead.
+  [CORE_WORKFLOW.invoiceIssue]: [
+    "create-invoice",
+    "invoice",
+    "navigation",
+    "invoice",
   ],
   [CORE_WORKFLOW.organizationLogin]: ["activate", "navigation", "session"],
   [CORE_WORKFLOW.professionalUse]: ["accept", "acceptance", "matter-list"],

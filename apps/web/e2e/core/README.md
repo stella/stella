@@ -31,8 +31,11 @@ For a workflow that replaces one resource, use the same named capture in
 the identifiers locally across navigations and ignores unrelated responses.
 It also checks task and file rename targets from the request body. Keep
 asserting exact content and counts in the browser test. The observer cannot
-verify the values read, identify a file from a signed download, or infer a
-new object's ID from a create response.
+verify the values read or identify a file from a signed download. It takes a
+new object's ID from the create response only for time entries and invoices.
+A batch submission or approval counts only when its response names the bound
+entry as moved. `watchColleague` adds a second person's browser to the
+evidence.
 
 ## Execution
 
