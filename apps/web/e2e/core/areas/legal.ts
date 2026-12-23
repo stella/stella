@@ -1,7 +1,10 @@
 import type { WorkflowArea } from "./area";
 
 const tags = {
+  caseLawSearch: "@core-case-law-search",
+  statuteInTime: "@core-statute-in-time",
   researchToMatter: "@core-research-to-matter",
+  publicTools: "@core-public-tools",
   agentConnect: "@core-agent-connect",
   sharepoint: "@core-sharepoint",
 } as const;
@@ -9,6 +12,8 @@ const tags = {
 export const legalArea = {
   tags,
   required: {
+    [tags.caseLawSearch]: ["search-case-law", "navigation", "decision"],
+    [tags.statuteInTime]: ["search-statutes", "navigation", "statute"],
     [tags.researchToMatter]: [
       "annotate-decision",
       "navigation",
@@ -18,6 +23,7 @@ export const legalArea = {
       "research-answers",
       "matter-links",
     ],
+    [tags.publicTools]: ["public-tool-page", "download"],
     [tags.agentConnect]: [
       "approve-oauth-consent",
       "navigation",
@@ -69,8 +75,24 @@ export const legalArea = {
       domain: "sharepoint",
     },
   },
-  asks: {},
+  asks: {
+    "search-case-law": {
+      pattern: /^POST \/v1\/case\/decisions\/search$/u,
+    },
+    "search-statutes": {
+      pattern: /^POST \/v1\/law\/statutes\/search$/u,
+    },
+    "public-tool-page": {
+      pattern: /^GET \/tools\/(?<toolSlug>[^/]+)$/u,
+    },
+  },
   reads: {
+    decision: {
+      pattern: /^GET \/v1\/case\/decisions\/by-slug\/(?<decisionSlug>[^/]+)$/u,
+    },
+    statute: {
+      pattern: /^GET \/v1\/law\/statutes\/by-slug\/(?<statuteSlug>[^/]+)$/u,
+    },
     "reader-annotations": {
       pattern: /^GET \/v1\/reader\/annotations$/u,
     },
