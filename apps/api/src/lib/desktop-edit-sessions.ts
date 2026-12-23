@@ -293,8 +293,13 @@ export const authorizeDesktopEditSessionWithDb = async (
  */
 export const authorizeDesktopEditCheckpointReplay = async (
   options: Omit<Extract<SessionAuthority, { type: "replay" }>, "type">,
-): Promise<DesktopEditSessionAuthorizationResult> =>
-  await authorizeSession({ ...options, type: "replay" }, rootDb);
+): Promise<DesktopEditSessionAuthorizationResult> => {
+  const authorization = await authorizeSession(
+    { ...options, type: "replay" },
+    rootDb,
+  );
+  return authorization;
+};
 
 type SessionAuthority = { sessionId: SafeId<"desktopEditSession"> } & (
   | { type: "client"; tokenHash: string }
@@ -437,12 +442,13 @@ type ReadFinishedSessionOptions = AuthorizeDesktopEditSessionOptions & {
  * session answers only when what it had stored is what its base version holds,
  * so a closed session never hides a draft that did not become a version.
  */
-export const readFinishedDesktopEditSession = async (
-  { sessionId, sessionToken, now }: ReadFinishedSessionOptions,
-  db: Pick<Transaction, "select"> = rootDb,
-): Promise<FinishedDesktopEditSession | null> => {
+export const readFinishedDesktopEditSession = async ({
+  sessionId,
+  sessionToken,
+  now,
+}: ReadFinishedSessionOptions): Promise<FinishedDesktopEditSession | null> => {
   const session = (
-    await db
+    await rootDb
       .select({
         baseVersionId: desktopEditSessions.baseVersionId,
         checkpointSha256Hex: desktopEditSessions.checkpointSha256Hex,
@@ -500,7 +506,7 @@ export const readFinishedDesktopEditSession = async (
     return null;
   }
   const stored = (
-    await db
+    await rootDb
       .select({
         content: fields.content,
         fieldId: fields.id,
