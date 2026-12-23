@@ -414,11 +414,23 @@ describe("a lost connection", () => {
       ]);
     });
 
-    test(`${name}: a description that repeats the title gives way to the cause`, async () => {
+    test(`${name}: a verified outcome stays beside the cause`, async () => {
       const { notices, sentence } = await shown(kind, wrapped, FAILURE, {
         description: FAILURE,
       });
-      expect(notices).toEqual([{ description: sentence, title: FAILURE }]);
+      expect(notices).toEqual([{ description: FAILURE, title: sentence }]);
+    });
+
+    test(`${name}: a verified outcome stays under a generic title`, async () => {
+      const { notices, sentence } = await shown(
+        kind,
+        wrapped,
+        getCoreTranslator()("errors.actionFailed"),
+        { description: OWN_DESCRIPTION },
+      );
+      expect(notices).toEqual([
+        { description: OWN_DESCRIPTION, title: sentence },
+      ]);
     });
 
     for (const key of GENERIC_FAILURE_TEXT_KEYS) {

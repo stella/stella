@@ -206,8 +206,10 @@ type FailureTextOptions = {
 
 /**
  * What a notice says of a lost connection. A caller's own words stay: the
- * title names the action, a description names the next step. The connection
- * sentence takes the place of a generic or a missing text, once.
+ * title names the action, a description names the next step or an outcome the
+ * caller has verified. The connection sentence takes the place of a generic or
+ * a missing text, once. A description equal to the title is an outcome to show
+ * beside the reason, as with a refusal that names its reason.
  */
 const connectionFailureText = ({
   connectionFailure,
@@ -218,11 +220,10 @@ const connectionFailureText = ({
     description === undefined ||
     description === null ||
     description === connectionFailure ||
-    description === fallback ||
     isGenericFailureText(description)
       ? undefined
       : description;
-  return isGenericFailureText(fallback)
+  return isGenericFailureText(fallback) || ownDescription === fallback
     ? { description: ownDescription, title: connectionFailure }
     : { description: ownDescription ?? connectionFailure, title: fallback };
 };
