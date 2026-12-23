@@ -52,6 +52,7 @@ export const PILOT_DEFERRED = [
   "legal-atlas-image",
   "windows-scripts",
   "desktop-windows-dry-run",
+  "desktop-windows-setup",
   "desktop-rust-tests",
   "dependency-malware",
   "api-test-durations",

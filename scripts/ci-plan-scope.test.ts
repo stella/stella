@@ -1258,6 +1258,8 @@ test("desktop Windows dry run follows release inputs and skips unrelated changes
     ".github/actions/desktop-windows-build/action.yml",
     "scripts/desktop-release-step.ts",
     "apps/desktop/src-tauri/tauri.conf.json",
+    "apps/desktop/tests/windows-app/desktop.ps1",
+    ".github/actions/desktop-windows-setup/action.yml",
   ]) {
     expect(runSelector([file], [output]), file).toEqual(["true"]);
   }
@@ -1327,6 +1329,48 @@ test("desktop Windows dry run scopes merge groups but stays fail closed elsewher
       detectors(),
     );
     expect(scope.desktop_windows_dry_run_required, input.event).toBe("true");
+  }
+});
+
+test("the Windows setup check runs on pull requests whose dry run builds its installer", () => {
+  const files = [
+    "apps/desktop/src-tauri/tauri.conf.json",
+    "apps/desktop/tests/windows-app/setup.playwright.spec.ts",
+    "apps/desktop/playwright.windows-app.config.ts",
+    "apps/desktop/tests/shortcut-keys.test.ts",
+    "docs/guide.md",
+  ];
+  for (const event of [
+    "merge_group",
+    "pull_request",
+    "push",
+    "schedule",
+    "workflow_dispatch",
+  ]) {
+    for (const suiteDepth of ["fast", "full"] as const) {
+      for (const scopeUnknown of [true, false]) {
+        for (const file of files) {
+          const scope = computeChangedFileScope(
+            {
+              ...detectorInput(event),
+              changedFiles: [file],
+              scopeUnknown,
+              suiteDepth,
+            },
+            detectors(),
+          );
+          expect(
+            scope.desktop_windows_setup_required,
+            `${event}/${suiteDepth}/${String(scopeUnknown)}/${file}`,
+          ).toBe(
+            String(
+              event === "pull_request" &&
+                scope.desktop_windows_dry_run_required === "true",
+            ),
+          );
+        }
+      }
+    }
   }
 });
 

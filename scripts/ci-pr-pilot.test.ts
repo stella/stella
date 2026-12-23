@@ -311,6 +311,7 @@ test("off and unset preserve today's job plan across every event and depth", asy
         "ci-checks-generated-cancel",
         "code-quality-api-cancel",
         "code-quality-web-rest-cancel",
+        "desktop-windows-setup",
         "pr-heavy-gate",
       ]),
     ].toSorted(),

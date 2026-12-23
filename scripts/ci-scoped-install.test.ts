@@ -28,6 +28,7 @@ const targets = {
     "@stll/desktop...",
     "!stella",
   ],
+  "desktop-windows-setup": ["@stll/desktop"],
   "docker-checks": ["@stll/agent-engine...", "stella"],
   "landing-build": ["@stll/landing...", "@stll/cli...", "stella"],
   "e2e-landing": ["@stll/landing...", "@stll/cli...", "stella"],

@@ -132,6 +132,7 @@ const DEFAULT_CHANGED_FILE_OUTPUTS = {
   desktop_browser_required: "false",
   desktop_rust_checks_required: "false",
   desktop_windows_dry_run_required: "false",
+  desktop_windows_setup_required: "false",
   dev_seed_required: "false",
   docker_checks_pr_required: "false",
   docker_checks_required: "false",

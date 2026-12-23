@@ -685,6 +685,7 @@ export const DESKTOP_WINDOWS_DRY_RUN_INPUTS = [
   "scripts/retry.sh",
   "scripts/build-desktop-dmg.sh",
   ".github/actions/desktop-windows-build/*",
+  ".github/actions/desktop-windows-setup/*",
   ".github/workflows/release-desktop.yml",
   ".github/workflows/ci.yml",
   "package.json",
@@ -942,12 +943,16 @@ const DESKTOP_RUST_INPUTS = [
 export const desktopRustRequired = (files: readonly string[]) =>
   anyMatches(files, DESKTOP_RUST_INPUTS);
 
+/** The setup check opens the installer once, on the pull request. */
+const checksWindowsSetup = (eventName: string) => eventName === "pull_request";
+
 // Non-packaging desktop files (unit/e2e tests, locale JSONs, i18n baselines)
 // are validated by fast JS/i18n checks and do not need a 23-minute Windows
-// MSVC dry-run build.
+// MSVC dry-run build. The setup check is the exception: it opens that build.
 const isDesktopWindowsDryRunExcluded = (file: string): boolean =>
   /\.mdx?$/u.test(file) ||
-  file.startsWith("apps/desktop/tests/") ||
+  (file.startsWith("apps/desktop/tests/") &&
+    !file.startsWith("apps/desktop/tests/windows-app/")) ||
   file.startsWith("apps/desktop/e2e/") ||
   file.startsWith("apps/desktop/src/i18n/langs/") ||
   file === "apps/desktop/src/i18n/i18n-check-baseline.json" ||
@@ -1027,6 +1032,9 @@ const wideScope = (input: ChangedFileScopeInput): Record<string, string> => {
     web_image_smoke_required: TRUE,
     windows_scripts_required: TRUE,
     desktop_windows_dry_run_required: bool(desktopWindowsDryRun),
+    desktop_windows_setup_required: bool(
+      desktopWindowsDryRun && checksWindowsSetup(input.eventName),
+    ),
   };
 };
 
@@ -1149,6 +1157,7 @@ const deriveScopeFacts = (
         web_image_smoke_required: FALSE,
         windows_scripts_required: FALSE,
         desktop_windows_dry_run_required: FALSE,
+        desktop_windows_setup_required: FALSE,
       },
     } as const;
   }
@@ -1446,6 +1455,7 @@ export const OUTPUT_ORDER = [
   "web_image_smoke_required",
   "windows_scripts_required",
   "desktop_windows_dry_run_required",
+  "desktop_windows_setup_required",
 ] as const;
 
 export type ScopeOutput = (typeof OUTPUT_ORDER)[number];
@@ -1458,6 +1468,14 @@ const scopeRule = (
   evaluate: (facts: NormalScopeFacts) => string,
 ) =>
   facts.type === "override" ? (facts.outputs[output] ?? "") : evaluate(facts);
+
+const selectsDesktopWindowsDryRun = ({
+  input,
+  files,
+  full,
+}: NormalScopeFacts) =>
+  (full && input.eventName !== "merge_group") ||
+  files.some(matchesDesktopWindowsDryRunInput);
 
 export const OUTPUT_RULES = {
   api_scope_unknown: (facts) =>
@@ -1856,14 +1874,15 @@ export const OUTPUT_RULES = {
       ),
     ),
   desktop_windows_dry_run_required: (facts) =>
-    scopeRule(
-      facts,
-      "desktop_windows_dry_run_required",
-      ({ input, files, full }) =>
-        bool(
-          (full && input.eventName !== "merge_group") ||
-            files.some(matchesDesktopWindowsDryRunInput),
-        ),
+    scopeRule(facts, "desktop_windows_dry_run_required", (selected) =>
+      bool(selectsDesktopWindowsDryRun(selected)),
+    ),
+  desktop_windows_setup_required: (facts) =>
+    scopeRule(facts, "desktop_windows_setup_required", (selected) =>
+      bool(
+        checksWindowsSetup(selected.input.eventName) &&
+          selectsDesktopWindowsDryRun(selected),
+      ),
     ),
 } as const satisfies Record<ScopeOutput, (facts: ScopeFacts) => string>;
 

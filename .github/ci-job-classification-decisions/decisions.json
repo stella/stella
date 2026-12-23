@@ -183,6 +183,10 @@
     "kind": "support",
     "qualifier": "Prerequisites follow the workflow's execution conditions."
   },
+  "candidate:.github/workflows/ci.yml/desktop-windows-setup": {
+    "kind": "support",
+    "qualifier": "Prerequisites follow the workflow's execution conditions."
+  },
   "candidate:.github/workflows/ci.yml/docker-checks": {
     "kind": "support",
     "qualifier": "Prerequisites follow the workflow's execution conditions."

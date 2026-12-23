@@ -1,0 +1,55 @@
+name: Desktop setup on Windows
+description: >-
+  Install a built Windows installer on a Windows 11 desktop, open the app from
+  its shortcut and take it through first-run setup with the mouse, signed in to
+  a server on the runner itself. The programs may reach nothing beyond the
+  machine. Keeps the pictures as an artifact.
+inputs:
+  installer:
+    description: Folder that holds the one installer.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Name the pictures' folder and the app's debugging port
+      shell: bash
+      env:
+        PICTURES: ${{ github.workspace }}/pictures
+      run: |
+        {
+          echo "STELLA_CHECK_PICTURES=$PICTURES"
+          echo "STELLA_CHECK_DEBUGGING_PORT=9333"
+        } >> "$GITHUB_ENV"
+
+    - name: Leave the first sign-in screens
+      shell: pwsh
+      run: ./apps/desktop/tests/windows-app/sign-in.ps1
+
+    - name: Install the app
+      shell: pwsh
+      env:
+        INSTALLER_FOLDER: ${{ inputs.installer }}
+      run: |
+        $installer = @(Get-ChildItem $env:INSTALLER_FOLDER -Filter '*-setup.exe')
+        if ($installer.Count -ne 1) { throw "expected one installer, found $($installer.Count)" }
+        ./apps/desktop/tests/windows-app/install.ps1 -Installer $installer[0].FullName -DebuggingPort $env:STELLA_CHECK_DEBUGGING_PORT
+
+    - name: Go through setup
+      shell: bash
+      run: |
+        cd apps/desktop
+        bun --bun playwright test --config playwright.windows-app.config.ts
+
+    - name: Check that the app stayed off the network
+      if: always()
+      shell: pwsh
+      run: ./apps/desktop/tests/windows-app/connections.ps1 -Report "$env:STELLA_CHECK_PICTURES/connections.txt"
+
+    - name: Upload the pictures
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: desktop-setup-windows-11
+        path: pictures
+        retention-days: 7
+        if-no-files-found: error

@@ -644,7 +644,8 @@ const CANCELLATION_EXCEPTIONS = new Set([
   // standalone workflows, so neither can cancel a merge-group run.
   "dependency-audit",
   "dependency-review",
-  // Runs only for pull requests, so it never has a merge group to cancel.
+  // These never run in a merge group, so they have none to cancel.
+  "desktop-windows-setup",
   "pr-heavy-gate",
   "query-perf",
   "fix-tests-on-base",
@@ -4649,7 +4650,7 @@ const queueOnlyJobs = Object.fromEntries(
           key === "ci.yml/service-suites" ||
           key === "ci.yml/postgres-service-suites") &&
         key.startsWith("ci.yml/") &&
-        key !== "ci.yml/pr-heavy-gate" &&
+        !Object.hasOwn(MERGE_GROUP_EXCEPTIONS, key.slice("ci.yml/".length)) &&
         gatedJobs.includes(key.slice("ci.yml/".length)),
     )
     .map(([key]) => [
@@ -8828,7 +8829,9 @@ test("every queue-only job follows the armed proof and skips proven merge groups
     const kept = Object.hasOwn(MERGE_GROUP_HEAVY_KEEP, job);
     expect(armedRuns(condition, EVENT.pullRequest, "false"), job).toBe(false);
     expect(armedRuns(condition, EVENT.pullRequest, "true"), job).toBe(true);
-    expect(armedRuns(condition, EVENT.mergeGroup, "true"), job).toBe(true);
+    expect(armedRuns(condition, EVENT.mergeGroup, "true"), job).toBe(
+      !Object.hasOwn(MERGE_GROUP_EXCEPTIONS, job),
+    );
     expect(armedRuns(condition, EVENT.mergeGroup, "false"), job).toBe(kept);
     expect(armedRuns(condition, EVENT.workflowDispatch, "true"), job).toBe(
       job !== "pr-heavy-gate" && job !== "web-build",
@@ -8998,7 +9001,9 @@ test("the armed label starts a proof run without metadata mirroring", () => {
 
 test("a merge group skips proven queue-only suites but never kept or unproven ones", () => {
   const skippable = heavyProofList.filter(
-    (job) => !mergeGroupHeavyKeep.includes(job),
+    (job) =>
+      !mergeGroupHeavyKeep.includes(job) &&
+      !Object.hasOwn(MERGE_GROUP_EXCEPTIONS, job),
   );
   const allSkipped = Object.fromEntries(
     skippable.map((job) => [job, "skipped"]),

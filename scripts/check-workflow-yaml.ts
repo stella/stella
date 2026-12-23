@@ -397,6 +397,13 @@ export const ARTIFACT_DOWNLOAD_EXCEPTIONS: readonly ArtifactDownloadException[] 
       detail: "The job grants contents: read only.",
     },
     {
+      file: ".github/workflows/ci.yml",
+      job: "desktop-windows-setup",
+      step: "Download the installer",
+      reason: ARTIFACT_DOWNLOAD_EXCEPTION_REASON.noActionsRead,
+      detail: "The job grants contents: read only.",
+    },
+    {
       file: ".github/workflows/generated-conflicts-publish.yml",
       job: "publish",
       step: "Download the resolution",

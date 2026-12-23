@@ -266,6 +266,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
       },
     },
   },
+  "desktop-windows-setup": { class: "correctness" },
   "windows-scripts": { class: "correctness" },
   "scan-engine-wasm-drift": { class: "correctness" },
   "desktop-rust-tests": { class: "correctness" },

@@ -966,6 +966,7 @@ test("unset and full preserve historical predicates except declared PR, Postgres
         "code-quality-web-rest",
         "desktop-rust-tests",
         "desktop-rust-lint",
+        "desktop-windows-setup",
         "query-perf",
         "scan-engine-wasm-drift",
         "dependency-audit",
@@ -1156,6 +1157,8 @@ const evaluate = ({
     plan: JSON.stringify({
       ...plan,
       queue_depth: queueDepth,
+      // A merge group's plan never selects these two.
+      desktop_windows_setup_required: "false",
       heavy_web_build_required: "false",
       release_typecheck_required: releaseTypecheck ? "true" : "false",
     }),

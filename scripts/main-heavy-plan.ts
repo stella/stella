@@ -82,6 +82,8 @@ export const mainHeavyJobs = (workflow: unknown) => {
 // These jobs cannot certify the queued tree: they either consume a different
 // revision or duplicate a producer selected for an ordinary merge group.
 export const MERGE_GROUP_EXCEPTIONS = {
+  "desktop-windows-setup":
+    "Walks through setup once, on the armed pull request; a merge group still builds the installer it opens.",
   "fix-tests-on-base":
     "Negative proof against the pull request base, rather than the queued tree.",
   "heavy-web-build":

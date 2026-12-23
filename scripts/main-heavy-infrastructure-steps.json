@@ -992,7 +992,8 @@
       "Setup Rust",
       "Stamp dry-run metadata",
       "Upload failed Bun install logs",
-      "Upload successful queue dry-run receipt"
+      "Upload successful queue dry-run receipt",
+      "Upload the ARM64 installer for the setup check"
     ],
     "steps": [
       "Checkout",
@@ -1004,6 +1005,25 @@
       "Post Setup Bun with install cache",
       "Restore Rust dependencies and build artifacts",
       "Save Rust dependencies and build artifacts",
+      "Setup Bun with install cache"
+    ]
+  },
+  "desktop-windows-setup": {
+    "displayName": { "prefix": "desktop-windows-setup", "suffix": "" },
+    "declaredStepNames": [
+      "Checkout",
+      "Download the installer",
+      "Go through setup in the installed app",
+      "Install dependencies",
+      "Setup Bun with install cache",
+      "Upload failed Bun install logs"
+    ],
+    "steps": [
+      "Checkout",
+      "Install dependencies",
+      "Post Checkout",
+      "Post Install dependencies",
+      "Post Setup Bun with install cache",
       "Setup Bun with install cache"
     ]
   },
