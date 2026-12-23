@@ -6,6 +6,7 @@ import {
   completeRowsProofErrors,
   exportReadErrors,
   findExportReads,
+  pagedExportRoutes,
   parseExportReadWaivers,
   waiverHoldErrors,
 } from "./export-read-rule.ts";
@@ -962,6 +963,7 @@ test("an export is followed into the reads its file is made of", () => {
   for (const complete of [
     `await readAllPages({ tx, pageAfter: () => ${selected} })`,
     `await boundedAll({ max: CAP, query: (limit) => ${selected}.limit(limit) })`,
+    `await boundedAll({ max: CAP, query: (limit) => tx.execute(sql\`SELECT 1 FROM time_entries LIMIT \${limit}\`) })`,
     `await ${selected}.limit(1)`,
     `await ${selected}.where(inArray(timeEntries.id, ids)).limit(ids.length)`,
     `await ${selected}.where(inArray(timeEntries.id, [...ids])).limit(ids.size + 1)`,
@@ -1060,6 +1062,19 @@ test("an export is followed through every way a helper can be imported", () => {
         "apps/api/src/lib/inner.ts": direct,
       },
     ],
+    [
+      named,
+      "readRows(tx)",
+      {
+        [helper]: 'import { readRows } from "./inner"; export { readRows };',
+        "apps/api/src/lib/inner.ts": direct,
+      },
+    ],
+    [
+      named,
+      "readRows(tx)",
+      { [helper]: `const readRows = (tx) => ${read}; export { readRows };` },
+    ],
     [named, "readRows(tx)", { "apps/api/src/lib/rows/index.ts": direct }],
     [
       'import { Rows } from "@/api/lib/rows";',
@@ -1068,6 +1083,28 @@ test("an export is followed through every way a helper can be imported", () => {
     ],
   ] as const) {
     expect(readsWith(imported, call, files)).toHaveLength(1);
+  }
+});
+
+test("an export that reads page by page is found by either kind of import", () => {
+  for (const [imported, call] of [
+    [
+      'import { readAllPages } from "@/api/lib/db/read-all-pages";',
+      "readAllPages",
+    ],
+    [
+      'import * as pages from "@/api/lib/db/read-all-pages";',
+      "pages.readAllPages",
+    ],
+  ]) {
+    const source = `${imported}
+      export default createSafeHandler({}, async ({ tx }) => render(await ${call}({ tx })));`;
+    expect(
+      pagedExportRoutes({
+        files: [LEDES_ROUTE],
+        read: (path) => (path === LEDES_ROUTE ? source : undefined),
+      }),
+    ).toEqual([LEDES_ROUTE]);
   }
 });
 
