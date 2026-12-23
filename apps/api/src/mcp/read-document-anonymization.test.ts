@@ -120,20 +120,62 @@ const record = (
   },
 });
 
+/** Every cell that shows one value by itself, holding `value`. */
+const cellsShowing = (value: string): FieldContent[] => [
+  { version: 1, type: "text", value },
+  { version: 1, type: "single-select", value },
+  { version: 1, type: "multi-select", value: ["a", value] },
+  {
+    version: 1,
+    type: "clip",
+    url: "https://news.example/a",
+    citation: value,
+  },
+  record({ value }),
+];
+
+const LONE_VALUES = [
+  ["a register number", "27082440"],
+  ["a grouped register number", "270 82 440"],
+  ["a tax number", "CZ27082440"],
+  ["a personal number", "800101/1234"],
+  ["a number with a prefix", "SC123456"],
+  ["a file number", "KSPH 60 INS 1234/2024"],
+  ["a name", "Petra Dvořáková"],
+] as const;
+
 describe("read_document in anonymized mode", () => {
-  test.each([
-    ["a register number as text", "27082440"],
-    ["a register number as a number", 27_082_440],
-    ["a grouped register number", "270 82 440"],
-    ["a tax number", "CZ27082440"],
-    ["a personal number", "800101/1234"],
-    ["a number with a prefix", "SC123456"],
-    ["a file number", "KSPH 60 INS 1234/2024"],
-    ["a name", "Petra Dvořáková"],
-  ])("withholds %s in a record", async (_kind, value) => {
-    const answer = await readCell(record({ value, status: "active" }));
-    expect(answer).not.toContain(String(value));
-    expect(answer).toContain("active");
+  test.each(LONE_VALUES)("withholds %s in every cell", async (_kind, value) => {
+    for (const cell of cellsShowing(value)) {
+      expect(await readCell(cell)).not.toContain(value);
+      expect(await readCell(cell, "default")).toContain(value);
+    }
+  });
+
+  test("withholds a register number stored as a number in a record", async () => {
+    const answer = await readCell(record({ value: 27_082_440, open: true }));
+    expect(answer).not.toContain("27082440");
+    expect(answer).toContain("true");
+  });
+
+  test("keeps what a cell says and names what the anonymizer recognizes", async () => {
+    for (const cell of cellsShowing("approved")) {
+      expect(await readCell(cell)).toContain("approved");
+    }
+    for (const cell of cellsShowing("12. 3. 2024")) {
+      expect(await readCell(cell)).toContain("[DATE_1]");
+    }
+  });
+
+  test("keeps only the origin of an address in every cell", async () => {
+    const address =
+      "https://register.example/entry/petra-dvorakova?id=27082440";
+    for (const cell of cellsShowing(address)) {
+      const answer = await readCell(cell);
+      expect(answer).toContain("https://register.example");
+      expect(answer).not.toContain("petra-dvorakova");
+      expect(answer).not.toContain("27082440");
+    }
   });
 
   test("keeps only the origin of an address", async () => {

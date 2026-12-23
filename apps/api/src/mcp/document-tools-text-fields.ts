@@ -68,9 +68,9 @@ const IDENTIFIER_MIN_DIGITS = 5;
 const IDENTIFIER_MAX_LENGTH = 40;
 
 /**
- * Whether a record value can be a register, tax, birth or file number. The
+ * Whether a value can be a register, tax, birth or file number. The
  * anonymizer recognizes most of those only by the words before them, and a
- * record value stands alone, so any short value with enough digits counts.
+ * cell's value stands alone, so any short value with enough digits counts.
  */
 const mayBeIdentifier = (value: string): boolean =>
   value.length <= IDENTIFIER_MAX_LENGTH &&
@@ -91,14 +91,17 @@ const recordTextUnits = (record: StoredRecord): TextUnit[] =>
       : [];
   });
 
+/** What stands for a value without words around it. */
+const settledValue = (value: string): string =>
+  webOrigin(value) ?? (mayBeIdentifier(value) ? WITHHELD_VALUE : value);
+
 const redactRecord = (record: StoredRecord): void => {
   for (const [key, value] of Object.entries(record)) {
     if (typeof value === "number" && mayBeIdentifier(String(value))) {
       record[key] = WITHHELD_VALUE;
     }
     if (typeof value === "string") {
-      record[key] =
-        webOrigin(value) ?? (mayBeIdentifier(value) ? WITHHELD_VALUE : value);
+      record[key] = settledValue(value);
     }
   }
 };
@@ -137,15 +140,82 @@ const recordStateTextUnits = (state: RecordCellState): TextUnit[] => [
 ];
 
 /**
+ * The values a cell shows by themselves. The switch is exhaustive, so a new
+ * column type says whether it holds one before it compiles.
+ */
+const cellValueUnits = (content: FieldContent): TextUnit[] => {
+  switch (content.type) {
+    case "text":
+    case "single-select":
+      return [
+        textUnit(
+          () => content.value,
+          (value) => {
+            content.value = value;
+          },
+        ),
+      ];
+    case "multi-select":
+      return listTextUnits(content.value);
+    case "clip":
+      return [
+        textUnit(
+          () => content.snippet,
+          (value) => {
+            content.snippet = value;
+          },
+        ),
+        textUnit(
+          () => content.citation,
+          (value) => {
+            content.citation = value;
+          },
+        ),
+        textUnit(
+          () => content.jurisdiction,
+          (value) => {
+            content.jurisdiction = value;
+          },
+        ),
+        textUnit(
+          () => content.sourceType,
+          (value) => {
+            content.sourceType = value;
+          },
+        ),
+      ];
+    case "file":
+    case "person":
+    case "record":
+    case "date":
+    case "int":
+    case "money":
+    case "error":
+    case "pending":
+    case "unsupported":
+      return [];
+    default:
+      content satisfies never;
+      return panic("Unhandled field content type");
+  }
+};
+
+/**
  * Settles the values the anonymizer cannot judge, after it has run: a web
  * address keeps its origin only, because its path and query name people and
- * parties in forms no recognizer reads; a picture is left out; so is a record
- * value that can be an identifier.
+ * parties in forms no recognizer reads; a picture is left out; so is a value
+ * standing alone that can be an identifier.
  */
 export const redactFieldContents = (
   fields: readonly EntityFieldRow[],
 ): void => {
   for (const { content } of fields) {
+    for (const unit of cellValueUnits(content)) {
+      const value = unit.read();
+      if (typeof value === "string") {
+        unit.write(settledValue(value));
+      }
+    }
     if (content.type === "person") {
       content.image = null;
     }
@@ -168,6 +238,11 @@ export const redactFieldContents = (
   }
 };
 
+const isWebAddress = ({ read }: TextUnit): boolean => {
+  const value = read();
+  return typeof value === "string" && webOrigin(value) !== null;
+};
+
 /**
  * Every text of a cell the anonymizer reads. The switch is exhaustive, so a
  * new column type names its text here before it compiles; a type without text
@@ -181,43 +256,9 @@ const fieldContentTextUnits = (
     switch (content.type) {
       case "text":
       case "single-select":
-        return [
-          textUnit(
-            () => content.value,
-            (value) => {
-              content.value = value;
-            },
-          ),
-        ];
       case "multi-select":
-        return listTextUnits(content.value);
       case "clip":
-        return [
-          textUnit(
-            () => content.snippet,
-            (value) => {
-              content.snippet = value;
-            },
-          ),
-          textUnit(
-            () => content.citation,
-            (value) => {
-              content.citation = value;
-            },
-          ),
-          textUnit(
-            () => content.jurisdiction,
-            (value) => {
-              content.jurisdiction = value;
-            },
-          ),
-          textUnit(
-            () => content.sourceType,
-            (value) => {
-              content.sourceType = value;
-            },
-          ),
-        ];
+        return cellValueUnits(content).filter((unit) => !isWebAddress(unit));
       case "file":
         return [
           textUnit(

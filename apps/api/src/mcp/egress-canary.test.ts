@@ -1178,7 +1178,10 @@ describe("MCP anonymization canary corpus", () => {
     },
   );
 
-  /** One cell of every column type; a new type does not compile without one. */
+  /**
+   * One cell of every column type with all it can hold; a new type, or a new
+   * part of one, does not compile without a value here.
+   */
   const cellsOfEveryType = (seed: () => string) => {
     const byType = {
       text: { version: 1, type: "text", value: seed() },
@@ -1207,6 +1210,13 @@ describe("MCP anonymization canary corpus", () => {
         encrypted: false,
         sha256Hex: "0".repeat(64),
         pdfFileId: null,
+        pdfDerivative: {
+          status: "failed",
+          conversionRefusal: { kind: "unsupported_field", fieldType: seed() },
+        },
+        thumbnailFileId: null,
+        placeholder: seed(),
+        thumbnailDerivative: { status: "not-required" },
         scanWarnings: [seed()],
       },
       person: {
@@ -1242,7 +1252,9 @@ describe("MCP anonymization canary corpus", () => {
       pending: { version: 1, type: "pending" },
       unsupported: { version: 1, type: "unsupported" },
     } satisfies {
-      [TType in FieldContent["type"]]: Extract<FieldContent, { type: TType }>;
+      [TType in FieldContent["type"]]: Required<
+        Extract<FieldContent, { type: TType }>
+      >;
     };
     const reviewed: FieldContent = {
       version: 1,
