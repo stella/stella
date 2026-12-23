@@ -231,13 +231,12 @@ error next to the field.
 
 ## Destructive Actions & Drafts
 
-- **Deleting saved work is never one click.** Offer undo where the write can
-  be fully reversed; otherwise ask first. A change the same control reverses
-  (unassign, one retyped word) runs at once and is listed with its reason.
-  [test: apps/web/src/one-click-delete.test.ts]
-- **Ask with `DestructiveConfirm`** from `@stll/ui/destructive-confirm-dialog`,
-  on web and desktop. It sends the delete once and stays open when the delete
-  fails, so pass it the write's promise.
+- **Deleting saved work is never one click.** A click that sends a delete asks
+  first; one the person can take back in the same place is listed in the test
+  with its reason. [test: apps/web/src/one-click-delete.test.ts]
+- **A confirmation shows how the delete ended.** `onConfirm` of
+  `@stll/ui/destructive-confirm-dialog` returns `"done"`, `"failed"` or
+  `"keep-open"`; the dialog sends the delete once and stays open on a failure.
   [test: packages/ui/src/components/destructive-confirm.dom.test.tsx]
 - **The confirm button names the action** ("Delete rate table"), never "OK",
   "Yes" or "Confirm". [test: apps/web/src/one-click-delete.test.ts]
