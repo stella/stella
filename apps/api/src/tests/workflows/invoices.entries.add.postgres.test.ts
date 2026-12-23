@@ -11,13 +11,11 @@ testPostgresWriteWorkflow(
   async (verify, databaseUrl) => {
     await withAddedWorkWorkflow(
       databaseUrl,
-      {
-        seller: { country: "CZ", vatId: "CZ12345678", vatPayer: true },
-        buyer: { buyerCountry: "CZ", buyerVatId: null },
-        taxableSupplyDate: "2026-01-31",
-        draft: "hand_set_line",
-      },
       async ({ input, read, before, billedAt }) => {
+        const { success, after } = billedAt({
+          vatRateBps: 2100,
+          vatTreatment: "domestic_vat",
+        });
         await verify({
           read,
           before,
@@ -33,8 +31,15 @@ testPostgresWriteWorkflow(
           },
           retry: () => input(),
           replay: ALREADY_BILLED_REFUSAL,
-          ...billedAt({ vatRateBps: 2100, vatTreatment: "domestic_vat" }),
+          success,
+          after,
         });
+      },
+      {
+        seller: { country: "CZ", vatId: "CZ12345678", vatPayer: true },
+        buyer: { buyerCountry: "CZ", buyerVatId: null },
+        taxableSupplyDate: "2026-01-31",
+        draft: "hand_set_line",
       },
     );
   },

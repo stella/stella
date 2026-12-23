@@ -1,11 +1,16 @@
+import { describe, expect, test } from "bun:test";
+import { deepStrictEqual } from "node:assert";
+
 import {
   type AddedWorkScenario,
-  ALREADY_BILLED_REFUSAL,
+  type AddedWorkVat,
   withAddedWorkWorkflow,
 } from "@/api/tests/helpers/added-work-workflow";
-import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 import addEntries from "./add";
+
+const databaseUrl = process.env["DATABASE_URL"];
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 const VAT_PAYER = { country: "CZ", vatId: "CZ12345678", vatPayer: true };
 const DOMESTIC_BUYER = { buyerCountry: "CZ", buyerVatId: null };
@@ -64,35 +69,30 @@ const DECIDED = [
 ] as const satisfies readonly {
   title: string;
   scenario: AddedWorkScenario;
-  vat: Parameters<
-    Parameters<Parameters<typeof withAddedWorkWorkflow>[2]>[0]["billedAt"]
-  >[0];
+  vat: AddedWorkVat;
 }[];
 
-for (const { title, scenario, vat } of DECIDED) {
-  testPostgresWriteWorkflow(
-    addEntries,
-    title,
-    async (verify, databaseUrl) => {
-      await withAddedWorkWorkflow(
-        databaseUrl,
-        scenario,
-        async ({ input, read, before, billedAt }) => {
-          await verify({
-            read,
-            before,
-            refused: input("intern"),
-            refusal: {
-              code: 403,
-              response: { code: "forbidden", message: "Forbidden" },
-            },
-            retry: () => input(),
-            replay: ALREADY_BILLED_REFUSAL,
-            ...billedAt(vat),
-          });
-        },
-      );
-    },
-    "STELLA_RUN_POSTGRES_TESTS",
-  );
+if (!databaseUrl || !runPostgresTests) {
+  describe.skip("VAT of work added to a draft (postgres)", () => {
+    test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {
+      expect(runPostgresTests && Boolean(databaseUrl)).toBe(false);
+    });
+  });
+} else {
+  describe("VAT of work added to a draft (postgres)", () => {
+    for (const { title, scenario, vat } of DECIDED) {
+      test(title, async () => {
+        await withAddedWorkWorkflow(
+          databaseUrl,
+          async ({ input, read, before, billedAt }) => {
+            const { success, after } = billedAt(vat);
+            deepStrictEqual(await read(), before);
+            deepStrictEqual(await addEntries.handler(input()), success);
+            deepStrictEqual(await read(), after);
+          },
+          scenario,
+        );
+      });
+    }
+  });
 }

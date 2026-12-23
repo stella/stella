@@ -276,8 +276,8 @@ const readInvoice = async (
  */
 export const withAddedWorkWorkflow = async (
   databaseUrl: string,
+  run: (fixture: AddedWork) => Promise<void>,
   scenario: AddedWorkScenario,
-  run: (fixture: Awaited<ReturnType<typeof prepareAddedWork>>) => Promise<void>,
 ) =>
   await withBillingWorkflow(databaseUrl, "invoices", async (workflow) => {
     await run(await prepareAddedWork(workflow, scenario));
@@ -389,6 +389,11 @@ const prepareAddedWork = async (
     },
   };
 };
+
+type AddedWork = Awaited<ReturnType<typeof prepareAddedWork>>;
+
+/** The VAT added work is expected to take. */
+export type AddedWorkVat = Parameters<AddedWork["billedAt"]>[0];
 
 /** The answer to adding work that is already on an invoice. */
 export const ALREADY_BILLED_REFUSAL = {
