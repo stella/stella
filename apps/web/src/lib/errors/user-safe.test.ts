@@ -119,6 +119,11 @@ test.each([
 });
 
 test("a request that was called off keeps the caller's words", () => {
-  const failure = toAPIError({ status: 0, kind: "aborted", cause: null });
+  const failure = toAPIError({
+    status: 0,
+    value: null,
+    kind: "aborted",
+    cause: null,
+  });
   expect(userErrorFromThrown(failure, FALLBACK)).toBe(FALLBACK);
 });

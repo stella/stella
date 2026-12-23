@@ -376,7 +376,7 @@ describe("a lost connection", () => {
   ) => {
     spyOn(getAnalytics(), "captureError").mockImplementation(() => undefined);
     const add = spyOn(stellaToast, "add").mockReturnValue("failure-toast");
-    const failure = toAPIError({ status: 0, kind, cause: null });
+    const failure = toAPIError({ status: 0, value: null, kind, cause: null });
     const caught = await Result.tryPromise(async () => {
       await Promise.resolve();
       throw failure;
