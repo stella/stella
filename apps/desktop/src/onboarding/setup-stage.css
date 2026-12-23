@@ -50,7 +50,8 @@
 /* The sample phrase, a word at a time. The words the cleanup drops are
  * crossed out, fade and are gone; the others then glide together
  * (`useClosingUp`). */
-[data-spoken-word] {
+[data-spoken-word],
+[data-sentence-room] > :not(:last-child) {
   display: inline-block;
   padding-inline-end: 0.26em;
 }

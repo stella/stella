@@ -191,7 +191,8 @@ what looks cheaper, and fix that.
   one, what the speaker takes back is crossed out and drops away. It is a
   script: it never listens or reads anything, plays the same each time and
   rests on the finished result, which is also what reduced motion shows.
-  [test: apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
+  Nothing around it moves or changes size while it plays. [test:
+  apps/desktop/tests/browser/setup-screens.playwright.spec.ts]
 - **A picture shows only what the feature does.** Read what it really does
   first: a sample no real answer could match promises too much. [test:
   apps/desktop/tests/dictation-film.test.ts]

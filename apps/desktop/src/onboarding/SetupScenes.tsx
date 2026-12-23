@@ -123,7 +123,7 @@ const SampleDictation = ({
   return (
     <DictationBubble
       className={cn(
-        "w-56 shadow-xl transition-opacity duration-300 motion-safe:data-[film=typed]:opacity-0",
+        "w-max min-w-56 shrink-0 shadow-xl transition-opacity duration-300 motion-safe:data-[film=typed]:opacity-0",
         className,
       )}
       film={stage}
@@ -133,6 +133,7 @@ const SampleDictation = ({
           ? { label: t("finishing"), phase: DOT_SCOPE_PHASES.finishing }
           : { label: t("listening"), phase: DOT_SCOPE_PHASES.listening }
       }
+      statuses={[t("listening"), t("finishing")]}
     />
   );
 };
@@ -145,7 +146,7 @@ const useSamplePhrase = (said: "corrected" | "plain") => {
   const typed = t("typed");
   const heard = said === "plain" ? typed : t("heard");
   const words = alignSpokenWords(heard, typed);
-  return { film: useDictationFilm(words.length), heard, words };
+  return { film: useDictationFilm(words.length), words };
 };
 
 type SamplePhrase = ReturnType<typeof useSamplePhrase>;
@@ -205,11 +206,24 @@ const useClosingUp = (
   return sentence;
 };
 
+const CARET_CLASS = "inline-block h-6 w-0.5 translate-y-1";
+
+/** The room a sentence takes, its words and its caret laid out as they are
+ *  shown. */
+const SentenceRoom = ({ words }: { words: readonly string[] }) => (
+  <span className="invisible col-start-1 row-start-1" data-sentence-room="">
+    {words.map((word, index) => (
+      <span key={`${String(index)}-${word}`}>{word}</span>
+    ))}
+    <span className={CARET_CLASS} />
+  </span>
+);
+
 /** The phrase as it is said, word by word. With the cleanup, the words it
  *  drops are crossed out and close up, and the sentence is left. */
 const DictatedText = ({
   cleanup,
-  phrase: { film, heard, words },
+  phrase: { film, words },
 }: {
   cleanup: boolean;
   phrase: SamplePhrase;
@@ -218,8 +232,10 @@ const DictatedText = ({
   const sentence = useClosingUp(state, film.spoken);
   return (
     <span className="grid" data-dictated-text={state}>
-      {/* Holds the height of all that is said, so nothing moves around it. */}
-      <span className="invisible col-start-1 row-start-1">{heard}</span>
+      {/* The card is as tall from the first word as it ever gets, so nothing
+          moves around the sentence. */}
+      <SentenceRoom words={words.map(({ heard }) => heard)} />
+      <SentenceRoom words={words.flatMap(({ typed }) => typed ?? [])} />
       <span className="col-start-1 row-start-1" ref={sentence}>
         {words.slice(0, film.spoken).map((word) => (
           <span
@@ -230,7 +246,7 @@ const DictatedText = ({
           </span>
         ))}
         <span
-          className="inline-block h-6 w-0.5 translate-y-1 bg-(--option-blue)"
+          className={cn(CARET_CLASS, "bg-(--option-blue)")}
           data-setup-caret=""
         />
       </span>

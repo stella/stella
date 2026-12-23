@@ -12,6 +12,7 @@ import {
   unexpectedNativeCalls,
   wordingForAnotherSystem,
 } from "./desktop-window-harness";
+import { bubbleFaults } from "./dictation-bubble";
 import {
   CONNECTED_ACCOUNT,
   DICTATION_READY,
@@ -41,6 +42,8 @@ const MAX_REASON_LINES = 2;
 const MIN_PICTURE_SHARE = 0.2;
 /** The film says its words one by one before it cleans them. */
 const FILM_TIMEOUT_MS = 10_000;
+/** Shorter than any frame of the film. */
+const FILM_STEP_MS = 200;
 
 const measure = async (page: Page) =>
   await page.evaluate(() => {
@@ -450,9 +453,9 @@ const openTranscription = async (
 };
 
 /** Opens the screen that asks about cleanup. */
-const openCleanup = async (page: Page) => {
-  await openTranscription(page, ENGLISH);
-  await continueSetup(page, ENGLISH.language);
+const openCleanup = async (page: Page, language: string = ENGLISH.language) => {
+  await openTranscription(page, { ...ENGLISH, language });
+  await continueSetup(page, language);
   await expect(page.getByRole("switch")).toBeVisible();
 };
 
@@ -538,6 +541,16 @@ for (const { language, platform } of EVERY_LANGUAGE) {
       ).toBeAttached();
       expect
         .soft((await cardsOverflow(page)).below, transcription)
+        .toBeLessThanOrEqual(0);
+      expect.soft(await bubbleFaults(page), transcription).toEqual([]);
+      // The name of the place stands beside the bubble.
+      expect
+        .soft(
+          await page
+            .locator("*:has(> section[data-film])")
+            .evaluate((row) => row.scrollWidth - row.clientWidth),
+          transcription,
+        )
         .toBeLessThanOrEqual(0);
       await continueSetup(page, language);
       await expect(
@@ -646,6 +659,58 @@ test("the sample dictation is said word by word, then loses what was taken back"
     .toBe(en.onboarding.scenes.typed);
 });
 
+for (const language of UI_LOCALES) {
+  test(`the sample dictation keeps its size from the first word to the last (${language})`, async ({
+    page,
+  }) => {
+    await openCleanup(page, language);
+    // The test, not the computer's speed, moves the film on.
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(FILM_STEP_MS);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const dictated = page.locator("[data-dictated-text]");
+    await expect(dictated).toHaveAttribute("data-dictated-text", "heard");
+    const shown = async () => {
+      const [faults, { size, state }] = await Promise.all([
+        bubbleFaults(page),
+        page.evaluate(() => {
+          const sizeOf = (selector: string) => {
+            const box = document
+              .querySelector(selector)
+              ?.getBoundingClientRect();
+            // Less than a tenth of a pixel is rounding.
+            return box === undefined
+              ? null
+              : `${box.width.toFixed(1)} by ${box.height.toFixed(1)}`;
+          };
+          return {
+            size: {
+              bubble: sizeOf("section[data-film]"),
+              sentence: sizeOf("[data-dictated-text]"),
+            },
+            state: document.querySelector<HTMLElement>("[data-dictated-text]")
+              ?.dataset["dictatedText"],
+          };
+        }),
+      ]);
+      expect(faults, state ?? "").toEqual([]);
+      expect(Object.values(size), state ?? "").not.toContain(null);
+      return { size, state };
+    };
+    const first = await shown();
+    const states = [first.state];
+    while (states.at(-1) !== "clean") {
+      await page.clock.runFor(FILM_STEP_MS);
+      const { size, state } = await shown();
+      expect(size, state ?? "").toEqual(first.size);
+      if (state !== states.at(-1)) {
+        states.push(state);
+      }
+    }
+    expect(states).toEqual(["heard", "dropping", "clean"]);
+  });
+}
+
 test("the words taken back are seen crossed out before they go", async ({
   page,
 }) => {
@@ -653,22 +718,27 @@ test("the words taken back are seen crossed out before they go", async ({
   const crossedOut = page.evaluate(
     async () =>
       await new Promise<{ line: string; opacity: string }[]>((resolve) => {
-        const look = () => {
+        // Reads the words as they change, before any time has passed.
+        const change = new MutationObserver(() => {
           const words = document.querySelectorAll(
             "[data-dictated-text=dropping] [data-spoken-word=dropped]",
           );
           if (words.length === 0) {
-            requestAnimationFrame(look);
             return;
           }
+          change.disconnect();
           resolve(
             Array.from(words, (word) => {
               const { opacity, textDecorationLine } = getComputedStyle(word);
               return { line: textDecorationLine, opacity };
             }),
           );
-        };
-        look();
+        });
+        change.observe(document, {
+          attributes: true,
+          childList: true,
+          subtree: true,
+        });
       }),
   );
   await page.emulateMedia({ reducedMotion: "no-preference" });
