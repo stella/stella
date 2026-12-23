@@ -446,7 +446,7 @@ type EntityDetailResponse = Awaited<
   ReturnType<NonNullable<ReturnType<typeof entityOptions>["queryFn"]>>
 >;
 
-export type DocumentCitationOccurrence = NonNullable<
+export type EntityDocumentCitation = NonNullable<
   EntityDetailResponse["citations"]
 >[number];
 

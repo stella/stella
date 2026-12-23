@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
@@ -19,18 +19,18 @@ import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import type {
-  DocumentCitationOccurrence,
   DocumentCitationsStatus,
+  EntityDocumentCitation,
 } from "@/lib/workspaces/queries/entities";
 
 export type DocumentCitationsPage = {
-  items: readonly DocumentCitationOccurrence[];
+  items: readonly EntityDocumentCitation[];
   hasMore: boolean;
   nextCursor: string | null;
 };
 
 type DocumentCitationsProps = {
-  citations: readonly DocumentCitationOccurrence[];
+  citations: readonly EntityDocumentCitation[];
   citationsStatus: DocumentCitationsStatus;
   hasMore: boolean;
   nextCursor: string | null;
@@ -61,7 +61,7 @@ const citationStateKey = (
 const CitationRow = ({
   occurrence,
 }: {
-  occurrence: DocumentCitationOccurrence;
+  occurrence: EntityDocumentCitation;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -115,7 +115,7 @@ export const DocumentCitations = ({
   const format = useFormatter();
   const [isOpen, setIsOpen] = useState(false);
   const [extraCitations, setExtraCitations] = useState<
-    DocumentCitationOccurrence[]
+    EntityDocumentCitation[]
   >([]);
   const [pagedHasMore, setPagedHasMore] = useState<boolean | null>(null);
   const [pagedCursor, setPagedCursor] = useState<string | null | undefined>(
@@ -125,7 +125,7 @@ export const DocumentCitations = ({
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
 
   const seen = new Set<number>();
-  const allCitations: DocumentCitationOccurrence[] = [];
+  const allCitations: EntityDocumentCitation[] = [];
   for (const item of [...citations, ...extraCitations]) {
     if (!seen.has(item.ordinal)) {
       seen.add(item.ordinal);
@@ -142,16 +142,17 @@ export const DocumentCitations = ({
     }
     setIsLoadingMore(true);
     setLoadMoreFailed(false);
-    try {
-      const page = await onLoadMore(currentCursor);
-      setExtraCitations((previous) => [...previous, ...page.items]);
-      setPagedHasMore(page.hasMore);
-      setPagedCursor(page.nextCursor);
-    } catch {
+    const result = await Result.tryPromise(
+      async () => await onLoadMore(currentCursor),
+    );
+    if (result.isOk()) {
+      setExtraCitations((previous) => [...previous, ...result.value.items]);
+      setPagedHasMore(result.value.hasMore);
+      setPagedCursor(result.value.nextCursor);
+    } else {
       setLoadMoreFailed(true);
-    } finally {
-      setIsLoadingMore(false);
     }
+    setIsLoadingMore(false);
   };
 
   return (

@@ -2017,12 +2017,125 @@ const profileSentence = (
   ),
 });
 
+const CZE_PROVISION_GRAMMAR_BASE = {
+  anchors: E_SBIRKA_ANCHORS,
+  connectors: [",", String.raw`a(?=\s)`, String.raw`ve\s+spojení\s+s(?=\s)`],
+  gazette: {
+    eli: ({ number, year }: { number: string; year: string }) =>
+      `https://www.e-sbirka.cz/eli/cz/sb/${year}/${String(Number(number))}`,
+    identifier: ({ number, year }: { number: string; year: string }) =>
+      formatWorkIdentifier({
+        number: Number(number),
+        year: Number(year),
+        collection: CZ_STATUTE_COLLECTION.canonical,
+      }),
+    // Reporters (`Sb. NSS`, `Sb. rozh.`) and the treaty collection
+    // (`Sb. m. s.`) share the gazette's suffix and are not statutes.
+    source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?:${CZ_STATUTE_COLLECTION.spellings
+      .toSorted((left, right) => right.length - left.length)
+      .map((spelling) => regExpEscape(spelling))
+      .join(
+        "|",
+      )})(?![\p{L}\p{N}])(?!\.?\s*(?:m\.\s*s\.|${CZE_CASE_LAW_REPORTER_SUFFIX_SOURCE}))`,
+  },
+  jurisdiction: "CZE" as const,
+  levels: [
+    {
+      key: "section",
+      marker: "§§?",
+      value: String.raw`\d{1,4}[a-zA-Z]?`,
+    },
+    {
+      key: "subsection",
+      marker: String.raw`odst\.`,
+      value: String.raw`\d+[a-zA-Z]?`,
+    },
+    {
+      key: "letter",
+      marker: String.raw`p(?:í|i\u0301)sm\.`,
+      value: String.raw`(?<value>[a-zA-Z])[)/]?`,
+    },
+    {
+      key: "point",
+      marker: String.raw`bod(?![\p{L}])`,
+      value: String.raw`\d+`,
+    },
+  ],
+  numberedList: CZ_PROFILE,
+  sentence: profileSentence(CZ_PROFILE),
+  unit: "section" as const,
+};
+
+const SVK_PROVISION_GRAMMAR_BASE = {
+  anchors: SK_PROFILE.anchor,
+  connectors: [
+    ",",
+    ...SK_PROFILE.enumerationConnectors.map(
+      (word) => `${regExpEscape(word)}(?=\\s)`,
+    ),
+    String.raw`v\s+spojení\s+s(?=\s)`,
+  ],
+  gazette: {
+    eli: slovakWorkEli,
+    identifier: ({
+      number,
+      year,
+      collection,
+    }: {
+      number: string;
+      year: string;
+      collection?: string;
+    }) =>
+      formatWorkIdentifier({
+        number: parseIntegerToken(number, { sign: "unsigned" }).unwrap(
+          "Gazette numbers contain only bounded decimal digits",
+        ),
+        year: parseIntegerToken(year, { sign: "unsigned" }).unwrap(
+          "Gazette years contain four decimal digits",
+        ),
+        collection: slovakCollection(collection),
+      }),
+    source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?<collection>${SK_PROFILE.collections
+      .flatMap(({ spellings }) => spellings)
+      .toSorted((left, right) => right.length - left.length)
+      .map(spacedSpellingSource)
+      .join("|")})(?![\p{L}\p{N}/]|\.+[\p{L}\p{N}/])`,
+  },
+  jurisdiction: SK_PROFILE.jurisdiction,
+  levels: [
+    {
+      key: "section",
+      marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.section)}){1,2}`,
+      value: String.raw`\d{1,4}[a-zA-Z]?`,
+    },
+    {
+      key: "subsection",
+      marker: regExpEscape(SK_PROFILE.citationTerms.subsection),
+      value: String.raw`\d+[a-zA-Z]?`,
+    },
+    {
+      key: "letter",
+      marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.letter)}|${regExpEscape(normalizeUnicode(SK_PROFILE.citationTerms.letter, "NFD"))})`,
+      value: String.raw`(?<value>[a-zA-Z])[)/]?`,
+    },
+    {
+      key: "point",
+      marker: `${regExpEscape(SK_PROFILE.citationTerms.point)}(?![\\p{L}])`,
+      value: String.raw`\d+`,
+    },
+  ],
+  numberedList: SK_PROFILE,
+  sentence: profileSentence(SK_PROFILE),
+  unit: "section" as const,
+};
+
 export const PROVISION_CITATION_GRAMMARS = {
   AUT: unsupported("AUT"),
   BRA: unsupported("BRA"),
   ESP: unsupported("ESP"),
   COE: unsupported("COE"),
   CZE: createProvisionCitationGrammar({
+    ...CZE_PROVISION_GRAMMAR_BASE,
     abbreviations: [
       {
         canonicalAbbreviation: "s. ř. s.",
@@ -2030,52 +2143,6 @@ export const PROVISION_CITATION_GRAMMARS = {
         patternSource: String.raw`s\s*\.?\s*ř\s*\.?\s*s\s*\.?(?![\p{L}\p{N}])`,
       },
     ],
-    anchors: E_SBIRKA_ANCHORS,
-    connectors: [",", String.raw`a(?=\s)`, String.raw`ve\s+spojení\s+s(?=\s)`],
-    gazette: {
-      eli: ({ number, year }) =>
-        `https://www.e-sbirka.cz/eli/cz/sb/${year}/${String(Number(number))}`,
-      identifier: ({ number, year }) =>
-        formatWorkIdentifier({
-          number: Number(number),
-          year: Number(year),
-          collection: CZ_STATUTE_COLLECTION.canonical,
-        }),
-      // Reporters (`Sb. NSS`, `Sb. rozh.`) and the treaty collection
-      // (`Sb. m. s.`) share the gazette's suffix and are not statutes.
-      source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?:${CZ_STATUTE_COLLECTION.spellings
-        .toSorted((left, right) => right.length - left.length)
-        .map((spelling) => regExpEscape(spelling))
-        .join(
-          "|",
-        )})(?![\p{L}\p{N}])(?!\.?\s*(?:m\.\s*s\.|${CZE_CASE_LAW_REPORTER_SUFFIX_SOURCE}))`,
-    },
-    jurisdiction: "CZE",
-    levels: [
-      {
-        key: "section",
-        marker: "§§?",
-        value: String.raw`\d{1,4}[a-zA-Z]?`,
-      },
-      {
-        key: "subsection",
-        marker: String.raw`odst\.`,
-        value: String.raw`\d+[a-zA-Z]?`,
-      },
-      {
-        key: "letter",
-        marker: String.raw`p(?:í|i\u0301)sm\.`,
-        value: String.raw`(?<value>[a-zA-Z])[)/]?`,
-      },
-      {
-        key: "point",
-        marker: String.raw`bod(?![\p{L}])`,
-        value: String.raw`\d+`,
-      },
-    ],
-    numberedList: CZ_PROFILE,
-    sentence: profileSentence(CZ_PROFILE),
-    unit: "section",
   }),
   EU: {
     jurisdiction: "EU",
@@ -2118,61 +2185,10 @@ export const PROVISION_CITATION_GRAMMARS = {
   ITA: unsupported("ITA"),
   POL: unsupported("POL"),
   SVK: createProvisionCitationGrammar({
+    ...SVK_PROVISION_GRAMMAR_BASE,
     abbreviations: profileAbbreviations(SK_PROFILE, ({ number, year }) =>
       slovakWorkEli({ number: String(number), year: String(year) }),
     ),
-    anchors: SK_PROFILE.anchor,
-    connectors: [
-      ",",
-      ...SK_PROFILE.enumerationConnectors.map(
-        (word) => `${regExpEscape(word)}(?=\\s)`,
-      ),
-      String.raw`v\s+spojení\s+s(?=\s)`,
-    ],
-    gazette: {
-      eli: slovakWorkEli,
-      identifier: ({ number, year, collection }) =>
-        formatWorkIdentifier({
-          number: parseIntegerToken(number, { sign: "unsigned" }).unwrap(
-            "Gazette numbers contain only bounded decimal digits",
-          ),
-          year: parseIntegerToken(year, { sign: "unsigned" }).unwrap(
-            "Gazette years contain four decimal digits",
-          ),
-          collection: slovakCollection(collection),
-        }),
-      source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?<collection>${SK_PROFILE.collections
-        .flatMap(({ spellings }) => spellings)
-        .toSorted((left, right) => right.length - left.length)
-        .map(spacedSpellingSource)
-        .join("|")})(?![\p{L}\p{N}/]|\.+[\p{L}\p{N}/])`,
-    },
-    jurisdiction: SK_PROFILE.jurisdiction,
-    levels: [
-      {
-        key: "section",
-        marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.section)}){1,2}`,
-        value: String.raw`\d{1,4}[a-zA-Z]?`,
-      },
-      {
-        key: "subsection",
-        marker: regExpEscape(SK_PROFILE.citationTerms.subsection),
-        value: String.raw`\d+[a-zA-Z]?`,
-      },
-      {
-        key: "letter",
-        marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.letter)}|${regExpEscape(normalizeUnicode(SK_PROFILE.citationTerms.letter, "NFD"))})`,
-        value: String.raw`(?<value>[a-zA-Z])[)/]?`,
-      },
-      {
-        key: "point",
-        marker: `${regExpEscape(SK_PROFILE.citationTerms.point)}(?![\\p{L}])`,
-        value: String.raw`\d+`,
-      },
-    ],
-    numberedList: SK_PROFILE,
-    sentence: profileSentence(SK_PROFILE),
-    unit: "section",
   }),
   USA: {
     jurisdiction: "USA",
@@ -2273,120 +2289,20 @@ const buildDatedAbbreviatedLocator = (
   citedOn: string,
 ): ((text: string) => LocatedProvisionCitation[]) => {
   if (jurisdiction === "CZE") {
-    const grammar = createProvisionCitationGrammar({
+    return createProvisionCitationGrammar({
+      ...CZE_PROVISION_GRAMMAR_BASE,
       abbreviations: profileAbbreviations(CZ_PROFILE, czechWorkEli, citedOn),
-      anchors: E_SBIRKA_ANCHORS,
-      connectors: [
-        ",",
-        String.raw`a(?=\s)`,
-        String.raw`ve\s+spojení\s+s(?=\s)`,
-      ],
-      gazette: {
-        eli: ({ number, year }) =>
-          `https://www.e-sbirka.cz/eli/cz/sb/${year}/${String(Number(number))}`,
-        identifier: ({ number, year }) =>
-          formatWorkIdentifier({
-            number: Number(number),
-            year: Number(year),
-            collection: CZ_STATUTE_COLLECTION.canonical,
-          }),
-        source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?:${CZ_STATUTE_COLLECTION.spellings
-          .toSorted((left, right) => right.length - left.length)
-          .map((spelling) => regExpEscape(spelling))
-          .join(
-            "|",
-          )})(?![\p{L}\p{N}])(?!\.?\s*(?:m\.\s*s\.|${CZE_CASE_LAW_REPORTER_SUFFIX_SOURCE}))`,
-      },
-      jurisdiction: "CZE",
-      levels: [
-        {
-          key: "section",
-          marker: "§§?",
-          value: String.raw`\d{1,4}[a-zA-Z]?`,
-        },
-        {
-          key: "subsection",
-          marker: String.raw`odst\.`,
-          value: String.raw`\d+[a-zA-Z]?`,
-        },
-        {
-          key: "letter",
-          marker: String.raw`p(?:í|i\u0301)sm\.`,
-          value: String.raw`(?<value>[a-zA-Z])[)/]?`,
-        },
-        {
-          key: "point",
-          marker: String.raw`bod(?![\p{L}])`,
-          value: String.raw`\d+`,
-        },
-      ],
-      numberedList: CZ_PROFILE,
-      sentence: profileSentence(CZ_PROFILE),
-      unit: "section",
-    });
-    return grammar.locateAbbreviatedProvisions;
+    }).locateAbbreviatedProvisions;
   }
-  const grammar = createProvisionCitationGrammar({
+  return createProvisionCitationGrammar({
+    ...SVK_PROVISION_GRAMMAR_BASE,
     abbreviations: profileAbbreviations(
       SK_PROFILE,
       ({ number, year }) =>
         slovakWorkEli({ number: String(number), year: String(year) }),
       citedOn,
     ),
-    anchors: SK_PROFILE.anchor,
-    connectors: [
-      ",",
-      ...SK_PROFILE.enumerationConnectors.map(
-        (word) => `${regExpEscape(word)}(?=\\s)`,
-      ),
-      String.raw`v\s+spojení\s+s(?=\s)`,
-    ],
-    gazette: {
-      eli: slovakWorkEli,
-      identifier: ({ number, year, collection }) =>
-        formatWorkIdentifier({
-          number: parseIntegerToken(number, { sign: "unsigned" }).unwrap(
-            "Gazette numbers contain only bounded decimal digits",
-          ),
-          year: parseIntegerToken(year, { sign: "unsigned" }).unwrap(
-            "Gazette years contain four decimal digits",
-          ),
-          collection: slovakCollection(collection),
-        }),
-      source: String.raw`(?<![\p{L}\p{N}])(?:č\.\s*)?(?<number>(?=\d{0,4}[1-9])\d{1,5})\/(?<year>[1-9]\d{3})\s+(?<collection>${SK_PROFILE.collections
-        .flatMap(({ spellings }) => spellings)
-        .toSorted((left, right) => right.length - left.length)
-        .map(spacedSpellingSource)
-        .join("|")})(?![\p{L}\p{N}/]|\.+[\p{L}\p{N}/])`,
-    },
-    jurisdiction: SK_PROFILE.jurisdiction,
-    levels: [
-      {
-        key: "section",
-        marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.section)}){1,2}`,
-        value: String.raw`\d{1,4}[a-zA-Z]?`,
-      },
-      {
-        key: "subsection",
-        marker: regExpEscape(SK_PROFILE.citationTerms.subsection),
-        value: String.raw`\d+[a-zA-Z]?`,
-      },
-      {
-        key: "letter",
-        marker: `(?:${regExpEscape(SK_PROFILE.citationTerms.letter)}|${regExpEscape(normalizeUnicode(SK_PROFILE.citationTerms.letter, "NFD"))})`,
-        value: String.raw`(?<value>[a-zA-Z])[)/]?`,
-      },
-      {
-        key: "point",
-        marker: `${regExpEscape(SK_PROFILE.citationTerms.point)}(?![\\p{L}])`,
-        value: String.raw`\d+`,
-      },
-    ],
-    numberedList: SK_PROFILE,
-    sentence: profileSentence(SK_PROFILE),
-    unit: "section",
-  });
-  return grammar.locateAbbreviatedProvisions;
+  }).locateAbbreviatedProvisions;
 };
 
 /**

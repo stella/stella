@@ -9,6 +9,7 @@ import {
   resourceRef,
   resourceUpdatedRealtimeEvent,
 } from "@stll/api-contract";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { compareCodeUnit } from "@stll/collation";
 
 import { rootDb } from "@/api/db/root";
@@ -354,7 +355,7 @@ const buildSearchDocument = async (
   });
   const isNativePdf =
     extractionField?.content?.type === "file" &&
-    (extractionField.content.mimeType === "application/pdf" ||
+    (extractionField.content.mimeType === PDF_MIME_TYPE ||
       extractionField.content.fileName.toLowerCase().endsWith(".pdf"));
 
   return {
@@ -507,7 +508,7 @@ export const upsertSearchDocument = async (
           prepareCitations,
         })
       : null;
-  const citations = preparedCitations?.rows ?? [];
+  const citations = preparedCitations === null ? [] : preparedCitations.rows;
   const citationsOutcome = preparedCitations?.citationsState ?? null;
 
   let committed = false;
@@ -654,57 +655,26 @@ export const upsertSearchDocument = async (
       SET preview_generation = ${previewGeneration}::uuid
       WHERE entity_id = ${doc.entityId}
     `);
-    await persistDocumentCitations({
-      tx,
-      doc,
-      citations,
-      citationsOutcome,
-    });
+    for (let i = 0; i < citations.length; i += CITATION_BATCH_SIZE) {
+      await tx
+        .insert(documentCitations)
+        .values(citations.slice(i, i + CITATION_BATCH_SIZE));
+    }
+    if (citationsOutcome !== null) {
+      await tx.execute(sql`
+        UPDATE extracted_content
+        SET citations_outcome = ${citationsOutcome}
+        WHERE entity_id = ${doc.entityId}
+          AND organization_id = ${doc.organizationId}
+          AND workspace_id = ${doc.workspaceId}
+      `);
+    }
     await syncActivity(doc.workspaceId, tx);
     committed = true;
   });
 
   if (committed && doc.kind === "document" && citationsOutcome !== null) {
     notifyEntityIndexed(doc.workspaceId, doc.entityId);
-  }
-};
-
-const persistDocumentCitations = async ({
-  tx,
-  doc,
-  citations,
-  citationsOutcome,
-}: {
-  tx: {
-    execute: (query: SQL) => Promise<unknown>;
-    insert: typeof rootDb.insert;
-  };
-  doc: {
-    entityId: SafeId<"entity">;
-    organizationId: SafeId<"organization">;
-    workspaceId: SafeId<"workspace">;
-  };
-  citations: readonly PreparedDocumentCitationRow[];
-  citationsOutcome: DocumentCitationStatus | null;
-}): Promise<void> => {
-  // audit: skip - derived search projection synchronized from authoritative entity state
-  for (
-    let offset = 0;
-    offset < citations.length;
-    offset += CITATION_BATCH_SIZE
-  ) {
-    await tx
-      .insert(documentCitations)
-      .values(citations.slice(offset, offset + CITATION_BATCH_SIZE));
-  }
-  if (citationsOutcome !== null) {
-    await tx.execute(sql`
-      UPDATE extracted_content
-      SET citations_outcome = ${citationsOutcome}
-      WHERE entity_id = ${doc.entityId}
-        AND organization_id = ${doc.organizationId}
-        AND workspace_id = ${doc.workspaceId}
-    `);
   }
 };
 

@@ -4,7 +4,8 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
-import type { DocumentCitationOccurrence } from "@/lib/workspaces/queries/entities";
+import { toSafeId } from "@/lib/safe-id";
+import type { EntityDocumentCitation } from "@/lib/workspaces/queries/entities";
 
 GlobalRegistrator.register();
 const { cleanup, fireEvent, render, screen, waitFor } =
@@ -16,7 +17,7 @@ const { DocumentCitations } = await import("./document-citations");
 afterEach(cleanup);
 afterAll(unregisterDomEnvironment);
 
-const baseOccurrence: DocumentCitationOccurrence = {
+const baseOccurrence: EntityDocumentCitation = {
   ordinal: 0,
   kind: "decision",
   rawText: "ECLI:EU:C:2020:559",
@@ -25,7 +26,9 @@ const baseOccurrence: DocumentCitationOccurrence = {
   page: 3,
   jurisdiction: "EU",
   resolution: "resolved",
-  decisionId: "00000000-0000-4000-8000-000000000001",
+  decisionId: toSafeId<"caseLawDecision">(
+    "00000000-0000-4000-8000-000000000001",
+  ),
   legislationDocumentId: null,
   readerPath: "/law/eu/cases/court/case",
 };

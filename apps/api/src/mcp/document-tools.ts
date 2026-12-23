@@ -70,6 +70,7 @@ import {
 } from "@/api/lib/entities/list-cursor";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { EntityVersionTargetErrorCode } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   FIELD_VALUE_WRITE_PERMISSIONS,
   writeFieldValue,
@@ -1271,10 +1272,16 @@ const handleReadDocumentTool: TypedMcpToolHandler<
       }),
     );
     if (Result.isError(citationsPage)) {
-      if (citationsPage.error.code === "invalid_cursor") {
+      if (
+        HandlerError.is(citationsPage.error) &&
+        citationsPage.error.code === "invalid_cursor"
+      ) {
         return invalidCursorResult({ cursor: parsed.output.citations_cursor });
       }
-      return handlerErrorToMcpResult(citationsPage.error);
+      return internalFailureResult(
+        citationsPage.error,
+        "mcp.handleReadDocumentTool.citationsPage_error",
+      );
     }
     pagedCitations = {
       items: citationsPage.value.items,

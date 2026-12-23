@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { and, asc, eq, gt } from "drizzle-orm";
 import * as v from "valibot";
 
+import { numberFromString } from "@stll/api-contract/http-input";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { documentCitations, extractedContent } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -12,7 +14,10 @@ import {
   resourceIdSchema,
   workspaceParams,
 } from "@/api/lib/custom-schema";
-import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
+import {
+  timestampCasToken,
+  timestampMatchesCasToken,
+} from "@/api/lib/db/timestamp-cas";
 import { attachDocumentCitationLinks } from "@/api/lib/document-citations/read-links";
 import {
   CITATION_PREVIEW_LIMIT,
@@ -74,12 +79,13 @@ const listEntityCitationsParamsSchema = workspaceParams({
 const listEntityCitationsQuerySchema = v.object({
   cursor: v.optional(paginationCursorSchema()),
   limit: v.optional(
-    v.pipe(
-      v.union([v.number(), v.pipe(v.string(), v.maxLength(10))]),
-      v.transform(Number),
-      v.integer(),
-      v.minValue(1),
-      v.maxValue(CITATION_PREVIEW_LIMIT),
+    numberFromString(
+      v.pipe(
+        v.number(),
+        v.integer(),
+        v.minValue(1),
+        v.maxValue(CITATION_PREVIEW_LIMIT),
+      ),
     ),
   ),
 });
@@ -231,20 +237,15 @@ export const listEntityCitationsHandler = async function* ({
           legislationDocumentId: documentCitations.legislationDocumentId,
         })
         .from(documentCitations)
-        .innerJoin(
-          extractedContent,
-          and(
-            eq(extractedContent.entityId, documentCitations.entityId),
-            eq(extractedContent.workspaceId, documentCitations.workspaceId),
-            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- column-to-column SQL join in Postgres preserves full microsecond precision
-            eq(extractedContent.extractedAt, documentCitations.extractedAt),
-          ),
-        )
         .where(
           and(
             eq(documentCitations.workspaceId, workspaceId),
             eq(documentCitations.entityId, entityId),
             eq(documentCitations.entityVersionId, entity.currentVersion.id),
+            timestampMatchesCasToken(
+              documentCitations.extractedAt,
+              extractedAtToken,
+            ),
             decodedCursor === null
               ? undefined
               : gt(documentCitations.ordinal, decodedCursor.ordinal),

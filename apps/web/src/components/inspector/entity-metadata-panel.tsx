@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import {
+  useMutation,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -590,14 +591,6 @@ const EntityMetadataContent = ({
         <DocumentCitationsPanelSection
           entity={entity}
           fileFieldId={fileFieldId}
-          onRetry={() => {
-            detached(
-              queryClient.invalidateQueries({
-                queryKey: entitiesKeys.detail(workspaceId, entity.entityId),
-              }),
-              "entity-metadata-panel.retry-citations",
-            );
-          }}
           workspaceId={workspaceId}
         />
         {fileFieldId !== null && (
@@ -650,13 +643,19 @@ const DocumentCitationsPanelSection = ({
   entity,
   fileFieldId,
   workspaceId,
-  onRetry,
 }: {
   entity: EntityMetadataContentProps["entity"];
   fileFieldId: string | null;
   workspaceId: string;
-  onRetry: () => void;
 }) => {
+  const queryClient = useQueryClient();
+  const retryCitations = useMutation({
+    mutationFn: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: entitiesKeys.detail(workspaceId, entity.entityId),
+      });
+    },
+  });
   if (
     entity.kind !== "document" ||
     (fileFieldId !== null && entity.extractionFileFieldId !== fileFieldId)
@@ -665,7 +664,7 @@ const DocumentCitationsPanelSection = ({
   }
   return (
     <DocumentCitations
-      citations={entity.citations ?? []}
+      citations={entity.citations === undefined ? [] : entity.citations}
       citationsStatus={entity.citationsStatus ?? "not_indexed"}
       hasMore={entity.hasMoreCitations === true}
       heading={(title) => <SectionHeading>{title}</SectionHeading>}
@@ -678,7 +677,9 @@ const DocumentCitationsPanelSection = ({
           cursor,
         })
       }
-      onRetry={onRetry}
+      onRetry={() => {
+        retryCitations.mutate();
+      }}
     />
   );
 };

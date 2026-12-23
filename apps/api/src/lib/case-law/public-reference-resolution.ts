@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
@@ -56,8 +57,13 @@ export type PublishedDecisionReferenceOutcome =
   | { position: number; status: "unresolved" };
 
 const toCount = (value: unknown): number => {
-  const n = Number(value ?? 0);
-  return Number.isFinite(n) ? n : 0;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : 0;
+  }
+  if (typeof value === "string") {
+    return parseIntegerToken(value, { sign: "unsigned" }).unwrapOr(0);
+  }
+  return 0;
 };
 
 const parsePublishedDecisionOutcomes = (
