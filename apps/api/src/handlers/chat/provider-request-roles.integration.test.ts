@@ -775,7 +775,6 @@ const OUTSIDE_THE_CHAT_SURFACE: Readonly<Record<string, string>> = {
   "handlers/case-law/decisions/search-refine.ts": "case-law search",
   "handlers/clauses/rewrite.ts": "clause library",
   "handlers/contacts/extract-procuracao.ts": "contacts",
-  "handlers/library/title-pages/extract.ts": "library",
   "handlers/document-reviews/reference-positions.ts": "document review",
   "handlers/entities/placements/suggest.ts": "entity placement",
   "handlers/playbooks/derive-ask.ts": "playbooks",
@@ -784,6 +783,8 @@ const OUTSIDE_THE_CHAT_SURFACE: Readonly<Record<string, string>> = {
   "handlers/time-entries/polish-narrative.ts": "time entries",
   "lib/agent-skills/law-proposal-draft.ts": "scheduled skill proposals",
   "lib/ai-change-summary.ts": "document change summaries",
+  "lib/ai-execution/customer-completion.ts":
+    "structured customer answers, for the actions its callers name",
   "lib/case-law/research-answer-runner.ts": "case-law research",
   "lib/document-review/parties.ts": "document review",
   "lib/document-translation/ai.ts": "document translation",
