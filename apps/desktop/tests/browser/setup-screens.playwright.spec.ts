@@ -269,11 +269,12 @@ for (const [platform, language] of [
   ["windows", "de"],
 ] as const) {
   test(`setup screens lead with a short title, its reason and a picture, and keep one main action in place (${platform} ${language})`, async ({
-    page,
+    context,
   }) => {
     const places = new Set<string>();
     for (const { name, snapshot } of TOUR_SCREENS) {
       await test.step(name, async () => {
+        const page = await context.newPage();
         await openOnboardingWindow(page, snapshot, {
           language,
           platform,
@@ -304,6 +305,7 @@ for (const [platform, language] of [
         for (const place of screen.actions) {
           places.add(JSON.stringify(place));
         }
+        await page.close();
       });
     }
     expect([...places], "the main action moved between screens").toHaveLength(
