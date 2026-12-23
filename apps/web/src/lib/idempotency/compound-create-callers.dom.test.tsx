@@ -106,6 +106,7 @@ const createClient = () => {
     matterNumberingEnabled: true,
     notificationDetailsHidden: false,
     citationStyle: null,
+    myCitationStyle: null,
     practiceJurisdictions: [],
     promptCachingEnabled: true,
     aiInstructions: "",

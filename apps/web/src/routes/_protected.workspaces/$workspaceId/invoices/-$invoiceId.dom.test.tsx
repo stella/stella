@@ -298,6 +298,7 @@ const mountInvoice = async (
       matterNumberingEnabled: false,
       notificationDetailsHidden: false,
       citationStyle: null,
+      myCitationStyle: null,
       practiceJurisdictions: [],
       promptCachingEnabled: true,
       aiInstructions: "",

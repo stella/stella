@@ -1061,6 +1061,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organization-settings/my-citation-style": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organization-settings/practice-jurisdictions": {
     type: "non-replay",
     reason: "current-state",

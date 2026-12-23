@@ -277,6 +277,9 @@ export const ENUM_COLUMN_ROLES = {
   // Any recorded decision may replace another (a conflict later waived); the
   // decision path still moves it through the transition owner, with a
   // revision in the predicate.
+  citation_style_user_choices: {
+    style: ATTRIBUTE,
+  },
   conflict_checks: {
     decision: ATTRIBUTE,
     outcome: ATTRIBUTE,

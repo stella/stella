@@ -641,6 +641,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_fills.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "citation_style_user_choices.user_id":
+    "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_lookup_format_user_defaults.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_persistence_requests.user_id":

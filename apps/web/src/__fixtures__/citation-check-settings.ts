@@ -16,6 +16,7 @@ export const citationCheckSettings = (status: "enabled" | "hidden") =>
     matterNumberPattern: "{year}/{number}",
     documentNamePattern: null,
     citationStyle: null,
+    myCitationStyle: null,
     matterNumberPadding: 3,
     matterNumberingEnabled: false,
     notificationDetailsHidden: false,

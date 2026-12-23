@@ -11,7 +11,7 @@ import type {
   LibraryContributor,
   LibraryContributorRole,
 } from "@stll/api-contract/library-contributors";
-import { citationStyleInUse } from "@stll/citations/citation-style";
+import { citationStyleFor } from "@stll/citations/citation-style";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { MenuPopup } from "@stll/ui/menu";
 import { TextMark } from "@stll/ui/text-mark";
@@ -170,6 +170,7 @@ const QuotedWords = () => (
 const BookBar = () => {
   const articleRef = useRef<HTMLDivElement>(null);
   const copyControl = useCopyControl({ confirmation: "toast" });
+  const [style, setStyle] = useState(PASSAGE.style);
   return (
     <div className="min-h-40" ref={articleRef}>
       <QuotedWords />
@@ -184,9 +185,10 @@ const BookBar = () => {
         copyControl={copyControl}
         href="/dev?visual=library-contributors"
         onAskAi={() => undefined}
+        onChooseStyle={setStyle}
         onCompose={() => undefined}
         onDismiss={() => undefined}
-        passage={PASSAGE}
+        passage={{ ...PASSAGE, style }}
         selection={{
           anchors: [],
           mode: "selection",
@@ -257,8 +259,9 @@ const StyleSetting = () => {
           disabled={false}
           disabledReason=""
           onChange={setChosen}
-          style={citationStyleInUse({
-            citationStyle: chosen,
+          style={citationStyleFor({
+            organization: chosen,
+            personal: null,
             practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }],
           })}
         />

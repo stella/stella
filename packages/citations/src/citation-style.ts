@@ -46,15 +46,21 @@ export const citationStyleOfPractice = (
   );
 };
 
+type CitationStyleSettings = {
+  /** What the person picked for themselves; null when nothing. */
+  personal: ReleasedCitationStyleId | null;
+  /** What an administrator picked for the organization; null when nothing. */
+  organization: ReleasedCitationStyleId | null;
+  practiceJurisdictions: readonly PracticeCountry[];
+};
+
 /**
- * The style an organization cites in: the one it stored, else that of its
- * practice, so that an organization that never chose follows its country.
+ * The style a person cites in: their own pick, else the organization's, else
+ * that of its practice, so that nobody has to choose for a sensible one.
  */
-export const citationStyleInUse = ({
-  citationStyle,
+export const citationStyleFor = ({
+  organization,
+  personal,
   practiceJurisdictions,
-}: {
-  citationStyle: ReleasedCitationStyleId | null;
-  practiceJurisdictions: Parameters<typeof citationStyleOfPractice>[0];
-}): ReleasedCitationStyleId =>
-  citationStyle ?? citationStyleOfPractice(practiceJurisdictions);
+}: CitationStyleSettings): ReleasedCitationStyleId =>
+  personal ?? organization ?? citationStyleOfPractice(practiceJurisdictions);

@@ -85,7 +85,6 @@ import {
   librarySectionCitationsOptions,
   librarySectionOptions,
 } from "@/features/library/library-queries";
-import { useCitationStyle } from "@/features/library/use-citation-style";
 import { useLibrarySectionAnnotations } from "@/features/library/use-library-section-annotations";
 import {
   type FloatingSelectionState,
@@ -98,6 +97,7 @@ import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useFindSurface } from "@/lib/find-owner";
+import { useCitationStyle } from "@/lib/organization/use-citation-style";
 import { queryView } from "@/lib/query-view.logic";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { readStoredJson, writeStoredJson } from "@/lib/stored-json";
@@ -1198,7 +1198,8 @@ const MemberLibraryReaderPage = () => {
   const copyControl = useCopyControl({ confirmation: "toast" });
   const user = useAuthenticatedUser();
   const organizationId = user.activeOrganizationId;
-  const citationStyle = useCitationStyle();
+  const ownStyle = useCitationStyle();
+  const citationStyle = ownStyle?.style ?? null;
   const editionId = routeApi.useParams({
     select: (params) => params.editionId,
   });
@@ -1449,6 +1450,7 @@ const MemberLibraryReaderPage = () => {
               sectionId={activeSectionId}
               annotations={sectionAnnotations}
               onAskAi={askAiAboutSelection}
+              onChooseStyle={ownStyle?.choose}
               onCompose={compose}
               onDismiss={dismissSelection}
               selection={selectionState}

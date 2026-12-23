@@ -77,6 +77,8 @@ export type { McpToolName };
  *   `assistant_chat`.
  * - `notification_inbox`: the caller's own notifications (list, mark one
  *   read). Mark-all and announcements stay `internal` under `native_tool_ui`.
+ * - `personal_preference`: a setting the caller keeps for themselves alone in
+ *   the organization, such as their citation style.
  * - `cross_matter_search`: the search screen's results across the matters the
  *   caller can open, by text, result type, editor, file type and date. The
  *   curated `search` and `search_across_matters` tools are separate, narrower
@@ -103,6 +105,7 @@ type McpCapabilityReason =
   | "personal_history"
   | "assistant_memory"
   | "notification_inbox"
+  | "personal_preference"
   | "organization_management"
   | "organization_admin"
   | "cross_matter_search";

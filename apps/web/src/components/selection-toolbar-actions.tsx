@@ -29,6 +29,8 @@ import {
 } from "@/lib/organization/feature-access/capability-actions";
 
 const MENU_ESTIMATED_HEIGHT_PX = 200;
+// The style line with its list open.
+const STYLE_LINE_HEIGHT_PX = 150;
 // Room for the options and a readable preview beside them.
 const MENU_MIN_WIDTH_PX = 416;
 
@@ -46,6 +48,8 @@ type SelectionCopyMenuProps = {
   onOpenChange: (open: boolean) => void;
   open: boolean;
   quote: string;
+  /** The style the citation is written in, at the foot of the preview. */
+  styleLine?: ReactNode;
   /** The copy each choice writes for these words. */
   textFor: (mode: ReaderCopyMode, quote: string) => SelectionCopyText;
 };
@@ -64,6 +68,7 @@ export const SelectionCopyMenu = ({
   onOpenChange,
   open,
   quote,
+  styleLine,
   textFor,
 }: SelectionCopyMenuProps) => {
   const t = useTranslations();
@@ -99,22 +104,25 @@ export const SelectionCopyMenu = ({
                 // The menu's width is set from the toolbar, so the pane
                 // gets what the options leave. A citation longer than the
                 // box scrolls inside it rather than losing its last lines.
-                <PreviewPane className="w-full" overflow="scroll">
-                  <p className="text-foreground text-2xs leading-snug whitespace-pre-wrap">
-                    {textFor(previewMode, previewQuote).segments.map(
-                      (segment) =>
-                        segment.emphasis ? (
-                          <em key={`emphasis:${segment.text}`}>
-                            {segment.text}
-                          </em>
-                        ) : (
-                          <span key={`plain:${segment.text}`}>
-                            {segment.text}
-                          </span>
-                        ),
-                    )}
-                  </p>
-                </PreviewPane>
+                <>
+                  <PreviewPane className="w-full" overflow="scroll">
+                    <p className="text-foreground text-2xs leading-snug whitespace-pre-wrap">
+                      {textFor(previewMode, previewQuote).segments.map(
+                        (segment) =>
+                          segment.emphasis ? (
+                            <em key={`emphasis:${segment.text}`}>
+                              {segment.text}
+                            </em>
+                          ) : (
+                            <span key={`plain:${segment.text}`}>
+                              {segment.text}
+                            </span>
+                          ),
+                      )}
+                    </p>
+                  </PreviewPane>
+                  {styleLine}
+                </>
               }
               previewWidth="remaining"
             >
@@ -154,7 +162,9 @@ export const SelectionCopyMenu = ({
           setMenuBox(
             readerCopyMenuBox({
               bar: barRect,
-              menuHeight: MENU_ESTIMATED_HEIGHT_PX,
+              menuHeight:
+                MENU_ESTIMATED_HEIGHT_PX +
+                (styleLine === undefined ? 0 : STYLE_LINE_HEIGHT_PX),
               menuWidth: MENU_MIN_WIDTH_PX,
               viewport: { height: view.innerHeight, width: view.innerWidth },
             }),

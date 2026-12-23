@@ -54,6 +54,7 @@ const settings = {
   matterNumberingEnabled: false,
   notificationDetailsHidden: false,
   citationStyle: null,
+  myCitationStyle: null,
   practiceJurisdictions: [],
   promptCachingEnabled: true,
   managedAIResidency: "eu",

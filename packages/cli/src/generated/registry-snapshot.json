@@ -16209,6 +16209,9 @@
             "documentNamePattern": {
               "type": ["string", "null"]
             },
+            "citationStyle": {
+              "type": ["string", "null"]
+            },
             "promptCachingEnabled": {
               "type": "boolean"
             },

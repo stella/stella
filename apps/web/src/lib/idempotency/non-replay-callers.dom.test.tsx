@@ -360,6 +360,7 @@ test("the real invoice send form sends its capability request without an idempot
       matterNumberingEnabled: false,
       notificationDetailsHidden: false,
       citationStyle: null,
+      myCitationStyle: null,
       practiceJurisdictions: [],
       promptCachingEnabled: true,
       aiInstructions: "",

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
-import { citationStyleInUse } from "@stll/citations/citation-style";
+import { citationStyleFor } from "@stll/citations/citation-style";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
@@ -73,7 +73,12 @@ export const OrganizationCitationStyleCard = () => {
         style={
           mutation.isPending
             ? mutation.variables
-            : citationStyleInUse(view.items)
+            : citationStyleFor({
+                organization: view.items.citationStyle,
+                // The card shows what everyone gets, not the reader's pick.
+                personal: null,
+                practiceJurisdictions: view.items.practiceJurisdictions,
+              })
         }
       />
     </OrganizationCitationStyleCardFrame>

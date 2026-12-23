@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { RELEASED_CITATION_STYLE_IDS } from "@stll/api-contract/citation-styles";
 
 import {
-  citationStyleInUse,
+  citationStyleFor,
   citationStyleOfPractice,
   FALLBACK_CITATION_STYLE,
 } from "./citation-style";
@@ -51,16 +51,26 @@ test("the primary jurisdiction decides, wherever it is listed", () => {
   ).toBe("oscola");
 });
 
-test("nothing stored follows a changed jurisdiction, a stored choice does not", () => {
-  const inUse = (
-    citationStyle: Parameters<typeof citationStyleInUse>[0]["citationStyle"],
-  ) =>
-    ["CZ", "GB"].map((code) =>
-      citationStyleInUse({
-        citationStyle,
-        practiceJurisdictions: practice(code),
-      }),
-    );
-  expect(inUse(null)).toEqual(["cz", "oscola"]);
-  expect(inUse("eu")).toEqual(["eu", "eu"]);
-});
+test.each([
+  { personal: null, organization: null, styles: ["cz", "oscola", "eu"] },
+  { personal: null, organization: "eu", styles: ["eu", "eu", "eu"] },
+  {
+    personal: "oscola",
+    organization: null,
+    styles: ["oscola", "oscola", "oscola"],
+  },
+  { personal: "cz", organization: "eu", styles: ["cz", "cz", "cz"] },
+] as const)(
+  "a person's pick ($personal) precedes the organization's ($organization) and the country",
+  ({ organization, personal, styles }) => {
+    expect(
+      ["CZ", "GB", "DE"].map((code) =>
+        citationStyleFor({
+          organization,
+          personal,
+          practiceJurisdictions: practice(code),
+        }),
+      ),
+    ).toEqual([...styles]);
+  },
+);

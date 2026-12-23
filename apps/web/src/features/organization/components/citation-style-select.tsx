@@ -16,13 +16,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 
-import type { TranslationKey } from "@/i18n/types";
-
-const STYLE_NAMES = {
-  cz: "settings.organization.citationStyle.styles.cz",
-  eu: "settings.organization.citationStyle.styles.eu",
-  oscola: "settings.organization.citationStyle.styles.oscola",
-} as const satisfies Record<ReleasedCitationStyleId, TranslationKey>;
+import { CITATION_STYLE_NAMES } from "@/lib/organization/citation-style-names";
 
 /** An invented book, the same in every language: only the style changes. */
 const EXAMPLE = {
@@ -85,7 +79,7 @@ export const CitationStyleSelect = ({
   const exampleId = useId();
   const items = RELEASED_CITATION_STYLE_IDS.map((value) => ({
     value,
-    label: t(STYLE_NAMES[value]),
+    label: t(CITATION_STYLE_NAMES[value]),
   }));
   return (
     <>
@@ -112,7 +106,7 @@ export const CitationStyleSelect = ({
           title={disabled ? disabledReason : undefined}
         >
           {/* The name alone: the example of the style in use stands below. */}
-          <SelectValue>{t(STYLE_NAMES[style])}</SelectValue>
+          <SelectValue>{t(CITATION_STYLE_NAMES[style])}</SelectValue>
         </SelectTrigger>
         <SelectPopup>
           {items.map(({ label, value }) => (

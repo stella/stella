@@ -69,6 +69,7 @@ const settingsWith = (canSend: boolean) =>
     matterNumberingEnabled: false,
     notificationDetailsHidden: false,
     citationStyle: null,
+    myCitationStyle: null,
     practiceJurisdictions: [],
     promptCachingEnabled: true,
     aiInstructions: "",

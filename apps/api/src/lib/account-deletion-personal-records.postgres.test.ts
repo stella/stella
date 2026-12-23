@@ -13,6 +13,7 @@ import {
 import { rootDb } from "@/api/db/root";
 import {
   billingDraftUserSettings,
+  citationStyleUserChoices,
   feedbackReports,
   legalReaderAnnotations,
   savedSearches,
@@ -169,6 +170,11 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
         registry: "ares",
         formatId,
       });
+      await rootDb.insert(citationStyleUserChoices).values({
+        userId: targetUserId,
+        organizationId,
+        style: "oscola",
+      });
       await rootDb.insert(userProfessionalUseAcceptances).values({
         userId: targetUserId,
         statementVersion: "fixture",
@@ -261,6 +267,12 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
           .select({ formatId: templateLookupFormatUserDefaults.formatId })
           .from(templateLookupFormatUserDefaults)
           .where(eq(templateLookupFormatUserDefaults.userId, targetUserId)),
+      ).toEqual([]);
+      expect(
+        await rootDb
+          .select({ style: citationStyleUserChoices.style })
+          .from(citationStyleUserChoices)
+          .where(eq(citationStyleUserChoices.userId, targetUserId)),
       ).toEqual([]);
       expect(
         await rootDb

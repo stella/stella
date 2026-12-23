@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -38,6 +38,7 @@ export const LibrarySelectionBar = ({
   onCompose,
   articleRef,
   copyControl,
+  onChooseStyle,
   passage,
   href,
   onAskAi,
@@ -52,6 +53,8 @@ export const LibrarySelectionBar = ({
   /** The section's text, whose own copy the bar's Copy confirms. */
   articleRef: RefObject<HTMLElement | null>;
   passage: CopiedPassage;
+  /** Another citation style was picked for the reader's own copies. */
+  onChooseStyle: ComponentProps<typeof BookCopyMenu>["onChooseStyle"];
   copyControl: ReturnType<typeof useCopyControl>;
   /** The address of the passage itself. */
   href: string | undefined;
@@ -131,6 +134,7 @@ export const LibrarySelectionBar = ({
               <BookCopyMenu
                 barRef={barRef}
                 copy={selectionCopy}
+                onChooseStyle={onChooseStyle}
                 passage={passage}
               />
 
