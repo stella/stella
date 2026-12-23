@@ -162,6 +162,23 @@ export const activityChangedFields = ({
   );
 };
 
+/**
+ * An id computed from the audit row, as a one-row relation a lookup compares
+ * its key with. `offset 0` keeps it apart: a key compared with the computation
+ * itself (a coalesce, a subquery) is not leakproof, so under row-level
+ * security PostgreSQL would not enter the key's index with it and would read
+ * the whole matter or organization for every row.
+ */
+const resolvedId = (id: SQL<string | null>, name: string) =>
+  sql`(select ${id} as "id" offset 0) as ${sql.identifier(name)}`;
+
+/** A key text as a uuid, or null for the ids older rows hold in other forms. */
+const uuidOrNull = (text: SQL) => sql`case
+  when ${text} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    then ${text}::uuid
+  else null
+end`;
+
 const createEntitySnapshotExpressions = (context: AuditReadContext) => {
   const projectedChanges = auditReadChangesSql(context, auditLogs);
   const projectedVersionChanges = auditReadChangesSql(
@@ -268,18 +285,14 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
 )`;
 
   /**
-   * The newest value a deletion of the row's entity recorded. The entity id is
-   * resolved in a subquery of its own, which `offset 0` keeps apart: an
-   * equality that itself holds a subquery is not leakproof, so under row-level
-   * security PostgreSQL would not use it to enter the resource index and would
-   * read the whole matter for every row.
+   * The newest value a deletion of the row's entity recorded.
    */
   const deletedEntitySnapshot = (
     entityId: SQL<string | null>,
     value: SQL<string | null>,
   ) => sql<string | null>`(
   select "deleted_entity"."value"
-  from (select ${entityId} as "id" offset 0) as "audited_entity"
+  from ${resolvedId(entityId, "audited_entity")}
   cross join lateral (
     select ${value} as "value"
     from ${auditLogs} as "entity_snapshot_audit_logs"
@@ -300,16 +313,12 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
    */
   const missingEntityId = () => sql<string | null>`(
   select "resolved_entity"."id"
-  from (select ${resolvedAuditEntityIdSnapshot()} as "id" offset 0) as "resolved_entity"
+  from ${resolvedId(resolvedAuditEntityIdSnapshot(), "resolved_entity")}
   where not exists (
     select 1
     from ${entities}
     where ${entities.workspaceId} = ${auditLogs.workspaceId}
-      and ${entities.id} = case
-        when "resolved_entity"."id" ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-          then "resolved_entity"."id"::uuid
-        else null
-      end
+      and ${entities.id} = ${uuidOrNull(sql`"resolved_entity"."id"`)}
   )
 )`;
 
@@ -335,18 +344,18 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
     );
 
   const legacyRelatedEntityKind = () => sql<string | null>`(
-  select ${entities.kind}
-  from ${entityVersions}
-  inner join ${entities}
-    on ${entities.id} = ${entityVersions.entityId}
-    and ${entities.workspaceId} = ${auditLogs.workspaceId}
-  where ${entityVersions.workspaceId} = ${auditLogs.workspaceId}
-    and ${entityVersions.id} = case
-      when ${legacyEntityVersionIdText()} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        then ${legacyEntityVersionIdText()}::uuid
-      else null
-    end
-  limit 1
+  select "related_entity"."kind"
+  from ${resolvedId(legacyEntityVersionIdText(), "audited_version")}
+  cross join lateral (
+    select ${entities.kind} as "kind"
+    from ${entityVersions}
+    inner join ${entities}
+      on ${entities.id} = ${entityVersions.entityId}
+      and ${entities.workspaceId} = ${auditLogs.workspaceId}
+    where ${entityVersions.workspaceId} = ${auditLogs.workspaceId}
+      and ${entityVersions.id} = ${uuidOrNull(sql`"audited_version"."id"`)}
+    limit 1
+  ) as "related_entity"
 )`;
 
   const legacyDirectEntityKind = () => sql<string | null>`(
@@ -354,11 +363,7 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
   from ${entities}
   where ${entities.workspaceId} = ${auditLogs.workspaceId}
     and ${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
-    and ${entities.id} = case
-      when ${auditLogs.resourceId} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        then ${auditLogs.resourceId}::uuid
-      else null
-    end
+    and ${entities.id} = ${uuidOrNull(sql`${auditLogs.resourceId}`)}
   limit 1
 )`;
 
@@ -446,16 +451,13 @@ end`;
   else null
 end`;
 
-  const teamContactNameSnapshot = () => sql<string | null>`coalesce(
+  const teamContactNameSnapshot = () => sql<string | null>`(
+  select coalesce(
   (
     select ${contacts.displayName}
     from ${contacts}
     where ${contacts.organizationId} = ${auditLogs.organizationId}
-      and ${contacts.id} = case
-        when ${teamContactIdSnapshot()} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-          then ${teamContactIdSnapshot()}::uuid
-        else null
-      end
+      and ${contacts.id} = ${uuidOrNull(sql`"team_contact"."id"`)}
     limit 1
   ),
   (
@@ -464,10 +466,12 @@ end`;
     where ${contactSnapshotAuditLogs.organizationId} = ${auditLogs.organizationId}
       and ${contactSnapshotAuditLogs.workspaceId} is null
       and ${contactSnapshotAuditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.CONTACT}
-      and ${contactSnapshotAuditLogs.resourceId} = ${teamContactIdSnapshot()}
+      and ${contactSnapshotAuditLogs.resourceId} = "team_contact"."id"
     order by ${contactSnapshotAuditLogs.createdAt} desc
     limit 1
   )
+  )
+  from ${resolvedId(teamContactIdSnapshot(), "team_contact")}
 )`;
 
   const teamUserIdSnapshot = () => sql<string | null>`case
