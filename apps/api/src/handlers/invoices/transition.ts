@@ -750,6 +750,14 @@ const releaseWorkOnFirstCredit = async (
   });
 };
 
+/** The invoice is not in a status the action starts from. */
+const transitionUnavailable = (action: TransitionAction) =>
+  new HandlerError({
+    status: 409,
+    code: "invoice_transition_unavailable",
+    message: `Cannot ${action} invoice from its current status`,
+  });
+
 const applyTransition = async (
   tx: Transaction,
   options: ApplyTransitionOptions,
@@ -785,12 +793,7 @@ const applyTransition = async (
     matterLocks,
   });
   if (!existing) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        message: `Cannot ${options.action} invoice from its current status`,
-      }),
-    );
+    return Result.err(transitionUnavailable(options.action));
   }
   if (options.action === "void" || options.action === "revert_to_draft") {
     const linked = await linkedRecordsRefusal(tx, {
@@ -921,12 +924,7 @@ const applyTransition = async (
     },
   });
   if (updated.type === "stale") {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        message: `Cannot ${options.action} invoice from its current status`,
-      }),
-    );
+    return Result.err(transitionUnavailable(options.action));
   }
   const row = updated.row;
   const released = await releaseWorkOnFirstCredit(tx, {

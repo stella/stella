@@ -615,6 +615,7 @@
       "invoiceSellerTaxIdMissing": "Profil dodavatele nemá platné daňové identifikační číslo (NIP).",
       "invoiceSellerVatIdMissing": "Profil dodavatele nemá uvedené DIČ.",
       "invoiceTaxableSupplyDateMissing": "Faktura nemá uvedené datum zdanitelného plnění.",
+      "invoiceTransitionUnavailable": "Aktuální stav faktury tuto akci neumožňuje.",
       "legalHoldActive": "Smazání je zablokováno, protože tyto záznamy musí být zachovány.",
       "legalSourceEntityLimitReached": "Tento spis dosáhl limitu položek, takže dokument nelze vytvořit.",
       "legalSourceFilePropertyMissing": "V tomto spisu chybí vlastnost souboru, takže dokument nelze vytvořit.",

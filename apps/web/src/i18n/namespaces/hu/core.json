@@ -615,6 +615,7 @@
       "invoiceSellerTaxIdMissing": "Az eladói profilból hiányzik az érvényes adóazonosító (NIP).",
       "invoiceSellerVatIdMissing": "Az eladói profilból hiányzik a közösségi adószám.",
       "invoiceTaxableSupplyDateMissing": "A számlán nincs teljesítési dátum.",
+      "invoiceTransitionUnavailable": "A számla jelenlegi állapota nem teszi lehetővé ezt a műveletet.",
       "legalHoldActive": "A törlés le van tiltva, mert ezeket az adatokat meg kell őrizni.",
       "legalSourceEntityLimitReached": "Ez az ügy elérte az elemek korlátját, ezért a dokumentum nem hozható létre.",
       "legalSourceFilePropertyMissing": "Ebből az ügyből hiányzik egy fájltulajdonság, ezért a dokumentum nem hozható létre.",

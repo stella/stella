@@ -76,33 +76,28 @@ export type InvoiceTransitionOutcome =
       lastReadAt: number;
     };
 
-const CONFLICT_STATUS = 409;
 const SERVER_ERROR_STATUS = 500;
 
-/** What the API answers for a failure nobody named, whenever it happened. */
-const UNNAMED_CRASH_CODE = "internal_server_error" satisfies ApiRefusalCode;
+/**
+ * The codes that do not say what became of the invoice: a crash at a point the
+ * API cannot name, and a status the invoice may have left through an earlier
+ * request.
+ */
+const OPEN_CODES: ReadonlySet<string> = new Set([
+  "internal_server_error",
+  "invoice_transition_unavailable",
+] satisfies ApiRefusalCode[]);
 
 /**
- * Whether a failed transition says nothing certain about the invoice: its
- * reply was lost, the API crashed at a point it cannot name, or it refused a
- * status the invoice may have left through an earlier request (a conflict it
- * answers without a code). Any other code names a refusal made before the
- * write, whatever its status.
+ * Whether a failed transition says nothing certain about the invoice. Every
+ * other refusal is made before the write commits, so it changed nothing.
  */
-const leavesStatusOpen = (error: unknown): error is APIError => {
-  if (!APIError.is(error)) {
-    return false;
-  }
-  if (error.transportKind !== undefined) {
-    return true;
-  }
-  if (error.code !== undefined) {
-    return error.code === UNNAMED_CRASH_CODE;
-  }
-  return (
-    error.status === CONFLICT_STATUS || error.status >= SERVER_ERROR_STATUS
-  );
-};
+const leavesStatusOpen = (error: unknown): error is APIError =>
+  APIError.is(error) &&
+  (error.transportKind !== undefined ||
+    (error.code === undefined
+      ? error.status >= SERVER_ERROR_STATUS
+      : OPEN_CODES.has(error.code)));
 
 const hasReached = (
   action: InvoiceTransitionAction,

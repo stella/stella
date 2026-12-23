@@ -615,6 +615,7 @@
       "invoiceSellerTaxIdMissing": "لا يتضمن ملف البائع رقمًا ضريبيًا صالحًا (NIP).",
       "invoiceSellerVatIdMissing": "لا يتضمن ملف البائع رقم ضريبة القيمة المضافة.",
       "invoiceTaxableSupplyDateMissing": "لا تتضمن الفاتورة تاريخ التوريد.",
+      "invoiceTransitionUnavailable": "لا تسمح حالة الفاتورة الحالية بهذا الإجراء.",
       "legalHoldActive": "الحذف محظور لأن هذه السجلات يجب الاحتفاظ بها.",
       "legalSourceEntityLimitReached": "بلغ هذا الملف القانوني الحد الأقصى للعناصر، لذا تعذّر إنشاء المستند.",
       "legalSourceFilePropertyMissing": "يفتقر هذا الملف القانوني إلى خاصية ملف، لذا تعذر إنشاء المستند.",

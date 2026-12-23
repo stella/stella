@@ -199,7 +199,10 @@ class InvoiceStatusServer {
       API_TRANSITIONS[action] ?? panic("Unknown invoice action", action);
     if (!move.from.includes(this.status)) {
       return Response.json(
-        { message: `Cannot ${action} invoice from its current status` },
+        {
+          code: "invoice_transition_unavailable",
+          message: `Cannot ${action} invoice from its current status`,
+        },
         { status: 409 },
       );
     }
@@ -850,6 +853,39 @@ test.each(STATUS_ACTIONS)(
     }
   },
 );
+
+test("an action someone else already took shows the new status without a failure", async () => {
+  const page = await mountStatusActions("draft");
+  page.server.status = "finalized";
+  try {
+    await page.press(messages.billing.invoices.finalize);
+
+    expect(
+      await page.findButton(messages.billing.invoices.markSent),
+    ).toBeDefined();
+    expect(page.toast).not.toHaveBeenCalled();
+  } finally {
+    page.close();
+  }
+});
+
+test("an action the current status no longer allows says so and shows that status", async () => {
+  const page = await mountStatusActions("finalized");
+  page.server.status = "draft";
+  try {
+    await page.press(messages.billing.invoices.markSent);
+
+    expect(
+      await page.findButton(messages.billing.invoices.finalize),
+    ).toBeDefined();
+    expect(page.toast).toHaveBeenCalledTimes(1);
+    expect(page.toast.mock.calls.at(0)?.at(0)).toMatchObject({
+      title: messages.errors.apiCodes.invoiceTransitionUnavailable,
+    });
+  } finally {
+    page.close();
+  }
+});
 
 test("the other status actions wait while one is running", async () => {
   const page = await mountStatusActions("finalized");

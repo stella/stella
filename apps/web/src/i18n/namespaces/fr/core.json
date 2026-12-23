@@ -615,6 +615,7 @@
       "invoiceSellerTaxIdMissing": "Le profil vendeur n’indique pas de numéro fiscal valide (NIP).",
       "invoiceSellerVatIdMissing": "Le profil vendeur n’indique pas le numéro de TVA.",
       "invoiceTaxableSupplyDateMissing": "La facture n’indique pas la date de la prestation.",
+      "invoiceTransitionUnavailable": "Le statut actuel de la facture ne permet pas cette action.",
       "legalHoldActive": "La suppression est bloquée, car ces documents doivent être conservés.",
       "legalSourceEntityLimitReached": "Ce dossier a atteint la limite d’éléments, le document n’a donc pas pu être créé.",
       "legalSourceFilePropertyMissing": "Il manque une propriété de fichier dans ce dossier, le document n’a donc pas pu être créé.",

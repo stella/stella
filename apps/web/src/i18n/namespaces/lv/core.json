@@ -615,6 +615,7 @@
       "invoiceSellerTaxIdMissing": "Pārdevēja profilā nav norādīts derīgs nodokļu maksātāja numurs (NIP).",
       "invoiceSellerVatIdMissing": "Pārdevēja profilā nav norādīts PVN numurs.",
       "invoiceTaxableSupplyDateMissing": "Rēķinā nav norādīts piegādes datums.",
+      "invoiceTransitionUnavailable": "Rēķina pašreizējais statuss neļauj veikt šo darbību.",
       "legalHoldActive": "Dzēšana ir bloķēta, jo šie ieraksti ir jāsaglabā.",
       "legalSourceEntityLimitReached": "Šajā lietā ir sasniegts vienumu ierobežojums, tāpēc dokumentu nevarēja izveidot.",
       "legalSourceFilePropertyMissing": "Šajā lietā trūkst faila rekvizīta, tāpēc dokumentu nevarēja izveidot.",

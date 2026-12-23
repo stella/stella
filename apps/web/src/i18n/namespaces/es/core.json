@@ -615,6 +615,7 @@
       "invoiceSellerTaxIdMissing": "Al perfil del vendedor le falta un número de identificación fiscal válido (NIP).",
       "invoiceSellerVatIdMissing": "Al perfil del vendedor le falta el número de IVA.",
       "invoiceTaxableSupplyDateMissing": "A la factura le falta la fecha de devengo.",
+      "invoiceTransitionUnavailable": "El estado actual de la factura no permite esta acción.",
       "legalHoldActive": "La eliminación está bloqueada porque estos registros deben conservarse.",
       "legalSourceEntityLimitReached": "Este asunto ha alcanzado el límite de elementos, por lo que no se pudo crear el documento.",
       "legalSourceFilePropertyMissing": "A este asunto le falta una propiedad de archivo, por lo que no se pudo crear el documento.",

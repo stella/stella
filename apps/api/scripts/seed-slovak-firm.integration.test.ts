@@ -168,7 +168,10 @@ test("Slovak seeded documents pass actual finalize, send and partial-payment ope
     );
     expect(repeated).toEqual({
       code: 409,
-      response: { message: "Cannot finalize invoice from its current status" },
+      response: {
+        code: "invoice_transition_unavailable",
+        message: "Cannot finalize invoice from its current status",
+      },
     });
     if (invoice.id !== fixture.payment.invoiceId) {
       continue;

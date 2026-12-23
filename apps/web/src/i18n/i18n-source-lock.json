@@ -3761,6 +3761,7 @@
   "errors.apiCodes.invoiceSellerTaxIdMissing": "The seller profile has no valid tax ID (NIP).",
   "errors.apiCodes.invoiceSellerVatIdMissing": "The seller profile has no VAT ID.",
   "errors.apiCodes.invoiceTaxableSupplyDateMissing": "The invoice has no taxable supply date.",
+  "errors.apiCodes.invoiceTransitionUnavailable": "The invoice's current status doesn't allow this action.",
   "errors.apiCodes.legalHoldActive": "Deletion is blocked because these records must be preserved.",
   "errors.apiCodes.legalSourceEntityLimitReached": "This matter has reached its item limit, so the document could not be created.",
   "errors.apiCodes.legalSourceFilePropertyMissing": "This matter is missing a file property, so the document could not be created.",

@@ -167,7 +167,10 @@ globalThis.fetch = Object.assign(
       // finalize" in apps/api/src/handlers/invoices/transition.integration.test.ts.
       if (invoiceStatus !== "draft") {
         return Response.json(
-          { message: "Cannot finalize invoice from its current status" },
+          {
+            code: "invoice_transition_unavailable",
+            message: "Cannot finalize invoice from its current status",
+          },
           { status: 409 },
         );
       }
@@ -405,7 +408,7 @@ test("a refused issue shows the reason its code names, and that the draft was ke
 
 test("a refusal without a code keeps the generic message", async () => {
   transitionAnswer = Response.json(
-    { message: "Cannot finalize invoice from its current status" },
+    { message: "The invoice changed while it was being finalized" },
     { status: 409 },
   );
   await mountAtIssueStep([]);
@@ -418,6 +421,11 @@ test("a refusal without a code keeps the generic message", async () => {
     ]),
   );
   expect(toastText("description")).toEqual([]);
+  // It changed nothing, so there is nothing to read back.
+  expect(requests).toEqual([
+    `PUT /v1/invoices/${WORKSPACE_ID}`,
+    `POST /v1/invoices/${WORKSPACE_ID}/${INVOICE_ID}/transition`,
+  ]);
 });
 
 test("saving the draft locks every route back to editable invoice steps", async () => {

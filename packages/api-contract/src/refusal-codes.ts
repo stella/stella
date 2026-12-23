@@ -475,6 +475,7 @@ export type StructuralApiRefusalCode =
   | "invoice_send_outcome_unknown"
   | "invoice_send_state_changed"
   | "invoice_total_changed"
+  | "invoice_transition_unavailable"
   | "last_provider_while_required"
   | "legal_source_document_too_large"
   | "legal_source_entity_limit_reached"
