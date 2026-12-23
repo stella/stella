@@ -40,7 +40,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 import "@stll/folio-react/editor.css";
 
-import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
 import { useDocxWheelZoom } from "@/components/docx-preview-zoom";
@@ -104,7 +104,6 @@ import {
 } from "./use-docx-session-finish";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
 import type { EditSessionState } from "./use-edit-session.logic";
-import type { ShownDocument } from "./use-editable-document";
 import { useEvidenceReferenceInsertion } from "./use-evidence-reference-insertion";
 import type {
   EvidenceReferenceInsertion,
@@ -115,6 +114,7 @@ import type {
   FolioCollaborationRoomState,
 } from "./use-folio-collaboration-room";
 import { useRetainedStylePickerLabel } from "./use-retained-style-picker-label";
+import { useShownDocument } from "./use-shown-document";
 
 const noop = () => undefined;
 
@@ -217,10 +217,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   } = props;
   const editorRef = useRef<DocxEditorRef>(null);
   const attachEditor = useDocxOpenTiming({ editorRef, fieldId, surface });
-  const shownRef = useRef<ShownDocument>({
-    buffer: undefined,
-    isUnlocked: false,
-  });
   const containerRef = useRef<HTMLDivElement>(null);
   const view = useDocxEditorView({ editorRef, entityId, fieldId, workspaceId });
   const pendingEditRequestRef = useRef(false);
@@ -291,6 +287,24 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     resetCompatibility();
   }, [editTargetKey, fieldId, resetCompatibility]);
 
+  // Hold the last editing buffer so the editor doesn't swap to the
+  // preview buffer during the save transition (`state` becomes
+  // "saving" with no buffer of its own). Without this we'd reload the
+  // editor against `previewFile.buffer` for the few hundred ms before
+  // the parent unmounts us — and the Stella fallback would flash.
+  /* oxlint-disable react/refs -- editing buffers and the derived editor buffer are intentionally latched in refs across the save transition */
+  const editorBuffer = resolveAndPreserveDocxEditorBuffer({
+    collaborationSeedBuffer: collaborationSession?.seedDocumentBuffer ?? null,
+    fieldId,
+    lastEditingBufferRef,
+    preservedLoadedBufferRef,
+    previewBuffer: previewFile?.buffer,
+    state,
+  });
+  /* oxlint-enable react/refs */
+  const { isDocumentShown, noteDocumentLoaded } =
+    useShownDocument(editorBuffer);
+
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,
@@ -298,12 +312,12 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     editorRef,
     editSession,
     fieldId,
+    isDocumentShown,
     isEditing,
     onBlockedUnlock,
     onClose,
     pendingEditRequestRef,
     previewFile,
-    shownRef,
   });
   const { isUnlocked, requestEditMode } = opening;
   const { editorMode, handleEditorModeChange, handleReadonlyEditAttempt } =
@@ -380,27 +394,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     requestEditMode,
   });
 
-  // Hold the last editing buffer so the editor doesn't swap to the
-  // preview buffer during the save transition (`state` becomes
-  // "saving" with no buffer of its own). Without this we'd reload the
-  // editor against `previewFile.buffer` for the few hundred ms before
-  // the parent unmounts us — and the Stella fallback would flash.
-  /* oxlint-disable react/refs -- editing buffers and the derived editor buffer are intentionally latched in refs across the save transition */
-  const editorBuffer = resolveAndPreserveDocxEditorBuffer({
-    collaborationSeedBuffer: collaborationSession?.seedDocumentBuffer ?? null,
-    fieldId,
-    lastEditingBufferRef,
-    preservedLoadedBufferRef,
-    previewBuffer: previewFile?.buffer,
-    state,
-  });
-  /* oxlint-enable react/refs */
-  useLayoutSyncEffect(() => {
-    shownRef.current = { buffer: editorBuffer, isUnlocked };
-  }, [editorBuffer, isUnlocked]);
-
   const toolbarExtra = (
     <DocxEditorToolbarExtra
+      isLoadingDraft={opening.isLoadingDraft}
       actionBarControls={actionBarControls}
       autosaveStatus={autosaveStatus}
       showAutosave={isUnlocked && !collaborationRuntime.isCollaborativeEditing}
@@ -495,11 +491,14 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           initialZoom={zoomMode === "fit-width" ? "fit-width" : targetZoom}
           mode={canEdit ? editorMode : "viewing"}
           onModeChange={handleEditorModeChange}
-          onCompatibilityChange={handleCompatibilityChange}
+          onCompatibilityChange={(next) => {
+            noteDocumentLoaded();
+            handleCompatibilityChange(next);
+          }}
           {...view.editorProps}
           plugins={evidence.plugins}
           derivedFields={evidence.derivedFields}
-          showToolbar={showActionBar ? true : isUnlocked}
+          showToolbar={showActionBar || opening.showsEditTools}
           toolbarExtra={toolbarExtra}
           {...(activeCollaboration !== undefined
             ? { collaboration: activeCollaboration }
@@ -558,6 +557,7 @@ const resolveAndPreserveDocxEditorBuffer = ({
 };
 
 type DocxEditorToolbarExtraProps = {
+  isLoadingDraft: boolean;
   autosaveStatus: AutosaveStatus;
   showAutosave: boolean;
   actionBarControls: ReactNode;
@@ -571,6 +571,7 @@ type DocxEditorToolbarExtraProps = {
 };
 
 const DocxEditorToolbarExtra = ({
+  isLoadingDraft,
   autosaveStatus,
   showAutosave,
   actionBarControls,
@@ -580,6 +581,7 @@ const DocxEditorToolbarExtra = ({
   showActionBar,
 }: DocxEditorToolbarExtraProps) => (
   <>
+    {isLoadingDraft && <DocxDraftLoadingStatus />}
     {showAutosave && <DocxAutosaveStatus status={autosaveStatus} />}
     {!showActionBar && collaborationState.room !== null && (
       <CollaborationStatusIndicator status={collaborationState.status} />
@@ -685,6 +687,15 @@ const DocxEditorBlockingErrorMessage = ({
       description={description}
       title={title}
     />
+  );
+};
+
+const DocxDraftLoadingStatus = () => {
+  const t = useTranslations();
+  return (
+    <span className="text-foreground-muted px-2 text-xs" role="status">
+      {t("folio.loadingDocument")}
+    </span>
   );
 };
 

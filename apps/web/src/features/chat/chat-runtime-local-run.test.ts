@@ -627,7 +627,11 @@ describe("a step the run asks the member to approve", () => {
       await server.answerPosted();
       expect(runtime.getSnapshot().isLoading).toBe(true);
       server.replyToAnswer(outcome({ type: "answered" }));
-      await Promise.all([first, second]);
+      expect(await Promise.all([first, second])).toEqual(["sent", "sent"]);
+      // The step is decided: another answer to it decides nothing.
+      expect(
+        await runtime.resolveToolApproval({ ...response, approved: false }),
+      ).toBe("closed");
 
       expect(server.answers).toHaveLength(1);
       expect(server.answers[0]?.path).toEndWith(
@@ -704,7 +708,7 @@ describe("a step the run asks the member to approve", () => {
       server.replyToAnswer(
         Response.json({ message: "Unavailable" }, { status: 503 }),
       );
-      await failed;
+      expect(await failed).toBe("not_sent");
       expect(errors).not.toEqual([]);
       expect(runtime.getSnapshot().error).toBeDefined();
       expect(statusShown()).toBeUndefined();

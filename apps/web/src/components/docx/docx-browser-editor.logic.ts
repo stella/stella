@@ -135,6 +135,8 @@ export const selectDocxBrowserEditorBuffer = ({
 
 type IsDocxEditorUnlockedOptions = {
   canEditCollaboratively: boolean;
+  /** Whether the editor shows the document it was given last. */
+  isDocumentShown: boolean;
   state: EditSessionState;
 };
 
@@ -142,12 +144,15 @@ type IsDocxEditorUnlockedOptions = {
  * What takes the document out of read-only: an acquired edit session, or a
  * collaboration room that accepts this reader's edits. Every other status,
  * including a session another tab took over, renders the document as it is.
+ * An open session unlocks once its own document is on screen: until a stored
+ * draft is loaded, the editor shows the document from before.
  */
 export const isDocxEditorUnlocked = ({
   canEditCollaboratively,
+  isDocumentShown,
   state,
 }: IsDocxEditorUnlockedOptions) =>
-  canEditCollaboratively || state.status === "editing";
+  canEditCollaboratively || (state.status === "editing" && isDocumentShown);
 
 type ShouldFinalizeEditSessionOptions = {
   isDirty: boolean;
@@ -243,10 +248,17 @@ export type DocxEditBlockReason = "pendingCompatibility" | "unsafe";
  * `opening` are the waits the editor cannot answer synchronously: the shared
  * session is being joined, or an edit session is already opening.
  * `readOnly` is not a wait: this person may only read the document, or the
- * shared session they joined takes no edits from them.
+ * shared session they joined takes no edits from them. `released` is a
+ * session another tab took meanwhile, and `reviewView` a view of the changes
+ * that takes no edits until the person leaves it.
  */
 export type DocxEditModeBlockReason =
-  DocxEditBlockReason | "collaboration" | "readOnly" | "opening";
+  | DocxEditBlockReason
+  | "collaboration"
+  | "opening"
+  | "readOnly"
+  | "released"
+  | "reviewView";
 
 /**
  * The answer to "put this document into edit mode". A caller holding the

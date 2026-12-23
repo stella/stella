@@ -1,4 +1,3 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { TextSelection } from "@tiptap/pm/state";
 import { panic } from "better-result";
 import {
@@ -13,8 +12,11 @@ import {
 import fc from "fast-check";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
-import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { assertProperty } from "@stll/property-testing";
+import {
+  registerDomEnvironment,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -22,11 +24,12 @@ import { toSafeId } from "@/lib/safe-id";
 import type { DocxEditorProps, DocxEditorRef } from "./app-docx-editor";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 
-GlobalRegistrator.register({ url: "http://localhost:3000/document" });
+registerDomEnvironment({ url: "http://localhost:3000/document" });
 
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const React = await import("react");
+const { create } = await import("zustand");
 const { IntlProvider } = await import("use-intl");
 const { ZipArchive } = await import("@stll/docx-core/zip");
 const { executeFolioToolCall, FOLIO_AGENT_TOOL_NAMES } =
@@ -54,12 +57,16 @@ const { ToastProvider } = await import("@stll/ui/toast");
 const { aiAvailableResponse } = await import("@/__fixtures__/ai-availability");
 const { EMPTY_CHAT_CONTEXT } = await import("@/__fixtures__/chat-context");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+// The chat beside the document is a chunk of its own; loaded here, no test
+// waits for it.
+await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
 const englishMessages = await loadLocaleMessages("en");
 
 const originalFetch = globalThis.fetch;
 
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  // An open edit session is released when its editor goes.
+  await act(async () => cleanup());
   __resetChatRequestStateForTests();
   globalThis.fetch = originalFetch;
 });
@@ -122,6 +129,11 @@ type OpenedEditor = Awaited<ReturnType<typeof openEditor>>;
 const WORKSPACE_ID = "matter-fixture";
 const ENTITY_ID = toSafeId<"entity">("019a0000-0000-7000-8000-000000000003");
 const FIELD_ID = toSafeId<"field">("019a0000-0000-7000-8000-000000000006");
+/** Another document in the same place. */
+const OTHER_FIELD_ID = toSafeId<"field">(
+  "019a0000-0000-7000-8000-000000000016",
+);
+const OTHER_THREAD_ID = toChatThreadId("019a0000-0000-7000-8000-0000000000d2");
 const PROPERTY_ID = toSafeId<"property">(
   "019a0000-0000-7000-8000-000000000007",
 );
@@ -194,10 +206,38 @@ const threadAskingToReply = (commentId: number) => {
   };
 };
 
+/** The server took what the page sent, and has nothing to add. */
+const finishedTurn = ({
+  runId,
+  threadId,
+}: {
+  runId: string;
+  threadId: string;
+}) =>
+  new Response(
+    [
+      { type: "RUN_STARTED", runId, threadId },
+      {
+        type: "RUN_FINISHED",
+        finishReason: "stop",
+        outcome: { type: "success" },
+        runId,
+        threadId,
+      },
+    ]
+      .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
+      .join(""),
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
+
 type BrowserEditorOptions = {
   canUnlock?: boolean;
   /** A stored draft the edit session goes on with. */
   draft?: ArrayBuffer;
+  /** What the server does with an approval given in the chat. */
+  approvals?: "refused" | "taken";
+  /** The edit session opens once this settles. */
+  sessionOpens?: Promise<null>;
   /** The comment whose reply waits for approval in the document's chat. */
   replyAskedFor?: number;
 };
@@ -209,10 +249,17 @@ type BrowserEditorOptions = {
 const openBrowserEditor = async (
   documentBuffer: ArrayBuffer,
   start: "locked" | "editing",
-  { canUnlock = true, draft, replyAskedFor }: BrowserEditorOptions = {},
+  {
+    approvals = "taken",
+    canUnlock = true,
+    draft,
+    replyAskedFor,
+    sessionOpens,
+  }: BrowserEditorOptions = {},
 ) => {
   const uploads: File[] = [];
   const sessionsOpened: string[] = [];
+  let answersPosted = 0;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -229,13 +276,22 @@ const openBrowserEditor = async (
       ) {
         return Response.json(threadAskingToReply(replyAskedFor));
       }
+      if (request.method === "POST" && pathname.endsWith("/v1/chat")) {
+        answersPosted += 1;
+        return approvals === "taken"
+          ? finishedTurn(await request.json())
+          : Response.json({ message: "Refused" }, { status: 409 });
+      }
       if (pathname.endsWith("/organization-settings/ai-availability")) {
         return Response.json(aiAvailableResponse());
       }
-      if (pathname.endsWith(`/url/${FIELD_ID}`)) {
+      const field = [FIELD_ID, OTHER_FIELD_ID].find((id) =>
+        pathname.endsWith(`/url/${id}`),
+      );
+      if (field !== undefined) {
         return Response.json({
           kind: "file",
-          fileId: "file-1",
+          fileId: `file-${field}`,
           fileName: "letter.docx",
           mimeType: DOCX_MIME_TYPE,
           originalMimeType: DOCX_MIME_TYPE,
@@ -245,6 +301,7 @@ const openBrowserEditor = async (
       }
       if (pathname.endsWith("/desktop-edit-sessions/open")) {
         sessionsOpened.push(pathname);
+        await sessionOpens;
         return Response.json({
           sessionId: "019a0000-0000-7000-8000-000000000008",
           sessionToken: "session-token",
@@ -267,22 +324,51 @@ const openBrowserEditor = async (
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  queryClient.setQueryData(
-    fileChatThreadOptions({
-      activeOrganizationId: USER.activeOrganizationId,
-      hasDocxEditSurface: true,
-      key: {
-        entityId: ENTITY_ID,
-        fieldId: FIELD_ID,
-        userId: USER.id,
-        workspaceId: WORKSPACE_ID,
-      },
-    }).queryKey,
-    { threadExists: replyAskedFor !== undefined, threadId: THREAD_ID },
-  );
+  const showsReply = { threadExists: replyAskedFor !== undefined };
+  for (const [fieldId, thread] of [
+    [FIELD_ID, { ...showsReply, threadId: THREAD_ID }] as const,
+    [
+      OTHER_FIELD_ID,
+      { threadExists: false, threadId: OTHER_THREAD_ID },
+    ] as const,
+  ]) {
+    queryClient.setQueryData(
+      fileChatThreadOptions({
+        activeOrganizationId: USER.activeOrganizationId,
+        hasDocxEditSurface: true,
+        key: {
+          entityId: ENTITY_ID,
+          fieldId,
+          userId: USER.id,
+          workspaceId: WORKSPACE_ID,
+        },
+      }).queryKey,
+      thread,
+    );
+  }
   let checked = false;
   const hostActionsRef: { current: DocxBrowserEditorActions | null } = {
     current: null,
+  };
+  const useShownField = create(() => ({ fieldId: FIELD_ID }));
+  const Editor = () => {
+    const { fieldId } = useShownField();
+    return (
+      <DocxBrowserEditor
+        canUnlock={canUnlock}
+        entityId={ENTITY_ID}
+        fieldId={fieldId}
+        hostActionsRef={hostActionsRef}
+        isEditing={start === "editing"}
+        onClose={() => {}}
+        onCompatibilityChange={(compatibility) => {
+          checked = compatibility.canSafelyEdit;
+        }}
+        propertyId={PROPERTY_ID}
+        surface="inspector"
+        workspaceId={WORKSPACE_ID}
+      />
+    );
   };
   const router = createRouter({
     routeTree: createRootRoute({
@@ -292,20 +378,7 @@ const openBrowserEditor = async (
             <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
               <FormattingProvider locale="en" timeZone="UTC">
                 <AIAvailabilityProvider>
-                  <DocxBrowserEditor
-                    canUnlock={canUnlock}
-                    entityId={ENTITY_ID}
-                    fieldId={FIELD_ID}
-                    hostActionsRef={hostActionsRef}
-                    isEditing={start === "editing"}
-                    onClose={() => {}}
-                    onCompatibilityChange={(compatibility) => {
-                      checked = compatibility?.canSafelyEdit === true;
-                    }}
-                    propertyId={PROPERTY_ID}
-                    surface="inspector"
-                    workspaceId={WORKSPACE_ID}
-                  />
+                  <Editor />
                 </AIAvailabilityProvider>
                 <ToastProvider closeLabel="Close notification" />
               </FormattingProvider>
@@ -319,8 +392,9 @@ const openBrowserEditor = async (
   render(<RouterProvider router={router} />);
 
   const registration = () =>
-    useActiveDocxStore.getState().byKey[activeDocxKey(ENTITY_ID, FIELD_ID)]
-      ?.registration ?? panic("The browser editor is not registered");
+    useActiveDocxStore.getState().byKey[
+      activeDocxKey(ENTITY_ID, useShownField.getState().fieldId)
+    ]?.registration ?? panic("The browser editor is not registered");
   const editor = () =>
     registration().editorRef.current ?? panic("The editor did not mount");
   await waitFor(() => editor());
@@ -359,6 +433,18 @@ const openBrowserEditor = async (
     setMode,
     registration,
     sessionsOpened,
+    answersPosted: () => answersPosted,
+    showOtherDocument: async () => {
+      const before = editor().getEditor();
+      act(() => useShownField.setState({ fieldId: OTHER_FIELD_ID }));
+      await waitFor(() => {
+        const shown = registration().editorRef.current?.getEditor() ?? null;
+        expect(shown !== null && shown !== before).toBe(true);
+      });
+      await act(async () => {
+        editor().ensureEditorView({ focus: false });
+      });
+    },
   };
 };
 
@@ -531,7 +617,7 @@ const readComments = async (bytes: ArrayBuffer) => {
         id: saved.id,
         parentId: saved.parentId ?? null,
         text: saved.content
-          .flatMap((block) => (block.type === "paragraph" ? block.content : []))
+          .flatMap((paragraph) => paragraph.content)
           .flatMap((inline) => (inline.type === "run" ? inline.content : []))
           .map((part) => (part.type === "text" ? part.text : ""))
           .join(""),
@@ -771,6 +857,8 @@ const offersApproval = () =>
   }) !== null;
 
 const DRAFTED = "Drafted";
+/** In neither the document nor its draft. */
+const TYPED = "§";
 
 /** A stored draft of the document, which has text and a comment of its own. */
 const draftOf = async (bytes: ArrayBuffer) => {
@@ -827,6 +915,74 @@ describe("a change asked for while the document is locked", () => {
     });
   }
 
+  test("what is typed while a stored draft loads is saved with it", async () => {
+    const source = await commentedDocument();
+    const draft = await draftOf(source.bytes);
+    const opened = await openBrowserEditor(source.bytes, "locked", { draft });
+    const shown = () => viewOf(opened).state.doc.textContent;
+    const count = (text: string) => text.split(TYPED).length - 1;
+    const showsDraft = () =>
+      (opened.editor().getEditor()?.getCanonicalComments() ?? []).length >
+      source.comments.length;
+    expect(count(shown())).toBe(0);
+
+    let accepted = 0;
+    let saidLoading = false;
+    const typeOnce = () => {
+      const view = viewOf(opened);
+      const end = view.state.doc.content.size - 1;
+      const before = count(shown());
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(view.state.doc, end, end),
+        ),
+      );
+      view.dom.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          data: TYPED,
+          inputType: "insertText",
+        }),
+      );
+      accepted += count(shown()) - before;
+    };
+    const page = new MutationObserver(() => {
+      saidLoading ||=
+        screen.queryByText(englishMessages.folio.loadingDocument) !== null;
+    });
+    page.observe(document.body, { childList: true, subtree: true });
+    // The person types as soon as the page says that the document is unlocked.
+    // It registers anew with every change, so there may be none for a moment.
+    const stopTyping = useActiveDocxStore.subscribe(({ byKey }) => {
+      const shownPage = byKey[activeDocxKey(ENTITY_ID, FIELD_ID)]?.registration;
+      const view = shownPage?.editorRef.current
+        ?.getEditorRef()
+        ?.getActiveView();
+      if (shownPage?.editable === true && accepted === 0 && view) {
+        typeOnce();
+      }
+    });
+    try {
+      expect(await opened.registration().requestEditMode()).toEqual({
+        type: "editing",
+      });
+      await waitFor(() => expect(showsDraft()).toBe(true));
+      typeOnce();
+    } finally {
+      stopTyping();
+      page.disconnect();
+    }
+
+    expect(accepted).toBeGreaterThan(0);
+    expect(count(shown())).toBe(accepted);
+    expect(saidLoading).toBe(true);
+    const saved = await opened.save();
+    cleanup();
+    const again = await openEditor(saved, "viewing");
+    expect(count(viewOf(again).state.doc.textContent)).toBe(accepted);
+  });
+
   test("an approval can be given again when the document did not open in time", async () => {
     const source = await commentedDocument();
     const first = source.ids.at(0) ?? panic("No first comment");
@@ -851,6 +1007,72 @@ describe("a change asked for while the document is locked", () => {
     await waitFor(() =>
       expect(commentsOf(opened)).toHaveLength(source.comments.length + 1),
     );
+  });
+
+  test("a reply approved again and again is made once", async () => {
+    const source = await commentedDocument();
+    const first = source.ids.at(0) ?? panic("No first comment");
+    const opened = await openBrowserEditor(source.bytes, "locked", {
+      replyAskedFor: first,
+    });
+    // Whenever the page offers the approval, the person gives it.
+    const page = new MutationObserver(() => {
+      for (const button of screen.queryAllByRole("button", {
+        name: englishMessages.chat.approval.allowOnce,
+      })) {
+        button.click();
+      }
+    });
+    page.observe(document.body, { childList: true, subtree: true });
+    try {
+      await approveReply();
+      await waitFor(() =>
+        expect(commentsOf(opened).length).toBeGreaterThan(
+          source.comments.length,
+        ),
+      );
+      const saved = await savedComments(opened);
+      expect(saved.comments).toHaveLength(source.comments.length + 1);
+    } finally {
+      page.disconnect();
+    }
+  });
+
+  test("a reply the server did not take an approval for is not made", async () => {
+    const source = await commentedDocument();
+    const first = source.ids.at(0) ?? panic("No first comment");
+    const opened = await openBrowserEditor(source.bytes, "locked", {
+      approvals: "refused",
+      replyAskedFor: first,
+    });
+    await approveReply();
+    await waitFor(() => expect(opened.answersPosted()).toBeGreaterThan(0));
+    await waitFor(() => expect(opened.registration().editable).toBe(true));
+    // The next change is the only one the document then holds.
+    await addComment(opened, "Mine");
+    expect(
+      (await savedComments(opened)).comments.map(({ text }) => text),
+    ).toEqual([...source.comments.map(({ text }) => text), "Mine"]);
+  });
+
+  test("a reply is not made in the document the person moved to", async () => {
+    const source = await commentedDocument();
+    const first = source.ids.at(0) ?? panic("No first comment");
+    const session = Promise.withResolvers<null>();
+    const opened = await openBrowserEditor(source.bytes, "locked", {
+      replyAskedFor: first,
+      sessionOpens: session.promise,
+    });
+    await approveReply();
+    await waitFor(() => expect(opened.sessionsOpened).toHaveLength(1));
+    await opened.showOtherDocument();
+    await act(async () => {
+      session.resolve(null);
+      await opened.registration().requestEditMode();
+    });
+
+    expect(opened.answersPosted()).toBe(0);
+    expect(commentsOf(opened)).toHaveLength(source.comments.length);
   });
 
   test("a reply is refused where the person may only read", async () => {
@@ -993,14 +1215,12 @@ const STEPS = {
   },
 };
 
-test(
-  "every comment that is not deleted is in the saved file, whatever the edits",
-  async () => {
+for (const startMode of Object.values(START_MODES)) {
+  test(`every comment that is not deleted is in the saved file, whatever the edits from ${startMode} on`, async () => {
     const source = await commentedDocument();
     await assertProperty(
-      "docx-document-comments-survive-edits",
+      `docx-document-comments-survive-edits-${startMode}`,
       fc.asyncProperty(
-        fc.constantFrom(...Object.values(START_MODES)),
         fc.array(
           fc.record({
             mode: fc.constantFrom("editing" as const, "suggesting" as const),
@@ -1009,7 +1229,7 @@ test(
           }),
           { minLength: 1, maxLength: 6 },
         ),
-        async (startMode, steps) => {
+        async (steps) => {
           const opened = await openEditor(source.bytes, startMode);
           try {
             const expected: ExpectedComments = new Map(
@@ -1020,9 +1240,7 @@ test(
               pick,
               step: [, run],
             } of steps) {
-              // oxlint-disable-next-line no-await-in-loop -- The mode is set before the edit.
               await opened.setMode(mode);
-              // oxlint-disable-next-line no-await-in-loop -- A person makes one edit after another.
               await run(opened, expected, pick);
             }
             await settled(opened);
@@ -1043,8 +1261,7 @@ test(
           }
         },
       ),
-      { numRuns: 12 },
+      { numRuns: 4 },
     );
-  },
-  propertyTestTimeout(60_000),
-);
+  });
+}

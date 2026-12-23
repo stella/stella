@@ -3104,7 +3104,9 @@ describe("chat runtime", () => {
   }: {
     answer: () => Promise<Response>;
     interrupt: (runId: string) => Record<string, unknown>;
-    respond: (runtime: ReturnType<typeof createChatRuntime>) => Promise<void>;
+    respond: (
+      runtime: ReturnType<typeof createChatRuntime>,
+    ) => Promise<unknown>;
     thread: string;
     toolCall: { id: string; input: Record<string, unknown>; name: string };
   }) => {
@@ -3251,7 +3253,7 @@ describe("chat runtime", () => {
         },
       });
     expect(requests).toBe(2);
-    expect(outcome).toEqual(Result.ok(undefined));
+    expect(outcome).toEqual(Result.ok("closed"));
     expect(errors).toEqual([]);
     expect(shown).toBeUndefined();
     expect(reloads).toBe(1);
@@ -3683,7 +3685,8 @@ describe("chat runtime", () => {
         "Save neither for now.",
       ),
     );
-    await firstAnswer;
+    // The new message went instead of the answer.
+    expect(await firstAnswer).toBe("closed");
 
     expect(requests).toHaveLength(2);
     expect(requests.at(1)).not.toHaveProperty("resume");

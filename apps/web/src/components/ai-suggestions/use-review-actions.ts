@@ -191,7 +191,7 @@ export const useReviewActions = ({
     }
     // The change stays pending, so the reviewer has to learn why their click
     // did nothing; a silent return reads as a broken button.
-    notifyEditModeBlocked(editMode.reason);
+    notifyEditModeBlocked(editMode.reason, t);
     return false;
   });
 

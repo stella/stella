@@ -23,7 +23,6 @@ import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration"
 import type { EditSession } from "./use-edit-session";
 import type { EditSessionState } from "./use-edit-session.logic";
 import { useEditableDocument } from "./use-editable-document";
-import type { ShownDocument } from "./use-editable-document";
 
 type UseDocxEditOpeningOptions = {
   canUnlock: boolean;
@@ -35,11 +34,11 @@ type UseDocxEditOpeningOptions = {
     | "requestCollaboration"
   >;
   compatibility: Pick<DocxCompatibility, "canSafelyEdit"> | null;
-  /** The editor shown, and whether its last render may edit. */
   editorRef: RefObject<DocxEditorRef | null>;
-  shownRef: RefObject<ShownDocument>;
   editSession: EditSession;
   fieldId: string;
+  /** Whether the editor shows the document it was given last. */
+  isDocumentShown: boolean;
   isEditing: boolean;
   onBlockedUnlock: (() => void) | undefined;
   onClose: () => void;
@@ -60,12 +59,12 @@ export const useDocxEditOpening = ({
   editorRef,
   editSession,
   fieldId,
+  isDocumentShown,
   isEditing,
   onBlockedUnlock,
   onClose,
   pendingEditRequestRef,
   previewFile,
-  shownRef,
 }: UseDocxEditOpeningOptions) => {
   const {
     canEditCollaboratively,
@@ -76,14 +75,22 @@ export const useDocxEditOpening = ({
   const { open, resetError, state } = editSession;
   const didOpenRef = useRef(false);
   const errorToastShownRef = useRef(false);
-  const { noteOpening, waitUntilEditable } = useEditableDocument({
+  const isUnlocked = isDocxEditorUnlocked({
+    canEditCollaboratively,
+    isDocumentShown,
+    state,
+  });
+  // The open session's document is not on screen yet, so the editor is locked.
+  const isLoadingDraft = state.status === "editing" && !isUnlocked;
+  const waitUntilEditable = useEditableDocument({
     editorRef,
-    shownRef,
+    fieldId,
+    isUnlocked,
+    sessionStatus: state.status,
   });
   const openSession = useLatestCallback(async () => {
     didOpenRef.current = true;
     errorToastShownRef.current = false;
-    noteOpening();
     return await open();
   });
 
@@ -143,13 +150,13 @@ export const useDocxEditOpening = ({
       return { type: "blocked", reason: "collaboration" };
     }
 
-    const opened = await openSession();
-    if (!opened) {
-      didOpenRef.current = false;
-      return { type: "blocked", reason: "opening" };
-    }
-
-    return await waitUntilEditable();
+    return await waitUntilEditable(async () => {
+      const opened = await openSession();
+      if (!opened) {
+        didOpenRef.current = false;
+      }
+      return opened;
+    });
   }, [
     compatibility?.canSafelyEdit,
     canEditCollaboratively,
@@ -234,8 +241,6 @@ export const useDocxEditOpening = ({
 
   useDocxOpenErrorToast({ errorToastShownRef, onClose, resetError, state });
 
-  const isUnlocked = isDocxEditorUnlocked({ canEditCollaboratively, state });
-
   const handleUnlock = () => {
     if (!canUnlock) {
       onBlockedUnlock?.();
@@ -278,9 +283,11 @@ export const useDocxEditOpening = ({
   return {
     didOpenRef,
     handleLockedEditAttempt,
+    isLoadingDraft,
     isUnlocked,
     reopenReleasedSession,
     requestEditMode,
+    showsEditTools: isUnlocked || isLoadingDraft,
   };
 };
 

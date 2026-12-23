@@ -230,6 +230,7 @@ describe("DOCX editor read-only gate", () => {
   test("unlocks only an acquired session or a writable collaboration room", () => {
     expect(
       isDocxEditorUnlocked({
+        isDocumentShown: true,
         canEditCollaboratively: false,
         state: {
           status: "editing",
@@ -242,15 +243,33 @@ describe("DOCX editor read-only gate", () => {
     ).toBe(true);
     expect(
       isDocxEditorUnlocked({
+        isDocumentShown: true,
         canEditCollaboratively: true,
         state: { status: "idle" },
       }),
     ).toBe(true);
   });
 
+  test("keeps an open session locked while its document loads", () => {
+    expect(
+      isDocxEditorUnlocked({
+        isDocumentShown: false,
+        canEditCollaboratively: false,
+        state: {
+          status: "editing",
+          sessionId: "session-1",
+          sessionToken: "token-1",
+          buffer: bufferFrom([1]),
+          fileName: "Contract.docx",
+        },
+      }),
+    ).toBe(false);
+  });
+
   test("keeps a session another tab took over read-only", () => {
     expect(
       isDocxEditorUnlocked({
+        isDocumentShown: true,
         canEditCollaboratively: false,
         state: {
           status: "released",

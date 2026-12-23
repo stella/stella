@@ -1771,9 +1771,7 @@ export const useChatSession = ({
       id: string,
       _toolName?: ApprovalToolName,
       options?: ChatSendMessageOptions,
-    ) => {
-      await liveChat().resolveToolApproval({ id, approved: true }, options);
-    },
+    ) => await liveChat().resolveToolApproval({ id, approved: true }, options),
     [liveChat],
   );
   // The API stores the grant and decides what it covers; it refuses tools
@@ -1816,7 +1814,7 @@ export const useChatSession = ({
       }
       // The runtime the page shows once the grant is stored: a thread read
       // landing meanwhile may have rebuilt the one the member approved on.
-      await liveChat().resolveToolApproval({ id, approved: true });
+      return await liveChat().resolveToolApproval({ id, approved: true });
     },
     [
       conversationId,
@@ -1849,15 +1847,13 @@ export const useChatSession = ({
     [conversationId, organizationId, queryClient, userId],
   );
   const handleAllowInConversation = useCallback(
-    async (id: string, toolName: ApprovalToolName) => {
-      await approveAndStoreGrant(id, toolName, "conversation");
-    },
+    async (id: string, toolName: ApprovalToolName) =>
+      await approveAndStoreGrant(id, toolName, "conversation"),
     [approveAndStoreGrant],
   );
   const handleAlwaysAllow = useCallback(
-    async (id: string, toolName: ApprovalToolName) => {
-      await approveAndStoreGrant(id, toolName, "always");
-    },
+    async (id: string, toolName: ApprovalToolName) =>
+      await approveAndStoreGrant(id, toolName, "always"),
     [approveAndStoreGrant],
   );
   const handleDeny = useCallback(

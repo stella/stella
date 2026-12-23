@@ -374,12 +374,13 @@ export type ChatRuntime = ChatActivitySession & {
   browserGate: ChatBrowserGate;
   /**
    * Answer an approval. Where the answer is reads from `questionAnswers`,
-   * under the approval's id: one that did not go out leaves it open.
+   * under the approval's id: one that did not go out leaves it open. Resolves
+   * with `sent` only for an answer that decided the step.
    */
   resolveToolApproval: (
     response: ToolApprovalResponse,
     options?: ChatSendMessageOptions,
-  ) => Promise<void>;
+  ) => Promise<ChatAnswerDelivery>;
   /** Hold the approval `id` while `work` its answer rests on runs. */
   holdToolApproval: (id: string, work: () => Promise<void>) => Promise<void>;
   addToolResult: (
@@ -2007,6 +2008,7 @@ export const createChatRuntime = ({
   // ends on the awaited call if the message was never accepted, and the
   // rebuilt runtime answers it through the reload path in
   // `answerToolApproval`.
+  let supersededInterrupts = 0;
   const supersedePendingInterrupts = (): void => {
     if (client.getResumeState() === null) {
       return;
@@ -2014,6 +2016,7 @@ export const createChatRuntime = ({
     if (snapshot.isLoading || isChatClientRequestActive(snapshot.status)) {
       return;
     }
+    supersededInterrupts += 1;
     client.stop();
   };
 
@@ -2210,7 +2213,10 @@ export const createChatRuntime = ({
    * the first instead of resolving the interrupt again. A failed answer is
    * not kept, so it does not stand in for a later answer to the same id.
    */
-  const approvalAnswers = new Map<string, Promise<void>>();
+  const approvalAnswers = new Map<
+    string,
+    { approved: boolean; delivery: Promise<ChatAnswerDelivery> }
+  >();
 
   /**
    * Each answer to a request a local run asked, by request id: a request is
@@ -2587,10 +2593,20 @@ export const createChatRuntime = ({
     return await settled;
   };
 
+  /** An answer that waits for the turn's others goes with none of them when a
+   *  new message supersedes the turn first. */
+  const submitApproval = async (
+    resolveInterrupt: () => void,
+  ): Promise<"sent" | "closed"> => {
+    const superseded = supersededInterrupts;
+    await resolveNativeInterrupt(resolveInterrupt);
+    return superseded === supersededInterrupts ? "sent" : "closed";
+  };
+
   const answerToolApproval = async (
     response: ToolApprovalResponse,
     options: ChatSendMessageOptions | undefined,
-  ): Promise<Result<void, ChatRequestError>> => {
+  ): Promise<Result<"sent" | "closed", Error>> => {
     // A step a run on the member's computer asks about waits beside the
     // running turn: its answer goes to the run at once, never after the
     // request ends.
@@ -2611,10 +2627,10 @@ export const createChatRuntime = ({
               message: "The answer did not reach the run on the computer",
             }),
           )
-        : Result.ok();
+        : Result.ok("sent");
     }
     if (!(await awaitRequestEnd())) {
-      return Result.ok();
+      return Result.ok("closed");
     }
     const interrupt = client
       .getInterrupts()
@@ -2631,15 +2647,22 @@ export const createChatRuntime = ({
       interrupt === undefined &&
       !awaitsApprovalAnswer(snapshot.messages, response.id)
     ) {
-      return Result.ok();
+      return Result.ok("closed");
     }
     return await withBody(options, async () => {
       if (interrupt === undefined) {
         // Transitional reload path for turns persisted before native AG-UI
         // interrupt descriptors were available. New live turns always resolve
         // through their bound interrupt below.
+        // It resolves however the request it posts ends.
+        requestFailure = undefined;
         await client.addLegacyToolApprovalResponse(response);
-        return Result.ok();
+        if (settledTurnRefused) {
+          return Result.ok("closed");
+        }
+        return requestFailure === undefined
+          ? Result.ok("sent")
+          : Result.err(requestFailure);
       }
       switch (interrupt.kind) {
         case "server-tool-approval": {
@@ -2648,19 +2671,21 @@ export const createChatRuntime = ({
           // tools ask for with the payloadless approval schema, which
           // TanStack binds as a server tool approval; the server checks the
           // decision against its own tool definition.
-          await resolveNativeInterrupt(() => {
-            interrupt.resolveInterrupt(response.approved);
-          });
-          return Result.ok();
+          return Result.ok(
+            await submitApproval(() => {
+              interrupt.resolveInterrupt(response.approved);
+            }),
+          );
         }
         case "tool-approval": {
           // A tool the page runs itself and that asks first (the browser
           // control tool): the page holds its definition, so the decision
           // resolves the client tool's own approval.
-          await resolveNativeInterrupt(() => {
-            interrupt.resolveInterrupt(response.approved);
-          });
-          return Result.ok();
+          return Result.ok(
+            await submitApproval(() => {
+              interrupt.resolveInterrupt(response.approved);
+            }),
+          );
         }
         case "generic": {
           // TanStack keeps a server tool approval generic only when the tool
@@ -2793,12 +2818,14 @@ export const createChatRuntime = ({
     reportedUnknownActivityTypes: new Set<string>(),
     resolveToolApproval: async (response, options) => {
       if (isStoppedTurn()) {
-        return;
+        return "closed";
       }
       const pending = approvalAnswers.get(response.id);
       if (pending !== undefined) {
-        await pending;
-        return;
+        const delivery = await pending.delivery;
+        return delivery === "sent" && pending.approved !== response.approved
+          ? "closed"
+          : delivery;
       }
       const deliver = async (): Promise<ChatAnswerDelivery> => {
         const outcome = (
@@ -2808,7 +2835,7 @@ export const createChatRuntime = ({
           })
         ).andThen((result) => result);
         if (Result.isOk(outcome)) {
-          return "sent";
+          return isStoppedTurn() ? "closed" : outcome.value;
         }
         approvalAnswers.delete(response.id);
         // The turn ended first, stopped or settled by the server: the page
@@ -2827,11 +2854,11 @@ export const createChatRuntime = ({
         given: { type: "approval" },
         questionId: response.id,
       });
-      approvalAnswers.set(
-        response.id,
-        answer.then(() => undefined),
-      );
-      await answer;
+      approvalAnswers.set(response.id, {
+        approved: response.approved,
+        delivery: answer,
+      });
+      return await answer;
     },
     holdToolApproval: questionAnswers.hold,
     answerLocalRunQuestion,

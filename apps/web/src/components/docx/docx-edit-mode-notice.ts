@@ -1,6 +1,7 @@
+import type { useTranslations } from "use-intl";
+
 import { stellaToast } from "@stll/ui/toast";
 
-import { getTranslator } from "@/i18n/i18n-store";
 import type { TranslationKey } from "@/i18n/types";
 
 import type { DocxEditModeBlockReason } from "./docx-browser-editor.logic";
@@ -32,6 +33,14 @@ const EDIT_MODE_BLOCKED_MESSAGES = {
     title: "docxReview.notApplied",
     description: "docxReview.blockedOpening",
   },
+  released: {
+    title: "docxReview.notApplied",
+    description: "folio.editSessionReleased",
+  },
+  reviewView: {
+    title: "docxReview.notApplied",
+    description: "folio.readOnlyReason.reviewDisplayMode",
+  },
 } as const satisfies Record<
   DocxEditModeBlockReason,
   {
@@ -41,20 +50,26 @@ const EDIT_MODE_BLOCKED_MESSAGES = {
       | "folio.checkingDocxEditTitle"
       | "folio.unsupportedDocxEditTitle"
     >;
-    description: Extract<
-      TranslationKey,
-      | "docxReview.blockedCollaboration"
-      | "docxReview.blockedOpening"
-      | "docxReview.blockedReadOnly"
-      | "folio.checkingDocxEditDescription"
-      | "folio.unsupportedDocxEditDescription"
-    >;
+    description:
+      | Extract<
+          TranslationKey,
+          | "docxReview.blockedCollaboration"
+          | "docxReview.blockedOpening"
+          | "docxReview.blockedReadOnly"
+          | "folio.checkingDocxEditDescription"
+          | "folio.editSessionReleased"
+          | "folio.unsupportedDocxEditDescription"
+        >
+      // The editor's own message, merged into the app's.
+      | "folio.readOnlyReason.reviewDisplayMode";
   }
 >;
 
 /** Tells the person why the change they asked for did not go in. */
-export const notifyEditModeBlocked = (reason: DocxEditModeBlockReason) => {
-  const t = getTranslator();
+export const notifyEditModeBlocked = (
+  reason: DocxEditModeBlockReason,
+  t: ReturnType<typeof useTranslations<never>>,
+) => {
   const { title, description } = EDIT_MODE_BLOCKED_MESSAGES[reason];
   stellaToast.add({
     type: reason === "unsafe" ? "warning" : "info",

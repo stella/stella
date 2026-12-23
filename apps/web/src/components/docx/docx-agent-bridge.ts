@@ -104,6 +104,8 @@ export const openDocxForComments = async (
     case "collaboration":
     case "opening":
     case "pendingCompatibility":
+    case "released":
+    case "reviewView":
       return { type: "later", reason: result.reason };
     default:
       result.reason satisfies never;

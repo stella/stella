@@ -17,6 +17,7 @@ import {
 } from "@/lib/analytics/reported-error";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
+import { objectKey } from "@/lib/object-key";
 import { publicLawFailureDisposition } from "@/lib/public-law-api";
 import type { QueryView } from "@/lib/query-view.logic";
 
@@ -27,21 +28,11 @@ type PublicLawResultsBoundaryProps = {
 };
 
 // The boundary resets when a new response arrives. Responses are objects,
-// so each distinct one gets its own number; the reset key must be primitive.
-const responseKeys = new WeakMap<object, number>();
-const responseKeyCounter = { next: 0 };
-const resetKeyOf = (value: unknown): string | number => {
-  if (typeof value !== "object" || value === null) {
-    return String(value);
-  }
-  const known = responseKeys.get(value);
-  if (known !== undefined) {
-    return known;
-  }
-  responseKeyCounter.next += 1;
-  responseKeys.set(value, responseKeyCounter.next);
-  return responseKeyCounter.next;
-};
+// and the reset key must be primitive.
+const resetKeyOf = (value: unknown): string | number =>
+  typeof value === "object" && value !== null
+    ? objectKey(value)
+    : String(value);
 
 /** A row failure cannot remove the search controls that can recover it. */
 export const PublicLawResultsBoundary = ({

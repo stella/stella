@@ -102,7 +102,7 @@ const Editor = ({
     compatibility: { canSafelyEdit: true },
     editorRef: { current: null },
     editSession,
-    shownRef: { current: { buffer: undefined, isUnlocked: false } },
+    isDocumentShown: true,
     fieldId: "019a0000-0000-7000-8000-000000000006",
     isEditing: false,
     onBlockedUnlock: undefined,

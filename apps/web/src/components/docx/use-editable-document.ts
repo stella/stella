@@ -3,88 +3,95 @@ import type { RefObject } from "react";
 
 import { sleep } from "@stll/concurrency/sleep";
 import type { DocxEditorRef } from "@stll/folio-react";
-import { useLatestCallback } from "@stll/ui/effects";
+import { useLatestCallback, useLayoutSyncEffect } from "@stll/ui/effects";
 
 import type { DocxEditModeResult } from "./docx-browser-editor.logic";
-
-/** What the editor was last given to show. */
-export type ShownDocument = {
-  buffer: ArrayBuffer | undefined;
-  isUnlocked: boolean;
-};
-
-/** The document an editor holds; it changes with every load. */
-const readLoad = (editor: DocxEditorRef | null): string | null => {
-  const version = editor?.getEditor()?.getCanonicalCommittedVersion() ?? null;
-  return version === null ? null : version.slice(0, version.indexOf(":"));
-};
+import type { EditSessionState } from "./use-edit-session.logic";
 
 const EDITABLE_POLL_MS = 16;
 /** A long draft takes seconds to parse on a slow machine. */
 const EDITABLE_WAIT_MS = 30_000;
 
 type UseEditableDocumentOptions = {
-  editorRef: RefObject<DocxEditorRef | null>;
-  shownRef: RefObject<ShownDocument>;
+  editorRef: RefObject<Pick<
+    DocxEditorRef,
+    "ensureEditorView" | "getEditor" | "getReadOnlyReason"
+  > | null>;
+  fieldId: string;
+  isUnlocked: boolean;
+  sessionStatus: EditSessionState["status"];
 };
 
-/** Tells when the editor on screen takes edits of the open edit session. */
+/** Tells when the editor on screen takes edits, or why it will not. */
 export const useEditableDocument = ({
   editorRef,
-  shownRef,
+  fieldId,
+  isUnlocked,
+  sessionStatus,
 }: UseEditableDocumentOptions) => {
-  /** The document shown when the session was asked for. */
-  const openedFromRef = useRef<{
-    buffer: ArrayBuffer | undefined;
-    load: string | null;
-  } | null>(null);
+  // Read across awaits, as the editor last rendered.
+  const shownRef = useRef({ fieldId, isUnlocked, sessionStatus });
+  // Whether the session waited for has been open. One that was and is not any
+  // more has ended, however short it was.
+  const wasOpenRef = useRef(false);
+  useLayoutSyncEffect(() => {
+    shownRef.current = { fieldId, isUnlocked, sessionStatus };
+    wasOpenRef.current ||= sessionStatus === "editing";
+  }, [fieldId, isUnlocked, sessionStatus]);
 
-  /** The session is asked for: its document may replace the one shown. */
-  const noteOpening = useLatestCallback(() => {
-    openedFromRef.current = {
-      buffer: shownRef.current.buffer,
-      load: readLoad(editorRef.current),
-    };
-  });
+  /** `null` while the editor may still come to take edits. */
+  const readOutcome = (): DocxEditModeResult | null => {
+    const editor = editorRef.current;
+    if (editor === null) {
+      return { type: "blocked", reason: "opening" };
+    }
+    if (!shownRef.current.isUnlocked) {
+      return null;
+    }
+    const reason = editor.getReadOnlyReason();
+    if (reason === "review-display-mode") {
+      return { type: "blocked", reason: "reviewView" };
+    }
+    // The editor holds no session to read before its view is up.
+    editor.ensureEditorView({ focus: false });
+    const version = editor.getEditor()?.getCanonicalCommittedVersion() ?? null;
+    return reason === null && version !== null ? { type: "editing" } : null;
+  };
 
   /**
-   * Whether an edit made now reaches the session's document. The session is
-   * open before the editor is unlocked, and while a stored draft loads the
-   * editor still shows the document from before it.
+   * Waits for the open session, or for the one `open` starts. What happens to
+   * the document and the session while it opens counts as well.
    */
-  const takesEdits = useLatestCallback(() => {
-    const editor = editorRef.current;
-    const reason = editor?.getReadOnlyReason();
-    const from = openedFromRef.current;
-    const load = readLoad(editor);
-    return (
-      shownRef.current.isUnlocked &&
-      // A review view stays read-only when unlocked; its callers say so.
-      (reason === null || reason === "review-display-mode") &&
-      load !== null &&
-      (from === null ||
-        shownRef.current.buffer === from.buffer ||
-        load !== from.load)
-    );
-  });
-
-  const waitUntilEditable = useLatestCallback(
-    async (): Promise<DocxEditModeResult> => {
-      const deadline = performance.now() + EDITABLE_WAIT_MS;
-      while (!takesEdits()) {
-        if (editorRef.current === null || performance.now() > deadline) {
+  return useLatestCallback(
+    async (open?: () => Promise<boolean>): Promise<DocxEditModeResult> => {
+      const asked = shownRef.current.fieldId;
+      if (open !== undefined) {
+        wasOpenRef.current = false;
+        if (!(await open())) {
           return { type: "blocked", reason: "opening" };
         }
-        if (shownRef.current.isUnlocked) {
-          // The editor holds no session to read before its view is up.
-          editorRef.current.ensureEditorView({ focus: false });
+      }
+      const deadline = performance.now() + EDITABLE_WAIT_MS;
+      for (;;) {
+        const shown = shownRef.current;
+        if (shown.sessionStatus === "released") {
+          return { type: "blocked", reason: "released" };
         }
-        // oxlint-disable-next-line no-await-in-loop -- The editor takes the session over in a later render.
+        // Another document, or a session that ended, never comes to it.
+        if (
+          shown.fieldId !== asked ||
+          (wasOpenRef.current && shown.sessionStatus !== "editing") ||
+          performance.now() > deadline
+        ) {
+          return { type: "blocked", reason: "opening" };
+        }
+        const outcome = readOutcome();
+        if (outcome !== null) {
+          return outcome;
+        }
+        // The editor takes the session over in a later render.
         await sleep(EDITABLE_POLL_MS);
       }
-      return { type: "editing" };
     },
   );
-
-  return { noteOpening, waitUntilEditable };
 };
