@@ -14,6 +14,7 @@ import {
   DIALOG_MOTION,
   MODAL_BACKDROP_CLASS_NAME,
 } from "../lib/overlay-motion-dialog";
+import { requireDialogName } from "../lib/require-dialog-name";
 import { SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -257,6 +258,7 @@ const DialogPopup = ({
           viewportClassName,
         )}
         layer={layer}
+        ref={requireDialogName}
       >
         <DialogPrimitive.Popup
           className={cn(
@@ -329,9 +331,25 @@ const DialogFooter = ({
   />
 );
 
-const DialogTitle = ({ className, ...props }: DialogPrimitive.Title.Props) => (
+/** `compact` heads a dialog whose form starts right under its title. */
+type DialogTitleSize = "default" | "compact";
+
+const DIALOG_TITLE_SIZE_CLASS_NAMES = {
+  default: "text-xl leading-none",
+  compact: "text-sm",
+} as const satisfies Record<DialogTitleSize, string>;
+
+const DialogTitle = ({
+  className,
+  size = "default",
+  ...props
+}: DialogPrimitive.Title.Props & { size?: DialogTitleSize }) => (
   <DialogPrimitive.Title
-    className={cn("text-xl leading-none font-semibold", className)}
+    className={cn(
+      "font-semibold",
+      DIALOG_TITLE_SIZE_CLASS_NAMES[size],
+      className,
+    )}
     data-slot="dialog-title"
     {...props}
   />
