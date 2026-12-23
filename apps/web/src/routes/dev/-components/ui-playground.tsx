@@ -213,10 +213,23 @@ import { DatePickerPopover } from "@/components/date-picker-popover";
 import { AIKeyRequiredDialog } from "@/components/require-ai-key";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useFormatter } from "@/i18n/formatting-context";
+import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
+import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { ControlSizesPlayground } from "@/routes/dev/-components/control-sizes-playground";
 import { createPlaygroundChatApproval } from "@/routes/dev/-components/playground-chat-approval";
+
+const PLAYGROUND_USER = {
+  activeOrganizationId: "playground-organization",
+  email: "playground@example.test",
+  id: "playground-user",
+  image: null,
+  name: "Playground member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+} satisfies AuthenticatedUser;
 
 const renderPlaygroundAnchor = ({
   children,
@@ -941,10 +954,12 @@ export function UiPlayground() {
                 >
                   Open BYOK dialog
                 </Button>
-                <AIKeyRequiredDialog
-                  onOpenChange={setByokDialogOpen}
-                  open={byokDialogOpen}
-                />
+                <AuthenticatedUserProvider user={PLAYGROUND_USER}>
+                  <AIKeyRequiredDialog
+                    onOpenChange={setByokDialogOpen}
+                    open={byokDialogOpen}
+                  />
+                </AuthenticatedUserProvider>
               </PlaygroundSection>
 
               <PlaygroundSection
