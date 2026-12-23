@@ -90,7 +90,7 @@ describe("judgeScoreGrowth", () => {
 
   test("the verdict follows the ratio and never the size", () => {
     assertProperty(
-      "search score growth ignores absolute cost",
+      "the verdict follows the ratio and never the size",
       fc.property(
         fc.integer({ min: SMALLEST_COUNT, max: 10_000 }),
         fc.integer({ min: 0, max: 100_000 }),

@@ -57,7 +57,10 @@ const BASELINE_PATH = path.join(
   import.meta.dir,
   "global-search-score.baseline.json",
 );
-const TIMEOUT_MS = full ? 2_400_000 : 600_000;
+const TIMEOUT_MS = 600_000;
+const FULL_TIMEOUT_MS = 2_400_000;
+/** What a run may take beside its fixture's own deadline. */
+const TEARDOWN_MS = 60_000;
 
 const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 /** Shared pages, rows the scans read (kept or not) and statements of a call. */
@@ -378,119 +381,131 @@ const measuredBaseline = (
   return `{"version": 1, "shapes": {\n${shapes}\n}, "growth": {\n${growth}\n}}`;
 };
 
-describe.skipIf(!enabled)("matter search scorecard on PostgreSQL", () => {
-  test(
-    "no call costs more, and none grows with what it does not show",
-    async () => {
-      const databaseUrl =
-        process.env["DATABASE_URL"] ??
-        panic("DATABASE_URL required for the matter search scorecard");
-      await withQueryPerfFixture({
-        databaseUrl,
-        profileId: "global_search",
-        timeoutMs: TIMEOUT_MS,
-        run: async (database, deadline, openClient) => {
-          const { db: measuring } = openClient({
-            max: 1,
-            connection: QUERY_PERF_CONNECTION_SETTINGS,
-          });
-          const steps = new Map<GlobalSearchStep, StepMeasurements>();
-          for (const step of STEPS) {
-            // db-await-in-loop: every step grows the office of the one before.
-            await deadline.run(
-              `seed ${step}`,
-              async () => await seedGlobalSearchStep(database, step),
-            );
-            // Seeding empties the connection's catalog cache; these calls
-            // fill it, or the first cases would be charged for it.
-            await deadline.run(`warm ${step}`, async () => {
-              await expectRowPoliciesToBind(measuring);
-              await measureStep(measuring, warmingCases());
-            });
-            steps.set(
-              step,
-              await deadline.run(
-                `score ${step}`,
-                async () => await measureStep(measuring),
-              ),
-            );
-          }
-          const measured =
-            steps.get("base") ?? panic("The base office was not measured");
-          const pairs = growthPairs(steps);
-          const measuredRows = measuredBaseline(measured, pairs);
-          if (outputDirectory !== undefined) {
-            mkdirSync(outputDirectory, { recursive: true });
-            writeFileSync(
-              path.join(outputDirectory, "global-search-score.baseline.json"),
-              `${measuredRows}\n`,
-            );
-            writeFileSync(
-              path.join(outputDirectory, "global-search-score.steps.json"),
-              `${JSON.stringify(
-                Object.fromEntries(
-                  [...steps].map(([step, cases]) => [
-                    step,
-                    Object.fromEntries(cases),
-                  ]),
-                ),
-              )}\n`,
-            );
-          }
-          const baseline = readBaseline();
-          if (baseline === null) {
-            console.info(
-              `Measured matter search baseline:\n${measuredRows}\nEnd of the measured baseline.`,
-            );
-          }
-          const hidden = steps.get("hidden") ?? panic("No hidden step");
-          // What nobody may open changes no answer: no hit, count or order.
-          const changedByHidden = [...measured].flatMap(([shape, { page }]) =>
-            samePage(page, hidden.get(shape)?.page ?? []) ? [] : [shape],
-          );
-          const closedResults = [...steps.values()].flatMap((cases) =>
-            [...cases].flatMap(([shape, { quality }]) =>
-              quality.closedResults === 0 ? [] : [shape],
-            ),
-          );
-          const missed = [...steps].flatMap(([step, cases]) =>
-            [...cases].flatMap(([shape, { quality }]) =>
-              quality.missedAnswers === 0 && quality.unreachablePages === 0
-                ? []
-                : [`${step}:${shape}`],
-            ),
-          );
-          expect({ changedByHidden, closedResults, missed }).toEqual({
-            changedByHidden: [],
-            closedResults: [],
-            missed: [],
-          });
-          if (baseline === null) {
-            panic(
-              "The matter search baseline is missing: commit the measured rows printed above",
-            );
-          }
-          // Without the last step its recorded growth has nothing to judge.
-          const overLimit = Object.fromEntries(
-            Object.entries(baseline.growth).filter(
-              ([key]) => full || !key.endsWith("@documents"),
-            ),
-          );
-          const rows = [
-            ...judgeScore({ measured, baseline, stages: STAGES }),
-            ...judgeScoreGrowth({
-              pairs,
-              stages: STAGES.work,
-              overLimit,
-              smallestCount: SMALLEST_COUNT,
-            }),
-          ];
-          console.info(scoreTable(rows));
-          console.info(overLimitTable(pairs, overLimit));
-          expect(rows.filter(isFailingRow)).toEqual([]);
-        },
+const scoreGrowingOffice = async () => {
+  const databaseUrl =
+    process.env["DATABASE_URL"] ??
+    panic("DATABASE_URL required for the matter search scorecard");
+  await withQueryPerfFixture({
+    databaseUrl,
+    profileId: "global_search",
+    timeoutMs: full ? FULL_TIMEOUT_MS : TIMEOUT_MS, // timeout: the fixture deadline of the size this run measures
+    run: async (database, deadline, openClient) => {
+      const { db: measuring } = openClient({
+        max: 1,
+        connection: QUERY_PERF_CONNECTION_SETTINGS,
       });
+      const steps = new Map<GlobalSearchStep, StepMeasurements>();
+      for (const step of STEPS) {
+        // db-await-in-loop: every step grows the office of the one before.
+        await deadline.run(
+          `seed ${step}`,
+          async () => await seedGlobalSearchStep(database, step),
+        );
+        // Seeding empties the connection's catalog cache; these calls
+        // fill it, or the first cases would be charged for it.
+        await deadline.run(`warm ${step}`, async () => {
+          await expectRowPoliciesToBind(measuring);
+          await measureStep(measuring, warmingCases());
+        });
+        steps.set(
+          step,
+          await deadline.run(
+            `score ${step}`,
+            async () => await measureStep(measuring),
+          ),
+        );
+      }
+      const measured =
+        steps.get("base") ?? panic("The base office was not measured");
+      const pairs = growthPairs(steps);
+      const measuredRows = measuredBaseline(measured, pairs);
+      if (outputDirectory !== undefined) {
+        mkdirSync(outputDirectory, { recursive: true });
+        writeFileSync(
+          path.join(outputDirectory, "global-search-score.baseline.json"),
+          `${measuredRows}\n`,
+        );
+        writeFileSync(
+          path.join(outputDirectory, "global-search-score.steps.json"),
+          `${JSON.stringify(
+            Object.fromEntries(
+              [...steps].map(([step, cases]) => [
+                step,
+                Object.fromEntries(cases),
+              ]),
+            ),
+          )}\n`,
+        );
+      }
+      const baseline = readBaseline();
+      if (baseline === null) {
+        console.info(
+          `Measured matter search baseline:\n${measuredRows}\nEnd of the measured baseline.`,
+        );
+      }
+      const hidden = steps.get("hidden") ?? panic("No hidden step");
+      // What nobody may open changes no answer: no hit, count or order.
+      const changedByHidden = [...measured].flatMap(([shape, { page }]) =>
+        samePage(page, hidden.get(shape)?.page ?? []) ? [] : [shape],
+      );
+      const closedResults = [...steps.values()].flatMap((cases) =>
+        [...cases].flatMap(([shape, { quality }]) =>
+          quality.closedResults === 0 ? [] : [shape],
+        ),
+      );
+      const missed = [...steps].flatMap(([step, cases]) =>
+        [...cases].flatMap(([shape, { quality }]) =>
+          quality.missedAnswers === 0 && quality.unreachablePages === 0
+            ? []
+            : [`${step}:${shape}`],
+        ),
+      );
+      expect({ changedByHidden, closedResults, missed }).toEqual({
+        changedByHidden: [],
+        closedResults: [],
+        missed: [],
+      });
+      if (baseline === null) {
+        panic(
+          "The matter search baseline is missing: commit the measured rows printed above",
+        );
+      }
+      // Without the last step its recorded growth has nothing to judge.
+      const overLimit = Object.fromEntries(
+        Object.entries(baseline.growth).filter(
+          ([key]) => full || !key.endsWith("@documents"),
+        ),
+      );
+      const rows = [
+        ...judgeScore({ measured, baseline, stages: STAGES }),
+        ...judgeScoreGrowth({
+          pairs,
+          stages: STAGES.work,
+          overLimit,
+          smallestCount: SMALLEST_COUNT,
+        }),
+      ];
+      console.info(scoreTable(rows));
+      console.info(overLimitTable(pairs, overLimit));
+      expect(rows.filter(isFailingRow)).toEqual([]);
     },
-    TIMEOUT_MS + 60_000, // timeout: seeds four offices and measures every case on each inside the fixture's own deadline.
+  });
+};
+
+const RULE = "no call costs more, and none grows with what it does not show";
+
+describe.skipIf(!enabled)("matter search scorecard on PostgreSQL", () => {
+  test.skipIf(full)(
+    RULE,
+    scoreGrowingOffice,
+    TIMEOUT_MS + TEARDOWN_MS, // timeout: seeds three offices and measures every case on each inside the fixture's own deadline.
+  );
+});
+
+describe.skipIf(!full)("matter search scorecard at full size", () => {
+  test(
+    RULE,
+    scoreGrowingOffice,
+    FULL_TIMEOUT_MS + TEARDOWN_MS, // timeout: seeds four offices, the last with 90,000 more documents, inside the fixture's own deadline.
   );
 });
