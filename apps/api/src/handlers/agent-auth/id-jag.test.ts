@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { and, count, eq, sql } from "drizzle-orm";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import type { CryptoKey, JWK } from "jose";
+import type { JWK } from "jose";
 import * as v from "valibot";
 
 import {
@@ -88,7 +88,9 @@ const readJson = async (res: Response): Promise<Json> =>
 const asJson = (value: unknown): Json => v.parse(jsonObjectSchema, value);
 
 const BASE = "http://localhost";
-const ISSUER = "https://idp.test.stella.dev";
+// An issuer of this run's own, with the keys made beside it: the API keeps an
+// issuer's keys, and a file may run twice in one process.
+const ISSUER = `https://idp-${Bun.randomUUIDv7()}.test.stella.dev`;
 const JWKS_URL = `${ISSUER}/.well-known/jwks.json`;
 const CLIENT_ID = "test-agent-client";
 
@@ -100,9 +102,12 @@ const server = serveForTest(
   }),
 );
 
-let issuerKid: string;
-let issuerPrivateKey: CryptoKey;
-let issuerPublicJwk: JWK;
+const issuerKid = "test-issuer-key";
+const issuerKeys = await generateKeyPair("ES256", { extractable: true });
+const issuerPublicJwk: JWK = {
+  ...(await exportJWK(issuerKeys.publicKey)),
+  kid: issuerKid,
+};
 
 const enableFeature = () => {
   testState.setConfig("FEATURE_AGENT_ID_JAG", true);
@@ -113,12 +118,6 @@ const disableFeature = () => {
 
 testState.beforeAll(async () => {
   await initAgentAuthTestDb();
-  const { privateKey, publicKey } = await generateKeyPair("ES256", {
-    extractable: true,
-  });
-  issuerPrivateKey = privateKey;
-  issuerKid = "test-issuer-key";
-  issuerPublicJwk = { ...(await exportJWK(publicKey)), kid: issuerKid };
 });
 
 beforeEach(() => {
@@ -188,7 +187,7 @@ const mintIdJag = async (overrides: IdJagOverrides = {}): Promise<string> => {
     .setJti(overrides.jti ?? Bun.randomUUIDv7())
     .setIssuedAt(now)
     .setExpirationTime(now + 300);
-  return await builder.sign(issuerPrivateKey);
+  return await builder.sign(issuerKeys.privateKey);
 };
 
 const postIdentity = async (body: Json) =>
