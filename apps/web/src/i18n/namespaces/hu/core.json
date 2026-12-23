@@ -885,6 +885,7 @@
     "noUpcomingDeadlines": "Nincsenek közelgő határidők",
     "openMatter": "<bdi>{name}</bdi> ügy megnyitása",
     "placeholder": "Keresés az összes ügyben…",
+    "previewBeginningOnly": "A szöveg eleje. Találat később is lehet.",
     "previewUnavailable": "Az előnézet nem érhető el",
     "recentDocuments": "Legutóbbi dokumentumok",
     "recentSearches": "Legutóbbi keresések",

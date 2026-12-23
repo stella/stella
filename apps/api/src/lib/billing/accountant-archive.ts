@@ -9,8 +9,8 @@ import type {
   InvoiceExportRecord,
   InvoiceTableLanguage,
 } from "@stll/invoicing";
+import { escapeCSV } from "@stll/spreadsheet/csv";
 
-import { escapeCSV } from "@/api/lib/csv";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 

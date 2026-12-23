@@ -22,6 +22,8 @@ import { panic, Result } from "better-result";
 import type { Err, Ok } from "better-result";
 import { and, eq, ne, or, sql } from "drizzle-orm";
 
+import { FINALIZE_CLAIM_TIMEOUT_MS } from "@stll/api-contract";
+
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type {
   PendingUploadFinalizedResult,
@@ -87,7 +89,6 @@ import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flu
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
 import {
-  FINALIZE_CLAIM_TIMEOUT_MS,
   finalizeErr,
   finalizeOk,
   UploadFinalizeError,

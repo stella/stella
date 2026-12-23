@@ -3359,7 +3359,7 @@ const buildActiveLibraryEditionSection = async ({
         }
         const outlineRead =
           row.activeRevisionId === null
-            ? { rows: [], truncated: false }
+            ? { type: "complete" as const, rows: [] }
             : await readCapped(
                 tx
                   .select({
@@ -3377,8 +3377,12 @@ const buildActiveLibraryEditionSection = async ({
                   .orderBy(asc(librarySections.sectionIndex)),
                 ACTIVE_LIBRARY_OUTLINE_LIMIT,
               );
+        const outline =
+          outlineRead.type === "complete"
+            ? outlineRead.rows
+            : outlineRead.shown;
         const sectionCount =
-          row.activeRevisionId !== null && outlineRead.truncated
+          row.activeRevisionId !== null && outlineRead.type === "partial"
             ? ((
                 await tx
                   .select({ total: count() })
@@ -3390,7 +3394,7 @@ const buildActiveLibraryEditionSection = async ({
                     ),
                   )
               ).at(0)?.total ?? panic("A count returns one row"))
-            : outlineRead.rows.length;
+            : outline.length;
         const currentSection =
           row.activeRevisionId !== null &&
           activeLibraryEdition.sectionId !== undefined
@@ -3415,8 +3419,8 @@ const buildActiveLibraryEditionSection = async ({
             : null;
         return {
           currentSection,
-          outline: outlineRead.rows,
-          remainingSectionCount: sectionCount - outlineRead.rows.length,
+          outline,
+          remainingSectionCount: sectionCount - outline.length,
           row,
         };
       }),

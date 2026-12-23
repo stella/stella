@@ -1,4 +1,6 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
@@ -7,6 +9,7 @@ import {
   EU_PROVISION_POINT_LABELS,
   locateInstrumentProvisionCitations,
 } from "@stll/legal-atlas/eu-provision-citations";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   locateInstrumentProvisionAnchors,
@@ -359,6 +362,65 @@ describe("locateProvisionAnchors", () => {
       "§ 90 odst. 5",
     );
     expect(located["b3"]).toBeUndefined();
+  });
+
+  test("a sentence stored with one-letter words welded still places", () => {
+    const text =
+      "Hodnocení důkazů podle § 132 o. s. ř. nelze napadnout. Jsou-li obsahem dovolání námitky k hodnocení důkazů odvolacím soudem a v dovolání poukazovaná judikatura nedopadá, nezakládají přípustnost podle § 237 o. s. ř.";
+    const stored = text.replace("soudem a v dovolání", "soudem av dovolání");
+    const row = (section: number) => ({
+      id: String(section),
+      reference: reference(section),
+      sentenceText: stored,
+      spanStart: stored.indexOf(`§ ${String(section)}`),
+      target: "o-s-r",
+    });
+    const { anchorsByPieceId, failures } = locateProvisionAnchors({
+      blocks: [paragraph("b18", text)],
+      provisions: [row(132), row(237)],
+    });
+    expect(failures).toEqual([]);
+    expect(
+      anchorsByPieceId["b18"]?.map(({ start, end }) => text.slice(start, end)),
+    ).toEqual(["§ 132", "§ 237"]);
+  });
+
+  test("a sentence printed as stored places beside one that differs by a space", () => {
+    const stored = "Soud přitom postupoval podle § 90 zákona.";
+    const { anchorsByPieceId, failures } = locateProvisionAnchors({
+      blocks: [
+        paragraph("b1", "Soud při tom postupoval podle § 90 zákona."),
+        paragraph("b2", stored),
+      ],
+      provisions: [
+        {
+          id: "a",
+          reference: reference(90),
+          sentenceText: stored,
+          spanStart: stored.indexOf("§ 90"),
+          target: "act",
+        },
+      ],
+    });
+    expect(failures).toEqual([]);
+    expect(Object.keys(anchorsByPieceId)).toEqual(["b2"]);
+  });
+
+  test("a stored number never matches digits printed apart", () => {
+    const { anchorsByPieceId, failures } = locateProvisionAnchors({
+      blocks: [paragraph("b1", "Ve dnech 1 1 rozhodl podle § 90 zákona.")],
+      provisions: [
+        {
+          id: "a",
+          reference: reference(90),
+          sentenceText: "Ve dnech 11 rozhodl podle § 90 zákona.",
+          spanStart: 26,
+          target: "act",
+        },
+      ],
+    });
+    expect(anchorsByPieceId).toEqual({});
+    expect(failures).toEqual([{ id: "a", reason: "sentence-unlocatable" }]);
   });
 
   test("anchors a subsection the decision spells out", () => {
@@ -2173,5 +2235,280 @@ describe("every stored provision is accounted for exactly once", () => {
         ],
       ).failures,
     ).toEqual([{ id: "first", reason: "ambiguous-placement" }]);
+  });
+
+  test("a whitespace-repaired sentence does not drift paragraph offset inference for unshifted neighbours", () => {
+    const sentence =
+      "Kvalifikace podle § 56 odst. 1 a 2 zákona splňuje dodavatel, který předložil dle § 56 odst. 1 písm. e) zákona vzorek.";
+    const citation = "§ 56 odst. 1 a 2 zákona";
+    const head = sentence.indexOf(citation);
+    const storedRepaired = "Soud přitom postupoval podle § 7 zákona.";
+    const printedRepaired = "Soud při tom postupoval podle § 7 zákona.";
+    const printedParagraph = `${sentence} ${printedRepaired}`;
+    const repairedOffset = sentence.length + 1;
+    const stored = (id: string, ref: Source["reference"]): Source => ({
+      ...row(id, sentence, "§ 56", ref),
+      spanEnd: head + citation.length,
+    });
+    expect(
+      placeAll(
+        [paragraph("text", printedParagraph)],
+        [
+          stored("one", reference(56, "1")),
+          stored("two", reference(56, "2")),
+          {
+            ...row("seven", storedRepaired, "§ 7", reference(7)),
+            spanStart: repairedOffset + storedRepaired.indexOf("§ 7"),
+          },
+        ],
+      ),
+    ).toMatchObject({
+      rendered: {
+        one: "text:§ 56 odst. 1",
+        two: "text:2",
+        seven: "text:§ 7",
+      },
+      failures: [],
+    });
+  });
+
+  test("a repaired sentence between an unrepaired witness and an open row prevents wrong-word placement", () => {
+    const s1 = "Soud postupoval podle § 10 zákona.";
+    const s2Stored = "Podle odstavce § 7 zákona.";
+    const s2Printed = "Podle o d s t a v c e § 7 zákona."; // +7 spaces
+    const s3 = "Viz § 56 a § 56 zákona."; // second § 56 is 7 chars after first
+    const printedParagraph = `${s1} ${s2Printed} ${s3}`;
+    const s2StoredStart = s1.length + 1;
+    const s3StoredStart = s2StoredStart + s2Stored.length + 1;
+    const s3PrintedStart = s1.length + 1 + s2Printed.length + 1;
+
+    const placed = placeAll(
+      [paragraph("text", printedParagraph)],
+      [
+        row("ten", s1, "§ 10", reference(10)),
+        {
+          ...row("seven", s2Stored, "§ 7", reference(7)),
+          spanStart: s2StoredStart + s2Stored.indexOf("§ 7"),
+        },
+        {
+          ...row("fiftySix", s3, "§ 56", reference(56)),
+          spanStart: s3StoredStart + s3.lastIndexOf("§ 56"),
+        },
+      ],
+    );
+    expect(placed.failures).toEqual([]);
+    const span56 = placed.anchorsByPieceId["text"]?.find(
+      ({ source }) => source.id === "fiftySix",
+    );
+    expect(span56?.start).toBe(s3PrintedStart + s3.lastIndexOf("§ 56"));
+    expect(printedParagraph.slice(span56?.start, span56?.end)).toBe("§ 56");
+  });
+
+  test("first sentence repaired pins an open neighbour after it with its end gap", () => {
+    const s1Stored = "Soud přitom postupoval podle § 7 zákona.";
+    const s1Printed = "Soud při tom postupoval podle § 7 zákona.";
+    const s2 = "Podle § 56 zákona a § 56 zákona.";
+    const printedParagraph = `${s1Printed} ${s2}`;
+    const s2StoredStart = s1Stored.length + 1;
+    const s2PrintedStart = s1Printed.length + 1;
+
+    const placed = placeAll(
+      [paragraph("text", printedParagraph)],
+      [
+        row("seven", s1Stored, "§ 7", reference(7)),
+        {
+          ...row("fiftySix", s2, "§ 56", reference(56)),
+          spanStart: s2StoredStart + s2.indexOf("§ 56"),
+        },
+      ],
+    );
+    expect(placed.failures).toEqual([]);
+    const span56 = placed.anchorsByPieceId["text"]?.find(
+      ({ source }) => source.id === "fiftySix",
+    );
+    expect(span56?.start).toBe(s2PrintedStart + s2.indexOf("§ 56"));
+  });
+
+  test("last sentence repaired after its citation pins an open neighbour before it with its start gap", () => {
+    const s1 = "Podle § 56 zákona a § 56 zákona.";
+    const s2Stored = "Soud postupoval podle § 7 přitom.";
+    const s2Printed = "Soud postupoval podle § 7 při tom.";
+    const printedParagraph = `${s1} ${s2Printed}`;
+    const s2StoredStart = s1.length + 1;
+
+    const placed = placeAll(
+      [paragraph("text", printedParagraph)],
+      [
+        {
+          ...row("fiftySix", s1, "§ 56", reference(56)),
+          spanStart: s1.lastIndexOf("§ 56"),
+        },
+        {
+          ...row("seven", s2Stored, "§ 7", reference(7)),
+          spanStart: s2StoredStart + s2Stored.indexOf("§ 7"),
+        },
+      ],
+    );
+    expect(placed.failures).toEqual([]);
+    const span56 = placed.anchorsByPieceId["text"]?.find(
+      ({ source }) => source.id === "fiftySix",
+    );
+    expect(span56?.start).toBe(s1.lastIndexOf("§ 56"));
+  });
+
+  test("two repaired sentences pin an open row between them and another after both", () => {
+    const r1Stored = "Soud přitom použil § 7 zákona.";
+    const r1Printed = "Soud při tom použil § 7 zákona."; // +1
+    const mid = "Podle § 56 zákona a § 56 zákona.";
+    const r2Stored = "Dále postupoval přitom podle § 8 zákona.";
+    const r2Printed = "Dále po stu poval přitom podle § 8 zákona."; // +2 (total +3)
+    const after = "Také § 57 zákona a § 57 zákona.";
+    const printedParagraph = `${r1Printed} ${mid} ${r2Printed} ${after}`;
+
+    const midStoredStart = r1Stored.length + 1;
+    const r2StoredStart = midStoredStart + mid.length + 1;
+    const afterStoredStart = r2StoredStart + r2Stored.length + 1;
+
+    const midPrintedStart = r1Printed.length + 1;
+    const r2PrintedStart = midPrintedStart + mid.length + 1;
+    const afterPrintedStart = r2PrintedStart + r2Printed.length + 1;
+
+    const placed = placeAll(
+      [paragraph("text", printedParagraph)],
+      [
+        row("seven", r1Stored, "§ 7", reference(7)),
+        {
+          ...row("mid56", mid, "§ 56", reference(56)),
+          spanStart: midStoredStart + mid.lastIndexOf("§ 56"),
+        },
+        {
+          ...row("eight", r2Stored, "§ 8", reference(8)),
+          spanStart: r2StoredStart + r2Stored.indexOf("§ 8"),
+        },
+        {
+          ...row("after57", after, "§ 57", reference(57)),
+          spanStart: afterStoredStart + after.indexOf("§ 57"),
+        },
+      ],
+    );
+    expect(placed.failures).toEqual([]);
+    const byId = new Map(
+      (placed.anchorsByPieceId["text"] ?? []).map((span) => [
+        span.source.id,
+        span,
+      ]),
+    );
+    expect(byId.get("mid56")?.start).toBe(
+      midPrintedStart + mid.lastIndexOf("§ 56"),
+    );
+    expect(byId.get("after57")?.start).toBe(
+      afterPrintedStart + after.indexOf("§ 57"),
+    );
+  });
+
+  test("random inside-word spaces never place a link on the wrong occurrence", () => {
+    const insertSpaces = (
+      word: string,
+      positions: readonly number[],
+    ): string => {
+      const cuts = [...new Set(positions)]
+        .filter((index) => index > 0 && index < word.length)
+        .toSorted((left, right) => left - right);
+      let out = "";
+      let prev = 0;
+      for (const cut of cuts) {
+        out += `${word.slice(prev, cut)} `;
+        prev = cut;
+      }
+      return out + word.slice(prev);
+    };
+
+    const sentenceArb = fc.record({
+      kind: fc.constantFrom("pinned", "open"),
+      which: fc.constantFrom("first", "second"),
+      beforeCuts: fc.array(fc.integer({ min: 1, max: 9 }), { maxLength: 8 }),
+      afterCuts: fc.array(fc.integer({ min: 1, max: 9 }), { maxLength: 8 }),
+    });
+
+    assertProperty(
+      "random inside-word spaces never place a link on the wrong occurrence",
+      fc.property(
+        fc.array(sentenceArb, { minLength: 2, maxLength: 5 }),
+        (specs) => {
+          const expectedById = new Map<
+            string,
+            { end: number; start: number; text: string }
+          >();
+          const sources: Source[] = [];
+          const printedParts: string[] = [];
+          let storedCursor = 0;
+          let printedCursor = 0;
+
+          for (const [index, spec] of specs.entries()) {
+            const section = 20 + index;
+            const label = `§ ${String(section)}`;
+            const beforeWord = "odstavcem";
+            const afterWord = "rozhodnutí";
+            const printedBefore = insertSpaces(beforeWord, spec.beforeCuts);
+            const printedAfter = insertSpaces(afterWord, spec.afterCuts);
+
+            let storedText: string;
+            let printedText: string;
+            let storedLocalStart: number;
+            let printedLocalStart: number;
+            if (spec.kind === "pinned") {
+              storedText = `Podle ${beforeWord} ${label} ${afterWord}.`;
+              printedText = `Podle ${printedBefore} ${label} ${printedAfter}.`;
+              storedLocalStart = storedText.indexOf(label);
+              printedLocalStart = printedText.indexOf(label);
+            } else {
+              storedText = `Viz ${beforeWord} ${label} a ${label} ${afterWord}.`;
+              printedText = `Viz ${printedBefore} ${label} a ${label} ${printedAfter}.`;
+              storedLocalStart =
+                spec.which === "first"
+                  ? storedText.indexOf(label)
+                  : storedText.lastIndexOf(label);
+              printedLocalStart =
+                spec.which === "first"
+                  ? printedText.indexOf(label)
+                  : printedText.lastIndexOf(label);
+            }
+
+            const id = `r${String(index)}`;
+            sources.push({
+              id,
+              reference: reference(section),
+              sentenceText: storedText,
+              spanStart: storedCursor + storedLocalStart,
+              target: null,
+            });
+            expectedById.set(id, {
+              start: printedCursor + printedLocalStart,
+              end: printedCursor + printedLocalStart + label.length,
+              text: label,
+            });
+            printedParts.push(printedText);
+            storedCursor += storedText.length + 1;
+            printedCursor += printedText.length + 1;
+          }
+
+          const printedParagraph = printedParts.join(" ");
+          const placed = locateProvisionAnchors({
+            blocks: [paragraph("text", printedParagraph)],
+            provisions: sources,
+          });
+          for (const span of placed.anchorsByPieceId["text"] ?? []) {
+            const expected =
+              expectedById.get(span.source.id) ??
+              panic(`Unknown reference ${span.source.id}`);
+            expect(span.start).toBe(expected.start);
+            expect(span.end).toBe(expected.end);
+            expect(printedParagraph.slice(span.start, span.end)).toBe(
+              expected.text,
+            );
+          }
+        },
+      ),
+    );
   });
 });

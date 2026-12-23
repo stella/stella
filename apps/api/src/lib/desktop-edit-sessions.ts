@@ -1,6 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { DESKTOP_HANDOFF_LIFETIME_SECONDS } from "@stll/api-contract/desktop-handoff";
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
@@ -8,7 +10,13 @@ import { allOf } from "@/api/db/predicates";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { desktopEditSessions, workspaces } from "@/api/db/schema";
+import {
+  desktopEditSessions,
+  entityVersions,
+  fields,
+  workspaces,
+} from "@/api/db/schema";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
 import {
@@ -84,6 +92,105 @@ export const createDesktopEditSessionToken = (
 };
 
 export const hashDesktopEditSessionToken = hashOpaqueToken;
+
+/** Both sides are SHA-256 hashes, so a length difference reveals nothing. */
+const sameSessionTokenHash = (stored: string, presented: string): boolean => {
+  const storedBytes = Buffer.from(stored);
+  const presentedBytes = Buffer.from(presented);
+  return (
+    storedBytes.byteLength === presentedBytes.byteLength &&
+    timingSafeEqual(storedBytes, presentedBytes)
+  );
+};
+
+/** Names the field order and encoding below; change them together. */
+const NEXT_TOKEN_ENCODING = "checkpoint-token/v1";
+
+type NextSessionTokenInput = {
+  sessionId: SafeId<"desktopEditSession">;
+  userId: string;
+  sessionToken: string;
+  contentSha256Hex: string;
+};
+
+/**
+ * The token a checkpoint hands out in exchange for the one it was sent. It is
+ * computed, not random, so a client that never received the reply gets the
+ * same token again by repeating the request, and nothing but its hash is
+ * stored. Every other transfer of a session (open, takeover) mints a random
+ * token, which no earlier token leads to.
+ */
+export const nextDesktopEditSessionToken = ({
+  sessionId,
+  userId,
+  sessionToken,
+  contentSha256Hex,
+}: NextSessionTokenInput): string => {
+  requireSessionCredentialIssuer("desktopEdit", { userId });
+  const hmac = createHmac(
+    "sha256",
+    deriveSigningKey("desktopEditSessionToken"),
+  );
+  for (const part of [
+    NEXT_TOKEN_ENCODING,
+    sessionId,
+    userId,
+    sessionToken,
+    contentSha256Hex,
+  ]) {
+    const bytes = Buffer.from(part, "utf-8");
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(bytes.byteLength);
+    hmac.update(length).update(bytes);
+  }
+  return hmac.digest("hex");
+};
+
+type CheckpointedSession = Pick<
+  typeof desktopEditSessions.$inferSelect,
+  "id" | "createdBy" | "checkpointSha256Hex" | "sessionTokenHash"
+>;
+
+/**
+ * What a checkpoint request is to the session's stored state: `current` may
+ * write, `replay` is the last stored checkpoint sent again under the token it
+ * consumed and may only be answered. A session that moved to someone else, or
+ * on to another checkpoint, matches neither.
+ */
+export const matchCheckpointToken = (
+  session: CheckpointedSession,
+  {
+    sessionToken,
+    contentSha256Hex,
+  }: Pick<NextSessionTokenInput, "sessionToken" | "contentSha256Hex">,
+):
+  | { type: "current" }
+  | { type: "replay"; rotatedSessionToken: string }
+  | { type: "mismatch" } => {
+  if (
+    sameSessionTokenHash(
+      session.sessionTokenHash,
+      hashDesktopEditSessionToken(sessionToken),
+    )
+  ) {
+    return { type: "current" };
+  }
+  if (session.checkpointSha256Hex !== contentSha256Hex) {
+    return { type: "mismatch" };
+  }
+  const rotatedSessionToken = nextDesktopEditSessionToken({
+    sessionId: session.id,
+    userId: session.createdBy,
+    sessionToken,
+    contentSha256Hex,
+  });
+  return sameSessionTokenHash(
+    session.sessionTokenHash,
+    hashDesktopEditSessionToken(rotatedSessionToken),
+  )
+    ? { type: "replay", rotatedSessionToken }
+    : { type: "mismatch" };
+};
 
 export const DESKTOP_EDIT_SESSION_LIVENESS_REFRESH_INTERVAL_MS =
   SESSION_TOKEN_TTL_MS / 4;
@@ -179,10 +286,34 @@ export const authorizeDesktopEditSessionWithDb = async (
     db,
   );
 
-type SessionAuthority = {
-  sessionId: SafeId<"desktopEditSession">;
-  tokenHash: string;
-} & ({ type: "client" } | { type: "expiry"; cutoff: Date });
+/**
+ * Admits a checkpoint sent again after its reply was lost. The same liveness
+ * and access checks apply as to a current token; the caller must match the
+ * request again under the session's row lock before it answers.
+ */
+export const authorizeDesktopEditCheckpointReplay = async (
+  options: Omit<Extract<SessionAuthority, { type: "replay" }>, "type">,
+): Promise<DesktopEditSessionAuthorizationResult> => {
+  const authorization = await authorizeSession(
+    { ...options, type: "replay" },
+    rootDb,
+  );
+  return authorization;
+};
+
+type SessionAuthority = { sessionId: SafeId<"desktopEditSession"> } & (
+  | { type: "client"; tokenHash: string }
+  | { type: "expiry"; tokenHash: string; cutoff: Date }
+  | { type: "replay"; sessionToken: string; contentSha256Hex: string }
+);
+
+const holdsSessionToken = (
+  session: CheckpointedSession,
+  authority: SessionAuthority,
+): boolean =>
+  authority.type === "replay"
+    ? matchCheckpointToken(session, authority).type !== "mismatch"
+    : sameSessionTokenHash(session.sessionTokenHash, authority.tokenHash);
 
 export const authorizeExpiredDocxDraft = async (
   options: Extract<SessionAuthority, { type: "expiry" }>,
@@ -193,10 +324,12 @@ const authorizeSession = async (
   authority: SessionAuthority,
   db: Pick<Transaction, "select">,
 ): Promise<DesktopEditSessionAuthorizationResult> => {
-  const { sessionId, tokenHash } = authority;
+  const { sessionId } = authority;
 
   const rows = await db
     .select({
+      id: desktopEditSessions.id,
+      checkpointSha256Hex: desktopEditSessions.checkpointSha256Hex,
       createdBy: desktopEditSessions.createdBy,
       entityId: desktopEditSessions.entityId,
       fileName: desktopEditSessions.fileName,
@@ -242,13 +375,13 @@ const authorizeSession = async (
     };
   }
 
-  if (session.sessionTokenHash !== tokenHash) {
+  if (!holdsSessionToken(session, authority)) {
     return {
       status: "token-mismatch",
     };
   }
 
-  if (authority.type === "client" && session.tokenExpiresAt < new Date()) {
+  if (authority.type !== "expiry" && session.tokenExpiresAt < new Date()) {
     return {
       status: "token-expired",
     };
@@ -284,6 +417,139 @@ const authorizeSession = async (
       workspaceId: session.workspaceId,
     },
   };
+};
+
+type FinishedDesktopEditSession =
+  | {
+      outcome: "finalized";
+      entityId: SafeId<"entity">;
+      fieldId: SafeId<"field">;
+      fileType: DesktopEditFileType;
+      versionId: SafeId<"entityVersion">;
+      versionNumber: number;
+    }
+  | { outcome: "no_changes" };
+
+type ReadFinishedSessionOptions = AuthorizeDesktopEditSessionOptions & {
+  now: Date;
+};
+
+/**
+ * The stored result of a finish sent again after its reply was lost. Answers
+ * only the session's last token, for as long as an edit token lives, while its
+ * matter accepts writes, its creator can still edit and the version concerned
+ * still exists. A cancelled
+ * session answers only when what it had stored is what its base version holds,
+ * so a closed session never hides a draft that did not become a version.
+ */
+export const readFinishedDesktopEditSession = async ({
+  sessionId,
+  sessionToken,
+  now,
+}: ReadFinishedSessionOptions): Promise<FinishedDesktopEditSession | null> => {
+  const session = (
+    await rootDb
+      .select({
+        baseVersionId: desktopEditSessions.baseVersionId,
+        checkpointSha256Hex: desktopEditSessions.checkpointSha256Hex,
+        closedAt: desktopEditSessions.closedAt,
+        entityId: desktopEditSessions.entityId,
+        fileType: desktopEditSessions.fileType,
+        finalizedVersionId: desktopEditSessions.finalizedVersionId,
+        organizationRole: member.role,
+        propertyId: desktopEditSessions.propertyId,
+        reachesMatter: memberReachesMatterSql(
+          {
+            organizationId: workspaces.organizationId,
+            userId: desktopEditSessions.createdBy,
+          },
+          desktopEditSessions.workspaceId,
+        ),
+        sessionStatus: desktopEditSessions.status,
+        sessionTokenHash: desktopEditSessions.sessionTokenHash,
+        workspaceId: desktopEditSessions.workspaceId,
+        workspaceStatus: workspaces.status,
+      })
+      .from(desktopEditSessions)
+      .innerJoin(workspaces, eq(desktopEditSessions.workspaceId, workspaces.id))
+      .leftJoin(
+        member,
+        and(
+          eq(member.userId, desktopEditSessions.createdBy),
+          eq(member.organizationId, workspaces.organizationId),
+        ),
+      )
+      .where(eq(desktopEditSessions.id, sessionId))
+      .limit(1)
+  ).at(0);
+  if (
+    !session ||
+    (session.sessionStatus !== "finalized" &&
+      session.sessionStatus !== "cancelled") ||
+    session.closedAt === null ||
+    now.getTime() - session.closedAt.getTime() >= SESSION_TOKEN_TTL_MS ||
+    !sameSessionTokenHash(
+      session.sessionTokenHash,
+      hashDesktopEditSessionToken(sessionToken),
+    ) ||
+    !workspaceAcceptsWrites(session.workspaceStatus) ||
+    !canWriteWorkspaceEntities(session)
+  ) {
+    return null;
+  }
+
+  const versionId =
+    session.sessionStatus === "finalized"
+      ? session.finalizedVersionId
+      : session.baseVersionId;
+  if (versionId === null) {
+    return null;
+  }
+  const stored = (
+    await rootDb
+      .select({
+        content: fields.content,
+        fieldId: fields.id,
+        versionNumber: entityVersions.versionNumber,
+      })
+      .from(entityVersions)
+      .innerJoin(
+        fields,
+        and(
+          eq(fields.entityVersionId, entityVersions.id),
+          eq(fields.workspaceId, entityVersions.workspaceId),
+          eq(fields.propertyId, session.propertyId),
+        ),
+      )
+      .where(
+        and(
+          eq(entityVersions.id, versionId),
+          eq(entityVersions.entityId, session.entityId),
+          eq(entityVersions.workspaceId, session.workspaceId),
+          isNull(entityVersions.deletedAt),
+        ),
+      )
+      .limit(1)
+  ).at(0);
+  if (!stored) {
+    return null;
+  }
+
+  if (session.sessionStatus === "finalized") {
+    return {
+      entityId: session.entityId,
+      fieldId: stored.fieldId,
+      fileType: session.fileType,
+      outcome: "finalized",
+      versionId,
+      versionNumber: stored.versionNumber,
+    };
+  }
+  const nothingUnpublished =
+    session.checkpointSha256Hex === null ||
+    (stored.content.type === "file" &&
+      stored.content.sha256Hex === session.checkpointSha256Hex);
+  return nothingUnpublished ? { outcome: "no_changes" } : null;
 };
 
 export const canSessionCreatorStillEdit = async (

@@ -261,7 +261,7 @@ export const listSkillBlindTests = async (
     userId,
   }: BlindTestOwner & { skillId: SafeId<"agentSkill"> },
 ) => {
-  const { rows, truncated } = await readCapped(
+  const read = await readCapped(
     tx
       .select({
         ...SUMMARY,
@@ -280,6 +280,7 @@ export const listSkillBlindTests = async (
       .orderBy(desc(skillBlindTests.id)),
     SKILL_BLIND_TEST_LIMITS.listed,
   );
+  const rows = read.type === "complete" ? read.rows : read.shown;
   const refusals = await matterRefusals(tx, {
     organizationId,
     userId,
@@ -295,7 +296,7 @@ export const listSkillBlindTests = async (
           : null,
     })),
   );
-  return { tests, truncated };
+  return { tests, truncated: read.type === "partial" };
 };
 
 const HAS_STEP = {

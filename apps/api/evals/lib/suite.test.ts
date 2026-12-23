@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { CSV_PARSE_STATUS, parseCSV } from "@/api/lib/csv";
+import { CSV_PARSE_STATUS, parseCSV } from "@stll/spreadsheet/csv";
 
 import { EvalVersionError } from "./eval-version";
 import { buildEvalFile, EvalUsageError } from "./harness";

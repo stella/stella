@@ -38,6 +38,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/registry-protocols/src/**/*.ts",
   "packages/normattiva/src/**/*.ts",
   "packages/png-encode/src/**/*.ts",
+  "packages/spreadsheet/src/**/*.ts",
   "packages/citations/src/**/*.ts",
   "packages/deadlines/src/**/*.ts",
   "packages/html/src/**/*.{ts,tsx}",
@@ -364,6 +365,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/rate-limit/rate-limit.ts",
   "apps/api/src/lib/auth/feature-access/route.ts",
   "apps/api/src/lib/deployment-feature-route.ts",
+  // folio's tool executor reads comments through a bridge that answers with a
+  // list; it is the boundary that turns the bridge's throw into a refused call.
+  "apps/web/src/components/docx/docx-agent-bridge.ts",
   // TanStack Query consumes read failures through queryFn Promise rejection;
   // this adapter translates typed Result errors at that framework boundary.
   "apps/web/src/lib/errors/query-result.ts",

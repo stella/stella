@@ -713,6 +713,7 @@
     "chooseFiles": "اختيار الملفات",
     "citationMissing": "ناقص في تفاصيل الكتاب: {details}",
     "citedLawTab": "المصادر المستشهد بها",
+    "collectionLimitReached": "تم بلوغ الحد الأقصى لعدد المجموعات. احذف مجموعة لم تعد بحاجة إليها ثم حاول مرة أخرى.",
     "collectionNameLabel": "اسم المجموعة",
     "collectionNamePlaceholder": "مثال: القانون المدني، الشركات، التحكيم",
     "collectionsEmptyHint": "نظّم الكتب حسب مجال الممارسة أو الموضوع. يمكن أن ينتمي الكتاب الواحد إلى عدة مجموعات.",

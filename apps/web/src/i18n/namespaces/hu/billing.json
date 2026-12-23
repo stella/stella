@@ -452,6 +452,7 @@
     },
     "rates": {
       "addRate": "Díjszabás hozzáadása",
+      "askForRate": "Ehhez az ügyhöz, személyhez és dátumhoz nincs beállítva óradíj. Kérje meg a rendszergazdát a beállítására, vagy rögzítse az időt nem számlázhatóként.",
       "createRateCard": "Díjszabás létrehozása",
       "createRateTable": "Díjtáblázat létrehozása",
       "defaultRate": "Alapdíj",

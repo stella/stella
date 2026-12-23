@@ -12,16 +12,19 @@ use crate::{
   local_window::{ActivityAccountFeature, ActivityCaller, LocalCaller},
   time_entry_submit::{
     self, CandidatesResponse, ConfirmedBatch, ConfirmedTimeEntry, CreatedEntry,
-    DayEntriesResponse, Matter, MatterResolution,
+    DayEntriesResponse, Matter, MatterResolution, RefusalReason,
   },
 };
 
 const REFUSAL: &str = "draft time entry is unavailable";
 
-/// The window learns only that the batch was refused; the cause is logged.
+/// The window learns that the batch was refused before it was sent; the cause
+/// is logged.
 fn rejected<E: std::fmt::Display>(cause: E) -> SubmitError {
   crate::logging::log_cause(&cause, "time entry batch was refused");
-  SubmitError::Rejected
+  SubmitError::Rejected {
+    reason: RefusalReason::Other,
+  }
 }
 
 /// The batch may have reached the server; the cause is logged.
@@ -59,7 +62,7 @@ pub struct SubmitResult {
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SubmitError {
-  Rejected,
+  Rejected { reason: RefusalReason },
   Uncertain,
 }
 impl From<BatchReservationError> for SubmitError {
@@ -70,7 +73,9 @@ impl From<BatchReservationError> for SubmitError {
       | BatchReservationError::InvalidKey
       | BatchReservationError::InvalidRangeCount
       | BatchReservationError::InvalidRange
-      | BatchReservationError::OverlappingRanges => Self::Rejected,
+      | BatchReservationError::OverlappingRanges => Self::Rejected {
+        reason: RefusalReason::Other,
+      },
       BatchReservationError::PendingStateUnavailable(_)
       | BatchReservationError::PendingConflict
       | BatchReservationError::PersistenceFailed(_) => Self::Uncertain,
@@ -84,7 +89,9 @@ fn validate_confirmation(
 ) -> Result<(), SubmitError> {
   batch.validate().map_err(rejected)?;
   if batch.entries.iter().any(|entry| entry.date_worked != date) {
-    return Err(SubmitError::Rejected);
+    return Err(SubmitError::Rejected {
+      reason: RefusalReason::Other,
+    });
   }
   Ok(())
 }
@@ -292,7 +299,7 @@ pub async fn time_entry_submit_batch_confirmed(
   let created =
     match time_entry_submit::submit_batch_with_recovery(&account, &batch).await {
       Ok(created) => created,
-      Err(time_entry_submit::SubmitFailure::Cancelled) => {
+      Err(time_entry_submit::SubmitFailure::Cancelled(reason)) => {
         require_account(&caller, &gates, &account).map_err(uncertain)?;
         caller.require_current(&app).map_err(uncertain)?;
         let mut manager = state.lock().map_err(uncertain)?;
@@ -302,7 +309,7 @@ pub async fn time_entry_submit_batch_confirmed(
           .map_err(uncertain)?;
         drop(manager);
         activity::emit_changed(&app);
-        return Err(SubmitError::Rejected);
+        return Err(SubmitError::Rejected { reason });
       }
       Err(_) => return Err(SubmitError::Uncertain),
     };
@@ -349,7 +356,12 @@ mod tests {
       BatchReservationError::InvalidRange,
       BatchReservationError::OverlappingRanges,
     ] {
-      assert_eq!(SubmitError::from(error), SubmitError::Rejected);
+      assert_eq!(
+        SubmitError::from(error),
+        SubmitError::Rejected {
+          reason: RefusalReason::Other,
+        }
+      );
     }
   }
 
@@ -383,7 +395,9 @@ mod tests {
     };
     assert_eq!(
       validate_confirmation(&batch, date),
-      Err(SubmitError::Rejected)
+      Err(SubmitError::Rejected {
+        reason: RefusalReason::Other,
+      })
     );
     let accepted = ConfirmedBatch {
       idempotency_key: batch.idempotency_key,

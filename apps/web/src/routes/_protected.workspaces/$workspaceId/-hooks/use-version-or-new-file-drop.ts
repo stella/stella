@@ -195,15 +195,13 @@ export const useVersionOrNewFileDrop = ({
         return;
       }
       case VERSION_OR_NEW_FILE_CHOICE.versionHere: {
-        uploadVersion.mutate(
-          {
-            workspaceId,
-            entityId: entity.entityId,
-            entityFileName: file.fileName,
-            file: drop.file,
-          },
-          { onSettled: closeDialog },
-        );
+        uploadVersion.mutate({
+          workspaceId,
+          entityId: entity.entityId,
+          entityFileName: file.fileName,
+          file: drop.file,
+        });
+        closeDialog();
         return;
       }
       case VERSION_OR_NEW_FILE_CHOICE.versionElsewhere: {
@@ -213,17 +211,15 @@ export const useVersionOrNewFileDrop = ({
           );
         }
         const { document } = decision;
-        uploadVersion.mutate(
-          {
-            workspaceId: document.workspaceId,
-            entityId: document.entityId,
-            // For a file entity the document's name is its filename, which is
-            // all the extension pre-check reads.
-            entityFileName: document.documentName,
-            file: drop.file,
-          },
-          { onSettled: closeDialog },
-        );
+        uploadVersion.mutate({
+          workspaceId: document.workspaceId,
+          entityId: document.entityId,
+          // For a file entity the document's name is its filename, which is
+          // all the extension pre-check reads.
+          entityFileName: document.documentName,
+          file: drop.file,
+        });
+        closeDialog();
         return;
       }
       default: {

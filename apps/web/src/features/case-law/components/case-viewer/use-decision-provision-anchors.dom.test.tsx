@@ -8,6 +8,10 @@ import type { Block } from "@stll/legal-ast/document-ast";
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import {
+  listedStatuteVersion,
+  resolvedCitedWork,
+} from "@/features/case-law/queries/cited-statute.fixture";
 import { toSafeId } from "@/lib/safe-id";
 
 import { provision } from "./provisions-cited.fixture";
@@ -17,8 +21,11 @@ const { cleanup, renderHook, waitFor } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const { decisionProvisionsForLinkingOptions } =
-  await import("@/features/case-law/queries/provisions");
+const {
+  decisionProvisionsForLinkingOptions,
+  statutesResolveOptions,
+  statuteVersionsOptions,
+} = await import("@/features/case-law/queries/provisions");
 const { useDecisionProvisionAnchors } =
   await import("./use-decision-provision-anchors");
 const { AnalyticsProvider } =
@@ -175,4 +182,106 @@ test("invalid EU identities omit external anchors and report a placement defect"
     ]),
   );
   expect(result.current).toEqual({ anchors: [], externalAnchors: [] });
+});
+
+test("a provision of an ended act is read on the act's last day in force", async () => {
+  const text = "Soud návrh odmítl podle § 46 s. ř. s.";
+  const blocks = [
+    {
+      id: "p1",
+      anchorId: "p1",
+      type: "paragraph",
+      plainText: text,
+      inlines: [{ type: "text", text }],
+    },
+  ] as const satisfies readonly Block[];
+  // The window is synthetic: the text reader links few abbreviations.
+  const [abbreviated] = locateAbbreviatedProvisionCitations(
+    blocks,
+    PROVISION_CITATION_GRAMMARS.CZE,
+  );
+  if (abbreviated === undefined) {
+    throw new Error("Expected the abbreviated citation to be located");
+  }
+  const work = {
+    asOf: "2017-04-07",
+    country: "CZE",
+    eli: abbreviated.abbreviation.eli,
+  };
+  const last = {
+    id: toSafeId<"legislationDocument">("00000000-0000-4000-8000-000000000005"),
+    language: "cs",
+    slug: "150-2002-sb",
+    title: "Ended test act",
+    versionValidFrom: "2013-07-01",
+    versionValidTo: "2014-01-01",
+  };
+  const decisionId = toSafeId<"caseLawDecision">(
+    "00000000-0000-4000-8000-000000000004",
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { enabled: false, retry: false } },
+  });
+  clients.push(client);
+  const options = decisionProvisionsForLinkingOptions(decisionId);
+  client.setQueryData(options.queryKey, {
+    items: [
+      provision({
+        anchor: "s60",
+        section: 60,
+        sectionSuffix: null,
+        workEli: work.eli,
+        workIdentifier: "150/2002",
+        workNumber: 150,
+        workYear: 2002,
+      }),
+    ],
+    nextCursor: null,
+    previews: [],
+    status: { type: "legacy" },
+    generation: "0",
+  } satisfies Awaited<ReturnType<NonNullable<typeof options.queryFn>>>);
+  client.setQueryData(statutesResolveOptions([work]).queryKey, [
+    resolvedCitedWork(work, last),
+  ]);
+  client.setQueryData(statuteVersionsOptions(last.id).queryKey, [
+    listedStatuteVersion({ ...last, country: work.country, eli: work.eli }),
+  ]);
+  const { result } = renderHook(
+    () =>
+      useDecisionProvisionAnchors({
+        blocks,
+        country: work.country,
+        decisionDate: work.asOf,
+        court: "Nejvyšší soud",
+        caseNumber: "1 Cdo 1/2017",
+        decisionId,
+        surface: "full-reader",
+      }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <IntlProvider locale="en" messages={messages} timeZone="UTC">
+            {children}
+          </IntlProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+  // The stored reference and the one located in the text take the same day.
+  await waitFor(() =>
+    expect(
+      result.current.anchors.map(({ target: { payload } }) => ({
+        anchor: payload.highlightAnchorId,
+        documentId: payload.documentId,
+        wording: payload.wording,
+      })),
+    ).toEqual(
+      ["s60", abbreviated.anchor].map((anchor) => ({
+        anchor,
+        documentId: last.id,
+        wording: { type: "on_day", day: "2013-12-31" },
+      })),
+    ),
+  );
 });

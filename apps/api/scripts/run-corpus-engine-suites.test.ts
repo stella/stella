@@ -15,6 +15,7 @@ import {
   CORPUS_ENGINE_RUNTIMES,
   CORPUS_ENGINE_TEST_FILES,
   CORPUS_ENGINE_TEST_SUITES,
+  corpusDockerPullPolicy,
   corpusSuiteReportPath,
   ENGINE_TEST_LANES,
   executeCorpusSuite,
@@ -35,6 +36,13 @@ const suites = () =>
     outputRoot: "/tmp/corpus-runner-test",
     runId: "unit",
   });
+
+test("corpusDockerPullPolicy forbids pulls only when CI is true", () => {
+  expect(corpusDockerPullPolicy({ CI: "true" })).toBe("never");
+  expect(corpusDockerPullPolicy({ CI: "false" })).toBe("missing");
+  expect(corpusDockerPullPolicy({ CI: "" })).toBe("missing");
+  expect(corpusDockerPullPolicy({})).toBe("missing");
+});
 
 type SuiteCommand = Parameters<
   NonNullable<Parameters<typeof executeCorpusSuite>[0]["run"]>
@@ -101,6 +109,7 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
         apiRoot,
         images: IMAGES,
         metastoreImage: "metastore-image",
+        pullPolicy: "never",
         signal: new AbortController().signal,
         suite,
         run: async (options) => {
@@ -109,6 +118,15 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
         },
       });
       expect(result.exitCode).toBe(0);
+      const dockerRuns = commands.filter(
+        ({ command }) => command.at(0) === "docker" && command.at(1) === "run",
+      );
+      expect(dockerRuns.length).toBeGreaterThan(0);
+      for (const { command } of dockerRuns) {
+        const pullIndex = command.indexOf("--pull");
+        expect(pullIndex).toBeGreaterThan(1);
+        expect(command.at(pullIndex + 1)).toBe("never");
+      }
       expect(
         commands.some(
           ({ command }) =>

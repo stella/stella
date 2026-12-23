@@ -18,6 +18,7 @@
 @import "./collapsible.css";
 @import "./matter-tile.css";
 @import "../components/animated-preview.css";
+@import "../components/brand-opening.css";
 @import "../components/rows/rows.css";
 
 @custom-variant dark (&:is(.dark *));

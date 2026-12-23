@@ -17,6 +17,7 @@ const { cleanup, fireEvent, render, screen, waitFor, within } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { Dialog, DialogPopup } = await import("@stll/ui/dialog");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -244,14 +245,19 @@ const SendingInvoice = ({
 }) => {
   const admission = useCallerFeatureAdmission(CALLER_FEATURE.invoiceLinks);
   return admission === undefined ? null : (
-    <SendInvoiceForm
-      admission={admission}
-      invoiceId={invoiceId}
-      invoiceNumber="2026-1"
-      onClose={onClose}
-      recipients={null}
-      workspaceId={workspaceId}
-    />
+    // Not modal: these tests read the history behind it too.
+    <Dialog modal={false} open>
+      <DialogPopup>
+        <SendInvoiceForm
+          admission={admission}
+          invoiceId={invoiceId}
+          invoiceNumber="2026-1"
+          onClose={onClose}
+          recipients={null}
+          workspaceId={workspaceId}
+        />
+      </DialogPopup>
+    </Dialog>
   );
 };
 
@@ -365,10 +371,23 @@ test.each([{ outcome: "sent" }, { outcome: "refused" }])(
     renderSending(client, scope, () => {
       closed += 1;
     });
+    const named = {
+      name: messages.billing.invoices.sending.title.replace(
+        "{number}",
+        "2026-1",
+      ),
+    };
+    // The dialog has its name before the form's defaults are read.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("dialog", named)).toBeDefined();
     const linkStatus = messages.billing.invoices.sending.linkStatus.active;
     const send = await screen.findByRole("button", {
       name: messages.billing.invoices.send,
     });
+    const form = messages.billing.invoices.sending;
+    screen.getByRole("textbox", { name: form.recipients });
+    screen.getByRole("textbox", { name: form.message });
+    expect(screen.getByRole("dialog", named)).toBeDefined();
     expect(screen.queryByText(linkStatus)).toBeNull();
     fireEvent.click(send);
     await waitFor(() => expect(posts).toBe(1));

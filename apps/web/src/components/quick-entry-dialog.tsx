@@ -31,7 +31,6 @@ import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { ManualTimeEntryForm } from "@/components/billing/manual-time-entry-form";
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
 import { emptyTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
-import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
 import { todayIn } from "@/components/billing/work-week.logic";
 import { QuickEntryRefusal } from "@/components/quick-entry-refusal";
 import { useQuickEntryMatter } from "@/components/use-quick-entry-matter";
@@ -47,6 +46,7 @@ import { useCreateTimeEntry } from "@/lib/workspaces/mutations/time-entries";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import { useQuickEntryStore } from "@/lib/workspaces/quick-entry-store";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 
 type EntryStep =
   | { type: "time"; defaults: ManualTimeEntryValues; revision: number }

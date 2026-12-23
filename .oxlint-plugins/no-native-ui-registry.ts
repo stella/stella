@@ -184,6 +184,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   ),
   "control-face": noNative("unavailable faces of controls for loading views"),
   "control-size": notComponent("control size tokens"),
+  "brand-opening": noNative("the first picture someone sees of stella"),
   "copy-button": noNative(
     "a Button with clipboard feedback; its markup is the button rule's",
   ),
@@ -262,6 +263,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "no-coloured-gradient/no-coloured-gradient",
     "a coloured backdrop of a screen's own is reported there",
   ),
+  "fluted-glass-artwork": notComponent("the brand glass's drawing"),
   "hex-color-picker": owned(
     nativeRuleId("color-picker"),
     "the native colour input is reported by the colour picker rule",
@@ -672,6 +674,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "control-face": webOnly(
     "faces for the web's server-painted loading views; the app has none",
   ),
+  "brand-opening": webOnly("the phone opens on its launch screen"),
   "copy-button": webOnly(
     "a Button with clipboard feedback the app does not offer yet",
   ),

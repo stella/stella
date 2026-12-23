@@ -713,6 +713,7 @@
     "chooseFiles": "Scegli file",
     "citationMissing": "Manca nei dati del libro: {details}",
     "citedLawTab": "Fonti citate",
+    "collectionLimitReached": "Hai raggiunto il limite di raccolte. Elimina una raccolta che non ti serve più, quindi riprova.",
     "collectionNameLabel": "Nome della raccolta",
     "collectionNamePlaceholder": "es. Diritto civile, Societario, Arbitrato",
     "collectionsEmptyHint": "Raggruppa i libri per area di pratica o argomento. Un libro può appartenere a più raccolte.",

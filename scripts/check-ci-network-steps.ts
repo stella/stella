@@ -51,6 +51,13 @@ import { pushEach } from "@stll/collections";
 //   runs it too, so reads of comparison commits stay local. A sparse
 //   checkout is blobless as well; its reads are not covered yet.
 //
+// - pull: a `docker run`, `docker create`, or `docker compose up|run|create`
+//   command in a workflow, composite action, invoked repository script, or
+//   invoked package.json script passes `--pull=never` (or `--pull never`)
+//   before the image or service name so container startup never pulls an image
+//   implicitly from a registry without retries or mirror fallback. Pull the
+//   image first with scripts/ci-service-images.ts.
+//
 // Actions such as actions/cache, actions/setup-*, oven-sh/setup-bun and
 // ./.github/actions/docker-login are cache-first or retry internally and are
 // not commands this guard parses. scripts/ci-network-steps-allowlist.json lists
@@ -69,7 +76,7 @@ import { flattenWorkflowSteps } from "./workflow-steps";
 
 const ALLOWLIST_REL = BASELINE_PATHS.ciNetworkSteps;
 
-export type NetworkRule = "retry" | "timeout" | "budget" | "prefetch";
+export type NetworkRule = "retry" | "timeout" | "budget" | "prefetch" | "pull";
 
 /** What the environment of a scanned command already guarantees. */
 export type ShellContext = {
@@ -146,6 +153,48 @@ const CARGO_RESOLVE =
 const CARGO_OFFLINE_FLAG = /(?:^|\s)--(?:frozen|offline)(?=[\s=]|$)/u;
 const CARGO_OFFLINE_ASSIGNMENT = /\bCARGO_NET_OFFLINE=["']?true["']?(?=\s)/u;
 const CARGO_NO_DEPS = /(?:^|\s)--no-deps(?=\s|$)/u;
+
+type ImplicitDockerPull = {
+  kind: string;
+  source: string;
+};
+
+const DOCKER_PULL_COMMANDS: readonly { kind: string; pattern: RegExp }[] = [
+  { kind: "docker run", pattern: /\bdocker\s+(?:container\s+)?run(?=\s|$)/u },
+  {
+    kind: "docker create",
+    pattern: /\bdocker\s+(?:container\s+)?create(?=\s|$)/u,
+  },
+  {
+    kind: "docker compose up",
+    pattern: /\bdocker(?:\s+compose|-compose)\s+(?:[^\s;|&]+\s+)*?up(?=\s|$)/u,
+  },
+  {
+    kind: "docker compose run",
+    pattern: /\bdocker(?:\s+compose|-compose)\s+(?:[^\s;|&]+\s+)*?run(?=\s|$)/u,
+  },
+  {
+    kind: "docker compose create",
+    pattern:
+      /\bdocker(?:\s+compose|-compose)\s+(?:[^\s;|&]+\s+)*?create(?=\s|$)/u,
+  },
+];
+
+const DOCKER_PULL_FLAG = /(?:^|\s)["']?--pull(?:[=\s]|["']|$)/u;
+
+/** Container-starting commands in one shell body that lack `--pull`. */
+const scanImplicitDockerPulls = (
+  source: string,
+  label: string,
+): ImplicitDockerPull[] =>
+  logicalLines(source).flatMap((line) => {
+    if (DOCKER_PULL_FLAG.test(line)) {
+      return [];
+    }
+    return DOCKER_PULL_COMMANDS.flatMap(({ kind, pattern }) =>
+      pattern.test(line) ? [{ kind, source: label }] : [],
+    );
+  });
 
 /** Whether a cargo command that reads the dependency graph may download. */
 const cargoResolveFetches = (
@@ -780,6 +829,67 @@ export const runFetches = (
   };
   follow(run, actionDir, false, 1);
   return fetches;
+};
+
+/** Container-starting commands in package.json scripts invoked via `bun run`. */
+const packageScriptImplicitDockerPulls = (
+  repo: Repository,
+  run: string,
+  { cwd = "." }: RunContext,
+): ImplicitDockerPull[] => {
+  const file = path.posix.join(cwd, "package.json");
+  const text = repo.read(file);
+  if (text === null) {
+    return [];
+  }
+  const parsed: unknown = JSON.parse(text);
+  const scripts =
+    record(parsed) && record(parsed["scripts"]) ? parsed["scripts"] : {};
+  return logicalLines(run).flatMap((line) =>
+    segments(line).flatMap((segment) => {
+      const name = PACKAGE_SCRIPT_RUN.exec(segment)?.groups?.["name"];
+      if (name === undefined) {
+        return [];
+      }
+      const command = scripts[name];
+      return typeof command === "string"
+        ? scanImplicitDockerPulls(command, `${file}#${name}`)
+        : [];
+    }),
+  );
+};
+
+/** Container starts in a run step, package.json script, or invoked .sh lacking `--pull=never`. */
+const runImplicitDockerPulls = (
+  repo: Repository,
+  run: string,
+  context: RunContext,
+): ImplicitDockerPull[] => {
+  const { actionDir, label, cwd = "." } = context;
+  const pulls = [
+    ...scanImplicitDockerPulls(run, label),
+    ...packageScriptImplicitDockerPulls(repo, run, context),
+  ];
+  const visited = new Set<string>();
+  const follow = (source: string, dir: string | null, depth: number) => {
+    if (depth > MAX_SCRIPT_DEPTH) {
+      return;
+    }
+    for (const reference of scriptReferences(source, dir, cwd)) {
+      if (visited.has(reference.file)) {
+        continue;
+      }
+      visited.add(reference.file);
+      const script = repo.read(reference.file);
+      if (script === null) {
+        continue;
+      }
+      pushEach(pulls, scanImplicitDockerPulls(script, reference.file));
+      follow(script, path.posix.dirname(reference.file), depth + 1);
+    }
+  };
+  follow(run, actionDir, 1);
+  return pulls;
 };
 
 type ScriptSearch = {
@@ -1549,6 +1659,160 @@ const byId = (left: NetworkViolation, right: NetworkViolation): number => {
   return left.id < right.id ? -1 : 1;
 };
 
+type ImplicitPullViolationOptions = {
+  repo: Repository;
+  run: string;
+  context: RunContext;
+  file: string;
+  job: string;
+  step: string;
+};
+
+const implicitDockerPullViolation = ({
+  repo,
+  run,
+  context,
+  file,
+  job,
+  step,
+}: ImplicitPullViolationOptions): NetworkViolation | undefined => {
+  const implicitPulls = runImplicitDockerPulls(repo, run, context);
+  if (implicitPulls.length === 0) {
+    return undefined;
+  }
+  const prefix =
+    job === "runs" ? `${file}: ${step}` : `${file}: ${job}: ${step}`;
+  const described = [
+    ...new Set(implicitPulls.map(({ kind, source }) => `${kind} (${source})`)),
+  ].join(", ");
+  return {
+    id: violationId(file, job, step, "pull"),
+    rule: "pull",
+    message: `${prefix}: ${described} must pass --pull=never; pull the image first with scripts/ci-service-images.ts`,
+  };
+};
+
+type ActionSummaryContext = {
+  repo: Repository;
+  declared: ReadonlySet<string>;
+  actionCache: Map<string, ActionSummary>;
+  add: (violation: NetworkViolation | undefined) => void;
+};
+
+const summarizeAction = (
+  dir: string,
+  stack: Set<string>,
+  { repo, declared, actionCache, add }: ActionSummaryContext,
+): ActionSummary => {
+  const cached = actionCache.get(dir);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const summary: ActionSummary = {
+    fetches: [],
+    budgeted: [],
+    prefetched: false,
+  };
+  if (stack.has(dir)) {
+    return summary;
+  }
+  const file = [`${dir}/action.yml`, `${dir}/action.yaml`].find(
+    (candidate) => repo.read(candidate) !== null,
+  );
+  if (file === undefined) {
+    return summary;
+  }
+  stack.add(dir);
+  const parsed: unknown = Bun.YAML.parse(repo.read(file) ?? "");
+  const runs = record(parsed) && record(parsed["runs"]) ? parsed["runs"] : {};
+  const steps = Array.isArray(runs["steps"]) ? runs["steps"] : [];
+  for (const [index, rawStep] of steps.entries()) {
+    if (!record(rawStep)) {
+      continue;
+    }
+    const name = stepName(rawStep, index);
+    const run = rawStep["run"];
+    if (typeof run === "string") {
+      // Composite actions have no defaults; only the step can set it.
+      const cwd = workingDirectory({}, {}, rawStep);
+      const context = {
+        actionDir: dir,
+        label: file,
+        cwd,
+        declared,
+        shell: shellContext(rawStep),
+      };
+      const fetches = runFetches(repo, run, context);
+      // A later fetch brings commits an earlier prefetch did not cover.
+      summary.prefetched =
+        endsPrefetched(repo, run, context) ||
+        (summary.prefetched && historyFetches(fetches).length === 0);
+      pushEach(summary.fetches, fetches);
+      pushEach(summary.budgeted, budgetedUses(repo, run, file));
+      const unwrapped = fetches.filter((fetch) => !fetch.wrapped);
+      if (unwrapped.length > 0) {
+        add({
+          id: violationId(file, "runs", name, "retry"),
+          rule: "retry",
+          message: `${file}: ${name}: route ${describe(unwrapped)} through scripts/retry.sh`,
+        });
+      }
+      add(
+        implicitDockerPullViolation({
+          repo,
+          run,
+          context,
+          file,
+          job: "runs",
+          step: name,
+        }),
+      );
+    }
+    const uses = rawStep["uses"];
+    const nested = typeof uses === "string" ? localAction(uses) : null;
+    if (nested !== null) {
+      const inner = summarizeAction(nested, stack, {
+        repo,
+        declared,
+        actionCache,
+        add,
+      });
+      pushEach(summary.fetches, inner.fetches);
+      pushEach(summary.budgeted, inner.budgeted);
+      summary.prefetched =
+        inner.prefetched ||
+        (summary.prefetched && historyFetches(inner.fetches).length === 0);
+    }
+  }
+  stack.delete(dir);
+  actionCache.set(dir, summary);
+  return summary;
+};
+
+/** Tracked `.sh` files that start a container without `--pull`. */
+const implicitDockerPullScripts = (
+  repo: Repository,
+  scripts: readonly string[],
+): NetworkViolation[] =>
+  scripts
+    .filter((file) => !file.endsWith(".test.sh"))
+    .flatMap((file) => {
+      const pulls = scanImplicitDockerPulls(repo.read(file) ?? "", file);
+      if (pulls.length === 0) {
+        return [];
+      }
+      const described = [
+        ...new Set(pulls.map(({ kind, source }) => `${kind} (${source})`)),
+      ].join(", ");
+      return [
+        {
+          id: violationId(file, "script", "docker pull policy", "pull"),
+          rule: "pull" as const,
+          message: `${file}: ${described} must pass --pull=never; pull the image first with scripts/ci-service-images.ts`,
+        },
+      ];
+    });
+
 /** Violations across the given workflow and composite action sources. */
 export const networkViolations = (
   repo: Repository,
@@ -1557,87 +1821,17 @@ export const networkViolations = (
   scripts: readonly string[] = [],
 ): NetworkViolation[] => {
   const violations = new Map<string, NetworkViolation>();
-  const add = (violation: NetworkViolation) => {
-    if (!violations.has(violation.id)) {
+  const add = (violation: NetworkViolation | undefined) => {
+    if (violation !== undefined && !violations.has(violation.id)) {
       violations.set(violation.id, violation);
     }
   };
   const actionCache = new Map<string, ActionSummary>();
   const declared = declaredDependencies(repo);
-
-  const summarizeAction = (dir: string, stack: Set<string>): ActionSummary => {
-    const cached = actionCache.get(dir);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const summary: ActionSummary = {
-      fetches: [],
-      budgeted: [],
-      prefetched: false,
-    };
-    if (stack.has(dir)) {
-      return summary;
-    }
-    const file = [`${dir}/action.yml`, `${dir}/action.yaml`].find(
-      (candidate) => repo.read(candidate) !== null,
-    );
-    if (file === undefined) {
-      return summary;
-    }
-    stack.add(dir);
-    const parsed: unknown = Bun.YAML.parse(repo.read(file) ?? "");
-    const runs = record(parsed) && record(parsed["runs"]) ? parsed["runs"] : {};
-    const steps = Array.isArray(runs["steps"]) ? runs["steps"] : [];
-    for (const [index, rawStep] of steps.entries()) {
-      if (!record(rawStep)) {
-        continue;
-      }
-      const name = stepName(rawStep, index);
-      const run = rawStep["run"];
-      if (typeof run === "string") {
-        // Composite actions have no defaults; only the step can set it.
-        const cwd = workingDirectory({}, {}, rawStep);
-        const context = {
-          actionDir: dir,
-          label: file,
-          cwd,
-          declared,
-          shell: shellContext(rawStep),
-        };
-        const fetches = runFetches(repo, run, context);
-        // A later fetch brings commits an earlier prefetch did not cover.
-        summary.prefetched =
-          endsPrefetched(repo, run, context) ||
-          (summary.prefetched && historyFetches(fetches).length === 0);
-        pushEach(summary.fetches, fetches);
-        pushEach(summary.budgeted, budgetedUses(repo, run, file));
-        const unwrapped = fetches.filter((fetch) => !fetch.wrapped);
-        if (unwrapped.length > 0) {
-          add({
-            id: violationId(file, "runs", name, "retry"),
-            rule: "retry",
-            message: `${file}: ${name}: route ${describe(unwrapped)} through scripts/retry.sh`,
-          });
-        }
-      }
-      const uses = rawStep["uses"];
-      const nested = typeof uses === "string" ? localAction(uses) : null;
-      if (nested !== null) {
-        const inner = summarizeAction(nested, stack);
-        pushEach(summary.fetches, inner.fetches);
-        pushEach(summary.budgeted, inner.budgeted);
-        summary.prefetched =
-          inner.prefetched ||
-          (summary.prefetched && historyFetches(inner.fetches).length === 0);
-      }
-    }
-    stack.delete(dir);
-    actionCache.set(dir, summary);
-    return summary;
-  };
+  const actionContext = { repo, declared, actionCache, add };
 
   for (const action of actions) {
-    summarizeAction(path.posix.dirname(action), new Set());
+    summarizeAction(path.posix.dirname(action), new Set(), actionContext);
   }
 
   for (const file of workflows) {
@@ -1705,10 +1899,20 @@ export const networkViolations = (
               message: `${file}: ${job}: ${name}: route ${describe(unwrapped)} through scripts/retry.sh`,
             });
           }
+          add(
+            implicitDockerPullViolation({
+              repo,
+              run,
+              context,
+              file,
+              job,
+              step: name,
+            }),
+          );
         }
         const action = typeof uses === "string" ? localAction(uses) : null;
         if (action !== null) {
-          const summary = summarizeAction(action, new Set());
+          const summary = summarizeAction(action, new Set(), actionContext);
           pushEach(fetches, summary.fetches);
           pushEach(budgeted, summary.budgeted);
           prefetched ||= summary.prefetched;
@@ -1746,6 +1950,7 @@ export const networkViolations = (
   }
   for (const violation of [
     ...unbudgetedScripts(repo, scripts),
+    ...implicitDockerPullScripts(repo, scripts),
     ...budgetOverrides(repo, [...workflows, ...actions]),
     ...checkoutRetryViolations(repo, workflows),
   ]) {
@@ -1759,7 +1964,7 @@ const AllowlistSchema = v.array(
     id: v.pipe(
       v.string(),
       v.regex(
-        /^[^#]+#[^#]+#[^#]+#(?:retry|timeout|budget|prefetch)$/u,
+        /^[^#]+#[^#]+#[^#]+#(?:retry|timeout|budget|prefetch|pull)$/u,
         "id is file#job#step#rule",
       ),
     ),

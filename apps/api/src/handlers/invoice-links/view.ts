@@ -16,15 +16,13 @@ import type { TokenHandlerConfig } from "@/api/lib/api-handlers";
 import { isInvoiceLinkTokenShape } from "@/api/lib/billing/invoice-links";
 import { amountDueCents } from "@/api/lib/billing/invoice-payments";
 import {
-  invoiceDocumentError,
-  invoiceDocumentRenderOptions,
   invoicePdfFileName,
+  layOutInvoiceDocument,
 } from "@/api/lib/billing/invoice-pdf/document";
 import {
   createInvoiceFormatters,
   requestsPayment,
 } from "@/api/lib/billing/invoice-pdf/render-helpers";
-import { buildInvoiceTemplateData } from "@/api/lib/billing/invoice-pdf/typst/data";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { admitInvoiceLinkToken } from "@/api/lib/rate-limit/invoice-link-admission";
 import type { TokenScopedDatabase } from "@/api/lib/root-scoped-db";
@@ -120,22 +118,9 @@ const openLinkedInvoice = async (
     return null;
   }
   const { document } = linked;
-  const unavailable = invoiceDocumentError(document);
-  if (unavailable !== null) {
-    return Result.err(unavailable);
-  }
-  // The page states the document's text; only its PDF prints the logo.
-  const data = buildInvoiceTemplateData(
-    invoiceDocumentRenderOptions(document, linked.ledger, null),
-  );
+  const data = layOutInvoiceDocument(document, linked.ledger);
   if (data.isErr()) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        code: "invoice_not_renderable",
-        message: data.error.message,
-      }),
-    );
+    return Result.err(data.error);
   }
   const eInvoice = await buildEInvoice(linked);
   const { invoice } = document;

@@ -452,6 +452,7 @@
     },
     "rates": {
       "addRate": "Pridať sadzbu",
+      "askForRate": "Pre tento spis, osobu a dátum nie je nastavená sadzba. Požiadajte správcu o jej nastavenie alebo zaznamenajte čas ako nefakturovateľný.",
       "createRateCard": "Vytvoriť sadzobník",
       "createRateTable": "Vytvoriť tabuľku sadzieb",
       "defaultRate": "Predvolená sadzba",

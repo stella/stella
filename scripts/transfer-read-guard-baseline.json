@@ -1183,13 +1183,6 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
-    "file": "apps/landing/src/lib/animated-gradient.ts",
-    "function": "module/initializeGradient",
-    "kind": "total-timeout-body",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
     "file": "apps/web/src/components/ai-suggestions/document-review-proposal-stream.ts",
     "function": "module/streamReviewProposal",
     "kind": "numeric-timeout",

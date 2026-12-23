@@ -1,5 +1,12 @@
 import { Result } from "better-result";
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { dkimSign } from "mailauth";
 import { generateKeyPairSync } from "node:crypto";
@@ -61,6 +68,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { recordCorrespondenceAnnouncements } from "@/api/tests/helpers/correspondence-announcements";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
@@ -73,6 +81,7 @@ const outsiderId = mintAuthProviderId<"user">();
 const workspaceId = createSafeId<"workspace">();
 const otherWorkspaceId = createSafeId<"workspace">();
 let db: GatedTestDb;
+let announcements: ReturnType<typeof recordCorrespondenceAnnouncements>;
 const fixtureScoped = () =>
   createScopedDb(
     markRlsDatabase(db),
@@ -265,6 +274,7 @@ if (!databaseUrl || !runPostgresTests) {
     });
 
     beforeAll(async () => {
+      announcements = recordCorrespondenceAnnouncements();
       await db.insert(user).values([
         {
           id: uploaderId,
@@ -326,7 +336,12 @@ if (!databaseUrl || !runPostgresTests) {
       });
     }, 60_000);
 
+    afterAll(() => {
+      announcements.stop();
+    });
+
     beforeEach(async () => {
+      await announcements.take();
       await fixtureScoped()(
         async (tx) =>
           await tx
@@ -696,6 +711,20 @@ if (!databaseUrl || !runPostgresTests) {
       });
       expect(await records()).toHaveLength(0);
       expect(await filers()).toHaveLength(0);
+      expect(await announcements.take()).toEqual([]);
+    });
+
+    test("a filed and a repeated upload each reach the open views of the matter once", async () => {
+      const entityId = await storeEmailFile({ createdBy: uploaderId });
+      for (const status of ["filed", "duplicate"] as const) {
+        // db-await-in-loop: the repeat must follow the first filing
+        const outcome = await processUpload({
+          entityId,
+          bytes: emlFile(GOLDEN_MESSAGE),
+        });
+        expect(outcome.isOk() && outcome.value.status).toBe(status);
+        expect(await announcements.take()).toEqual([workspaceId]);
+      }
     });
 
     test("an uploaded version is filed under the member who added that version", async () => {
@@ -884,6 +913,7 @@ if (!databaseUrl || !runPostgresTests) {
           reason,
         });
         expect(await records()).toHaveLength(0);
+        expect(await announcements.take()).toEqual([]);
         expect(
           await db
             .select({ id: entities.id })

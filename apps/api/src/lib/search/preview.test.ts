@@ -4,6 +4,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { CorpusMemberTombstonedError } from "@/api/lib/errors/tagged-errors";
+import { PG_ERROR } from "@/api/lib/pg-error";
 import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
 import {
   buildCaseLawDecisionPreviewQuery,
@@ -112,8 +113,8 @@ describe("search preview authorization scope", () => {
     expect(compiled.sql).toContain(
       "unaccent(arabic_normalize(preview_source.content))",
     );
-    expect(compiled.sql).toContain(
-      "ts_headline(\n            coalesce(sd.language, 'simple')::regconfig,\n            normalized_preview_source.content",
+    expect(compiled.sql.replaceAll(/\s+/gu, " ")).toContain(
+      "ts_headline( coalesce(sd.language, 'simple')::regconfig, normalized_preview_source.content",
     );
     expect(compiled.sql).toContain("'sourceContent'");
     expect(compiled.sql).toContain(
@@ -287,7 +288,10 @@ describe("case-law preview without a search projection row", () => {
   } as const;
   const decisionRow = {
     id: resultId,
-    title: "25 Cdo 1234/2024 - Nejvyšší soud",
+    case_number: "25 Cdo 1234/2024",
+    court: "Nejvyšší soud",
+    ecli: null,
+    identifiers: [],
     fulltext: null,
     text_s3_key: "case-law/text/abc",
     content_hash: "a".repeat(64),
@@ -311,15 +315,16 @@ describe("case-law preview without a search projection row", () => {
     });
   };
 
-  test("reads the decision's stored text and opens on the query's words", async () => {
+  test("reads the decision's stored text through its admitted source", async () => {
     answering(decisionRow);
     const reads: unknown[] = [];
-    const preview = await readSearchPreview(query, scopedDb, {
+    const preview = await readSearchPreview({ ...query, query: "" }, scopedDb, {
       readCaseLawText: async (source) => {
         reads.push(source);
-        return Result.ok(
-          `${"Úvod. ".repeat(4000)}Žalobce se domáhal náhrady škody za vadné plnění.`,
-        );
+        return Result.ok({
+          type: "read",
+          text: "Žalobce se domáhal náhrady škody.",
+        });
       },
     });
 
@@ -337,19 +342,63 @@ describe("case-law preview without a search projection row", () => {
     const value = preview.unwrap();
     expect(value?.type).toBe("plain-text");
     const content = value?.type === "plain-text" ? value.content : "";
-    expect(content.startsWith("25 Cdo 1234/2024 - Nejvyšší soud ")).toBe(true);
+    expect(content.startsWith("25 Cdo 1234/2024 — Nejvyšší soud ")).toBe(true);
     expect(content).toContain("náhrady škody");
+  });
+
+  const cancelledWith = (message: string) => async () =>
+    await Promise.reject(
+      Object.assign(new Error(message), { code: PG_ERROR.QUERY_CANCELED }),
+    );
+
+  test("a search its deadline ends answers with the text's beginning", async () => {
+    answering(decisionRow);
+    const preview = await readSearchPreview(query, scopedDb, {
+      readCaseLawText: async () =>
+        Result.ok({ type: "read", text: "Žalobce se domáhal náhrady." }),
+      runStoredTextStatement: cancelledWith(
+        "canceling statement due to statement timeout",
+      ),
+    });
+
+    const value = preview.unwrap();
+    expect(value?.type).toBe("beginning-only");
+  });
+
+  test("a search cancelled by request is an error, not a short answer", async () => {
+    answering(decisionRow);
+    const preview = await readSearchPreview(query, scopedDb, {
+      readCaseLawText: async () =>
+        Result.ok({ type: "read", text: "Žalobce se domáhal náhrady." }),
+      runStoredTextStatement: cancelledWith(
+        "canceling statement due to user request",
+      ),
+    });
+
+    expect(preview.isErr()).toBe(true);
+  });
+
+  test("any other failed search is an error", async () => {
+    answering(decisionRow);
+    const preview = await readSearchPreview(query, scopedDb, {
+      readCaseLawText: async () =>
+        Result.ok({ type: "read", text: "Žalobce se domáhal náhrady." }),
+      runStoredTextStatement: async () =>
+        await Promise.reject(new Error("connection closed")),
+    });
+
+    expect(preview.isErr()).toBe(true);
   });
 
   test("shows the title alone when the decision has no text", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => Result.ok(null),
+      readCaseLawText: async () => Result.ok({ type: "absent" }),
     });
 
     expect(preview.unwrap()).toEqual({
       type: "plain-text",
-      content: "25 Cdo 1234/2024 - Nejvyšší soud",
+      content: "25 Cdo 1234/2024 — Nejvyšší soud",
     });
   });
 
@@ -372,7 +421,7 @@ describe("case-law preview without a search projection row", () => {
 
       expect(preview.unwrap()).toEqual({
         type: "plain-text",
-        content: "25 Cdo 1234/2024 - Nejvyšší soud",
+        content: "25 Cdo 1234/2024 — Nejvyšší soud",
       });
     },
   );
@@ -396,7 +445,27 @@ describe("case-law preview without a search projection row", () => {
 
     expect(preview.unwrap()).toEqual({
       type: "plain-text",
-      content: "25 Cdo 1234/2024 - Nejvyšší soud",
+      content: "25 Cdo 1234/2024 — Nejvyšší soud",
+    });
+  });
+
+  test.each([
+    { name: "storage off", storageMode: "off" as const },
+    { name: "the object out of reach", storageMode: "dual-write" as const },
+  ])("previews the row's copy with $name", async ({ storageMode }) => {
+    answering({ ...decisionRow, fulltext: "Synthetic row text." });
+    const preview = await readSearchPreview({ ...query, query: "" }, scopedDb, {
+      readCaseLawText: async (source) =>
+        await readCaseLawDecisionText(source, {
+          storageMode,
+          readStoredText: async () =>
+            await Promise.reject(new Error("Fixture object store unavailable")),
+        }),
+    });
+
+    expect(preview.unwrap()).toMatchObject({
+      type: "plain-text",
+      content: expect.stringContaining("Synthetic row text."),
     });
   });
 
@@ -417,7 +486,7 @@ describe("case-law preview without a search projection row", () => {
   test("a decision the public may not read has no preview", async () => {
     answering(null);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => Result.ok("unused"),
+      readCaseLawText: async () => Result.ok({ type: "read", text: "unused" }),
     });
 
     expect(preview.unwrap()).toBeNull();

@@ -18,7 +18,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
-import { status } from "@/api/http/status";
+import { isHttpStatusResponse, status } from "@/api/http/status";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import {
   AUDIT_ACTION,
@@ -56,6 +56,7 @@ import {
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
   hashDesktopEditSessionToken,
+  readFinishedDesktopEditSession,
   resolveEditVersionConflict,
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
@@ -144,8 +145,8 @@ export const finalizeDesktopEditSessionHandler = async ({
   sessionId,
   request,
   server,
-}: FinalizeDesktopEditSessionHandlerProps) =>
-  await finalizeSession({
+}: FinalizeDesktopEditSessionHandlerProps) => {
+  const answer = await finalizeSession({
     type: "client",
     onConflict,
     sessionId,
@@ -157,6 +158,23 @@ export const finalizeDesktopEditSessionHandler = async ({
       sessionToken,
     }),
   });
+  // A session that is no longer open, whether it closed before this request or
+  // while it waited for the lock, answers its own finish again. A discard is
+  // an explicit decision about one draft and is never answered twice.
+  if (
+    !isHttpStatusResponse(answer) ||
+    answer.code !== 404 ||
+    onConflict !== undefined
+  ) {
+    return answer;
+  }
+  const finished = await readFinishedDesktopEditSession({
+    sessionId,
+    sessionToken,
+    now: new Date(),
+  });
+  return finished ?? answer;
+};
 
 export const finalizeExpiredDocxDraft = async (
   draft: Parameters<typeof authorizeExpiredDocxDraft>[0] & {
