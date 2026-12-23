@@ -1,3 +1,13 @@
+import { Result } from "better-result";
+import { Temporal } from "temporal-polyfill/full";
+
+import {
+  coveredNotices,
+  isRegisteredNotices,
+  PUBLICATION_START,
+  type RegistrationHistory,
+} from "../fi/registration-history.js";
+import { encodeRegistryComponent } from "../shared/encode-registry-component.js";
 import {
   hasOptionalString,
   isOptionalArrayOf,
@@ -110,10 +120,11 @@ const parseErrorBody = (value: unknown): PrhErrorResponse => {
   return result;
 };
 
-const prhGet = async (
+const prhGet = async <T>(
   url: string,
   options: RegistryClientOptions,
-): Promise<PrhCompaniesResponse> => {
+  isExpectedShape: (value: unknown) => value is T,
+): Promise<T> => {
   const response = await performRegistryRequest({
     url,
     observer: options.observer,
@@ -140,7 +151,8 @@ const prhGet = async (
 
   return readRegistryJson({
     response,
-    isExpectedShape: isPrhCompaniesResponse,
+    signal: options.signal,
+    isExpectedShape,
     wrapParseError: (cause) =>
       new PrhRequestError(url, "Failed to parse PRH response JSON", { cause }),
     wrapShapeError: () =>
@@ -172,8 +184,20 @@ export const lookupByBusinessId = async (
     throw new PrhValidationError(`Invalid Y-tunnus: ${businessId}`);
   }
   const params = new URLSearchParams({ businessId: normalized });
-  const data = await prhGet(`${COMPANIES_URL}?${params.toString()}`, options);
-  const hit = data.companies.at(0);
+  const data = await prhGet(
+    `${COMPANIES_URL}?${params.toString()}`,
+    options,
+    isPrhCompaniesResponse,
+  );
+  const hit = data.companies.find(
+    (company) => company.businessId.value === normalized,
+  );
+  if (!hit && data.totalResults > 0) {
+    throw new PrhAPIError({
+      message: "PRH returned a different Business ID",
+      httpStatus: 200,
+    });
+  }
   return hit ? parseCompany(hit) : null;
 };
 
@@ -206,8 +230,48 @@ export const searchByName = async (
     name: trimmed,
     maxResults: limit.toString(),
   });
-  const data = await prhGet(`${COMPANIES_URL}?${params.toString()}`, options);
+  const data = await prhGet(
+    `${COMPANIES_URL}?${params.toString()}`,
+    options,
+    isPrhCompaniesResponse,
+  );
   // Slice defensively in case PRH returns more than the requested
   // maxResults; callers should still get exactly the clamped limit.
   return data.companies.slice(0, limit).map(parseSearchEntry);
+};
+
+export const readRegistrationHistory = async (
+  company: PrhCompany,
+  options: RegistryClientOptions,
+): Promise<RegistrationHistory> => {
+  const sourceUrl = `https://avoindata.prh.fi/opendata-registerednotices-api/v3/${encodeRegistryComponent(company.businessId)}`;
+  const result = await Result.tryPromise(async () =>
+    prhGet(sourceUrl, options, isRegisteredNotices),
+  );
+  options.signal?.throwIfAborted();
+  const source = {
+    sourceUrl,
+    retrievedAt: Temporal.Now.instant().toString(),
+    coverageFrom: PUBLICATION_START,
+    excludesPrivateTraders: true,
+  } as const;
+  if (
+    Result.isError(result) ||
+    result.value.businessId.value !== company.businessId
+  ) {
+    return { ...source, status: "unavailable", asOf: null };
+  }
+  const asOf = result.value.lastModified.slice(0, 10);
+  const notices = coveredNotices(result.value.publicNotices);
+  if (notices.length === 0) {
+    return {
+      ...source,
+      status:
+        result.value.publicNotices.length > 0
+          ? "outside-publication-window"
+          : "no-covered-notices",
+      asOf,
+    };
+  }
+  return { ...source, status: "ok", asOf, notices };
 };
