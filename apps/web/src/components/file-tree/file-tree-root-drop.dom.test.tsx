@@ -1,22 +1,24 @@
-import { type ReactNode, useRef } from "react";
+import type { ReactNode } from "react";
 
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, mock, test } from "bun:test";
-import { IntlProvider } from "use-intl";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { FileTreeRootDrop } from "@/components/file-tree/file-tree-root-drop";
-import { createFlatMessages } from "@/i18n/messages";
-import commonEn from "@/i18n/namespaces/en/common.json";
-import workspacesEn from "@/i18n/namespaces/en/workspaces.json";
-import { draggable } from "@/lib/drag-and-drop/element-registration";
-import { FILESYSTEM_FOOTER_ROW_HEIGHT_CLASS } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.pending";
+import messages from "@/i18n/langs/en.json";
 
-const messages = createFlatMessages({
-  common: commonEn,
-  workspaces: workspacesEn,
-});
+GlobalRegistrator.register({ url: "http://localhost:3000/" });
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+
+const { act, cleanup, render, screen } = await import("@testing-library/react");
+const { useRef } = await import("react");
+const { IntlProvider } = await import("use-intl");
+const { useExternalSyncEffect } = await import("@stll/ui/effects");
+const { FileTreeRootDrop } =
+  await import("@/components/file-tree/file-tree-root-drop");
+const { draggable } = await import("@/lib/drag-and-drop/element-registration");
+const { FILESYSTEM_FOOTER_ROW_HEIGHT_CLASS } =
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.pending");
 
 const DRAG_TYPE = "test-tree-row";
 const NESTED_LABEL = "nested.md";
@@ -95,6 +97,10 @@ const Harness = ({
 
 afterEach(() => {
   cleanup();
+});
+
+afterAll(() => {
+  unregisterDomEnvironment();
 });
 
 describe("FileTreeRootDrop", () => {
