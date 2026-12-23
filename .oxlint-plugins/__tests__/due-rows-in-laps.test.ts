@@ -59,8 +59,29 @@ describe.serial(RULE_NAME, () => {
         "withSkipLockedBatch({ limit: 5, select: () => q.where(lt(t.lockedUntil, now)) });",
         "// due-rows: later",
         DUE,
+        "// due-rows: todo fix this later",
+        DUE,
       ]),
-    ).toEqual([1, 3, 4, 6]);
+    ).toEqual([1, 3, 4, 6, 8]);
+  });
+
+  test("reports a passed time however the comparison is written", async () => {
+    const read = (condition: string) =>
+      `db.select().from(t).where(${condition}).limit(50);`;
+    expect(
+      await lint([
+        `const before = (column, cutoff) => sql\`\${column} < \${cutoff}::timestamptz\`;`,
+        "function ended(column) { return lte(column, now); }",
+        "const over = ended(t.expiresAt);",
+        "const due = and(over, eq(t.status, status));",
+        read("before(t.expiresAt, now)"),
+        read("ended(t.expiresAt)"),
+        read("due"),
+        read("gte(now, t.expiresAt)"),
+        read(`sql\`\${t.expiresAt} <= now()\``),
+        read(`sql\`now() > \${t.expiresAt}\``),
+      ]),
+    ).toEqual([5, 6, 7, 8, 9, 10]);
   });
 
   test("accepts an attempt time, a reason, one row and an undated read", async () => {
@@ -72,14 +93,23 @@ describe.serial(RULE_NAME, () => {
         "db.select().from(t).where(lte(t.expiresAt, now)).limit(1);",
         "db.select().from(t).where(eq(t.id, id)).limit(50);",
         "db.select().from(t).where(lte(t.expiresAt, now));",
+        "db.select().from(t).where(gte(t.expiresAt, now)).limit(50);",
+        `db.select().from(t).where(sql\`\${t.expiresAt} <> now()\`).limit(50);`,
+        `db.select().from(t).where(sql\`\${t.data} ->> \${t.expiresAt}\`).limit(50);`,
       ]),
     ).toEqual([]);
   });
 
-  test("accepts a file that walks its rows in laps", async () => {
+  test("accepts the page a walk reads and no other read of its file", async () => {
     expect(
-      await lint([DUE, "walkDueRows({ context, readPage, work, maxPages });"]),
-    ).toEqual([]);
+      await lint([
+        "const readDue = (after) => db.select().from(t).where(lte(t.expiresAt, after)).limit(50);",
+        "walkDueRows({ context, readPage: async (after) => await readDue(after), work });",
+        "walkDueRows({ context, readPage: () => db.select().from(t).where(lte(t.expiresAt, now)).limit(50), work });",
+        DUE,
+        "walkDueRows({ context, readPage, work: () => db.select().from(t).where(lte(t.expiresAt, now)).limit(5) });",
+      ]),
+    ).toEqual([4, 5]);
   });
 
   test("a rollout leaves the reads a change did not touch alone", async () => {
