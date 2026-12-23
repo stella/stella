@@ -1,15 +1,15 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { TransactionRollbackError } from "drizzle-orm/errors";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock, settledWithin } from "@stll/test-kit";
 
 import { organization } from "@/api/db/auth-schema";
 import type { rootDb } from "@/api/db/root";
-import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   documentProcessingRuns,
   entities,
@@ -18,8 +18,6 @@ import {
   properties,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
-import { readVersionsHandler } from "@/api/handlers/entities/versions/list";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -43,8 +41,6 @@ import {
   readVersionWordCountStates,
   requestVersionWordCount,
 } from "@/api/lib/entity-versions/version-word-count-request";
-import { DatabaseError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -106,10 +102,7 @@ const seedMatter = async (gatedDb: GatedTestDb) => {
       name: "Counted document",
       kind: "document",
     });
-    const addVersion = async (
-      versionNumber: number,
-      mimeType: string = DOCX_MIME_TYPE,
-    ) => {
+    const addVersion = async (versionNumber: number) => {
       const entityVersionId = createSafeId<"entityVersion">();
       const fieldId = createSafeId<"field">();
       const sourceFileId = Bun.randomUUIDv7();
@@ -131,7 +124,7 @@ const seedMatter = async (gatedDb: GatedTestDb) => {
           id: sourceFileId,
           sha256Hex: sourceSha256Hex,
           fileName: "counted.docx",
-          mimeType,
+          mimeType: DOCX_MIME_TYPE,
           sizeBytes: 10,
           encrypted: false,
           pdfFileId: null,
@@ -162,40 +155,6 @@ const seedMatter = async (gatedDb: GatedTestDb) => {
       });
     });
   };
-
-  /** The document's version list, as its reader opens it. */
-  const openList = async (
-    entityId: SafeId<"entity">,
-    safeDb: SafeDb = asTestRaw<SafeDb>(
-      createSafeDb(
-        markRlsDatabase(gatedDb),
-        [workspaceId],
-        organizationId,
-        null,
-      ),
-    ),
-  ) => {
-    const listed = await Result.gen(() =>
-      readVersionsHandler({
-        safeDb,
-        organizationId,
-        workspaceId,
-        entityId,
-        before: undefined,
-        filePropertyId: undefined,
-      }),
-    );
-    return listed.unwrap().versions.map(({ diffWordsState }) => diffWordsState);
-  };
-
-  const requestedIn = async (entityId: SafeId<"entity">) =>
-    await db.$count(
-      documentProcessingRuns,
-      and(
-        eq(documentProcessingRuns.entityId, entityId),
-        eq(documentProcessingRuns.kind, "version-word-count"),
-      ),
-    );
 
   const runsOf = async (entityVersionId: SafeId<"entityVersion">) =>
     await db
@@ -229,9 +188,7 @@ const seedMatter = async (gatedDb: GatedTestDb) => {
     organizationId,
     workspaceId,
     addDocument,
-    openList,
     request,
-    requestedIn,
     runsOf,
     read,
     dispose: async () => {
@@ -372,7 +329,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    test("a count its process never started is made up by the scheduler, once", async () => {
+    test("a requested count is made by the scheduler, once", async () => {
       await withMatter(databaseUrl, async (matter) => {
         const { entityId, second } = await matter.addDocument();
         const { entityVersionId } = second;
@@ -573,79 +530,158 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    test("opening a version list asks for older counts, a few at a time and each once", async () => {
+    test("an archived matter keeps its versions as they are", async () => {
       await withMatter(databaseUrl, async (matter) => {
         const { entityId, second, addVersion } = await matter.addDocument();
-        const perOpening = LIMITS.versionWordCountsPerListMax;
-        const countable = perOpening + 3;
-        for (let version = 3; version <= countable + 1; version++) {
-          // db-await-in-loop: versions are added in order
-          await addVersion(version);
-        }
-        // Asked for once already, and given up with its predecessor.
+        const third = await addVersion(3);
+        const archive = async () => {
+          await matter.db
+            .update(workspaces)
+            .set({ status: WORKSPACE_STATUS.archived })
+            .where(eq(workspaces.id, matter.workspaceId));
+        };
+        const outcomeOf = async (entityVersionId: SafeId<"entityVersion">) => {
+          const { status, errorCode } = await onlyRun(matter, entityVersionId);
+          const { added, removed } = await matter.read(entityVersionId);
+          return { added, errorCode, removed, status };
+        };
+        const kept = {
+          added: null,
+          errorCode: "workspace_unavailable",
+          removed: null,
+          status: "cancelled",
+        };
         await matter.request(entityId, second.entityVersionId);
-        await matter.db
-          .update(documentProcessingRuns)
-          .set({ status: "cancelled", finishedAt: afterHours(0) })
-          .where(
-            eq(documentProcessingRuns.entityVersionId, second.entityVersionId),
-          );
+        await matter.request(entityId, third.entityVersionId);
 
-        const states = (pending: number) =>
-          Array.from({ length: countable + 1 }, (_, index) =>
-            index < pending ? "pending" : null,
-          );
-        expect(await matter.openList(entityId)).toEqual(states(perOpening));
-        expect(await matter.requestedIn(entityId)).toBe(perOpening + 1);
-        // The cancelled one and the first version stay as they are.
-        for (const _opening of ["second", "third"]) {
-          // db-await-in-loop: each opening follows the one before it
-          expect(await matter.openList(entityId)).toEqual(
-            states(countable - 1),
-          );
-          expect(await matter.requestedIn(entityId)).toBe(countable);
-        }
-      });
-    });
-
-    test("a version list asks only for versions with two documents to compare", async () => {
-      await withMatter(databaseUrl, async (matter) => {
-        const { entityId, addVersion } = await matter.addDocument();
-        await addVersion(3, "application/pdf");
-        await addVersion(4);
-
-        expect(await matter.openList(entityId)).toEqual([
-          null,
-          null,
-          "pending",
-          null,
-        ]);
-        expect(await matter.requestedIn(entityId)).toBe(1);
-      });
-    });
-
-    test("a version list is answered when its requests are refused", async () => {
-      await withMatter(databaseUrl, async (matter) => {
-        const { entityId } = await matter.addDocument();
-        const scoped = createSafeDb(
-          markRlsDatabase(matter.gatedDb),
-          [matter.workspaceId],
-          matter.organizationId,
-          null,
-        );
-        let transactions = 0;
-        const refusing = asTestRaw<SafeDb>(
-          async (run: Parameters<typeof scoped>[0]) => {
-            transactions += 1;
-            return transactions === 1
-              ? await scoped(run)
-              : Result.err(new DatabaseError({ message: "refused" }));
+        // Archived between the two transactions of a count.
+        await processVersionWordCount({
+          database: matter.db,
+          runId: (await onlyRun(matter, second.entityVersionId)).id,
+          signal: signal(),
+          count: async () => {
+            await archive();
+            return COUNTS;
           },
-        );
+        });
+        expect(await outcomeOf(second.entityVersionId)).toEqual(kept);
 
-        expect(await matter.openList(entityId, refusing)).toEqual([null, null]);
-        expect(transactions).toBe(2);
-        expect(await matter.requestedIn(entityId)).toBe(0);
+        // Archived before the count started: its files are not even read.
+        let counted = false;
+        await processVersionWordCount({
+          database: matter.db,
+          runId: (await onlyRun(matter, third.entityVersionId)).id,
+          signal: signal(),
+          count: async () => {
+            counted = true;
+            return await Promise.resolve(COUNTS);
+          },
+        });
+        expect(counted).toBe(false);
+        expect(await outcomeOf(third.entityVersionId)).toEqual(kept);
+      });
+    });
+
+    test("a version is counted against the predecessor it has when the count is stored", async () => {
+      await withMatter(databaseUrl, async (matter) => {
+        const { entityId, first, second, addVersion } =
+          await matter.addDocument();
+        const { entityVersionId } = await addVersion(3);
+        await matter.request(entityId, entityVersionId);
+        const { id } = await onlyRun(matter, entityVersionId);
+        const compared: string[] = [];
+        const countWhile = async (meanwhile: () => Promise<void>) => {
+          await processVersionWordCount({
+            database: matter.db,
+            runId: id,
+            signal: signal(),
+            count: async ({ files }) => {
+              compared.push(files.previous.id);
+              await meanwhile();
+              return COUNTS;
+            },
+          });
+        };
+        const withdraw = async (versionId: SafeId<"entityVersion">) => {
+          await matter.db
+            .update(entityVersions)
+            .set({ deletedAt: afterHours(0) })
+            .where(eq(entityVersions.id, versionId));
+        };
+
+        await countWhile(async () => {
+          await withdraw(second.entityVersionId);
+        });
+        expect(await matter.read(entityVersionId)).toEqual({
+          added: null,
+          removed: null,
+          state: "pending",
+        });
+        expect((await onlyRun(matter, entityVersionId)).attemptCount).toBe(0);
+
+        await countWhile(async () => {
+          await withdraw(first.entityVersionId);
+        });
+        expect(compared).toEqual([second.sourceFileId, first.sourceFileId]);
+        expect(await matter.read(entityVersionId)).toEqual({
+          added: null,
+          removed: null,
+          state: null,
+        });
+        expect((await onlyRun(matter, entityVersionId)).status).toBe(
+          "cancelled",
+        );
+      });
+    });
+
+    test("storing a count takes the version before its run", async () => {
+      await withContendingWriters(databaseUrl, async (writers) => {
+        const matter = await seedMatter(writers.observer.db);
+        try {
+          const { entityId, second } = await matter.addDocument();
+          const { entityVersionId } = second;
+          await matter.request(entityId, entityVersionId);
+          const { id } = await onlyRun(matter, entityVersionId);
+          await writers.race(async ({ block }) => {
+            const started = Promise.withResolvers<undefined>();
+            const proceed = Promise.withResolvers<undefined>();
+            const counting = processVersionWordCount({
+              database: asTestRaw<typeof rootDb>(writers.waiter.db),
+              runId: id,
+              signal: signal(),
+              count: async () => {
+                started.resolve(undefined);
+                await proceed.promise;
+                return COUNTS;
+              },
+            });
+            await settledWithin(started.promise, {
+              description: "the count to reach its write",
+              timeoutMs: SETTLE_TIMEOUT_MS,
+            });
+            await writers.holder.db.transaction(async (tx) => {
+              await tx
+                .select({ id: entityVersions.id })
+                .from(entityVersions)
+                .where(eq(entityVersions.id, entityVersionId))
+                .for("update");
+              await block(async () => {
+                proceed.resolve(undefined);
+                await counting;
+              });
+              const [run] = await tx
+                .select({ id: documentProcessingRuns.id })
+                .from(documentProcessingRuns)
+                .where(eq(documentProcessingRuns.id, id))
+                .for("update");
+              expect(run?.id).toBe(id);
+            });
+          });
+          expect((await onlyRun(matter, entityVersionId)).attemptCount).toBe(1);
+          expect((await matter.read(entityVersionId)).state).toBe("counted");
+        } finally {
+          await matter.dispose();
+        }
       });
     });
 

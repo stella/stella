@@ -72,7 +72,6 @@ import {
   cloneFieldsForRevision,
   nextEntityVersionNumber,
 } from "@/api/lib/entity-versions/version-utils";
-import { startVersionWordCount } from "@/api/lib/entity-versions/version-word-count";
 import { requestVersionWordCount } from "@/api/lib/entity-versions/version-word-count-request";
 import { enqueuePdfDerivativeOrMarkFailed } from "@/api/lib/file-derivative-queue";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
@@ -1054,10 +1053,6 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           "finalize-desktop-edit-session.enqueue-pdf-derivative-or-mark-failed",
         );
       });
-
-      if (result.fileType === "docx") {
-        startVersionWordCount(result.versionId);
-      }
     }
 
     return result;

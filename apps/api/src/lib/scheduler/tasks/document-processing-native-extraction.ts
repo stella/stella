@@ -19,7 +19,7 @@ const MORE_QUEUED_CONTINUATION_DELAY_MS = 10_000;
 /**
  * Re-delivers native extraction runs whose post-commit queue handoff was lost,
  * then extracts the small ones here so they do not wait for the batch worker,
- * and counts the words of versions whose own process did not. Dispatch goes
+ * and counts the words of new versions, which nothing else does. Dispatch goes
  * first: a slow file must not hold back the handoff.
  */
 export const createDispatchNativeExtractionTask =

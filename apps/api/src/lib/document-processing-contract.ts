@@ -82,8 +82,9 @@ export const DOCUMENT_PROCESSING_WORKER_KINDS = [
 /**
  * The kinds that hold a document in place while they run: its bytes or text
  * are on their way to a processor or a projection, so a deletion, move or
- * archive waits for them. A word count reads two stored versions and settles
- * under the document's own lock, so it holds nothing up.
+ * archive waits for them. A word count reads two stored versions and checks
+ * the matter and both versions again under their locks before it writes, so it
+ * holds nothing up.
  */
 export const DOCUMENT_HOLDING_PROCESSING_KINDS = [
   ...DOCUMENT_PROCESSING_WORKER_KINDS,

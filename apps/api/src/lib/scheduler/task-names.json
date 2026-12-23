@@ -48,6 +48,7 @@
     "dataExports.maintain",
     "desktopEditSessions.expire",
     "dictation.deleteKeptTranscripts",
+    "documentProcessing.backfillVersionWordCounts",
     "documentProcessing.dispatchNativeExtraction",
     "documentProcessing.dispatchOcr",
     "documentProcessing.recoverDeadlineScouts",

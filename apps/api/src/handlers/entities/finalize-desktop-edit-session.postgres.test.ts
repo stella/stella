@@ -42,7 +42,6 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { HttpStatusResponse } from "@/api/http/status";
-import { detached } from "@/api/lib/analytics/capture";
 import * as auditOwner from "@/api/lib/audit-log";
 import { realtimeAuthorizers } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -51,7 +50,7 @@ import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import * as auditInsertionOwner from "@/api/lib/db/audit-recording";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import * as enqueueOwner from "@/api/lib/document-processing-enqueue";
-import * as wordCountOwner from "@/api/lib/entity-versions/version-word-count";
+import { processVersionWordCount } from "@/api/lib/entity-versions/version-word-count";
 import * as derivativeOwner from "@/api/lib/file-derivative-queue";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
@@ -686,7 +685,6 @@ const expectedDesktopPublications = (
 const finalizeWithObservedTails = async (fixture: DesktopCloseFixture) => {
   type TailOutcome = { type: "success" } | { type: "failure"; error: unknown };
   const derivativeDone = Promise.withResolvers<TailOutcome>();
-  const diffDone = Promise.withResolvers<TailOutcome>();
   const derivative = derivativeOwner.enqueuePdfDerivativeOrMarkFailed;
   const derivativeSpy = spyOn(
     derivativeOwner,
@@ -710,47 +708,28 @@ const finalizeWithObservedTails = async (fixture: DesktopCloseFixture) => {
           eq(documentProcessingRuns.kind, "version-word-count"),
         ),
       );
-    await wordCountOwner.processVersionWordCount({
+    await processVersionWordCount({
       database: rootDb,
       runId: run?.id ?? panic("A finalized version requests its word count"),
       signal: new AbortController().signal,
     });
   };
-  const diffSpy = spyOn(
-    wordCountOwner,
-    "startVersionWordCount",
-  ).mockImplementation((versionId) => {
-    detached(async () => {
-      const counted = await Result.tryPromise({
-        try: async () => await countVersion(versionId),
-        catch: (error) => error,
-      });
-      diffDone.resolve(
-        counted.isOk()
-          ? { type: "success" }
-          : { type: "failure", error: counted.error },
-      );
-    }, "test.count-version-words");
-  });
   try {
     const result = await fixture.finalize();
     if (
       !(result instanceof HttpStatusResponse) &&
       result.outcome === "finalized"
     ) {
-      const outcomes = await settledWithin(
-        Promise.all([derivativeDone.promise, diffDone.promise]),
-        {
-          description: "desktop finalized background completion",
-          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
-        },
-      );
-      expect(outcomes).toEqual([{ type: "success" }, { type: "success" }]);
+      const outcome = await settledWithin(derivativeDone.promise, {
+        description: "desktop finalized background completion",
+        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      });
+      expect(outcome).toEqual({ type: "success" });
+      await countVersion(result.versionId);
     }
     return result;
   } finally {
     derivativeSpy.mockRestore();
-    diffSpy.mockRestore();
   }
 };
 

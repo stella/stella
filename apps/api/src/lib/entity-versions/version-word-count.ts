@@ -2,11 +2,11 @@ import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
-import { rootDb } from "@/api/db/root";
 import { documentProcessingRuns, entityVersions } from "@/api/db/schema";
 import type { RootDatabase, Transaction } from "@/api/db/types";
-import { captureError, detached } from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   withAggregateRowQuery,
@@ -17,7 +17,10 @@ import {
   DOCUMENT_PROCESSING_MAX_ATTEMPTS,
   VERSION_WORD_COUNT_WORKER_KINDS,
 } from "@/api/lib/document-processing-contract";
-import { markRunFailed } from "@/api/lib/document-processing-queue";
+import {
+  lockRunWorkspace,
+  markRunFailed,
+} from "@/api/lib/document-processing-queue";
 import {
   claimDocumentProcessingAttempt,
   DOCUMENT_PROCESSING_RETRY_TRANSITIONS,
@@ -36,7 +39,6 @@ import {
 import { createFileKey } from "@/api/lib/file-key";
 import { compareScannedDocxVersions } from "@/api/lib/file-scan/document-parsers";
 import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
@@ -91,27 +93,30 @@ const countWords = async ({
     );
   });
 
+type CancellationCode = "source_superseded" | "workspace_unavailable";
+
 type SettleOptions = {
   tx: Transaction;
   runId: SafeId<"documentProcessingRun">;
-  to: "succeeded" | "cancelled";
+  outcome:
+    { to: "succeeded" } | { to: "cancelled"; errorCode: CancellationCode };
   now: Date;
 };
 
-const settleRun = async ({ tx, runId, to, now }: SettleOptions) => {
-  const superseded = to === "cancelled";
+const settleRun = async ({ tx, runId, outcome, now }: SettleOptions) => {
+  const cancelled = outcome.to === "cancelled";
   const settled = await transition({
     tx,
     spec: DOCUMENT_PROCESSING_RETRY_TRANSITIONS,
     id: runId,
     options: {
       from: ["running"],
-      to,
+      to: outcome.to,
       set: {
         claimedAt: null,
         claimedBy: null,
-        errorAt: superseded ? now : null,
-        errorCode: superseded ? "source_superseded" : null,
+        errorAt: cancelled ? now : null,
+        errorCode: cancelled ? outcome.errorCode : null,
         errorMessage: null,
         finishedAt: now,
         nextAttemptAt: null,
@@ -184,6 +189,82 @@ const requeueDueRetry = async ({ tx, run, now }: RequeueOptions) => {
   }
 };
 
+/**
+ * Lock what a word count reads and writes, in the order every other writer
+ * takes: the matter, the document, the version. The run comes last. The matter
+ * is held against an archive or a deletion, which read its runs.
+ *
+ * Null when the run, its document or its matter is gone.
+ */
+const lockCountedVersion = async (
+  tx: Transaction,
+  runId: SafeId<"documentProcessingRun">,
+) => {
+  const [run] = await tx
+    .select({
+      entityVersionId: documentProcessingRuns.entityVersionId,
+      organizationId: documentProcessingRuns.organizationId,
+      workspaceId: documentProcessingRuns.workspaceId,
+    })
+    .from(documentProcessingRuns)
+    .where(
+      and(
+        eq(documentProcessingRuns.id, runId),
+        inArray(documentProcessingRuns.kind, VERSION_WORD_COUNT_WORKER_KINDS),
+      ),
+    )
+    .limit(1);
+  if (run === undefined) {
+    return null;
+  }
+  const matter = await lockRunWorkspace(tx, run);
+  if (matter === null || (await lockRunDocument(tx, runId)) === null) {
+    return null;
+  }
+  const version = await withAggregateRowQuery({
+    tx,
+    aggregate: "entityVersion",
+    id: { id: run.entityVersionId, workspaceId: run.workspaceId },
+    mode: "no key update",
+    select: (lockTx) =>
+      lockTx
+        .select({
+          id: entityVersions.id,
+          workspaceId: entityVersions.workspaceId,
+        })
+        .from(entityVersions),
+  });
+  return version.status === "locked"
+    ? { matterStatus: matter.status, workspaceId: run.workspaceId }
+    : null;
+};
+
+type CountableFilesOptions = {
+  tx: Transaction;
+  run: WordCountRun;
+  matterStatus: Parameters<typeof workspaceAcceptsWrites>[0];
+};
+
+/** What the run is to compare now, or why it is not to be counted any more. */
+const readCountableFiles = async ({
+  tx,
+  run,
+  matterStatus,
+}: CountableFilesOptions): Promise<
+  | { status: "countable"; files: VersionWordCountFiles }
+  | { status: "cancelled"; errorCode: CancellationCode }
+> => {
+  if (!workspaceAcceptsWrites(matterStatus)) {
+    return { status: "cancelled", errorCode: "workspace_unavailable" };
+  }
+  const files = await readVersionWordCountFiles(tx, run);
+  return files === null ||
+    files.current.fieldId !== run.fieldId ||
+    files.current.file.sha256Hex !== run.sourceSha256Hex
+    ? { status: "cancelled", errorCode: "source_superseded" }
+    : { status: "countable", files };
+};
+
 type ClaimOptions = {
   database: RootDatabase;
   runId: SafeId<"documentProcessingRun">;
@@ -198,13 +279,13 @@ const claimWordCount = async ({
   now,
 }: ClaimOptions) =>
   await withAggregateTransaction(database, async (tx) => {
-    const document = await lockRunDocument(tx, runId);
-    if (document === null) {
+    const locked = await lockCountedVersion(tx, runId);
+    if (locked === null) {
       return null;
     }
     await requeueDueRetry({
       tx,
-      run: { id: runId, workspaceId: document.workspaceId },
+      run: { id: runId, workspaceId: locked.workspaceId },
       now,
     });
     const run = await claimDocumentProcessingAttempt({
@@ -217,36 +298,83 @@ const claimWordCount = async ({
     if (run === null) {
       return null;
     }
-    const files = await readVersionWordCountFiles(tx, run);
-    if (
-      files === null ||
-      files.current.fieldId !== run.fieldId ||
-      files.current.file.sha256Hex !== run.sourceSha256Hex
-    ) {
-      await settleRun({ tx, runId, to: "cancelled", now });
+    const source = await readCountableFiles({
+      tx,
+      run,
+      matterStatus: locked.matterStatus,
+    });
+    if (source.status === "cancelled") {
+      await settleRun({
+        tx,
+        runId,
+        outcome: { to: "cancelled", errorCode: source.errorCode },
+        now,
+      });
       return null;
     }
-    return { files, run };
+    return { files: source.files, run };
   });
+
+type CountAgainOptions = {
+  tx: Transaction;
+  run: Pick<WordCountRun, "id" | "attemptCount">;
+  now: Date;
+};
+
+/** Back to the queue with its attempt returned: the count itself went well. */
+const countAgain = async ({ tx, run, now }: CountAgainOptions) => {
+  const requeued = await transition({
+    tx,
+    spec: DOCUMENT_PROCESSING_RETRY_TRANSITIONS,
+    id: run.id,
+    options: {
+      from: ["running"],
+      to: "queued",
+      set: {
+        attemptCount: Math.max(0, run.attemptCount - 1),
+        claimedAt: null,
+        claimedBy: null,
+        nextAttemptAt: null,
+        nextDeliveryAt: null,
+        startedAt: null,
+        updatedAt: now,
+      },
+    },
+    // Counting again is worker bookkeeping; it is no user change.
+    recordTransitionAuditEvent: async () => await Promise.resolve(),
+  });
+  if (requeued.type !== "transitioned") {
+    panic("A locked word count run changed while it was requeued");
+  }
+};
 
 type StoreCountsOptions = {
   database: RootDatabase;
   run: WordCountRun;
+  /** The documents the numbers were counted from. */
+  files: VersionWordCountFiles;
   claimToken: string;
   counts: VersionDiffWordCounts;
   now: Date;
 };
 
-/** The numbers and the settled run commit together, so a replay finds both. */
+/**
+ * The numbers and the settled run commit together, so a replay finds both.
+ * Nothing was locked while the words were counted, so what they were counted
+ * from is read again first: a predecessor withdrawn meanwhile leaves another
+ * one to count against, or none.
+ */
 const storeCounts = async ({
   database,
   run,
+  files,
   claimToken,
   counts,
   now,
 }: StoreCountsOptions): Promise<void> => {
   await withAggregateTransaction(database, async (tx) => {
-    if ((await lockRunDocument(tx, run.id)) === null) {
+    const locked = await lockCountedVersion(tx, run.id);
+    if (locked === null) {
       return;
     }
     const claim = await withAggregateRowQuery({
@@ -270,8 +398,26 @@ const storeCounts = async ({
     if (claim.rows.length === 0) {
       return;
     }
+    const source = await readCountableFiles({
+      tx,
+      run,
+      matterStatus: locked.matterStatus,
+    });
+    if (source.status === "cancelled") {
+      await settleRun({
+        tx,
+        runId: run.id,
+        outcome: { to: "cancelled", errorCode: source.errorCode },
+        now,
+      });
+      return;
+    }
+    if (source.files.previous.id !== files.previous.id) {
+      await countAgain({ tx, run, now });
+      return;
+    }
     // audit: skip — derived numbers of an audited version, no user change
-    const counted = await tx
+    await tx
       .update(entityVersions)
       .set({
         diffWordsAdded: counts.wordsAdded,
@@ -281,14 +427,12 @@ const storeCounts = async ({
         and(
           eq(entityVersions.id, run.entityVersionId),
           eq(entityVersions.workspaceId, run.workspaceId),
-          isNull(entityVersions.deletedAt),
         ),
-      )
-      .returning({ id: entityVersions.id });
+      );
     await settleRun({
       tx,
       runId: run.id,
-      to: counted.length === 0 ? "cancelled" : "succeeded",
+      outcome: { to: "succeeded" },
       now,
     });
   });
@@ -335,6 +479,7 @@ export const processVersionWordCount = async ({
       await storeCounts({
         database,
         run,
+        files,
         claimToken,
         counts,
         now: now(),
@@ -407,9 +552,9 @@ const releaseLostClaims = async ({
 };
 
 /**
- * Count every version whose request is due: one the process that wrote it did
- * not get to, and one whose earlier attempt failed. One at a time, because
- * each holds two files in memory.
+ * Count every version whose request is due, new or after a failed attempt. One
+ * at a time, because each holds two files in memory; for the same reason no
+ * request is counted where its version is written.
  */
 export const countDueVersionWords = async ({
   database,
@@ -469,51 +614,4 @@ export const countDueVersionWords = async ({
     }
   }
   return { attempted, failed, moreDue: due.length === limit };
-};
-
-/**
- * Count a new version's words as soon as it is stored. Only a head start: the
- * request committed with the version, so the scheduler counts whatever this
- * process does not.
- */
-export const startVersionWordCount = (
-  entityVersionId: SafeId<"entityVersion">,
-): void => {
-  afterCommit(() => {
-    detached(async () => {
-      const started = await Result.tryPromise({
-        try: async () => {
-          const [run] = await rootDb
-            .select({ id: documentProcessingRuns.id })
-            .from(documentProcessingRuns)
-            .where(
-              and(
-                eq(documentProcessingRuns.entityVersionId, entityVersionId),
-                inArray(
-                  documentProcessingRuns.kind,
-                  VERSION_WORD_COUNT_WORKER_KINDS,
-                ),
-                eq(documentProcessingRuns.status, "queued"),
-              ),
-            )
-            .limit(1);
-          if (run === undefined) {
-            return;
-          }
-          await processVersionWordCount({
-            database: rootDb,
-            runId: run.id,
-            signal: AbortSignal.timeout(WORD_COUNT_LEASE_MS),
-          });
-        },
-        catch: (cause) => cause,
-      });
-      if (Result.isError(started)) {
-        captureError(
-          started.error,
-          handlerErrorContext("versionWordCount.start", { entityVersionId }),
-        );
-      }
-    }, "version-word-count.start");
-  });
 };

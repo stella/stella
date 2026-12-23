@@ -25,7 +25,6 @@ import {
 import { withAggregateParentBatch } from "@/api/lib/db/aggregate-lock";
 import { UPLOAD_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
-import { startVersionWordCount } from "@/api/lib/entity-versions/version-word-count";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type { WriteFileVersionResult } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -147,15 +146,10 @@ const EXTRACTION_KEY = "entityVersion.processExtraction";
 const THUMBNAIL_KEY = "entityVersion.enqueueThumbnail";
 const PDF_KEY = "entityVersion.enqueuePdfDerivative";
 
-type VersionFollowUpWork = Parameters<
-  typeof enqueuePdfDerivativeOrMarkFailed
->[0] & { versionId: SafeId<"entityVersion"> };
-
 /** Work a promoted version starts after commit; none of it blocks the upload. */
-const startVersionFollowUpWork = ({
-  versionId,
-  ...file
-}: VersionFollowUpWork) => {
+const startVersionFollowUpWork = (
+  file: Parameters<typeof enqueuePdfDerivativeOrMarkFailed>[0],
+) => {
   const { entityId, fieldId, mimeType } = file;
   detached(
     async () =>
@@ -184,7 +178,6 @@ const startVersionFollowUpWork = ({
       "entity-version.enqueue-image-thumbnail-or-mark-failed",
     );
   });
-  startVersionWordCount(versionId);
 };
 
 type DetectVersionEncryptionOptions = Pick<
@@ -389,7 +382,6 @@ export const finalizeEntityVersion = async function* ({
         organizationId,
         userId,
         workspaceId,
-        versionId: entityVersionId,
       });
       broadcastWorkspaceResourceUpdated(
         workspaceId,

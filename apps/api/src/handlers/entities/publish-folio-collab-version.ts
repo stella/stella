@@ -31,7 +31,6 @@ import type {
   PublicationSource,
 } from "@/api/lib/entity-versions/publish-folio-collab-checkpoint";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
-import { startVersionWordCount } from "@/api/lib/entity-versions/version-word-count";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { enqueuePdfDerivativeOrMarkFailed } from "@/api/lib/file-derivative-queue";
 import { scanFile } from "@/api/lib/file-scan/scan";
@@ -349,7 +348,7 @@ type StartPublicationFollowUpsOptions = {
   workspaceId: SafeId<"workspace">;
 };
 
-/** Broadcasts the new version and starts its extraction, PDF and word count. */
+/** Broadcasts the new version and starts its extraction and PDF. */
 const startPublicationFollowUps = async ({
   organizationId,
   publication,
@@ -391,7 +390,6 @@ const startPublicationFollowUps = async ({
       "publish-folio-collab-version.enqueue-pdf-derivative-or-mark-failed",
     );
   });
-  startVersionWordCount(publication.versionId);
 };
 
 const publicationRejection = (

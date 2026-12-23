@@ -314,7 +314,7 @@ export const storeOcrSearchablePdfDerivative = async ({
 type RootTransaction = Parameters<Parameters<typeof rootDb.transaction>[0]>[0];
 
 /** Workspace status fencing precedes every source and claim acquisition. */
-const lockRunWorkspace = async (
+export const lockRunWorkspace = async (
   tx: RootTransaction,
   {
     organizationId,

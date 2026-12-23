@@ -878,6 +878,14 @@ if (!databaseUrl || !runPostgresTests) {
               const outcome = await filing;
               expect(outcome.isOk() && outcome.value).toEqual(refused);
             });
+            // The version is this writer's next row, so a notice that held it
+            // while it waited for the document would end in a deadlock.
+            const [version] = await tx
+              .select({ id: entityVersions.id })
+              .from(entityVersions)
+              .where(eq(entityVersions.id, versionId))
+              .for("update");
+            expect(version?.id).toBe(versionId);
           });
         });
         const [version] = await testDb

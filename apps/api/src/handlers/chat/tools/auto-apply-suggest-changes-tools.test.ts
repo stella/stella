@@ -57,7 +57,6 @@ import {
 
 beforeEach(() => {
   broadcastMock.mockClear();
-  startVersionWordCountMock.mockClear();
   enqueueImageThumbnailOrMarkFailedMock.mockClear();
   enqueuePdfDerivativeOrMarkFailedMock.mockClear();
   flushEntitySearchRepairsMock.mockClear();
@@ -69,7 +68,6 @@ beforeEach(() => {
 const processExtractionMock = mock(async () => {});
 const enqueueImageThumbnailOrMarkFailedMock = mock(async () => {});
 const enqueuePdfDerivativeOrMarkFailedMock = mock(async () => {});
-const startVersionWordCountMock = mock(() => {});
 const broadcastMock = mock(() => {});
 const requestNativeExtractionRunMock = mock(async () => null);
 const flushEntitySearchRepairsMock = mock(async () => ({
@@ -96,7 +94,6 @@ const createVersionDependencies = {
   flushEntitySearchRepairs: flushEntitySearchRepairsMock,
   enqueuePdfDerivativeOrMarkFailed: enqueuePdfDerivativeOrMarkFailedMock,
   enqueueImageThumbnailOrMarkFailed: enqueueImageThumbnailOrMarkFailedMock,
-  startVersionWordCount: startVersionWordCountMock,
   broadcast: broadcastMock,
 } satisfies CreateEntityVersionFromBufferDependencies;
 
@@ -420,7 +417,6 @@ describe("createAutoApplySuggestChangesTools", () => {
     processExtractionMock.mockClear();
     enqueueImageThumbnailOrMarkFailedMock.mockClear();
     enqueuePdfDerivativeOrMarkFailedMock.mockClear();
-    startVersionWordCountMock.mockClear();
     broadcastMock.mockClear();
     scanFileMock.mockClear();
     fileScanResult = { verdict: "pass", findings: [] };
@@ -781,7 +777,6 @@ describe("createAutoApplySuggestChangesTools", () => {
     expect(insertedTables.length).toBeGreaterThan(0);
     // The active field's object was read, never the sibling field's.
     expect(requestKeys("GET")).toEqual([activeObjectKey]);
-    expect(startVersionWordCountMock).toHaveBeenCalledTimes(1);
     expect(processExtractionMock).toHaveBeenCalledWith(entityId, {
       filePropertyId: propertyId,
     });

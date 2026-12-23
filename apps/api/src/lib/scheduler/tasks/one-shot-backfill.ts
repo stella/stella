@@ -39,7 +39,13 @@ type OneShotBackfillBatch = (options: {
   size: number;
   runId: SchedulerTaskContext["runId"];
   signal: AbortSignal;
-}) => Promise<{ cursor: string | null; done: boolean; value: number }>;
+}) => Promise<{
+  cursor: string | null;
+  done: boolean;
+  value: number;
+  /** When an unfinished walk goes on: at once when omitted. */
+  resume?: "at-once" | "next-scheduled-run";
+}>;
 
 /** One historical backfill over a fixed set of rows, run once to its end. */
 type OneShotBackfill = {
@@ -68,7 +74,8 @@ type OneShotBackfill = {
 
 /**
  * A load-governed scheduler task that runs one batch of a backfill per run
- * and continues itself until a batch finds nothing left; then, under the
+ * and continues itself, unless a batch leaves the rest to the job's next
+ * scheduled run, until a batch finds nothing left; then, under the
  * run's lease and with that final checkpoint, it disables its one-shot job
  * and records `completed`, so a crash cannot restart the walk. A runner that
  * lost its lease records nothing and leaves the cursor to the lease holder; a
@@ -114,6 +121,9 @@ export const createOneShotBackfillTask =
     });
     // Set inside the step, so read through the object, not a narrowed local.
     const retirement = { leaseLost: false };
+    const pace: { resume: "at-once" | "next-scheduled-run" } = {
+      resume: "at-once",
+    };
     const settled = Result.flatten(
       await Result.tryPromise({
         try: async () => {
@@ -132,6 +142,7 @@ export const createOneShotBackfillTask =
                     signal,
                   });
                   if (!step.done) {
+                    pace.resume = step.resume ?? "at-once";
                     return step;
                   }
                   // audit: skip — retires the one-shot job; each batch's
@@ -199,7 +210,7 @@ export const createOneShotBackfillTask =
         ? "complete"
         : "progress",
     });
-    if (!settled.value.done && !signal.aborted) {
+    if (!settled.value.done && pace.resume === "at-once" && !signal.aborted) {
       scheduleContinuation(
         new Date(
           clock() + Math.max(CONTINUATION_DELAY_MS, settled.value.sleepMs),

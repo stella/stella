@@ -43,7 +43,6 @@ const workerState = testState.forConfig(envBase);
 
 beforeEach(() => {
   broadcastMock.mockReset();
-  startWordCountMock.mockReset();
   enqueueSearchRepairsMock.mockReset();
   flushSearchRepairsMock.mockReset();
   pdfDerivativeMock.mockReset();
@@ -61,7 +60,6 @@ const enqueueSearchRepairsMock = mock();
 const flushSearchRepairsMock = mock();
 const pdfDerivativeMock = mock();
 const thumbnailDerivativeMock = mock();
-const startWordCountMock = mock();
 const broadcastMock = mock();
 let persistenceEvents: string[] = [];
 let intentStatuses: string[] = [];
@@ -185,7 +183,6 @@ const dependencies = {
   flushEntitySearchRepairs: flushSearchRepairsMock,
   enqueuePdfDerivativeOrMarkFailed: pdfDerivativeMock,
   enqueueImageThumbnailOrMarkFailed: thumbnailDerivativeMock,
-  startVersionWordCount: startWordCountMock,
   broadcast: (workspaceId, event) => {
     void broadcastMock(workspaceId, event);
   },
@@ -221,7 +218,6 @@ describe("createEntityVersionFromBuffer", () => {
       flushSearchRepairsMock,
       pdfDerivativeMock,
       thumbnailDerivativeMock,
-      startWordCountMock,
       broadcastMock,
     ]) {
       fn.mockReset();
@@ -521,7 +517,6 @@ describe("createEntityVersionFromBuffer", () => {
     expect(processExtractionMock).not.toHaveBeenCalled();
     expect(pdfDerivativeMock).not.toHaveBeenCalled();
     expect(thumbnailDerivativeMock).not.toHaveBeenCalled();
-    expect(startWordCountMock).not.toHaveBeenCalled();
     expect(broadcastMock).not.toHaveBeenCalled();
   });
 

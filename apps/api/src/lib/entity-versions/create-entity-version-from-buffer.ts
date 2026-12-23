@@ -26,7 +26,6 @@ import {
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DocumentSource } from "@/api/lib/document-source";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
-import { startVersionWordCount } from "@/api/lib/entity-versions/version-word-count";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type {
   FileVersionWritePolicy,
@@ -111,7 +110,6 @@ export type CreateEntityVersionFromBufferDependencies = {
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
   enqueuePdfDerivativeOrMarkFailed: typeof enqueuePdfDerivativeOrMarkFailed;
   enqueueImageThumbnailOrMarkFailed: typeof enqueueImageThumbnailOrMarkFailed;
-  startVersionWordCount: typeof startVersionWordCount;
   broadcast: Parameters<typeof broadcastWorkspaceResourceUpdated>[2];
 };
 
@@ -127,7 +125,6 @@ const CREATE_ENTITY_VERSION_FROM_BUFFER_DEPENDENCIES: CreateEntityVersionFromBuf
     flushEntitySearchRepairs,
     enqueuePdfDerivativeOrMarkFailed,
     enqueueImageThumbnailOrMarkFailed,
-    startVersionWordCount,
     broadcast: undefined,
   };
 
@@ -525,7 +522,6 @@ export const createEntityVersionFromBuffer = async ({
       "create-entity-version-from-buffer.enqueue-image-thumbnail-or-mark-failed",
     );
   });
-  dependencies.startVersionWordCount(entityVersionId);
   broadcastWorkspaceResourceUpdated(
     workspaceId,
     resourceRef({ type: RESOURCE_TYPE.ENTITY, id: entityId }),
