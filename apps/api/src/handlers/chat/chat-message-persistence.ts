@@ -130,8 +130,9 @@ import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat
 type InsertMessagesProps = {
   acceptedSendMode: ChatSendMode | null;
   dataScopeExpansion?: ChatDataScopeExpansion | undefined;
+  historyRewrite: HistoryRewrite | undefined;
   threadNames?: ChatThreadNamesWrite | undefined;
-  messages: PersistableChatMessage[];
+  persistencePlan: Extract<MessagePersistencePlan, { type: "insert" }>;
   pings: ChatRunPings;
   recordAuditEvent: AuditRecorder;
   database: SafeDbOrTx;
@@ -382,11 +383,49 @@ const applyChatDataScopeReplacementOnTx = async ({
   });
 };
 
+/** What a rewrite of the thread's history does before its message is written. */
+const applyHistoryRewriteOnTx = async ({
+  historyRewrite,
+  persistencePlan,
+  recordAuditEvent,
+  threadId,
+  threadNames,
+  tx,
+  workspaceId,
+}: {
+  historyRewrite: HistoryRewrite | undefined;
+  persistencePlan: MessagePersistencePlan;
+  recordAuditEvent: AuditRecorder;
+  threadId: SafeId<"chatThread">;
+  threadNames: ChatThreadNamesWrite | undefined;
+  tx: Transaction;
+  workspaceId: SafeId<"workspace"> | null;
+}): Promise<void> => {
+  await applyChatDataScopeReplacementOnTx({
+    keepsMatters: historyRewrite?.holdsCopies === true,
+    recordAuditEvent,
+    replacement: historyRewrite?.dataScopeReplacement,
+    threadId,
+    tx,
+    workspaceId,
+  });
+  await applyThreadNamesOnTx({ names: threadNames, threadId, tx });
+  await historyRewrite?.removeMessages();
+  await reconcileChatCompactionChainOnTx({
+    deletedMessageIds:
+      historyRewrite === undefined ? [] : historyRewrite.removedMessageIds,
+    persistencePlan,
+    threadId,
+    tx,
+  });
+};
+
 const insertMessages = async ({
   acceptedSendMode,
   dataScopeExpansion,
+  historyRewrite,
   threadNames,
-  messages,
+  persistencePlan,
   pings,
   recordAuditEvent,
   database,
@@ -396,12 +435,9 @@ const insertMessages = async ({
   userId,
   workspaceId,
 }: InsertMessagesProps) => {
-  if (messages.length === 0) {
-    return Result.ok(NO_TURN_WRITES);
-  }
-
+  const { message } = persistencePlan;
   const marksUsedAnonymization = shouldMarkThreadUsedAnonymization({
-    messages,
+    messages: [message],
     sendMode: acceptedSendMode,
   });
 
@@ -430,19 +466,27 @@ const insertMessages = async ({
       tx,
       workspaceId,
     });
-    await applyThreadNamesOnTx({ names: threadNames, threadId, tx });
+    await applyHistoryRewriteOnTx({
+      historyRewrite,
+      persistencePlan,
+      recordAuditEvent,
+      threadId,
+      threadNames,
+      tx,
+      workspaceId,
+    });
     const memoryEnabled = await isThreadMemoryEnabled({ tx, threadId, userId });
-    await tx.insert(chatMessages).values(
-      messages.map((persistedMessage) => ({
-        id: persistedMessage.id,
+    await tx.insert(chatMessages).values([
+      {
+        id: message.id,
         threadId,
         workspaceId,
         userId,
-        role: persistedMessage.role,
-        content: chatMessageContentFromMessage(persistedMessage),
+        role: message.role,
+        content: chatMessageContentFromMessage(message),
         memoryExtractionEligible: memoryEnabled,
-      })),
-    );
+      },
+    ]);
     await tx
       .update(chatThreads)
       .set({
@@ -451,16 +495,13 @@ const insertMessages = async ({
       })
       .where(eq(chatThreads.id, threadId));
 
-    await recordAuditEvent(
-      tx,
-      messages.map((persistedMessage) => ({
-        action: AUDIT_ACTION.CREATE,
-        resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
-        resourceId: persistedMessage.id,
-        workspaceId,
-        metadata: { threadId, role: persistedMessage.role },
-      })),
-    );
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.CREATE,
+      resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
+      resourceId: message.id,
+      workspaceId,
+      metadata: { threadId, role: message.role },
+    });
     return await applyChatTurnWritesOnTx({
       acceptance: turnAcceptance,
       pings,
@@ -1214,8 +1255,9 @@ const runPersistMessage = async ({
     return await insertMessages({
       acceptedSendMode,
       dataScopeExpansion,
+      historyRewrite,
       threadNames,
-      messages: [persistencePlan.message],
+      persistencePlan,
       pings,
       recordAuditEvent,
       database,
@@ -1257,23 +1299,14 @@ const runPersistMessage = async ({
         tx,
         workspaceId,
       });
-      await applyChatDataScopeReplacementOnTx({
-        keepsMatters: historyRewrite?.holdsCopies === true,
+      await applyHistoryRewriteOnTx({
+        historyRewrite,
+        persistencePlan,
         recordAuditEvent,
-        replacement: historyRewrite?.dataScopeReplacement,
         threadId,
+        threadNames,
         tx,
         workspaceId,
-      });
-      await applyThreadNamesOnTx({ names: threadNames, threadId, tx });
-      await historyRewrite?.removeMessages();
-
-      await reconcileChatCompactionChainOnTx({
-        deletedMessageIds:
-          historyRewrite === undefined ? [] : historyRewrite.removedMessageIds,
-        persistencePlan,
-        threadId,
-        tx,
       });
 
       const updatedMessageId = persistencePlan.messageId;
@@ -1573,8 +1606,9 @@ const takeTurnSourceOnTx = async ({
 };
 
 /**
- * Persist a new user message, create its durable turn, and claim execution
- * before releasing the thread lock. No other sender can observe and supersede
+ * Persist the message a turn starts from (a user message, or an assistant
+ * message whose question was answered again), create its durable turn, and
+ * claim execution before releasing the thread lock. No other sender can observe and supersede
  * an accepted-but-unclaimed turn between these operations, and the history
  * the message was planned on is the thread's history when the lock is taken.
  */

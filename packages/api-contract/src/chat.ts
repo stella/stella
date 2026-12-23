@@ -6,7 +6,11 @@ import type { BrowserExtensionStatus } from "./browser-control";
 import type { ChatConsultRequest } from "./chat-consult";
 import type { DocxEditSnapshot } from "./chat-docx-suggestions";
 import type { ChatRunTarget } from "./chat-run-target";
-import type { ChatRunMode, ChatTurnIntent } from "./chat-turn-request";
+import type {
+  ChatAnswerAgain,
+  ChatRunMode,
+  ChatTurnIntent,
+} from "./chat-turn-request";
 import type { SafeId } from "./safe-id";
 
 export type ChatTurnTiming =
@@ -239,6 +243,8 @@ type ChatSendRequestBase = {
   runId: string;
   sendMode: ChatSendMode;
   threadId: SafeId<"chatThread">;
+  /** Set exactly when `turnIntent` is `answer-again`. */
+  answerAgain?: ChatAnswerAgain<SafeId<"chatMessage">>;
   turnIntent?: ChatTurnIntent;
   toolScope?: (typeof CHAT_TOOL_SCOPE)["suggestTemplateFields"];
   truncateAfterMessageId?: SafeId<"chatMessage">;

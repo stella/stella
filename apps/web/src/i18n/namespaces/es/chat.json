@@ -218,6 +218,10 @@
       "placeholder": "Su respuesta",
       "replyPlaceholder": "Responda o elija una opción arriba",
       "rerun": "Reejecutar desde aquí",
+      "rerunRefused": "No se aceptó su nueva respuesta. El chat muestra ahora lo que está guardado; inténtelo de nuevo.",
+      "rerunRefusedHistoryChanged": "El chat cambió mientras se enviaba su nueva respuesta. Ahora muestra lo que está guardado; envíe la respuesta de nuevo.",
+      "rerunRefusedTargetMissing": "Esta pregunta ya no está en el chat, así que no se puede volver a responder.",
+      "rerunRefusedTurnRunning": "No se pudo enviar su nueva respuesta porque hay otra en curso. Inténtelo de nuevo cuando termine.",
       "submit": "Enviar respuestas",
       "waitsForOthers": "A la espera de tus otras respuestas"
     },
