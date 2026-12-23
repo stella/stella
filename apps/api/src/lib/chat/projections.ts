@@ -706,7 +706,7 @@ export const READ_DOCUMENT_DEFAULT_PROJECTION = v.strictObject({
           "not_checked",
         ]),
         decisionId: v.nullable(passthroughId()),
-        consolidationId: v.nullable(passthroughId()),
+        legislationDocumentId: v.nullable(passthroughId()),
         readerPath: v.nullable(v.string()),
       }),
     ),

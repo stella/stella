@@ -333,6 +333,7 @@ type CandidateProvision = ProvisionOccurrence & {
 const provisionsIn = (
   text: string,
   preferred: readonly CaseLawJurisdiction[],
+  hasConfiguredJurisdictions: boolean,
   citedOn: (jurisdiction: AdmittedAbbreviatedJurisdiction) => string,
 ): ProvisionOccurrence[] => {
   const bySpan = new Map<string, CandidateProvision[]>();
@@ -407,15 +408,19 @@ const provisionsIn = (
   }
 
   // 2. Practice-jurisdiction-scoped abbreviated provisions: read only by the
-  //    matter's practice jurisdictions. When there are none, detect matches so
-  //    they are reported as ambiguous with no link.
+  //    matter's practice jurisdictions. When NO practice jurisdiction is
+  //    configured at all, detect CZ/SK matches so they are reported as
+  //    ambiguous with no link; when other jurisdictions (e.g. DE, AT, PL, US)
+  //    are configured, skip CZ/SK abbreviations entirely.
   const preferredNational = ADMITTED_ABBREVIATED_JURISDICTIONS.filter((code) =>
     preferred.includes(code),
   );
-  const nationalToScan =
-    preferredNational.length > 0
-      ? preferredNational
-      : ADMITTED_ABBREVIATED_JURISDICTIONS;
+  let nationalToScan: readonly AdmittedAbbreviatedJurisdiction[] = [];
+  if (preferredNational.length > 0) {
+    nationalToScan = preferredNational;
+  } else if (!hasConfiguredJurisdictions) {
+    nationalToScan = ADMITTED_ABBREVIATED_JURISDICTIONS;
+  }
   for (const jurisdiction of nationalToScan) {
     for (const {
       start,
@@ -511,7 +516,7 @@ export const extractDocumentCitations = ({
     );
     const rows = [
       ...decisionsIn(piece, preferred, usBudget),
-      ...provisionsIn(piece, preferred, citedOn),
+      ...provisionsIn(piece, preferred, jurisdictions.length > 0, citedOn),
     ].toSorted(
       (left, right) => left.start - right.start || right.end - left.end,
     );

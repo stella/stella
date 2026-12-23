@@ -212,6 +212,19 @@ describe("matter document citation occurrences", () => {
         jurisdiction: "EU",
       },
     ]);
+
+    // Explicit non-CZ/SK practice jurisdiction (e.g. DE): CZ/SK abbreviations are not scanned; EU still resolves.
+    const de = extractDocumentCitations({
+      text,
+      jurisdictions: ["DE"],
+      citedOn: FIXED_CITED_ON,
+    }).occurrences;
+    expect(de).toMatchObject([
+      {
+        kind: "provision",
+        jurisdiction: "EU",
+      },
+    ]);
   });
 
   test("a full US reporter reference retains its pin, without guessing an antecedent for Id.", () => {
