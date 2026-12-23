@@ -1047,7 +1047,7 @@ describe("the VAT of a draft's lines", () => {
       ["domestic_vat", 2100],
       ["domestic_vat", 1200],
       ["domestic_vat", 0],
-    ];
+    ] satisfies Awaited<ReturnType<typeof rates>>;
     expect(await rates(id)).toEqual(followed);
     // Net 3,750.00 + 3 x 1,000.00; VAT 787.50 + 210.00 + 120.00 + 0.
     expect(await readInvoice(id)).toMatchObject({
