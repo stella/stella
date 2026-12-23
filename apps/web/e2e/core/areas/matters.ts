@@ -29,6 +29,10 @@ const showsOnlyTask = (value: unknown, taskId: string | undefined) => {
   return page.success && page.output.items[0].id === taskId;
 };
 
+const listedMatters = v.object({
+  workspaces: v.array(v.object({ id: v.string() })),
+});
+
 export const mattersArea = {
   tags,
   required: {
@@ -258,7 +262,19 @@ export const mattersArea = {
       accepts: ({ value, targets }) =>
         showsOnlyTask(value, targets.get("taskId")) && targets.has("listId"),
     },
-    matters: { pattern: /^GET \/v1\/workspaces$/u },
+    // Counts only when the matter the journey deleted is no longer listed.
+    matters: {
+      pattern: /^GET \/v1\/workspaces$/u,
+      accepts: ({ value, targets }) => {
+        const list = v.safeParse(listedMatters, value);
+        const deleted = targets.get("workspaceId");
+        return (
+          list.success &&
+          deleted !== undefined &&
+          !list.output.workspaces.some(({ id }) => id === deleted)
+        );
+      },
+    },
     search: { pattern: /^POST \/v1\/search$/u },
     notifications: { pattern: /^GET \/v1\/notifications$/u },
     "calendar-tasks": {

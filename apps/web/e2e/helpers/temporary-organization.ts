@@ -1,6 +1,6 @@
 import type { APIRequestContext } from "@playwright/test";
 import { request as playwrightRequest } from "@playwright/test";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
@@ -31,7 +31,10 @@ export const stringField = (object: ObjectValue, key: string): string => {
   return value;
 };
 
-const deleteTemporaryUser = async (api: APIRequestContext, email: string) => {
+export const deleteTemporaryUser = async (
+  api: APIRequestContext,
+  email: string,
+) => {
   const sendOtp = await api.post(`${E2E_API_ORIGIN}/v1/me/delete/send-otp`);
   expect(
     sendOtp.ok(),
@@ -63,6 +66,8 @@ export type TemporaryOrganization = {
   organizationId: string;
   /** A new user who accepted an invitation, with the organization active. */
   addMember: (label: string, role?: InvitedRole) => Promise<APIRequestContext>;
+  /** Deletes the account of somebody `addMember` returned, before the cleanup. */
+  deleteAccount: (member: APIRequestContext) => Promise<void>;
   /** Deletes the organization with everything in it, then its users. */
   cleanup: () => Promise<void>;
   /** Removes what a failed setup left behind, then throws its error. */
@@ -175,6 +180,16 @@ export const createTemporaryOrganization = async ({
         expect(accepted.ok(), await accepted.text()).toBe(true);
         await activate(member.api, created);
         return member.api;
+      },
+      deleteAccount: async (member) => {
+        const index = users.findIndex((user) => user.api === member);
+        const user = users.at(index);
+        // The first user owns the organization and goes only with it.
+        if (index < 1 || user === undefined) {
+          panic("Only an added member's account can be deleted here");
+        }
+        await deleteTemporaryUser(user.api, user.email);
+        users.splice(index, 1);
       },
       cleanup: async () => {
         try {
