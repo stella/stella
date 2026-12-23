@@ -75,7 +75,7 @@ test(
     const createdTask = await apiPut<ApiOk<"v1/tasks/:workspaceId", "put">>(
       request,
       `/tasks/${matter.id}`,
-      { name: TASK_NAME },
+      { name: TASK_NAME, ownerUserId: member.userId },
     );
 
     const readTask = async (api = request) =>

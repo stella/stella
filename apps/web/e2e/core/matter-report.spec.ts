@@ -1,12 +1,16 @@
 import { panic } from "better-result";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import * as v from "valibot";
+
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import {
   API_REQUEST_TIMEOUT_MS,
   apiDelete,
   apiGet,
-  apiPut,
+  apiUploadDocx,
 } from "../helpers/api";
 import { plainDocumentText, readDocumentXml } from "../helpers/docx";
 import { test } from "../helpers/own-organization-test";
@@ -46,8 +50,19 @@ test(
     const matter = await createTestWorkspace(request, "portfolio-report", {
       memberUserIds: [member.userId],
     });
-    await apiPut(request, `/tasks/${matter.id}`, { name: ROW_ONE });
-    await apiPut(request, `/tasks/${matter.id}`, { name: ROW_TWO });
+    const fixtureBytes = await readFile(
+      path.resolve(import.meta.dirname, "../fixtures/simple.docx"),
+    );
+    await apiUploadDocx(request, matter.id, matter.filePropertyId, {
+      name: `${ROW_ONE}.docx`,
+      mimeType: DOCX_MIME_TYPE,
+      buffer: fixtureBytes,
+    });
+    await apiUploadDocx(request, matter.id, matter.filePropertyId, {
+      name: `${ROW_TWO}.docx`,
+      mimeType: DOCX_MIME_TYPE,
+      buffer: fixtureBytes,
+    });
 
     // Create a new table view from the matter view switcher.
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {

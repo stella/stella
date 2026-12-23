@@ -1,6 +1,4 @@
 import { panic } from "better-result";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -34,83 +32,94 @@ const createdDocumentSchema = v.object({
   fieldId: v.pipe(v.string(), v.nonEmpty()),
 });
 
+const ROOT_RELS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
 const buildStyledDocx = async () => {
-  const baseBytes = await readFile(
-    path.resolve(import.meta.dirname, "../fixtures/simple.docx"),
+  const zip = new ZipArchive();
+  zip.set(
+    "[Content_Types].xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`,
   );
-  const zip = await ZipArchive.read(baseBytes);
-  const stylesXml =
-    (await zip.entry("word/styles.xml")?.text()) ??
-    panic("Fixture DOCX is missing word/styles.xml");
-  const customStyle = [
-    `<w:style w:type="paragraph" w:customStyle="1" w:styleId="${CUSTOM_STYLE_ID}">`,
-    `<w:name w:val="Chambers Callout"/>`,
-    `<w:rPr><w:rFonts w:ascii="${CUSTOM_STYLE_FONT}" w:hAnsi="${CUSTOM_STYLE_FONT}"/><w:color w:val="1B4965"/></w:rPr>`,
-    `</w:style>`,
-  ].join("");
+  zip.set("_rels/.rels", ROOT_RELS_XML);
+  zip.set(
+    "word/_rels/document.xml.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`,
+  );
+  zip.set(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:pPr><w:pStyle w:val="${CUSTOM_STYLE_ID}"/></w:pPr><w:r><w:t>Chambers style source.</w:t></w:r></w:p>
+  </w:body>
+</w:document>`,
+  );
   zip.set(
     "word/styles.xml",
-    stylesXml.replace("</w:styles>", () => `${customStyle}</w:styles>`),
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+    <w:name w:val="Normal"/>
+  </w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="${CUSTOM_STYLE_ID}">
+    <w:name w:val="Chambers Callout"/>
+    <w:rPr><w:rFonts w:ascii="${CUSTOM_STYLE_FONT}" w:hAnsi="${CUSTOM_STYLE_FONT}"/><w:color w:val="1B4965"/></w:rPr>
+  </w:style>
+</w:styles>`,
   );
-  return Buffer.from(await zip.toUint8Array());
+  return Buffer.from(await zip.generate());
 };
 
 const buildLetterheadDocx = async () => {
-  const baseBytes = await readFile(
-    path.resolve(import.meta.dirname, "../fixtures/simple.docx"),
-  );
-  const zip = await ZipArchive.read(baseBytes);
-  const contentTypes =
-    (await zip.entry("[Content_Types].xml")?.text()) ??
-    panic("Fixture DOCX is missing [Content_Types].xml");
-  const rels =
-    (await zip.entry("word/_rels/document.xml.rels")?.text()) ??
-    panic("Fixture DOCX is missing word/_rels/document.xml.rels");
-  const documentXml =
-    (await zip.entry("word/document.xml")?.text()) ??
-    panic("Fixture DOCX is missing word/document.xml");
-
-  const headerXml = [
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`,
-    `<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`,
-    `<w:p><w:r><w:t>${LETTERHEAD_MARKER}</w:t></w:r></w:p>`,
-    `</w:hdr>`,
-  ].join("");
-  zip.set("word/header1.xml", headerXml);
+  const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
-    contentTypes.replace(
-      "</Types>",
-      `<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>`,
-    ),
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
+</Types>`,
   );
+  zip.set("_rels/.rels", ROOT_RELS_XML);
   zip.set(
     "word/_rels/document.xml.rels",
-    rels.replace(
-      "</Relationships>",
-      `<Relationship Id="rIdLetterhead1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>`,
-    ),
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdLetterhead1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
+</Relationships>`,
   );
-  const headerRef = `<w:headerReference w:type="default" r:id="rIdLetterhead1"/>`;
-  const updatedDocumentXml = documentXml.includes("<w:sectPr")
-    ? documentXml.replace(
-        /<w:sectPr([^>]*)>/u,
-        (_match, attrs: string) => `<w:sectPr${attrs}>${headerRef}`,
-      )
-    : documentXml.replace(
-        "</w:body>",
-        () => `<w:sectPr>${headerRef}</w:sectPr></w:body>`,
-      );
+  zip.set(
+    "word/header1.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p><w:r><w:t>${LETTERHEAD_MARKER}</w:t></w:r></w:p>
+</w:hdr>`,
+  );
   zip.set(
     "word/document.xml",
-    updatedDocumentXml.includes("xmlns:r=")
-      ? updatedDocumentXml
-      : updatedDocumentXml.replace(
-          "<w:document ",
-          `<w:document xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" `,
-        ),
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    <w:p><w:r><w:t>Letterhead body.</w:t></w:r></w:p>
+    <w:sectPr><w:headerReference w:type="default" r:id="rIdLetterhead1"/></w:sectPr>
+  </w:body>
+</w:document>`,
   );
-  return Buffer.from(await zip.toUint8Array());
+  return Buffer.from(await zip.generate());
 };
 
 test(
@@ -193,8 +202,9 @@ test(
     // 2. Create a new DOCX document in the matter's Files view using both style set and letterhead.
     const views = await apiGet<ViewList>(request, `/views/${matter.id}`);
     const filesView =
-      views.find((view) => view.layout.type === "filesystem") ??
-      panic("Matter has no Files view");
+      views.find(
+        (view) => "layout" in view && view.layout.type === "filesystem",
+      ) ?? panic("Matter has no Files view");
     await page.goto(`/workspaces/${matter.id}/${filesView.id}`, {
       waitUntil: "commit",
     });
@@ -278,7 +288,7 @@ test(
 
     const headerEntries = downloadedZip
       .entries()
-      .filter((entry) => /^word\/header\d+\.xml$/u.test(entry.name));
+      .filter((entry) => /^word\/header\d+\.xml$/u.test(entry.path));
     const headerTexts = await Promise.all(
       headerEntries.map(async (entry) => await entry.text()),
     );

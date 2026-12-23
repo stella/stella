@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import { randomUUID } from "node:crypto";
 
 import { CALENDAR_TASK_DATE } from "@stll/api-contract/entity-views";
 import { Temporal } from "@stll/time";
@@ -41,10 +42,16 @@ test(
         request,
         `/views/${matter.id}`,
         {
+          id: randomUUID(),
           name: "Deadlines calendar",
           layout: {
+            version: 1,
             type: "calendar",
-            datePropertyId: CALENDAR_TASK_DATE.dueDate,
+            datePropertyId: CALENDAR_TASK_DATE.DUE,
+            mode: "month",
+            filters: [],
+            sorts: [],
+            hiddenProperties: [],
           },
         },
       );
@@ -92,7 +99,9 @@ test(
         },
       );
       expect(proposed.status).toBe("proposed");
-      expect(proposed.computedDate).toBe(preview.computation.computedDate);
+      expect(proposed.computation.computedDate).toBe(
+        preview.computation.computedDate,
+      );
 
       const confirmed = await apiPost<ConfirmedDeadline>(
         request,
@@ -101,8 +110,8 @@ test(
       );
       expect(confirmed.status).toBe("confirmed");
       const taskId =
-        confirmed.taskEntityId ?? panic("Confirmed deadline created no task");
-      const computedDate = confirmed.computedDate;
+        confirmed.taskId ?? panic("Confirmed deadline created no task");
+      const computedDate = confirmed.computation.computedDate;
 
       // Assign the confirmed deadline task to the colleague in the matter UI.
       await page.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
@@ -161,11 +170,11 @@ test(
         {
           dateFrom: `${nextYear}-05-01T00:00:00.000Z`,
           dateTo: `${nextYear}-05-31T23:59:59.999Z`,
-          datePropertyIds: [CALENDAR_TASK_DATE.dueDate],
+          datePropertyIds: [CALENDAR_TASK_DATE.DUE],
         },
       );
-      const calendarItem = calendarResult.items.find(
-        (item) => item.id === taskId,
+      const calendarItem = calendarResult.tasks.find(
+        (item) => item.taskId === taskId,
       );
       expect(calendarItem).toBeDefined();
       expect(calendarItem?.dueDate?.slice(0, 10)).toBe(computedDate);
@@ -180,13 +189,13 @@ test(
         `/workspaces/${matter.id}/deadlines`,
       );
       expect(
-        storedDeadlines.items.find((item) => item.id === proposed.id),
+        storedDeadlines.deadlines.find((item) => item.id === proposed.id),
       ).toMatchObject({
         id: proposed.id,
         label: DEADLINE_LABEL,
         status: "confirmed",
-        computedDate,
-        taskEntityId: taskId,
+        computation: { computedDate },
+        taskId,
       });
     } finally {
       await deleteTestWorkspace(request, matter.id, {

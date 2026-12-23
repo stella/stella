@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { Temporal } from "@stll/time";
 
 import { CORE_WORKFLOW } from "../core/workflows";
@@ -23,7 +25,7 @@ type WorkspaceDetail = ApiOk<"v1/workspaces/:workspaceId", "get">;
 type InvoiceDetail = ApiOk<"v1/invoices/:workspaceId/:invoiceId", "get">;
 
 const SELLER_LEGAL_NAME = "Kralova a spol., advokatni kancelar, s.r.o.";
-const DOC_TYPE_OWNER = "Share Purchase Agreement";
+const DOC_TYPE_OWNER = "Escrow Agreement";
 const DOC_TYPE_ADMIN = "Settlement Deed";
 
 test(
@@ -125,14 +127,19 @@ test(
       .click(ready);
     await expect(sellerDialog).toBeHidden(ready);
 
+    let sellerProfileId = "";
     await expect
-      .poll(
-        async () =>
-          (
-            await apiGet<SellerProfiles>(request, "/seller-profiles")
-          ).items.some((profile) => profile.legalName === SELLER_LEGAL_NAME),
-        ready,
-      )
+      .poll(async () => {
+        const profiles = await apiGet<SellerProfiles>(
+          request,
+          "/seller-profiles",
+        );
+        const created = profiles.items.find(
+          (profile) => profile.legalName === SELLER_LEGAL_NAME,
+        );
+        sellerProfileId = created?.id ?? "";
+        return sellerProfileId !== "";
+      }, ready)
       .toBe(true);
 
     // 4. Document types with a second admin adding another type concurrently.
@@ -172,12 +179,8 @@ test(
       ]);
 
       await page.reload({ waitUntil: "commit" });
-      await expect(page.getByText(DOC_TYPE_OWNER, { exact: true })).toBeVisible(
-        ready,
-      );
-      await expect(page.getByText(DOC_TYPE_ADMIN, { exact: true })).toBeVisible(
-        ready,
-      );
+      await expect(page.getByDisplayValue(DOC_TYPE_OWNER)).toBeVisible(ready);
+      await expect(page.getByDisplayValue(DOC_TYPE_ADMIN)).toBeVisible(ready);
       await expect
         .poll(async () => {
           const types = await apiGet<DocumentTypes>(request, "/document-types");
@@ -234,7 +237,9 @@ test(
       request,
       `/invoices/${matter.id}/${createdInvoice.id}`,
     );
-    expect(storedInvoice.sellerLegalName).toBe(SELLER_LEGAL_NAME);
+    expect(storedInvoice.sellerProfileId).toBe(
+      sellerProfileId || panic("Missing seller profile id"),
+    );
     expect(storedInvoice.netAmount).toBe(360_000);
     expect(storedInvoice.vatAmount).toBe(75_600);
     expect(storedInvoice.totalAmount).toBe(435_600);

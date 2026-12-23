@@ -110,7 +110,9 @@ test(
 
     // Archive the matter from the matters list context menu.
     await page.goto("/workspaces", { waitUntil: "commit" });
-    const matterLink = page.getByRole("link", { name: EDITED_NAME });
+    const matterLink = page
+      .getByRole("main")
+      .getByRole("link", { name: EDITED_NAME });
     await expect(matterLink).toBeVisible(ready);
     await matterLink.click({ button: "right", ...ready });
     await page
@@ -167,7 +169,9 @@ test(
         const searched = await apiPost<SearchResult>(request, "/search", {
           query: EDITED_NAME,
         });
-        return searched.hits.some((hit) => hit.workspaceId === matter.id);
+        return searched.hits.some(
+          (hit) => "workspaceId" in hit && hit.workspaceId === matter.id,
+        );
       }, ready)
       .toBe(true);
 
@@ -189,7 +193,9 @@ test(
     await expect(
       page.getByRole("button", { name: "New matter", exact: true }),
     ).toBeVisible(ready);
-    await expect(page.getByRole("link", { name: EDITED_NAME })).toHaveCount(0);
+    await expect(
+      page.getByRole("main").getByRole("link", { name: EDITED_NAME }),
+    ).toHaveCount(0);
 
     const remaining = await apiGet<WorkspaceList>(request, "/workspaces");
     expect(
@@ -203,8 +209,9 @@ test(
         const searched = await apiPost<SearchResult>(request, "/search", {
           query: EDITED_NAME,
         });
-        return searched.hits.filter((hit) => hit.workspaceId === matter.id)
-          .length;
+        return searched.hits.filter(
+          (hit) => "workspaceId" in hit && hit.workspaceId === matter.id,
+        ).length;
       }, ready)
       .toBe(0);
 
