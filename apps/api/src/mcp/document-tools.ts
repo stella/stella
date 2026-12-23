@@ -197,6 +197,7 @@ import {
   readDocumentDefaultTextFieldSpecs,
   readDocumentDiffTextFieldSpecs,
   readDocumentVersionDetailTextFieldSpecs,
+  redactFieldContents,
 } from "./document-tools-text-fields";
 
 const PROPERTY_WRITE_METHODS = {
@@ -600,6 +601,27 @@ const loadVersionHistory = async ({
     })),
     nextCursor: page.nextCursor,
   };
+};
+
+/**
+ * A field as `read_document` returns it. The previews and conversion states of
+ * a file serve the web interface and repeat parts of the document, so no
+ * caller receives them.
+ */
+const documentFieldOutput = <TField extends { content: FieldContent }>(
+  field: TField,
+) => {
+  if (field.content.type !== "file") {
+    return { ...field, content: field.content };
+  }
+  const {
+    pdfDerivative: _pdfDerivative,
+    placeholder: _placeholder,
+    thumbnailDerivative: _thumbnailDerivative,
+    thumbnailFileId: _thumbnailFileId,
+    ...content
+  } = field.content;
+  return { ...field, content };
 };
 
 type CurrentDocumentForState = {
@@ -1195,14 +1217,18 @@ const handleReadDocumentTool: TypedMcpToolHandler<
       version: {
         ...versionMeta,
         createdAt: versionRow.createdAt.toISOString(),
-        fields: versionFields,
+        fields: versionFields.map(documentFieldOutput),
       },
     });
     const textFields = runTextFieldSpecs(
       readDocumentVersionDetailTextFieldSpecs(workspaceId),
       payload,
     );
-    return structuredEgressPlan({ payload, textFields });
+    return structuredEgressPlan({
+      payload,
+      textFields,
+      redactInAnonymized: () => redactFieldContents(payload.version.fields),
+    });
   }
 
   // Default: current version metadata + field values.
@@ -1241,7 +1267,7 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     documentId: current.entityId,
     kind: current.kind,
     name: current.name,
-    fields: current.fields,
+    fields: current.fields.map(documentFieldOutput),
     contentState: processingStates.contentState,
     searchIndexState: processingStates.searchIndexState,
     ...(versionHistory
@@ -1261,7 +1287,11 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     payload,
   );
 
-  return structuredEgressPlan({ payload, textFields });
+  return structuredEgressPlan({
+    payload,
+    textFields,
+    redactInAnonymized: () => redactFieldContents(payload.fields),
+  });
 };
 
 const saveDocumentArgsSchema = nullAsAbsent(

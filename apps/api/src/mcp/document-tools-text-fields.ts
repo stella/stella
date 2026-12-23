@@ -49,66 +49,72 @@ const listTextUnits = (values: string[]): TextUnit[] =>
     },
   }));
 
-const recordTextUnits = (
-  record: Extract<RecordResult, { kind: "one" }>["record"],
-): TextUnit[] =>
+type StoredRecord = Extract<RecordResult, { kind: "one" }>["record"];
+
+/** Stands in for a value that is left out instead of rewritten. */
+const WITHHELD_VALUE = "[WITHHELD]";
+
+/** The origin of a web address; `null` when the text is not one. */
+const webOrigin = (value: string): string | null => {
+  if (!URL.canParse(value)) {
+    return null;
+  }
+  const { origin, protocol } = new URL(value);
+  return protocol === "https:" || protocol === "http:" ? origin : null;
+};
+
+const IDENTIFIER_MIN_DIGITS = 5;
+/** Longer text is prose: there the anonymizer has the words around a number. */
+const IDENTIFIER_MAX_LENGTH = 40;
+
+/**
+ * Whether a record value can be a register, tax, birth or file number. The
+ * anonymizer recognizes most of those only by the words before them, and a
+ * record value stands alone, so any short value with enough digits counts.
+ */
+const mayBeIdentifier = (value: string): boolean =>
+  value.length <= IDENTIFIER_MAX_LENGTH &&
+  value.replaceAll(/\P{Nd}/gu, "").length >= IDENTIFIER_MIN_DIGITS;
+
+const recordTextUnits = (record: StoredRecord): TextUnit[] =>
   Object.keys(record).flatMap((key) => {
     const value = record[key];
-    return typeof value === "string"
+    return typeof value === "string" && webOrigin(value) === null
       ? [
-          {
-            read: () => value,
-            write: (next: string) => {
+          textUnit(
+            () => value,
+            (next) => {
               record[key] = next;
             },
-          },
+          ),
         ]
       : [];
   });
 
-const recordResultTextUnits = (result: RecordResult): TextUnit[] =>
-  result.kind === "one"
-    ? recordTextUnits(result.record)
-    : result.records.flatMap(recordTextUnits);
+const redactRecord = (record: StoredRecord): void => {
+  for (const [key, value] of Object.entries(record)) {
+    if (typeof value === "number" && mayBeIdentifier(String(value))) {
+      record[key] = WITHHELD_VALUE;
+    }
+    if (typeof value === "string") {
+      record[key] =
+        webOrigin(value) ?? (mayBeIdentifier(value) ? WITHHELD_VALUE : value);
+    }
+  }
+};
 
-const recordStateTextUnits = (state: RecordCellState): TextUnit[] => {
+/** Every record a cell holds: what was asked and what the source answered. */
+const recordsOf = (state: RecordCellState): StoredRecord[] => {
   switch (state.status) {
     case "input-needs-review":
-      return [
-        ...recordTextUnits(state.input),
-        ...state.issues.map((issue) =>
-          textUnit(
-            () => issue.message,
-            (value) => {
-              issue.message = value;
-            },
-          ),
-        ),
-      ];
     case "not-found":
-      return [
-        ...recordTextUnits(state.input),
-        textUnit(
-          () => state.provenance.url,
-          (value) => {
-            state.provenance.url = value;
-          },
-        ),
-      ];
+      return [state.input];
     case "resolved":
       return [
-        ...(state.input === undefined ? [] : recordTextUnits(state.input)),
-        ...(state.provenance === undefined
-          ? []
-          : [
-              textUnit(
-                () => state.provenance.url,
-                (value) => {
-                  state.provenance.url = value;
-                },
-              ),
-            ]),
-        ...recordResultTextUnits(state.result),
+        ...(state.input === undefined ? [] : [state.input]),
+        ...(state.result.kind === "one"
+          ? [state.result.record]
+          : state.result.records),
       ];
     default:
       state satisfies never;
@@ -116,10 +122,57 @@ const recordStateTextUnits = (state: RecordCellState): TextUnit[] => {
   }
 };
 
+const recordStateTextUnits = (state: RecordCellState): TextUnit[] => [
+  ...recordsOf(state).flatMap(recordTextUnits),
+  ...(state.status === "input-needs-review"
+    ? state.issues.map((issue) =>
+        textUnit(
+          () => issue.message,
+          (value) => {
+            issue.message = value;
+          },
+        ),
+      )
+    : []),
+];
+
 /**
- * Every text a cell of each column type carries. The switch is exhaustive, so
- * a new column type names its text here before it compiles; a type without
- * text says so with an empty list.
+ * Settles the values the anonymizer cannot judge, after it has run: a web
+ * address keeps its origin only, because its path and query name people and
+ * parties in forms no recognizer reads; a picture is left out; so is a record
+ * value that can be an identifier.
+ */
+export const redactFieldContents = (
+  fields: readonly EntityFieldRow[],
+): void => {
+  for (const { content } of fields) {
+    if (content.type === "person") {
+      content.image = null;
+    }
+    if (content.type === "clip") {
+      content.url = webOrigin(content.url) ?? WITHHELD_VALUE;
+    }
+    if (content.type === "record") {
+      const { state } = content;
+      for (const record of recordsOf(state)) {
+        redactRecord(record);
+      }
+      if (
+        state.status !== "input-needs-review" &&
+        state.provenance !== undefined
+      ) {
+        state.provenance.url =
+          webOrigin(state.provenance.url) ?? WITHHELD_VALUE;
+      }
+    }
+  }
+};
+
+/**
+ * Every text of a cell the anonymizer reads. The switch is exhaustive, so a
+ * new column type names its text here before it compiles; a type without text
+ * says so with an empty list. Addresses and pictures are settled by
+ * `redactFieldContents`.
  */
 const fieldContentTextUnits = (
   fields: readonly EntityFieldRow[],
@@ -140,12 +193,6 @@ const fieldContentTextUnits = (
         return listTextUnits(content.value);
       case "clip":
         return [
-          textUnit(
-            () => content.url,
-            (value) => {
-              content.url = value;
-            },
-          ),
           textUnit(
             () => content.snippet,
             (value) => {
@@ -189,13 +236,6 @@ const fieldContentTextUnits = (
             () => content.name,
             (value) => {
               content.name = value;
-            },
-          ),
-          textUnit(
-            () => content.image,
-            // A picture shows who it is however its address is worded.
-            () => {
-              content.image = null;
             },
           ),
         ];
