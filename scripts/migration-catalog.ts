@@ -5,6 +5,12 @@ import { getTableName } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
 
+import { ONLINE_LIFECYCLE } from "../apps/api/src/db/online-migration-entry";
+import {
+  ONLINE_MIGRATION_REPAIRS,
+  SETTLED_REPAIRS_STATE,
+} from "../apps/api/src/db/online-migrations";
+import { onlineStepLifecycle } from "../apps/api/src/db/online-step-lifecycle";
 import { databaseBackfillStates } from "../apps/api/src/db/schema/backfill-state";
 import { createSqlClient } from "../apps/api/src/db/sql-client";
 import { REHEARSAL_ROWS_PER_DECISION } from "../apps/api/src/scripts/seed-migration-rehearsal-plan";
@@ -25,6 +31,8 @@ const VOLATILE_DEFAULT =
   /\b(?:now|clock_timestamp|statement_timestamp|transaction_timestamp|gen_random_uuid|uuid_generate_v4|nextval)\s*\(/iu;
 const USER_SCHEMA = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'";
 
+const BACKFILL_STATES_TABLE = `public.${getTableName(databaseBackfillStates)}`;
+
 /**
  * Columns that hold what a run measured rather than what a migration decided,
  * by `schema.table`. The adaptive backfill controller stores the batch
@@ -36,12 +44,7 @@ const USER_SCHEMA = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'";
  * cannot leave a stale entry that hides nothing.
  */
 export const MEASURED_RUNTIME_COLUMNS: ReadonlyMap<string, readonly string[]> =
-  new Map([
-    [
-      `public.${getTableName(databaseBackfillStates)}`,
-      [databaseBackfillStates.batch.name],
-    ],
-  ]);
+  new Map([[BACKFILL_STATES_TABLE, [databaseBackfillStates.batch.name]]]);
 
 /**
  * A volatile default produces different values in the two disposable
@@ -60,6 +63,46 @@ export const digestColumnNames = (
     .filter(({ name }) => !measured.includes(name))
     .map(({ name }) => name)
     .toSorted();
+};
+
+const quoteLiteral = (text: string): string =>
+  `'${text.replaceAll("'", "''")}'`;
+
+/** The repairs a migrate run of this checkout records as settled. */
+const finalizedRepairNames = (): string[] =>
+  ONLINE_MIGRATION_REPAIRS.map(({ name }) => name).filter(
+    (name) =>
+      onlineStepLifecycle("repair", name) === ONLINE_LIFECYCLE.finalized,
+  );
+
+/**
+ * The jsonb a row `t` of `table` is digested as, without `excluded`.
+ *
+ * The record of settled repairs only grows: an upgraded database keeps the
+ * name of a repair its base had finalized and this checkout reopened or
+ * removed, and a clean one never records it. Its names are therefore compared
+ * among the repairs this checkout finalizes. An entry that is no name, a
+ * record that is not a list and any other row are compared as stored.
+ */
+export const digestRowExpression = (
+  table: string,
+  excluded: readonly string[],
+): string => {
+  const row =
+    excluded.length === 0
+      ? "to_jsonb(t)"
+      : `to_jsonb(t) - ARRAY[${excluded.map(quoteLiteral).join(", ")}]::text[]`;
+  if (table !== BACKFILL_STATES_TABLE) {
+    return row;
+  }
+  const finalized = finalizedRepairNames().map(quoteLiteral).join(", ");
+  return `CASE WHEN t.name = ${quoteLiteral(SETTLED_REPAIRS_STATE)} AND t.cursor IS JSON ARRAY
+    THEN jsonb_set(${row}, '{cursor}', (
+      SELECT coalesce(jsonb_agg(settled.entry ORDER BY settled.position), '[]'::jsonb)
+      FROM jsonb_array_elements(t.cursor::jsonb) WITH ORDINALITY AS settled(entry, position)
+      WHERE jsonb_typeof(settled.entry) <> 'string'
+        OR settled.entry #>> '{}' = ANY (ARRAY[${finalized}]::text[])))
+    ELSE ${row} END`;
 };
 
 export const ledgerPairs = (
@@ -221,10 +264,7 @@ const snapshotData = async (
           !selected.includes(String(column["name"])),
       )
       .map((column) => String(column["name"]));
-    const expression =
-      excluded.length === 0
-        ? "to_jsonb(t)"
-        : `to_jsonb(t) - ARRAY[${excluded.map((column) => `'${column.replaceAll("'", "''")}'`).join(", ")}]::text[]`;
+    const expression = digestRowExpression(`${schema}.${name}`, excluded);
     const digest = await queryRows(
       client,
       `
