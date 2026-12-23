@@ -94,6 +94,8 @@ export const getSearchHitExcerpt = (
     (headline ?? "").replaceAll("<mark>", "").replaceAll("</mark>", ""),
   )
     .slice(0, SEARCH_PREVIEW_EXCERPT_MAX_LENGTH)
+    // Half of a character the limit cut would match nothing.
+    .replace(/[\uD800-\uDBFF]$/u, "")
     .trim();
   return excerpt.length === 0 ? undefined : excerpt;
 };

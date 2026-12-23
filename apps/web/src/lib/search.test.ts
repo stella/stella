@@ -564,6 +564,7 @@ describe("search preview targets", () => {
     expect(getSearchHitExcerpt("o <mark>škod</mark>ě &amp; &lt;b&gt;")).toBe(
       "o škodě & <b>",
     );
+    expect(getSearchHitExcerpt(`${"a".repeat(499)}𝐀b`)).toBe("a".repeat(499));
     expect(getSearchHitExcerpt(null)).toBeUndefined();
     expect(getSearchHitExcerpt("<mark></mark>")).toBeUndefined();
   });

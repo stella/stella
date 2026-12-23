@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { toSafeId } from "@/api/lib/branded-types";
-import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { isPgStatementTimeout, pgCancellation } from "@/api/lib/pg-error";
 import {
   readSearchPreview,
   runStoredTextStatementReadOnly,
@@ -27,7 +27,6 @@ const { scopedDb } = createScopedDbMock({
         court: "Nejvyšší soud",
         ecli: null,
         identifiers: [],
-        language: "cs",
         fulltext: null,
         text_s3_key: null,
         content_hash: null,
@@ -38,34 +37,35 @@ const { scopedDb } = createScopedDbMock({
     ]),
 });
 
-const previewRunning = async (
+const readPreview = async (
   runStoredTextStatement?: (
     statement: SQL,
   ) => Promise<Record<string, unknown>[]>,
-) => {
-  const preview = (
-    await readSearchPreview(
-      {
-        query: "škody",
-        resultId: decisionId,
-        type: "case-law",
-        organizationId: toSafeId<"organization">("org_preview"),
-        userId: toSafeId<"user">("user_preview"),
-        accessibleWorkspaceIds: [],
-      },
-      scopedDb,
-      {
-        provider: "corpus-index",
-        readCaseLawText: async () =>
-          await Promise.resolve(
-            Result.ok("Žalobce se domáhal náhrady škody za vadné plnění."),
-          ),
-        ...(runStoredTextStatement === undefined
-          ? {}
-          : { runStoredTextStatement }),
-      },
-    )
-  ).unwrap();
+) =>
+  await readSearchPreview(
+    {
+      query: "škody",
+      resultId: decisionId,
+      type: "case-law",
+      organizationId: toSafeId<"organization">("org_preview"),
+      userId: toSafeId<"user">("user_preview"),
+      accessibleWorkspaceIds: [],
+    },
+    scopedDb,
+    {
+      provider: "corpus-index",
+      readCaseLawText: async () =>
+        await Promise.resolve(
+          Result.ok("Žalobce se domáhal náhrady škody za vadné plnění."),
+        ),
+      ...(runStoredTextStatement === undefined
+        ? {}
+        : { runStoredTextStatement }),
+    },
+  );
+
+const previewRunning = async (...args: Parameters<typeof readPreview>) => {
+  const preview = (await readPreview(...args)).unwrap();
   return preview === null || preview.type === "chat-messages"
     ? panic("A decision previews as text")
     : preview;
@@ -97,10 +97,9 @@ if (!databaseUrl || !runPostgres) {
       const cancelled = await Result.tryPromise(
         async () => await runStoredTextStatementReadOnly(slow),
       );
-      expect(
-        cancelled.isErr() &&
-          isPgError(cancelled.error, PG_ERROR.QUERY_CANCELED),
-      ).toBe(true);
+      expect(cancelled.isErr() && isPgStatementTimeout(cancelled.error)).toBe(
+        true,
+      );
 
       const preview = await previewRunning(
         async () => await runStoredTextStatementReadOnly(slow),
@@ -109,6 +108,26 @@ if (!databaseUrl || !runPostgres) {
       expect(preview.content).toContain("náhrady škody");
       // The cancelled transaction leaves its connection usable.
       expect((await previewRunning()).type).toBe("highlighted-html");
+    });
+
+    test("a statement cancelled by request is an error", async () => {
+      // Raised as the server words it: the reader's role may not cancel its
+      // own session, and a second session would race the deadline.
+      const cancelledByRequest = sql`DO $$ BEGIN
+        RAISE EXCEPTION 'canceling statement due to user request'
+          USING ERRCODE = 'query_canceled';
+      END $$`;
+      const cancelled = await Result.tryPromise(
+        async () => await runStoredTextStatementReadOnly(cancelledByRequest),
+      );
+      expect(cancelled.isErr() && pgCancellation(cancelled.error)).toBe(
+        "user_request",
+      );
+
+      const preview = await readPreview(
+        async () => await runStoredTextStatementReadOnly(cancelledByRequest),
+      );
+      expect(preview.isErr()).toBe(true);
     });
   });
 }

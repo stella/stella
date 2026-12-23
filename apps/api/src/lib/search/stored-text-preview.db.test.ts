@@ -1,8 +1,8 @@
 import type { PGlite } from "@electric-sql/pglite";
 /**
  * A decision's preview answers alike from its search projection and from its
- * stored text: the projection is only a faster copy, so an installation whose
- * provider keeps none shows the same words marked in the same passage.
+ * stored text where the language is parsed as the query is; from the stored
+ * text it marks the query's words in every language.
  */
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -222,37 +222,80 @@ describe("a stored text preview marks what the projection's preview marks", () =
     expect(marksOf(stored.content)).toEqual([...marks]);
   });
 
-  // Whatever a language's configuration decides, both previews mark alike.
   test.each([
-    { language: "xa", query: "skody", text: CZECH },
-    { language: "xa", query: "škody", text: CZECH },
-    { language: "en", query: "damages", text: "The court awarded damages." },
-    { language: "cs", query: "neexistuje", text: CZECH },
-    { language: "cs", query: "", text: CZECH },
-  ] as const)(
-    "$language marks $query alike",
-    async ({ language, query, text }) => {
-      const id = await seedDecision(language, text);
-      await indexDecision(id, transactionScopedDb(db), {
-        provider: "pg-fts",
-        resolveConfig: async () => FTS_CONFIGS[language],
-      });
-      const stored = await previewOf({
-        id,
-        provider: "corpus-index",
-        query,
-        storedText: text,
-      });
-      const projected = await previewOf({
-        id,
-        provider: "pg-fts",
-        query,
-        storedText: text,
-      });
-      expect(marksOf(stored.content)).toEqual(marksOf(projected.content));
-      expect(stored.content).toContain(text.slice(0, 20));
+    { query: "neexistuje", marks: [] },
+    { query: "", marks: [] },
+  ] as const)("without a match, asked for $query", async ({ marks, query }) => {
+    const id = await seedDecision("cs", CZECH);
+    await indexDecision(id, transactionScopedDb(db), {
+      provider: "pg-fts",
+      resolveConfig: async () => FTS_CONFIGS.cs,
+    });
+    const ask = { id, query, storedText: CZECH };
+    const stored = await previewOf({ ...ask, provider: "corpus-index" });
+    const projected = await previewOf({ ...ask, provider: "pg-fts" });
+    expect(marksOf(stored.content)).toEqual([...marks]);
+    expect(marksOf(projected.content)).toEqual([...marks]);
+    expect(stored.content).toContain(CZECH.slice(0, 20));
+  });
+});
+
+// The projection parses a passage by its language's settings, which the
+// locator query does not share; the stored text is parsed as the query is.
+describe("a stored text preview marks by one rule for every language", () => {
+  test.each([
+    {
+      name: "a word typed with its accents, where accents stay distinct",
+      language: "xa",
+      text: CZECH,
+      query: "škody",
+      marks: ["škody"],
     },
-  );
+    {
+      name: "a word typed without them",
+      language: "xa",
+      text: CZECH,
+      query: "skody",
+      marks: ["škody"],
+    },
+    {
+      name: "a word a stemmer would shorten",
+      language: "en",
+      text: "The court awarded damages.",
+      query: "damages",
+      marks: ["damages"],
+    },
+    {
+      name: "a word that begins longer ones",
+      language: "en",
+      text: "The court awarded Damages for the damage.",
+      query: "damage",
+      marks: ["Damages", "damage"],
+    },
+    {
+      name: "a word a language's settings leave out as too common",
+      language: "en",
+      text: "The court heard who may sue.",
+      query: "who",
+      marks: ["who"],
+    },
+  ] as const)("$name", async ({ language, marks, query, text }) => {
+    const ask = {
+      id: await seedDecision(language, null),
+      provider: "corpus-index",
+      storedText: text,
+    } as const;
+    const preview = await previewOf({ ...ask, query });
+    expect(preview.type).toBe("highlighted-html");
+    expect(marksOf(preview.content)).toEqual([...marks]);
+    // The text's own letters come back around and inside the marks: without
+    // them the preview is a piece of the unsearched text, letter for letter.
+    const unsearched = await previewOf({ ...ask, query: "" });
+    expect(unsearched.content).toEndWith(text);
+    expect(unsearched.content).toContain(
+      preview.content.replaceAll(/<\/?mark>/gu, ""),
+    );
+  });
 });
 
 test("a projection row without the decision's text does not hide the stored text", async () => {

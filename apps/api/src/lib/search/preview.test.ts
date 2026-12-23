@@ -292,7 +292,6 @@ describe("case-law preview without a search projection row", () => {
     court: "Nejvyšší soud",
     ecli: null,
     identifiers: [],
-    language: "cs",
     fulltext: null,
     text_s3_key: "case-law/text/abc",
     content_hash: "a".repeat(64),
@@ -344,20 +343,34 @@ describe("case-law preview without a search projection row", () => {
     expect(content).toContain("náhrady škody");
   });
 
+  const cancelledWith = (message: string) => async () =>
+    await Promise.reject(
+      Object.assign(new Error(message), { code: PG_ERROR.QUERY_CANCELED }),
+    );
+
   test("a search its deadline ends answers with the text's beginning", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
       readCaseLawText: async () => Result.ok("Žalobce se domáhal náhrady."),
-      runStoredTextStatement: async () =>
-        await Promise.reject(
-          Object.assign(new Error("canceling statement"), {
-            code: PG_ERROR.QUERY_CANCELED,
-          }),
-        ),
+      runStoredTextStatement: cancelledWith(
+        "canceling statement due to statement timeout",
+      ),
     });
 
     const value = preview.unwrap();
     expect(value?.type).toBe("beginning-only");
+  });
+
+  test("a search cancelled by request is an error, not a short answer", async () => {
+    answering(decisionRow);
+    const preview = await readSearchPreview(query, scopedDb, {
+      readCaseLawText: async () => Result.ok("Žalobce se domáhal náhrady."),
+      runStoredTextStatement: cancelledWith(
+        "canceling statement due to user request",
+      ),
+    });
+
+    expect(preview.isErr()).toBe(true);
   });
 
   test("any other failed search is an error", async () => {

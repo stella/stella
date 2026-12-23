@@ -117,12 +117,20 @@ describe("stored text passages", () => {
     expect(passages).toHaveLength(STORED_TEXT_PASSAGE_LIMIT);
   });
 
+  test("open with a title cut between characters", () => {
+    const { passages } = cutStoredTextPassages({
+      title: `${"a".repeat(999)}𝐀b`,
+      text: "Text.",
+    });
+    expect(passages.at(0)?.content).toBe(`${"a".repeat(999)} Text.`);
+  });
+
   test("open with the one around the search's excerpt", () => {
     const text = `${"slovo ".repeat(100_000)}předkupní (právo)  k věci${" slovo".repeat(9)}`;
     const { passages } = cutStoredTextPassages({
       title: "",
       text,
-      excerpt: "krátké … předkupní (právo) k věci",
+      excerpt: "krátké ... předkupní (právo) k věci",
     });
     expect(passages.at(0)?.content).toContain("předkupní (právo)");
     expect(passages.slice(1).map(({ content }) => content)).toEqual(

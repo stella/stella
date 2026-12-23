@@ -122,7 +122,8 @@ const wordStart = (text: string, offset: number): number => {
     : wholeCharacterOffset(text, offset);
 };
 
-const passageEnd = (text: string, limit: number): number => {
+/** Where a passage that may reach `limit` ends: after a sentence or a word. */
+export const passageEnd = (text: string, limit: number): number => {
   if (limit >= text.length) {
     return text.length;
   }
@@ -140,7 +141,7 @@ const passageEnd = (text: string, limit: number): number => {
 /** Where the text holds the excerpt, however either breaks its lines. */
 const excerptOffset = (text: string, excerpt: string): number | null => {
   const fragment = excerpt
-    .split("…")
+    .split(/…|\.{3}/u)
     .map((part) => part.trim())
     .toSorted((left, right) => right.length - left.length)
     .at(0);
@@ -183,7 +184,11 @@ export const cutStoredTextPassages = ({
   text,
   title,
 }: CutStoredTextPassagesOptions): StoredTextPassages => {
-  const heading = `${title.slice(0, SEARCH_PREVIEW_TITLE_CHARACTER_LIMIT)} `;
+  const titleEnd = wholeCharacterOffset(
+    title,
+    SEARCH_PREVIEW_TITLE_CHARACTER_LIMIT,
+  );
+  const heading = `${title.slice(0, titleEnd)} `;
   const size = STORED_TEXT_PASSAGE_CHARACTERS - heading.length;
   const contents: string[] = [];
   let end = 0;
@@ -214,13 +219,14 @@ export const cutStoredTextPassages = ({
 type StoredTextPassageJoinOptions = {
   locatorTsQuery: SQL;
   passages: readonly SearchPreviewPassage[];
-  regconfig: SQL;
-  useUnaccent: SQL;
 };
 
 /**
  * The first passage that matches the locator query, or no row, as its ordinal
- * and its index-normalized text. The folding `arabic_normalize` does in SQL
+ * and its index-normalized text. Passages are parsed as the locator query is
+ * (`buildSearchPreviewLocatorTsQuery`: 'simple', unaccented), whatever the
+ * text's language, so a word the reader typed is found as it was typed. The
+ * folding `arabic_normalize` does in SQL
  * for an indexed passage is done here by its mirror: in Postgres it costs
  * several times the parsing it prepares. `OFFSET 0` keeps the match above the
  * sort, so passages are parsed one by one and the search ends with the first
@@ -229,8 +235,6 @@ type StoredTextPassageJoinOptions = {
 export const storedTextPassageJoin = ({
   locatorTsQuery,
   passages,
-  regconfig,
-  useUnaccent,
 }: StoredTextPassageJoinOptions): SQL => sql`
   CROSS JOIN LATERAL (
     SELECT ordered_passage.ordinal, normalized_passage.content
@@ -246,13 +250,10 @@ export const storedTextPassageJoin = ({
       OFFSET 0
     ) ordered_passage
     CROSS JOIN LATERAL (
-      SELECT CASE
-        WHEN ${useUnaccent} THEN unaccent(ordered_passage.content)
-        ELSE ordered_passage.content
-      END AS content
+      SELECT unaccent(ordered_passage.content) AS content
       OFFSET 0
     ) normalized_passage
-    WHERE to_tsvector(${regconfig}, normalized_passage.content)
+    WHERE to_tsvector('simple', normalized_passage.content)
       @@ ${locatorTsQuery}
     LIMIT 1
   ) preview_passage

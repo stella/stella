@@ -4,7 +4,6 @@ import type { SQL } from "drizzle-orm";
 import { union } from "drizzle-orm/pg-core";
 
 import { mapWithConcurrency } from "@stll/concurrency";
-import type { DecisionSection } from "@stll/legal-ast/document-types";
 
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -33,6 +32,7 @@ import {
 import {
   caseLawSearchableText,
   caseLawSearchTitle,
+  sectionsToPlainText,
 } from "@/api/lib/legal-search/case-law-searchable-text";
 import { maintainsPgFtsProjection } from "@/api/lib/legal-search/pg-fts-projection";
 import { writeProjectionWithinTsvectorCeiling } from "@/api/lib/legal-search/tsvector-bounds";
@@ -255,10 +255,6 @@ type CaseLawSearchIndexDependencies = {
 const DEFAULT_DEPENDENCIES: CaseLawSearchIndexDependencies = {
   resolveConfig: resolveLocalFtsConfig,
 };
-
-const sectionsToPlainText = (
-  sections: readonly DecisionSection[] | null,
-): string => sections?.map((s) => s.text).join(" ") ?? "";
 
 /**
  * Upsert a decision into the `case_law_search_documents` table,

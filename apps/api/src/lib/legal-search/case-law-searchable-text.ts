@@ -1,3 +1,5 @@
+import type { DecisionSection } from "@stll/legal-ast/document-types";
+
 type CaseLawSearchTitleParts = { caseNumber: string; court: string };
 
 type CaseLawSearchableTextParts = CaseLawSearchTitleParts & {
@@ -24,3 +26,8 @@ export const caseLawSearchableText = ({
   text,
 }: CaseLawSearchableTextParts): string =>
   [caseNumber, ecli, ...identifiers, court, text].filter(Boolean).join(" ");
+
+/** A decision's text from its sections, for a row that holds no flat text. */
+export const sectionsToPlainText = (
+  sections: readonly DecisionSection[] | null,
+): string => sections?.map((section) => section.text).join(" ") ?? "";

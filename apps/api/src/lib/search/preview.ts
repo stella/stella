@@ -27,7 +27,7 @@ import {
 import { maintainsPgFtsProjection } from "@/api/lib/legal-search/pg-fts-projection";
 import type { LegalSearchEngine } from "@/api/lib/legal-search/types";
 import { LIMITS } from "@/api/lib/limits";
-import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { isPgStatementTimeout } from "@/api/lib/pg-error";
 import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
 import { normalizeSearchableChatMessageContent } from "@/api/lib/search/chat-search-text";
 import { chatThreadScopeSql } from "@/api/lib/search/chat-thread-scope-sql";
@@ -687,7 +687,6 @@ export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
     d.case_number,
     d.court,
     d.ecli,
-    d.language,
     ARRAY(
       SELECT identifier.value
       FROM case_law_decision_identifiers identifier
@@ -708,42 +707,31 @@ export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
 `;
 
 type StoredTextPreviewOptions = {
-  language: string | null;
   passages: readonly SearchPreviewPassage[];
   query: string;
 };
 
 /**
- * The first passage that matches, marked. The words are found and marked under
- * the decision language's own configuration, as in a projection row, so both
- * answer alike.
+ * The first passage that matches, marked. Locating and marking parse the text
+ * under one rule, the locator query's own, so the marks depend on no language
+ * setting.
  */
 const buildStoredTextPreviewQuery = ({
-  language,
   passages,
   query,
 }: StoredTextPreviewOptions): SQL => {
   const locatorTsQuery = buildSearchPreviewLocatorTsQuery(query);
-  const regconfig = sql`coalesce(clfc.regconfig, 'simple')::regconfig`;
-  const useUnaccent = sql`coalesce(clfc.use_unaccent, true)`;
   return sql`
     SELECT
       preview_passage.ordinal,
       ${previewMarkedText({
         normalizedContent: sql`preview_passage.content`,
-        regconfig,
+        regconfig: sql`'simple'::regconfig`,
         tsQuery: locatorTsQuery,
       })} AS content,
-      preview_passage.content AS normalized_source_content,
-      ${useUnaccent} AS use_unaccent
-    FROM (VALUES (${language}::text)) AS decision(language)
-    LEFT JOIN case_law_fts_configs clfc ON clfc.language = decision.language
-    ${storedTextPassageJoin({
-      locatorTsQuery,
-      passages,
-      regconfig,
-      useUnaccent,
-    })}
+      preview_passage.content AS normalized_source_content
+    FROM (VALUES (1)) AS request
+    ${storedTextPassageJoin({ locatorTsQuery, passages })}
   `;
 };
 
@@ -802,7 +790,7 @@ const readStoredTextMatch = async (
     async () => await run(buildStoredTextPreviewQuery(options)),
   );
   if (rows.isErr()) {
-    return isPgError(rows.error, PG_ERROR.QUERY_CANCELED)
+    return isPgStatementTimeout(rows.error)
       ? Result.ok({ type: "timed-out" })
       : rows;
   }
@@ -817,7 +805,7 @@ const readStoredTextMatch = async (
     content: row["content"],
     normalizedSourceContent: row["normalized_source_content"],
     sourceContent: passage?.content,
-    useUnaccent: row["use_unaccent"],
+    useUnaccent: true,
   };
   return isSearchPreviewRow(preview)
     ? Result.ok({ type: "matched", preview })
@@ -935,7 +923,6 @@ const readCaseLawDecisionPreview = async (
   });
   const match = await readStoredTextMatch(
     {
-      language: nullableText(row["language"]),
       passages,
       query: input.query,
     },
