@@ -1,0 +1,44 @@
+[
+  {
+    "tag": "@core-docx-compare",
+    "file": "apps/web/src/lib/files/upload-entity-version.logic.ts",
+    "search": "    if (delay === null || !finalizeFailureKeepsUpload(attempt.error)) {",
+    "replace": "    if (delay === null || finalizeFailureKeepsUpload(attempt.error)) {",
+    "expect": "the stored version appears after the lost reply"
+  },
+  {
+    "tag": "@core-file-organize",
+    "file": "apps/web/src/components/workspaces/copy-to-matter-dialog.tsx",
+    "search": "const targetEntityId = idsRef.current.get(key) ?? createUuid();",
+    "replace": "const targetEntityId = createUuid();",
+    "expect": "the repeated copy makes one file"
+  },
+  {
+    "tag": "@core-document-search",
+    "file": "apps/api/src/lib/search/index-entity.ts",
+    "search": "      if (plaintext) {\n        fieldTexts.push(",
+    "replace": "      if (!plaintext) {\n        fieldTexts.push(",
+    "expect": "both files are found by a word of their text"
+  },
+  {
+    "tag": "@core-pdf-sign",
+    "file": "apps/web/src/routes/_protected.workspaces/$workspaceId/-$viewId.document.page.tsx",
+    "search": "          field: latestFileFieldForProperty.id,",
+    "replace": "          field: fieldId,",
+    "expect": "the open document moves on to the signed version"
+  },
+  {
+    "tag": "@core-scan-to-text",
+    "file": "apps/api/src/lib/document-processing-queue-policy.ts",
+    "search": "  source.content.mimeType === PDF_MIME_TYPE &&",
+    "replace": "  source.content.mimeType !== PDF_MIME_TYPE &&",
+    "expect": "the scan is found by a word on its page"
+  },
+  {
+    "tag": "@core-document-translate",
+    "file": "apps/api/src/lib/document-translation/segments.ts",
+    "search": "    return `${match.openTag}${escapeXml(replacement)}${match.closeTag}`;",
+    "replace": "    return xml.slice(match.start, match.end);",
+    "expect": "the new file shows the translation"
+  }
+]
