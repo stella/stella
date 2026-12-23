@@ -75,8 +75,10 @@ const matterScopedId = createSafeId<"anonymizationBlacklistEntry">();
 
 const CREATED_AT = new Date("2026-01-02T03:04:05.000Z");
 
+type TermInput = Parameters<typeof normalizeAnonymizationBlacklistEntry>[0];
+
 type RunChangeOptions = {
-  add: Parameters<typeof normalizeAnonymizationBlacklistEntry>[0][];
+  add: TermInput[];
   remove: string[];
   by?: SafeId<"user">;
 };
@@ -267,7 +269,7 @@ test("repeating a change stores nothing twice and removes nothing more", async (
   const change = {
     add: [{ canonical: "Fresh Term", label: "organization" }],
     remove: ["Stale Term"],
-  };
+  } satisfies RunChangeOptions;
   const before = await orgWideRows(organizationId);
   const audited = await auditedEvents();
   expect(await runChange(change)).toEqual({
@@ -379,7 +381,7 @@ test("a spelling only the database matches is refused, and nothing is stored", a
 test("a change past the limit is refused whole, and a full list still takes removals", async () => {
   const limit = LIMITS.anonymizationBlacklistEntriesPerOrganization;
   const before = await orgWideRows(organizationId);
-  const filler = Array.from({ length: limit }, (_, index) => ({
+  const filler = Array.from({ length: limit }, (_, index): TermInput => ({
     canonical: `Filler ${index}`,
     label: "organization",
   }));
