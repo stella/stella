@@ -14,20 +14,6 @@
   opacity: 0;
 }
 
-/* Daylight behind the glass. */
-[data-opening-light] {
-  background: radial-gradient(
-    closest-side,
-    color-mix(in oklab, var(--info) 34%, transparent),
-    transparent
-  );
-  height: 150%;
-  inset-block-start: -25%;
-  inset-inline-start: 5%;
-  position: absolute;
-  width: 70%;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   [data-opening] {
     transition:
@@ -44,8 +30,9 @@
   [data-opening-glass] {
     animation: opening-glass 1500ms ease-out both;
   }
-  [data-opening-light] {
-    animation: opening-light 11s ease-in-out infinite alternate;
+  /* The rays drift like light behind a pane. */
+  [data-opening-glass] img {
+    animation: opening-drift 9s ease-in-out infinite alternate;
   }
   [data-opening-mark] {
     animation:
@@ -86,12 +73,15 @@
     transform: scale(1.06);
   }
 }
-@keyframes opening-light {
+/* The scale always outgrows the shift, so no edge of the rays shows. */
+@keyframes opening-drift {
   from {
-    transform: translate(-45%, 12%);
+    scale: 1.3 1.15;
+    translate: -9% 5%;
   }
   to {
-    transform: translate(45%, -8%);
+    scale: 1.3 1.15;
+    translate: 11% -4%;
   }
 }
 @keyframes opening-focus {

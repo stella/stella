@@ -9,8 +9,6 @@ import { FlutedGlass } from "@stll/ui/fluted-glass";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
 
 import { useDesktopLanguage } from "../i18n";
-import glassDark from "../shared/brand/onboarding-gradient-dark.svg";
-import glassLight from "../shared/brand/onboarding-gradient-light.svg";
 import "./opening.css";
 
 type OpeningProps = {
@@ -60,12 +58,7 @@ export const Opening = ({ leaving, onContinue }: OpeningProps) => {
         className="bg-muted absolute inset-0"
         data-opening-glass=""
       >
-        <div data-opening-light="" />
-        <FlutedGlass
-          darkSrc={glassDark}
-          lightSrc={glassLight}
-          variant="heavy"
-        />
+        <FlutedGlass variant="heavy" />
       </div>
       <div
         className="absolute inset-0 flex flex-col items-center justify-center px-12 text-center"
