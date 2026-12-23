@@ -489,6 +489,9 @@ pub fn run() {
         });
       }
 
+      #[cfg(target_os = "macos")]
+      tray::name_status_icon(&handle);
+
       // Verify the linked account's picture once per start.
       account_avatar::refresh(&handle);
 

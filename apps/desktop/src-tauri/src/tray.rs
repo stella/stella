@@ -507,6 +507,41 @@ fn refresh_once_closed(app: &AppHandle, snapshot: &AppSnapshot) {
   });
 }
 
+/// What the status icon is called. The configuration gives it as the tooltip,
+/// which is also the name Windows reads out.
+#[cfg(any(target_os = "macos", test))]
+const STATUS_ICON_NAME: &str = "stella desktop";
+
+/// Names the status icon for VoiceOver: the menu bar reads a button's own
+/// label, not its tooltip.
+#[cfg(target_os = "macos")]
+pub fn name_status_icon(app: &AppHandle) {
+  on_main_thread(app, name_status_icon_on_main_thread);
+}
+
+#[cfg(target_os = "macos")]
+#[allow(
+  clippy::disallowed_methods,
+  reason = "the tray owner: the main-thread proof keeps every native handle local"
+)]
+fn name_status_icon_on_main_thread(app: &AppHandle, _main_thread: &TrayMainThread) {
+  use objc2_app_kit::NSAccessibility as _;
+
+  let Some(tray) = app.tray_by_id("main") else {
+    return;
+  };
+  let named = tray.with_inner_tray_icon(|inner| {
+    let button = inner.ns_status_item()?.button(TrayMainThread::new()?)?;
+    button.setAccessibilityLabel(Some(&objc2_foundation::NSString::from_str(
+      STATUS_ICON_NAME,
+    )));
+    Some(())
+  });
+  if !matches!(named, Ok(Some(()))) {
+    tracing::warn!("status icon was not named");
+  }
+}
+
 /// Shows a short mark beside the status icon, or removes it.
 #[cfg_attr(
   not(dictation),
@@ -1416,6 +1451,7 @@ mod tests {
         template,
         "{platform} template flag"
       );
+      assert_eq!(tray["tooltip"], STATUS_ICON_NAME, "{platform} name");
     }
     let expected = if cfg!(target_os = "macos") {
       TEMPLATE_TRAY_ART.png

@@ -17,7 +17,8 @@
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
     },
     "trayIcon": {
-      "iconPath": "icons/32x32.png"
+      "iconPath": "icons/32x32.png",
+      "tooltip": "stella desktop"
     }
   },
   "bundle": {
