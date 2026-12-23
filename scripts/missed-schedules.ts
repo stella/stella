@@ -15,6 +15,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** GitHub switches schedules off by itself in a repository without activity. */
 const DISABLED_BY_GITHUB = "disabled_inactivity";
 
+/** The only state in which nothing is due: a person chose it. */
+const DISABLED_BY_PERSON = "disabled_manually";
+
 /** GitHub keeps the records of deleted files, also when the path is used again. */
 const DELETED = "deleted";
 
@@ -225,8 +228,12 @@ export const checkSchedules = async ({
       findings.stopped.push(name);
       continue;
     }
+    if (workflow.state === DISABLED_BY_PERSON) {
+      findings.inactive.push(name);
+      continue;
+    }
     if (workflow.state !== "active") {
-      findings.inactive.push(`${name} (${workflow.state})`);
+      findings.unknown.push(`${name} (state ${workflow.state})`);
       continue;
     }
     let due: Date | undefined;
@@ -267,6 +274,7 @@ export const checkSchedules = async ({
   return findings;
 };
 
+/** One line, as a step output is `name=value` up to the line break. */
 export const alertDetail = ({ missed, stopped, unknown }: ScheduleFindings) =>
   [
     ...(missed.length === 0 ? [] : [`Did not start: ${missed.join(", ")}`]),
@@ -274,7 +282,9 @@ export const alertDetail = ({ missed, stopped, unknown }: ScheduleFindings) =>
       ? []
       : [`Switched off by GitHub: ${stopped.join(", ")}`]),
     ...(unknown.length === 0 ? [] : [`Could not check: ${unknown.join(", ")}`]),
-  ].join(". ");
+  ]
+    .join(". ")
+    .replaceAll(/\s+/gu, " ");
 
 const githubRead =
   (script: string, repository: string) =>
@@ -325,7 +335,7 @@ if (import.meta.main) {
     detail || "Every due schedule started.",
     ...(findings.inactive.length === 0
       ? []
-      : [`Not active on GitHub: ${findings.inactive.join(", ")}`]),
+      : [`Switched off by a person: ${findings.inactive.join(", ")}`]),
   ];
   process.stdout.write(`${lines.join("\n")}\n`);
   const summary = process.env["GITHUB_STEP_SUMMARY"];

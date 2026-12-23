@@ -266,9 +266,18 @@ describe("a scheduled workflow", () => {
     });
     expect(findings).toEqual({
       ...nothing,
-      inactive: ["nightly.yml (disabled_manually)"],
+      inactive: ["nightly.yml"],
     });
     expect(alertDetail(findings)).toBe("");
+  });
+
+  test("in any other state alerts", async () => {
+    for (const state of ["disabled_fork", "paused", ""]) {
+      const findings = await check({ now: "2026-12-23T08:37:00Z", state });
+      expect(alertDetail(findings)).toBe(
+        `Could not check: nightly.yml (state ${state})`,
+      );
+    }
   });
 });
 
@@ -322,6 +331,16 @@ test("an answer that cannot be read alerts", async () => {
       "Did not start: weekly.yml (due 2026-12-23 04:17 UTC). Could not check: nightly.yml",
     );
   }
+});
+
+test("the alert text stays on one line", async () => {
+  const findings = await check({
+    crons: ["every night\nsend=false\r\n"],
+    now: "2026-12-23T08:37:00Z",
+  });
+  expect(alertDetail(findings)).toBe(
+    'Could not check: nightly.yml (no due time for "every night send=false ")',
+  );
 });
 
 test("a file answers for its own active record only", async () => {
