@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { AUDIT_PERFORMER_FILTER } from "@stll/api-contract/audit-log";
@@ -24,23 +24,21 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { DateRangeFilter } from "@/components/date-range-filter";
+import { useLogExport } from "@/components/log-export-dialog";
 import { MatterRef } from "@/components/matter-ref";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import type { MemberOption } from "@/components/member-combobox";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { useFormatter } from "@/i18n/formatting-context";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { detached } from "@/lib/detached";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { LOG_EXPORT_TIMEOUT_MS } from "@/lib/files/log-export";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView, routeRowsPhase } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp } from "@/lib/relative-time";
-import { downloadFile } from "@/lib/utils";
 import {
   ALL_PERFORMERS,
   AUDIT_LOG_PAGE_LIMIT,
@@ -199,7 +197,11 @@ export function AuditLogsPage() {
   const [filterFrom, setFilterFrom] = useState<string | null>(null);
   const [filterTo, setFilterTo] = useState<string | null>(null);
 
-  const [exporting, setExporting] = useState(false);
+  const logExport = useLogExport({
+    title: t("settings.organization.auditLogsExport"),
+    failure: t("settings.organization.auditLogsExportFailed"),
+    handlerId: "audit-log-export",
+  });
   const dateRange = toAuditLogDateRange({
     from: filterFrom,
     to: filterTo,
@@ -294,96 +296,59 @@ export function AuditLogsPage() {
     setCursors((previous) => previous.slice(0, -1));
   };
 
-  const handleExport = async () => {
-    setExporting(true);
-    const result = await Result.tryPromise({
-      try: async () => {
-        const cleanParams: Record<string, string> = {};
-        if (filterAction !== null) {
-          cleanParams["action"] = filterAction;
-        }
-        if (filteredResourceType !== undefined) {
-          cleanParams["resourceType"] = filteredResourceType;
-        }
-        if (filterPerson) {
-          cleanParams["userId"] = filterPerson.userId;
-        }
-        if (performer) {
-          cleanParams["performer"] = performer;
-        }
-        if (dateRange.from) {
-          cleanParams["from"] = dateRange.from;
-        }
-        if (dateRange.toExclusive) {
-          cleanParams["toExclusive"] = dateRange.toExclusive;
-        }
-
-        const response = await api["audit-logs"].export.get({
-          query: cleanParams,
-        });
-
-        return unwrapApiResponse(response);
-      },
-      catch: (error) => error,
-    });
-
-    setExporting(false);
-
-    if (Result.isError(result)) {
-      notifyUserError(
-        result.error,
-        APIError.is(result.error) && result.error.status === 413
-          ? t("settings.organization.auditLogsExportTooLarge")
-          : t("settings.organization.auditLogsExportFailed"),
-      );
-      return;
-    }
-
-    if (result.value) {
-      const blob = new Blob([result.value], {
-        type: "text/csv;charset=utf-8;",
-      });
-      downloadFile(blob, "audit-logs.csv");
-    }
-  };
-
   const handleExportClick = () => {
-    detached(
-      handleExport().catch((error: unknown) => {
-        getAnalytics().captureError(error, {
-          fingerprintKey: "AuditLogsPage.handleExportClick:failure",
-          scope: {
-            type: "handler",
-            handlerId: "AuditLogsPage.handleExportClick:failure",
-          },
-        });
-        notifyUserError(
-          error,
-          t("settings.organization.auditLogsExportFailed"),
-        );
-      }),
-      "settings-organization-audit-logs.export",
-    );
+    const filter = {
+      ...(filterAction === null ? {} : { action: filterAction }),
+      ...(filteredResourceType === undefined
+        ? {}
+        : { resourceType: filteredResourceType }),
+      ...(filterPerson === null ? {} : { userId: filterPerson.userId }),
+      ...(performer === undefined ? {} : { performer }),
+      ...(dateRange.from === undefined ? {} : { from: dateRange.from }),
+      ...(dateRange.toExclusive === undefined
+        ? {}
+        : { toExclusive: dateRange.toExclusive }),
+    };
+    logExport.open({
+      countRows: async (signal) =>
+        unwrapApiResponse(
+          await api["audit-logs"].export.count.get({
+            fetch: { signal },
+            query: filter,
+          }),
+        ).rowCount,
+      exportPart: async ({ cursor: after, part, signal }) =>
+        unwrapApiResponse(
+          await api["audit-logs"].export.get({
+            fetch: { signal, timeoutMs: LOG_EXPORT_TIMEOUT_MS },
+            query: {
+              ...filter,
+              ...(after === null ? {} : { cursor: after }),
+              part,
+            },
+          }),
+        ),
+    });
   };
 
   return (
     <AuditLogShell
       exportAction={
-        <Button
-          disabled={exporting || matchesNothing}
-          disabledReason={
-            exporting
-              ? t("settings.organization.auditLogsExporting")
-              : t("settings.organization.auditLogsEmpty")
-          }
-          loading={exporting}
-          onClick={handleExportClick}
-          variant="outline"
-        >
-          {exporting
-            ? t("settings.organization.auditLogsExporting")
-            : t("settings.organization.auditLogsExport")}
-        </Button>
+        <>
+          <Button
+            disabled={logExport.isOpen || matchesNothing}
+            disabledReason={
+              matchesNothing
+                ? t("settings.organization.auditLogsEmpty")
+                : t("settings.organization.auditLogsExporting")
+            }
+            onClick={handleExportClick}
+            variant="outline"
+          >
+            {t("settings.organization.auditLogsExport")}
+          </Button>
+          {logExport.dialog}
+        </>
       }
       filters={
         <AuditLogFiltersLayout>

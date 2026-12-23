@@ -12,7 +12,7 @@ import {
   useSuspenseInfiniteQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
@@ -91,6 +91,7 @@ import { DateRangeFilter } from "@/components/date-range-filter";
 import { DocumentIcon } from "@/components/document-icon";
 import { FileThumbnail } from "@/components/file-thumbnail";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { useLogExport } from "@/components/log-export-dialog";
 import { PersonMentionLabel } from "@/components/person-mention-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
@@ -100,18 +101,16 @@ import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { exportBlob } from "@/lib/files/export-blob";
 import {
   formatFullTimestamp,
   FULL_DATE_LONG_TIME_FORMAT,
   MEDIUM_DATE_SHORT_TIME_FORMAT,
 } from "@/lib/relative-time";
 import { isFileDisplayable } from "@/lib/types";
-import { downloadFile } from "@/lib/utils";
 import {
+  countOverviewActivityExport,
   DEFAULT_MATTER_ACTIVITY_FILTERS,
   exportOverviewActivity,
   MATTER_ACTIVITY_ACTIONS,
@@ -576,69 +575,46 @@ const ActivityExportMenu = ({
   workspaceId: string;
 }) => {
   const t = useTranslations();
-  const [exporting, setExporting] = useState(false);
+  const { dialog, isOpen, open } = useLogExport({
+    title: t("workspaces.activity"),
+    failure: t("workspaces.views.exportFailed"),
+    handlerId: "activity-export",
+  });
 
-  const exportActivity = async (format: "csv" | "json") => {
-    setExporting(true);
-    const result = await Result.tryPromise({
-      try: async () =>
+  const startExport = (format: "csv" | "json") =>
+    open({
+      countRows: async (signal) =>
+        await countOverviewActivityExport({ filters, signal, workspaceId }),
+      exportPart: async (request) =>
         await exportOverviewActivity({
+          ...request,
           filters,
           format,
-          signal: AbortSignal.timeout(30_000),
           workspaceId,
         }),
-      catch: (error) => error,
     });
-    setExporting(false);
-    if (Result.isError(result)) {
-      getAnalytics().captureError(result.error, {
-        fingerprintKey: "ActivityExportMenu.exportActivity:failure",
-        scope: { type: "handler", handlerId: `activity-export.${format}` },
-      });
-      notifyUserError(
-        result.error,
-        APIError.is(result.error) && result.error.status === 413
-          ? t("settings.organization.auditLogsExportTooLarge")
-          : t("workspaces.views.exportFailed"),
-      );
-      return;
-    }
-
-    downloadFile(exportBlob(format, result.value), `matter-activity.${format}`);
-  };
-
-  const startExport = (format: "csv" | "json") => {
-    detached(
-      exportActivity(format).catch((error: unknown) => {
-        getAnalytics().captureError(error, {
-          fingerprintKey: "ActivityExportMenu.startExport:failure",
-          scope: { type: "handler", handlerId: `activity-export.${format}` },
-        });
-        notifyUserError(error, t("workspaces.views.exportFailed"));
-      }),
-      "activity-panel.export",
-    );
-  };
 
   return (
-    <Menu>
-      <MenuTrigger
-        aria-label={t("common.download")}
-        disabled={exporting}
-        render={<Button size="icon-xs" variant="ghost" />}
-      >
-        <DownloadIcon />
-      </MenuTrigger>
-      <MenuPopup align="end">
-        <MenuItem onClick={() => startExport("csv")}>
-          {t("workspaces.views.exportCsv")}
-        </MenuItem>
-        <MenuItem onClick={() => startExport("json")}>
-          {t("clauses.exportAsJson")}
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
+    <>
+      <Menu>
+        <MenuTrigger
+          aria-label={t("common.download")}
+          disabled={isOpen}
+          render={<Button size="icon-xs" variant="ghost" />}
+        >
+          <DownloadIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={() => startExport("csv")}>
+            {t("workspaces.views.exportCsv")}
+          </MenuItem>
+          <MenuItem onClick={() => startExport("json")}>
+            {t("clauses.exportAsJson")}
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+      {dialog}
+    </>
   );
 };
 

@@ -1,0 +1,91 @@
+import { Result } from "better-result";
+import { describe, expect, test } from "bun:test";
+
+import { LOG_EXPORT_START, runLogExport } from "@/lib/files/log-export";
+import type { LogExportProgress } from "@/lib/files/log-export";
+
+const FILES = [
+  { downloadUrl: "/first", rowCount: 3, nextCursor: "after-first" },
+  { downloadUrl: "/second", rowCount: 2, nextCursor: null },
+];
+
+/** Answers with the files in turn; `failing` parts fail the first time. */
+const createSource = (failing: ReadonlySet<number> = new Set()) => {
+  const asked: { cursor: string | null; part: number }[] = [];
+  return {
+    asked,
+    exportPart: async ({
+      cursor,
+      part,
+    }: {
+      cursor: string | null;
+      part: number;
+    }) => {
+      const isFirstTry = !asked.some((request) => request.part === part);
+      asked.push({ cursor, part });
+      const file = FILES.at(part - 1);
+      if (file === undefined || (isFirstTry && failing.has(part))) {
+        throw new TypeError("No file");
+      }
+      return await Promise.resolve(file);
+    },
+  };
+};
+
+describe("running a log export", () => {
+  test("asks for each file once and counts every row", async () => {
+    const source = createSource();
+    const saved: string[] = [];
+    let last: LogExportProgress = LOG_EXPORT_START;
+    await runLogExport({
+      exportPart: source.exportPart,
+      from: LOG_EXPORT_START,
+      signal: new AbortController().signal,
+      onPart: ({ downloadUrl }, progress) => {
+        saved.push(downloadUrl);
+        last = progress;
+      },
+    });
+
+    expect(saved).toEqual(["/first", "/second"]);
+    expect(source.asked).toEqual([
+      { cursor: null, part: 1 },
+      { cursor: "after-first", part: 2 },
+    ]);
+    expect(last).toEqual({ rowCount: 5, files: 2, cursor: null });
+  });
+
+  test("goes on after a failure without repeating a delivered file", async () => {
+    const source = createSource(new Set([2]));
+    const saved: string[] = [];
+    let last: LogExportProgress = LOG_EXPORT_START;
+    const run = async () =>
+      await runLogExport({
+        exportPart: source.exportPart,
+        from: last,
+        signal: new AbortController().signal,
+        onPart: ({ downloadUrl }, progress) => {
+          saved.push(downloadUrl);
+          last = progress;
+        },
+      });
+
+    const failed = await Result.tryPromise(run);
+    expect(failed.isErr()).toBe(true);
+    expect(last).toEqual({ rowCount: 3, files: 1, cursor: "after-first" });
+    await run();
+    expect(saved).toEqual(["/first", "/second"]);
+  });
+
+  test("a closed export asks for nothing more", async () => {
+    const source = createSource();
+    const controller = new AbortController();
+    await runLogExport({
+      exportPart: source.exportPart,
+      from: LOG_EXPORT_START,
+      signal: controller.signal,
+      onPart: () => controller.abort(),
+    });
+    expect(source.asked).toEqual([{ cursor: null, part: 1 }]);
+  });
+});

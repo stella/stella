@@ -22,9 +22,10 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { downloadApiFile } from "@/lib/files/download-api-file";
 import { toSafeId } from "@/lib/safe-id";
 
-import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
+import { PRODUCT_NAMES } from "./invoice-download";
 import { MonthlyReportDialog } from "./monthly-report-dialog";
 
 /** The formats the export endpoint accepts. */
@@ -102,7 +103,7 @@ export const InvoiceExportMenu = ({
           },
           { headers: { "Accept-Language": messageLocale } },
         );
-      downloadInvoiceFile(unwrapApiResponse(response).downloadUrl);
+      downloadApiFile(unwrapApiResponse(response).downloadUrl);
     },
     onError: (error, format) => {
       analytics.captureError(error, {

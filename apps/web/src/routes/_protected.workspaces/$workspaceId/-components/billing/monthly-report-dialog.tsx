@@ -64,11 +64,12 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { downloadApiFile } from "@/lib/files/download-api-file";
 import { appToday } from "@/lib/local-iso-date";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
+import { PRODUCT_NAMES } from "./invoice-download";
 
 export const MonthlyReportDialog = ({ onClose }: { onClose: () => void }) => {
   const { id: userId, activeOrganizationId: organizationId } =
@@ -309,7 +310,7 @@ const MonthlyReport = ({
                   revision: report.data.revision,
                   format,
                 },
-                { onSuccess: downloadInvoiceFile },
+                { onSuccess: downloadApiFile },
               )
             }
           >

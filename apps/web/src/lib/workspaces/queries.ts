@@ -7,6 +7,7 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { LOG_EXPORT_TIMEOUT_MS } from "@/lib/files/log-export";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import {
   fetchWorkspaceNavigationPage,
@@ -73,24 +74,51 @@ export type MatterActivityItem = Awaited<
   ReturnType<typeof readOverviewActivity>
 >["items"][number];
 
-export const exportOverviewActivity = async ({
+export const countOverviewActivityExport = async ({
   filters,
-  format,
   signal,
   workspaceId,
 }: {
   filters: MatterActivityFilters;
-  format: "csv" | "json";
-  signal?: AbortSignal;
+  signal: AbortSignal;
   workspaceId: string;
 }) => {
   const response = await api
     .workspaces({ workspaceId })
+    .overview.activity.export.count.get({
+      fetch: { signal },
+      query: toMatterActivityQuery(filters),
+    });
+  return unwrapApiResponse(response).rowCount;
+};
+
+type ExportOverviewActivityOptions = {
+  /** Where the file before this one ended, or null for the first. */
+  cursor: string | null;
+  filters: MatterActivityFilters;
+  format: "csv" | "json";
+  part: number;
+  signal: AbortSignal;
+  workspaceId: string;
+};
+
+export const exportOverviewActivity = async ({
+  cursor,
+  filters,
+  format,
+  part,
+  signal,
+  workspaceId,
+}: ExportOverviewActivityOptions) => {
+  const response = await api
+    .workspaces({ workspaceId })
     .overview.activity.export.get({
-      ...(signal ? { fetch: { signal } } : {}),
+      fetch: { signal, timeoutMs: LOG_EXPORT_TIMEOUT_MS },
       query: {
         ...toMatterActivityQuery(filters),
+        ...(cursor === null ? {} : { cursor }),
         format,
+        part,
       },
     });
   return unwrapApiResponse(response);
