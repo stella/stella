@@ -955,6 +955,7 @@
       "@stll/chat-limits",
       "@stll/citations",
       "@stll/collab",
+      "@stll/concurrency",
       "@stll/conditions",
       "@stll/country-codes",
       "@stll/decision-reader",
