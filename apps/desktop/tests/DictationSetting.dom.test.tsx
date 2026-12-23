@@ -156,7 +156,7 @@ test.each([
       (command) => (command === "dictation_get_snapshot" ? reply : undefined),
     );
     expect((await findByRole("alert")).textContent).toBe(
-      defaultMessages.settings.errorReadState,
+      defaultMessages.dictation.settingsUnread,
     );
 
     reply = ENABLED_SNAPSHOT;
@@ -1546,7 +1546,7 @@ test("a page that cannot hear of changes stays failed when the window gets the f
     }
     return undefined;
   });
-  const failed = defaultMessages.settings.errorReadState;
+  const failed = defaultMessages.dictation.settingsUnread;
   await waitFor(() => {
     expect(view.getByText(failed)).toBeTruthy();
   });
