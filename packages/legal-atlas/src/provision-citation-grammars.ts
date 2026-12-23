@@ -624,16 +624,19 @@ const compileNumberedList = (
   };
 };
 
+/** The number of `12` and of `12a`; null for a letter. */
+const leadingNumber = (value: string | null | undefined): number | null =>
+  parseIntegerToken(/^\d+/u.exec(value ?? "")?.at(0)).unwrapOr(null);
+
 /** Whether a range runs down (`§ 312 do 15`), so its end is no provision. */
 const isDescending = (
   from: ChainElement,
   to: ChainElement,
   level: number,
 ): boolean => {
-  const [start, end] = [from.values[level], to.values[level]].map((value) =>
-    Number.parseInt(value ?? "", 10),
-  );
-  return start !== undefined && end !== undefined && end < start;
+  const start = leadingNumber(from.values[level]);
+  const end = leadingNumber(to.values[level]);
+  return start !== null && end !== null && end < start;
 };
 
 const deepestNamed = (values: readonly (string | null)[]): number => {

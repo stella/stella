@@ -75,6 +75,7 @@ import {
   statedTargetFields,
   type WordedLink,
 } from "./stated-citations";
+import { type OffsetSpan, outsideSpans } from "./text-spans";
 
 export const LIBRARY_CITATION_EXTRACTOR_VERSION = 7;
 
@@ -458,11 +459,18 @@ type ProvisionActReference = ReturnType<
   typeof readProvisionActContexts
 >[number];
 
+type ReadReferences = {
+  /** In reading order. */
+  references: readonly ProvisionActReference[];
+  /** The same by offset: every citation of a long text looks its own up. */
+  byStart: ReadonlyMap<number, ProvisionActReference>;
+};
+
 type GazetteTargetOptions = {
   match: ReturnType<typeof locateGazetteCitations>[number];
   text: string;
   citedOn: string;
-  contextsIn: (profile: AdmittedProfile) => readonly ProvisionActReference[];
+  contextsIn: (profile: AdmittedProfile) => ReadReferences;
 };
 
 /** The provision a gazette number is cited for, and where the citation starts. */
@@ -491,9 +499,7 @@ const gazetteTargetOf = ({
     windowText.lastIndexOf("§"),
     windowText.toLowerCase().lastIndexOf("čl."),
   );
-  const reference = contextsIn(profile).find(
-    ({ start }) => start === windowStart + localStart,
-  );
+  const reference = contextsIn(profile).byStart.get(windowStart + localStart);
   // Another reference or act before this one leaves the window ambiguous. One
   // printed directly before the number is cited from it whatever precedes it.
   const isDirect = reference?.actNumberStart === match.start;
@@ -535,18 +541,16 @@ const listedOccurrences = ({
   const jurisdiction =
     admittedJurisdictionOf(act.jurisdiction) ??
     panic("A list was read in a jurisdiction without a profile");
-  const references = contextsIn(ADMITTED_PROVISION_PROFILES[jurisdiction]);
-  const referenceAt = (at: number) =>
-    references.find(({ start }) => start === at);
+  const { byStart } = contextsIn(ADMITTED_PROVISION_PROFILES[jurisdiction]);
   const labelOf = ({ start, end }: LocatedListedProvision) => {
-    const reference = referenceAt(start);
+    const reference = byStart.get(start);
     return reference?.end === end ? reference.text : undefined;
   };
   const [first] = provisions;
   // An act named before the list may be the one its items belong to; only the
   // provision printed at the number is certain then.
   const isGoverned =
-    first !== undefined && referenceAt(first.start)?.followsAct === true;
+    first !== undefined && byStart.get(first.start)?.followsAct === true;
   const last = provisions.at(-1);
   return provisions
     .filter((provision) => !isGoverned || provision === last)
@@ -613,7 +617,7 @@ const extractStatuteOccurrencesFromPiece = ({
   citingJurisdiction: AdmittedProvisionJurisdiction | null;
 }): PendingStatuteOccurrence[] => {
   const results: PendingStatuteOccurrence[] = [];
-  const explicitSpans: { start: number; end: number }[] = [];
+  const explicitSpans: OffsetSpan[] = [];
 
   const addProvision = ({
     start,
@@ -710,22 +714,25 @@ const extractStatuteOccurrencesFromPiece = ({
   // 1. Explicit gazette citations (e.g. "§ 1729 odst. 1 zák. č. 89/2012 Sb.")
   const scopeAct =
     piece.scopeActEli === null ? null : nationalActFromEli(piece.scopeActEli);
-  const contextsByProfile = new Map<
-    AdmittedProfile,
-    ReturnType<typeof readProvisionActContexts>
-  >();
+  const contextsByProfile = new Map<AdmittedProfile, ReadReferences>();
   const contextsIn = (profile: AdmittedProfile) => {
     const known = contextsByProfile.get(profile);
     if (known !== undefined) {
       return known;
     }
-    const contexts = readProvisionActContexts({
+    const references = readProvisionActContexts({
       text: piece.text,
       evidence: piece.evidence,
       profile,
       scope: scopeAct?.work ?? null,
       citedOn,
     });
+    const contexts = {
+      references,
+      byStart: new Map(
+        references.map((reference) => [reference.start, reference]),
+      ),
+    };
     contextsByProfile.set(profile, contexts);
     return contexts;
   };
@@ -765,17 +772,11 @@ const extractStatuteOccurrencesFromPiece = ({
   if (jurisdiction === null) {
     return results;
   }
-  for (const reference of contextsIn(
-    ADMITTED_PROVISION_PROFILES[jurisdiction],
+  for (const reference of outsideSpans(
+    contextsIn(ADMITTED_PROVISION_PROFILES[jurisdiction]).references,
+    explicitSpans,
   )) {
     const { start, end, text, context } = reference;
-    if (
-      explicitSpans.some((span) =>
-        rangesOverlap(start, end, span.start, span.end),
-      )
-    ) {
-      continue;
-    }
     const target: StatuteTarget =
       scopeAct === null
         ? { type: "unknown_act" }
