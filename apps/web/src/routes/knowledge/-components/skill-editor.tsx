@@ -123,6 +123,7 @@ import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
+import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
 
 import { SkillBlindTests } from "./skill-blind-tests/skill-blind-tests";
 import { SkillDetailPending } from "./skill-detail.pending";
@@ -790,7 +791,7 @@ export function SkillEditor({
 
   const text = useSkillText(skillId);
   const { owner } = text;
-  const { changes, detail, state } = useSkillView({
+  const { changes, detail, missing, state } = useSkillView({
     lookAtDraft: isActive(draftView),
     skillId,
   });
@@ -1669,6 +1670,10 @@ export function SkillEditor({
       />
     );
 
+  if (missing !== null) {
+    return <ToolEntryNotFound />;
+  }
+
   if (detail.isPending) {
     return <SkillDetailPending />;
   }
@@ -1715,7 +1720,7 @@ export function SkillEditor({
           icon={detail.data.icon}
           skill={detail.data}
           invocation={invocation}
-          name={
+          name={canEditContent ? (
             <Input
               aria-label={t("common.name")}
               autoFocus={naming}
@@ -1724,10 +1729,9 @@ export function SkillEditor({
               onChange={(event) =>
                 typeDetail("name", event.currentTarget.value)
               }
-              readOnly={!canEditContent}
               value={name}
             />
-          }
+          ) : <bdi>{name}</bdi>}
           onChangeCommand={(next) => {
             setCommandError(null);
             typeDetail("command", next);

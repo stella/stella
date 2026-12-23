@@ -10,6 +10,8 @@ import type { SkillIconName } from "@stll/ui/skill-icon";
 import { SkillMark } from "@stll/ui/skill-mark";
 import { cn } from "@stll/ui/utils";
 
+import { SkillAccess } from "@/components/skill-access";
+
 import { SkillAvailabilitySummary } from "./skill-availability-field";
 import { SkillExportMenu } from "./skill-export-menu";
 import { SkillIconPicker } from "./skill-icon-picker";
@@ -117,32 +119,32 @@ export const SkillSettingsPanel = ({
             }
             title={tSettings("command")}
           >
-            <SkillCommandInput
+            {canEditContent ? <SkillCommandInput
               invalid={commandError !== null}
               onBlur={onCommitCommand}
               onChange={onChangeCommand}
-              readOnly={!canEditContent}
+              readOnly={false}
               value={command}
-            />
+            /> : <bdi>{command}</bdi>}
           </SettingsRow>
           <SettingsRow
             description={t(SKILL_INVOCATION_HELP[invocation])}
             title={t("common.whenToUse")}
           >
-            <SkillInvocationSelect
-              disabled={!canEditContent || saving}
+            {canEditContent ? <SkillInvocationSelect
+              disabled={saving}
               onChange={onChangeInvocation}
               value={invocation}
-            />
+            /> : <span>{tSettings(invocation)}</span>}
           </SettingsRow>
         </SettingsSection>
         <SettingsSection>
-          <SettingsRow
+          {scope === "team" ? <SkillAccess skillId={skillId} /> : <SettingsRow
             description={tSettings("whoFixed")}
             title={tSettings("who")}
           >
             <span className="text-sm">{audience}</span>
-          </SettingsRow>
+          </SettingsRow>}
           <SettingsRow
             description={tSkills("availabilityFixedHelp")}
             title={tSkills("availabilityLabel")}
@@ -150,7 +152,6 @@ export const SkillSettingsPanel = ({
             <SkillAvailabilitySummary
               boundClientId={boundClientId}
               boundWorkspaceId={boundWorkspaceId}
-              scope={scope}
             />
           </SettingsRow>
         </SettingsSection>

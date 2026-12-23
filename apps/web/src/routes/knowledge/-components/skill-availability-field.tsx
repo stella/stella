@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { BidiText } from "@stll/ui/bidi-text";
 import { Label } from "@stll/ui/label";
 import {
   Select,
@@ -38,8 +37,8 @@ type SkillAvailabilityFieldProps = {
 };
 
 /**
- * Where a new skill can be used: everywhere its scope reaches, one matter, or
- * one client's matters (admins and owners only). Fixed once the skill exists.
+ * Where a new skill can be used: in all matters, one matter, or one client's
+ * matters (admins and owners only). Fixed once the skill exists.
  */
 export const SkillAvailabilityField = ({
   availability,
@@ -58,9 +57,7 @@ export const SkillAvailabilityField = ({
   const optionLabel = (option: SkillAvailability) => {
     switch (option) {
       case "everywhere":
-        return scope === "team"
-          ? tSkills("availabilityOrganization")
-          : t("knowledge.skills.form.scopePrivate");
+        return t("inspector.matterPicker.allMatters");
       case "matter":
         return tSkills("availabilityMatter");
       case "client":
@@ -164,7 +161,6 @@ export const SkillAvailabilityField = ({
 type SkillAvailabilitySummaryProps = {
   boundClientId: string | null;
   boundWorkspaceId: string | null;
-  scope: SkillScope;
 };
 
 /**
@@ -177,7 +173,6 @@ type SkillAvailabilitySummaryProps = {
 export const SkillAvailabilitySummary = ({
   boundClientId,
   boundWorkspaceId,
-  scope,
 }: SkillAvailabilitySummaryProps) => {
   const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
@@ -216,9 +211,7 @@ export const SkillAvailabilitySummary = ({
     if (boundClientId !== null) {
       return clientName ?? tSkills("availabilityClient");
     }
-    return scope === "team"
-      ? tSkills("availabilityOrganization")
-      : t("knowledge.skills.form.scopePrivate");
+    return t("inspector.matterPicker.allMatters");
   })();
 
   return (

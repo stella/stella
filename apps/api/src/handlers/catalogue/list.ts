@@ -118,10 +118,11 @@ type CatalogueEntryResponse = LoadedCatalogueEntry extends infer Entry
          * uninstall via `backendSlug` so they don't need a handle here.
          */
         installedSkillId: string | null;
+        /** Skill id for a caller who may change the skill, if not delete it. */
+        editableSkillId: string | null;
         /**
-         * Skill id that is safe to pass as active chat context. This is
-         * separate from `installedSkillId`, which is an edit/delete handle
-         * and is intentionally null for member-visible team skills.
+         * Skill id that is safe to pass as active chat context, also for a
+         * caller who may neither change nor delete the skill.
          */
         chatSkillId: string | null;
         installedConnectorSlug: string | null;
@@ -425,6 +426,10 @@ const listCatalogue = createSafeRootHandler(
         entry.kind === "skill" && installState === "installed"
           ? (skillHandles.installedSkillIdBySlug.get(entry.slug) ?? null)
           : null;
+      const editableSkillId =
+        entry.kind === "skill" && installState === "installed"
+          ? (skillHandles.editableSkillIdBySlug.get(entry.slug) ?? null)
+          : null;
       const chatSkillId =
         entry.kind === "skill" && installState === "installed"
           ? (skillHandles.chatSkillIdBySlug.get(entry.slug) ?? null)
@@ -452,6 +457,7 @@ const listCatalogue = createSafeRootHandler(
           installState !== "unavailable" && recommendedSlugs.has(entry.slug),
         installState,
         installedSkillId,
+        editableSkillId,
         chatSkillId,
         installedConnectorSlug,
         enabled,
@@ -589,6 +595,7 @@ const buildCustomMcpCatalogueEntry = (
     isRecommendedForOrg: false,
     installState: "installed",
     installedSkillId: null,
+    editableSkillId: null,
     chatSkillId: null,
     installedConnectorSlug: connector.slug,
     enabled: null,
@@ -713,6 +720,9 @@ const buildCustomSkillCatalogueEntry = ({
   isRecommendedForOrg: false,
   installState: "installed",
   installedSkillId: mayWriteSkill({ memberRole, skill, write: "delete" })
+    ? skill.id
+    : null,
+  editableSkillId: mayWriteSkill({ memberRole, skill, write: "edit" })
     ? skill.id
     : null,
   chatSkillId: canOpenPublishedSkillChat({ memberRole, skill, userId })
