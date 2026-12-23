@@ -24,6 +24,7 @@ import {
   type CorpusProjectionCanonicalInvalid,
   groupCaseLawIdentifiersByDecision,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
+import { readCaseLawCourtSentences } from "@/api/lib/legal-search/corpus-index-projection-court-sentences";
 import type {
   CaseLawProjectionInput,
   CorpusIndexProjectionInput,
@@ -419,6 +420,13 @@ const readCaseLawMaterials = async ({
       jurisdiction,
     })),
   );
+  const courtSentencesByDecision = await readCaseLawCourtSentences(
+    tx,
+    rows.map(({ documentId, jurisdiction }) => ({
+      id: documentId,
+      jurisdiction,
+    })),
+  );
   const vacatedByJurisdiction = await readCaseLawJurisdictionVacatedTx(
     tx,
     rows.map(({ jurisdiction }) => jurisdiction),
@@ -447,6 +455,11 @@ const readCaseLawMaterials = async ({
                 `Corpus projection material lost identifiers: ${row.documentId}`,
               ),
             vacatedFrom: vacatedByJurisdiction.get(row.jurisdiction) ?? null,
+            courtSentences:
+              courtSentencesByDecision.get(row.documentId) ??
+              panic(
+                `Corpus projection material lost court sentences: ${row.documentId}`,
+              ),
             provisionKeys:
               provisionKeysByDecision.get(row.documentId) ??
               panic(

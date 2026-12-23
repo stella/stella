@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract";
 import { RATE_TABLE_SCOPES } from "@stll/api-contract/billing";
 import { moneySchema } from "@stll/api-contract/billing-money";
+import { COURT_SENTENCE_KINDS } from "@stll/api-contract/case-law-court-sentences";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import type { DoctrineTreatment } from "@stll/api-contract/case-law-doctrine";
 import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction-warnings";
@@ -2171,6 +2172,23 @@ const caseLawDecisionProjection = v.strictObject({
       citedBy: directionBasisProjection,
       cites: directionBasisProjection,
     }),
+  ),
+  // The court's own legal sentences about the decision, published apart from
+  // it under the source named here. Never text of the decision.
+  courtLegalSentences: v.optional(
+    v.array(
+      v.strictObject({
+        source: v.string(),
+        source_url: v.optional(publicUrl()),
+        sentences: v.array(
+          v.strictObject({
+            kind: v.picklist(COURT_SENTENCE_KINDS),
+            text: v.string(),
+          }),
+        ),
+        keywords: v.array(v.string()),
+      }),
+    ),
   ),
 });
 

@@ -68,6 +68,7 @@ const CASE_LAW_INPUT = {
   redacted: false,
   listingOnly: false,
   retired: false,
+  courtSentences: [],
   provisionKeys: [],
   rankingSignals: {
     citationAuthorityBucket: 0,
@@ -624,6 +625,30 @@ test("v7 writes a headnote and a classification to their own fields", () => {
   // field it could not fill is a field it does not emit.
   expect("headnote_stem" in (document ?? {})).toBe(true);
   expect("keywords_stem" in (document ?? {})).toBe(false);
+});
+
+test("a court's own sentences are searched as the headnote, never as the text", () => {
+  const documentOf = (courtSentences: string[], legalSentence?: string) =>
+    buildCaseLawProjectionDocuments({
+      manifest: CORPUS_INDEX_MANIFESTS.case_law_v7,
+      input: {
+        ...CASE_LAW_INPUT,
+        metadata: legalSentence === undefined ? {} : { legalSentence },
+        courtSentences,
+      },
+      payload: { text: "Odůvodnění", ast: null },
+      revision: REVISION,
+      projectionEpoch: 1n,
+    }).at(0);
+
+  expect(documentOf(["First.", "Second."])).toMatchObject({
+    headnote: "First.\n\nSecond.",
+    text: "Odůvodnění",
+  });
+  expect(documentOf(["First.", "Second."], "First.")).toMatchObject({
+    headnote: "First.\n\nSecond.",
+  });
+  expect("headnote" in (documentOf([]) ?? {})).toBe(false);
 });
 
 test("v6 prefers a marked apparatus paragraph to a metadata key", () => {
@@ -1359,6 +1384,7 @@ test("a key set at the cap fits a passage and one past it is refused", () => {
       manifest: CORPUS_INDEX_MANIFESTS.case_law_v9,
       input: {
         ...DATED_CASE_LAW_INPUT,
+        courtSentences: [],
         provisionKeys: [...atCap, "one past the cap"],
       },
       payload: { text: "Právní věta", ast: null },

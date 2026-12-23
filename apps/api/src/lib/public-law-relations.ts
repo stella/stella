@@ -23,6 +23,7 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   caseLawWithdrawalStatus: "case_law_withdrawal_status",
   caseLawVisibilityRevision: "case_law_visibility_revision",
   caseLawCorpusTombstones: "case_law_corpus_tombstones",
+  caseLawCourtSentences: "case_law_court_sentences",
   caseLawCourtDirectoryRanks: "case_law_court_directory_ranks",
   caseLawCourtWeights: "case_law_court_weights",
   caseLawCoverageSlices: "case_law_coverage_slices",
@@ -301,9 +302,8 @@ export const CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION = {
 } as const satisfies PublicLawColumnGrantsByRelation;
 
 /**
- * Expansion release: permit a court's own legal sentences and keywords for a
- * decision, before a later release creates and grants the view and its reader
- * requires it. This release neither grants the columns nor reads them.
+ * A court's own legal sentences and keywords for a decision, permitted by the
+ * release before the one that creates, grants and requires the view.
  */
 export const CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION = {
   case_law_court_sentences: {
@@ -657,7 +657,6 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   },
   ...CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
   ...CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
-  ...CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION,
   // The judges a decision names. `name_key` is the roster join and is not
   // read by the projection, which renders the printed name.
   case_law_decision_judges: {
@@ -695,6 +694,18 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   } satisfies Record<
     | keyof typeof COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION.case_law_collection_bodies
     | keyof typeof COLLECTION_PART_COLUMN_GRANTS_BY_RELATION.case_law_collection_bodies,
+    "required"
+  >,
+  case_law_court_sentences: {
+    host_decision_id: "required",
+    source_id: "required",
+    source_document_id: "required",
+    source_url: "required",
+    retrieved_at: "required",
+    sentences: "required",
+    keywords: "required",
+  } satisfies Record<
+    keyof typeof CASE_LAW_COURT_SENTENCES_COLUMN_GRANTS_BY_RELATION.case_law_court_sentences,
     "required"
   >,
   case_law_decision_citation_stats: {

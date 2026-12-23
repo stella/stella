@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { courtSentenceRecordsSchema } from "@stll/api-contract/case-law-court-sentences";
+import type { CourtSentenceRecord } from "@stll/api-contract/case-law-court-sentences";
 import {
   createCaseLawDecisionPath,
   createCaseLawDecisionRouteParams,
@@ -318,6 +320,11 @@ const decisionSchema = v.object({
     v.nullable(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
   ),
   textFields: v.optional(textFieldsSchema, () => v.parse(textFieldsSchema, {})),
+  // Drawn whole or not at all: an unreadable record never costs the decision.
+  courtLegalSentences: v.fallback(
+    v.optional(courtSentenceRecordsSchema),
+    undefined,
+  ),
   fulltext: v.nullish(v.string()),
   sourceUrl: v.nullish(v.string()),
 });
@@ -337,6 +344,8 @@ export type Decision = {
   readonly blocks: readonly unknown[] | null;
   readonly caseNumberType: DecisionPrimaryReferenceType;
   readonly textFields: ReadDecisionTextFields;
+  /** A court's own legal sentences about the decision, with their source. */
+  readonly courtLegalSentences: readonly CourtSentenceRecord[];
   /** Plain judgment text when the structured document has no body. */
   readonly fulltext: string | null;
   readonly sourceUrl: string | null;
@@ -375,6 +384,7 @@ export const readDecision = async ({
     blocks: legacyDecisionBlocks(decision.documentAst),
     caseNumberType: decision.caseNumberType,
     textFields: decision.textFields,
+    courtLegalSentences: decision.courtLegalSentences ?? [],
     fulltext: decision.fulltext ?? null,
     sourceUrl: decision.sourceUrl ?? null,
     webPath: createCaseLawDecisionPath(

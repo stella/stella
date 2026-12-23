@@ -1,0 +1,76 @@
+import { asc, eq } from "drizzle-orm";
+
+import {
+  COURT_SENTENCE_LIMITS,
+  type CourtSentenceRecord,
+} from "@stll/api-contract/case-law-court-sentences";
+
+import { caseLawCourtSentences, caseLawSources } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { storedCourtSentences } from "@/api/lib/case-law/court-sentences";
+import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
+import { truncateTextBytes } from "@/api/lib/search/response-text-bounds";
+
+/**
+ * The legal sentences a court publishes about the decision, each record with
+ * its source. The view decides which may be shown.
+ */
+export const readDecisionCourtSentences = async ({
+  tx,
+  decisionId,
+}: {
+  tx: CaseLawPublicReadTransaction;
+  decisionId: SafeId<"caseLawDecision">;
+}): Promise<CourtSentenceRecord[]> => {
+  const rows = await tx
+    .select({
+      sourceUrl: caseLawCourtSentences.sourceUrl,
+      retrievedAt: caseLawCourtSentences.retrievedAt,
+      sentences: caseLawCourtSentences.sentences,
+      keywords: caseLawCourtSentences.keywords,
+      sourceName: caseLawSources.name,
+      descriptor: caseLawSources.descriptor,
+    })
+    .from(caseLawCourtSentences)
+    .innerJoin(
+      caseLawSources,
+      eq(caseLawSources.id, caseLawCourtSentences.sourceId),
+    )
+    .where(eq(caseLawCourtSentences.hostDecisionId, decisionId))
+    .orderBy(
+      asc(caseLawCourtSentences.sourceId),
+      asc(caseLawCourtSentences.sourceDocumentId),
+    )
+    .limit(COURT_SENTENCE_LIMITS.records);
+  return rows.map((row) => {
+    const { sentences, keywords } = storedCourtSentences(row);
+    return {
+      source: {
+        name: truncateTextBytes(
+          row.descriptor?.attribution ?? row.sourceName,
+          COURT_SENTENCE_LIMITS.labelLength,
+        ),
+        // A cut address opens nothing.
+        url:
+          row.sourceUrl !== null &&
+          row.sourceUrl.length <= COURT_SENTENCE_LIMITS.urlLength
+            ? row.sourceUrl
+            : null,
+      },
+      retrievedAt: row.retrievedAt.toISOString(),
+      allowsDerivedAi: allowsDerivedAi(row.descriptor),
+      sentences: sentences
+        .slice(0, COURT_SENTENCE_LIMITS.sentences)
+        .map(({ kind, text }) => ({
+          kind,
+          text: truncateTextBytes(text, COURT_SENTENCE_LIMITS.textLength),
+        })),
+      keywords: keywords
+        .slice(0, COURT_SENTENCE_LIMITS.keywords)
+        .map((keyword) =>
+          truncateTextBytes(keyword, COURT_SENTENCE_LIMITS.labelLength),
+        ),
+    };
+  });
+};

@@ -196,7 +196,10 @@ type DecisionWorkspaceDecision = Pick<
   | "updatedAt"
 > &
   Partial<
-    Pick<PublicCaseLawDecision, "languageAlternates" | "sourceAttribution">
+    Pick<
+      PublicCaseLawDecision,
+      "courtLegalSentences" | "languageAlternates" | "sourceAttribution"
+    >
   >;
 
 type DecisionWorkspaceBaseProps = {

@@ -105,6 +105,30 @@ const DecisionText = ({
               <p className="reading">{page.headnote.text}</p>
             </section>
           )}
+          {page.courtSentences.map((record) => (
+            <section
+              className="headnote"
+              key={`${record.source.label}:${record.paragraphs.join(",")}`}
+            >
+              <h2>{record.label}</h2>
+              {record.paragraphs.map((paragraph) => (
+                <p className="reading" key={paragraph}>
+                  {paragraph}
+                </p>
+              ))}
+              {record.keywords === "" ? null : (
+                <p className="caption">{record.keywords}</p>
+              )}
+              {record.source.href === null ? (
+                <p className="caption">{record.source.label}</p>
+              ) : (
+                <SourceLink
+                  href={record.source.href}
+                  label={record.source.label}
+                />
+              )}
+            </section>
+          ))}
         </header>
         {page.blocks.length === 0 ? (
           <div className="unavailable">

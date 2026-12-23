@@ -18,6 +18,13 @@ export type DecisionPage = {
   readonly details: readonly string[];
   readonly ecli: string | null;
   readonly headnote: { readonly label: string; readonly text: string } | null;
+  /** A court's own legal sentences about the decision, each with its source. */
+  readonly courtSentences: readonly {
+    readonly label: string;
+    readonly paragraphs: readonly string[];
+    readonly keywords: string;
+    readonly source: { readonly label: string; readonly href: string | null };
+  }[];
   readonly blocks: readonly ReaderBlock[];
   /** What the reader says when it has no text to show. */
   readonly unavailable: string;
@@ -68,6 +75,20 @@ export const decisionPage = ({
       decision.headnote === null
         ? null
         : { label: labels.headnote, text: displayText(decision.headnote) },
+    courtSentences: decision.courtLegalSentences.map(
+      ({ source, sentences, keywords }) => ({
+        label: labels.headnote,
+        paragraphs: sentences.map(({ text }) => text),
+        keywords: keywords.join(" · "),
+        source: {
+          label: source.name,
+          href:
+            source.url === null || !isWebUrl(source.url)
+              ? null
+              : source.url.trim(),
+        },
+      }),
+    ),
     blocks:
       decision.blocks === null
         ? plainTextBlocks(displayText(decision.fulltext ?? ""))
