@@ -1,5 +1,5 @@
 import { chromium, expect, test as base } from "@playwright/test";
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { panic } from "better-result";
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -59,6 +59,14 @@ class Computer {
     );
   }
 
+  /** The title of the window a program shows, empty when it shows none. */
+  shownWindow(program: string) {
+    return this.#powershell(
+      "(Get-Process -Name $env:PROGRAM -ErrorAction SilentlyContinue).MainWindowTitle",
+      { PROGRAM: program },
+    ).trim();
+  }
+
   photographScreen(file: string) {
     this.#powershell(
       [
@@ -74,8 +82,21 @@ class Computer {
   }
 }
 
+/** Its first-run message lies over the timeline and hides it from roles. */
 const clipsTimeline = (page: Page) =>
-  page.getByRole("application", { name: "Clipboard timeline" });
+  page.getByRole("application", {
+    name: "Clipboard timeline",
+    includeHidden: true,
+  });
+
+const setupWelcome = (page: Page) =>
+  page.getByRole("heading", { name: "Welcome to stella desktop" });
+
+const describePage = async (page: Page) =>
+  `${page.url()} "${await page.title()}" ${await page
+    .locator("body")
+    .ariaSnapshot({ timeout: 5000 })
+    .catch(String)}`;
 
 type RunningApp = { process: ChildProcess; browser: Browser | undefined };
 
@@ -88,12 +109,12 @@ class DesktopApp {
   }
 
   /**
-   * Starts the app and returns its Clips window. The app has no hook for
+   * Starts the app and connects to its windows. The app has no hook for
    * tests: Microsoft's web view itself listens when this process asks it to.
    * In an app that runs as administrator the web view ignores the variable and
    * reads only the machine's policy, which the workflow sets.
    */
-  async start(): Promise<Page> {
+  async start() {
     const child = spawn(path.resolve(this.#options.executable), [], {
       env: {
         ...this.#options.environment,
@@ -118,21 +139,41 @@ class DesktopApp {
     if (browser === undefined) {
       panic("The app's windows could not be reached");
     }
-    const contexts = browser.contexts();
     this.#running = { process: child, browser };
-    let clips: Page | undefined;
+  }
+
+  /** The window with the content `shows` looks for, once it has loaded. */
+  async #window(name: string, shows: (page: Page) => Locator): Promise<Page> {
+    const { browser, process: child } =
+      this.#running ?? panic("The app is not running");
+    const pages = () =>
+      browser?.contexts().flatMap((context) => context.pages()) ?? [];
+    let found: Page | undefined;
     await expect(async () => {
-      for (const page of contexts.flatMap((context) => context.pages())) {
-        if ((await clipsTimeline(page).count()) === 1) {
-          clips = page;
+      for (const page of pages()) {
+        if ((await shows(page).count()) === 1) {
+          found = page;
         }
       }
-      expect(clips).toBeDefined();
-    }).toPass({ timeout: 60_000 });
-    if (clips === undefined) {
-      panic("The Clips window did not open");
-    }
-    return clips;
+      expect(found).toBeDefined();
+    })
+      .toPass({ timeout: 60_000 })
+      .catch(async (error: unknown) => {
+        const seen = await Promise.all(pages().map(describePage));
+        return panic(
+          `The ${name} window was not among the ${String(seen.length)} windows:\n${seen.join("\n")}\n${this.#describe(child)}`,
+          error,
+        );
+      });
+    return found ?? panic(`The ${name} window did not open`);
+  }
+
+  async clips() {
+    return await this.#window("Clips", clipsTimeline);
+  }
+
+  async setup() {
+    return await this.#window("setup", setupWelcome);
   }
 
   /** Whether the app still runs, and what it wrote about itself. */
