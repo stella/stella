@@ -71,6 +71,7 @@ export const DictationSetupFlow = ({
 }: DictationSetupFlowProps) => {
   const t = useTranslations("onboarding");
   const destinationT = useTranslations("dictation.destination");
+  const transcribeT = useTranslations("transcribe.destination");
   const [requested, setRequested] = useState<DictationSetupScreen>(
     DICTATION_SETUP_SCREENS[0],
   );
@@ -109,12 +110,6 @@ export const DictationSetupFlow = ({
     snapshot,
     suggestsCloud(cloud.offered, cloudModel, cloudModelUnreadable),
   );
-  // stella AI without a model would transcribe nothing.
-  const needsModel =
-    screen === "transcription" &&
-    destination === "cloud" &&
-    cloud.offered !== null &&
-    shownCloudModel(cloud.offered, cloudModel, cloudModelUnreadable) === null;
   const last = position === screens.length - 1;
 
   const go = (direction: "back" | "continue") => {
@@ -167,7 +162,18 @@ export const DictationSetupFlow = ({
     if (busy) {
       return t("enablingDictation");
     }
-    return needsModel ? destinationT("chooseModel") : undefined;
+    if (screen !== "transcription" || destination !== "cloud") {
+      return undefined;
+    }
+    // stella AI is left as the choice only with its model on view, or with
+    // the reason there is none.
+    if (cloud.offered === null) {
+      return cloud.reason === null ? transcribeT("loadingModel") : undefined;
+    }
+    return shownCloudModel(cloud.offered, cloudModel, cloudModelUnreadable) ===
+      null
+      ? destinationT("chooseModel")
+      : undefined;
   };
 
   const secondary = (() => {

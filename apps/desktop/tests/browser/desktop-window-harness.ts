@@ -277,7 +277,10 @@ const openWindow = async (
       dictation_notice_get_state: () => data.dictationNotice,
       dictation_notice_respond: () => null,
       dictation_open_keyboard_settings: () => null,
-      dictation_get_cloud_models: () => data.cloudModels,
+      dictation_get_cloud_models: () =>
+        data.cloudModels === "pending"
+          ? Promise.withResolvers<never>().promise
+          : data.cloudModels,
       dictation_get_cleanup_models: () => data.cleanupModels,
       // Nothing learned yet; Settings lists no fixes.
       dictation_learned_get: () => ({ fixes: [] }),
@@ -424,7 +427,8 @@ export const openOnboardingWindow = async (
   page: Page,
   snapshot: OnboardingSnapshot,
   options: WindowVariant & {
-    /** What stella AI offers; a model without labels first by default. */
+    /** What stella AI offers, a model without labels first by default;
+     *  "pending" never answers. */
     cloudModels?: unknown;
     /** The dictation snapshot; dictation on and ready by default. */
     dictation?: Record<string, unknown>;

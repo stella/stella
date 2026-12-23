@@ -306,6 +306,29 @@ test("a model outside the region is not suggested, and says so once chosen", asy
   await expectFits(page);
 });
 
+test("stella AI waits until its models are read", async ({ page }) => {
+  await openOnboardingWindow(page, STEP, {
+    // Never answered: the list stays on its way.
+    cloudModels: "pending",
+    dictation: { ...DICTATION, destination: "cloud", destinationChosen: true },
+    language: "en",
+    platform: "mac",
+    scheme: "light",
+  });
+  await continueTo(page, setup.transcription.title);
+  const cloud = page.getByRole("radio", {
+    name: setup.transcription.cloudTitle,
+  });
+  const primary = page.locator("[data-step-action=primary]");
+  await expect(primary).toBeDisabled();
+
+  await page
+    .getByRole("radio", { name: setup.transcription.localTitle })
+    .check();
+  await expect(cloud).toBeDisabled();
+  await expect(primary).toBeEnabled();
+});
+
 test("a model whose provider keeps the audio is used only once it is picked", async ({
   page,
 }) => {

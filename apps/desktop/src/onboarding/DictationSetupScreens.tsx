@@ -303,8 +303,9 @@ const CloudChoice = ({
       checked={chosen}
       description={t("cloudBody")}
       details={details()}
-      // A choice already made stays chosen, so it can be read.
-      disabled={locked || (cloud.reason !== null && !chosen)}
+      // Chosen only once its model is known; a choice already made stays
+      // chosen, so it can be read.
+      disabled={locked || (cloud.offered === null && !chosen)}
       locked={locked}
       note={locked ? onboardingT("setByOrganization") : unavailable}
       onChoose={() => {
