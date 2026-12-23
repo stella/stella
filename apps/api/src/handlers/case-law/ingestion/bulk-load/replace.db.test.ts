@@ -559,10 +559,10 @@ test("a dry run names a bounded sample of the changed texts, the same one each t
     "run-replace",
   );
   const first = await survey(part);
-  if (!("writes" in first) || first.writes !== "replace") {
-    return expect.unreachable();
-  }
-  const { textChanged, textChangedSample } = first;
+  const { textChanged, textChangedSample } =
+    "writes" in first && first.writes === "replace"
+      ? first
+      : expect.unreachable();
   expect(textChanged).toBe(32);
   expect(new Set(textChangedSample).size).toBe(30);
   expect(textChangedSample).not.toContain((await rowOf(33)).id);

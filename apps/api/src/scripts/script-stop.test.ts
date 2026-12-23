@@ -74,7 +74,11 @@ test("SIGTERM ends a held page's wait, and the cleanup after the pass runs", asy
       closed = true;
     }
   };
-  expect(await settledWithin(rejectionOf(script()), 5000)).toEqual(isStop);
+  expect(
+    await settledWithin(rejectionOf(script()), {
+      description: "the held page's wait ends with the signal",
+    }),
+  ).toEqual(isStop);
   expect(waits).toEqual([
     expect.objectContaining({
       action: "wait",
