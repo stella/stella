@@ -1,3 +1,4 @@
+import type { RegisteredRouter } from "@tanstack/react-router";
 import { expectTypeOf } from "bun:test";
 
 import type { PermissionInput } from "@stll/permissions";
@@ -46,3 +47,28 @@ expectTypeOf<RateCardsRead["grant"]>().toEqualTypeOf<
 >();
 expectTypeOf<RateCardReadGrant>().toExtend<RateCardsRead["grant"]>();
 expectTypeOf<BillingReadGrant>().not.toExtend<RateCardsRead["grant"]>();
+
+// A route context is as old as the navigation, so none may carry a grant: a
+// page takes it live from `PermissionGate`, a loader from
+// `ensurePermissionGrant`.
+type RoutesById = RegisteredRouter["routesById"];
+type IsGrant<T> = [T] extends [never]
+  ? false
+  : T extends PermissionGrant<Record<never, never>>
+    ? true
+    : false;
+type GrantHeldBy<TContext> = {
+  [TKey in keyof TContext]-?: true extends IsGrant<NonNullable<TContext[TKey]>>
+    ? TKey
+    : never;
+}[keyof TContext];
+expectTypeOf<
+  GrantHeldBy<{ grant: BillingReadGrant | null }>
+>().toEqualTypeOf<"grant">();
+expectTypeOf<
+  {
+    [TId in keyof RoutesById]: GrantHeldBy<
+      RoutesById[TId]["types"]["allContext"]
+    >;
+  }[keyof RoutesById]
+>().toBeNever();

@@ -5,6 +5,7 @@ import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import {
   getRouteApi,
   Link,
+  Navigate,
   Outlet,
   useMatch,
   useNavigate,
@@ -12,6 +13,7 @@ import {
 import { useTranslations } from "use-intl";
 
 import { NUMBER_SERIES_DOCUMENT_TYPES } from "@stll/api-contract";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { PlusIcon } from "@stll/ui/icons";
 import {
@@ -28,6 +30,7 @@ import {
   INVOICE_DOCUMENT_TYPE_LABELS,
   type InvoiceDocumentType,
 } from "@/components/billing/invoice-document-type";
+import { PermissionGate } from "@/components/permission-gate";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { detached } from "@/lib/detached";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/permissions/permission-grant";
@@ -55,21 +58,9 @@ import {
 const routeApi = getRouteApi("/_protected/workspaces/$workspaceId/invoices");
 
 export function InvoicesPage() {
-  const t = useTranslations();
-  const grant = routeApi.useRouteContext({
-    select: (context) => context.billingGrant,
-  });
-  const prefillAccess = usePermissionGrant(INVOICE_PREFILL_PERMISSION);
-  const canCreateInvoice = prefillAccess.type === "granted";
   const workspaceId = routeApi.useParams({
     select: (p) => p.workspaceId,
   });
-  const documentType = routeApi.useSearch({
-    select: (search) => search.documentType ?? null,
-  });
-  const navigate = useNavigate();
-  const [advanceOpen, setAdvanceOpen] = useState(false);
-
   const invoiceDetailMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId/invoices/$invoiceId",
     shouldThrow: false,
@@ -82,6 +73,39 @@ export function InvoicesPage() {
   if (invoiceDetailMatch || newInvoiceMatch) {
     return <Outlet />;
   }
+
+  return (
+    <PermissionGate
+      denied={
+        <Navigate
+          params={{ workspaceId }}
+          replace
+          to="/workspaces/$workspaceId"
+        />
+      }
+      pending={<InvoicesTableSkeleton />}
+      permissions={BILLING_MATTER_READ_PERMISSION}
+    >
+      {(grant) => <InvoiceListPage grant={grant} workspaceId={workspaceId} />}
+    </PermissionGate>
+  );
+}
+
+const InvoiceListPage = ({
+  grant,
+  workspaceId,
+}: {
+  grant: BillingReadGrant;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
+  const prefillAccess = usePermissionGrant(INVOICE_PREFILL_PERMISSION);
+  const canCreateInvoice = prefillAccess.type === "granted";
+  const documentType = routeApi.useSearch({
+    select: (search) => search.documentType ?? null,
+  });
+  const navigate = useNavigate();
+  const [advanceOpen, setAdvanceOpen] = useState(false);
 
   return (
     <InvoicesShell
@@ -146,7 +170,7 @@ export function InvoicesPage() {
       )}
     </InvoicesShell>
   );
-}
+};
 
 const ALL_DOCUMENTS = "all";
 

@@ -1,6 +1,9 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { ensurePermissionGrant } from "@/lib/auth-queries";
+import {
+  ensureMemberPermission,
+  ensurePermissionGrant,
+} from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/permissions/permission-grant";
 import { ensureRouteQueryData } from "@/lib/react-query";
@@ -14,19 +17,26 @@ export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/invoices/new",
 )({
   beforeLoad: async ({ context, params }) => {
-    const prefillGrant = await ensurePermissionGrant({
-      queryClient: context.queryClient,
-      permissions: INVOICE_PREFILL_PERMISSION,
-    });
-    if (prefillGrant === null) {
+    if (
+      !(await ensureMemberPermission({
+        queryClient: context.queryClient,
+        permissions: INVOICE_PREFILL_PERMISSION,
+      }))
+    ) {
       throw redirect({
         to: "/workspaces/$workspaceId/invoices",
         params: { workspaceId: params.workspaceId },
       });
     }
-    return { prefillGrant };
   },
   loader: async ({ context, params }) => {
+    const grant = await ensurePermissionGrant({
+      queryClient: context.queryClient,
+      permissions: INVOICE_PREFILL_PERMISSION,
+    });
+    if (grant === null) {
+      return;
+    }
     // A hint only: never awaited, so a failed count cannot block the route.
     detached(
       prefetchPendingApprovals({
@@ -38,7 +48,7 @@ export const Route = createFileRoute(
     );
     await ensureRouteQueryData(
       context.queryClient,
-      invoicePrefillOptions(context.prefillGrant, {
+      invoicePrefillOptions(grant, {
         workspaceId: params.workspaceId,
       }),
     );

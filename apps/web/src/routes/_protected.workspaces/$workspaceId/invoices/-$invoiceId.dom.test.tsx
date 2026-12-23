@@ -39,7 +39,7 @@ const { organizationSettingsOptions } =
 const { parseTimeZoneId } = await import("@stll/time");
 const { panic } = await import("better-result");
 
-const { roleOptions } = await import("@/lib/auth-queries");
+const { activeMemberOptions, roleOptions } = await import("@/lib/auth-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { ownerGrant } =
@@ -282,6 +282,20 @@ const mountInvoice = async (
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(roleOptions.queryKey, role);
+  client.setQueryData(activeMemberOptions.queryKey, {
+    id: "membership-1",
+    organizationId: invoice.organizationId,
+    role,
+    billingAccess: true,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    userId: "member-1",
+    user: {
+      id: "member-1",
+      email: "member@example.test",
+      name: "Member",
+      image: undefined,
+    },
+  });
   client.setQueryData(
     organizationSettingsOptions({
       organizationId: invoice.organizationId,
@@ -343,7 +357,6 @@ const mountInvoice = async (
   const page = router.createRoute({
     getParentRoute: () => protectedRoute,
     path: "/workspaces/$workspaceId/invoices/$invoiceId",
-    beforeLoad: () => ({ billingGrant: GRANT }),
     component,
     loader: async ({ params }) => {
       if (statusServer?.routeReads === true) {

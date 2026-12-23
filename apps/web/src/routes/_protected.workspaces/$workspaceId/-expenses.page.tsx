@@ -1,14 +1,16 @@
 import { Suspense, useState } from "react";
 
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Navigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ChevronLeftIcon, ChevronRightIcon } from "@stll/ui/icons";
 
 import { WeekNavigatorFrame } from "@/components/billing/week-navigator.pending";
+import { PermissionGate } from "@/components/permission-gate";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import {
   CALENDAR_DATE_FORMAT,
@@ -25,9 +27,6 @@ export function ExpensesPage() {
   const t = useTranslations();
   const format = useFormatter();
   const locale = useFormattingLocale();
-  const grant = routeApi.useRouteContext({
-    select: (context) => context.billingGrant,
-  });
   const workspaceId = routeApi.useParams({
     select: (p) => p.workspaceId,
   });
@@ -107,14 +106,28 @@ export function ExpensesPage() {
         />
       }
     >
-      <Suspense fallback={<ExpenseListSkeleton />}>
-        <ExpenseListView
-          dateFrom={dateFrom}
-          dateTo={dateTo}
-          grant={grant}
-          workspaceId={workspaceId}
-        />
-      </Suspense>
+      <PermissionGate
+        denied={
+          <Navigate
+            params={{ workspaceId }}
+            replace
+            to="/workspaces/$workspaceId"
+          />
+        }
+        pending={<ExpenseListSkeleton />}
+        permissions={BILLING_MATTER_READ_PERMISSION}
+      >
+        {(grant) => (
+          <Suspense fallback={<ExpenseListSkeleton />}>
+            <ExpenseListView
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              grant={grant}
+              workspaceId={workspaceId}
+            />
+          </Suspense>
+        )}
+      </PermissionGate>
     </ExpensesShell>
   );
 }

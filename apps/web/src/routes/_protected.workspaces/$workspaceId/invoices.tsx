@@ -6,7 +6,10 @@ import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { ensurePermissionGrant } from "@/lib/auth-queries";
+import {
+  ensureMemberPermission,
+  ensurePermissionGrant,
+} from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { prefetchNonCriticalInfiniteQuery } from "@/lib/react-query";
 import {
@@ -30,12 +33,11 @@ export const Route = createFileRoute(
     documentType: search.documentType ?? null,
   }),
   beforeLoad: async ({ context, params }) => {
-    const billingGrant = await ensurePermissionGrant({
-      queryClient: context.queryClient,
-      permissions: BILLING_MATTER_READ_PERMISSION,
-    });
     if (
-      billingGrant === null ||
+      !(await ensureMemberPermission({
+        queryClient: context.queryClient,
+        permissions: BILLING_MATTER_READ_PERMISSION,
+      })) ||
       !(await isTimeBillingRouteEnabled(context.queryClient, {
         userId: context.user.id,
         organizationId: context.user.activeOrganizationId,
@@ -46,9 +48,8 @@ export const Route = createFileRoute(
         params: { workspaceId: params.workspaceId },
       });
     }
-    return { billingGrant };
   },
-  loader: ({ context, params, deps, location }) => {
+  loader: async ({ context, params, deps, location }) => {
     // Only prefetch the invoice list on the index view; detail and new-invoice
     // child routes render <Outlet /> without mounting InvoicesList.
     const isListRoute =
@@ -57,10 +58,17 @@ export const Route = createFileRoute(
     if (!isListRoute) {
       return;
     }
+    const grant = await ensurePermissionGrant({
+      queryClient: context.queryClient,
+      permissions: BILLING_MATTER_READ_PERMISSION,
+    });
+    if (grant === null) {
+      return;
+    }
     detached(
       prefetchNonCriticalInfiniteQuery(
         context.queryClient,
-        invoicesInfiniteOptions(context.billingGrant, {
+        invoicesInfiniteOptions(grant, {
           workspaceId: params.workspaceId,
           limit: INVOICES_PAGE_SIZE,
           documentType: deps.documentType,

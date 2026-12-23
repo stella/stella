@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import type { OrganizationRoleName } from "@stll/auth-model";
 import type { PermissionInput } from "@stll/permissions";
 
 import { useMemberStanding } from "@/hooks/use-permissions";
@@ -10,6 +11,19 @@ export type PermissionGrantState<P> =
   | { type: "pending" }
   | { type: "granted"; grant: PermissionGrant<P> }
   | { type: "denied" };
+
+type GrantForOptions<P extends PermissionInput> = {
+  role: OrganizationRoleName;
+  billingAccess: boolean;
+  permissions: P;
+};
+
+const grantStateFor = <const P extends PermissionInput>(
+  options: GrantForOptions<P>,
+): PermissionGrantState<P> => {
+  const grant = permissionGrantFor(options);
+  return grant === null ? { type: "denied" } : { type: "granted", grant };
+};
 
 /**
  * The signed-in member's grant for `permissions`, which a read of protected
@@ -26,14 +40,40 @@ export const usePermissionGrant = <const P extends PermissionInput>(
       return { type: "pending" };
     case "unreadable":
       return { type: "denied" };
-    case "known": {
-      const grant = permissionGrantFor({
+    case "known":
+      return grantStateFor({
         role: standing.role,
         billingAccess: standing.billingAccess,
         permissions,
       });
-      return grant === null ? { type: "denied" } : { type: "granted", grant };
-    }
+    default:
+      standing satisfies never;
+      return panic("Unhandled member standing");
+  }
+};
+
+/**
+ * The grant a whole page depends on. A role change denies it at once; a role
+ * that merely failed to refresh keeps the last answer, since taking the page
+ * away would drop what the person typed. The API checks every read either way.
+ */
+export const usePageGrant = <const P extends PermissionInput>(
+  permissions: P,
+): PermissionGrantState<P> => {
+  const standing = useMemberStanding(permissions);
+  switch (standing.type) {
+    case "pending":
+      return { type: "pending" };
+    case "unreadable":
+      return standing.lastKnown === null
+        ? { type: "denied" }
+        : grantStateFor({ ...standing.lastKnown, permissions });
+    case "known":
+      return grantStateFor({
+        role: standing.role,
+        billingAccess: standing.billingAccess,
+        permissions,
+      });
     default:
       standing satisfies never;
       return panic("Unhandled member standing");

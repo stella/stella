@@ -1379,6 +1379,15 @@ const workspaceUiUseIntlFormattingImport = {
     "Import useFormatter or useFormattingLocale from './formatting', which format in the host's formatting locale rather than the UI language.",
 };
 
+// A `PermissionGrant` proves the signed-in member's own standing, so only the
+// modules that read that standing may issue one.
+const webPermissionGrantIssuerImport = {
+  name: "@/lib/permissions/permission-grant",
+  importNames: ["permissionGrantFor"],
+  message:
+    "Take the grant from PermissionGate or usePermissionGrant in a component, or from ensurePermissionGrant in a loader.",
+};
+
 const apiSafeIdBrandingImport = {
   name: "@/api/lib/branded-types",
   importNames: ["toSafeId"],
@@ -6163,6 +6172,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6198,7 +6208,47 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+            ],
+            patterns: [
+              {
+                group: webLocalApiImportGroup,
+                message: "Use '@/lib/api-contract' instead of '@/api/'.",
+              },
+              ...webCrossWorkspaceImports,
+              webDatePickerImport,
+              webCitationChipImport,
+              pragmaticDragAdapterDeepImportBan,
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // The modules that read the member's standing and issue its grants. Every
+      // other apps/web import restriction still applies.
+      files: [
+        "apps/web/src/hooks/use-permission-grant.ts",
+        "apps/web/src/lib/auth-queries.ts",
+        "apps/web/src/lib/permissions/permission-grant.test-fixtures.ts",
+      ],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              noZodImport,
+              noFastXmlParserImport,
+              noCheerioImport,
+              noClassicTypeScriptImport,
+              ...noRetiredHttpFrameworkImports,
+              ...noRetiredZipImports,
+              ...noReactEmailImports,
+              webPragmaticDragAdapterImport,
+              ...webFolioAllLocalesImports,
+              webUseIntlFormatterImport,
+              webUseIntlLocaleImport,
             ],
             patterns: [
               {
@@ -6240,6 +6290,7 @@ const config = {
               ...noRetiredZipImports,
               ...noReactEmailImports,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6522,6 +6573,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6562,6 +6614,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6597,6 +6650,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
               {
@@ -6640,6 +6694,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6694,6 +6749,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
               {
@@ -6746,6 +6802,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
               {

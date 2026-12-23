@@ -7,13 +7,14 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { CURRENCY_CODE_LENGTH } from "@stll/api-contract";
 import { applyMarkupCents, timeEntryAmount } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
@@ -48,6 +49,7 @@ import {
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { PermissionGate } from "@/components/permission-gate";
 import {
   CorrectedInvoiceLink,
   InvoiceRemovalAction,
@@ -71,6 +73,7 @@ import {
 } from "@/lib/organization/feature-access/access";
 import type { FeatureAdmission } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
+import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import {
   schemaFormOptions,
@@ -156,7 +159,25 @@ export function InvoiceDetailPage() {
       }
     >
       <Suspense fallback={<InvoiceDetailSkeleton />}>
-        <InvoiceDetail invoiceId={invoiceId} workspaceId={workspaceId} />
+        <PermissionGate
+          denied={
+            <Navigate
+              params={{ workspaceId }}
+              replace
+              to="/workspaces/$workspaceId"
+            />
+          }
+          pending={<InvoiceDetailSkeleton />}
+          permissions={BILLING_MATTER_READ_PERMISSION}
+        >
+          {(grant) => (
+            <InvoiceDetail
+              grant={grant}
+              invoiceId={invoiceId}
+              workspaceId={workspaceId}
+            />
+          )}
+        </PermissionGate>
       </Suspense>
     </InvoiceDetailShell>
   );
@@ -204,9 +225,11 @@ const GatedDetailBody = ({
 );
 
 const InvoiceDetail = ({
+  grant,
   workspaceId,
   invoiceId,
 }: {
+  grant: BillingReadGrant;
   workspaceId: string;
   invoiceId: string;
 }) => {
@@ -220,9 +243,6 @@ const InvoiceDetail = ({
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
 
-  const grant = routeApi.useRouteContext({
-    select: (context) => context.billingGrant,
-  });
   const detail = useSuspenseQuery(
     invoiceByIdOptions(grant, { workspaceId, invoiceId }),
   );

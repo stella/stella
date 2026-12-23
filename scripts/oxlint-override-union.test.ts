@@ -69,6 +69,14 @@ const DELIBERATE_NARROWINGS = [
   },
   {
     rule: "no-restricted-imports",
+    scope:
+      "apps/web/src/hooks/use-permission-grant.ts, apps/web/src/lib/auth-queries.ts, apps/web/src/lib/permissions/permission-grant.test-fixtures.ts",
+    drops: ["path:@/lib/permissions/permission-grant#permissionGrantFor"],
+    reason:
+      "These modules read the member's standing and issue its grants; the fixture issues an owner's grant to tests.",
+  },
+  {
+    rule: "no-restricted-imports",
     scope: "apps/web/src/i18n/message-locale.ts",
     drops: ["path:use-intl#useLocale"],
     reason:

@@ -1,11 +1,14 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { InvoiceComposer } from "@/components/billing/invoice-composer";
+import { PermissionGate } from "@/components/permission-gate";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/permissions/permission-grant";
+import type { InvoicePrefillGrant } from "@/lib/permissions/permission-grant";
 import { invoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
 import { usePendingApprovalCount } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/new-invoice-loader";
 
@@ -16,11 +19,32 @@ const routeApi = getRouteApi(
 );
 
 export function NewInvoicePage() {
-  const t = useTranslations();
   const workspaceId = routeApi.useParams({ select: (p) => p.workspaceId });
-  const grant = routeApi.useRouteContext({
-    select: (context) => context.prefillGrant,
-  });
+  return (
+    <PermissionGate
+      denied={
+        <Navigate
+          params={{ workspaceId }}
+          replace
+          to="/workspaces/$workspaceId/invoices"
+        />
+      }
+      pending={null}
+      permissions={INVOICE_PREFILL_PERMISSION}
+    >
+      {(grant) => <NewInvoice grant={grant} workspaceId={workspaceId} />}
+    </PermissionGate>
+  );
+}
+
+const NewInvoice = ({
+  grant,
+  workspaceId,
+}: {
+  grant: InvoicePrefillGrant;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
   const { data: prefill } = useSuspenseQuery(
     invoicePrefillOptions(grant, { workspaceId }),
   );
@@ -55,4 +79,4 @@ export function NewInvoicePage() {
       </ScrollArea>
     </NewInvoiceShell>
   );
-}
+};
