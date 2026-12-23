@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
 
+import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { Temporal } from "@stll/time";
@@ -115,6 +116,7 @@ test(
         );
         await apiPut(api, `/tasks/${workspace.id}`, {
           listId: list.id,
+          listItemType: LIST_ITEM_TYPE.FACT,
           name: FACT_STATEMENT,
         });
         const uploaded = await apiUploadDocx(
@@ -186,13 +188,14 @@ test(
           );
         const completed = await readRun(runId);
         expect(completed.status).toBe("completed");
-        expect(completed.claims.length).toBeGreaterThanOrEqual(1);
+        expect(completed.evidence.facts).toHaveLength(1);
+        expect(completed.claims.at(0)?.verdict.state).toBe("supported");
 
         // Override the claim verdict and verify the override survives reload.
         await page
+          .locator("span", { hasText: /^Override verdict$/u })
+          .locator("xpath=..")
           .getByRole("combobox")
-          .filter({ hasText: "Supported" })
-          .first()
           .click(ready);
         await page
           .getByRole("option", { name: "Contradicted", exact: true })

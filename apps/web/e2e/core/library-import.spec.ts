@@ -168,7 +168,10 @@ test(
     await toolbar
       .getByRole("button", { name: "Note", exact: true })
       .click(ready);
-    await toolbar
+    const noteComposer = page.getByRole("toolbar").filter({
+      has: page.getByPlaceholder("Write a note on the selected passage…"),
+    });
+    await noteComposer
       .getByPlaceholder("Write a note on the selected passage…")
       .fill(ANNOTATION_NOTE);
     const [annotationSaved] = await Promise.all([
@@ -179,7 +182,9 @@ test(
             `/v1/library/editions/${committed.editionId}/sections/${targetSection.id}/annotations`,
         ready,
       ),
-      toolbar.getByRole("button", { name: "Save", exact: true }).click(ready),
+      noteComposer
+        .getByRole("button", { name: "Save", exact: true })
+        .click(ready),
     ]);
     expect(annotationSaved.ok()).toBe(true);
 
