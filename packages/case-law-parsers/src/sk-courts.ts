@@ -83,6 +83,7 @@ import {
   isSkOpeningFormula,
   isSkPortalMetadataRow,
   isSkReasoningMarker,
+  isSkReasoningTitle,
   isSkStandaloneInstructionMarker,
   SK_CLOSING_RE,
   SK_JUDGE_TITLE_RE,
@@ -115,8 +116,7 @@ type ParseSkDecisionOutput = {
 type PdfLine = PdfPrintedLine & {
   text: string;
   segments: PdfSegment[];
-  /** True when the PRIMARY (first) span is bold. Used for
-   *  structural detection (section markers, headings). */
+  /** Every word on the line is bold: the line is set as a heading. */
   bold: boolean;
   fontSize: number;
   /** 0-based page index from PDF extraction. */
@@ -234,13 +234,12 @@ const extractLines = async (pdfBytes: Uint8Array): Promise<PdfLine[]> => {
       }
 
       const primarySpan = line.spans[0];
-      const bold = primarySpan ? isBoldFont(primarySpan.fontName) : false;
       const fontSize = primarySpan?.fontSize ?? 10;
 
       lines.push({
         text,
         segments,
-        bold,
+        bold: isBoldLine(line.spans),
         fontSize,
         pageIndex: pageIdx,
         layout: { ...line.bbox, pageIndex: pageIdx },
@@ -251,6 +250,16 @@ const extractLines = async (pdfBytes: Uint8Array): Promise<PdfLine[]> => {
 
   return lines;
 };
+
+/**
+ * Whether a line is set in bold: its words are, not only the number, date or
+ * amount it opens with. Punctuation carries no weight a reader sees.
+ */
+const isBoldLine = (spans: readonly PdfSpan[]): boolean =>
+  spans.some(({ text }) => /\p{L}/u.test(text)) &&
+  spans.every(
+    ({ fontName, text }) => isBoldFont(fontName) || !/[\p{L}\p{N}]/u.test(text),
+  );
 
 type PdfTextLine = {
   spans: PdfSpan[];
@@ -401,6 +410,36 @@ const TITLE_FONT_SIZE = 14;
 const PARAGRAPH_GAP_LINE_HEIGHTS = 1.5;
 const FONT_LINE_HEIGHT_RATIO = 1.25;
 
+/** The heading of the reasons, with its colon or as a bold title without it. */
+const opensReasoning = ({
+  bold,
+  segments,
+  text,
+}: Pick<PdfLine, "bold" | "segments" | "text">): boolean =>
+  isSkReasoningMarker(text) ||
+  // The segments keep the letter spacing `text` has already closed up.
+  (bold && isSkReasoningTitle(segments.map((part) => part.text).join(" ")));
+
+/**
+ * Whether a line opens in bold, whatever follows: a marker or a numeral
+ * printed bold before plain text (`Poučenie: Proti …`, `1. Žalobca …`). It
+ * proves nothing by itself, only that a recognized marker is printed as one.
+ */
+const opensBold = ({
+  bold,
+  segments,
+}: Pick<PdfLine, "bold" | "segments">): boolean =>
+  bold || segments.at(0)?.bold === true;
+
+/** Whether a line is a heading of its own, whose text the next cannot join. */
+const standsAlone = (line: PdfLine, section: Section): boolean =>
+  line.bold ||
+  (opensBold(line) &&
+    (isSkHoldingMarker(line.text) ||
+      isSkReasoningMarker(line.text) ||
+      isSkStandaloneInstructionMarker(line.text) ||
+      skSectionHeading(line.text, section) !== null));
+
 function isStructuralStart(
   line: PdfLine,
   above: string | undefined,
@@ -409,7 +448,7 @@ function isStructuralStart(
   if (line.fontSize > TITLE_FONT_SIZE) {
     return true; // title
   }
-  if (line.bold && skSectionHeading(line.text, section) !== null) {
+  if (opensBold(line) && skSectionHeading(line.text, section) !== null) {
     return true;
   }
   // A printed label opens a paragraph where the shared grammar says. A dash
@@ -423,7 +462,7 @@ function isStructuralStart(
   }
   if (
     isSkHoldingMarker(line.text) ||
-    isSkReasoningMarker(line.text) ||
+    opensReasoning(line) ||
     isSkInstructionMarker(line.text)
   ) {
     return true;
@@ -459,7 +498,7 @@ const sentenceContinuations = (lines: readonly PdfLine[]) =>
       if (
         line.fontSize > TITLE_FONT_SIZE ||
         isSkHoldingMarker(line.text) ||
-        isSkReasoningMarker(line.text) ||
+        opensReasoning(line) ||
         isSkInstructionMarker(line.text)
       ) {
         return null;
@@ -532,6 +571,8 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
   let section: Section = "preamble";
   /** Whether the paragraph being built is the closing formula or a signature. */
   let inSignatures = false;
+  /** Whether the paragraph being built is a heading of its own. */
+  let afterHeading = false;
 
   // parser-output-unchanged: indexed loop preserves identical line merging
   for (let index = 0; index < lines.length; index += 1) {
@@ -539,13 +580,13 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
     if (line === undefined) {
       continue;
     }
-    if (line.bold && isSkHoldingMarker(line.text)) {
+    if (opensBold(line) && isSkHoldingMarker(line.text)) {
       section = "holding";
     }
-    if (line.bold && isSkReasoningMarker(line.text)) {
+    if (opensBold(line) && opensReasoning(line)) {
       section = "reasoning";
     }
-    if (line.bold && isSkInstructionMarker(line.text)) {
+    if (opensBold(line) && isSkInstructionMarker(line.text)) {
       section = "instruction";
     }
     if (section === "instruction" && SK_CLOSING_RE.test(line.text)) {
@@ -564,7 +605,7 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
     // - font size changed
     // - line is a structural start (numbered, section marker), unless
     //   it continues the previous line's sentence (`continuesPastStart`)
-    // - previous line was bold (section markers are standalone)
+    // - previous line was a heading (section markers are standalone)
     // Font size tolerance: Darkline may report
     // slightly different sizes across pages (e.g., 10.0
     // vs 9.98) due to PDF matrix rounding.
@@ -592,7 +633,7 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
       fontSizeChanged ||
       paragraphGap ||
       structuralStart ||
-      prev.bold ||
+      afterHeading ||
       readerEndsParagraph({
         previous: lines[index - 1],
         current: line,
@@ -604,6 +645,7 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
         ...line,
         segments: [...line.segments],
       });
+      afterHeading = standsAlone(line, section);
       inSignatures =
         SK_CLOSING_RE.test(line.text) ||
         (inSignatures && SK_JUDGE_TITLE_RE.test(line.text));
@@ -810,6 +852,7 @@ const classifyLines = (lines: readonly ReadPdfLine[]): Block[] => {
 
   for (const line of lines) {
     const { text, bold, fontSize } = line;
+    const boldOpening = opensBold(line);
 
     // The formula the court decides under is set in the title's type but
     // is the court's opening words, not part of the title.
@@ -836,7 +879,7 @@ const classifyLines = (lines: readonly ReadPdfLine[]): Block[] => {
     }
 
     // Bold section markers (rozhodol, odôvodnenie, poučenie)
-    if (bold && isSkHoldingMarker(text)) {
+    if (boldOpening && isSkHoldingMarker(text)) {
       section = "holding";
       blocks.push({
         id: makeId(),
@@ -850,7 +893,7 @@ const classifyLines = (lines: readonly ReadPdfLine[]): Block[] => {
       continue;
     }
 
-    if (bold && isSkReasoningMarker(text)) {
+    if (boldOpening && opensReasoning(line)) {
       section = "reasoning";
       blocks.push({
         id: makeId(),
@@ -864,7 +907,7 @@ const classifyLines = (lines: readonly ReadPdfLine[]): Block[] => {
       continue;
     }
 
-    if (bold && isSkInstructionMarker(text)) {
+    if (boldOpening && isSkInstructionMarker(text)) {
       section = "instruction";
       const isStandalone = isSkStandaloneInstructionMarker(text);
       if (isStandalone) {
@@ -933,7 +976,7 @@ const classifyLines = (lines: readonly ReadPdfLine[]): Block[] => {
       continue;
     }
 
-    const sectionHeading = bold ? skSectionHeading(text, section) : null;
+    const sectionHeading = boldOpening ? skSectionHeading(text, section) : null;
     if (sectionHeading !== null) {
       blocks.push({
         id: makeId(),
