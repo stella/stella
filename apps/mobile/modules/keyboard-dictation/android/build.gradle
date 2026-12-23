@@ -54,7 +54,10 @@ abstract class KeyboardTimerResources extends DefaultTask {
 
 def timerResources = tasks.register('generateKeyboardTimerResources', KeyboardTimerResources) {
   catalogs.set(layout.projectDirectory.dir('../../../src/i18n/langs'))
-  resourcesDir.set(layout.buildDirectory.dir('generated/res/keyboardTimer'))
 }
-android.sourceSets.main.res.srcDir(timerResources.flatMap { it.resourcesDir })
-tasks.named('preBuild').configure { dependsOn(timerResources) }
+// Each variant takes the folder from the task, so its build also runs the task.
+androidComponents {
+  onVariants(selector().all()) { variant ->
+    variant.sources.res.addGeneratedSourceDirectory(timerResources) { it.resourcesDir }
+  }
+}
