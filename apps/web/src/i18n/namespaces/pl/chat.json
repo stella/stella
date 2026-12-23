@@ -218,6 +218,10 @@
       "placeholder": "Twoja odpowiedź",
       "replyPlaceholder": "Odpowiedz lub wybierz opcję powyżej",
       "rerun": "Uruchom ponownie od tego miejsca",
+      "rerunRefused": "Nowa odpowiedź nie została przyjęta. Czat pokazuje teraz zapisany stan; spróbuj ponownie.",
+      "rerunRefusedHistoryChanged": "Czat zmienił się podczas wysyłania nowej odpowiedzi. Pokazuje teraz zapisany stan; wyślij odpowiedź ponownie.",
+      "rerunRefusedTargetMissing": "Tego pytania nie ma już w czacie, więc nie można odpowiedzieć na nie ponownie.",
+      "rerunRefusedTurnRunning": "Nie można wysłać nowej odpowiedzi, dopóki trwa generowanie innej. Spróbuj ponownie, gdy się zakończy.",
       "submit": "Wyślij odpowiedzi",
       "waitsForOthers": "Czeka na pozostałe odpowiedzi"
     },

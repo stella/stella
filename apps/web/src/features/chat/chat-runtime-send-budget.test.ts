@@ -2,6 +2,7 @@ import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
@@ -9,11 +10,9 @@ import {
   resetChatRequestStateForTests,
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
-import {
-  showLocalChatMessages,
-  showReadChatMessages,
-} from "@/features/chat/chat-runtime-registry";
+import { showReadChatMessages } from "@/features/chat/chat-runtime-registry";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
+import { answerAskUserAgain } from "@/features/chat/hooks/edit-user-message";
 import { nextChatThreadTick } from "@/features/chat/queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -78,6 +77,7 @@ const loadedThread = ({
             (_unused, call) =>
               ({
                 arguments: "{}",
+                input: {},
                 id: `call-${String(pair)}-${String(call)}`,
                 name: "list_templates",
                 output: {
@@ -433,6 +433,7 @@ const clientToolAnswer =
 
 const ASK_CALL_ID = "call-ask";
 const ASK_INPUT = {
+  analysis: "The draft depends on the side.",
   questions: [{ question: "Which side?", reason: "It decides the draft." }],
 };
 const ASK_ANSWER = { answers: [{ answer: "Buyer", question: "Which side?" }] };
@@ -671,58 +672,30 @@ describe("every kind of send carries only the message it posts", () => {
       tool: "ask-user",
       toolCallId: ASK_CALL_ID,
     });
-    // As the page's edit-and-rerun does (`handleAskUserEditAndRerun`): drop
-    // everything after the card's message, reset the card, answer again.
-    const messages = page.runtime.getSnapshot().messages;
-    const target = messages.findIndex(
-      (message) =>
-        message.role === "assistant" &&
-        message.parts.some(
-          (part) => part.type === "tool-call" && part.id === ASK_CALL_ID,
-        ),
-    );
-    expect(target).toBeGreaterThan(0);
-    showLocalChatMessages(page.runtime, () =>
-      messages.slice(0, target + 1).map((message, index) =>
-        index !== target
-          ? message
-          : {
-              ...message,
-              parts: message.parts.flatMap((part) => {
-                if (
-                  part.type === "tool-result" &&
-                  part.toolCallId === ASK_CALL_ID
-                ) {
-                  return [];
-                }
-                if (part.type === "tool-call" && part.id === ASK_CALL_ID) {
-                  const { output: _discarded, ...rest } = part;
-                  return [{ ...rest, state: "input-complete" as const }];
-                }
-                return [part];
-              }),
-            },
-      ),
-    );
-    const targetId = messages[target]?.id ?? expect.unreachable("No target");
-    await page.runtime.addToolResult(
-      {
-        output: { answers: [{ answer: "Seller", question: "Which side?" }] },
-        tool: "ask-user",
-        toolCallId: ASK_CALL_ID,
-      },
-      { body: { truncateAfterMessageId: toSafeId<"chatMessage">(targetId) } },
-    );
+    const output = { answers: [{ answer: "Seller", question: "Which side?" }] };
+    const { delivery } = await answerAskUserAgain({
+      chat: page.runtime,
+      output,
+      sendMode: undefined,
+      toolCallId: ASK_CALL_ID,
+    });
+    expect(delivery).toBe("sent");
+    const answeredAgain =
+      page.runtime.getSnapshot().messages.at(-1)?.id ??
+      expect.unreachable("No reply");
+    expect(answeredAgain).not.toBe(ASSISTANT_ID);
     expectEachSendPosts(page, [
       `user ${QUESTION_ID}`,
       `assistant ${ASSISTANT_ID}`,
-      `assistant ${targetId}`,
+      `assistant ${answeredAgain}`,
     ]);
-    expect(
-      objectAt(page.posted.at(2)?.body ?? {}, "forwardedProps")[
-        "truncateAfterMessageId"
-      ],
-    ).toBe(targetId);
+    const sent = objectAt(page.posted.at(2)?.body ?? {}, "forwardedProps");
+    expect(sent).toMatchObject({
+      answerAgain: { messageId: ASSISTANT_ID, output, toolCallId: ASK_CALL_ID },
+      message: { id: answeredAgain, parts: [], role: "assistant" },
+      turnIntent: CHAT_TURN_INTENT.answerAgain,
+    });
+    expect(sent).not.toHaveProperty("truncateAfterMessageId");
   });
 
   test("a new message on a thread whose last answer was stopped", async () => {

@@ -74,6 +74,7 @@ import type {
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
   CHAT_THREAD_NOT_FOUND_ERROR_CODE,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
+  ChatAnswerAgainErrorCode,
   ChatInputRefusalCode,
   ChatMessageEditErrorCode,
   CLAUSE_DIRECTIVES_INVALID_CODE,
@@ -189,6 +190,7 @@ export type DomainApiRefusalCode =
   | ChatLocalRunAwaitedStepRefusal
   | ChatLocalRunRefusal
   | ChatLocalRunSteerRefusal
+  | ChatAnswerAgainErrorCode
   | ChatMessageEditErrorCode
   | ChatQueueErrorCode
   | ChatSendQueuesInsteadCode

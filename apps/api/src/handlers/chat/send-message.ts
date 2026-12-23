@@ -60,6 +60,12 @@ import {
   type ActiveChatSkillContext,
   resolveActiveChatSkillContext,
 } from "@/api/handlers/chat/active-skill-context";
+import {
+  authorizeRequestedAnswerAgain,
+  refuseAnswerAgainTurn,
+  validateAnswerAgain,
+} from "@/api/handlers/chat/answer-again";
+import type { AnswerAgain } from "@/api/handlers/chat/answer-again";
 import { createTurnAnswerQuoteChecker } from "@/api/handlers/chat/answer-quote-checks";
 import {
   bindActiveFile,
@@ -1658,10 +1664,17 @@ const planUserMessageRewrite = ({
   if (turnIntent === undefined) {
     return { type: "planned", plan: base };
   }
-  if (base.persistencePlan.type !== "none") {
+  if (
+    turnIntent !== CHAT_TURN_INTENT.answerAgain &&
+    base.persistencePlan.type !== "none"
+  ) {
     return { type: "missing_target" };
   }
   switch (turnIntent) {
+    // Its message is the server's own and takes a new id, so it is new to
+    // the history it follows.
+    case CHAT_TURN_INTENT.answerAgain:
+      return { type: "planned", plan: base };
     case CHAT_TURN_INTENT.edit:
       return {
         type: "planned",
@@ -1701,6 +1714,8 @@ const planUserMessageRewrite = ({
 type AcceptIncomingTurnOptions = {
   /** Who asked for the turn: the member, or their queue sending for them. */
   source: ChatTurnSource;
+  /** What a request that answers a question again stores; else null. */
+  answerAgain: AnswerAgain | null;
   accessibleSet: ReadonlySet<string>;
   accessibleWorkspaceIds: SafeId<"workspace">[];
   body: ChatSendRequest;
@@ -1722,9 +1737,49 @@ type AcceptIncomingTurnOptions = {
   command: ChatCommand | undefined;
 };
 
+type MemberMessageAcceptance = Pick<
+  Parameters<typeof persistAcceptedMessageWithClaim>[0],
+  "placement" | "refuseTurn"
+>;
+
+/** Where the member's message goes, and how a refusal to put it there reads. */
+const memberMessageAcceptanceOf = ({
+  replacesHistory,
+  turnIntent,
+}: {
+  replacesHistory: boolean;
+  turnIntent: ChatSendRequest["turnIntent"];
+}): MemberMessageAcceptance => {
+  if (!replacesHistory) {
+    return { placement: { type: CHAT_MEMBER_MESSAGE_PLACEMENT.append } };
+  }
+  const { rewrite: type } = CHAT_MEMBER_MESSAGE_PLACEMENT;
+  switch (turnIntent) {
+    case CHAT_TURN_INTENT.edit:
+      return {
+        placement: { type, kind: CHAT_MESSAGE_REWRITE_KIND.edit },
+        refuseTurn: refuseChatUserMessageEditTurn,
+      };
+    case CHAT_TURN_INTENT.answerAgain:
+      return {
+        placement: { type, kind: CHAT_MESSAGE_REWRITE_KIND.regenerate },
+        refuseTurn: refuseAnswerAgainTurn,
+      };
+    case CHAT_TURN_INTENT.regenerate:
+    case undefined:
+      return {
+        placement: { type, kind: CHAT_MESSAGE_REWRITE_KIND.regenerate },
+      };
+    default:
+      turnIntent satisfies never;
+      return panic("Unhandled chat turn intent");
+  }
+};
+
 /** Persists the incoming message and establishes the turn's durable owner. */
 const acceptIncomingTurn = async ({
   source,
+  answerAgain,
   accessibleSet,
   accessibleWorkspaceIds,
   body,
@@ -1769,6 +1824,8 @@ const acceptIncomingTurn = async ({
     const replayTargetMessageId =
       body.truncateAfterMessageId ??
       (isExplicitRegeneration ? parsedMessage.message.id : undefined);
+    const replacesHistory =
+      answerAgain !== null || replayTargetMessageId !== undefined;
 
     let messagesForPersistence: ChatThreadState["data"]["messages"] =
       thread.data.messages;
@@ -1776,7 +1833,11 @@ const acceptIncomingTurn = async ({
     let plannedOnHistory = thread.data.historySnapshot;
     let deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[] = [];
     let incomingMessageExists = false;
-    if (replayTargetMessageId !== undefined) {
+    if (answerAgain !== null) {
+      messagesForPersistence = answerAgain.retainedMessages;
+      plannedOnHistory = answerAgain.snapshot;
+      deleteMessageIdsBeforeLatest = answerAgain.removedMessageIds;
+    } else if (replayTargetMessageId !== undefined) {
       if (
         parsedMessage.message.role !== "user" ||
         parsedMessage.message.id !== replayTargetMessageId
@@ -1860,14 +1921,13 @@ const acceptIncomingTurn = async ({
       );
     }
 
-    const recomputedDataWorkspaceIds =
-      replayTargetMessageId === undefined
-        ? null
-        : recomputeThreadDataScope({
-            accessibleSet,
-            baseWorkspaceId: workspaceId,
-            messages: latestMessagePlan.messages,
-          });
+    const recomputedDataWorkspaceIds = replacesHistory
+      ? recomputeThreadDataScope({
+          accessibleSet,
+          baseWorkspaceId: workspaceId,
+          messages: latestMessagePlan.messages,
+        })
+      : null;
     const incomingMessageWorkspaceIds = extractIncomingMessageWorkspaceIds({
       mentions: parsedMessage.mentions,
       message: parsedMessage.message,
@@ -1910,18 +1970,22 @@ const acceptIncomingTurn = async ({
       return yield* Result.err(sandboxRunResult.error);
     }
     const sandboxRun = sandboxRunResult.value;
-    const turnAcceptance =
+    const newTurnUserMessageId =
       parsedMessage.message.role === "user" &&
       latestMessagePlan.persistencePlan.type !== "none"
-        ? createChatTurnAcceptance({
+        ? parsedMessage.message.id
+        : answerAgain?.userMessageId;
+    const turnAcceptance =
+      newTurnUserMessageId === undefined
+        ? undefined
+        : createChatTurnAcceptance({
             organizationId,
             source,
             threadId: body.threadId,
             userId,
-            userMessageId: parsedMessage.message.id,
+            userMessageId: newTurnUserMessageId,
             workspaceId,
-          })
-        : undefined;
+          });
     // A turn the server starts (a queued message, a resume after a usage
     // limit) is sent only as a new turn that takes what it names; one that
     // would not store a new turn is not the server's to send.
@@ -1953,7 +2017,7 @@ const acceptIncomingTurn = async ({
     let turnExecution: ChatTurnExecution | null;
     let storedAnswers: StoredContinuationAnswers | undefined;
     let superseded: PersistableTerminalAssistantMessage | undefined;
-    if (parsedMessage.message.role === "assistant") {
+    if (parsedMessage.message.role === "assistant" && answerAgain === null) {
       if (latestMessagePlan.persistencePlan.type !== "update") {
         return Result.err(
           new HandlerError({
@@ -2036,18 +2100,12 @@ const acceptIncomingTurn = async ({
                 observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
                 newDataWorkspaceIds: recomputedDataWorkspaceIds,
               },
-        placement:
-          replayTargetMessageId === undefined
-            ? { type: CHAT_MEMBER_MESSAGE_PLACEMENT.append }
-            : {
-                type: CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite,
-                kind: isEdit
-                  ? CHAT_MESSAGE_REWRITE_KIND.edit
-                  : CHAT_MESSAGE_REWRITE_KIND.regenerate,
-              },
+        ...memberMessageAcceptanceOf({
+          turnIntent: body.turnIntent,
+          replacesHistory,
+        }),
         plannedContextMode: thread.data.writeAccess.contextMode,
         plannedOnHistory,
-        ...(isEdit ? { refuseTurn: refuseChatUserMessageEditTurn } : {}),
         turnAcceptance,
         command,
       });
@@ -2064,7 +2122,7 @@ const acceptIncomingTurn = async ({
       ({ execution: turnExecution, superseded } = persistenceResult.value);
     }
     if (
-      parsedMessage.message.role !== "assistant" &&
+      turnAcceptance !== undefined &&
       latestMessagePlan.persistencePlan.type !== "none"
     ) {
       lifecycle.releaseSideEffects();
@@ -2101,7 +2159,7 @@ const acceptIncomingTurn = async ({
             },
       owningAssistantMessage,
       parsedMessage,
-      replayTargetMessageId,
+      replacesHistory,
       // The messages accepting the turn rewrote, which the page holds.
       rewrittenOnAcceptance:
         supersededMessage === undefined ? [] : [supersededMessage.id],
@@ -2153,6 +2211,23 @@ const loadStoredHistory = async ({
 
 type ChatToolsInput = Parameters<typeof getChatTools>[0];
 
+type ValidateIncomingMessageOptions = Parameters<typeof validateMessage>[0] & {
+  answerAgain: AnswerAgain | null;
+};
+
+/** An answer given again is judged over the server's own copy of its message. */
+const validateIncomingMessage = async ({
+  answerAgain,
+  ...incoming
+}: ValidateIncomingMessageOptions) =>
+  answerAgain === null
+    ? await validateMessage(incoming)
+    : validateAnswerAgain({
+        answerAgain,
+        ownership: incoming.toolCallOwnership,
+        tools: incoming.tools,
+      });
+
 type PrepareValidatedIncomingMessageOptions = {
   dependencies: {
     caseLawDb?: SendMessageDependencies["caseLawDb"];
@@ -2180,6 +2255,8 @@ type PrepareValidatedIncomingMessageOptions = {
     validationThreadState: ThreadValidationState;
   };
   request: {
+    /** What a request that answers a question again stores; else null. */
+    answerAgain: AnswerAgain | null;
     body: ChatSendRequest;
     isClientConnectionAborted: () => boolean;
     organizationId: SafeId<"organization">;
@@ -2229,6 +2306,7 @@ const prepareValidatedIncomingMessage = async ({
     validationThreadState,
   },
   request: {
+    answerAgain,
     body,
     isClientConnectionAborted,
     organizationId,
@@ -2369,7 +2447,8 @@ const prepareValidatedIncomingMessage = async ({
       workspaceStatusById,
     });
 
-    const validatedMessageResult = await validateMessage({
+    const validatedMessageResult = await validateIncomingMessage({
+      answerAgain,
       message: body.message,
       persistedMessage: validationThreadState.persistedMessage,
       refRegistry,
@@ -2630,6 +2709,7 @@ const prepareValidatedIncomingMessage = async ({
         // A regeneration answers the stored message again: the client's copy
         // only names it, so none of its file parts is stored. Only a new
         // message or an edit brings files of its own.
+        case CHAT_TURN_INTENT.answerAgain:
         case CHAT_TURN_INTENT.regenerate:
           return Result.ok({
             message: stampedValidatedMessage.message,
@@ -3145,6 +3225,14 @@ export const createSendMessage = (
           userId: user.id,
         }),
       );
+      const answerAgain = yield* Result.await(
+        authorizeRequestedAnswerAgain({
+          body: requestedBody,
+          organizationId: session.activeOrganizationId,
+          safeDb,
+          userId: user.id,
+        }),
+      );
       const registryDispatchResult = Result.tryPromise({
         try: async () =>
           await getOrganizationRegistryDispatch({
@@ -3419,6 +3507,7 @@ export const createSendMessage = (
               validationThreadState,
             },
             request: {
+              answerAgain,
               body,
               isClientConnectionAborted,
               organizationId: session.activeOrganizationId,
@@ -3584,6 +3673,7 @@ export const createSendMessage = (
           workspaceId,
           indexThread: dependencies.indexThread,
           command,
+          answerAgain,
         });
         if (Result.isError(acceptedTurnResult)) {
           return Result.err(
@@ -3596,7 +3686,7 @@ export const createSendMessage = (
           latestMessagePlan,
           owningAssistantMessage,
           parsedMessage,
-          replayTargetMessageId,
+          replacesHistory,
           rewrittenOnAcceptance,
           sandboxRun,
           toolWorkspaceIds,
@@ -3710,7 +3800,7 @@ export const createSendMessage = (
           caseLawDb: dependencies.caseLawDb,
           messages: authorizedHistory,
           safeDb,
-          skipCheckpoint: replayTargetMessageId !== undefined,
+          skipCheckpoint: replacesHistory,
           threadId: body.threadId,
         });
 
@@ -3802,10 +3892,15 @@ export const createSendMessage = (
         // catalog and connector tools, which are known only later. Skill
         // availability is decided over the same inputs before the catalog
         // reaches the prompt, so an offered skill always has its tools.
-        const visualOrigin = createTurnVisualOrigin({
-          incomingMessage: body.message,
-          persistedMessage: validationThreadState.persistedMessage,
-        });
+        const visualOrigin =
+          answerAgain === null
+            ? createTurnVisualOrigin({
+                incomingMessage: body.message,
+                persistedMessage: validationThreadState.persistedMessage,
+              })
+            : createVisualResourceOrigin({
+                persistedParts: answerAgain.message.parts,
+              });
         const visualTools = {
           origin: visualOrigin,
           preview: async (document: string) =>
