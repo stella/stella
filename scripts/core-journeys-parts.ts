@@ -99,11 +99,11 @@ export const selectReports = ({
   };
   return attemptsOfParts(attempts).map(({ part, attempt }) => {
     // The artifact names in core-journeys.yml.
-    const artifact = `core-journeys-part-${String(part)}-attempt-${String(attempt)}`;
-    if (copy(artifact, "first-run") === 0) {
+    const name = `part-${String(part)}-attempt-${String(attempt)}`;
+    if (copy(`core-journeys-${name}`, "first-run") === 0) {
       return { part, attempt, report: "missing" };
     }
-    copy(`${artifact}-second-run`, "second-run");
+    copy(`core-journeys-second-run-${name}`, "second-run");
     return { part, attempt, report: "present" };
   });
 };

@@ -58,11 +58,23 @@ const readJson = (file: string): JsonFile => {
 
 // Playwright's JSON report. Tags carry no "@" there.
 type ReportSuite = {
-  specs: { ok: boolean; tags: string[] }[];
+  specs: {
+    ok: boolean;
+    tags: string[];
+    tests: { results: { status: string }[] }[];
+  }[];
   suites?: ReportSuite[] | undefined;
 };
 const suiteSchema: v.GenericSchema<ReportSuite> = v.object({
-  specs: v.array(v.object({ ok: v.boolean(), tags: v.array(v.string()) })),
+  specs: v.array(
+    v.object({
+      ok: v.boolean(),
+      tags: v.array(v.string()),
+      tests: v.array(
+        v.object({ results: v.array(v.object({ status: v.string() })) }),
+      ),
+    }),
+  ),
   suites: v.optional(v.array(v.lazy(() => suiteSchema))),
 });
 const reportSchema = v.object({ suites: v.array(suiteSchema) });
@@ -71,6 +83,12 @@ const specsOf = (suite: ReportSuite): ReportSuite["specs"] => [
   ...suite.specs,
   ...(suite.suites ?? []).flatMap(specsOf),
 ];
+
+/** `ok` alone is also true for a skipped test. */
+const ranAndPassed = ({ ok, tests }: ReportSuite["specs"][number]) =>
+  ok &&
+  tests.length > 0 &&
+  tests.every(({ results }) => results.at(-1)?.status === "passed");
 
 type SecondRun =
   | { status: "none" }
@@ -88,7 +106,7 @@ export const parseSecondRun = (file: JsonFile): SecondRun => {
   }
   const passed = report.output.suites
     .flatMap(specsOf)
-    .filter(({ ok }) => ok)
+    .filter(ranAndPassed)
     .flatMap((spec) => spec.tags.map((tag) => `@${tag.replace(/^@/u, "")}`));
   return { status: "read", passed: new Set(passed) };
 };

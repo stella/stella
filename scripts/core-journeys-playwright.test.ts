@@ -8,12 +8,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
 import { EVIDENCE_ANNOTATION } from "../apps/web/e2e/core/evidence";
 import {
@@ -28,7 +30,11 @@ const web = path.join(root, "apps/web");
 const tags = Object.values(CORE_WORKFLOW);
 
 // What a journey of the fixture suite does instead of passing with evidence.
-const FAULT = { fails: "fails", noEvidence: "no-evidence" } as const;
+const FAULT = {
+  fails: "fails",
+  noEvidence: "no-evidence",
+  skips: "skips",
+} as const;
 type Faults = Partial<Record<WorkflowTag, (typeof FAULT)[keyof typeof FAULT]>>;
 
 const run = (command: string[], cwd: string, env: Record<string, string>) => {
@@ -73,6 +79,7 @@ const evidence = ${JSON.stringify(REQUIRED_EVIDENCE)};
 const faults = JSON.parse(readFileSync(new URL("faults.json", import.meta.url), "utf-8"));
 for (const [tag, kinds] of Object.entries(evidence)) {
   test("journey " + tag.slice(1), { tag }, ({}, info) => {
+    test.skip(faults[tag] === "${FAULT.skips}");
     if (faults[tag] !== "${FAULT.noEvidence}") {
       for (const description of kinds) {
         info.annotations.push({ type: "${EVIDENCE_ANNOTATION}", description });
@@ -139,9 +146,9 @@ for (const [tag, kinds] of Object.entries(evidence)) {
           `Journeys (part ${part})`,
           `2026-12-0${String(attempt)}T03:27:00Z`,
         );
-        const artifact = `core-journeys-part-${part}-attempt-${String(attempt)}`;
-        upload(artifact, first);
-        upload(`${artifact}-second-run`, second);
+        const report = `part-${part}-attempt-${String(attempt)}`;
+        upload(`core-journeys-${report}`, first);
+        upload(`core-journeys-second-run-${report}`, second);
       }
       writeFileSync(
         path.join(jobs, `${String(attempt)}.json`),
@@ -226,9 +233,9 @@ const nameOf = (tag: string) => tag.replace("@core-", "");
 test("real part reports keep evidence, completeness and the second run through the merge", () => {
   using fixture = journeyCase();
   const { runPart, judge } = fixture;
-  const [broken, flaky, unproven] = tags;
-  if (!broken || !flaky || !unproven) {
-    panic("The first part needs three journeys");
+  const [broken, flaky, unproven, skipped] = tags;
+  if (!broken || !flaky || !unproven || !skipped) {
+    panic("The first part needs four journeys");
   }
   const one = runPart({
     name: "part-1",
@@ -237,14 +244,15 @@ test("real part reports keep evidence, completeness and the second run through t
       [broken]: FAULT.fails,
       [flaky]: FAULT.fails,
       [unproven]: FAULT.noEvidence,
+      [skipped]: FAULT.fails,
     },
   });
   expect(one.exitCode, one.output).toBe(1);
-  // Only the failed journeys run again, and one passes this time.
+  // Only the failed journeys run again: one passes, one is skipped.
   const second = runPart({
     name: "second-run-1",
     select: "--last-failed",
-    faults: { [broken]: FAULT.fails },
+    faults: { [broken]: FAULT.fails, [skipped]: FAULT.skips },
   });
   const two = runPart({ name: "part-2", select: "--shard=2/2" });
   const again = runPart({ name: "part-1-again", select: "--shard=1/2" });
@@ -258,14 +266,14 @@ test("real part reports keep evidence, completeness and the second run through t
   const red = judge("red", [firstAttempt]);
   expect(red.report.exitCode).toBe(1);
   expect(red.report.output).toContain(
-    `::error title=${ANNOTATION_TITLE}::Failed: ${nameOf(broken)}, ${nameOf(unproven)}. Flaky: ${nameOf(flaky)}\n`,
+    `::error title=${ANNOTATION_TITLE}::Failed: ${[broken, unproven, skipped].map(nameOf).join(", ")}. Flaky: ${nameOf(flaky)}\n`,
   );
   // A second run that cannot be read costs only the flaky label.
   writeFileSync(red.secondRun, "{");
   const unread = red.reportNow();
   expect(unread.exitCode).toBe(1);
   expect(unread.output).toContain(
-    `::error title=${ANNOTATION_TITLE}::Failed: ${[broken, flaky, unproven].map(nameOf).join(", ")}\n`,
+    `::error title=${ANNOTATION_TITLE}::Failed: ${[broken, flaky, unproven, skipped].map(nameOf).join(", ")}\n`,
   );
   expect(unread.output).toContain("The second run could not be read");
 
@@ -343,5 +351,60 @@ test(${JSON.stringify(title)}, { tag: ${JSON.stringify(tag)} }, () => {});`;
   );
   for (const [title] of cases) {
     expect(report.output).toContain(`registered workflow for "${title}"`);
+  }
+}, 120_000);
+
+const listedSuiteSchema: v.GenericSchema<ListedSuite> = v.object({
+  specs: v.array(v.object({ tags: v.array(v.string()) })),
+  suites: v.optional(v.array(v.lazy(() => listedSuiteSchema))),
+});
+type ListedSuite = {
+  specs: { tags: string[] }[];
+  suites?: ListedSuite[] | undefined;
+};
+const listingSchema = v.object({
+  config: v.object({ projects: v.array(v.object({ name: v.string() })) }),
+  errors: v.pipe(v.array(v.unknown()), v.length(0)),
+  suites: v.array(listedSuiteSchema),
+});
+const listedTests = (suite: ListedSuite): string[][] => [
+  ...suite.specs.map((spec) => spec.tags),
+  ...(suite.suites ?? []).flatMap(listedTests),
+];
+
+// timeout: Playwright loads every web spec; the limit only catches a hang.
+test("the nightly command runs each registered journey once and nothing else", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "core-journeys-"));
+  try {
+    const file = path.join(directory, "list.json");
+    const listed = run(
+      [
+        process.execPath,
+        "--bun",
+        path.join(web, "node_modules/.bin/playwright"),
+        "test",
+        "--config",
+        "e2e/playwright.core.config.ts",
+        "--list",
+        "--reporter=json",
+      ],
+      web,
+      { PLAYWRIGHT_JSON_OUTPUT_FILE: file },
+    );
+    expect(listed.exitCode, listed.output).toBe(0);
+    const { config, suites } = v.parse(
+      listingSchema,
+      JSON.parse(readFileSync(file, "utf-8")),
+    );
+    expect(config.projects.map(({ name }) => name)).toEqual([
+      "chromium",
+      "core",
+    ]);
+    // Playwright lists tags without their "@".
+    expect(suites.flatMap(listedTests).toSorted()).toEqual(
+      tags.map((tag) => [tag.slice(1)]).toSorted(),
+    );
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
   }
 }, 120_000);

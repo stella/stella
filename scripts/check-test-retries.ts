@@ -136,12 +136,29 @@ const exportedExpression = (statement: Node): Node | undefined => {
 };
 
 // `defineConfig({...})` or a bare object literal.
+// `{ ...base }` over an imported configuration that passed the whole policy
+// counts as passing it, the same as `defineConfig(base, …)`. Any other spread
+// stays as written, for the readers below to resolve or refuse.
+const withVerifiedBases = (
+  object: ObjectExpression,
+  source: Source,
+): ObjectExpression => ({
+  ...object,
+  properties: object.properties.flatMap((member) =>
+    member.type === "SpreadElement"
+      ? (verifiedImportedConfig(member.argument, source)?.properties ?? [
+          member,
+        ])
+      : [member],
+  ),
+});
+
 const configObjectOf = (
   expression: Node,
   source: Source,
 ): ObjectExpression | undefined => {
   if (isObjectExpression(expression)) {
-    return expression;
+    return withVerifiedBases(expression, source);
   }
   if (expression.type !== "CallExpression") {
     return undefined;
@@ -154,7 +171,7 @@ const configObjectOf = (
     if (object === undefined) {
       return undefined;
     }
-    objects.push(object);
+    objects.push(withVerifiedBases(object, source));
   }
   const first = objects.at(0);
   return first === undefined

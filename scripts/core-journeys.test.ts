@@ -88,15 +88,28 @@ const partRuns = (
 type SecondRunResults = {
   passed: readonly WorkflowTag[];
   failed?: readonly WorkflowTag[];
+  skipped?: readonly WorkflowTag[];
 };
 
 /** The suite of one file in Playwright's JSON report, with a nested group. */
-const secondRunSuite = ({ passed, failed = [] }: SecondRunResults) => {
-  const specs = (journeys: readonly WorkflowTag[], ok: boolean) =>
-    journeys.map((tag) => ({ ok, tags: [tag.slice(1)] }));
+const secondRunSuite = ({
+  passed,
+  failed = [],
+  skipped = [],
+}: SecondRunResults) => {
+  const specs = (
+    journeys: readonly WorkflowTag[],
+    status: "passed" | "failed" | "skipped",
+  ) =>
+    journeys.map((tag) => ({
+      // Playwright calls a skipped test ok.
+      ok: status !== "failed",
+      tags: [tag.slice(1)],
+      tests: [{ results: [{ status }] }],
+    }));
   return {
-    specs: specs(failed, false),
-    suites: [{ specs: specs(passed, true) }],
+    specs: [...specs(failed, "failed"), ...specs(skipped, "skipped")],
+    suites: [{ specs: specs(passed, "passed") }],
   };
 };
 
@@ -138,9 +151,12 @@ const judge = (attempts: readonly Attempt[]) => {
       const attempt = index + 1;
       for (const [part, { first, second }] of Object.entries(parts)) {
         listed.set(`Journeys (part ${part})`, `start ${String(attempt)}`);
-        const artifact = `core-journeys-part-${part}-attempt-${String(attempt)}`;
-        upload(artifact, first);
-        upload(`${artifact}-second-run`, second && secondRunSuite(second));
+        const name = `part-${part}-attempt-${String(attempt)}`;
+        upload(`core-journeys-${name}`, first);
+        upload(
+          `core-journeys-second-run-${name}`,
+          second && secondRunSuite(second),
+        );
       }
       return {
         attempt,
@@ -238,6 +254,11 @@ test("a second run names a journey flaky and never makes the night green", () =>
   expect(one.headline).toBe(
     `Failed: ${nameOf(broken)}. Flaky: ${nameOf(flaky)}`,
   );
+  // A journey that was skipped the second time proved nothing.
+  const skipped = judge([
+    { 1: { first, second: { passed: [flaky], skipped: [broken] } }, 2: green },
+  ]);
+  expect(skipped.headline).toBe(one.headline);
   // Even with every failure passing the second time, the night stays red.
   const all = judge([
     { 1: { first, second: { passed: [broken, flaky] } }, 2: green },
@@ -370,28 +391,31 @@ test("the flaky-test quarantine refuses a journey", () => {
   expect(quarantined.status).toBe("invalid");
 });
 
-test("the workflow keeps every journey failure visible", () => {
-  const { jobs } = v.parse(
-    v.object({
-      jobs: v.object({
-        journeys: v.object({
-          name: v.string(),
-          steps: v.array(
-            v.looseObject({
-              id: v.optional(v.string()),
-              name: v.optional(v.string()),
-              if: v.optional(v.string()),
-              run: v.optional(v.string(), ""),
-              with: v.optional(v.looseObject({ name: v.optional(v.string()) })),
-              "continue-on-error": v.optional(v.unknown()),
-            }),
-          ),
-        }),
-        verdict: v.object({ needs: v.string(), if: v.string() }),
+const stepsSchema = v.array(
+  v.looseObject({
+    id: v.optional(v.string()),
+    name: v.optional(v.string()),
+    if: v.optional(v.string()),
+    run: v.optional(v.string(), ""),
+    with: v.optional(v.looseObject({ name: v.optional(v.string()) })),
+    "continue-on-error": v.optional(v.unknown()),
+  }),
+);
+const { jobs } = v.parse(
+  v.object({
+    jobs: v.object({
+      journeys: v.object({ name: v.string(), steps: stepsSchema }),
+      verdict: v.object({
+        needs: v.string(),
+        if: v.string(),
+        steps: stepsSchema,
       }),
     }),
-    Bun.YAML.parse(workflow),
-  );
+  }),
+  Bun.YAML.parse(workflow),
+);
+
+test("the workflow keeps every journey failure visible", () => {
   const { steps } = jobs.journeys;
   const first = steps.find(({ id }) => id === "first-run");
   expect(first?.["continue-on-error"]).toBeUndefined();
@@ -416,7 +440,7 @@ test("the workflow keeps every journey failure visible", () => {
   const uploads = steps.flatMap((step) => step.with?.name ?? []);
   expect(uploads).toEqual([
     `core-journeys-part-${part}-attempt-${attempt}`,
-    `core-journeys-part-${part}-attempt-${attempt}-second-run`,
+    `core-journeys-second-run-part-${part}-attempt-${attempt}`,
     `core-journeys-server-logs-${part}-attempt-${attempt}`,
   ]);
   expect(steps.find(({ name }) => name === "Upload server logs")?.if).toContain(
@@ -425,4 +449,88 @@ test("the workflow keeps every journey failure visible", () => {
   // The verdict also runs after a failed part.
   expect(jobs.verdict.needs).toBe("journeys");
   expect(jobs.verdict.if).toContain("!cancelled()");
+});
+
+const SECOND_RUN_REPORTS = ".cache/core-journeys/reports/second-run";
+
+test("only the first runs' reports are required for the verdict", () => {
+  const { steps } = jobs.verdict;
+  const reports = ["core-journeys-part-1-attempt-1"];
+  const secondReports = ["core-journeys-second-run-part-1-attempt-1"];
+  const downloads = steps.flatMap(({ id, run, ...step }) => {
+    const pattern = /--pattern '([^']+)'/u.exec(run)?.at(1);
+    return pattern === undefined
+      ? []
+      : [
+          {
+            id,
+            optional: step["continue-on-error"] === true,
+            matched: [...reports, ...secondReports].filter((name) =>
+              new Bun.Glob(pattern).match(name),
+            ),
+          },
+        ];
+  });
+  expect(downloads).toEqual([
+    { id: "first-reports", optional: false, matched: reports },
+    { id: "second-reports", optional: true, matched: secondReports },
+  ]);
+
+  // A second run that was lost is unreadable, never "there was none".
+  const written = (name: string, env: Record<string, string>) => {
+    const step =
+      steps.find((candidate) => candidate.name === name) ??
+      panic(`The step "${name}" is missing`);
+    const directory = mkdtempSync(path.join(tmpdir(), "core-journeys-"));
+    try {
+      const file = path.join(directory, "second-run.json");
+      const folder = path.join(directory, SECOND_RUN_REPORTS);
+      mkdirSync(path.join(directory, "apps/web"), { recursive: true });
+      mkdirSync(folder, { recursive: true });
+      if (env["REPORT"] !== undefined) {
+        writeFileSync(path.join(folder, "part-1.zip"), env["REPORT"]);
+      }
+      // The scripts themselves do nothing here, and Playwright's merge fails.
+      const { exitCode, stderr } = Bun.spawnSync(
+        [
+          "bash",
+          "-eo",
+          "pipefail",
+          "-c",
+          `bun() { [[ "$1" != run ]]; }\n${step.run}`,
+        ],
+        {
+          cwd: directory,
+          env: {
+            ...process.env,
+            ...env,
+            CORE_VERDICT_FILE: path.join(directory, "verdict.json"),
+            GITHUB_WORKSPACE: directory,
+            SECOND_RUN_FILE: file,
+          },
+        },
+      );
+      return {
+        exitCode,
+        stderr: stderr.toString(),
+        file: existsSync(file) ? readFileSync(file, "utf-8") : undefined,
+      };
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  };
+  const merge = "Merge the second runs' reports";
+  const verdict = "Report the verdict";
+  const none = { exitCode: 0, stderr: "", file: undefined };
+  expect(written(merge, {})).toEqual(none);
+  expect(written(merge, { REPORT: "cut" })).toEqual({
+    ...none,
+    exitCode: 1,
+    file: "",
+  });
+  expect(written(verdict, { SECOND_DOWNLOAD: "success" })).toEqual(none);
+  expect(written(verdict, { SECOND_DOWNLOAD: "failure" })).toEqual({
+    ...none,
+    file: "",
+  });
 });

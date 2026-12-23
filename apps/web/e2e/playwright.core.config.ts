@@ -4,7 +4,10 @@ import { devices } from "@stll/playwright-tools/devices";
 
 import base from "./playwright.config";
 
-export default defineConfig(base, {
+// Spread, not `defineConfig(base, …)`: that merges projects by name, so the
+// other projects of the base would run here as well.
+export default defineConfig({
+  ...base,
   testDir: ".",
   workers: 1,
   forbidOnly: true,

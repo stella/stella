@@ -161,7 +161,7 @@ jobs:
         if: ${{ !cancelled() && steps.second-run.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: core-journeys-part-${{ matrix.part }}-attempt-${{ github.run_attempt }}-second-run
+          name: core-journeys-second-run-part-${{ matrix.part }}-attempt-${{ github.run_attempt }}
           path: apps/web/blob-report/second-run-${{ matrix.part }}.zip
           if-no-files-found: warn
           retention-days: 14
@@ -209,7 +209,7 @@ jobs:
         env:
           NPM_TOKEN: ""
 
-      # First and second runs of every attempt, each under its own name.
+      # The reports of every attempt, each under its own name.
       - name: Download the journey reports
         id: first-reports
         timeout-minutes: 6
@@ -245,27 +245,52 @@ jobs:
         working-directory: apps/web
         run: bun run report:e2e:core "$GITHUB_WORKSPACE/.cache/core-journeys/reports/first-run"
 
-      - name: Merge the second run's reports
+      # Only names a journey flaky: a lost download costs that label, no more.
+      - name: Download the second runs' reports
+        id: second-reports
         continue-on-error: true
-        working-directory: apps/web
+        timeout-minutes: 6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/download-run-artifact.sh
+          --pattern 'core-journeys-second-run-*'
+          --path .cache/core-journeys/artifacts
+
+      - name: Merge the second runs' reports
+        if: steps.second-reports.outcome == 'success'
+        continue-on-error: true
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.SECOND_RUN_FILE }}
         run: |
+          bun scripts/core-journeys-parts.ts \
+            --jobs .cache/core-journeys/jobs \
+            --artifacts .cache/core-journeys/artifacts \
+            --out .cache/core-journeys/reports
           reports="$GITHUB_WORKSPACE/.cache/core-journeys/reports/second-run"
           if ! compgen -G "$reports/*.zip" > /dev/null; then
             echo "No journey ran a second time."
             exit 0
           fi
+          # Unreadable, not absent, until the merge replaces it.
+          : > "$SECOND_RUN_FILE"
+          cd apps/web
           bun run report:e2e:core:second-run "$reports"
 
       - name: Report the verdict
         id: verdict
         if: ${{ !cancelled() && steps.first-reports.outcome == 'success' }}
-        run: >-
-          bun scripts/core-journeys.ts
-          --verdict "$CORE_VERDICT_FILE"
-          --parts .cache/core-journeys/reports/parts.json
-          --second-run "$SECOND_RUN_FILE"
+        env:
+          SECOND_DOWNLOAD: ${{ steps.second-reports.outcome }}
+        run: |
+          if [[ "$SECOND_DOWNLOAD" != success ]]; then
+            # Unreadable, not absent.
+            : > "$SECOND_RUN_FILE"
+          fi
+          bun scripts/core-journeys.ts \
+            --verdict "$CORE_VERDICT_FILE" \
+            --parts .cache/core-journeys/reports/parts.json \
+            --second-run "$SECOND_RUN_FILE"
 
       - name: Upload the merged report
         if: ${{ !cancelled() && steps.verdict.outcome == 'failure' }}
