@@ -105,21 +105,25 @@ test(
       })
       .click(ready);
 
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible(ready);
-    await dialog
+    const pickerDialog = page.getByRole("dialog", {
+      name: "New DOCX document from template",
+    });
+    await expect(pickerDialog).toBeVisible(ready);
+    await pickerDialog
       .getByRole("button", { name: TEMPLATE_NAME })
       .first()
       .click(ready);
 
-    const governingLawInput = dialog.getByRole("textbox", {
+    const fillDialog = page.getByRole("dialog", { name: TEMPLATE_NAME });
+    await expect(fillDialog).toBeVisible(ready);
+    const governingLawInput = fillDialog.getByRole("textbox", {
       name: /Governing law/u,
     });
     await expect(governingLawInput).toBeVisible(ready);
 
     // Refused field: leaving the required field empty blocks submission and
     // creates no document in the matter.
-    const createButton = dialog.getByRole("button", {
+    const createButton = fillDialog.getByRole("button", {
       name: "Create document",
       exact: true,
     });
@@ -138,7 +142,10 @@ test(
     // Retry with the required value filled.
     await governingLawInput.fill(GOVERNING_LAW);
     await createButton.click(ready);
-    await expect(dialog).toBeHidden(ready);
+    await expect(fillDialog).toBeHidden(ready);
+    await expect(
+      page.getByRole("dialog", { name: "Please fix the highlighted errors" }),
+    ).toBeHidden(ready);
 
     const tree = await apiPost<FilesystemTree>(
       request,

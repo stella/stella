@@ -100,9 +100,10 @@ test(
     });
     await expect(accept).toBeEnabled(ready);
     await accept.click(ready);
+    // Accepting closes the proposal view and loads the published body into the editor.
     await expect(
-      page.getByText("Accepted", { exact: true }).first(),
-    ).toBeVisible(ready);
+      page.getByRole("region", { name: "Markdown source" }),
+    ).toContainText("VERIFY-PROPOSED-RULE-V2", ready);
 
     const stored = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
       request,
