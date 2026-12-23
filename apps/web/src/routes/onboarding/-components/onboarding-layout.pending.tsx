@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { BrandGlass } from "@/components/brand-glass";
+import { BrandGlass } from "./brand-glass.pending";
 
 export const OnboardingLayoutShell = ({
   children,

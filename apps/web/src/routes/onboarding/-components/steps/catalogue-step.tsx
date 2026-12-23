@@ -13,7 +13,7 @@ import { compareByLocale } from "@stll/collation";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
-import type { EntityAction } from "@stll/ui/entity-actions";
+import type { ContextMenuAction } from "@stll/ui/context-menu";
 import { Form } from "@stll/ui/form";
 import {
   CheckIcon,
@@ -28,7 +28,6 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@stll/ui/input-group";
-import { List } from "@stll/ui/list";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { TextSeparator } from "@stll/ui/separator";
 import { cn } from "@stll/ui/utils";
@@ -407,7 +406,7 @@ export const CatalogueStep = ({
             </div>
           ) : (
             <>
-              {recommendedRows.length > 0 && <List>{recommendedRows}</List>}
+              {recommendedRows}
               {otherRows.length > 0 && recommendedRows.length > 0 && (
                 <TextSeparator
                   className="my-2"
@@ -416,7 +415,7 @@ export const CatalogueStep = ({
                   {t("onboarding.catalogueCommunityHeading")}
                 </TextSeparator>
               )}
-              {otherRows.length > 0 && <List>{otherRows}</List>}
+              {otherRows}
               {jurisdictionFilter.size > 0 && (
                 <div className="flex justify-center py-2">
                   <Button
@@ -492,7 +491,7 @@ const OnboardingCatalogueRow = ({
 }: OnboardingCatalogueRowProps) => {
   const isFirstParty = entry.author === "stella";
 
-  const menuActions: readonly EntityAction[] =
+  const contextActions: readonly ContextMenuAction[] =
     onToggleSelection && selected
       ? [
           {
@@ -504,9 +503,7 @@ const OnboardingCatalogueRow = ({
       : [];
 
   let actions: React.ReactNode = null;
-  if (selected) {
-    actions = <CheckIcon className="text-foreground size-4 shrink-0" />;
-  } else if (focused && onToggleSelection && isFirstParty) {
+  if (focused && onToggleSelection && (selected || isFirstParty)) {
     actions = (
       <Button
         onClick={(e) => {
@@ -515,18 +512,20 @@ const OnboardingCatalogueRow = ({
         }}
         size="xs"
         type="button"
-        variant="outline"
+        variant={selected ? "destructive-outline" : "outline"}
       >
-        {addLabel}
+        {selected ? removeLabel : addLabel}
       </Button>
     );
+  } else if (selected) {
+    actions = <CheckIcon className="text-foreground size-4 shrink-0" />;
   }
 
   return (
     <CatalogueRow
       accentWhenUnfocused={selected}
       actions={actions}
-      menuActions={menuActions}
+      contextActions={contextActions}
       display={toRowDisplay(entry)}
       focused={focused}
       onFocus={onClick}
