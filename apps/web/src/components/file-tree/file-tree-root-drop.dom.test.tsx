@@ -36,8 +36,7 @@ const NestedRow = () => {
       element,
       getInitialData: () => ({
         type: DRAG_TYPE,
-        id: "child-1",
-        ids: ["child-1"],
+        entityIds: ["child-1"],
         parentId: "folder-1",
       }),
     });

@@ -96,15 +96,21 @@ export const FileTreeRootDrop = ({
       store.set(IDLE_DRAG);
       return undefined;
     }
+    const startDrag = ({
+      source,
+    }: {
+      source: { data: Record<string | symbol, unknown> };
+    }) =>
+      store.set(
+        canMoveToRoot(source.data)
+          ? { status: "dragging", over: false }
+          : IDLE_DRAG,
+      );
     const stop = combine(
       monitorForElements({
         canMonitor: ({ source }) => source.data["type"] === dragType,
-        onDragStart: ({ source }) =>
-          store.set(
-            canMoveToRoot(source.data)
-              ? { status: "dragging", over: false }
-              : IDLE_DRAG,
-          ),
+        onGenerateDragPreview: startDrag,
+        onDragStart: startDrag,
         onDrop: () => store.set(IDLE_DRAG),
       }),
       dropTargetForElements({
