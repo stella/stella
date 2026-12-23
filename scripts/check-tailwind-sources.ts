@@ -13,6 +13,10 @@
 // `tailwindcss` or `@stll/ui`. Every such package reachable from an app's
 // dependencies, following only through class-shipping packages, needs an
 // `@source` whose path lies inside the package.
+//
+// A stylesheet that turns detection off (`source(none)`) and names its sources
+// file by file belongs to a page drawn from exactly those files, not to the
+// app, so the app's dependencies are not its own.
 
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -51,6 +55,9 @@ const readPackageJson = (file: string): PackageJson =>
   v.parse(packageJsonSchema, JSON.parse(readFileSync(file, "utf-8")));
 
 const GLOB_CHARACTERS = ["*", "{", "["];
+
+const isGlob = (value: string): boolean =>
+  GLOB_CHARACTERS.some((character) => value.includes(character));
 
 /** The quoted argument of a `<directive> "<argument>"` line, if it is one. */
 const directiveArgument = (
@@ -107,15 +114,31 @@ export const readSourceRoots = (entryFile: string, css: string): string[] =>
     .filter((source): source is string => source !== undefined)
     .map((source) => {
       const segments = source.split("/");
-      const firstGlob = segments.findIndex((part) =>
-        GLOB_CHARACTERS.some((character) => part.includes(character)),
-      );
+      const firstGlob = segments.findIndex(isGlob);
       const staticPart =
         firstGlob === -1 ? segments : segments.slice(0, firstGlob);
       return realpathOrSelf(
         path.resolve(path.dirname(entryFile), staticPart.join("/")),
       );
     });
+
+/** Whether the stylesheet lists the very files its page is drawn from. */
+const namesEveryFile = (css: string): boolean => {
+  const lines = css.split("\n");
+  const detectionOff = lines.some(
+    (line) =>
+      directiveArgument(line, "@import") === "tailwindcss" &&
+      line.includes("source(none)"),
+  );
+  const sources = lines.flatMap(
+    (line) => directiveArgument(line, "@source") ?? [],
+  );
+  return (
+    detectionOff &&
+    sources.length > 0 &&
+    sources.every((source) => path.extname(source) !== "" && !isGlob(source))
+  );
+};
 
 /** Class-shipping packages the app renders, by name and real directory. */
 const classShippingPackages = (
@@ -148,14 +171,15 @@ export const findUnscannedClassPackages = (
   entryFile: string,
   root: string,
 ): TailwindSourceFinding[] => {
+  const css = readFileSync(entryFile, "utf-8");
+  if (namesEveryFile(css)) {
+    return [];
+  }
   let appDir = path.dirname(entryFile);
   while (!existsSync(path.join(appDir, "package.json"))) {
     appDir = path.dirname(appDir);
   }
-  const sourceRoots = readSourceRoots(
-    entryFile,
-    readFileSync(entryFile, "utf-8"),
-  );
+  const sourceRoots = readSourceRoots(entryFile, css);
   const entry = repoRelativePath(root, entryFile);
   return [...classShippingPackages(appDir, root)]
     .filter(

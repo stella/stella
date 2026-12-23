@@ -20,7 +20,10 @@ const writeJson = (file: string, value: unknown) => {
 
 // A repo with one app that renders `markdown-ui` (ships utilities through
 // tailwind-merge), which in turn renders `nested-ui`; `date-lib` ships none.
-const makeRepo = (css: string): { root: string; entry: string } => {
+const makeRepo = (
+  css: string,
+  detection = "",
+): { root: string; entry: string } => {
   const root = mkdtempSync(path.join(tmpdir(), "tailwind-sources-"));
   roots.push(root);
   writeJson(path.join(root, "apps/web/package.json"), {
@@ -36,12 +39,12 @@ const makeRepo = (css: string): { root: string; entry: string } => {
   });
   const entry = path.join(root, "apps/web/src/app.css");
   mkdirSync(path.dirname(entry), { recursive: true });
-  writeFileSync(entry, `@import "tailwindcss";\n${css}`);
+  writeFileSync(entry, `@import "tailwindcss"${detection};\n${css}`);
   return { root, entry };
 };
 
-const unscanned = (css: string): string[] => {
-  const { root, entry } = makeRepo(css);
+const unscanned = (css: string, detection?: string): string[] => {
+  const { root, entry } = makeRepo(css, detection);
   return findUnscannedClassPackages(entry, root).map(
     (finding) => finding.dependency,
   );
@@ -72,4 +75,14 @@ test("an @source elsewhere or an excluding @source does not count", () => {
       ].join("\n"),
     ),
   ).toEqual(["markdown-ui"]);
+});
+
+test("a sheet that names every file it is drawn from answers for those alone", () => {
+  const file = `@source "../../../node_modules/markdown-ui/dist/button.js";`;
+  const folder = `@source "../../../node_modules/markdown-ui/dist/**/*.js";`;
+
+  expect(unscanned(file, " source(none)")).toEqual([]);
+  expect(unscanned(file)).toEqual(["nested-ui"]);
+  expect(unscanned("", " source(none)")).toEqual(["markdown-ui", "nested-ui"]);
+  expect(unscanned(folder, " source(none)")).toEqual(["nested-ui"]);
 });
