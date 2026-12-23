@@ -226,8 +226,23 @@ geometrically.
   visually hidden until focus reveals it (a skip link, the data
   table's keyboard row action) stays in the tab order by design. [review]
 
-Confirm a destructive action with `@stll/ui/destructive-confirm-dialog`, report
-an outcome with `@stll/ui/toast`, and put a field error next to the field.
+Report a completed or background outcome with `@stll/ui/toast` and put a field
+error next to the field.
+
+## Destructive Actions & Drafts
+
+- **Deleting saved work is never one click.** Offer undo where the write can
+  be fully reversed; otherwise ask first. A change the same control reverses
+  (unassign, one retyped word) runs at once and is listed with its reason.
+  [test: apps/web/src/one-click-delete.test.ts]
+- **Ask with `DestructiveConfirm`** from `@stll/ui/destructive-confirm-dialog`,
+  on web and desktop. It sends the delete once and stays open when the delete
+  fails, so pass it the write's promise.
+  [test: packages/ui/src/components/destructive-confirm.dom.test.tsx]
+- **The confirm button names the action** ("Delete rate table"), never "OK",
+  "Yes" or "Confirm". [test: apps/web/src/one-click-delete.test.ts]
+- **A dialog reports unsaved work** through `DialogFormState`, on web and
+  desktop. [test: apps/web/src/dialog-form-inventory.test.ts]
 
 ## Lists, Settings Pages & Search
 
