@@ -8,14 +8,6 @@
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
-    "id": "apps/web/src/features/case-law/citation-format.ts::INDIGOBOOK_MONTHS::domain:[\"Jan.\",\"Feb.\",\"Mar.\",\"Apr.\",\"May\",\"June\",\"July\",\"Aug.\",\"Sept.\",\"Oct.\",\"Nov.\",\"Dec.\"]::1",
-    "reason": "Existing INDIGOBOOK_MONTHS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/features/case-law/citation-format.ts::POLISH_GENITIVE_MONTHS::domain:[\"stycznia\",\"lutego\",\"marca\",\"kwietnia\",\"maja\",\"czerwca\",\"lipca\",\"sierpnia\",\"września\",\"października\",\"listopada\",\"grudnia\"]::1",
-    "reason": "Existing POLISH_GENITIVE_MONTHS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/features/guides/guide-engine.ts::PRESERVED_TARGET_ATTRIBUTES::domain:[\"aria-controls\",\"aria-expanded\",\"aria-haspopup\"]::1",
     "reason": "Existing PRESERVED_TARGET_ATTRIBUTES domain; contract ownership pending migration."
   },

@@ -4814,6 +4814,7 @@
   "internalLibrary.partTitlePlaceholder": "Chapter or part title",
   "internalLibrary.partsHeading": "Source parts",
   "internalLibrary.partsOrderHint": "Drag to change the order",
+  "internalLibrary.pdfPage": "PDF p. {page}",
   "internalLibrary.primaryActEliLabel": "Primary statute ELI",
   "internalLibrary.primaryStatuteLabel": "Primary statute",
   "internalLibrary.privateNoteHint": "Private note",

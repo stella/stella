@@ -1,27 +1,17 @@
-import { createFormatter } from "use-intl/core";
-
 import { courtAbbreviation } from "@stll/api-contract/case-law-court-abbreviations";
 import { CASE_LAW_REGION_BY_JURISDICTION } from "@stll/api-contract/case-law-jurisdictions";
 import type { CaseLawBrowserCountry } from "@stll/api-contract/case-law-launch-readiness";
 import { courtCitationGenitive } from "@stll/api-contract/court-citation-aliases";
-import { US_ABBREVIATED_COURTS } from "@stll/api-contract/us-court-abbreviations";
-import type { UsAbbreviatedCourtId } from "@stll/api-contract/us-court-abbreviations";
 import { pushEach } from "@stll/collections";
 import {
   DECISION_IDENTIFIER_TYPES,
   isCitableDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
-import { parsePlainDate, Temporal } from "@stll/time";
+import type { Temporal } from "@stll/time";
 
-import {
-  quotationMarksFor,
-  quoteIn,
-} from "@/components/legal-reader/citation-copy.logic";
-import { fromCaseLawCountryParam } from "@/features/case-law/case-law-jurisdiction";
-import { parseDeterministicDate } from "@/lib/deterministic-date";
-
-type IntlFormatter = ReturnType<typeof createFormatter>;
+import { abbreviatedUsCourt, INDIGOBOOK_MONTHS } from "./indigo-court";
+import { quotationMarksFor, quoteIn } from "./quotation";
 
 /**
  * Jurisdiction-conventional citation of one decision, for the reader's
@@ -37,13 +27,13 @@ type IntlFormatter = ReturnType<typeof createFormatter>;
  * than guessing.
  */
 
-export type CitationInput = {
+export type DecisionCitationInput = {
   caseNumber: string;
   /** What `caseNumber` is: a docket, a reference number, or a citation. */
   caseNumberType: DecisionPrimaryReferenceType;
   country: string;
   court: string;
-  decisionDate: string | null;
+  decisionDate: Temporal.PlainDate | null;
   decisionType: string | null;
   ecli: string | null;
   /** Citable case name where the tradition uses one (USA, EU). */
@@ -62,40 +52,6 @@ export type CitationInput = {
 /** The court's numbered paragraphs a quotation runs over, in reading order. */
 export type CitedParagraphs = { first: number; last: number };
 
-export const parseDecisionDate = (
-  value: Date | string | null,
-): Temporal.PlainDate | null => {
-  if (value === null) {
-    return null;
-  }
-  if (typeof value === "string") {
-    const plainDate = parsePlainDate(value);
-    if (plainDate !== null) {
-      return plainDate;
-    }
-  }
-  const instantDate = parseDeterministicDate(value);
-  return instantDate === null
-    ? null
-    : Temporal.Instant.fromEpochMilliseconds(instantDate.getTime())
-        .toZonedDateTimeISO("UTC")
-        .toPlainDate();
-};
-
-/**
- * A calendar year as the reader's locale writes it, never grouped: a year is
- * an identifier rather than a quantity, so "2 020" is wrong everywhere, while
- * Eastern Arabic-Indic digits are right in the locales that use them. Without
- * this a chart shows its counts in one numbering system and its axis in
- * another.
- */
-export const formatYear = (format: IntlFormatter, year: number): string =>
-  format.number(year, { useGrouping: false });
-
-/** The calendar year a decision was handed down; null when undated. */
-export const decisionYear = (value: string | null): number | null =>
-  parseDecisionDate(value)?.year ?? null;
-
 /** "17. 5. 1954" — Czech and Slovak legal writing. */
 const dottedDate = (date: Temporal.PlainDate): string =>
   `${String(date.day)}. ${String(date.month)}. ${String(date.year)}`;
@@ -111,7 +67,7 @@ const genitiveCourt = (court: string, country: "CZE" | "SVK"): string =>
 // Czech and Slovak practice pinpoints a passage by the court's own numbered
 // paragraphs: "…, sp. zn. III. ÚS 2429/24, bod 12", and a passage over
 // several "body 12–14", with an unspaced en dash in both languages.
-const paragraphPincite = ({ paragraph }: CitationInput): string => {
+const paragraphPincite = ({ paragraph }: DecisionCitationInput): string => {
   if (paragraph === null) {
     return "";
   }
@@ -120,18 +76,18 @@ const paragraphPincite = ({ paragraph }: CitationInput): string => {
     : `, body ${String(paragraph.first)}–${String(paragraph.last)}`;
 };
 
-const czechCitation = (input: CitationInput): string => {
+const czechCitation = (input: DecisionCitationInput): string => {
   const type = input.decisionType ?? "rozhodnutí";
   const court = genitiveCourt(input.court, "CZE");
-  const date = parseDecisionDate(input.decisionDate);
+  const date = input.decisionDate;
   const dated = date === null ? "" : ` ze dne ${dottedDate(date)}`;
   return `${type} ${court}${dated}, sp. zn. ${input.caseNumber}${paragraphPincite(input)}`;
 };
 
-const slovakCitation = (input: CitationInput): string => {
+const slovakCitation = (input: DecisionCitationInput): string => {
   const type = input.decisionType ?? "rozhodnutie";
   const court = genitiveCourt(input.court, "SVK");
-  const date = parseDecisionDate(input.decisionDate);
+  const date = input.decisionDate;
   const dated = date === null ? "" : ` zo dňa ${dottedDate(date)}`;
   return `${type} ${court}${dated}, sp. zn. ${input.caseNumber}${paragraphPincite(input)}`;
 };
@@ -198,9 +154,9 @@ const polishGenitiveCourt = (court: string): string => {
   return inflected.join(" ");
 };
 
-const polishCitation = (input: CitationInput): string => {
+const polishCitation = (input: DecisionCitationInput): string => {
   const type = input.decisionType ?? "orzeczenie";
-  const date = parseDecisionDate(input.decisionDate);
+  const date = input.decisionDate;
   const month = date === null ? null : POLISH_GENITIVE_MONTHS[date.month - 1];
   const dated =
     date === null || month === undefined || month === null
@@ -215,23 +171,30 @@ const polishCitation = (input: CitationInput): string => {
   return `${type} ${polishGenitiveCourt(input.court)}${dated}, ${number}`;
 };
 
-// Citation conventions belong to the court, independently of the UI locale.
-const HUNGARIAN_FORMATTER = createFormatter({
-  locale: "hu-HU",
-  timeZone: "UTC",
-});
+/** Hungarian month names, as a date inside a citation reads. */
+const HUNGARIAN_MONTHS = [
+  "január",
+  "február",
+  "március",
+  "április",
+  "május",
+  "június",
+  "július",
+  "augusztus",
+  "szeptember",
+  "október",
+  "november",
+  "december",
+] as const;
 
-const hungarianCitation = (input: CitationInput): string => {
+const hungarianCitation = (input: DecisionCitationInput): string => {
   const locator = input.pincite === null ? "" : ` [${input.pincite}]`;
-  const date = parseDecisionDate(input.decisionDate);
-  if (date === null) {
+  const date = input.decisionDate;
+  const month = date === null ? undefined : HUNGARIAN_MONTHS[date.month - 1];
+  if (date === null || month === undefined) {
     return `${input.court}, ${input.caseNumber}${locator}`;
   }
-  const dated = HUNGARIAN_FORMATTER.dateTime(
-    date.toZonedDateTime("UTC").epochMilliseconds,
-    { year: "numeric", month: "long", day: "numeric" },
-  );
-  return `${input.court}, ${input.caseNumber}, ${dated}${locator}`;
+  return `${input.court}, ${input.caseNumber}, ${String(date.year)}. ${month} ${String(date.day)}.${locator}`;
 };
 
 const JURISDICTION_BY_REGION: ReadonlyMap<string, string> = new Map(
@@ -246,7 +209,7 @@ const JURISDICTION_BY_REGION: ReadonlyMap<string, string> = new Map(
  * marks of its working language. Accepts the route, corpus or region form.
  */
 export const jurisdictionQuotationMarks = (country: string) => {
-  const normalized = fromCaseLawCountryParam(country);
+  const normalized = country.toUpperCase();
   return quotationMarksFor({
     country: JURISDICTION_BY_REGION.get(normalized) ?? normalized,
     language: null,
@@ -258,8 +221,8 @@ export const formatJurisdictionQuotation = (
   country: string,
 ): string => quoteIn(jurisdictionQuotationMarks(country), text);
 
-const austrianCitation = (input: CitationInput): string => {
-  const date = parseDecisionDate(input.decisionDate);
+const austrianCitation = (input: DecisionCitationInput): string => {
+  const date = input.decisionDate;
   const dated =
     date === null
       ? ""
@@ -267,54 +230,14 @@ const austrianCitation = (input: CitationInput): string => {
   return `${input.court}${dated} ${input.caseNumber}`;
 };
 
-const euCitation = (input: CitationInput): string => {
+const euCitation = (input: DecisionCitationInput): string => {
   const named = input.name === null ? "" : `${input.name}, `;
   const ecli = input.ecli === null ? "" : `, ${input.ecli}`;
   return `${named}${input.caseNumber}${ecli}`;
 };
 
-/**
- * IndigoBook month abbreviations. A fixed table, not a locale formatter: the
- * convention belongs to the court, not to the reader's locale settings.
- */
-const INDIGOBOOK_MONTHS = [
-  "Jan.",
-  "Feb.",
-  "Mar.",
-  "Apr.",
-  "May",
-  "June",
-  "July",
-  "Aug.",
-  "Sept.",
-  "Oct.",
-  "Nov.",
-  "Dec.",
-] as const;
-
-/**
- * The IndigoBook court abbreviation of each abbreviated court. Total over
- * those courts, so listing a court cannot compile without deciding its form.
- */
-const US_COURT_INDIGOBOOK_ABBREVIATIONS = {
-  scotus: "U.S.",
-} as const satisfies Record<UsAbbreviatedCourtId, string>;
-
-const ABBREVIATED_COURT_BY_NAME: ReadonlyMap<string, UsAbbreviatedCourtId> =
-  new Map(
-    US_ABBREVIATED_COURTS.map(({ canonicalName, id }) => [canonicalName, id]),
-  );
-
-/**
- * A USA decision is stored under its court's canonical name, so the name
- * finds the abbreviation; any other court is cited by its name as it stands.
- */
-const usCourtAbbreviation = (court: string): string => {
-  const abbreviated = ABBREVIATED_COURT_BY_NAME.get(court);
-  return abbreviated === undefined
-    ? court
-    : US_COURT_INDIGOBOOK_ABBREVIATIONS[abbreviated];
-};
+/** A court without a decided abbreviation is cited by its name as it stands. */
+const usCourt = (court: string): string => abbreviatedUsCourt(court) ?? court;
 
 const DOCKET_PREFIX_RE = /^Nos?\.\s/u;
 
@@ -324,13 +247,13 @@ const DOCKET_PREFIX_RE = /^Nos?\.\s/u;
  * reader's page markers are not known to be slip-opinion pages, and a
  * reporter page cited as "slip op. at N" would point at the wrong text.
  */
-const usDocketCitation = (input: CitationInput): string => {
+const usDocketCitation = (input: DecisionCitationInput): string => {
   const docket = DOCKET_PREFIX_RE.test(input.caseNumber)
     ? input.caseNumber
     : `No. ${input.caseNumber}`;
   const named = input.name === null ? docket : `${input.name}, ${docket}`;
-  const court = usCourtAbbreviation(input.court);
-  const date = parseDecisionDate(input.decisionDate);
+  const court = usCourt(input.court);
+  const date = input.decisionDate;
   const month = date === null ? undefined : INDIGOBOOK_MONTHS[date.month - 1];
   const dated =
     date === null || month === undefined
@@ -339,7 +262,7 @@ const usDocketCitation = (input: CitationInput): string => {
   return `${named} (${court}${dated})`;
 };
 
-const usCitation = (input: CitationInput): string => {
+const usCitation = (input: DecisionCitationInput): string => {
   if (input.caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
     return usDocketCitation(input);
   }
@@ -352,18 +275,18 @@ const usCitation = (input: CitationInput): string => {
   if (input.caseNumberType === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION) {
     return named;
   }
-  const date = parseDecisionDate(input.decisionDate);
+  const date = input.decisionDate;
   return date === null ? named : `${named} (${String(date.year)})`;
 };
 
-const genericCitation = (input: CitationInput): string => {
+const genericCitation = (input: DecisionCitationInput): string => {
   const named = input.name === null ? "" : `${input.name}, `;
-  const date = parseDecisionDate(input.decisionDate);
+  const date = input.decisionDate;
   const dated = date === null ? "" : ` (${String(date.year)})`;
   return `${named}${input.court}, ${input.caseNumber}${dated}`;
 };
 
-const britishCitation = (input: CitationInput): string => {
+const britishCitation = (input: DecisionCitationInput): string => {
   const named = input.name === null ? "" : `${input.name} `;
   const locator = input.pincite === null ? "" : ` [${input.pincite}]`;
   return `${named}${input.caseNumber}${locator}`;
@@ -375,14 +298,14 @@ const britishCitation = (input: CitationInput): string => {
  * 10/02/2020"). The rapporteur and the gazette date some styles add are not
  * part of the citation input.
  */
-const brazilianCitation = (input: CitationInput): string => {
+const brazilianCitation = (input: DecisionCitationInput): string => {
   const court =
     courtAbbreviation({
       country: "BRA",
       court: input.court,
       ecli: input.ecli,
     }) ?? input.court;
-  const date = parseDecisionDate(input.decisionDate);
+  const date = input.decisionDate;
   const dated =
     date === null
       ? ""
@@ -403,7 +326,7 @@ const CITATION_FORMATTERS = {
   USA: usCitation,
 } as const satisfies Record<
   CaseLawBrowserCountry | "AUT" | "BRA" | "GBR" | "USA",
-  (input: CitationInput) => string
+  (input: DecisionCitationInput) => string
 >;
 
 const hasCitationFormatter = (
@@ -422,11 +345,13 @@ const citationCountryOf = (normalized: string): string => {
   return normalized;
 };
 
-export const formatDecisionCitation = (input: CitationInput): string | null => {
+export const formatNationalDecision = (
+  input: DecisionCitationInput,
+): string | null => {
   if (!isCitableDecisionIdentifier(input.caseNumberType)) {
     return null;
   }
-  const country = citationCountryOf(fromCaseLawCountryParam(input.country));
+  const country = citationCountryOf(input.country.toUpperCase());
   return (
     hasCitationFormatter(country)
       ? CITATION_FORMATTERS[country]

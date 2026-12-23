@@ -2,8 +2,9 @@ import { panic } from "better-result";
 
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
 
-import { quoteIn } from "@/components/legal-reader/citation-copy.logic";
-import type { QuotationMarks } from "@/components/legal-reader/citation-copy.logic";
+import { escapeHtml } from "./citation-text";
+import { quoteIn } from "./quotation";
+import type { QuotationMarks } from "./quotation";
 
 /** A citation as it closes a sentence and as it sits inside one. */
 export type SelectionCitation = { inline: string; sentence: string };
@@ -89,24 +90,6 @@ export const selectionCopyText = ({
     }
   }
 };
-
-const escapeHtml = (text: string): string =>
-  text.replaceAll(/[&<>"']/gu, (character) => {
-    switch (character) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      case "'":
-        return "&#39;";
-      default:
-        return panic(`Unhandled HTML character: ${character}`);
-    }
-  });
 
 const renderLineBreaks = (text: string): string =>
   escapeHtml(text).replaceAll("\n", "<br>");

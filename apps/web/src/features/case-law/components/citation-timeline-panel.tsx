@@ -14,7 +14,6 @@ import { createCaseDecisionDetailsTab } from "@/components/inspector/case-decisi
 import { createCaseDecisionViewTab } from "@/components/inspector/case-decision-view";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { useInspectorView } from "@/components/inspector/use-inspector-view";
-import { decisionYear, formatYear } from "@/features/case-law/citation-format";
 import {
   CITATION_TREATMENT_DOT,
   CITATION_TREATMENT_FILL,
@@ -49,6 +48,7 @@ import { CitationTreatmentBar } from "@/features/case-law/components/citation-tr
 import { decisionLeadingCitationsOptions } from "@/features/case-law/queries/citations";
 import type { LeadingCitation } from "@/features/case-law/queries/citations";
 import { useFormatter } from "@/i18n/formatting-context";
+import { decisionYear, formatYear } from "@/lib/decision-date";
 import { detached } from "@/lib/detached";
 import { citedDecisionLabel } from "@/lib/legal/cited-decision-label";
 import { decisionDocumentIdentity } from "@/lib/legal/document-identity";

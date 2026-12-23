@@ -7,7 +7,6 @@ import { Popover, PopoverPanel, PopoverTrigger } from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { decisionYear } from "@/features/case-law/citation-format";
 import {
   citationSummaryIsCapped,
   knownTotalCitations,
@@ -23,6 +22,7 @@ import { decisionCitationSummaryOptions } from "@/features/case-law/queries/cita
 import { useMainCaseLawDecision } from "@/features/case-law/use-main-decision";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useFormatter } from "@/i18n/formatting-context";
+import { decisionYear } from "@/lib/decision-date";
 import { queryView } from "@/lib/query-view.logic";
 
 /**

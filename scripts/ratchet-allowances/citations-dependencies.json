@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 4,
+  "reason": "The @stll/citations package uses the repository's own versions of four libraries: @stll/time for calendar dates in a citation, better-result for unreachable states, and bun-types and fast-check for its unit and property tests."
+}

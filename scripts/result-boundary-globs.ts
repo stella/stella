@@ -38,6 +38,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/registry-protocols/src/**/*.ts",
   "packages/normattiva/src/**/*.ts",
   "packages/png-encode/src/**/*.ts",
+  "packages/citations/src/**/*.ts",
   "packages/deadlines/src/**/*.ts",
   "packages/html/src/**/*.{ts,tsx}",
   "packages/http-wire/src/**/*.ts",

@@ -2,6 +2,7 @@ import { type ReactElement, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLinkProps, useNavigate } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -80,6 +81,7 @@ import {
   resolveLibraryPassage,
   selectedLibraryPages,
 } from "@/features/library/library-passage";
+import type { LibraryPages } from "@/features/library/library-passage";
 import {
   libraryEditionOptions,
   libraryEditionSearchOptions,
@@ -1314,8 +1316,20 @@ const useReaderPassage = ({
 }) => {
   const t = useTranslations();
   const pages = optionalArray(section?.pageProvenance);
-  const formatPages = (page: string | null) =>
-    page === null ? null : t("common.page", { page });
+  const formatPages = (cited: LibraryPages | null): string | null => {
+    if (cited === null) {
+      return null;
+    }
+    switch (cited.type) {
+      case "printed":
+        return t("common.page", { page: cited.range });
+      case "pdf":
+        return t("internalLibrary.pdfPage", { page: cited.range });
+      default:
+        cited.type satisfies never;
+        return panic("Unhandled page numbering");
+    }
+  };
   const target =
     passage && selected && section
       ? resolveLibraryPassage({

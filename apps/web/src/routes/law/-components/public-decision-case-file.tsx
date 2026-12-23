@@ -18,9 +18,9 @@ import {
 } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { parseDecisionDate } from "@/features/case-law/citation-format";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import { useFormatter } from "@/i18n/formatting-context";
+import { parseDecisionDate } from "@/lib/decision-date";
 import {
   caseFileNextPageHref,
   isCurrentCaseFileDocument,

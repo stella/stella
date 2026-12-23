@@ -3,16 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { UI_LANGUAGES } from "@stll/locales";
 import type { UiLanguageCode } from "@stll/locales";
 
-import {
-  PREVIEW_QUOTE_CHARS,
-  previewQuotation,
-  quotationMarksFor,
-  quoteIn,
-} from "@/components/legal-reader/citation-copy.logic";
-import {
-  punctuateCitation,
-  selectionCopyText,
-} from "@/components/selection-toolbar-copy.logic";
+import { quotationMarksFor, quoteIn } from "./quotation";
+import { punctuateCitation, selectionCopyText } from "./quoted-copy";
 
 const CITATION =
   "nález Ústavního soudu ze dne 15. 4. 2026, sp. zn. III.ÚS 2429/24, bod 22";
@@ -115,40 +107,6 @@ describe("every UI language has its own quotation marks", () => {
       }
     },
   );
-});
-
-describe("a copy preview trims a long quotation after a whole word", () => {
-  const word = "Rozhodování";
-  const long = Array.from({ length: 40 }, () => word).join(" ");
-
-  test("a quotation within the budget is shown whole", () => {
-    expect(previewQuotation(QUOTE)).toBe(QUOTE);
-  });
-
-  test("a long quotation ends on a whole word and an ellipsis", () => {
-    const preview = previewQuotation(long);
-    expect(preview.endsWith(`${word}…`)).toBe(true);
-    expect(preview.length).toBeLessThanOrEqual(PREVIEW_QUOTE_CHARS + 1);
-    expect(long.startsWith(preview.slice(0, -1))).toBe(true);
-  });
-
-  test("a break right at the budget keeps the full budget", () => {
-    const exact = `${"a".repeat(PREVIEW_QUOTE_CHARS)} tail`;
-    expect(previewQuotation(exact)).toBe(`${"a".repeat(PREVIEW_QUOTE_CHARS)}…`);
-  });
-
-  test("one unbroken token is cut at the budget", () => {
-    const token = `ab ${"x".repeat(PREVIEW_QUOTE_CHARS * 2)}`;
-    expect(previewQuotation(token)).toBe(
-      `${token.slice(0, PREVIEW_QUOTE_CHARS)}…`,
-    );
-  });
-
-  test("whitespace before the cut stays out of the preview", () => {
-    const body = "b".repeat(PREVIEW_QUOTE_CHARS - 20);
-    const spaced = `${word}\n\n${body}  ${word.repeat(3)}`;
-    expect(previewQuotation(spaced)).toBe(`${word}\n\n${body}…`);
-  });
 });
 
 describe("a passage selected with its own quotation marks is quoted once", () => {

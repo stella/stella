@@ -11,10 +11,10 @@ const sourceFiles = [
 const MODES = READER_COPY_MODES.join("|");
 
 // A copy format dispatched anywhere else is a second copy of how a quotation
-// and its citation are written, free to drift from this one: a switch over
-// the modes, a table of writers keyed by mode, or a mode-keyed object of
-// functions. A plain check of one mode (`mode === "citationOnly"`) is no
-// writer and passes.
+// and its citation are written, free to drift from the owner
+// (`@stll/citations/quoted-copy`): a switch over the modes, a table of writers
+// keyed by mode, or a mode-keyed object of functions. A plain check of one mode
+// (`mode === "citationOnly"`) is no writer and passes.
 const COPY_FORMAT_DISPATCH = [
   new RegExp(`case\\s+["'\`](?:${MODES})["'\`]`, "u"),
   /Record<\s*ReaderCopyMode\s*,\s*\(/u,
@@ -28,7 +28,7 @@ const dispatchesCopyFormats = (source: string): boolean =>
   COPY_FORMAT_DISPATCH.some((pattern) => pattern.test(source));
 
 describe("copy format ownership", () => {
-  test("only the selection copy text writes the copy formats", async () => {
+  test("the web app writes no copy format of its own", async () => {
     const writers: string[] = [];
     for (const file of sourceFiles) {
       if (
@@ -37,7 +37,7 @@ describe("copy format ownership", () => {
         writers.push(file);
       }
     }
-    expect(writers).toEqual(["components/selection-toolbar-copy.logic.ts"]);
+    expect(writers).toEqual([]);
   });
 });
 

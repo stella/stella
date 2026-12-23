@@ -5,6 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { formatNationalDecision } from "@stll/citations/national-decision";
+import { quotationMarksFor } from "@stll/citations/quotation";
 import { isPlainPrimaryClick } from "@stll/decision-reader/citation-click";
 import { decisionCaseName } from "@stll/decision-reader/decision-text.logic";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
@@ -34,12 +36,11 @@ import {
 } from "@/components/chat/chat-decision-citation";
 import { CopyControlFeedback, useCopyControl } from "@/components/copy-control";
 import { CitationCopyOptions } from "@/components/legal-reader/citation-copy-options";
-import { quotationMarksFor } from "@/components/legal-reader/citation-copy.logic";
 import { decisionCitationMetadata } from "@/components/references/decision-citation-chip.logic";
-import { formatDecisionCitation } from "@/features/case-law/citation-format";
 import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useFormatter } from "@/i18n/formatting-context";
+import { parseDecisionDate } from "@/lib/decision-date";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -92,12 +93,12 @@ const QuoteAttribution = ({
   const { decision, located } = verified;
   const metadata = decisionCitationMetadata(decision);
   const readerHref = `${metadata.readerUrl}#${encodeURIComponent(located.anchorId)}`;
-  const citation = formatDecisionCitation({
+  const citation = formatNationalDecision({
     caseNumber: decision.caseNumber,
     caseNumberType: decision.caseNumberType,
     country: decision.country,
     court: decision.court,
-    decisionDate: decision.decisionDate,
+    decisionDate: parseDecisionDate(decision.decisionDate),
     decisionType: decision.decisionType ?? null,
     ecli: decision.ecli ?? null,
     name: decisionCaseName({
