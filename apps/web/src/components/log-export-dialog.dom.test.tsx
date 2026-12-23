@@ -2,7 +2,6 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
-import { stellaToast } from "@stll/ui/toast";
 
 import messages from "@/i18n/langs/en.json";
 import type { LogExportSource } from "@/lib/files/log-export";
@@ -11,6 +10,9 @@ GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+// Base UI decides as it loads whether its portals mount, so no component
+// module may load before the document is there.
+const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");

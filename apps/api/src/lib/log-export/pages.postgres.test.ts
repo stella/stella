@@ -9,11 +9,13 @@ import { createExportAuditLogs } from "@/api/handlers/audit-logs/export";
 import countAuditLogs from "@/api/handlers/audit-logs/export-count";
 import countActivity from "@/api/handlers/workspaces/count-overview-activity";
 import { createExportOverviewActivity } from "@/api/handlers/workspaces/export-overview-activity";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { LIMITS } from "@/api/lib/limits";
 import type { LogExportDependencies } from "@/api/lib/log-export/deliver";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { createLogExportStorage } from "@/api/tests/helpers/log-export-storage";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { seedTimeEntryReportScaling } from "@/api/tests/read-scaling/time-entry-report";
@@ -70,7 +72,7 @@ const createExports = (
 ) => {
   const shared = {
     ...context,
-    recordAuditEvent: auditRecorderDouble(),
+    audit: auditRecorderDouble(),
     session: { activeOrganizationId: organizationId, id: "session" },
     workspaceId,
   };
@@ -90,14 +92,21 @@ const createExports = (
       asTestRaw<Counted>(
         kind === "audit"
           ? await countAuditLogs.handler(
-              asTestRaw<Parameters<typeof countAuditLogs.handler>[0]>({
+              createTestHandlerContext<
+                Parameters<typeof countAuditLogs.handler>[0]
+              >({
                 ...ofOrganization,
+                route: "/v1/audit-logs/export/count" satisfies ApiRoutePath,
                 query: {},
               }),
             )
           : await countActivity.handler(
-              asTestRaw<Parameters<typeof countActivity.handler>[0]>({
+              createTestHandlerContext<
+                Parameters<typeof countActivity.handler>[0]
+              >({
                 ...shared,
+                route:
+                  "/v1/workspaces/:workspaceId/overview/activity/export/count" satisfies ApiRoutePath,
                 query: {},
               }),
             ),
@@ -105,14 +114,21 @@ const createExports = (
     exportPart: async (kind: Kind, cursor: string, part: number) =>
       kind === "audit"
         ? await auditExport.handler(
-            asTestRaw<Parameters<(typeof auditExport)["handler"]>[0]>({
+            createTestHandlerContext<
+              Parameters<(typeof auditExport)["handler"]>[0]
+            >({
               ...ofOrganization,
+              route: "/v1/audit-logs/export" satisfies ApiRoutePath,
               query: { cursor, part },
             }),
           )
         : await activityExport.handler(
-            asTestRaw<Parameters<(typeof activityExport)["handler"]>[0]>({
+            createTestHandlerContext<
+              Parameters<(typeof activityExport)["handler"]>[0]
+            >({
               ...shared,
+              route:
+                "/v1/workspaces/:workspaceId/overview/activity/export" satisfies ApiRoutePath,
               query: { cursor, part, format: "csv" },
             }),
           ),
