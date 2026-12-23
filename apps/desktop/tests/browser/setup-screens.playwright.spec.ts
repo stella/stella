@@ -570,6 +570,27 @@ test("this computer and stella are drawn apart until they are connected", async 
   );
 });
 
+// These languages inflect the name within a sentence such as "Transcribe
+// with …"; as a label it stands uninflected.
+for (const { language, name } of [
+  { language: "de", name: "Dieser Computer" },
+  { language: "et", name: "See arvuti" },
+  { language: "lt", name: "Šis kompiuteris" },
+  { language: "lv", name: "Šis dators" },
+] as const) {
+  test(`the picture labels this computer as a label is written (${language})`, async ({
+    page,
+  }) => {
+    await openOnboardingWindow(page, screenOf("connect"), {
+      ...ENGLISH,
+      language,
+    });
+    await expect(
+      page.locator("[data-setup-scene]").getByText(name, { exact: true }),
+    ).toBeVisible();
+  });
+}
+
 test("the connect step says who is connected and for which organization", async ({
   page,
 }) => {
