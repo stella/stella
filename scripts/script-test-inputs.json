@@ -166,7 +166,11 @@
     "scripts/check-workflow-pr-write-token.test.ts": ["**"],
     "scripts/check-workflow-shells.test.ts": ["**"],
     "scripts/check-workflow-yaml.test.ts": ["**"],
-    "scripts/check-workspace-test-gating.test.ts": ["apps/**", "packages/**"],
+    "scripts/check-workspace-test-gating.test.ts": [
+      "apps/**",
+      "packages/**",
+      "turbo.json"
+    ],
     "scripts/check-write-contracts.test.ts": ["**"],
     "scripts/child-output-buffer.test.ts": ["**"],
     "scripts/ci-affected-selection.test.ts": ["**"],
@@ -607,7 +611,7 @@
       "apps/api/src/bullmq-queue-identities.ts",
       "packages/redis-config/**"
     ],
-    "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
+    "scripts/valkey-acl-reachability.test.ts": ["**"],
     "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
       "packages/scripts/src/generated-files.ts",
