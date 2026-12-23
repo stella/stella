@@ -313,13 +313,11 @@ export const SkillAccessList = ({
   );
   // On a skill, whoever administers it comes first: they are the ones to ask.
   // In a group, the grant on all skills comes before the single ones.
-  const coversAll = (grant: SkillGrant) =>
-    Number(mode === "group" && grant.skillId === null);
-  const shown = grants.toSorted(
-    (a, b) =>
-      coversAll(b) - coversAll(a) ||
-      TIERS_FROM_HIGHEST.indexOf(a.tier) - TIERS_FROM_HIGHEST.indexOf(b.tier),
-  );
+  const place = (grant: SkillGrant) =>
+    mode === "group" && grant.skillId === null
+      ? -1
+      : TIERS_FROM_HIGHEST.indexOf(grant.tier);
+  const shown = grants.toSorted((a, b) => place(a) - place(b));
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {shown.length > 0 && (

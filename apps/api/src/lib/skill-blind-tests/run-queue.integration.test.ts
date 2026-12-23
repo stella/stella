@@ -68,6 +68,7 @@ import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { logger } from "@/api/lib/observability/logger";
 import { openAICompatibleDeploymentModel } from "@/api/lib/openai-compatible/config";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
@@ -572,7 +573,8 @@ const work = async (id: string, model = capturingModel()) => {
     actor: actorOf(id),
     admission: testModelAdmission(ids.orgA, "skill-blind-tests.background"),
     context: {
-      ownerDb: asTestRaw<SchedulerDb>(testDb),
+      endAsSystem: async (run) =>
+        await withAggregateTransaction(asTestRaw<SchedulerDb>(testDb), run),
       resolveTextModel: asTestRaw<typeof resolveTanStackTextModel>(
         model.resolveTextModel,
       ),
