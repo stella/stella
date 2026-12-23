@@ -1525,3 +1525,49 @@ export const orderedReplayOptions = <T>({
     ? { status: "resolved", entries }
     : { status: "unsafe" };
 };
+
+const MIN_REASON_LENGTH = 12;
+const PLACEHOLDER_OPENERS = new Set(["todo", "fixme", "tbd"]);
+const PLACEHOLDER_PHRASES = new Set([
+  "placeholder",
+  "placeholder reason",
+  "reason here",
+  "reason goes here",
+  "explain why",
+  "explain here",
+  "best effort",
+  "best-effort",
+  "best effort cleanup",
+  "best-effort cleanup",
+  "ignore",
+  "ignore errors",
+  "ignore failures",
+  "test",
+  "test only",
+  "cleanup",
+]);
+const TRAILING_FILLER = new Set([".", "!", " "]);
+
+/** A reason that names no cause: an opener such as "todo", or a stock phrase. */
+const isPlaceholderReason = (reason: string): boolean => {
+  const words = reason
+    .toLowerCase()
+    .split(/\s/u)
+    .filter((word) => word !== "");
+  const opener = /^[a-z]+/u.exec(words[0] ?? "")?.[0];
+  if (opener !== undefined && PLACEHOLDER_OPENERS.has(opener)) {
+    return true;
+  }
+  let phrase = words.join(" ");
+  while (TRAILING_FILLER.has(phrase.at(-1) ?? "")) {
+    phrase = phrase.slice(0, -1);
+  }
+  return PLACEHOLDER_PHRASES.has(phrase);
+};
+
+/** A reason a comment gives for an exception, rather than a word in its place. */
+export const isSpecificReason = (reason: string): boolean =>
+  reason.length >= MIN_REASON_LENGTH &&
+  !isPlaceholderReason(reason) &&
+  /\p{L}/u.test(reason) &&
+  new Set(reason).size > 1;

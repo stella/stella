@@ -839,6 +839,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-hand-rolled-setup-choice.fixture.tsx", [
     "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice",
   ]),
+  fixtureRuleOverride("detached-work-durable-source.fixture.ts", [
+    "detached-work-durable-source/detached-work-durable-source",
+  ]),
   fixtureRuleOverride("no-hand-drawn-voice.fixture.tsx", [
     "no-hand-drawn-voice/no-hand-drawn-voice",
   ]),
@@ -2631,6 +2634,7 @@ const config = {
     "./.oxlint-plugins/no-raw-reader-scroll.ts",
     "./.oxlint-plugins/no-sm-breakpoint-in-desktop.ts",
     "./.oxlint-plugins/no-hand-rolled-setup-choice.ts",
+    "./.oxlint-plugins/detached-work-durable-source.ts",
     "./.oxlint-plugins/no-hand-drawn-voice.ts",
     "./.oxlint-plugins/no-coloured-gradient.ts",
     "./.oxlint-plugins/dialog-footer-owns-actions.ts",
@@ -5371,6 +5375,14 @@ const config = {
       ],
       rules: {
         "no-hand-drawn-voice/no-hand-drawn-voice": "error",
+      },
+    },
+    {
+      // Work a request handler detaches names what makes up for its loss.
+      files: ["apps/api/src/handlers/**/*.ts"],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "detached-work-durable-source/detached-work-durable-source": "error",
       },
     },
     {
