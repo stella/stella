@@ -22,7 +22,7 @@ import { announceTimerChange } from "@/api/lib/billing/timer-changes";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   UnbackedProjectionKeys,
@@ -391,7 +391,7 @@ export async function* quickOwnedTimer({
       await lockTimerOwner(tx, owner);
       // One running timer, then the keyboard's previous timer. A second
       // paused row is sufficient to detect an ambiguous choice.
-      const { rows } = await readCapped(
+      const rows = await readLeading(
         tx
           .select({ id: timeTimers.id, state: timeTimers.state })
           .from(timeTimers)

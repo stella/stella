@@ -713,6 +713,7 @@
     "chooseFiles": "Izvēlēties failus",
     "citationMissing": "Grāmatas datos trūkst: {details}",
     "citedLawTab": "Citētie avoti",
+    "collectionLimitReached": "Sasniegts maksimālais kolekciju skaits. Izdzēsiet kolekciju, kas vairs nav vajadzīga, un mēģiniet vēlreiz.",
     "collectionNameLabel": "Kolekcijas nosaukums",
     "collectionNamePlaceholder": "piem., Civiltiesības, Komercdarbība, Šķīrējtiesa",
     "collectionsEmptyHint": "Grupējiet grāmatas pēc prakses jomas vai tēmas. Viena grāmata var piederēt vairākām kolekcijām.",

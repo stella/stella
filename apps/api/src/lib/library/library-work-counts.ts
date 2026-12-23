@@ -8,15 +8,13 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readLeading } from "@/api/lib/db/read-bounded";
+import { LIMITS } from "@/api/lib/limits";
 
 import {
   isLibraryWorkUnfiled,
   isLibraryWorkUnfinished,
 } from "./library-work-page";
-
-/** Collections of one organization that carry a count: the first listed. */
-const MAX_COUNTED_COLLECTIONS = 500;
 
 /** How many books the whole library, its parts and its collections hold. */
 export const countLibraryWorks = async (
@@ -46,7 +44,8 @@ export const countLibraryWorks = async (
     .where(eq(libraryWorks.organizationId, organizationId));
 
   // A book in several collections of one branch counts once for the branch.
-  const { rows: collections } = await readCapped(
+  // The collections the list shows: it reports when the organization has more.
+  const collections = await readLeading(
     tx
       .select({
         collectionId: sql<SafeId<"libraryCollection">>`branch.root`,
@@ -61,7 +60,7 @@ export const countLibraryWorks = async (
             (
               SELECT id AS root, id FROM ${libraryCollections}
               WHERE organization_id = ${organizationId}
-              ORDER BY name, id LIMIT ${sql.raw(String(MAX_COUNTED_COLLECTIONS))}
+              ORDER BY name, id LIMIT ${sql.raw(String(LIMITS.libraryCollectionsPerOrganization))}
             )
             UNION
             SELECT tree.root, child.id FROM ${libraryCollections} child
@@ -79,7 +78,7 @@ export const countLibraryWorks = async (
         ),
       )
       .groupBy(sql`branch.root`),
-    MAX_COUNTED_COLLECTIONS,
+    LIMITS.libraryCollectionsPerOrganization,
   );
 
   return {

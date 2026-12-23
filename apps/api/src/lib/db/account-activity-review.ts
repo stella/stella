@@ -85,7 +85,7 @@ export const readAccountActivity = async (
     accounts.set(id, activity);
     return activity;
   };
-  for (const grant of grants.rows) {
+  for (const grant of grants.type === "complete" ? grants.rows : grants.shown) {
     const activity = activityFor(grant.userId);
     if (grant.action === AUDIT_ACTION.ACCESS) {
       activity.inline.add(grant.entity);
@@ -95,7 +95,7 @@ export const readAccountActivity = async (
       activity.downloads.add(grant.entity);
     }
   }
-  for (const event of usage.rows) {
+  for (const event of usage.type === "complete" ? usage.rows : usage.shown) {
     const activity = activityFor(event.userId);
     activity.usageEvents++;
     activity.usageUnits += event.units;
@@ -119,8 +119,8 @@ export const readAccountActivity = async (
   return {
     start,
     end,
-    grantsTruncated: grants.truncated,
-    usageTruncated: usage.truncated,
+    grantsTruncated: grants.type === "partial",
+    usageTruncated: usage.type === "partial",
     reviews,
   };
 };

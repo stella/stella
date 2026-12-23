@@ -95,7 +95,7 @@ export const SITEMAP_SHARD_RENDER_SOURCES = [
  * is one of a predecessor's (`SITEMAP_SHARD_BUILDS`).
  */
 export const SITEMAP_SHARD_RENDER_SOURCE_SHA256 =
-  "ba0851aab930b53b1f4902082d44a857d1e068b07d4f91778d9df9684f3c324e";
+  "75a0e7b4e915a6d36a5e7748cb5be1105d2e51f9d741e0221d4e99152e5013e1";
 
 /**
  * What a build was seen to list and answer, each a SHA-256 the guard test
@@ -145,10 +145,10 @@ export const SITEMAP_SHARD_BUILDS: SitemapShardBuilds = {
   renderSourceSha256: SITEMAP_SHARD_RENDER_SOURCE_SHA256,
   recorded: {
     renderSourceSha256:
-      "ba0851aab930b53b1f4902082d44a857d1e068b07d4f91778d9df9684f3c324e",
+      "75a0e7b4e915a6d36a5e7748cb5be1105d2e51f9d741e0221d4e99152e5013e1",
     evidence: {
       listingSources:
-        "319e1c6bacc38d682eefc1af026963b4696b58b108fc6c328442c6b6c278082f",
+        "d831aa11622b189b0f1d9b167dfa8e06df158df2213cff4e75f8f875c11d6ea5",
       statements:
         "9830189811cd6ccf8b838203004c77b0be96d82e7166b9f335036c7914378727",
       answers:

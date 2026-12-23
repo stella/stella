@@ -47,11 +47,12 @@ await runScriptWithErrorOutput(async () => {
         checkpoint?.cursor ?? null,
         Math.min(plan.initialSize, plan.limit),
       );
+      const skills = page.type === "complete" ? page.rows : page.shown;
       return {
         mode: "dry-run",
-        scanned: page.rows.length,
-        pendingExtraction: page.rows.filter(({ pinned }) => !pinned).length,
-        more: page.truncated,
+        scanned: skills.length,
+        pendingExtraction: skills.filter(({ pinned }) => !pinned).length,
+        more: page.type === "partial",
       };
     });
     console.log(JSON.stringify(preview));

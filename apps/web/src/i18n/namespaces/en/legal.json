@@ -713,6 +713,7 @@
     "chooseFiles": "Choose files",
     "citationMissing": "Missing in the book’s details: {details}",
     "citedLawTab": "Cited law",
+    "collectionLimitReached": "The collection limit has been reached. Delete a collection you no longer need, then try again.",
     "collectionNameLabel": "Collection name",
     "collectionNamePlaceholder": "e.g. Civil law, Corporate, Arbitration",
     "collectionsEmptyHint": "Group books by practice area or topic. One book can belong to multiple collections.",

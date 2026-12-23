@@ -23,6 +23,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
+import { boundedAll } from "@/api/lib/db/bounded-all";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { withContributors } from "@/api/lib/library/contributors";
 import {
@@ -33,6 +34,7 @@ import {
   listLibraryWorkIds,
   type ListLibraryWorkIdsOptions,
 } from "@/api/lib/library/library-work-page";
+import { LIMITS } from "@/api/lib/limits";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -131,21 +133,25 @@ export const listLibraryWorks = async ({
     const { works, nextCursor } = yield* Result.await(
       safeDb(async (tx) => {
         const { ids, nextCursor: next } = await listLibraryWorkIds(tx, page);
-        const { rows } =
+        const rows =
           ids.length === 0
-            ? { rows: [] }
-            : await readCapped(
-                tx
-                  .select(LIBRARY_WORK_COLUMNS)
-                  .from(libraryWorks)
-                  .where(
-                    and(
-                      eq(libraryWorks.organizationId, organizationId),
-                      inArray(libraryWorks.id, ids),
-                    ),
-                  ),
-                ids.length,
-              );
+            ? []
+            : await boundedAll({
+                invariant: "library_works primary key, one row per asked id",
+                max: ids.length,
+                table: "library_works",
+                query: (limit) =>
+                  tx
+                    .select(LIBRARY_WORK_COLUMNS)
+                    .from(libraryWorks)
+                    .where(
+                      and(
+                        eq(libraryWorks.organizationId, organizationId),
+                        inArray(libraryWorks.id, ids),
+                      ),
+                    )
+                    .limit(limit),
+              });
         const workById = new Map(rows.map((work) => [work.id, work]));
         return {
           works: ids.flatMap((id) => {
@@ -165,21 +171,25 @@ export const listLibraryWorks = async ({
     const { editions, editionsTruncated, revisions, memberships } =
       yield* Result.await(
         safeDb(async (tx) => {
-          const { rows: membershipRows } = await readCapped(
-            tx
-              .select({
-                workId: libraryCollectionWorks.workId,
-                collectionId: libraryCollectionWorks.collectionId,
-              })
-              .from(libraryCollectionWorks)
-              .where(
-                and(
-                  eq(libraryCollectionWorks.organizationId, organizationId),
-                  inArray(libraryCollectionWorks.workId, workIds),
-                ),
-              ),
-            MAX_REVISIONS_PER_PAGE,
-          );
+          const membershipRows = await boundedAll({
+            invariant: "LIMITS.libraryCollectionsPerWork",
+            max: workIds.length * LIMITS.libraryCollectionsPerWork,
+            table: "library_collection_works",
+            query: (limit) =>
+              tx
+                .select({
+                  workId: libraryCollectionWorks.workId,
+                  collectionId: libraryCollectionWorks.collectionId,
+                })
+                .from(libraryCollectionWorks)
+                .where(
+                  and(
+                    eq(libraryCollectionWorks.organizationId, organizationId),
+                    inArray(libraryCollectionWorks.workId, workIds),
+                  ),
+                )
+                .limit(limit),
+          });
 
           const editionPage = await readCapped(
             tx
@@ -195,7 +205,10 @@ export const listLibraryWorks = async ({
             MAX_EDITIONS_PER_PAGE,
           );
 
-          const { rows: editionRows } = editionPage;
+          const editionRows =
+            editionPage.type === "complete"
+              ? editionPage.rows
+              : editionPage.shown;
           if (editionRows.length === 0) {
             return {
               editions: editionRows,
@@ -222,8 +235,12 @@ export const listLibraryWorks = async ({
 
           return {
             editions: editionRows,
-            editionsTruncated: editionPage.truncated || revisionPage.truncated,
-            revisions: revisionPage.rows,
+            editionsTruncated:
+              editionPage.type === "partial" || revisionPage.type === "partial",
+            revisions:
+              revisionPage.type === "complete"
+                ? revisionPage.rows
+                : revisionPage.shown,
             memberships: membershipRows,
           };
         }),
@@ -292,7 +309,7 @@ const librarySectionHits = async (
   const rankExpr = sql<number>`ts_rank(${librarySections.searchVector}, ${tsQuery})`;
   const snippetExpr = sql<string>`ts_headline('simple', ${librarySections.plainText}, ${tsQuery}, 'StartSel="", StopSel="", MaxFragments=2, MaxWords=24, MinWords=8')`;
 
-  return await readCapped(
+  const read = await readCapped(
     tx
       .select({
         sectionId: librarySections.id,
@@ -335,6 +352,9 @@ const librarySectionHits = async (
       ),
     MAX_SEARCH_HITS,
   );
+  return read.type === "complete"
+    ? { items: read.rows, truncated: false }
+    : { items: read.shown, truncated: true };
 };
 
 /** Headings nest six levels deep, so a section has at most five above it. */
@@ -470,8 +490,10 @@ export const searchLibraryEditionSections = async (
   if (!edition.activeRevisionId) {
     return { type: "not_ready" } as const;
   }
-  const { rows, truncated } = await librarySectionHits(tx, options);
-  return { type: "searched", items: rows, truncated } as const;
+  return {
+    type: "searched",
+    ...(await librarySectionHits(tx, options)),
+  } as const;
 };
 
 /** Searches every readable edition and counts those that are not yet. */
@@ -479,7 +501,7 @@ export const searchLibrary = async (
   tx: Transaction,
   options: Omit<LibrarySectionHitsOptions, "editionId">,
 ) => {
-  const { rows, truncated } = await librarySectionHits(tx, options);
+  const hits = await librarySectionHits(tx, options);
   const [unread] = await tx
     .select({ total: count() })
     .from(libraryEditions)
@@ -490,8 +512,7 @@ export const searchLibrary = async (
       ),
     );
   return {
-    items: rows,
-    truncated,
+    ...hits,
     unreadEditionCount: unread?.total ?? panic("A count returns one row"),
   };
 };

@@ -713,6 +713,7 @@
     "chooseFiles": "Vybrať súbory",
     "citationMissing": "V údajoch o knihe chýba: {details}",
     "citedLawTab": "Citované pramene",
+    "collectionLimitReached": "Dosiahli ste limit kolekcií. Odstráňte kolekciu, ktorú už nepotrebujete, a skúste to znova.",
     "collectionNameLabel": "Názov kolekcie",
     "collectionNamePlaceholder": "napr. Občianske právo, Obchodné právo, Arbitráž",
     "collectionsEmptyHint": "Zoskupujte knihy podľa odboru alebo témy. Jedna kniha môže patriť do viacerých kolekcií.",

@@ -713,6 +713,7 @@
     "chooseFiles": "Fájlok kiválasztása",
     "citationMissing": "Hiányzik a könyv adataiból: {details}",
     "citedLawTab": "Hivatkozott források",
+    "collectionLimitReached": "Elérte a gyűjtemények maximális számát. Töröljön egy gyűjteményt, amelyre már nincs szüksége, majd próbálja újra.",
     "collectionNameLabel": "Gyűjtemény neve",
     "collectionNamePlaceholder": "pl. Polgári jog, Társasági jog, Választottbíráskodás",
     "collectionsEmptyHint": "Csoportosítsa a könyveket jogterület vagy téma szerint. Egy könyv több gyűjteményhez is tartozhat.",
