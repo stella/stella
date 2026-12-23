@@ -1,7 +1,11 @@
 "use client";
 
 import { cn } from "../lib/utils";
-import { graphemesOf, splitForMiddleTruncate } from "./middle-truncate.logic";
+import {
+  endDirectionOf,
+  graphemesOf,
+  splitForMiddleTruncate,
+} from "./middle-truncate.logic";
 
 type MiddleTruncateProps = {
   value: string;
@@ -12,33 +16,24 @@ type MiddleTruncateProps = {
  * One line of text that, when it does not fit, gives up its middle and keeps
  * its end: `Smlouva o dílo – revize…klienta.docx`. For names whose end tells
  * them apart (file names, versions, case numbers), where a trailing ellipsis
- * would cut exactly that part.
+ * would cut exactly that part. With no room for the whole tail either, the
+ * tail gives up its start, after the ellipsis: `…enta.docx`.
  *
- * The head clips after its last whole character and the tail slides over the
- * slack, so the ellipsis sits flush against the text instead of after a gap
- * or half a glyph. The ellipsis is generated content with empty alternative
- * text: the element's text and accessible name stay the full value.
+ * The cut part clips at a whole character and the ellipsis sits flush against
+ * the text instead of after a gap or half a glyph. The ellipsis is generated
+ * content with empty alternative text: the element's text and accessible name
+ * stay the full value.
  */
 export const MiddleTruncate = ({ value, className }: MiddleTruncateProps) => {
-  const split = splitForMiddleTruncate(value);
-  if (split === null) {
-    return (
-      <span
-        className={cn(
-          "min-w-0 overflow-hidden text-ellipsis whitespace-pre [unicode-bidi:isolate]",
-          className,
-        )}
-        dir="auto"
-        title={value}
-      >
-        {value}
-      </span>
-    );
-  }
+  // A value that stays in one piece is all tail: its end still wins.
+  const { head, tail } = splitForMiddleTruncate(value) ?? {
+    head: "",
+    tail: value,
+  };
   return (
     <span
       className={cn(
-        "inline-flex max-w-full min-w-0 overflow-hidden whitespace-pre [unicode-bidi:isolate]",
+        "inline-flex max-w-full min-w-0 items-baseline overflow-hidden whitespace-pre [unicode-bidi:isolate]",
         className,
       )}
       data-slot="middle-truncate"
@@ -49,12 +44,16 @@ export const MiddleTruncate = ({ value, className }: MiddleTruncateProps) => {
         className="peer min-w-0 overflow-hidden"
         // Either part can change the available head width.
         key={value}
-        ref={fitHeadWhileMounted}
+        ref={fitWhileMounted}
       >
-        {split.head}
+        {head}
       </span>
-      <span className="shrink-0 peer-data-overflow:before:content-['…'_/_'']">
-        {split.tail}
+      {/* Never wider than the root, so its ellipsis stays in view and only
+          the text after it is cut, at its start. */}
+      <span className="flex max-w-full shrink-0 peer-data-overflow:before:shrink-0 peer-data-overflow:before:content-['…'_/_'']">
+        <span className="flex min-w-0 justify-end overflow-hidden">
+          <span className="shrink-0">{tail}</span>
+        </span>
       </span>
     </span>
   );
@@ -64,8 +63,8 @@ export const MiddleTruncate = ({ value, className }: MiddleTruncateProps) => {
 // an observer that resizes its own target re-notifies within the frame and
 // reports a ResizeObserver loop. The root keeps its width while the head and
 // tail trade space inside it.
-function fitHeadWhileMounted(head: HTMLSpanElement) {
-  fitHead(head);
+function fitWhileMounted(head: HTMLSpanElement) {
+  fit(head);
   const root = head.parentElement;
   if (!root) {
     return undefined;
@@ -77,7 +76,7 @@ function fitHeadWhileMounted(head: HTMLSpanElement) {
     }
     frame = requestAnimationFrame(() => {
       frame = undefined;
-      fitHead(head);
+      fit(head);
     });
   };
   // The ellipsis can change intrinsic size; write after observer delivery.
@@ -93,73 +92,70 @@ function fitHeadWhileMounted(head: HTMLSpanElement) {
   };
 }
 
+/** Layout rounds text widths; a smaller overflow cuts nothing. */
+const OVERFLOW_TOLERANCE_PX = 1;
+
+const widthOf = (box: Element | Range) => box.getBoundingClientRect().width;
+
 /**
- * Cuts an overflowing head after its last whole grapheme: clips the partial
- * one and slides the tail over the slack. Measured from the inline-start edge,
- * so the cut is right in either direction. Clipping and translating do not
- * change layout, so the observed size stays the width the head is given.
+ * Shows the ellipsis when the value does not fit, and moves the cut to a whole
+ * grapheme: at the end of the head, or, when even the tail has no room, at the
+ * start of the tail. Clipping and translating do not change layout, so the
+ * observed size stays the width the parts are given.
  */
-function fitHead(head: HTMLElement) {
+function fit(head: HTMLElement) {
   const tail = head.nextElementSibling;
-  const text = head.firstChild;
-  if (!(tail instanceof HTMLElement) || !(text instanceof Text)) {
+  const tailClip = tail?.firstElementChild;
+  const tailText = tailClip?.firstElementChild;
+  if (
+    !(tail instanceof HTMLElement) ||
+    !(tailClip instanceof HTMLElement) ||
+    !(tailText instanceof HTMLElement)
+  ) {
     return;
   }
-  // Measure without the ellipsis: it takes width from the head while shown,
+  // Measure without the ellipsis: it takes width from the text while shown,
   // so a stale one would keep the text cut after it fits again.
   delete head.dataset["overflow"];
   head.style.clipPath = "";
   tail.style.translate = "";
-  if (head.scrollWidth <= head.clientWidth) {
+  tail.removeAttribute("dir");
+  tailText.style.unicodeBidi = "";
+  tailText.style.translate = "";
+  const tailOverflows = () =>
+    widthOf(tailText) - widthOf(tailClip) >= OVERFLOW_TOLERANCE_PX;
+  if (head.scrollWidth <= head.clientWidth && !tailOverflows()) {
     return;
   }
   head.dataset["overflow"] = "";
+  if (tailOverflows()) {
+    fitTail({ tail, tailClip, tailText });
+  } else {
+    fitHead(head, tail);
+  }
+}
 
-  const rtl = getComputedStyle(head).direction === "rtl";
-  // A tail wider than the whole name (a narrow column, a deeply nested row)
-  // leaves the head no room and would lose its own end to the root's clip:
-  // the extension or suffix that tells names apart. Slide it so its end
-  // stays in view; its start, the part names share, is what gets cut.
-  const root = head.parentElement;
-  const tailOverflow =
-    root === null
-      ? 0
-      : tail.getBoundingClientRect().width - root.getBoundingClientRect().width;
-  if (tailOverflow > 0) {
-    tail.style.translate = `${String(rtl ? tailOverflow : -tailOverflow)}px 0`;
+/** Cuts the head after its last whole grapheme, the tail flush behind it. */
+function fitHead(head: HTMLElement, tail: HTMLElement) {
+  const text = head.firstChild;
+  if (!(text instanceof Text)) {
     return;
   }
+  const rtl = getComputedStyle(head).direction === "rtl";
   const box = head.getBoundingClientRect();
-  const availableWidth = box.width;
   const range = document.createRange();
-  const widthTo = (end: number) => {
-    if (end === 0) {
-      return 0;
-    }
-    range.setStart(text, 0);
-    range.setEnd(text, end);
-    const rect = range.getBoundingClientRect();
-    return rtl ? box.right - rect.left : rect.right - box.left;
-  };
-  // Code-unit offset after each grapheme.
-  const ends: number[] = [];
-  let offset = 0;
-  for (const grapheme of graphemesOf(text.data)) {
-    offset += grapheme.length;
-    ends.push(offset);
-  }
-  // The longest prefix of whole graphemes that fits.
-  let fits = 0;
-  let over = ends.length;
-  while (over - fits > 1) {
-    const middle = Math.floor((fits + over) / 2);
-    if (widthTo(ends[middle - 1] ?? 0) <= availableWidth) {
-      fits = middle;
-    } else {
-      over = middle;
-    }
-  }
-  const slack = availableWidth - widthTo(ends[fits - 1] ?? 0);
+  const shown = widestThatFits({
+    graphemes: graphemesOf(text.data),
+    available: box.width,
+    // From the inline-start edge, so the cut is right in either direction.
+    widthOfLength: (length) => {
+      range.setStart(text, 0);
+      range.setEnd(text, length);
+      const rect = range.getBoundingClientRect();
+      return rtl ? box.right - rect.left : rect.right - box.left;
+    },
+  });
+  const slack = box.width - shown;
   if (slack <= 0) {
     return;
   }
@@ -167,4 +163,94 @@ function fitHead(head: HTMLElement) {
     ? `inset(-0.25em 0 -0.25em ${String(slack)}px)`
     : `inset(-0.25em ${String(slack)}px -0.25em 0)`;
   tail.style.translate = `${String(rtl ? slack : -slack)}px 0`;
+}
+
+type TailParts = {
+  tail: HTMLElement;
+  tailClip: HTMLElement;
+  tailText: HTMLElement;
+};
+
+/**
+ * Cuts the tail before its first whole grapheme that fits. The tail now fills
+ * the root alone, so it takes the direction its end reads in: a Latin extension
+ * after an Arabic name keeps its end, not its start. The clip and the ellipsis
+ * slide over the slack while the text stays at the end.
+ */
+function fitTail({ tail, tailClip, tailText }: TailParts) {
+  const text = tailText.firstChild;
+  if (!(text instanceof Text)) {
+    return;
+  }
+  const available = widthOf(tailClip);
+  const graphemes = graphemesOf(text.data).toReversed();
+  const range = document.createRange();
+  const shownIn = (direction: "ltr" | "rtl") => {
+    tail.dir = direction;
+    const box = tailText.getBoundingClientRect();
+    return widestThatFits({
+      graphemes,
+      available,
+      widthOfLength: (length) => {
+        range.setStart(text, text.length - length);
+        range.setEnd(text, text.length);
+        const rect = range.getBoundingClientRect();
+        return direction === "rtl"
+          ? rect.right - box.left
+          : box.right - rect.left;
+      },
+    });
+  };
+  let shown = shownIn(endDirectionOf(text.data));
+  if (shown === 0) {
+    // Not even the last run fits, and a number after a right-to-left word reads
+    // against the word: only digits are left in view, so lay them out as such.
+    tailText.style.unicodeBidi = "bidi-override";
+    shown = shownIn("ltr");
+  }
+  const slack = available - shown;
+  // With no room for one grapheme, part of the last one says more than none.
+  if (slack <= 0 || shown === 0) {
+    return;
+  }
+  const rtl = tail.dir === "rtl";
+  tail.style.translate = `${String(rtl ? -slack : slack)}px 0`;
+  tailText.style.translate = `${String(rtl ? slack : -slack)}px 0`;
+}
+
+type WidestThatFitsOptions = {
+  /** In the order they are added, from the edge that stays. */
+  graphemes: readonly string[];
+  available: number;
+  /** The width of the first `length` code units in that order. */
+  widthOfLength: (length: number) => number;
+};
+
+/** The width of the longest run of whole graphemes within `available`. */
+function widestThatFits({
+  graphemes,
+  available,
+  widthOfLength,
+}: WidestThatFitsOptions): number {
+  // Code-unit length up to and including each grapheme.
+  const lengths: number[] = [];
+  let length = 0;
+  for (const grapheme of graphemes) {
+    length += grapheme.length;
+    lengths.push(length);
+  }
+  let shown = 0;
+  let fits = 0;
+  let over = lengths.length + 1;
+  while (over - fits > 1) {
+    const middle = Math.floor((fits + over) / 2);
+    const width = widthOfLength(lengths[middle - 1] ?? 0);
+    if (width <= available) {
+      fits = middle;
+      shown = width;
+    } else {
+      over = middle;
+    }
+  }
+  return shown;
 }

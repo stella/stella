@@ -26,10 +26,16 @@ export const graphemesOf = (value: string): string[] => {
 const RTL_LETTER =
   /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u;
 
-const strongDirections = (text: string): ("ltr" | "rtl")[] =>
+type Direction = "ltr" | "rtl";
+
+const strongDirections = (text: string): Direction[] =>
   Array.from(text.matchAll(/\p{L}/gu), (letter) =>
     RTL_LETTER.test(letter[0]) ? "rtl" : "ltr",
   );
+
+/** The direction the end of `text` reads in; bare digits read left to right. */
+export const endDirectionOf = (text: string): Direction =>
+  strongDirections(text).at(-1) ?? "ltr";
 
 /**
  * The head and tail render as two boxes, each ordered on its own. A run in the
