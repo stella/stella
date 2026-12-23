@@ -1,5 +1,12 @@
 import { Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { LIBRARY_UNSUPPORTED_FORMAT_CODE } from "@stll/api-contract/library";
@@ -61,12 +68,15 @@ beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
 });
 
+// Every book here cites the same provisions, so one left behind is a hit in
+// the next test, whichever that is.
+afterEach(async () => {
+  await testDb
+    .delete(libraryWorks)
+    .where(inArray(libraryWorks.id, createdWorkIds.splice(0)));
+});
+
 afterAll(async () => {
-  if (createdWorkIds.length > 0) {
-    await testDb
-      .delete(libraryWorks)
-      .where(inArray(libraryWorks.id, createdWorkIds));
-  }
   await releaseRlsFixture();
 });
 
