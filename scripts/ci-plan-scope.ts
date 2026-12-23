@@ -1328,6 +1328,7 @@ const deriveNormalScopeFacts = (
     ".github/workflows/ci.yml",
   ]);
   const sandbox = p([
+    "scripts/ci/start-network-canary.sh",
     ".github/workflows/agent-sandbox-canary.yml",
     ".github/workflows/ci.yml",
     "packages/agent-engine/*",
@@ -1709,10 +1710,12 @@ export const OUTPUT_RULES = {
     scopeRule(facts, "android_configure_required", ({ p }) =>
       bool(
         p([
-          "apps/mobile/*",
+          "apps/mobile/modules/*",
+          "apps/mobile/src/i18n/langs/*",
+          "apps/mobile/app.config.ts",
+          "apps/mobile/package.json",
+          "apps/mobile/scripts/configure-android.sh",
           "patches/*",
-          "bun.lock",
-          ".github/workflows/ci.yml",
         ]),
       ),
     ),

@@ -1857,7 +1857,10 @@ test("package notes retain source selection when a reader cannot resolve", () =>
 
 test.each([
   ["apps/mobile/modules/document-files/android/build.gradle", "true"],
-  ["bun.lock", "true"],
+  ["apps/mobile/src/i18n/langs/en.json", "true"],
+  ["apps/mobile/package.json", "true"],
+  ["apps/mobile/src/architecture.test.ts", "false"],
+  ["bun.lock", "false"],
   ["packages/ui/src/index.ts", "false"],
 ])("%s configures the Android project: %s", (changedFile, configured) => {
   const scope = computeChangedFileScope(

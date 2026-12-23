@@ -19,6 +19,7 @@ const SCAN_GLOBS = [
   ".github/ci-checks/*.yaml",
   ".github/actions/**/action.yml",
   ".github/actions/**/action.yaml",
+  "scripts/ci/*.sh",
   "scripts/**/*.{ts,tsx,js,jsx,mts,mjs,cts,cjs}",
   "apps/*/scripts/**/*.{ts,tsx,js,jsx,mts,mjs,cts,cjs}",
   "packages/*/scripts/**/*.{ts,tsx,js,jsx,mts,mjs,cts,cjs}",
