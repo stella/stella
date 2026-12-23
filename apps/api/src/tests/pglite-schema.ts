@@ -86,6 +86,11 @@ const AGENT_SKILL_REVISIONS_MIGRATION_PATH = nodePath.join(
   "20260827080000_agent_skill_revisions",
   "migration.sql",
 );
+const SKILL_BUILDS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261222070624_skill_builds",
+  "migration.sql",
+);
 const AGENT_SKILL_CITATIONS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261217121621_agent_skill_citations",
@@ -621,7 +626,9 @@ const restoreSchemaPolicies = async (
 // than replaying its migration.
 const AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES = [
   "CREATE FUNCTION",
+  "CREATE OR REPLACE FUNCTION",
   "REVOKE ALL ON FUNCTION",
+  "GRANT EXECUTE ON FUNCTION",
   "CREATE TRIGGER",
 ] as const;
 
@@ -631,6 +638,7 @@ export const installPgliteAgentSkillRevisionTrigger = async (
   const statements = [
     ...readMigrationStatements(AGENT_SKILL_REVISIONS_MIGRATION_PATH),
     ...readMigrationStatements(AGENT_SKILL_CITATIONS_MIGRATION_PATH),
+    ...readMigrationStatements(SKILL_BUILDS_MIGRATION_PATH),
   ].filter((statement) =>
     AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES.some((prefix) =>
       executableSql(statement).startsWith(prefix),
@@ -677,6 +685,20 @@ export const installPgliteAgentSkillRevisionTrigger = async (
     db,
     migrationPath: AGENT_SKILL_ORIGINAL_CLEANUP_TRIGGERS_MIGRATION_PATH,
   });
+  const drafts = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261223010000_agent_skill_drafts",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES.some((prefix) =>
+      executableSql(statement).startsWith(prefix),
+    ),
+  );
+  for (const statement of drafts) {
+    await db.execute(sql.raw(statement));
+  }
 };
 
 /** Install the dedicated principal membership trigger omitted by schema push. */
@@ -1319,7 +1341,19 @@ export const installPgliteInvoiceLinks = async (
   if (statements.length !== INVOICE_LINK_STATEMENT_PREFIXES.length) {
     panic("Invoice link migration statements are missing");
   }
-  for (const statement of statements) {
+  const balance = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261222214001_invoice_link_refunds",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    executableSql(statement).includes('"invoice_link_balance"'),
+  );
+  if (balance.length !== 3) {
+    panic("Invoice link refund projection or its grants are missing");
+  }
+  for (const statement of [...statements, ...balance]) {
     await db.execute(sql.raw(statement));
   }
 };
@@ -2301,16 +2335,12 @@ export const installPgliteOrganizationMemberCapacity = async (
     ...readMigrationStatements(
       nodePath.join(
         DRIZZLE_DIR,
-        "20261025104500_per_seat_member_capacity",
-        "migration.sql",
-      ),
-    ),
-    ...readMigrationStatements(
-      nodePath.join(
-        DRIZZLE_DIR,
         "20261025120000_manual_entitlement_period_bound",
         "migration.sql",
       ),
+    ),
+    latestMigrationStatementContaining(
+      'CREATE OR REPLACE FUNCTION "organization_member_capacity"(',
     ),
   ].filter((statement) =>
     ORGANIZATION_MEMBER_CAPACITY_STATEMENT_PREFIXES.some((prefix) =>

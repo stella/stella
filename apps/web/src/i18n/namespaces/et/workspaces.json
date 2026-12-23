@@ -9,6 +9,11 @@
       "unknown": "Määramata"
     },
     "backToList": "Tagasi kirjavahetuse juurde",
+    "courtPortal": {
+      "details": "Kleepige ühe kättetoimetamise andmed. Need salvestatakse tekstifailina koos valitud EPOK-kinnituse ja manustega.",
+      "invalid": "Lisage eraldi ridadele üks Identyfikator ja üks Sygnatura, kokku kuni {limit, number} märki.",
+      "upload": "Vali failid ja laadi üles"
+    },
     "createAddress": "Loo aadress",
     "dataBox": {
       "acceptedAt": "Kätte toimetatud",
@@ -55,6 +60,7 @@
     "forwardedBy": "Edasi saatis <address>{sender}</address>",
     "forwardedByAuthenticated": "Edasi saatis <address>{sender}</address> · autenditud",
     "inboundNotConfigured": "Saabuv e-post pole seadistatud. Paluge administraatoril seadistada saabuva posti domeen.",
+    "invalidDeliveryArchive": "Valige loetav e-Doręczenia ZIP-arhiiv ühe PPSA-E sõnumiga PDF-vormingus, kuni {size, number} MB ja {entries, number} kirjet.",
     "markHandled": "Märgi käsitletuks",
     "markNew": "Märgi uueks",
     "noAddress": "Aktiivset e-posti aadressi pole.",
@@ -136,6 +142,10 @@
     "bcc": "Pimekoopia",
     "bodyTitle": "E-kirja sisu",
     "cc": "Koopia",
+    "filingInvalid": "Seda meili ei lisatud kirjavahetusse, sest seda ei saanud lugeda.",
+    "filingLimit": "Meil ületab kirjavahetuse mahupiirangut või lubatud adressaatide arvu.",
+    "filingNoSender": "Seda meili ei lisatud kirjavahetusse, sest saatja puudub.",
+    "filingUnauthorized": "Seda meili ei lisatud kirjavahetusse, sest üleslaadija õigusi ei saanud kinnitada.",
     "from": "Saatja",
     "hideQuotedHistory": "Peida varasemad kirjad",
     "hideSignature": "Peida allkiri",
@@ -342,7 +352,6 @@
         "warn": "Küsi, kui toimikut saavad avada ka teised"
       },
       "description": "Liikmed ühendavad oma Microsofti konto ja impordivad faile toimikutesse. stella loeb ainult seda, mida iga liige saab Microsoft 365-s avada.",
-      "disableConfirm": "Lülita välja",
       "disableDescription": "Kõigi liikmete Microsofti ühendus eemaldatakse ja nende salvestatud sisselogimine kustutatakse. Juba imporditud dokumendid jäävad oma toimikutesse. Kui lülitate funktsiooni uuesti sisse, peavad liikmed uuesti ühenduma.",
       "disableInputLabel": "Väljalülitamiseks sisestage {confirmation}",
       "disableTitle": "Lülitada SharePoint ja OneDrive välja?",
@@ -710,9 +719,11 @@
     "duplicateMatter": "Dubleeri toimik",
     "duplicateMatterDescription": "Dubleerid toimiku, selle nime, kliendi, tiimiliikmed, osapooled ja vaated.",
     "duplicateMatterWithContentDescription": "Dubleerid toimiku, selle nime, kliendi, tiimiliikmed, osapooled, vaated ja sisu.",
+    "duplicateUnconfirmed": "Toimikut võidakse veel kopeerida. Enne uuesti dubleerimist vaata mõne minuti pärast toimikute loendit.",
     "duplicateWithContent": "Dubleeri koos sisuga",
     "duplicatingRow": "Rida dubleeritakse…",
     "duplicatingWorkspace": "Toimiku dubleerimine",
+    "duplicatingWorkspaceDescription": "Paljude failidega toimiku puhul võib see võtta mitu minutit. Võid samal ajal edasi töötada.",
     "emptyArchivedMatters": "Arhiveeritud toimikuid pole",
     "emptyDocuments": {
       "description": "Laadige dokumendid üles, et võimaldada tabelite eraldamist, dokumentide korrastamist, brauseris redigeerimist ja otsingut selles toimikus.",
@@ -980,6 +991,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# tühi kaust kustutamiseks} other {# tühja kausta kustutamiseks}}",
       "expandFolder": "Laienda kaust",
       "failed": "Korraldamine nurjus",
+      "foldersKept": "Kaustad, mis pole enam tühjad, jäeti alles: {folders}",
       "generateAi": "Loo AI soovitused",
       "generating": "AI soovituste loomine…",
       "instructionsEmpty": "Kohandatud juhiseid pole",
@@ -1497,6 +1509,7 @@
       "exportDocxPlain": "Ekspordi DOCX (lihtne tabel)",
       "exportDocxTemplate": "Ekspordi DOCX malli alusel…",
       "exportFailed": "Eksport nurjus",
+      "exportRowsChanged": "Read muutusid eksportimise ajal. Värskenda vaadet ja proovi uuesti.",
       "exportTable": "Ekspordi tabel",
       "exportXlsx": "Ekspordi XLSX",
       "filter": "Filtreeri",

@@ -34,29 +34,27 @@ import { StyleSetPreview } from "@/features/style-sets/style-set-preview";
 import {
   stellaStyleEditorOptions,
   styleSetEditorOptions,
-  styleSetsKeys,
 } from "@/features/style-sets/style-set-queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { toAPIError } from "@/lib/errors/api";
-import type { ToAPIErrorProps } from "@/lib/errors/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 type StyleSetEditorDialogProps = {
   target: StyleSetEditorTarget;
   onOpenChange: (open: boolean) => void;
-  onSaved: () => Promise<void>;
 };
 
 export const StyleSetEditorDialog = ({
   target,
   onOpenChange,
-  onSaved,
 }: StyleSetEditorDialogProps) => {
   const organizationId = useAuthenticatedUser().activeOrganizationId;
 
@@ -69,13 +67,11 @@ export const StyleSetEditorDialog = ({
         {target.type === "stella" ? (
           <StellaStyleEditorLoader
             onOpenChange={onOpenChange}
-            onSaved={onSaved}
             organizationId={organizationId}
           />
         ) : (
           <SavedStyleEditorLoader
             onOpenChange={onOpenChange}
-            onSaved={onSaved}
             organizationId={organizationId}
             styleSetId={target.styleSetId}
           />
@@ -88,7 +84,6 @@ export const StyleSetEditorDialog = ({
 const StellaStyleEditorLoader = ({
   organizationId,
   onOpenChange,
-  onSaved,
 }: Omit<StyleSetEditorDialogProps, "target"> & {
   organizationId: string;
 }) => {
@@ -110,7 +105,6 @@ const StellaStyleEditorLoader = ({
         saveTarget: { type: "stella" },
       }}
       onOpenChange={onOpenChange}
-      onSaved={onSaved}
       organizationId={organizationId}
     />
   );
@@ -120,7 +114,6 @@ const SavedStyleEditorLoader = ({
   organizationId,
   styleSetId,
   onOpenChange,
-  onSaved,
 }: Omit<StyleSetEditorDialogProps, "target"> & {
   organizationId: string;
   styleSetId: string;
@@ -139,7 +132,6 @@ const SavedStyleEditorLoader = ({
     <LoadedStyleSetEditor
       key={JSON.stringify([organizationId, styleSetId])}
       onOpenChange={onOpenChange}
-      onSaved={onSaved}
       organizationId={organizationId}
       snapshot={{
         name: view.items.name,
@@ -164,6 +156,12 @@ type StyleDraft = {
   saveTarget: EditorSaveTarget;
 };
 
+type EditorCreate = Pick<StyleDraft, "name" | "settings">;
+type EditorUpdate = EditorCreate & {
+  styleSetId: string;
+  expectedUpdatedAt: string;
+};
+
 type LoadedStyleSetEditorProps = Omit<StyleSetEditorDialogProps, "target"> & {
   snapshot: StyleDraft;
   organizationId: string;
@@ -173,7 +171,6 @@ const LoadedStyleSetEditor = ({
   snapshot,
   organizationId,
   onOpenChange,
-  onSaved,
 }: LoadedStyleSetEditorProps) => {
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
@@ -183,33 +180,38 @@ const LoadedStyleSetEditor = ({
   const current = draft ?? snapshot;
   const { name, settings, saveTarget } = current;
 
-  const finishSave = async (error: ToAPIErrorProps | null) => {
-    if (error) {
-      // An API error response reaches the user through the same toast as a
-      // rejected request, so it has to reach analytics the same way too; the
-      // catch in `handleSubmit` only ever sees the rejection.
-      const apiError = toAPIError(error);
-      getAnalytics().captureError(apiError, {
-        fingerprintKey: "LoadedStyleSetEditor.finishSave:apiError",
-        scope: {
-          type: "handler",
-          handlerId: "LoadedStyleSetEditor.finishSave:apiError",
-        },
-      });
-      notifyUserError(apiError, t("styleSets.editor.saveFailed"));
-      return;
-    }
-
-    await queryClient.invalidateQueries({
-      queryKey: styleSetsKeys.all(organizationId),
-    });
-    await onSaved();
-    stellaToast.add({
-      type: "success",
-      title: t("styleSets.editor.saved"),
-    });
-    onOpenChange(false);
-  };
+  const createFromEditor = resourceMutation({
+    mutation: "createStyleSetFromEditor",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (input: EditorCreate) =>
+      unwrapApiResponse(
+        await idempotentSubmit.run({
+          operation: 'api["style-sets"].editor',
+          body: input,
+          send: async (body) =>
+            await invokeCapability(
+              "style-sets.from-editor.create",
+              async (request) => api["style-sets"].editor.put(body, request),
+            ),
+        }),
+      ),
+  });
+  const updateFromEditor = resourceMutation({
+    mutation: "updateStyleSetFromEditor",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ styleSetId, ...body }: EditorUpdate) =>
+      unwrapApiResponse(
+        await invokeCapability(
+          "style-sets.from-editor.update",
+          async (request) =>
+            api["style-sets"]({
+              styleSetId: toSafeId<"styleSet">(styleSetId),
+            }).editor.post(body, request),
+        ),
+      ),
+  });
 
   const save = async () => {
     const normalizedName = name.trim();
@@ -217,26 +219,20 @@ const LoadedStyleSetEditor = ({
       return;
     }
     if (saveTarget.type === "stella") {
-      const response = await idempotentSubmit.run({
-        operation: 'api["style-sets"].editor',
-        body: {
-          name: normalizedName,
-          settings,
-        },
-        send: async (body) => api["style-sets"].editor.put(body),
+      await createFromEditor({ name: normalizedName, settings });
+    } else {
+      await updateFromEditor({
+        styleSetId: saveTarget.styleSetId,
+        name: normalizedName,
+        expectedUpdatedAt: saveTarget.expectedUpdatedAt,
+        settings,
       });
-      await finishSave(response.error);
-      return;
     }
-
-    const response = await api["style-sets"]({
-      styleSetId: toSafeId<"styleSet">(saveTarget.styleSetId),
-    }).editor.post({
-      name: normalizedName,
-      expectedUpdatedAt: saveTarget.expectedUpdatedAt,
-      settings,
+    stellaToast.add({
+      type: "success",
+      title: t("styleSets.editor.saved"),
     });
-    await finishSave(response.error);
+    onOpenChange(false);
   };
 
   const { pending: saving, submit } = useBlockingSubmission({

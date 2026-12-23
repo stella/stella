@@ -108,6 +108,7 @@ const SCRIPT_READ_AREA = {
   search_case_law: "caseLaw",
   preview_case_law_results: "caseLaw",
   search_guidance: "other",
+  search_memory: "other",
   search_legislation: "legislation",
   set_field_value: "other",
   set_practice_jurisdictions: "other",

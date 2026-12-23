@@ -9,6 +9,11 @@
       "unknown": "Non determinata"
     },
     "backToList": "Torna alla corrispondenza",
+    "courtPortal": {
+      "details": "Incolla i dettagli di una notifica. Verranno salvati in un file di testo insieme alla ricevuta EPOK e agli allegati selezionati.",
+      "invalid": "Includi Identyfikator e Sygnatura una sola volta su righe separate, fino a {limit, number} caratteri in totale.",
+      "upload": "Scegli e carica i file"
+    },
     "createAddress": "Crea indirizzo",
     "dataBox": {
       "acceptedAt": "Accettato il",
@@ -55,6 +60,7 @@
     "forwardedBy": "Inoltrato da <address>{sender}</address>",
     "forwardedByAuthenticated": "Inoltrato da <address>{sender}</address> · autenticato",
     "inboundNotConfigured": "La posta in arrivo non è configurata. Chiedi all’amministratore di configurare il dominio di posta in entrata.",
+    "invalidDeliveryArchive": "Scegli un archivio ZIP leggibile di e-Doręczenia con un solo messaggio PPSA-E in PDF, fino a {size, number} MB e {entries, number} elementi.",
     "markHandled": "Segna come gestito",
     "markNew": "Segna come nuovo",
     "noAddress": "Nessun indirizzo email è attivo.",
@@ -136,6 +142,10 @@
     "bcc": "Ccn",
     "bodyTitle": "Corpo dell’email",
     "cc": "Cc",
+    "filingInvalid": "Questa email non è stata aggiunta alla corrispondenza perché non è stato possibile leggerla.",
+    "filingLimit": "Questa email supera il limite di dimensioni o di destinatari previsto per la corrispondenza.",
+    "filingNoSender": "Questa email non è stata aggiunta alla corrispondenza perché manca il mittente.",
+    "filingUnauthorized": "Questa email non è stata aggiunta alla corrispondenza perché non è stato possibile verificare le autorizzazioni di chi l’ha caricata.",
     "from": "Mittente",
     "hideQuotedHistory": "Nascondi i messaggi precedenti",
     "hideSignature": "Nascondi la firma",
@@ -342,7 +352,6 @@
         "warn": "Chiedi quando altri possono aprire la pratica"
       },
       "description": "I membri collegano il proprio account Microsoft e importano file nelle pratiche. stella legge solo ciò che ogni membro può aprire in Microsoft 365.",
-      "disableConfirm": "Disattiva",
       "disableDescription": "La connessione Microsoft di ogni membro viene rimossa e l’accesso memorizzato viene eliminato. I documenti già importati restano nelle rispettive pratiche. I membri dovranno connettersi di nuovo se lo riattivi.",
       "disableInputLabel": "Digita {confirmation} per disattivarlo",
       "disableTitle": "Disattivare SharePoint e OneDrive?",
@@ -710,9 +719,11 @@
     "duplicateMatter": "Duplica pratica",
     "duplicateMatterDescription": "Verranno duplicati la pratica, il nome, il cliente, i membri del team, le parti e le viste.",
     "duplicateMatterWithContentDescription": "Verranno duplicati la pratica, il nome, il cliente, i membri del team, le parti, le viste e il contenuto.",
+    "duplicateUnconfirmed": "La pratica potrebbe essere ancora in fase di copia. Controlla l'elenco delle pratiche tra qualche minuto prima di duplicarla di nuovo.",
     "duplicateWithContent": "Duplica con contenuto",
     "duplicatingRow": "Duplicazione della riga…",
     "duplicatingWorkspace": "Duplicazione della pratica in corso",
+    "duplicatingWorkspaceDescription": "Per una pratica con molti file possono volerci alcuni minuti. Puoi continuare a lavorare.",
     "emptyArchivedMatters": "Nessuna pratica archiviata",
     "emptyDocuments": {
       "description": "Carica documenti per abilitare l’estrazione in tabella, l’organizzazione dei documenti, la modifica nel browser e la ricerca in questa pratica.",
@@ -980,6 +991,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# cartella vuota da eliminare} many {# cartelle vuote da eliminare} other {# cartelle vuote da eliminare}}",
       "expandFolder": "Espandi cartella",
       "failed": "Organizzazione non riuscita",
+      "foldersKept": "Le cartelle non più vuote sono state mantenute: {folders}",
       "generateAi": "Genera suggerimenti AI",
       "generating": "Generazione dei suggerimenti AI…",
       "instructionsEmpty": "Nessuna istruzione personalizzata",
@@ -1497,6 +1509,7 @@
       "exportDocxPlain": "Esporta DOCX (tabella semplice)",
       "exportDocxTemplate": "Esporta DOCX da modello…",
       "exportFailed": "Esportazione non riuscita",
+      "exportRowsChanged": "Le righe sono cambiate durante l’esportazione. Aggiorna la vista e riprova.",
       "exportTable": "Esporta tabella",
       "exportXlsx": "Esporta XLSX",
       "filter": "Filtra",

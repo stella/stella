@@ -20,6 +20,7 @@ import {
 } from "@stll/api-contract/desktop-runner";
 
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
+import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
 import {
   getToolApprovalGrant,
   isApprovalPart,
@@ -100,8 +101,14 @@ const renderCard = (
       <ChatApprovalContext
         value={{
           activeOrganizationId: "org-1",
+          threadRef: testChatApprovalContextValue.threadRef,
+          questionAnswers: testChatApprovalContextValue.questionAnswers,
           approvalIdsAwaitedAtOpen: new Set(),
-          browserGate: { threadId, levelFor: () => level },
+          browserGate: {
+            threadId,
+            levelFor: () => level,
+            subscribe: () => () => undefined,
+          },
           alwaysApprovedTools: grants,
           conversationApprovedTools: grants,
           confirmStoredApprovalGrant: async () =>
@@ -133,7 +140,12 @@ const renderCard = (
           }),
         }}
       >
-        <ToolApprovalCard isAwaitingUser isTurnActive={false} part={part} />
+        <ToolApprovalCard
+          isAwaitingUser
+          isTurnActive={false}
+          part={part}
+          asked={null}
+        />
       </ChatApprovalContext>
     </IntlProvider>
   );

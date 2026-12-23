@@ -1,0 +1,5 @@
+{
+  "metric": "lib-to-handler-imports",
+  "delta": 2,
+  "reason": "A blind run uses the subagent runner and the chat tool policy, the owners of bounded model runs and of tool admission. Both live with the chat handlers; a copy in lib would be a second model loop."
+}

@@ -123,6 +123,7 @@ const renderStatutePage = async () => {
             statute={statute}
             versions={versions.items}
             windowGap={null}
+            wordingDay={undefined}
             work={statute}
           />
         </AuthenticatedUserProvider>

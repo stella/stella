@@ -144,7 +144,12 @@ export const mcpToolCall = ({
   tool: string;
 }): HarnessToolCall => {
   if (!isLocalBrowserServer(server)) {
-    return { id, name: mcpToolCallName({ server, tool, stellaServer }), input };
+    return {
+      id,
+      name: mcpToolCallName({ server, tool, stellaServer }),
+      input,
+      ...(server === stellaServer ? { servedBy: "stella" as const } : {}),
+    };
   }
   if (!isChatLocalRunBrowserAction(tool)) {
     return unsupportedItem(id, `${server}:${tool}`).toolCall;
@@ -287,19 +292,46 @@ export const shownToolResult = (
   });
 };
 
+/** `value` with every string that is a path in the run's folder relative to it. */
+const withRunRelativeValues = (
+  value: unknown,
+  workspaceDir: string,
+): unknown => {
+  if (typeof value === "string") {
+    return runRelativePath(value, workspaceDir);
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => withRunRelativeValues(entry, workspaceDir));
+  }
+  return typeof value === "object" && value !== null
+    ? Object.fromEntries(
+        Object.entries(value).map(([key, entry]) => [
+          key,
+          withRunRelativeValues(entry, workspaceDir),
+        ]),
+      )
+    : value;
+};
+
 /**
  * The input a call is reported with. A harness-native step keeps only the
  * contract's bounded fields, with its file names relative to the run's
  * folder `workspaceDir`; it runs after the skill filter, so a skill's path is
  * already `<skill:name>` and is never cut in half. Any other call (an MCP
- * tool, a question) is reported as the adapter built it.
+ * tool) keeps its arguments, a path in the run's folder relative to it. A
+ * question is reported as asked, since its options are the answers, and a
+ * stella tool's input as the server receives it, so the server can match the
+ * call to its report.
  */
 export const shownToolInput = (
   call: HarnessToolCall,
   workspaceDir: string,
 ): unknown => {
-  if (!isChatLocalRunToolName(call.name)) {
+  if (call.name === HARNESS_TOOL_NAMES.question || call.servedBy === "stella") {
     return call.input;
+  }
+  if (!isChatLocalRunToolName(call.name)) {
+    return withRunRelativeValues(call.input, workspaceDir);
   }
   const shown = parseChatLocalRunToolCall(call.name, call.input);
   return shown === null ? {} : withRunRelativePaths(shown, workspaceDir).input;

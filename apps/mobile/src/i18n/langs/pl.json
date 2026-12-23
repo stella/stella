@@ -122,6 +122,7 @@
       "title": "Edytuj wiadomość"
     },
     "elsewhereBrowser": "Ten krok działa w Twojej przeglądarce na komputerze, przez rozszerzenie stella. Otwórz tam tę rozmowę w aplikacji stella, aby go dokończyć.",
+    "elsewhereComputer": "Ten krok pochodzi z uruchomienia na Twoim komputerze, które już się zakończyło, więc nie można na niego odpowiedzieć. Zatrzymaj go, a potem wyślij nową wiadomość.",
     "elsewhereConnector": "Ten krok łączy aplikację. Ze względów bezpieczeństwa aplikacje łączy się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
     "elsewhereReview": "Sprawdź proponowane zmiany w edytorze dokumentów. Następnie wróć tutaj i odśwież czat.",
     "elsewhereSecret": "Ten krok wymaga klucza. Ze względów bezpieczeństwa klucze dodaje się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
@@ -175,6 +176,24 @@
     "loadMoreFailed": "Wczytaj więcej",
     "loadOlderFailed": "Wczytaj wcześniejsze wiadomości",
     "localRun": {
+      "approvalAgentRemembers": "O tym, co zapamięta z tej odpowiedzi, decyduje agent na Twoim komputerze.",
+      "approvalAlsoAllows": "Zezwolenie obejmuje także:",
+      "approvalAlsoAllowsInConversation": "Zezwolenie w tej rozmowie obejmuje także, bez ponownego pytania:",
+      "approvalChangeAdd": "Utwórz plik",
+      "approvalChangeDelete": "Usuń plik",
+      "approvalChangeMove": "Przenieś plik",
+      "approvalChangeUpdate": "Edytuj plik",
+      "approvalCommand": "Pełne polecenie",
+      "approvalCommandShortened": "Pokazano tylko początek polecenia.",
+      "approvalCommandShow": "Pokaż pełne polecenie",
+      "approvalContentShow": "Pokaż zawartość",
+      "approvalGrantFolder": "Wszystko w folderze",
+      "approvalGrantRule": "Każde działanie zgodne z regułą",
+      "approvalGrantTool": "Każde użycie narzędzia",
+      "approvalLinesNotShown": "{count, plural, one {# wiersz nie jest widoczny.} few {# wiersze nie są widoczne.} many {# wierszy nie jest widocznych.} other {# wiersza nie jest widoczne.}}",
+      "approvalMorePaths": "{count, plural, one {i jeszcze # plik} few {i jeszcze # pliki} many {i jeszcze # plików} other {i jeszcze # pliku}}",
+      "approvalPaths": "Pliki i foldery",
+      "approvalScopeUnknown": "Nie wiadomo, których plików to dotyczy ani na co jeszcze zezwala.",
       "browserClick": "Kliknij „{target}” na stronie {url}",
       "browserPressKey": "Naciśnij klawisz {key} w „{target}” na stronie {url}",
       "browserSelect": "Wybierz „{option}” w „{target}” na stronie {url}",
@@ -190,6 +209,8 @@
       "limitResumeScheduled": "Wznowimy automatycznie po {time}.",
       "notices": {
         "agentNotice": "Agent programistyczny na Twoim komputerze zgłosił problem i kontynuował pracę. Jeśli odpowiedź wygląda nie tak, sprawdź agenta na tym komputerze lub wyślij wiadomość ponownie.",
+        "approvalChanged": "Agent programistyczny na Twoim komputerze zmienił działanie po zapytaniu o zgodę, więc Twoja zgoda nie została użyta, a działanie odrzucono. Poproś o nie ponownie, jeśli nadal go chcesz.",
+        "approvalNotShown": "Agent programistyczny na Twoim komputerze poprosił o działanie, którego nie można było pokazać w całości, więc zostało odrzucone. Zleć pracę w mniejszych krokach.",
         "browserUnavailable": "Nie udało się uruchomić przeglądarki dla tej wiadomości, więc agent pracował bez niej.",
         "configWarning": "Agent programistyczny na Twoim komputerze ostrzegł o problemie we własnych ustawieniach i kontynuował pracę. Jeśli coś wygląda nie tak, sprawdź jego ustawienia na tym komputerze.",
         "recovered": "Model znów odpowiedział, gdy agent programistyczny na Twoim komputerze spróbował ponownie.",
@@ -275,6 +296,7 @@
     "questionDismiss": "Odrzuć i zatrzymaj",
     "questionOwnWords": "Napisz własną",
     "questionPlaceholder": "Twoja odpowiedź",
+    "questionReplyPlaceholder": "Odpowiedz lub wybierz opcję powyżej",
     "questionSecretPlaceholder": "Twoja odpowiedź pozostanie ukryta",
     "questionSelectAll": "Zaznacz wszystkie",
     "questionShowOptions": "Pokaż opcje",
@@ -308,6 +330,14 @@
     "reasoning": "Rozumowanie",
     "refreshChat": "Odśwież czat",
     "removeAttachment": "Usuń {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Twoja odpowiedź mogła dotrzeć. Sprawdź rozmowę, zanim wyślesz ją ponownie.",
+      "notSent": "Odpowiedź nie została wysłana. Spróbuj ponownie.",
+      "partialNotTaken": "Ta wersja stella desktop przyjmuje tylko odpowiedzi na wszystkie pytania naraz. Zaktualizuj stella desktop lub odpowiedz na każde pytanie na karcie.",
+      "questionClosed": "To pytanie nie jest już otwarte, więc odpowiedź nie została wysłana.",
+      "secretInCard": "Karta prosi o poufną informację. Wpisz ją na karcie; Twoja wiadomość nie została wysłana.",
+      "tooLong": "Wiadomość jest za długa, aby odpowiedzieć na to pytanie. Skróć ją i wyślij ponownie."
+    },
     "resend": "Wyślij ponownie",
     "retry": "Spróbuj ponownie",
     "runBanner": {
@@ -318,6 +348,7 @@
     "runsLoadFailed": "Nie udało się sprawdzić, które rozmowy czekają na Ciebie.",
     "scanDocument": "Zeskanuj dokument",
     "search": "Szukaj czatów",
+    "secretAnswer": "Odpowiedź ukryta",
     "sections": {
       "earlier": "Wcześniej",
       "needsYou": "Czekają na Ciebie",
@@ -406,10 +437,12 @@
       "notTaken": "Agent nie mógł teraz przyjąć twojej wiadomości.",
       "queuedMessageChanged": "Wiadomość się zmieniła lub nie ma jej już w kolejce, więc agent jej nie otrzymał.",
       "runFull": "Agent nie przyjmie teraz kolejnych wiadomości.",
-      "turnNotRunning": "Agent w tej chwili nie pracuje."
+      "turnNotRunning": "Agent w tej chwili nie pracuje.",
+      "unconfirmed": "Agent mógł nie otrzymać twojej wiadomości. Sprawdź jego odpowiedź, zanim wyślesz ją ponownie."
     },
     "stepCount": "{count, plural, one {# krok} few {# kroki} many {# kroków} other {# kroku}}",
     "stop": "Zatrzymaj",
+    "stopFailed": "Nie udało się zatrzymać odpowiedzi. Spróbuj ponownie.",
     "submitAnswers": "Wyślij odpowiedzi",
     "takePhoto": "Zrób zdjęcie",
     "threadLoadFailed": "Nie udało się wczytać tej rozmowy.",
@@ -514,6 +547,7 @@
       "show_in_document": "Pokazywanie w dokumencie",
       "show_visual": "Wygenerowany widok",
       "skill-edit": "Edytuj",
+      "skill_build": "Aktualizowanie tworzenia umiejętności",
       "spawn_subagents": "Delegowanie do subagentów",
       "suggest_changes": "Przygotowywanie zmian w dokumencie",
       "suggest_template_fields": "Proponowanie pól szablonu",
@@ -996,6 +1030,59 @@
   },
   "network": {
     "offline": "Offline · zmiany zsynchronizują się po połączeniu"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "W aplikacji",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Gdy Twoja organizacja opublikuje ogłoszenie.",
+          "title": "Ogłoszenia"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Gdy przepływ pracy czeka na Twoje zatwierdzenie.",
+          "title": "Zatwierdzenia"
+        },
+        "flowRunCompleted": {
+          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się zakończy.",
+          "title": "Zakończone przepływy pracy"
+        },
+        "flowRunFailed": {
+          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się nie powiedzie.",
+          "title": "Nieudane przepływy pracy"
+        },
+        "localRunLimitReset": {
+          "description": "Gdy agent programistyczny na Twoim komputerze może kontynuować czat, o który pytałeś.",
+          "title": "Agent może kontynuować"
+        },
+        "mention": {
+          "description": "Gdy ktoś wspomni o Tobie w komentarzu.",
+          "title": "Wzmianki"
+        },
+        "reportExportFailed": {
+          "description": "Gdy uruchomiony przez Ciebie eksport raportu się nie powiedzie.",
+          "title": "Nieudane eksporty raportów"
+        },
+        "reportExportSucceeded": {
+          "description": "Gdy uruchomiony przez Ciebie eksport raportu jest gotowy.",
+          "title": "Gotowe eksporty raportów"
+        },
+        "taskAssigned": {
+          "description": "Gdy ktoś przypisze Ci zadanie.",
+          "title": "Przypisane zadania"
+        }
+      },
+      "loadFailed": "Nie udało się wczytać Twoich ustawień powiadomień.",
+      "pushNotAllowed": "Powiadomienia push dla aplikacji stella nie są włączone na tym telefonie. Zezwól na powiadomienia w Ustawieniach, a potem wróć tutaj.",
+      "pushUnsupported": "Ta wersja aplikacji nie może odbierać powiadomień push.",
+      "saveFailed": "Nie udało się zapisać tego ustawienia. Spróbuj ponownie.",
+      "saveUnconfirmed": "Serwer nie odpowiedział, więc to ustawienie mogło nie zostać zapisane. Wczytaj ponownie, aby zobaczyć, co zostało zapisane."
+    },
+    "title": "Powiadomienia"
   },
   "palette": {
     "noResults": "Nic nie pasuje do „{query}”",

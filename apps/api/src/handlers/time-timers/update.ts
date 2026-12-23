@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import { timeTimers } from "@/api/db/schema";
+import { timerRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
@@ -12,9 +13,9 @@ import {
   timerNotFound,
   timerParams,
 } from "@/api/lib/billing/time-timers";
+import { announceTimerChange } from "@/api/lib/billing/timer-changes";
 import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { scheduleTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
 import { hasCurrentTimerMatterAccess } from "@/api/lib/time-entry-timer-access";
 
 const updateTimer = createSafeRootHandler(
@@ -26,6 +27,7 @@ const updateTimer = createSafeRootHandler(
     permissions: { timeEntry: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
+    realtime: timerRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "billing_admin",
@@ -91,7 +93,7 @@ const updateTimer = createSafeRootHandler(
       }),
     );
     if (outcome.isOk()) {
-      scheduleTimerActivityUpdates([owner]);
+      announceTimerChange(owner);
     }
     return outcome;
   },

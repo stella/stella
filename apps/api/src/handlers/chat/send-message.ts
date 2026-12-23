@@ -29,6 +29,7 @@ import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS,
   CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
@@ -42,6 +43,7 @@ import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
+import { resolveUiLocale } from "@stll/locales";
 import type { PermissionInput } from "@stll/permissions";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -100,6 +102,7 @@ import {
   CLOUD_PROMPT_TARGET,
   extendChatUntrustedPromptSuffix,
   extractTitle,
+  RUN_DOCUMENT_REVIEW_TOOL,
 } from "@/api/handlers/chat/chat-prompt";
 import type {
   ChatPromptTarget,
@@ -221,6 +224,7 @@ import {
 import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import {
   compactMessagesForContext,
+  historyForStepCompaction,
   markChatCompactionDue,
   selectMessagesForContextInput,
 } from "@/api/handlers/chat/send-message-compaction";
@@ -256,10 +260,6 @@ import {
   createChatThirdPartyBoundary,
   storedRestorationsOf,
 } from "@/api/handlers/chat/third-party-boundary";
-import {
-  refuseComputerWhileCoworking,
-  sharedScopeRefusalOf,
-} from "@/api/handlers/chat/thread-shares/access";
 import {
   createToolReadScopeRecorder,
   recordToolReadScope,
@@ -404,6 +404,10 @@ import {
   storedChatRunTarget,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
+import {
+  refuseComputerWhileCoworking,
+  sharedScopeRefusalOf,
+} from "@/api/lib/chat/thread-access";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import {
   type ChatThreadNamesRead,
@@ -2114,7 +2118,6 @@ type LoadStoredHistoryOptions = {
   rewrittenOnAcceptance: readonly SafeId<"chatMessage">[];
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
-  userId: SafeId<"user">;
 };
 
 /** What the client is shown of a run's history as stored, read the way the
@@ -2124,10 +2127,9 @@ const loadStoredHistory = async ({
   rewrittenOnAcceptance,
   safeDb,
   threadId,
-  userId,
 }: LoadStoredHistoryOptions): Promise<Result<StoredHistory, SafeDbError>> => {
   const loadServed = async (messageIds: readonly SafeId<"chatMessage">[]) =>
-    await loadClientMessages({ messageIds, safeDb, threadId, userId });
+    await loadClientMessages({ messageIds, safeDb, threadId });
   const rewritten = await loadServed(rewrittenOnAcceptance);
   if (Result.isError(rewritten)) {
     return Result.err(rewritten.error);
@@ -2818,8 +2820,8 @@ const currentExecutionContextReader = (dependencies: SendMessageDependencies) =>
 /**
  * A coding agent on the member's computer answers with its own tools, so its
  * prompt names none of stella's cloud tools or settings, and says how its web
- * search runs at the turn's permission level. A turn bound for a computer
- * runs there or is refused, so the run target alone decides.
+ * search and stella's write tools run at the turn's permission level. A turn
+ * bound for a computer runs there or is refused, so the run target alone decides.
  */
 const turnPromptTarget = (
   runTarget: ChatRunTarget | undefined,
@@ -2831,6 +2833,10 @@ const turnPromptTarget = (
         type: "local_run",
         webSearch:
           CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS[runTarget.harness][
+            runTarget.approvals
+          ],
+        stellaWrites:
+          CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS[runTarget.harness][
             runTarget.approvals
           ],
         skillTools,
@@ -2862,6 +2868,11 @@ const turnCopiesFiles = (
   localRun: LocalChatRun | undefined,
   sendMode: ChatSendMode,
 ) => localRun !== undefined && sendMode !== CHAT_SEND_MODE.anonymized;
+
+const interfaceLanguageOf = (userContext: IncomingUserContext | undefined) =>
+  userContext === undefined
+    ? undefined
+    : (resolveUiLocale(userContext.locale) ?? undefined);
 
 const localRunForTurn = (
   localRun: LocalChatRun | undefined,
@@ -3271,11 +3282,19 @@ export const createSendMessage = (
       // thread runs, exactly as one that restates it.
       const body = {
         ...requestedBody,
-        runTarget: turnRunTarget({
-          requested: requestedBody.runTarget,
-          agentSandboxRequested: requestedBody.runMode === CHAT_RUN_MODE.agent,
-          thread: validationThreadState.runTarget,
-        }),
+        runTarget: yield* Result.await(
+          turnRunTarget({
+            requested: requestedBody.runTarget,
+            agentSandboxRequested:
+              requestedBody.runMode === CHAT_RUN_MODE.agent,
+            readApprovalCeiling: async () =>
+              await readLocalRunApprovalCeiling(
+                safeDb,
+                session.activeOrganizationId,
+              ),
+            thread: validationThreadState.runTarget,
+          }),
+        ),
       };
       yield* refuseComputerWhileCoworking(
         body.runTarget,
@@ -3718,8 +3737,10 @@ export const createSendMessage = (
 
         // Never fails the turn: a failed compaction carries the newest history
         // that fits instead (`compactChatMessages`).
-        const messagesForContext = await dependencies.compactMessagesForContext(
-          {
+        const messagesForContext = await compactBeforeResponse({
+          body,
+          compact: dependencies.compactMessagesForContext,
+          input: {
             abortSignal: createMeteredAIAbortSignal(),
             admission: modelAdmission,
             boundary: thirdPartyBoundary,
@@ -3735,7 +3756,7 @@ export const createSendMessage = (
             userId: user.id,
             workspaceId,
           },
-        );
+        });
         if (isClientConnectionAborted()) {
           yield* Result.await(lifecycle.interruptCurrentTurn());
           return Result.err(
@@ -3954,6 +3975,12 @@ export const createSendMessage = (
               registeredDocxEditMode,
             ),
             templateAuthoring: areTemplateAuthoringToolsRegistered(memberRole),
+            // Only an open editable DOCX has prompt text that names the tool,
+            // and the MCP surface a local run gets does not serve it.
+            documentReview:
+              promptTarget.value.type === "cloud" &&
+              boundActiveFile?.supportsDocxEdits === true &&
+              offeredToolNamesForSkills().has(RUN_DOCUMENT_REVIEW_TOOL),
             webResearch: areWebResearchToolsRegistered({
               webSearchEnabled: thread.data.webSearchEnabled,
               webSearchProviders,
@@ -4069,6 +4096,7 @@ export const createSendMessage = (
           tools: getChatTools({
             ...chatToolContext,
             downloadSource: callerDownloadSource(session),
+            interfaceLanguage: interfaceLanguageOf(body.userContext),
             // The same selection `streamChat` runs the turn on: a `deep`
             // subagent runs on the parent's own model.
             subagentTurnModel: resolveChatTurnModel({
@@ -4086,7 +4114,7 @@ export const createSendMessage = (
             latestUserMessageUrls,
             externalConnectors,
             modelAdmission,
-            externalTools: externalMcpTools?.tools ?? {},
+            externalTools: externalMcpTools?.tools,
             organizationAIInstructions: chatContext.organizationAIInstructions,
             skillMetadata: chatContext.skillMetadata,
             skillBindingScope: chatContext.skillBindingScope,
@@ -4164,7 +4192,6 @@ export const createSendMessage = (
           rewrittenOnAcceptance,
           safeDb,
           threadId: body.threadId,
-          userId: user.id,
         });
         if (Result.isError(storedHistory)) {
           await lifecycle.failCurrentTurn("internal", true);
@@ -4633,6 +4660,32 @@ const turnRunModeOf = (
 ): ChatSendRequest["runMode"] =>
   body.runTarget?.kind === "local" ? CHAT_RUN_MODE.agent : body.runMode;
 
+type CompactBeforeResponseOptions = {
+  body: Pick<ChatSendRequest, "consult" | "runMode" | "runTarget">;
+  compact: SendMessageDependencies["compactMessagesForContext"];
+  input: Parameters<SendMessageDependencies["compactMessagesForContext"]>[0];
+};
+
+/**
+ * A harness and a consult's participants read the history as the send hands it
+ * over, and an anonymized turn masks all of it, so these turns compact it
+ * before the response starts. Every other turn brings it within budget at its
+ * own model steps, the first included, inside the open response, where a
+ * summary has the time it needs.
+ */
+const compactBeforeResponse = async ({
+  body,
+  compact,
+  input,
+}: CompactBeforeResponseOptions): ReturnType<
+  SendMessageDependencies["compactMessagesForContext"]
+> =>
+  turnRunModeOf(body) === CHAT_RUN_MODE.agent ||
+  body.consult !== undefined ||
+  input.boundary.type !== "raw"
+    ? await compact(input)
+    : historyForStepCompaction(input);
+
 type PrepareChatContextProps = {
   /** What the turn may draw on that is one person's own. */
   contextMode: ChatThreadContextMode;
@@ -4713,19 +4766,17 @@ const auditedLocalRunAttachments = async ({
   messages,
   recordAuditEvent,
   safeDb,
-  userId,
   workspaceId,
 }: {
   binaryOnly?: boolean | undefined;
   messages: ChatMessage[];
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
-  userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
 }) =>
   await Result.gen(async function* () {
     const attachments = yield* Result.await(
-      localRunAttachmentsOf({ binaryOnly, messages, safeDb, userId }),
+      localRunAttachmentsOf({ binaryOnly, messages, safeDb }),
     );
     if (attachments.length > 0) {
       yield* Result.await(
@@ -4861,7 +4912,6 @@ const prepareChatContext = async ({
               messages: messageWindow,
               recordAuditEvent,
               safeDb,
-              userId,
               workspaceId,
             }),
           )

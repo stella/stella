@@ -1,4 +1,7 @@
+import type { ComponentProps } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import type { AskUserAnswer } from "@stll/api-contract/chat-ask-user";
@@ -9,16 +12,21 @@ import type {
   AskUserOutput,
   RegisteredChatUIToolCallPart,
 } from "@/components/chat/chat-ui-tools";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
-const { act } = await import("react");
+const { act, useSyncExternalStore } = await import("react");
 const { cleanup, fireEvent, render, screen, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AskUserCard } = await import("@/components/chat/ask-user-card");
+const { createShownQuestionAnswers } =
+  await import("@/components/chat/chat-question-answers.test-fixtures");
+const { askUserCardDrafts } =
+  await import("@/features/chat/chat-question-drafts");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -64,26 +72,66 @@ const answeredPart = (answers: AskUserAnswer[]): AskUserPart => ({
   state: "complete",
 });
 
-const mountCard = (part: AskUserPart) => {
+const mountCard = (
+  shown: AskUserPart,
+  deliver: (
+    progress: (status: "sending" | "held") => void,
+  ) => Promise<ChatAnswerDelivery> = async () => await Promise.resolve("sent"),
+) => {
+  const answers = createShownQuestionAnswers();
+  const send = async (questionId: string, output: AskUserOutput) =>
+    await answers.send({
+      content: JSON.stringify(output),
+      deliver,
+      questionId,
+      given: { type: "output", output },
+    });
   const submitted: AskUserOutput[] = [];
   const rerun: AskUserOutput[] = [];
-  const view = render(
+  const kept: string[] = [];
+  const Card = (
+    props: Pick<ComponentProps<typeof AskUserCard>, "isAwaitingUser" | "part">,
+  ) => {
+    const given = useSyncExternalStore(answers.subscribe, answers.read);
+    return (
+      <AskUserCard
+        {...props}
+        answer={given.get(props.part.id)}
+        onEditAndRerun={async (id, output) => {
+          rerun.push(output);
+          return await send(id, output);
+        }}
+        onSubmit={async (id, output) => {
+          submitted.push(output);
+          return await send(id, output);
+        }}
+        onUnsentWords={(words) => {
+          kept.push(words);
+        }}
+      />
+    );
+  };
+  const tree = (part: AskUserPart, isAwaitingUser: boolean, card = 0) => (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
-        <AskUserCard
-          isAwaitingUser
-          onEditAndRerun={(_id, output) => {
-            rerun.push(output);
-          }}
-          onSubmit={(_id, output) => {
-            submitted.push(output);
-          }}
-          part={part}
-        />
+        <Card isAwaitingUser={isAwaitingUser} key={card} part={part} />
       </FormattingProvider>
-    </IntlProvider>,
+    </IntlProvider>
   );
-  return { rerun, submitted, view };
+  const view = render(tree(shown, true));
+  /** The page shows the card's call as `part` from now on. */
+  const show = async (part: AskUserPart, isAwaitingUser = true) => {
+    await act(async () => {
+      view.rerender(tree(part, isAwaitingUser));
+    });
+  };
+  /** The member leaves the thread and comes back to it. */
+  const comeBack = async (part: AskUserPart) => {
+    await act(async () => {
+      view.rerender(tree(part, true, 1));
+    });
+  };
+  return { comeBack, kept, rerun, show, submitted, view };
 };
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -257,4 +305,272 @@ describe("ask-user card multiple choice", () => {
       },
     ]);
   });
+});
+
+describe("an answer that waits for the turn's other card", () => {
+  const answered = answeredPart([
+    { question: documents.question, selected: ["Lease B"] },
+    { question: side.question, answer: "The guarantor" },
+  ]);
+  const answeredCard = async (status: "sending" | "held") => {
+    const delivery = Promise.withResolvers<ChatAnswerDelivery>();
+    const card = mountCard(pendingPart(input.questions), async (progress) => {
+      progress(status);
+      return await delivery.promise;
+    });
+    fireEvent.click(button("Lease B"));
+    const [, own] = screen.getAllByRole("button", {
+      name: messages.chat.askUser.custom,
+    });
+    fireEvent.click(own ?? panic("the card offers no own words"));
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "The guarantor" },
+    });
+    fireEvent.click(submitButton());
+    // The page shows it answered at once; its turn waits on another card.
+    await card.show(answered);
+    return { ...card, delivery };
+  };
+  const edit = () =>
+    screen.queryByRole("button", { name: messages.chat.askUser.edit });
+  const waits = () => screen.queryByText(messages.chat.askUser.waitsForOthers);
+  const check = (view: { container: HTMLElement }) =>
+    view.container.querySelector(".text-success");
+
+  test("shows as waiting, not as sent, until a request carried it", async () => {
+    const { delivery, view } = await answeredCard("held");
+    expect(waits()).not.toBeNull();
+    expect(check(view)).toBeNull();
+    // Nothing the server holds can be edited yet.
+    expect(edit()).toBeNull();
+    await act(async () => delivery.resolve("sent"));
+    expect(waits()).toBeNull();
+    expect(check(view)).not.toBeNull();
+    expect(edit()).not.toBeNull();
+  });
+
+  test("gives its words back when the thread is left before it went", async () => {
+    const { delivery, kept, view } = await answeredCard("held");
+    // Reopened, where the card offers it, the answer is still unsent.
+    const reopen = edit();
+    if (reopen !== null) {
+      fireEvent.click(reopen);
+    }
+    view.unmount();
+    await act(async () => delivery.resolve("closed"));
+    expect(kept).toEqual([`${side.question}\nThe guarantor`]);
+  });
+
+  test.each([{ status: "sending" }, { status: "held" }] as const)(
+    "shows as $status, not as sent, to a member who left and came back",
+    async ({ status }) => {
+      const { comeBack, delivery, kept, show, view } =
+        await answeredCard(status);
+      await comeBack(answered);
+      expect(check(view)).toBeNull();
+      expect(edit()).toBeNull();
+      // It did not go: the card asks again, and the words are kept once.
+      await act(async () => delivery.resolve("not_sent"));
+      await show(pendingPart(input.questions));
+      expect(submitButton()).not.toBeNull();
+      expect(kept).toEqual([`${side.question}\nThe guarantor`]);
+    },
+  );
+});
+
+describe("a card answered by a message", () => {
+  const REPLY = "Skip the annexes";
+  const repliedPart: AskUserPart = {
+    ...pendingPart(input.questions),
+    output: {
+      answers: [{ index: 1, question: side.question, selected: ["Tenant"] }],
+      reply: REPLY,
+    },
+    state: "complete",
+  };
+
+  test("offers what is picked to the message, until it closes", async () => {
+    const { view } = mountCard(pendingPart(input.questions));
+    fireEvent.click(button("NDA C"));
+    expect(askUserCardDrafts.read("tool-call-ask-user")?.[0]?.picked).toEqual([
+      "NDA C",
+    ]);
+    await act(async () => {
+      view.unmount();
+    });
+    expect(askUserCardDrafts.read("tool-call-ask-user")).toBeUndefined();
+  });
+
+  test("shows the reply once, and no question as unanswered", () => {
+    mountCard(repliedPart);
+    expect(screen.getAllByText(REPLY)).toHaveLength(1);
+    expect(screen.getByText("Tenant")).not.toBeNull();
+    expect(screen.queryByText(messages.chat.askUser.noAnswer)).toBeNull();
+  });
+
+  test("Edit answers sends the edited reply with the options", async () => {
+    const { kept, rerun } = mountCard(repliedPart);
+    fireEvent.click(button(messages.chat.askUser.edit));
+    fireEvent.change(screen.getByDisplayValue(REPLY), {
+      target: { value: "Include the annexes" },
+    });
+    await act(async () => {
+      fireEvent.click(button(messages.chat.askUser.rerun));
+    });
+    expect(rerun).toEqual([
+      {
+        answers: [{ index: 1, question: side.question, selected: ["Tenant"] }],
+        reply: "Include the annexes",
+      },
+    ]);
+    expect(kept).toEqual([]);
+  });
+
+  test("a reply edited but not sent is kept", async () => {
+    const { kept, view } = mountCard(repliedPart);
+    fireEvent.click(button(messages.chat.askUser.edit));
+    fireEvent.change(screen.getByDisplayValue(REPLY), {
+      target: { value: "Include the annexes" },
+    });
+    await act(async () => {
+      view.unmount();
+    });
+    expect(kept).toEqual(["Include the annexes"]);
+  });
+});
+
+describe("words left in an ask-user card that closed", () => {
+  const deadline = {
+    question: "When is the deadline?",
+    reason: "Sets the schedule.",
+    default: "End of May",
+  } satisfies AskUserInput["questions"][number];
+  const questions = [side, deadline];
+  const KEPT = `${side.question}\nBoth, jointly`;
+
+  /** Types own words for the first question; the second keeps its default. */
+  const typeWords = () => {
+    fireEvent.click(button(messages.chat.askUser.custom));
+    const field = screen.getAllByRole("textbox").at(0) ?? panic("no field");
+    fireEvent.change(field, { target: { value: " Both, jointly " } });
+  };
+  const send = async () => {
+    await act(async () => {
+      fireEvent.click(submitButton());
+    });
+  };
+  const close = async (view: ReturnType<typeof mountCard>["view"]) => {
+    await act(async () => {
+      view.unmount();
+    });
+  };
+
+  test("are kept with their question when the card goes, without the default", async () => {
+    const { kept, view } = mountCard(pendingPart(questions));
+    typeWords();
+    expect(kept).toEqual([]);
+    await close(view);
+    expect(kept).toEqual([KEPT]);
+  });
+
+  test("are kept once when a later message withdrew the card", async () => {
+    const { kept, show, view } = mountCard(pendingPart(questions));
+    typeWords();
+    await show(pendingPart(questions), false);
+    expect(kept).toEqual([KEPT]);
+    // The message was refused: the card is back, its words are not.
+    await show(pendingPart(questions));
+    await close(view);
+    expect(kept).toEqual([KEPT]);
+  });
+
+  test("are kept when the card was answered elsewhere", async () => {
+    const { kept, show } = mountCard(pendingPart(questions));
+    typeWords();
+    await show({
+      ...pendingPart(questions),
+      output: {
+        answers: [
+          { question: side.question, answer: "Tenant" },
+          { question: deadline.question, answer: "June" },
+        ],
+      },
+      state: "complete",
+    });
+    expect(kept).toEqual([KEPT]);
+  });
+
+  test("are not kept once sent", async () => {
+    const { kept, submitted, view } = mountCard(pendingPart(questions));
+    typeWords();
+    await send();
+    expect(submitted).toHaveLength(1);
+    await close(view);
+    expect(kept).toEqual([]);
+  });
+
+  test("stay in a card whose answers were refused, to send again", async () => {
+    const { kept, submitted, view } = mountCard(
+      pendingPart(questions),
+      async () => await Promise.resolve("not_sent"),
+    );
+    typeWords();
+    await send();
+    expect(kept).toEqual([]);
+    await send();
+    expect(submitted).toHaveLength(2);
+    expect(submitted.at(1)).toEqual(submitted.at(0));
+    await close(view);
+    expect(kept).toEqual([KEPT]);
+  });
+
+  test.each([{ told: "not_sent" }, { told: "closed" }] as const)(
+    "are kept when the answer is told $told after the card is gone",
+    async ({ told }) => {
+      const refused = Promise.withResolvers<ChatAnswerDelivery>();
+      const { kept, view } = mountCard(
+        pendingPart(questions),
+        async () => await refused.promise,
+      );
+      typeWords();
+      await send();
+      await close(view);
+      expect(kept).toEqual([]);
+      await act(async () => {
+        refused.resolve(told);
+        await refused.promise;
+      });
+      expect(kept).toEqual([KEPT]);
+    },
+  );
+
+  const stored = [
+    { question: documents.question, answer: "Every lease" },
+    { question: side.question, answer: "Tenant" },
+  ];
+
+  test("of an edited answer are kept only where they differ from the sent one", async () => {
+    const { kept, view } = mountCard(answeredPart(stored));
+    fireEvent.click(button(messages.chat.askUser.edit));
+    typeInSecondQuestion();
+    await close(view);
+    expect(kept).toEqual([KEPT]);
+  });
+
+  test("of a cancelled edit are given up", async () => {
+    const { kept, view } = mountCard(answeredPart(stored));
+    fireEvent.click(button(messages.chat.askUser.edit));
+    typeInSecondQuestion();
+    await act(async () => {
+      fireEvent.click(button(messages.common.cancel));
+    });
+    await close(view);
+    expect(kept).toEqual([]);
+  });
+
+  const typeInSecondQuestion = () => {
+    fireEvent.click(button(messages.chat.askUser.custom));
+    const field = screen.getAllByRole("textbox").at(1) ?? panic("no field");
+    fireEvent.change(field, { target: { value: "Both, jointly" } });
+  };
 });

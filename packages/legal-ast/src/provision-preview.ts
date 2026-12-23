@@ -10,11 +10,12 @@ import { panic } from "better-result";
  */
 import { pushEach } from "@stll/collections";
 
+import { settledAnchor } from "./applied-anchor.js";
 import {
   resolveDocumentAnchor,
   resolveDocumentHeadingAnchor,
 } from "./document-ast.js";
-import type { Block, HeadingBlock } from "./document-ast.js";
+import type { AppliedAnchor, Block, HeadingBlock } from "./document-ast.js";
 import {
   anchorContinuesSubsection,
   anchorWithin,
@@ -116,7 +117,7 @@ export const blocksNestedUnder = <T extends Pick<Block, "anchorId">>(
 /** The complete block range owned by one provision heading. */
 export const provisionBlocks = (
   statute: StatuteBlocks<Block>,
-  anchorId: string,
+  anchorId: AppliedAnchor,
 ): Block[] | null => {
   const heading = resolveDocumentHeadingAnchor(statute, anchorId);
   return heading === null
@@ -125,8 +126,8 @@ export const provisionBlocks = (
 };
 
 type ProvisionPreviewTarget = {
-  provisionAnchorId: string;
-  citedAnchorId: string | undefined;
+  provisionAnchorId: AppliedAnchor;
+  citedAnchorId: AppliedAnchor | undefined;
 };
 
 /**
@@ -190,8 +191,8 @@ export const provisionHeadingAnchor = (
  */
 export const enclosingHeadingAnchor = (
   { blocks, scheme }: StatuteBlocks<Block>,
-  anchor: string,
-): string | null => {
+  anchor: AppliedAnchor,
+): AppliedAnchor | null => {
   let enclosing: string | null = null;
   for (const block of blocks) {
     if (
@@ -202,7 +203,7 @@ export const enclosingHeadingAnchor = (
       enclosing = block.anchorId;
     }
   }
-  return enclosing;
+  return enclosing === null ? null : settledAnchor(enclosing);
 };
 
 /**
@@ -212,7 +213,7 @@ export const enclosingHeadingAnchor = (
  */
 export const provisionHeadingChain = (
   statute: StatuteBlocks<Block>,
-  anchorId: string,
+  anchorId: AppliedAnchor,
 ): HeadingBlock[] | null => {
   const heading = resolveDocumentHeadingAnchor(statute, anchorId);
   if (heading === null) {
@@ -312,8 +313,8 @@ export type GoverningWording<T> = {
 };
 
 type GoverningWordingTarget = {
-  provisionAnchorId: string;
-  citedAnchorId: string;
+  provisionAnchorId: AppliedAnchor;
+  citedAnchorId: AppliedAnchor;
 };
 
 /**

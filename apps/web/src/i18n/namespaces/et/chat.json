@@ -196,6 +196,7 @@
       "deny": "Keela",
       "externalMcpDescription": "Saadetakse ainult selle tööriistakutse jaoks vajalik teave.",
       "externalMcpQuestion": "Kas stella tohib selle päringu saata teenusepakkujale {provider}?",
+      "externalMcpToolQuestion": "Kas stella tohib käivitada tööriista „{tool}“ teenuses {provider}?",
       "searchAllPastChatsDescription": "Otsitakse ka teie vestlustest, mis puudutavad teisi toimikuid.",
       "searchAllPastChatsQuestion": "Kas otsida kõigist teie vestlustest?",
       "uploadedDocumentPlaceholder": "(üles laaditud dokument)"
@@ -209,8 +210,10 @@
       "noAnswer": "Vastus puudub",
       "noOptionsSelected": "Ühtegi valikut ei ole märgitud.",
       "placeholder": "Teie vastus",
+      "replyPlaceholder": "Vastake või valige ülal sobiv variant",
       "rerun": "Käivita siit uuesti",
-      "submit": "Esita vastused"
+      "submit": "Esita vastused",
+      "waitsForOthers": "Ootab teie ülejäänud vastuseid"
     },
     "attachFile": "Lisa fail",
     "attachedImage": "Manustatud pilt",
@@ -376,6 +379,7 @@
     "credentialSendDescription": "Saada see ainult siis, kui soovid seda väärtust vestluses jagada.",
     "credentialSendTitle": "See sõnum võib sisaldada mandaati",
     "deleteThread": "Kustuta vestlus",
+    "describeWork": "Kirjeldage tööd",
     "desktopUpdate": {
       "browserSiteApprovals": "Teie arvutis olev stella desktop küsib igal veebisaidil, ka nendel, mida alati lubate, kuni seda uuendatakse."
     },
@@ -506,6 +510,23 @@
       "sendKeepFiles": "Saada, jäta failid alles"
     },
     "localRun": {
+      "approvalAgentRemembers": "Teie arvutis töötav agent otsustab ise, mida ta sellest vastusest meelde jätab.",
+      "approvalAlsoAllows": "Lubades lubate ka:",
+      "approvalAlsoAllowsInConversation": "Selles vestluses lubades lubate ilma uuesti küsimata ka:",
+      "approvalChangeAdd": "Loo fail",
+      "approvalChangeMove": "Teisalda fail",
+      "approvalChangeUpdate": "Muuda faili",
+      "approvalCommand": "Täielik käsk",
+      "approvalCommandShortened": "Näidatud on ainult käsu algus.",
+      "approvalCommandShow": "Näita täielikku käsku",
+      "approvalContentShow": "Kuva sisu",
+      "approvalGrantFolder": "Kõik kaustas",
+      "approvalGrantRule": "Iga reeglile vastav toiming",
+      "approvalGrantTool": "Tööriista iga kasutus",
+      "approvalLinesNotShown": "{count, plural, one {# rida pole näidatud.} other {# rida pole näidatud.}}",
+      "approvalMorePaths": "{count, plural, one {ja veel # fail} other {ja veel # faili}}",
+      "approvalPaths": "Failid ja kaustad",
+      "approvalScopeUnknown": "Pole teada, milliseid faile see puudutab ja mida veel lubab.",
       "backgroundTasks": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
       "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
@@ -538,6 +559,8 @@
       "limitResumeScheduled": "Jätkub automaatselt alates {time}.",
       "notices": {
         "agentNotice": "Teie arvutis töötav programmeerimisagent teatas probleemist ja jätkas tööd. Kui vastus tundub vale, kontrollige agenti selles arvutis või saatke sõnum uuesti.",
+        "approvalChanged": "Teie arvutis töötav programmeerimisagent muutis toimingut pärast loa küsimist, seega teie nõusolekut ei kasutatud ja toiming lükati tagasi. Kui soovite seda endiselt, küsige uuesti.",
+        "approvalNotShown": "Teie arvutis töötav programmeerimisagent küsis luba toiminguks, mida ei saanud teile täielikult näidata, seega lükati see tagasi. Andke töö väiksemate sammudena.",
         "browserUnavailable": "Selle sõnumi jaoks ei õnnestunud brauserit käivitada, seega töötas agent ilma selleta.",
         "configWarning": "Teie arvutis töötav programmeerimisagent hoiatas oma seadete pärast ja jätkas tööd. Kui miski tundub vale, kontrollige tema seadeid selles arvutis.",
         "recovered": "Mudel vastas jälle pärast seda, kui teie arvutis töötav programmeerimisagent uuesti proovis.",
@@ -599,7 +622,7 @@
     },
     "makeSkill": {
       "command": "Loo sellest vestlusest oskus",
-      "drafted": "Oskuse mustand on valmis. Vaata see üle ja lülita siis sisse.",
+      "drafted": "Oskuse mustand on valmis. Vaata see üle ja avalda siis.",
       "drafting": "Koostan sellest vestlusest oskuse mustandit…",
       "emptyThread": "Saada esmalt sõnum, seejärel saab vestlusest oskuse luua.",
       "failed": "Sellest vestlusest ei õnnestunud oskust luua",
@@ -636,7 +659,7 @@
     "memoryAttribution": {
       "forget": "Unusta",
       "referenced": "Viidatud",
-      "title": "Selles vastuses kasutatud mälu",
+      "title": "Selle vastuse jaoks otsitud või salvestatud mälu",
       "trigger": "Mälu ({count})",
       "unavailable": "See mälu pole enam saadaval."
     },
@@ -767,6 +790,16 @@
     "removeSuggestion": "(eemalda)",
     "renameThread": "Nimeta vestlus ümber",
     "renameUnavailableEmptyThread": "Saada esmalt sõnum, seejärel saab vestluse ümber nimetada.",
+    "replyKept": {
+      "answerUnconfirmed": "Teie vastus võis kohale jõuda. Enne uuesti saatmist vaadake vestlust.",
+      "messageRefused": "Teie valikud saadeti, kuid sõnumit mitte",
+      "messageUnconfirmed": "Agent ei pruukinud teie sõnumit kätte saada. Enne uuesti saatmist vaadake tema vastust.",
+      "notSent": "Teie vastust ei saadetud. Proovige uuesti.",
+      "partialNotTaken": "See stella desktopi versioon võtab vastu ainult vastused kõigile küsimustele korraga. Uuendage stella desktopi või vastake kaardil igale küsimusele.",
+      "questionClosed": "See küsimus ei ole enam avatud, seetõttu teie vastust ei saadetud.",
+      "secretInCard": "Kaart küsib salajast teavet. Sisestage see kaardile; teie sõnumit ei saadetud.",
+      "tooLong": "Teie sõnum on sellele küsimusele vastamiseks liiga pikk. Lühendage seda ja saatke uuesti."
+    },
     "requestSecret": {
       "checkingTarget": "Kontrollin ühenduse üksikasju…",
       "confirmReceiptOnly": "Kinnitage, et konnektorile saadetakse ainult kinnitus.",
@@ -1124,6 +1157,7 @@
       "set_practice_jurisdictions": "Määra praktikajurisdiktsioonid",
       "show_app": "Interaktiivse vaate kuvamine",
       "show_in_document": "Dokumendis kuvamine",
+      "skill_build": "Oskuse koostamise uuendamine",
       "spawn_subagents": "Delegeerimine alamagentidele",
       "suggestChangesApplied": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}}",
       "suggestChangesAppliedWithSkipped": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}} (vahele jäetud {skipped, plural, one {# muudatus} other {# muudatust}})",
@@ -1238,6 +1272,14 @@
     "deletedToast": "Mälu kustutatud",
     "empty": "Mälus pole veel midagi.",
     "enterMemory": "Sisestage tekst, mille soovite mällu salvestada.",
+    "everywhere": {
+      "action": "Kasuta kõigis minu toimikutes",
+      "alreadySaved": "Sama märkus on juba salvestatud kõigi teie toimikute jaoks. Kustutage see koopia või taastage teine, kui see on arhiivitud.",
+      "changed": "See märkus on vahepeal muutunud. Kontrollige seda ja proovige uuesti.",
+      "description": "Assistent saab seda märkust kasutada igas toimikus, millega töötate. Seda näete ainult teie. Kontrollige, et see ei sisaldaks ühe toimiku konfidentsiaalset teavet.",
+      "doneToast": "Märkus kehtib nüüd kõigis teie toimikutes",
+      "title": "Kas kasutada seda märkust kõigis teie toimikutes?"
+    },
     "kinds": {
       "decision": "Otsus",
       "instruction": "Juhis",
@@ -1249,6 +1291,7 @@
     },
     "pageTitle": "Mälu",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Kehtib ainult siin: {matters}",
     "restoredToast": "Mälu taastatud",
     "searchEmpty": "Mälus pole midagi, mis vastaks päringule „{query}“.",
     "searchPlaceholder": "Otsi mälust…",
@@ -1268,7 +1311,7 @@
       "mine": "Minu märkused"
     },
     "useInAnswers": "Kasuta vastustes mälu",
-    "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi.",
+    "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi, kuid järgib endiselt teie büroo juhiseid.",
     "views": {
       "archived": "Arhiveeritud"
     }
@@ -1280,6 +1323,7 @@
     "commentFromEarlierRevision": "Kirjutatud varasema versiooni kohta",
     "comments": "Kommentaarid",
     "commentsEmpty": "Kommenteerimiseks vali tekst.",
+    "exitFullScreen": "Välju täisekraanist",
     "namesFound": "Leitud nimed: {names}",
     "noNames": "Kontroll lõpetatud. Nimesid ei leitud.",
     "noRevisions": "Versioone veel pole",

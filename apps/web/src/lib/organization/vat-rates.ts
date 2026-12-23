@@ -1,6 +1,7 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { VatRatePresetCountry } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
@@ -9,8 +10,9 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-export const vatRatesKeys = {
+const vatRatesKeys = {
   all: (organizationId: string) => ["vat-rates", organizationId] as const,
 };
 const listVatRates = async (cursor: string | undefined, signal: AbortSignal) =>
@@ -21,17 +23,26 @@ const listVatRates = async (cursor: string | undefined, signal: AbortSignal) =>
     }),
   );
 export const vatRatesOptions = (organizationId: string) =>
-  infiniteQueryOptions({
-    queryKey: vatRatesKeys.all(organizationId),
-    initialPageParam: stringCursorSeed(),
-    queryFn: async ({ pageParam, signal }) => listVatRates(pageParam, signal),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: vatRatesKeys.all(organizationId),
+      initialPageParam: stringCursorSeed(),
+      queryFn: async ({ pageParam, signal }) => listVatRates(pageParam, signal),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.VAT_RATE],
+      scope: { type: "organization", organizationId },
+    },
+  );
 export type VatRate = Awaited<ReturnType<typeof listVatRates>>["items"][number];
 export type VatRateInput = Parameters<(typeof api)["vat-rates"]["post"]>[0];
+export type VatRatePatch = Parameters<
+  ReturnType<(typeof api)["vat-rates"]>["patch"]
+>[0];
 export type VatRateCommand =
   | { type: "create"; values: VatRateInput }
-  | { type: "update"; id: string; values: VatRateInput }
+  | { type: "update"; id: string; values: VatRatePatch }
   | { type: "archive"; id: string }
   | { type: "applyPreset"; country: VatRatePresetCountry };
 export const sendVatRateCommand = async (

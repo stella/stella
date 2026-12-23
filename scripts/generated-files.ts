@@ -6,6 +6,7 @@ import {
   CI_GENERATED_OUTPUTS,
   MCP_APP_DIRECTORY_OUTPUTS,
   MCP_APP_GENERATED_OUTPUTS,
+  MCP_CONNECT_WEIGHT_DIRECTORY,
   MODEL_CATALOG_INPUTS,
 } from "../packages/scripts/src/generated-files";
 
@@ -1063,7 +1064,7 @@ export const CLI_REGISTRY = {
     "packages/cli/src/generated/document-version-upload-transport.ts",
     "packages/cli/src/generated/mcp-contract.ts",
     "packages/cli/src/generated/registry-snapshot.json",
-    ...CI_GENERATED_OUTPUTS.cliRegistry,
+    `${MCP_CONNECT_WEIGHT_DIRECTORY}/**`,
     "packages/cli/src/generated/resource-tree.ts",
     "packages/cli/src/generated/resources-snapshot.json",
     "packages/cli/skills/**",
@@ -2697,6 +2698,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "committed",
     outputs: ["packages/ai-catalog/src/benchmarks.gen.ts"],
     checkInputs: [
+      "packages/ai-catalog/src/anthropic-thinking.ts",
       "packages/ai-catalog/src/benchmarks.gen.ts",
       "packages/ai-catalog/src/capabilities-overrides.ts",
       "packages/ai-catalog/src/capabilities.gen.ts",

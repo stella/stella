@@ -15,6 +15,7 @@ import {
   skillBindingBodyFields,
 } from "@/api/handlers/skills/skill-binding";
 import { skillRequirableToolNames } from "@/api/lib/agent-skills/required-tools-validation";
+import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -137,12 +138,12 @@ const fromBlueprint = createSafeRootHandler(
     }
 
     // Blueprints seed an editable draft the user customises before publishing,
-    // so install as `authored` (fully editable), disabled, with a unique slug
+    // so install as `authored` (fully editable), unpublished, with a unique slug
     // so the same blueprint can be used more than once.
     const installed = yield* Result.await(
       installSkill({
         binding,
-        enabled: false,
+        use: NEW_SKILL_USE,
         memberRole,
         origin: "authored",
         parsed,

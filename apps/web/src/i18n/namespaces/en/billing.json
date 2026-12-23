@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Advance invoices",
+      "changed": "The figures changed. Check the refreshed report before downloading.",
+      "download": "Download ZIP",
+      "fallback": "Documents without a supply date use the invoice date.",
+      "large": "This report is too large. Export individual matters instead.",
+      "noImport": "Without accounting import",
+      "outstanding": "Still due on these documents",
+      "received": "Payments received",
+      "refunded": "Refunded",
+      "scope": "All matters you can access. Payments and refunds use their own dates.",
+      "title": "Monthly accountant export",
+      "unsupported": "Some documents cannot be imported in this format. Download without an accounting import."
+    },
     "addEntry": "Add entry",
     "amount": "Amount",
     "amountMustBePositive": "Amount must be greater than zero",
@@ -145,6 +159,7 @@
       "issueFailed": "The draft was saved but could not be issued.",
       "issueInvoice": "Issue invoice",
       "issuedTitle": "Invoice {number} issued",
+      "issuedWithoutNumberTitle": "Invoice issued",
       "lines": "Invoice lines",
       "loggedHours": "{hours} h logged",
       "noCharge": "No charge",
@@ -335,6 +350,7 @@
         "notDelivered": "Not delivered to {addresses}",
         "notOpened": "Not opened yet",
         "opened": "Opened {date}",
+        "outcomeUnknown": "It is unclear whether this invoice was emailed. Check with the recipients or in the sending history before you send it again.",
         "recipients": "Send to",
         "recipientsHint": "One address per line or separated by commas, at most {max, number}.",
         "recipientsInvalid": "Check the email addresses.",
@@ -351,6 +367,8 @@
         "sentPartial": "Invoice sent, but these addresses could not be reached: {addresses}",
         "title": "Send invoice {number}"
       },
+      "statusOutOfDate": "The change went through, but this page is out of date",
+      "statusUnconfirmed": "Couldn't confirm the invoice's status",
       "statuses": {
         "draft": "Draft",
         "finalized": "Finalized",
@@ -402,17 +420,21 @@
       "title": "Number series"
     },
     "quickEntry": {
+      "editWindowLimit": "Time can be recorded up to {days, plural, one {# day} other {# days}} back, from {date}. For older dates, ask an administrator.",
       "entrySaved": "Time entry saved",
       "expenseSaved": "Expense saved",
       "expenseTitle": "Add expense",
       "futureDate": "Choose today or an earlier date.",
       "invalidDate": "Choose a valid work date.",
+      "lockedThroughLimit": "Time is locked through {date}. Choose a later date.",
       "minimumUnit": "Time is rounded up to the minimum billing unit.",
       "narrativeRequired": "Add a description before saving time.",
-      "outsideEditWindow": "This date is outside the editing window.",
+      "outsideEditWindow": "This date is outside the editing window. Ask an administrator to make the change.",
       "periodLocked": "This month is locked.",
       "positiveDurationRequired": "Enter a duration greater than zero.",
       "rateReadFailed": "Retry loading the billing rate before saving.",
+      "recordedInLockedPeriod": "This month is locked. Ask an administrator to unlock it.",
+      "recordedOutsideWindow": "This entry is more than {days, plural, one {# day} other {# days}} old, so you cannot change it or move it to another day. Ask an administrator to do it.",
       "saveAndAddExpense": "Save and add expense",
       "saveAndNew": "Save and add another",
       "viewDay": "View day"
@@ -448,13 +470,10 @@
       "override": "Override",
       "perHour": "/hr",
       "rateCard": "Rate card",
-      "rateCardNoLongerAvailable": "This rate card is no longer available. Go back and choose another card.",
       "rateCardSectionDescription": "Rates for matters without a rate table of their own, and billing codes every matter can use.",
       "rateCards": "Rate cards",
       "rateCount": "{count, plural, one {# rate} other {# rates}}",
-      "rateEntries": "Rate entries",
       "rateResolved": "Rate resolved",
-      "rateTableNoLongerAvailable": "This rate table is no longer available. Go back and choose another table.",
       "rateTables": "Rate tables",
       "rates": "Rates",
       "setAsDefault": "Set as default",
@@ -464,6 +483,18 @@
         "organization": "From the team's rate card"
       },
       "tableNamePlaceholder": "e.g. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Void this refund record? The amount will be due again.",
+      "date": "Refund date",
+      "empty": "No refunds recorded",
+      "record": "Record refund",
+      "summary": "Refunded {amount}",
+      "title": "Refunds",
+      "unavailable": "Check that the refund date is on or after the credit note’s issue date and the amount does not exceed the refundable balance.",
+      "unconfirmed": "Check the refund history before trying again. The refund may already be recorded.",
+      "void": "Void refund",
+      "voidFirst": "Void the related refund records before voiding this payment."
     },
     "revertToDraft": "Revert to draft",
     "savedNarratives": {
@@ -543,9 +574,6 @@
       "privacyNote": "Only you can see these. Nothing is recorded until you accept it.",
       "title": "Suggested from your activity",
       "unnamedRecord": "Matter record"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Choose a work date that allows new time entries."
     },
     "timeEntry": {
       "checkRate": "Check the hourly rate and currency."

@@ -14,6 +14,7 @@ export const REALTIME_EVENT_TYPE = {
   CHAT_QUEUE_CHANGED: "chat-queue.changed",
   CHAT_RUNS_CHANGED: "chat-runs.changed",
   CHAT_THREADS_CHANGED: "chat-threads.changed",
+  CORRESPONDENCE_CHANGED: "correspondence.changed",
   DESKTOP_EDIT_SESSION_CLOSED: "__desktop_edit_session_closed__",
   FLOW_RUN_UPDATE: "flow-run-update",
   NEW_NOTIFICATION: "new-notification",
@@ -24,6 +25,7 @@ export const REALTIME_EVENT_TYPE = {
   SESSION_CLOSED: "session-closed",
   SESSION_TAKEN_OVER: "session-taken-over",
   TAKEOVER_REQUESTED: "takeover-requested",
+  TIMERS_CHANGED: "timers.changed",
   WORKFLOW_EXTRACTION_PREVIEW: "workflow-extraction-preview",
 } as const;
 
@@ -132,6 +134,7 @@ const flowRunUpdateEventSchema = v.object({
 });
 
 const workspaceRealtimeEventSchema = v.variant("type", [
+  v.object({ type: v.literal(REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED) }),
   resourceUpdatedEventSchema,
   resourceDeletedEventSchema,
   resourcesChangedEventSchema,
@@ -199,12 +202,23 @@ const chatQueueChangedEventSchema = v.object({
   data: v.null(),
 });
 
+/**
+ * User-channel event announcing that the recipient's own timers changed, on
+ * any device or by an administrator ending one. Content-free: the client
+ * re-reads its timers through the ordinary authorized endpoint.
+ */
+const timersChangedEventSchema = v.object({
+  type: v.literal(REALTIME_EVENT_TYPE.TIMERS_CHANGED),
+  data: v.null(),
+});
+
 const userRealtimeEventSchema = v.variant("type", [
   newNotificationEventSchema,
   chatRunsChangedEventSchema,
   chatThreadsChangedEventSchema,
   chatBackgroundTasksChangedEventSchema,
   chatQueueChangedEventSchema,
+  timersChangedEventSchema,
 ]);
 
 export type ResourceChange = v.InferOutput<typeof resourceChangeSchema>;
@@ -229,6 +243,7 @@ export const USER_EVENT_READ = {
   CHAT_QUEUES: "chat-queues",
   CHAT_THREADS: "chat-threads",
   NOTIFICATIONS: "notifications",
+  TIMERS: "timers",
 } as const;
 
 export type UserEventRead =
@@ -253,6 +268,7 @@ export const USER_EVENT_READS = {
     USER_EVENT_READ.CHAT_BACKGROUND_TASKS,
   ],
   [REALTIME_EVENT_TYPE.CHAT_QUEUE_CHANGED]: [USER_EVENT_READ.CHAT_QUEUES],
+  [REALTIME_EVENT_TYPE.TIMERS_CHANGED]: [USER_EVENT_READ.TIMERS],
 } as const satisfies Record<
   UserRealtimeEvent["type"],
   readonly UserEventRead[]
@@ -285,6 +301,12 @@ export const chatBackgroundTasksChangedRealtimeEvent = () =>
 export const chatQueueChangedRealtimeEvent = () =>
   ({
     type: REALTIME_EVENT_TYPE.CHAT_QUEUE_CHANGED,
+    data: null,
+  }) as const satisfies UserRealtimeEvent;
+
+export const timersChangedRealtimeEvent = () =>
+  ({
+    type: REALTIME_EVENT_TYPE.TIMERS_CHANGED,
     data: null,
   }) as const satisfies UserRealtimeEvent;
 

@@ -9,9 +9,18 @@ import {
 } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useFormatter, useTranslations } from "use-intl";
 
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -28,6 +37,7 @@ import {
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
+import { ScrollArea } from "@stll/ui/scroll-area";
 import {
   Select,
   SelectItem,
@@ -49,6 +59,9 @@ import {
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
+import { EMPTY_MARKUP, exportMarkup } from "./clip-markup";
+import type { MarkupHistory } from "./clip-markup";
+import { useClipTextFocus } from "./clip-text-focus";
 import {
   clipboardByteSize,
   clipboardLongClipByteSize,
@@ -61,6 +74,7 @@ import {
 } from "./clipboard-logic";
 import type { ClipboardEditorNameDraft } from "./clipboard-logic";
 import {
+  CLIPBOARD_EDITOR_CLOSE_EVENT,
   CLIPBOARD_EDITOR_SESSION_EVENT,
   CLIPBOARD_HISTORY_CHANGED_EVENT,
   isClipboardEditorContext,
@@ -76,8 +90,8 @@ import {
   nextClipboardGroupColor,
 } from "./ClipboardGroupFields";
 import type { ClipboardGroupDraft } from "./ClipboardGroupFields";
-import { ClipboardImagePreview } from "./ClipboardImagePreview";
 import { ClipboardSourceIcon } from "./ClipboardSourceIcon";
+import { ClipImageEditor } from "./ClipImageEditor";
 import { useClipsCopyFailed } from "./clips-copy-routing";
 
 type SaveState =
@@ -109,6 +123,9 @@ type EditorState =
       save: SaveState;
       type: "ready";
     };
+
+/** `asking` about unsaved changes; `next` is the clip opened if they go. */
+type ClosingState = { type: "idle" } | { next: string | null; type: "asking" };
 
 const closeEditor = async () => {
   await invoke("clipboard_close_editor");
@@ -566,6 +583,7 @@ const RichTextArea = memo(
           aria-readonly={readOnly || undefined}
           className="clipboard-rich-editor clipboard-html bg-card ring-border focus:ring-ring min-h-0 flex-1 overflow-y-auto rounded-[22px] p-5 text-sm leading-6 wrap-anywhere tab-4 ring-1 outline-none ring-inset focus:ring-2"
           contentEditable={!readOnly}
+          data-clip-text-field={readOnly ? undefined : ""}
           dir="auto"
           onInput={onInput}
           // Outside contenteditable, select-all would take the whole window.
@@ -603,6 +621,30 @@ const RichTextArea = memo(
 
 RichTextArea.displayName = "RichTextArea";
 
+type SaveMarkedUpImageOptions = {
+  details: {
+    groupId: string | null;
+    id: string;
+    name: { type: "set"; value: string } | { type: "preserve" };
+  };
+  image: ImageBitmap;
+  markup: MarkupHistory;
+};
+
+/** The image travels as the raw body; headers carry ASCII only. */
+const saveMarkedUpImage = async ({
+  details,
+  image,
+  markup,
+}: SaveMarkedUpImageOptions) => {
+  const png = await exportMarkup({ image, size: image, steps: markup.steps });
+  await invoke("clipboard_save_marked_up_image", png, {
+    headers: {
+      "x-stella-clip": encodeURIComponent(JSON.stringify(details)),
+    },
+  });
+};
+
 type ClipboardEditorProps = {
   /** No clip is open: the window was prewarmed, or the session ended. */
   onIdle: () => void;
@@ -610,10 +652,14 @@ type ClipboardEditorProps = {
 
 const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   const t = useTranslations("clipboard");
+  const tTranscribe = useTranslations("transcribe");
   const copyFailed = useClipsCopyFailed();
   const nameFieldId = useId();
   const groupFieldId = useId();
   const reportIdle = useLatestCallback(onIdle);
+  const restoreCaret = useClipTextFocus();
+  // "New group" opens a form that takes focus itself.
+  const choseNewGroupRef = useRef(false);
   const formatter = useFormatter();
   const editorRef = useRef<HTMLDivElement>(null);
   // React applies `autoFocus` to form controls only, so the clip text, a
@@ -629,9 +675,53 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   // byte-for-byte, so an untouched editor submits the stored content instead:
   // a group-only save must not read as a content edit.
   const editedRef = useRef(false);
+  const [textEdited, setTextEdited] = useState(false);
+  const markTextEdited = () => {
+    editedRef.current = true;
+    setTextEdited(true);
+  };
+  const [closing, setClosing] = useState<ClosingState>({ type: "idle" });
   const [state, setState] = useState<EditorState>({ type: "loading" });
+  const [markup, setMarkup] = useState<MarkupHistory>(EMPTY_MARKUP);
+  // A save can come before a mark is drawn, so it reads the marks from here.
+  const latestMarkupRef = useRef(markup);
+  const changeMarkup = (next: MarkupHistory) => {
+    latestMarkupRef.current = next;
+    setMarkup(next);
+  };
+  const imageRef = useRef<ImageBitmap | null>(null);
+  // Each session mounts its own editor, all in one window.
+  const sessionOpenRef = useRef(true);
+  useMountEffect(() => {
+    sessionOpenRef.current = true;
+    return () => {
+      sessionOpenRef.current = false;
+    };
+  });
   const loadError = t("errorReadHistory");
-  const requestClose = () => {
+  const unsaved =
+    textEdited ||
+    markup.steps.length > 0 ||
+    (state.type === "ready" &&
+      (state.name.value !== (state.context.item.name ?? "") ||
+        state.groupId !== state.context.item.groupId));
+  // Native closes (the window's own button, another clip opened) ask this
+  // window first while it holds a draft.
+  const reportDraft = useLatestCallback((draft: "unsaved" | "clean") => {
+    invoke("clipboard_set_editor_draft", { draft }).catch((error: unknown) => {
+      reportDesktopError({
+        code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+        detail: describeError(error),
+        operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorClose,
+        window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
+      });
+    });
+  });
+  useExternalSyncEffect(() => {
+    reportDraft(unsaved ? "unsaved" : "clean");
+  }, [reportDraft, unsaved]);
+
+  const closeNow = () => {
     closeEditor().catch((error: unknown) => {
       reportDesktopError({
         code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
@@ -654,6 +744,58 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       });
     });
   };
+
+  /** Drops this draft for the clip `next`, or closes the window without one. */
+  const leaveFor = async (next: string | null) => {
+    if (next !== null) {
+      // Native code opens no clip over a draft it knows about.
+      const opened = await Result.tryPromise(async () => {
+        await invoke("clipboard_set_editor_draft", { draft: "clean" });
+        await invoke("clipboard_open_editor", { id: next });
+      });
+      if (Result.isOk(opened)) {
+        return;
+      }
+      reportDesktopError({
+        code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+        detail: describeError(opened.error),
+        operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorClose,
+        window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
+      });
+    }
+    closeNow();
+  };
+  const requestClose = useLatestCallback((next: string | null) => {
+    // Also while a save or a new group is on its way: either can fail, and
+    // neither has stored what was typed yet. A save that succeeds closes the
+    // window with its question.
+    if (unsaved && state.type === "ready") {
+      setClosing({ next, type: "asking" });
+      return;
+    }
+    void leaveFor(next);
+  });
+  const answerCloseRequest = useLatestCallback(
+    ({ payload }: { payload: string | null }) => {
+      // Native code closes a page that never answers.
+      reportDraft(unsaved ? "unsaved" : "clean");
+      requestClose(payload);
+    },
+  );
+  useMountEffect(() =>
+    subscribeDesktopEvent({
+      event: CLIPBOARD_EDITOR_CLOSE_EVENT,
+      handler: answerCloseRequest,
+      onError: (rejection) => {
+        reportDesktopError({
+          code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+          operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorClose,
+          ...rejectionReason(rejection),
+          window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
+        });
+      },
+    }),
+  );
 
   useExternalSyncEffect(() => {
     let disposed = false;
@@ -751,12 +893,13 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   const format = (command: FormatCommand) => {
     const editor = editorRef.current;
     if (editor && applyFormat(editor, command)) {
-      editedRef.current = true;
+      markTextEdited();
     }
   };
 
   const save = () => {
-    if (state.type !== "ready") {
+    // The shortcut repeats while held, and each save of markup adds a clip.
+    if (state.type !== "ready" || state.save.type === "saving") {
       return;
     }
     const { item } = state.context;
@@ -789,32 +932,60 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       save: { type: "saving" },
       type: "ready",
     });
-    void invoke("clipboard_save_editor_item", {
-      groupId: state.groupId,
-      id: item.id,
-      name:
-        state.name.type === "edited"
-          ? { type: "set", value: state.name.value }
-          : { type: "preserve" },
-      text,
-    })
-      .then(closeEditor)
-      .catch((error: unknown) => {
-        reportDesktopError({
-          code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
-          detail: describeError(error),
-          operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorSave,
-          window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
-        });
-        setState({
-          context: state.context,
-          groupDraft: state.groupDraft,
-          groupId: state.groupId,
-          name: state.name,
-          save: { message: t("errorUpdateHistory"), type: "error" },
-          type: "ready",
-        });
+    const name: SaveMarkedUpImageOptions["details"]["name"] =
+      state.name.type === "edited"
+        ? { type: "set", value: state.name.value }
+        : { type: "preserve" };
+    const { groupId } = state;
+    const image = imageRef.current;
+    const latestMarkup = latestMarkupRef.current;
+    const saved =
+      latestMarkup.steps.length > 0 && image !== null
+        ? saveMarkedUpImage({
+            details: { groupId, id: item.id, name },
+            image,
+            markup: latestMarkup,
+          })
+        : invoke("clipboard_save_editor_item", {
+            groupId,
+            id: item.id,
+            name,
+            text,
+          });
+    const closeSession = async () => {
+      // Dismissed while saving, the window may already hold another clip.
+      if (sessionOpenRef.current) {
+        await closeEditor();
+      }
+    };
+    void saved.then(closeSession).catch((error: unknown) => {
+      reportDesktopError({
+        code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+        detail: describeError(error),
+        operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorSave,
+        window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
       });
+      setState({
+        context: state.context,
+        groupDraft: state.groupDraft,
+        groupId: state.groupId,
+        name: state.name,
+        save: { message: t("errorUpdateHistory"), type: "error" },
+        type: "ready",
+      });
+    });
+  };
+
+  /** Back to the text once the group form, which held focus, is gone. */
+  const leaveGroupForm = () => {
+    const active = document.activeElement;
+    if (
+      active === null ||
+      active === document.body ||
+      active.closest("[data-clip-group-form]") !== null
+    ) {
+      restoreCaret();
+    }
   };
 
   const setGroupDraft = (groupDraft: GroupDraftState) => {
@@ -831,6 +1002,9 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       save: { type: "idle" },
       type: "ready",
     });
+    if (groupDraft.type === "closed") {
+      leaveGroupForm();
+    }
   };
 
   const createGroup = () => {
@@ -871,7 +1045,9 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
     };
     void invoke<unknown>("clipboard_create_group", {
       color,
-      itemId: context.item.id,
+      // Markup saves as a clip of its own, so the picture under it must not
+      // move to the new group; an image is filed by Save alone.
+      itemId: context.item.type === "image" ? null : context.item.id,
       name: groupName,
     })
       .then((value) => {
@@ -888,14 +1064,22 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
           failed();
           return undefined;
         }
-        // `itemId` moved the clip into the new group natively, so the select
-        // only has to follow; the text and name being edited stay as they are.
+        // The select follows the new group; the text and name being edited
+        // stay as they are.
         setState((current) => {
           if (current.type !== "ready") {
             return current;
           }
           return {
-            context: { ...current.context, groups },
+            context: {
+              ...current.context,
+              groups,
+              // The clip itself already moved there; a picture has not.
+              item:
+                current.context.item.type === "image"
+                  ? current.context.item
+                  : { ...current.context.item, groupId: created.id },
+            },
             groupDraft: { type: "closed" },
             groupId: created.id,
             name: current.name,
@@ -903,6 +1087,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             type: "ready",
           };
         });
+        leaveGroupForm();
         return undefined;
       })
       .catch((error: unknown) => {
@@ -917,7 +1102,12 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   };
 
   const handleKeyDown = useLatestCallback((event: KeyboardEvent) => {
-    if (event.isComposing) {
+    // An open question takes every key; the one that answered it is spent.
+    if (
+      event.isComposing ||
+      event.defaultPrevented ||
+      closing.type === "asking"
+    ) {
       return;
     }
     const groupDraftOpen =
@@ -928,7 +1118,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
         setGroupDraft({ type: "closed" });
         return;
       }
-      requestClose();
+      requestClose(null);
       return;
     }
     const primaryModifier = hasClipboardPrimaryModifier({
@@ -1051,257 +1241,292 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-5">
-        {/* The caption sits beside its field, in the muted small type of the
+      {/* In a short window the page scrolls, so a form never squeezes the
+          picture. */}
+      <ScrollArea axis="vertical" className="h-auto min-h-0 flex-1">
+        {/* The space below is an item of its own: padding would be lost once
+            the content is taller than the window. */}
+        <div className="flex h-full flex-col gap-3 p-5 pb-0 after:h-2 after:shrink-0 after:content-['']">
+          {/* The caption sits beside its field, in the muted small type of the
             editor's other captions. */}
-        <div className="flex shrink-0 items-center gap-3">
-          <Label className="shrink-0 text-xs font-normal" htmlFor={nameFieldId}>
-            <span className="text-muted-foreground">{t("clipName")}</span>
-          </Label>
-          <Input
-            id={nameFieldId}
-            className="h-10 min-w-0 flex-1 rounded-xl"
-            data-clipboard-editor-name=""
-            disabled={state.save.type === "saving"}
-            maxLength={MAX_CLIPBOARD_ITEM_NAME_CHARACTERS}
-            onChange={(event) => {
-              setState({
-                context: state.context,
-                groupDraft: state.groupDraft,
-                groupId: state.groupId,
-                name: { type: "edited", value: event.target.value },
-                save: state.save,
-                type: "ready",
-              });
-            }}
-            onKeyDown={(event) => {
-              // A single-line field submits on Enter, as a form would.
-              if (
-                event.key === "Enter" &&
-                !event.nativeEvent.isComposing &&
-                !hasClipboardPrimaryModifier({
-                  altGraphKey: event.getModifierState("AltGraph"),
-                  altKey: event.altKey,
-                  ctrlKey: event.ctrlKey,
-                  metaKey: event.metaKey,
-                })
-              ) {
-                event.preventDefault();
-                save();
-              }
-            }}
-            placeholder={clipboardUntitledName(item, {
-              dictation: t("dictation"),
-              image: t("image"),
-              text: t("unnamedClip"),
-            })}
-            value={state.name.value}
-          />
-        </div>
-        {item.type === "image" ? (
-          <div className="bg-card ring-border flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden rounded-[22px] p-5 ring-1 ring-inset">
-            <div className="min-h-0 min-w-0 flex-1 self-stretch">
-              <ClipboardImagePreview
-                alt={item.name ?? t("image")}
-                id={item.id}
-                showRetry
-                surface="editor"
-              />
-            </div>
-            <div className="text-muted-foreground flex shrink-0 items-center gap-3 text-xs tabular-nums">
-              <bdi dir="auto">
-                {t("imageDimensions", {
-                  height: formatter.number(item.height),
-                  width: formatter.number(item.width),
-                })}
-              </bdi>
-              <span aria-hidden="true">·</span>
-              <bdi dir="auto">
-                {t("imageSize", {
-                  size: formatter.number(item.byteSize, {
-                    style: "unit",
-                    unit: "byte",
-                    unitDisplay: "short",
-                  }),
-                })}
-              </bdi>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* A long clip shows a read-only preview: a note, no toolbar. */}
-            {longClipSize === null ? (
-              <div className="bg-muted/60 flex shrink-0 items-center gap-1 rounded-2xl p-1">
-                {toolbarItems.map(({ command, icon: Icon, label }) => (
-                  <Button
-                    aria-label={label}
-                    className="size-11 rounded-xl"
-                    key={command}
-                    onClick={() => format(command)}
-                    onMouseDown={(event) => event.preventDefault()}
-                    size="icon"
-                    title={label}
-                    type="button"
-                    variant="ghost"
-                  >
-                    <Icon aria-hidden="true" className="size-4" />
-                  </Button>
-                ))}
-              </div>
-            ) : (
-              <p className="text-muted-foreground shrink-0 text-xs text-pretty">
-                {t("longClipPreview", { size: longClipSize })}
-              </p>
-            )}
-
-            <RichTextArea
-              item={item}
-              key={item.id}
-              label={t("clipText")}
-              onInput={() => {
-                editedRef.current = true;
-              }}
-              readOnly={longClipSize !== null}
-              ref={attachEditor}
-            />
-          </>
-        )}
-
-        <div className="flex shrink-0 items-center gap-3">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3">
             <Label
               className="shrink-0 text-xs font-normal"
-              htmlFor={groupFieldId}
+              htmlFor={nameFieldId}
             >
-              <span className="text-muted-foreground">{t("group")}</span>
+              <span className="text-muted-foreground">{t("clipName")}</span>
             </Label>
-            <Select
-              disabled={groupCreationPending}
-              onValueChange={(value) => {
-                if (value === NEW_GROUP_OPTION_VALUE) {
-                  setGroupDraft({
-                    color: nextClipboardGroupColor(state.context.groups),
-                    name: "",
-                    type: "open",
-                  });
-                  return;
-                }
+            <Input
+              id={nameFieldId}
+              className="h-10 min-w-0 flex-1 rounded-xl"
+              // On a picture, a press beside the name is a press on the picture.
+              data-clip-text-field={item.type === "image" ? undefined : ""}
+              data-clipboard-editor-name=""
+              disabled={state.save.type === "saving"}
+              maxLength={MAX_CLIPBOARD_ITEM_NAME_CHARACTERS}
+              onChange={(event) => {
                 setState({
                   context: state.context,
-                  groupDraft: { type: "closed" },
-                  groupId: value || null,
-                  name: state.name,
-                  save: { type: "idle" },
+                  groupDraft: state.groupDraft,
+                  groupId: state.groupId,
+                  name: { type: "edited", value: event.target.value },
+                  save: state.save,
                   type: "ready",
                 });
               }}
-              value={state.groupId ?? ""}
-            >
-              <SelectTrigger
-                className="h-10 w-44 min-w-0 rounded-xl"
-                id={groupFieldId}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup
-                alignItemWithTrigger={false}
-                className="max-h-56"
-                side="top"
-                sideOffset={8}
-              >
-                <SelectItem value="">{t("noGroup")}</SelectItem>
-                {state.context.groups.map((group) => (
-                  <SelectItem key={group.id} value={group.id}>
-                    <span
-                      aria-hidden="true"
-                      className="size-2 shrink-0 rounded-full"
-                      style={{
-                        backgroundColor: group.color,
-                      }}
-                    />
-                    <span dir="auto">{group.name}</span>
-                  </SelectItem>
-                ))}
-                <SelectSeparator />
-                <SelectItem
-                  disabled={
-                    state.context.groups.length >= state.context.groupLimit
-                  }
-                  value={NEW_GROUP_OPTION_VALUE}
-                >
-                  {t("newGroupOption")}
-                </SelectItem>
-              </SelectPopup>
-            </Select>
+              onKeyDown={(event) => {
+                // A single-line field submits on Enter, as a form would.
+                if (
+                  event.key === "Enter" &&
+                  !event.nativeEvent.isComposing &&
+                  !hasClipboardPrimaryModifier({
+                    altGraphKey: event.getModifierState("AltGraph"),
+                    altKey: event.altKey,
+                    ctrlKey: event.ctrlKey,
+                    metaKey: event.metaKey,
+                  })
+                ) {
+                  event.preventDefault();
+                  save();
+                }
+              }}
+              placeholder={clipboardUntitledName(item, {
+                dictation: t("dictation"),
+                image: t("image"),
+                text: t("unnamedClip"),
+              })}
+              value={state.name.value}
+            />
           </div>
-          <Button
-            disabled={groupCreationPending}
-            disabledReason={t("creatingGroup")}
-            onClick={requestClose}
-            type="button"
-            variant="ghost"
-          >
-            {t("cancel")}
-          </Button>
-          <Button
-            disabled={state.save.type === "saving"}
-            disabledReason={t("savingChanges")}
-            onClick={save}
-            type="button"
-          >
-            {t("save")}
-          </Button>
-        </div>
-        {state.groupDraft.type === "open" ? (
-          <fieldset
-            aria-label={t("createGroup")}
-            className="border-border shrink-0 rounded-2xl border p-4"
-            disabled={groupCreationPending}
-          >
-            <ClipboardGroupFields
-              autoFocus
-              color={state.groupDraft.color}
-              name={state.groupDraft.name}
-              onChange={({ color, name }) => {
-                setGroupDraft({ color, name, type: "open" });
+          {item.type === "image" ? (
+            <ClipImageEditor
+              disabled={state.save.type === "saving"}
+              history={markup}
+              item={item}
+              key={item.id}
+              onChange={changeMarkup}
+              onReady={(image) => {
+                imageRef.current = image;
               }}
             />
-            <div className="mt-4 flex items-center justify-end gap-3">
-              <Button
+          ) : (
+            <>
+              {/* A long clip shows a read-only preview: a note, no toolbar. */}
+              {longClipSize === null ? (
+                <div className="bg-muted/60 flex shrink-0 items-center gap-1 rounded-2xl p-1">
+                  {toolbarItems.map(({ command, icon: Icon, label }) => (
+                    <Button
+                      aria-label={label}
+                      className="size-11 rounded-xl"
+                      key={command}
+                      onClick={() => format(command)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      size="icon"
+                      title={label}
+                      type="button"
+                      variant="ghost"
+                    >
+                      <Icon aria-hidden="true" className="size-4" />
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-muted-foreground shrink-0 text-xs text-pretty">
+                  {t("longClipPreview", { size: longClipSize })}
+                </p>
+              )}
+
+              <RichTextArea
+                item={item}
+                key={item.id}
+                label={t("clipText")}
+                onInput={markTextEdited}
+                readOnly={longClipSize !== null}
+                ref={attachEditor}
+              />
+            </>
+          )}
+
+          <div className="flex shrink-0 items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <Label
+                className="shrink-0 text-xs font-normal"
+                htmlFor={groupFieldId}
+              >
+                <span className="text-muted-foreground">{t("group")}</span>
+              </Label>
+              <Select
                 disabled={groupCreationPending}
-                disabledReason={t("creatingGroup")}
-                onClick={() => setGroupDraft({ type: "closed" })}
-                type="button"
-                variant="ghost"
+                onValueChange={(value) => {
+                  if (value === NEW_GROUP_OPTION_VALUE) {
+                    choseNewGroupRef.current = true;
+                    setGroupDraft({
+                      color: nextClipboardGroupColor(state.context.groups),
+                      name: "",
+                      type: "open",
+                    });
+                    return;
+                  }
+                  setState({
+                    context: state.context,
+                    groupDraft: { type: "closed" },
+                    groupId: value || null,
+                    name: state.name,
+                    save: { type: "idle" },
+                    type: "ready",
+                  });
+                }}
+                value={state.groupId ?? ""}
               >
-                {t("cancel")}
-              </Button>
-              <Button
-                disabled={!state.groupDraft.name.trim() || groupCreationPending}
-                disabledReason={
-                  groupCreationPending
-                    ? t("creatingGroup")
-                    : t("enterGroupName")
-                }
-                onClick={createGroup}
-                type="button"
-              >
-                {t("create")}
-              </Button>
+                <SelectTrigger
+                  className="h-10 w-44 min-w-0 rounded-xl"
+                  id={groupFieldId}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup
+                  alignItemWithTrigger={false}
+                  className="max-h-56"
+                  // The keyboard stays on the control it was working; a
+                  // press goes back to the text.
+                  finalFocus={(closeType) => {
+                    if (choseNewGroupRef.current) {
+                      choseNewGroupRef.current = false;
+                      return false;
+                    }
+                    return closeType === "keyboard" || !restoreCaret();
+                  }}
+                  side="top"
+                  sideOffset={8}
+                >
+                  <SelectItem value="">{t("noGroup")}</SelectItem>
+                  {state.context.groups.map((group) => (
+                    <SelectItem key={group.id} value={group.id}>
+                      <span
+                        aria-hidden="true"
+                        className="size-2 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor: group.color,
+                        }}
+                      />
+                      <span dir="auto">{group.name}</span>
+                    </SelectItem>
+                  ))}
+                  <SelectSeparator />
+                  <SelectItem
+                    disabled={
+                      state.context.groups.length >= state.context.groupLimit
+                    }
+                    value={NEW_GROUP_OPTION_VALUE}
+                  >
+                    {t("newGroupOption")}
+                  </SelectItem>
+                </SelectPopup>
+              </Select>
             </div>
-          </fieldset>
-        ) : null}
-        {state.save.type === "error" ? (
-          <p className="text-destructive text-xs" role="alert">
-            {state.save.message}
-          </p>
-        ) : null}
-        {copyFailed ? (
-          <p className="text-destructive text-xs" role="alert">
-            {t("errorPaste")}
-          </p>
-        ) : null}
-      </div>
+            <Button
+              disabled={groupCreationPending}
+              disabledReason={t("creatingGroup")}
+              onClick={() => requestClose(null)}
+              type="button"
+              variant="ghost"
+            >
+              {t("cancel")}
+            </Button>
+            <Button
+              disabled={state.save.type === "saving"}
+              disabledReason={t("savingChanges")}
+              onClick={save}
+              type="button"
+            >
+              {/* Markup never replaces the picture it was drawn on. */}
+              {markup.steps.length > 0 ? t("saveAsNewClip") : t("save")}
+            </Button>
+          </div>
+          {state.groupDraft.type === "open" ? (
+            <fieldset
+              aria-label={t("createGroup")}
+              className="border-border shrink-0 rounded-2xl border p-4"
+              data-clip-group-form=""
+              disabled={groupCreationPending}
+            >
+              <ClipboardGroupFields
+                autoFocus
+                color={state.groupDraft.color}
+                name={state.groupDraft.name}
+                onChange={({ color, name }) => {
+                  setGroupDraft({ color, name, type: "open" });
+                }}
+              />
+              <div className="mt-4 flex items-center justify-end gap-3">
+                <Button
+                  disabled={groupCreationPending}
+                  disabledReason={t("creatingGroup")}
+                  onClick={() => setGroupDraft({ type: "closed" })}
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("cancel")}
+                </Button>
+                <Button
+                  disabled={
+                    !state.groupDraft.name.trim() || groupCreationPending
+                  }
+                  disabledReason={
+                    groupCreationPending
+                      ? t("creatingGroup")
+                      : t("enterGroupName")
+                  }
+                  onClick={createGroup}
+                  type="button"
+                >
+                  {t("create")}
+                </Button>
+              </div>
+            </fieldset>
+          ) : null}
+          {state.save.type === "error" ? (
+            <p className="text-destructive text-xs" role="alert">
+              {state.save.message}
+            </p>
+          ) : null}
+          {copyFailed ? (
+            <p className="text-destructive text-xs" role="alert">
+              {t("errorPaste")}
+            </p>
+          ) : null}
+        </div>
+      </ScrollArea>
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setClosing({ type: "idle" });
+          }
+        }}
+        open={closing.type === "asking"}
+      >
+        <AlertDialogPopup finalFocus={() => !restoreCaret()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("unsavedTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("unsavedDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button
+              onClick={() => {
+                void leaveFor(closing.type === "asking" ? closing.next : null);
+              }}
+              variant="destructive-ghost"
+            >
+              {tTranscribe("history.discardChanges")}
+            </Button>
+            <AlertDialogClose render={<Button />}>
+              {t("keepEditing")}
+            </AlertDialogClose>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
     </main>
   );
 };

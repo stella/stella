@@ -130,9 +130,18 @@ import { sharepointLinkScalingScenario } from "./sharepoint-links";
 import { signaturePreviewScalingScenario } from "./signature-preview";
 import { signedDossierPreviewScalingScenario } from "./signed-dossier";
 import { similarDocumentsScalingScenarios } from "./similar-documents";
+import {
+  skillBlindTestDetailScalingScenario,
+  skillBlindTestListScalingScenario,
+} from "./skill-blind-tests";
+import {
+  skillBuildReadScalingScenario,
+  skillCitationCheckScalingScenario,
+} from "./skill-builds";
 import { skillExportScalingScenarios } from "./skill-export";
 import { skillMonitorScalingScenarios } from "./skill-monitor";
 import { skillProposalBaseScenario } from "./skill-proposal-base";
+import { skillPublicationScalingScenarios } from "./skill-publication";
 import {
   softLawReadScalingScenario,
   softLawSearchScalingScenario,
@@ -163,10 +172,15 @@ const measuredApiScenarios = [
   globalSearchHitsScalingScenario,
   globalSearchAggregationsScalingScenario,
   savedSearchReadScalingScenario,
+  skillBlindTestDetailScalingScenario,
+  skillBlindTestListScalingScenario,
+  skillBuildReadScalingScenario,
+  skillCitationCheckScalingScenario,
   ...dataExportReadScalingScenarios,
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,
   skillProposalBaseScenario,
+  ...skillPublicationScalingScenarios,
   organizationCreateScalingScenario,
   ...organizationGroupScalingScenarios,
   matterVocabularyScalingScenario,

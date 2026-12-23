@@ -17,6 +17,7 @@ import { cn } from "@stll/ui/utils";
 
 import { activeLegalDocumentRef } from "@/components/ai-suggestions/active-legal-document";
 import type { FileViewerWithAIProps } from "@/components/ai-suggestions/file-viewer-with-ai.impl";
+import { PromptBarPlaceholderContent } from "@/components/chat/docked-composer";
 
 export type FileChatPlaceholderSource = Pick<
   FileViewerWithAIProps,
@@ -94,8 +95,19 @@ export const useFileChatPlaceholder = ({
  */
 export const FileChatEmptyPlaceholder = ({
   placeholderAction,
+  questionPlaceholder,
   sourceLabel,
-}: Pick<FileChatPlaceholder, "placeholderAction" | "sourceLabel">) => {
+}: Pick<FileChatPlaceholder, "placeholderAction" | "sourceLabel"> & {
+  /** Asks for the answer instead while a message answers a question. */
+  questionPlaceholder?: string | undefined;
+}) => {
+  if (questionPlaceholder !== undefined) {
+    return (
+      <PromptBarPlaceholderContent>
+        {questionPlaceholder}
+      </PromptBarPlaceholderContent>
+    );
+  }
   if (placeholderAction === undefined) {
     return null;
   }

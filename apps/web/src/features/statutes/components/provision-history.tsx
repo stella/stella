@@ -7,12 +7,20 @@ import {
   parseDocumentAst,
   resolveDocumentHeadingAnchor,
 } from "@stll/legal-ast/document-ast";
+import {
+  anchorsRead,
+  provisionNumberAnchor,
+} from "@stll/legal-ast/provision-wording";
 import { Button } from "@stll/ui/button";
 import { Columns2Icon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import {
+  versionAnchors,
+  wordingToday,
+} from "@/features/statutes/provision-reading";
 import {
   groupWordingRuns,
   isRunStartKnown,
@@ -250,16 +258,26 @@ export const useProvisionHistoryAnchor = ({
   const statute = statuteView.type === "items" ? statuteView.items : undefined;
   const ast =
     statute === undefined ? null : parseDocumentAst(statute.documentAst);
-  const resolved =
-    statute === undefined || ast === null
-      ? null
-      : (resolveDocumentHeadingAnchor(
-          {
-            blocks: ast.blocks,
-            scheme: statuteAnchorSchemeFor(statute.country),
-          },
-          anchorId,
-        )?.anchorId ?? null);
+  let resolved: string | null = null;
+  if (statute !== undefined && ast !== null) {
+    const text = {
+      blocks: ast.blocks,
+      scheme: statuteAnchorSchemeFor(statute.country),
+    };
+    const applied = versionAnchors({
+      blocks: ast.blocks,
+      version: statute,
+      wording: wordingToday(statute.country),
+    });
+    const [printed] = anchorsRead(applied(anchorId));
+    const heading =
+      printed === undefined
+        ? null
+        : resolveDocumentHeadingAnchor(text, printed);
+    // Every wording of a provision has the one history its number is filed by.
+    resolved =
+      heading === null ? null : provisionNumberAnchor(text, heading.anchorId);
+  }
   let anchor: ProvisionHistoryAnchor = { type: "pending" };
   if (resolved !== null) {
     anchor = { type: "resolved", anchor: resolved };

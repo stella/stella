@@ -28,6 +28,7 @@ import {
 import { healthRoute } from "@/api/handlers/health/routes";
 import { hostedUsageWebhookRoute } from "@/api/handlers/hosted-usage-webhook/routes";
 import { invoiceLinksRoute } from "@/api/handlers/invoice-links/routes";
+import { invoiceReportsRoute } from "@/api/handlers/invoice-reports/routes";
 import { mcpAppSandboxRoute } from "@/api/handlers/mcp-app-sandbox/routes";
 import { mcpRoute } from "@/api/handlers/mcp/routes";
 import { memoriesRoute } from "@/api/handlers/memories/routes";
@@ -149,6 +150,7 @@ const ROOT_ROUTE_TABLES: Readonly<Record<string, readonly RouteEntry[]>> = {
   hostedUsageWebhookRoute,
   // Token-authenticated invoice link; each route carries its own rate budget.
   invoiceLinksRoute,
+  invoiceReportsRoute,
   internalTimeEntriesRoute,
   mcpAppSandboxRoute,
   mcpRoute,

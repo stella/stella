@@ -28,6 +28,7 @@ import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
 import { ConfirmAction } from "@/features/billing/confirm-action";
+import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
@@ -208,10 +209,10 @@ const DeleteDraftAction = ({ invoice, workspaceId }: InvoiceRemovalProps) => {
       description={t("billing.invoices.confirmDelete")}
       onConfirm={() => remove.mutate({ type: "draft" })}
     >
-      <Button size="sm" variant="destructive">
+      <InvoiceActionButton size="sm" variant="destructive">
         <Trash2Icon className="size-3.5" />
         {t("common.delete")}
-      </Button>
+      </InvoiceActionButton>
     </ConfirmAction>
   );
 };
@@ -229,10 +230,14 @@ const DeleteIssuedInvoiceAction = ({
   }
   return (
     <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="destructive">
+      <InvoiceActionButton
+        onClick={() => setOpen(true)}
+        size="sm"
+        variant="destructive"
+      >
         <Trash2Icon className="size-3.5" />
         {t("billing.invoices.removal.deleteInvoice")}
-      </Button>
+      </InvoiceActionButton>
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogPopup className="max-w-md">
           {open && (
@@ -367,9 +372,13 @@ const CorrectInvoiceAction = ({
   }
   return (
     <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
+      <InvoiceActionButton
+        onClick={() => setOpen(true)}
+        size="sm"
+        variant="outline"
+      >
         {t("billing.invoices.removal.correctInvoice")}
-      </Button>
+      </InvoiceActionButton>
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogPopup className="max-w-md">
           {open && (

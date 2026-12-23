@@ -153,6 +153,25 @@ const McpContentBlock = v.object({
   text: v.optional(v.string()),
 });
 
+/** One file of a file change, and what happens to it. */
+const FileChangeSchema = v.object({
+  path: v.string(),
+  kind: v.variant("type", [
+    v.object({ type: v.picklist(["add", "delete"]) }),
+    v.object({
+      type: v.literal("update"),
+      /** Where the file is now, when the update also moved it. */
+      move_path: v.nullish(v.string()),
+    }),
+  ]),
+  /**
+   * The file's text for an add or a delete, a unified diff for an
+   * update, which a move ends with a note of where the file went. It
+   * is the step's content (`HarnessStepOutput`).
+   */
+  diff: v.nullish(v.string()),
+});
+
 export const CodexItemSchema = v.variant("type", [
   v.object({
     type: v.literal("agentMessage"),
@@ -185,25 +204,7 @@ export const CodexItemSchema = v.variant("type", [
   v.object({
     type: v.literal("fileChange"),
     id: v.string(),
-    changes: v.array(
-      v.object({
-        path: v.string(),
-        kind: v.variant("type", [
-          v.object({ type: v.picklist(["add", "delete"]) }),
-          v.object({
-            type: v.literal("update"),
-            /** Where the file is now, when the update also moved it. */
-            move_path: v.nullish(v.string()),
-          }),
-        ]),
-        /**
-         * The file's text for an add or a delete, a unified diff for an
-         * update, which a move ends with a note of where the file went. It
-         * is the step's content (`HarnessStepOutput`).
-         */
-        diff: v.nullish(v.string()),
-      }),
-    ),
+    changes: v.array(FileChangeSchema),
     status: v.picklist(["inProgress", "completed", "failed", "declined"]),
   }),
   v.object({
@@ -344,6 +345,11 @@ export const CODEX_NOTIFICATIONS = {
   "turn/completed": v.object({ threadId: v.string(), turn: TurnSchema }),
   "item/started": ItemEnvelopeSchema,
   "item/completed": ItemEnvelopeSchema,
+  /** A file change's files as they now are, which may differ from its start. */
+  "item/fileChange/patchUpdated": v.object({
+    itemId: v.string(),
+    changes: v.array(FileChangeSchema),
+  }),
   "item/agentMessage/delta": v.object({
     threadId: v.string(),
     turnId: v.string(),
@@ -421,7 +427,58 @@ const ApprovalTarget = {
   turnId: v.string(),
   itemId: v.string(),
   reason: v.nullish(v.string()),
+  startedAtMs: v.nullish(v.number()),
 };
+
+/**
+ * What a permission request asks for in the file system. Read strictly: a
+ * request with a part stella cannot name is declined, not shown without it.
+ */
+export const CodexFileSystemPermissionsSchema = v.object({
+  read: v.nullish(v.array(v.string())),
+  write: v.nullish(v.array(v.string())),
+  entries: v.nullish(
+    v.array(
+      v.object({
+        path: v.variant("type", [
+          v.object({ type: v.literal("path"), path: v.string() }),
+          v.object({ type: v.literal("glob_pattern"), pattern: v.string() }),
+          v.object({
+            type: v.literal("special"),
+            value: v.variant("kind", [
+              v.object({ kind: v.picklist(["root", "tmpdir", "slash_tmp"]) }),
+              v.object({
+                kind: v.literal("project_roots"),
+                subpath: v.nullish(v.string()),
+              }),
+            ]),
+          }),
+        ]),
+      }),
+    ),
+  ),
+});
+export type CodexFileSystemPermissions = v.InferOutput<
+  typeof CodexFileSystemPermissionsSchema
+>;
+
+/**
+ * An elicitation in which Codex asks before it runs an MCP tool call it has
+ * already announced as an item. It names no item: the call is the announced
+ * one of this thread, server, tool and arguments. The oldest supported
+ * release names the tool only in `message`.
+ */
+const McpToolApprovalSchema = v.object({
+  threadId: v.string(),
+  serverName: v.string(),
+  message: v.string(),
+  _meta: v.object({
+    codex_approval_kind: v.literal("mcp_tool_call"),
+    tool_name: v.optional(v.string()),
+    tool_params: v.optional(v.unknown()),
+  }),
+});
+export type CodexMcpToolApproval = v.InferOutput<typeof McpToolApprovalSchema>;
 
 /**
  * Every request the server can send, and how Stella answers it. `approval`
@@ -431,16 +488,50 @@ const ApprovalTarget = {
 export const CODEX_SERVER_REQUESTS = {
   "item/commandExecution/requestApproval": {
     handling: "approval",
-    params: v.object({ ...ApprovalTarget, command: v.nullish(v.string()) }),
+    params: v.object({
+      ...ApprovalTarget,
+      command: v.nullish(v.string()),
+      cwd: v.nullish(v.string()),
+      /**
+       * What the command is read as doing, with the files it names: beside
+       * these it only repeats parts of the command.
+       */
+      commandActions: v.nullish(
+        v.array(
+          v.object({
+            type: v.nullish(v.string()),
+            command: v.nullish(v.string()),
+            name: v.nullish(v.string()),
+            path: v.nullish(v.string()),
+            query: v.nullish(v.string()),
+          }),
+        ),
+      ),
+      approvalId: v.nullish(v.string()),
+      // The answers Codex takes, and what some of them would remember: stella
+      // gives none of the ones that take these.
+      availableDecisions: v.nullish(v.unknown()),
+      proposedExecpolicyAmendment: v.nullish(v.unknown()),
+      proposedNetworkPolicyAmendments: v.nullish(v.unknown()),
+      /** The host a running command asks to reach, in place of a command. */
+      networkApprovalContext: v.nullish(
+        v.object({ host: v.string(), protocol: v.string() }),
+      ),
+    }),
   },
   "item/fileChange/requestApproval": {
     handling: "approval",
-    params: v.object(ApprovalTarget),
+    params: v.object({
+      ...ApprovalTarget,
+      /** A folder the approval opens for writing. */
+      grantRoot: v.nullish(v.string()),
+    }),
   },
   "item/permissions/requestApproval": {
     handling: "approval",
     params: v.object({
       ...ApprovalTarget,
+      cwd: v.nullish(v.string()),
       permissions: v.object({
         network: v.nullish(v.unknown()),
         fileSystem: v.nullish(v.unknown()),
@@ -467,9 +558,11 @@ export const CODEX_SERVER_REQUESTS = {
       ),
     }),
   },
-  // Stella's MCP server never elicits input from the client.
+  // Codex asks about an MCP tool call through an elicitation of its own; one
+  // a server sends itself is answered with `response` at once.
   "mcpServer/elicitation/request": {
-    handling: "decline",
+    handling: "approval",
+    params: McpToolApprovalSchema,
     response: { action: "decline", content: null, _meta: null },
   },
   // No dynamic tools are registered.

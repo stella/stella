@@ -235,7 +235,7 @@ const serve = ({
         olderCursor: null,
         reasoningEffort: null,
         access: { type: "owner" as const, sharing: "private" as const },
-        authorship: { type: "private" as const },
+        authorship: { type: "owner" as const },
         threadExists: true,
         threadRevision: "revision-1",
         usedAnonymization: false,

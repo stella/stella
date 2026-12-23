@@ -18,6 +18,7 @@ import {
   resourceSetUpdatedRealtimeEvent,
   resourceUpdatedChange,
   resourceUpdatedRealtimeEvent,
+  timersChangedRealtimeEvent,
   USER_EVENT_READ,
   USER_EVENT_READS,
   type WorkspaceRealtimeEvent,
@@ -51,6 +52,7 @@ const WORKFLOW_EXTRACTION_PREVIEW_EVENT = {
 } satisfies WorkspaceRealtimeEvent;
 
 const WORKSPACE_EVENT_FIXTURES = [
+  { type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED },
   RESOURCE_UPDATED_EVENT,
   RESOURCE_DELETED_EVENT,
   RESOURCES_CHANGED_EVENT,
@@ -265,6 +267,20 @@ describe("user realtime events", () => {
       }),
     ).toBeNull();
     expect(parseWorkspaceRealtimeEvent(event)).toBeNull();
+  });
+
+  test("the timers event carries no timer and reads the timers only", () => {
+    const event = timersChangedRealtimeEvent();
+
+    expect(parseUserRealtimeEvent(event)).toEqual(event);
+    expect(
+      parseUserRealtimeEvent({
+        type: REALTIME_EVENT_TYPE.TIMERS_CHANGED,
+        data: { description: "Draft the reply" },
+      }),
+    ).toBeNull();
+    expect(parseWorkspaceRealtimeEvent(event)).toBeNull();
+    expect(USER_EVENT_READS[event.type]).toEqual([USER_EVENT_READ.TIMERS]);
   });
 
   test("a runs change reads the chats again, since an ended run makes its chat unread", () => {

@@ -9,6 +9,11 @@
       "unknown": "Sin determinar"
     },
     "backToList": "Volver a correspondencia",
+    "courtPortal": {
+      "details": "Pega los datos de una notificación. Se guardarán en un archivo de texto junto con el acuse EPOK y los adjuntos que elijas.",
+      "invalid": "Incluye un solo Identyfikator y una sola Sygnatura en líneas separadas, con un máximo de {limit, number} caracteres en total.",
+      "upload": "Elegir archivos y subirlos"
+    },
     "createAddress": "Crear dirección",
     "dataBox": {
       "acceptedAt": "Notificado",
@@ -55,6 +60,7 @@
     "forwardedBy": "Reenviado por <address>{sender}</address>",
     "forwardedByAuthenticated": "Reenviado por <address>{sender}</address> · autenticado",
     "inboundNotConfigured": "El correo entrante no está configurado. Pida al administrador que configure el dominio de correo entrante.",
+    "invalidDeliveryArchive": "Elige un ZIP legible de e-Doręczenia con un mensaje PPSA-E en PDF, de hasta {size, number} MB y {entries, number} elementos.",
     "markHandled": "Marcar como tramitado",
     "markNew": "Marcar como nuevo",
     "noAddress": "No hay ninguna dirección de correo activa.",
@@ -136,6 +142,10 @@
     "bcc": "Cco",
     "bodyTitle": "Cuerpo del correo",
     "cc": "Copia",
+    "filingInvalid": "El correo no se añadió a Correspondencia porque no se pudo leer.",
+    "filingLimit": "El correo supera el límite de tamaño o de destinatarios de Correspondencia.",
+    "filingNoSender": "El correo no se añadió a Correspondencia porque no tiene remitente.",
+    "filingUnauthorized": "El correo no se añadió a Correspondencia porque no se pudieron verificar los permisos de quien lo subió.",
     "from": "Remitente",
     "hideQuotedHistory": "Ocultar mensajes anteriores",
     "hideSignature": "Ocultar firma",
@@ -342,7 +352,6 @@
         "warn": "Preguntar si otras personas pueden abrir el asunto"
       },
       "description": "Los miembros conectan su propia cuenta de Microsoft e importan archivos a los asuntos. stella solo lee lo que cada miembro puede abrir en Microsoft 365.",
-      "disableConfirm": "Desactivar",
       "disableDescription": "Se eliminará la conexión de Microsoft de todos los miembros y se borrará su inicio de sesión almacenado. Los documentos ya importados permanecen en sus asuntos. Los miembros tendrán que volver a conectarse si vuelves a activar la función.",
       "disableInputLabel": "Escribe {confirmation} para desactivarlo",
       "disableTitle": "¿Desactivar SharePoint y OneDrive?",
@@ -710,9 +719,11 @@
     "duplicateMatter": "Duplicar asunto",
     "duplicateMatterDescription": "Duplicarás el asunto, su nombre, cliente, miembros del equipo, partes y vistas.",
     "duplicateMatterWithContentDescription": "Duplicarás el asunto, su nombre, cliente, miembros del equipo, partes, vistas y contenido.",
+    "duplicateUnconfirmed": "Es posible que el asunto aún se esté copiando. Consulta tu lista de asuntos en unos minutos antes de volver a duplicarlo.",
     "duplicateWithContent": "Duplicar con contenido",
     "duplicatingRow": "Duplicando la fila…",
     "duplicatingWorkspace": "Duplicando asunto",
+    "duplicatingWorkspaceDescription": "Puede tardar varios minutos si el asunto tiene muchos archivos. Puedes seguir trabajando.",
     "emptyArchivedMatters": "No hay asuntos archivados",
     "emptyDocuments": {
       "description": "Suba documentos para habilitar la extracción de tablas, la organización de documentos, la edición en el navegador y la búsqueda en este asunto.",
@@ -980,6 +991,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# carpeta vacía para eliminar} other {# carpetas vacías para eliminar} many {# carpetas vacías para eliminar}}",
       "expandFolder": "Expandir carpeta",
       "failed": "Error al organizar",
+      "foldersKept": "Se han conservado las carpetas que ya no están vacías: {folders}",
       "generateAi": "Generar sugerencias de IA",
       "generating": "Generando sugerencias de IA…",
       "instructionsEmpty": "Sin instrucciones personalizadas",
@@ -1497,6 +1509,7 @@
       "exportDocxPlain": "Exportar DOCX (tabla simple)",
       "exportDocxTemplate": "Exportar DOCX desde una plantilla…",
       "exportFailed": "Error al exportar",
+      "exportRowsChanged": "Las filas cambiaron durante la exportación. Actualiza la vista y vuelve a intentarlo.",
       "exportTable": "Exportar tabla",
       "exportXlsx": "Exportar XLSX",
       "filter": "Filtrar",

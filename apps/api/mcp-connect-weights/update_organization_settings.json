@@ -1,0 +1,9 @@
+{
+  "name": "update_organization_settings",
+  "nameChars": 28,
+  "descriptionChars": 163,
+  "inputSchemaChars": 1223,
+  "totalChars": 1414,
+  "estimatedTokens": 574,
+  "modelVisibleTokens": 574
+}

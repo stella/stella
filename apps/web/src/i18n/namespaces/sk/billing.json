@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Zálohové faktúry",
+      "changed": "Sumy sa zmenili. Pred stiahnutím skontrolujte aktualizovaný prehľad.",
+      "download": "Stiahnuť ZIP",
+      "fallback": "Pri dokladoch bez dátumu dodania sa použije dátum vystavenia.",
+      "large": "Prehľad je príliš veľký. Exportujte jednotlivé spisy zvlášť.",
+      "noImport": "Bez importu do účtovníctva",
+      "outstanding": "Zostáva uhradiť za tieto doklady",
+      "received": "Prijaté platby",
+      "refunded": "Vrátené",
+      "scope": "Všetky dostupné spisy. Platby a vratky sa riadia vlastným dátumom.",
+      "title": "Mesačné podklady pre účtovníka",
+      "unsupported": "Niektoré doklady nemožno importovať v tomto formáte. Stiahnite podklady bez importu do účtovníctva."
+    },
     "addEntry": "Pridať záznam",
     "amount": "Čiastka",
     "amountMustBePositive": "Suma musí byť vyššia ako nula",
@@ -145,6 +159,7 @@
       "issueFailed": "Koncept sa uložil, ale faktúru sa nepodarilo vystaviť.",
       "issueInvoice": "Vystaviť faktúru",
       "issuedTitle": "Faktúra {number} vystavená",
+      "issuedWithoutNumberTitle": "Faktúra vystavená",
       "lines": "Riadky faktúry",
       "loggedHours": "zapísané {hours} h",
       "noCharge": "Bez úhrady",
@@ -335,6 +350,7 @@
         "notDelivered": "Nedoručené na {addresses}",
         "notOpened": "Zatiaľ neotvorené",
         "opened": "Otvorené {date}",
+        "outcomeUnknown": "Nie je jasné, či bola faktúra odoslaná. Skôr než ju pošlete znova, overte si to u príjemcov alebo v prehľade odoslaní.",
         "recipients": "Príjemcovia",
         "recipientsHint": "Každú adresu na samostatný riadok alebo oddelené čiarkou, najviac {max, number}.",
         "recipientsInvalid": "Skontrolujte e-mailové adresy.",
@@ -351,6 +367,8 @@
         "sentPartial": "Faktúra odoslaná, ale na tieto adresy ju nebolo možné doručiť: {addresses}",
         "title": "Odoslať faktúru {number}"
       },
+      "statusOutOfDate": "Zmena prebehla, ale táto stránka nie je aktuálna",
+      "statusUnconfirmed": "Stav faktúry sa nepodarilo overiť",
       "statuses": {
         "draft": "Koncept",
         "finalized": "Finalizovaná",
@@ -402,17 +420,21 @@
       "title": "Číselné rady"
     },
     "quickEntry": {
+      "editWindowLimit": "Čas možno zaznamenať najviac {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} spätne, najskôr k dátumu {date}. So starším dátumom sa obráťte na správcu.",
       "entrySaved": "Časový záznam uložený",
       "expenseSaved": "Výdavok uložený",
       "expenseTitle": "Pridať výdavok",
       "futureDate": "Vyberte dnešný alebo skorší dátum.",
       "invalidDate": "Vyberte platný dátum práce.",
+      "lockedThroughLimit": "Čas je uzamknutý do {date} vrátane. Vyberte neskorší dátum.",
       "minimumUnit": "Čas sa zaokrúhľuje nahor na minimálnu účtovaciu jednotku.",
       "narrativeRequired": "Pred uložením času pridajte popis.",
-      "outsideEditWindow": "Tento dátum je mimo lehoty na úpravy.",
+      "outsideEditWindow": "Tento dátum je mimo lehoty na úpravy. O zmenu požiadajte správcu.",
       "periodLocked": "Tento mesiac je uzamknutý.",
       "positiveDurationRequired": "Zadajte trvanie väčšie ako nula.",
       "rateReadFailed": "Pred uložením skúste znova načítať fakturačnú sadzbu.",
+      "recordedInLockedPeriod": "Tento mesiac je uzamknutý. Požiadajte správcu o jeho odomknutie.",
+      "recordedOutsideWindow": "Záznam je starší ako {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}}, preto ho nemôžete upraviť ani presunúť na iný deň. Požiadajte o to správcu.",
       "saveAndAddExpense": "Uložiť a pridať výdavok",
       "saveAndNew": "Uložiť a pridať ďalší",
       "viewDay": "Zobraziť deň"
@@ -448,13 +470,10 @@
       "override": "Prepísať",
       "perHour": "/hod",
       "rateCard": "Sadzobník",
-      "rateCardNoLongerAvailable": "Tento sadzobník už nie je dostupný. Vráťte sa späť a vyberte iný sadzobník.",
       "rateCardSectionDescription": "Sadzby pre spisy bez vlastnej tabuľky sadzieb a fakturačné kódy, ktoré môže použiť každý spis.",
       "rateCards": "Sadzobníky",
       "rateCount": "{count, plural, one {# sadzba} few {# sadzby} other {# sadzieb} many {# sadzby}}",
-      "rateEntries": "Záznamy sadzieb",
       "rateResolved": "Sadzba určená",
-      "rateTableNoLongerAvailable": "Táto tabuľka sadzieb už nie je dostupná. Vráťte sa späť a vyberte inú tabuľku.",
       "rateTables": "Tabuľky sadzieb",
       "rates": "Sadzby",
       "setAsDefault": "Nastaviť ako predvolenú",
@@ -464,6 +483,18 @@
         "organization": "Zo sadzobníka tímu"
       },
       "tableNamePlaceholder": "napr. Štandard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Stornovať záznam o vratke? Suma bude opäť vedená ako nevrátená.",
+      "date": "Dátum vrátenia",
+      "empty": "Zatiaľ žiadne vratky",
+      "record": "Zaznamenať vratku",
+      "summary": "Vrátené {amount}",
+      "title": "Vratky",
+      "unavailable": "Skontrolujte, či dátum vratky nepredchádza vystaveniu dobropisu a suma nepresahuje zostatok na vrátenie.",
+      "unconfirmed": "Pred ďalším pokusom skontrolujte históriu vratiek. Vratka už môže byť zaznamenaná.",
+      "void": "Stornovať vratku",
+      "voidFirst": "Pred stornovaním platby stornujte súvisiace záznamy o vratkách."
     },
     "revertToDraft": "Vrátiť do konceptu",
     "savedNarratives": {
@@ -543,9 +574,6 @@
       "privacyNote": "Vidíte ich len vy. Nič sa nezaznamená, kým návrh neprijmete.",
       "title": "Návrhy z vašej aktivity",
       "unnamedRecord": "Záznam v spise"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Vyberte dátum, pre ktorý možno pridať nové časové záznamy."
     },
     "timeEntry": {
       "checkRate": "Skontrolujte hodinovú sadzbu a menu."

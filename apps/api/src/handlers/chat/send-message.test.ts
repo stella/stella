@@ -76,7 +76,10 @@ import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-conte
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  asTestConnectorTools,
+  asTestRaw,
+} from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import type {
@@ -128,7 +131,7 @@ const loadExternalMcpToolsForUserMock = mock(async () => {
       closeClients: close,
       sourceTools: {},
     }),
-    tools: {},
+    tools: asTestConnectorTools({}),
   };
 });
 const realRollbackUnpersistedChatSideEffects =
@@ -1616,7 +1619,7 @@ describe("send message disconnect handling", () => {
               closeClients: close,
               sourceTools: {},
             }),
-            tools: {},
+            tools: asTestConnectorTools({}),
           };
         });
         const streamResponse = mock(streamChat);

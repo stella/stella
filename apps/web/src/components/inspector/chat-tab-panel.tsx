@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 /**
  * Inspector chat tab — full-fat chat surface backed by the same
  * `/chat` endpoint, persistence layer, and `useChat` runtime as the
@@ -17,6 +17,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
  */
 
 import {
+  usePrefetchQuery,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -75,12 +76,14 @@ import {
 } from "@/components/chat/docked-composer";
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import {
   boundLegalDocumentLabel,
   chatContextLabel,
   chatTabHeaderLabel,
 } from "@/components/inspector/chat-context-label.logic";
+import { ChatDraftSkillNote } from "@/components/inspector/chat-draft-skill-note";
 import { useDecisionChatPrompts } from "@/components/inspector/decision-chat-prompts";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
@@ -92,6 +95,7 @@ import type { ChatTab } from "@/components/inspector/inspector-tabs-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { dockNewChatArgs } from "@/components/inspector/new-chat-scope";
+import { useDockedComposerFocus } from "@/components/inspector/use-docked-composer-focus";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import {
   AIUnavailableDialogTrigger,
@@ -99,6 +103,13 @@ import {
 } from "@/components/require-ai-key";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
+import {
+  type ChatSendDestination,
+  THREAD_MESSAGE,
+} from "@/features/chat/chat-question-reply";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
+import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
@@ -115,6 +126,7 @@ import {
 import {
   chatThreadOptions,
   chatThreadTitleOptions,
+  localRunnersOptions,
 } from "@/features/chat/queries";
 import {
   claimQueuedChatSend,
@@ -122,6 +134,7 @@ import {
   settleQueuedChatSend,
   subscribeQueuedChatSend,
 } from "@/features/chat/queued-chat-sends";
+import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import {
   useMakeSkillFromChat,
   useSaveDraftedSkill,
@@ -160,6 +173,8 @@ type ChatTabPanelProps = {
   onLabelContextMenu: (details: ContextMenuSurfaceOpenEvent) => void;
 };
 
+type SuggestedSkillPrompts = ReturnType<typeof offeredSuggestedSkills>;
+
 const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
   tab.workspaceId === undefined
     ? { scope: "global", threadId: tab.id }
@@ -169,11 +184,32 @@ const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
         workspaceId: tab.workspaceId,
       };
 
-export const ChatTabPanel = ({
+/**
+ * A chat tab: its shell until the messages are in, then the whole chat. Both
+ * offer the same skills, read here: a read of the shell's own would stop with
+ * the shell and start again in the chat.
+ */
+export const ChatTabPanel = (props: ChatTabPanelProps) => {
+  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
+  return (
+    // A boundary of its own, so the thread read of a new tab does not reach
+    // the route's pending view.
+    <Suspense
+      fallback={
+        <ChatTabPanelShell suggestedSkills={suggestedSkills} tab={props.tab} />
+      }
+    >
+      <LoadedChatTabPanel {...props} suggestedSkills={suggestedSkills} />
+    </Suspense>
+  );
+};
+
+const LoadedChatTabPanel = ({
   tab,
   onClose,
   onLabelContextMenu,
-}: ChatTabPanelProps) => {
+  suggestedSkills,
+}: ChatTabPanelProps & { suggestedSkills: SuggestedSkillPrompts }) => {
   // The inspector pane mounts under a workspace route, but the
   // *thread* itself can be either workspace-scoped (chat lives
   // under a matter) or global (chat lives at /chat/$threadId).
@@ -200,7 +236,6 @@ export const ChatTabPanel = ({
           readDocumentKey: getTabLegalKey,
         });
   const tabActiveSkill = tab.activeSkill;
-  const skillLabel = useSkillLabel();
   const getActiveSkill = useLatestCallback(() => tabActiveSkill);
   const t = useTranslations();
   const capturePromptSubmitError = useCallback(
@@ -230,7 +265,7 @@ export const ChatTabPanel = ({
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const composerPlaceholder = useChatComposerPlaceholder(
     tab,
     activeOrganizationId,
@@ -277,6 +312,16 @@ export const ChatTabPanel = ({
     key: threadRef,
     context: chatThreadContext,
   });
+  // The composer and the session read these once the messages are in; asked
+  // for here, they load beside the messages instead of a round later.
+  usePrefetchQuery(localRunnersOptions(activeOrganizationId));
+  usePrefetchQuery(
+    chatToolGrantsOptions({
+      activeOrganizationId,
+      threadId: threadRef.threadId,
+      userId,
+    }),
+  );
   const { data } = useSuspenseQuery(threadQueryOptions);
   // The same model menu and Run on choice the chat page offers. The target
   // is read at send time; the cache key never depends on it, so the runtime
@@ -295,6 +340,7 @@ export const ChatTabPanel = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
 
   const {
     activitySession,
@@ -306,11 +352,12 @@ export const ChatTabPanel = ({
     isLoadingOlder,
     loadOlderError,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     continuePausedTurn,
     resendLatestMessage,
     sendMessage,
-    sendIntentOf,
+    sendDestinationOf,
     queue,
     stop,
     stopPending,
@@ -332,6 +379,7 @@ export const ChatTabPanel = ({
     resolveSecretTarget,
     secretAvailabilityKey,
     handleAskUserSubmit,
+    messageAnswers,
     handleAskUserEditAndRerun,
     startUserMessageEdit,
     holdQueueForMessageEdit,
@@ -367,9 +415,11 @@ export const ChatTabPanel = ({
   });
   const handlePromptSubmit = useLatestCallback(
     async ({
+      destination,
       prompt,
       files,
     }: {
+      destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
@@ -390,7 +440,7 @@ export const ChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value);
+        return await sendMessage(message.value, destination);
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -413,11 +463,20 @@ export const ChatTabPanel = ({
   // attachments come from the same provider as the right-panel
   // chat. Thread ref is shared with `chatThreadOptions` above so
   // drafts persist across tab close/open.
+  const { placeholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    composerPlaceholder,
+  );
   const editorController = useChatEditor({
-    placeholder: composerPlaceholder,
+    placeholder,
     threadRef,
   });
-  const focusComposer = editorController.focus;
+  useDockedComposerFocus({
+    controller: editorController,
+    conversation: messages.length > 0 || isGenerating ? "started" : "empty",
+    tabId: tab.id,
+  });
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
       ensureAIAvailable,
@@ -429,21 +488,6 @@ export const ChatTabPanel = ({
     await resendLatestMessage({ sendMode: CHAT_SEND_MODE.rawOverride });
   });
 
-  useExternalSyncEffect(() => {
-    if (messages.length > 0 || isGenerating) {
-      return undefined;
-    }
-
-    const timer = window.setTimeout(() => {
-      focusComposer();
-    }, 0);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [focusComposer, isGenerating, messages.length, tab.id]);
-
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
   // A chat about a decision opens on the questions a judgment answers. The
   // suggested skills are the reader's own drafting and review skills, which are
   // about a document they are writing, not one a court handed down.
@@ -617,6 +661,7 @@ export const ChatTabPanel = ({
         return;
       }
       const outcome = await handlePromptSubmit({
+        destination: THREAD_MESSAGE,
         prompt: queuedHtml,
         files: [],
       });
@@ -653,7 +698,11 @@ export const ChatTabPanel = ({
             return;
           }
           leave();
-          resetChatTabId(tab.id, createChatThreadId());
+          const freshThreadId = createChatThreadId();
+          resetChatTabId(tab.id, freshThreadId);
+          useInspectorCommandStore
+            .getState()
+            .requestComposerFocus(freshThreadId);
           editorController.setContent(composerText(""));
         },
         "rename-chat": (args) => {
@@ -687,10 +736,9 @@ export const ChatTabPanel = ({
       // their computer opens stella desktop when none is connected. A queued
       // question sent on mount is no gesture, so it never opens it.
       if (!handledReserved) {
-        composerModels.openDesktopForSend(
-          sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
-        );
-        return await handlePromptSubmit({ prompt, files });
+        const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
+        composerModels.openDesktopForSend(destination.intent);
+        return await handlePromptSubmit({ destination, prompt, files });
       }
 
       const newThreadMessage = newThreadMessages.at(0);
@@ -748,7 +796,9 @@ export const ChatTabPanel = ({
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -767,7 +817,9 @@ export const ChatTabPanel = ({
     }),
     [
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -828,17 +880,14 @@ export const ChatTabPanel = ({
           }}
           tab={tab}
         >
+          <ChatDraftSkillNote skill={tabActiveSkill} />
           <Conversation className="min-h-0 flex-1">
             {/* Bottom padding keeps the last messages readable above the
                 floating composer block (veil + pill + status row). */}
             <ConversationContent className="gap-3 pb-32">
               {messages.length === 0 && !isGenerating && !error ? (
                 <ChatEmptyState
-                  activeSkillName={
-                    tabActiveSkill === undefined
-                      ? undefined
-                      : skillLabel(tabActiveSkill)
-                  }
+                  activeSkill={tabActiveSkill}
                   onSelectPrompt={handleSelectPrompt}
                   prompts={emptyStatePrompts}
                 />
@@ -855,9 +904,10 @@ export const ChatTabPanel = ({
                       );
                       detached(
                         editorController.submit(async (draft) => {
-                          composerModels.openDesktopForSend(
-                            sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
+                          const destination = sendDestinationOf(
+                            CHAT_MEMBER_SEND_ACTION.send,
                           );
+                          composerModels.openDesktopForSend(destination.intent);
                           if (!(await ensureAIAvailable())) {
                             return CHAT_SEND_KEPT;
                           }
@@ -869,7 +919,7 @@ export const ChatTabPanel = ({
                             );
                             return CHAT_SEND_KEPT;
                           }
-                          return await sendMessage(message.value);
+                          return await sendMessage(message.value, destination);
                         }),
                         "chat-tab-panel.submit",
                       );
@@ -881,6 +931,7 @@ export const ChatTabPanel = ({
                   answerRewriteAvailability={
                     data.usedAnonymization ? "anonymized" : "available"
                   }
+                  threadAnonymization={threadAnonymization}
                   branchSource={{
                     contextMatterIds: tab.contextMatterIds,
                     threadRef,
@@ -933,7 +984,7 @@ export const ChatTabPanel = ({
             editorController={editorController}
             emptyPlaceholder={
               <PromptBarPlaceholderContent>
-                {composerPlaceholder}
+                {placeholder}
               </PromptBarPlaceholderContent>
             }
             layout="standalone"
@@ -1022,30 +1073,39 @@ const useChatComposerPlaceholder = (
     matterNames,
     tabLabel: tab.label,
   });
+  if (tab.activeSkill?.skillName === SKILL_BUILDER_SKILL_NAME) {
+    return t("chat.describeWork");
+  }
   return context === undefined
     ? t("chat.placeholder")
     : t("chat.contextPlaceholder", { context });
 };
 
 type ChatEmptyStateProps = {
-  activeSkillName?: string | undefined;
+  activeSkill: ChatTab["activeSkill"];
   prompts: readonly PromptSuggestion[];
   onSelectPrompt: (prompt: PromptSuggestion) => void;
 };
 
 const ChatEmptyState = ({
-  activeSkillName,
+  activeSkill,
   prompts,
   onSelectPrompt,
 }: ChatEmptyStateProps) => (
   <div className="m-auto flex flex-col items-center gap-4 px-6 py-12 text-center">
-    <StellaMark className="text-foreground size-10" />
-    {activeSkillName !== undefined ? (
-      <p className="text-foreground text-base font-medium">{activeSkillName}</p>
-    ) : null}
-    {prompts.length > 0 ? (
-      <PromptSuggestions onSelect={onSelectPrompt} prompts={prompts} />
-    ) : null}
+    {activeSkill === undefined ? (
+      <>
+        <StellaMark className="text-foreground size-10" />
+        {prompts.length > 0 ? (
+          <PromptSuggestions onSelect={onSelectPrompt} prompts={prompts} />
+        ) : null}
+      </>
+    ) : (
+      <ChatActiveSkillIntro
+        onSelectPrompt={onSelectPrompt}
+        skill={activeSkill}
+      />
+    )}
   </div>
 );
 
@@ -1187,9 +1247,13 @@ const PromptBarPlaceholder = ({ tab }: { tab: ChatTab }) => {
  * interface immediately and the data hydrates a frame later, no
  * spinner flash, no layout shift.
  */
-export const ChatTabPanelShell = ({ tab }: { tab: ChatTab }) => {
-  const skillLabel = useSkillLabel();
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
+const ChatTabPanelShell = ({
+  suggestedSkills,
+  tab,
+}: {
+  suggestedSkills: SuggestedSkillPrompts;
+  tab: ChatTab;
+}) => {
   const decisionPrompts = useDecisionChatPrompts(tab.activeLegalKey);
   const threadRef = chatTabThreadRef(tab);
   return (
@@ -1210,11 +1274,7 @@ export const ChatTabPanelShell = ({ tab }: { tab: ChatTab }) => {
       <Conversation className="min-h-0 flex-1">
         <ConversationContent className="gap-3 pb-32">
           <ChatEmptyState
-            activeSkillName={
-              tab.activeSkill === undefined
-                ? undefined
-                : skillLabel(tab.activeSkill)
-            }
+            activeSkill={tab.activeSkill}
             onSelectPrompt={noop}
             prompts={
               tab.activeSkill !== undefined

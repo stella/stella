@@ -1,0 +1,9 @@
+{
+  "name": "search_guidance",
+  "nameChars": 15,
+  "descriptionChars": 661,
+  "inputSchemaChars": 1776,
+  "totalChars": 2452,
+  "estimatedTokens": 966,
+  "modelVisibleTokens": 966
+}

@@ -46,6 +46,8 @@ type MyWeekDayProps = SuggestionActions & {
   busyFingerprints: ReadonlySet<string>;
   canDecide: boolean;
   canEdit: boolean;
+  /** Why time cannot be logged on the day; null when it can. */
+  logTimeRefusal: string | null;
   /** Per-entry notes from the last submission, by entry id. */
   notes: ReadonlyMap<string, string>;
   onEditEntry: (entry: MyTimeEntry) => void;
@@ -60,11 +62,15 @@ const isEditableDraft = (entry: MyTimeEntry) =>
 const DaySuggestions = ({
   suggestions,
   busyFingerprints,
+  logTimeRefusal,
   onAccept,
   onEdit,
   onDismiss,
 }: SuggestionActions &
-  Pick<MyWeekDayProps, "suggestions" | "busyFingerprints">) => {
+  Pick<
+    MyWeekDayProps,
+    "suggestions" | "busyFingerprints" | "logTimeRefusal"
+  >) => {
   const t = useTranslations("billing.suggestions");
   return (
     <section
@@ -79,6 +85,7 @@ const DaySuggestions = ({
         {suggestions.flatMap(({ matter, items }) =>
           items.map((suggestion) => (
             <TimeSuggestionRow
+              acceptRefusal={logTimeRefusal}
               busy={busyFingerprints.has(suggestion.fingerprint)}
               key={suggestion.fingerprint}
               matterName={matter.name}
@@ -185,6 +192,7 @@ export const MyWeekDay = ({
   busyFingerprints,
   canDecide,
   canEdit,
+  logTimeRefusal,
   notes,
   onEditEntry,
   onCreate,
@@ -203,6 +211,7 @@ export const MyWeekDay = ({
       {pending && (
         <DaySuggestions
           busyFingerprints={busyFingerprints}
+          logTimeRefusal={logTimeRefusal}
           suggestions={suggestions}
           {...actions}
         />
@@ -224,7 +233,12 @@ export const MyWeekDay = ({
         <div className="text-muted-foreground flex flex-col items-center gap-3 rounded-lg border border-dashed py-8 text-center text-sm">
           <p>{entries.length === 0 ? t("noActivity") : t("allLogged")}</p>
           {entries.length === 0 && canDecide && (
-            <Button onClick={onCreate} variant="outline">
+            <Button
+              disabled={logTimeRefusal !== null}
+              disabledReason={logTimeRefusal}
+              onClick={onCreate}
+              variant="outline"
+            >
               {tCommon("logTime")}
             </Button>
           )}

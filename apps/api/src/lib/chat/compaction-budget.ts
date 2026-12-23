@@ -1,14 +1,16 @@
+import { getContextWindowTokens } from "@stll/ai-catalog";
 /**
  * Per-thread compaction budget: resolves the chat model the next send would
  * use, maps it through the catalog's documented context window, and derives
- * the compaction trigger plus the proportionally-scaled preserved tail.
+ * the compaction trigger plus the proportionally-scaled preserved tail. A
+ * run's steps take the same budget from the model that serves them.
  *
  * Kept out of the chat slice so the background compactor resolves a thread's
  * budget the same way its sends do. Used by the send path (to gate
  * checkpointing), the read path (to size the context meter), and the compactor,
  * so a thread's meter denominator matches the trigger its next send applies.
  */
-import { getContextWindowTokens } from "@stll/ai-catalog";
+import { minOf } from "@stll/collections";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -45,6 +47,45 @@ type ResolveChatCompactionBudgetOptions = {
   modelTier: ManagedModelTier;
 };
 
+const budgetForWindow = (
+  contextWindowTokens: number | undefined,
+): ChatCompactionBudget => {
+  const triggerTokens = resolveCompactionTriggerTokens(contextWindowTokens);
+  return {
+    triggerTokens,
+    preserveTokens: resolvePreserveTokensForTrigger(triggerTokens),
+  };
+};
+
+type RunCompactionBudgetOptions = {
+  /** Every model that reads the history: the one serving the run, and the one
+   *  that summarizes it. The smallest window sets the budget. */
+  models: readonly [RunModel, ...RunModel[]];
+  orgAIConfig: OrgAIConfig | null;
+  /** The estimated size of the system prompt and tools. */
+  promptTokens: number;
+};
+
+type RunModel = { modelId: string; provider: TanStackTextProvider };
+
+/**
+ * The budget of a run whose models and prompt are known. The trigger weighs
+ * messages alone, so the history shares what the system prompt and tools
+ * leave of the window.
+ */
+export const compactionBudgetForRun = ({
+  models,
+  orgAIConfig,
+  promptTokens,
+}: RunCompactionBudgetOptions): ChatCompactionBudget =>
+  budgetForWindow(
+    minOf(
+      models.map(({ modelId, provider }) =>
+        modelContextWindowTokens({ provider, modelId, orgConfig: orgAIConfig }),
+      ),
+    ) - promptTokens,
+  );
+
 /**
  * Trigger + preserve budget for a thread, keyed off the resolved chat model's
  * context window. Never throws: an unconfigured/unsupported chat model degrades
@@ -52,15 +93,8 @@ type ResolveChatCompactionBudgetOptions = {
  */
 export const resolveChatCompactionBudget = (
   options: ResolveChatCompactionBudgetOptions,
-): ChatCompactionBudget => {
-  const triggerTokens = resolveCompactionTriggerTokens(
-    resolveChatContextWindowTokens(options),
-  );
-  return {
-    triggerTokens,
-    preserveTokens: resolvePreserveTokensForTrigger(triggerTokens),
-  };
-};
+): ChatCompactionBudget =>
+  budgetForWindow(resolveChatContextWindowTokens(options));
 
 const resolveChatContextWindowTokens = (
   options: ResolveChatCompactionBudgetOptions,

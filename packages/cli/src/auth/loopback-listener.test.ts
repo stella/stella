@@ -37,6 +37,7 @@ describe("startLoopbackListener", () => {
       expect(callback).toEqual({
         code: "abc123",
         kind: "success",
+        organizationName: null,
         state: "xyz789",
       });
       await listener.finish({ kind: "signed_in" });
@@ -157,6 +158,7 @@ describe("browser sign-in completion", () => {
       expect(await listener.waitForCallback(1000)).toEqual({
         kind: "success",
         code: "authorization-code",
+        organizationName,
         state: "expected-state",
       });
       await listener.finish({
@@ -327,6 +329,7 @@ describe("the browser waits for the terminal's outcome", () => {
       expect(await listener.waitForCallback(1000)).toEqual({
         code: "authorization-code",
         kind: "success",
+        organizationName: null,
         state: "expected-state",
       });
       // The code is in the terminal's hands; the browser has no page yet.

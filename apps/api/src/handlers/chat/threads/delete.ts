@@ -9,16 +9,16 @@ import {
   userFiles,
 } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
-import {
-  ownerOnlyChatThreadError,
-  sharedWithReaderPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import {
+  ownerOnlyChatThreadError,
+  sharedWithReaderPredicate,
+} from "@/api/lib/chat/thread-access";
 import { lockThreadStoredContentTransitionOnTx } from "@/api/lib/chat/thread-stored-content-egress";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
@@ -140,7 +140,6 @@ const deleteThread = createSafeRootHandler(
                 .where(
                   and(
                     eq(userFiles.threadId, params.threadId),
-                    eq(userFiles.userId, user.id),
                     cursor === null ? undefined : gt(userFiles.id, cursor),
                   ),
                 )

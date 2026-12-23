@@ -10,6 +10,7 @@ import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-wo
 import { buildChatWriteTools } from "@/api/handlers/chat/tools/registry-write-tools";
 import { checkDemoAccountAccess } from "@/api/lib/auth/demo-account-policy";
 import { toSafeId } from "@/api/lib/branded-types";
+import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import {
@@ -162,7 +163,7 @@ const noopScopedDb: ScopedDb = async (run) => await run(transactionDouble({}));
 const chatWriteTools = (
   role: MemberRole,
   currentRole: MemberRole | null = role,
-) => {
+): ChatToolMap => {
   const featureAccessSnapshot = enrolledTimeBillingSnapshot({
     organizationId: "org_1",
     userId: "user_1",

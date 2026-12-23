@@ -69,6 +69,7 @@ import { folioCollabRoute } from "@/api/handlers/folio-collab/routes";
 import { healthRoute } from "@/api/handlers/health/routes";
 import { hostedUsageWebhookRoute } from "@/api/handlers/hosted-usage-webhook/routes";
 import { invoiceLinksRoute } from "@/api/handlers/invoice-links/routes";
+import { invoiceReportsRoute } from "@/api/handlers/invoice-reports/routes";
 import { invoicesRoute } from "@/api/handlers/invoices/routes";
 import { legalReaderRoute } from "@/api/handlers/legal-reader/routes";
 import { legalResolveRoute } from "@/api/handlers/legal-resolve/routes";
@@ -106,6 +107,8 @@ import { searchRoute } from "@/api/handlers/search/routes";
 import { sellerProfilesRoute } from "@/api/handlers/seller-profiles/routes";
 import { sharepointRoute } from "@/api/handlers/sharepoint/routes";
 import { signalsRoute } from "@/api/handlers/signals/routes";
+import { skillBlindTestsRoute } from "@/api/handlers/skill-blind-tests/routes";
+import { skillBuildsRoute } from "@/api/handlers/skill-builds/routes";
 import { skillsRoute } from "@/api/handlers/skills/routes";
 import { smokeRoute } from "@/api/handlers/smoke/routes";
 import { softLawRoute } from "@/api/handlers/soft-law/routes";
@@ -266,6 +269,7 @@ export const apiRoutes = mount([
   internalTimeEntriesRoute,
   myTimeEntriesRoute,
   timeEntryReportRoute,
+  invoiceReportsRoute,
   conflictChecksRoute,
   memberTimeTargetsRoute,
   timeTimersRoute,
@@ -333,6 +337,8 @@ export const apiRoutes = mount([
           emailAIRoute,
           userFilesRoute,
           skillsRoute,
+          skillBlindTestsRoute,
+          skillBuildsRoute,
           viewTemplatesRoute,
           viewsRoute,
           entityViewsRoute,

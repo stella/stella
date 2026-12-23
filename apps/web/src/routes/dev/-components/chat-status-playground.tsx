@@ -273,11 +273,12 @@ export function ChatStatusPlayground() {
 
   const thread = (key: string, shown: Frame, showToolCalls: boolean) => (
     <ChatThreadMessages
+      threadAnonymization={{ status: "unknown" }}
       activitySession={activitySession}
       isGenerating={shown.isGenerating}
       key={key}
       messages={toMessages(shown)}
-      onAskUserSubmit={noop}
+      onAskUserSubmit={() => undefined}
       onCreateDocumentResolve={noop}
       onOpenCreatedDocument={noop}
       onResend={noop}

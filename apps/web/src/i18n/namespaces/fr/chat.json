@@ -196,6 +196,7 @@
       "deny": "Refuser",
       "externalMcpDescription": "Seules les informations nécessaires à cet appel d’outil seront envoyées.",
       "externalMcpQuestion": "stella peut-elle envoyer cette requête à {provider} ?",
+      "externalMcpToolQuestion": "stella peut-elle exécuter « {tool} » dans {provider} ?",
       "searchAllPastChatsDescription": "Cette recherche couvre aussi vos conversations liées à d’autres dossiers.",
       "searchAllPastChatsQuestion": "Rechercher dans toutes vos conversations ?",
       "uploadedDocumentPlaceholder": "(document importé)"
@@ -209,8 +210,10 @@
       "noAnswer": "Aucune réponse",
       "noOptionsSelected": "Aucune option n’est sélectionnée.",
       "placeholder": "Votre réponse",
+      "replyPlaceholder": "Répondez ou choisissez une option ci-dessus",
       "rerun": "Relancer à partir d'ici",
-      "submit": "Envoyer les réponses"
+      "submit": "Envoyer les réponses",
+      "waitsForOthers": "En attente de vos autres réponses"
     },
     "attachFile": "Joindre un fichier",
     "attachedImage": "Image jointe",
@@ -376,6 +379,7 @@
     "credentialSendDescription": "Envoyez-le uniquement si vous souhaitez partager cette valeur dans la conversation.",
     "credentialSendTitle": "Ce message peut contenir un identifiant",
     "deleteThread": "Supprimer la conversation",
+    "describeWork": "Décrivez le travail",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop sur votre ordinateur demande sur chaque site, même ceux que vous autorisez toujours, tant qu'il n'est pas mis à jour."
     },
@@ -506,6 +510,23 @@
       "sendKeepFiles": "Envoyer et garder les fichiers"
     },
     "localRun": {
+      "approvalAgentRemembers": "L’agent sur votre ordinateur décide de ce qu’il retient de cette réponse.",
+      "approvalAlsoAllows": "Autoriser cette action autorise aussi :",
+      "approvalAlsoAllowsInConversation": "L’autoriser dans la conversation autorise aussi, sans nouvelle demande :",
+      "approvalChangeAdd": "Créer le fichier",
+      "approvalChangeMove": "Déplacer le fichier",
+      "approvalChangeUpdate": "Modifier le fichier",
+      "approvalCommand": "Commande complète",
+      "approvalCommandShortened": "Seul le début de la commande est affiché.",
+      "approvalCommandShow": "Afficher la commande complète",
+      "approvalContentShow": "Afficher le contenu",
+      "approvalGrantFolder": "Tout le contenu du dossier",
+      "approvalGrantRule": "Toute action correspondant à la règle",
+      "approvalGrantTool": "Toute utilisation de l’outil",
+      "approvalLinesNotShown": "{count, plural, one {# ligne n’est pas affichée.} many {# lignes ne sont pas affichées.} other {# lignes ne sont pas affichées.}}",
+      "approvalMorePaths": "{count, plural, one {et # autre fichier} many {et # autres fichiers} other {et # autres fichiers}}",
+      "approvalPaths": "Fichiers et dossiers",
+      "approvalScopeUnknown": "On ne sait pas quels fichiers sont concernés ni ce que cela autorise d’autre.",
       "backgroundTasks": "{count, plural, one {# tâche en arrière-plan en cours} other {# tâches en arrière-plan en cours} many {# tâches en arrière-plan en cours}}",
       "desktopSettingsSteps": "Dans stella desktop sur votre ordinateur, ouvrez Paramètres › Général › Abonnements IA.",
       "errorActionsUnchecked": "L’agent de code de votre ordinateur n’a pas pu vérifier certaines de ses actions, elles n’ont donc pas été exécutées. Choisissez une autre option sous Autorisations pour qu’il vous les soumette, puis renvoyez votre message.",
@@ -538,6 +559,8 @@
       "limitResumeScheduled": "Reprendra automatiquement à partir du {time}.",
       "notices": {
         "agentNotice": "L’agent de code de votre ordinateur a signalé un problème et a poursuivi. Si la réponse vous semble anormale, vérifiez l’agent sur cet ordinateur ou renvoyez votre message.",
+        "approvalChanged": "L’agent de code de votre ordinateur a modifié une action après vous avoir demandé votre accord : celui-ci n’a donc pas été utilisé et l’action a été refusée. Redemandez-la si vous la souhaitez toujours.",
+        "approvalNotShown": "L’agent de code de votre ordinateur a demandé une action qui ne pouvait pas être affichée en entier : elle a donc été refusée. Demandez le travail par étapes plus petites.",
         "browserUnavailable": "Le navigateur n’a pas pu être lancé pour ce message : l’agent a donc travaillé sans lui.",
         "configWarning": "L’agent de code de votre ordinateur a signalé un problème dans ses propres réglages et a poursuivi. Si quelque chose vous semble anormal, vérifiez ses réglages sur cet ordinateur.",
         "recovered": "Le modèle a de nouveau répondu après une nouvelle tentative de l’agent de code de votre ordinateur.",
@@ -599,7 +622,7 @@
     },
     "makeSkill": {
       "command": "Créer une compétence à partir de cette conversation",
-      "drafted": "Le brouillon de la compétence est prêt. Relisez-le, puis activez-le.",
+      "drafted": "Le brouillon de la compétence est prêt. Relisez-le, puis publiez-le.",
       "drafting": "Préparation d'un brouillon de compétence à partir de cette conversation…",
       "emptyThread": "Envoyez d'abord un message, une compétence pourra ensuite être créée à partir de la conversation.",
       "failed": "Impossible de créer une compétence à partir de cette conversation",
@@ -636,7 +659,7 @@
     "memoryAttribution": {
       "forget": "Oublier",
       "referenced": "Référencée",
-      "title": "Mémoire utilisée dans cette réponse",
+      "title": "Mémoire consultée ou enregistrée pour cette réponse",
       "trigger": "Mémoire ({count})",
       "unavailable": "Cette mémoire n’est plus disponible."
     },
@@ -767,6 +790,16 @@
     "removeSuggestion": "(supprimer)",
     "renameThread": "Renommer la conversation",
     "renameUnavailableEmptyThread": "Envoyez d'abord un message, la conversation pourra ensuite être renommée.",
+    "replyKept": {
+      "answerUnconfirmed": "Votre réponse est peut-être arrivée. Vérifiez la conversation avant de la renvoyer.",
+      "messageRefused": "Vos choix ont été envoyés, mais pas votre message",
+      "messageUnconfirmed": "L’agent n’a peut-être pas reçu votre message. Vérifiez sa réponse avant de le renvoyer.",
+      "notSent": "Votre réponse n’a pas été envoyée. Réessayez.",
+      "partialNotTaken": "Cette version de stella desktop n’accepte que des réponses à toutes les questions à la fois. Mettez à jour stella desktop ou répondez à chaque question de la carte.",
+      "questionClosed": "Cette question n’est plus ouverte, votre réponse n’a donc pas été envoyée.",
+      "secretInCard": "Une carte demande une information secrète. Saisissez-la dans la carte ; votre message n’a pas été envoyé.",
+      "tooLong": "Votre message est trop long pour répondre à cette question. Raccourcissez-le, puis renvoyez-le."
+    },
     "requestSecret": {
       "checkingTarget": "Vérification des détails du connecteur…",
       "confirmReceiptOnly": "Confirmez que le connecteur doit recevoir uniquement un reçu.",
@@ -1124,6 +1157,7 @@
       "set_practice_jurisdictions": "Définir les juridictions d’exercice",
       "show_app": "Affichage de la vue interactive",
       "show_in_document": "Affichage dans le document",
+      "skill_build": "Mise à jour de la création de la compétence",
       "spawn_subagents": "Délégation à des sous-agents",
       "suggestChangesApplied": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}} ({skipped, plural, one {# ignorée} other {# ignorées} many {# ignorées}})",
@@ -1238,6 +1272,14 @@
     "deletedToast": "Mémoire supprimée",
     "empty": "Encore rien en mémoire.",
     "enterMemory": "Saisissez le texte à conserver en mémoire.",
+    "everywhere": {
+      "action": "Utiliser dans tous mes dossiers",
+      "alreadySaved": "La même note est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
+      "changed": "Cette note a changé entre-temps. Vérifiez-la, puis réessayez.",
+      "description": "L'assistant pourra utiliser cette note dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
+      "doneToast": "La note s'applique désormais à tous vos dossiers",
+      "title": "Utiliser cette note dans tous vos dossiers ?"
+    },
     "kinds": {
       "decision": "Décision",
       "instruction": "Instruction",
@@ -1249,6 +1291,7 @@
     },
     "pageTitle": "Mémoire",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Uniquement dans : {matters}",
     "restoredToast": "Mémoire restaurée",
     "searchEmpty": "Rien en mémoire ne correspond à « {query} ».",
     "searchPlaceholder": "Rechercher dans la mémoire…",
@@ -1268,7 +1311,7 @@
       "mine": "Mes notes"
     },
     "useInAnswers": "Utiliser la mémoire dans les réponses",
-    "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre.",
+    "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre, mais suit toujours les instructions de votre cabinet.",
     "views": {
       "archived": "Archivées"
     }
@@ -1280,6 +1323,7 @@
     "commentFromEarlierRevision": "Rédigé sur une révision antérieure",
     "comments": "Commentaires",
     "commentsEmpty": "Sélectionnez du texte pour le commenter.",
+    "exitFullScreen": "Quitter le plein écran",
     "namesFound": "Noms trouvés : {names}",
     "noNames": "Vérification terminée, aucun nom trouvé",
     "noRevisions": "Aucune révision pour l'instant",

@@ -7,11 +7,10 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
-import { entityCreateLocalInvalidationKeys } from "@/lib/workspaces/mutations/create-file-upload-payload.logic";
+import { invalidateCreatedEntities } from "@/lib/workspaces/mutations/create-file-upload-payload.logic";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
 import { legalListKeys } from "@/lib/workspaces/queries/legal-lists";
 import type { AvtWorkspaceView } from "@/lib/workspaces/view-layout";
-import { mergeLayout } from "@/lib/workspaces/view-layout";
 
 export const useLoadSampleCase = ({
   view,
@@ -48,18 +47,16 @@ export const useLoadSampleCase = ({
         openList: async (listId) =>
           await updateView.mutateAsync({
             viewId: view.id,
-            layout: mergeLayout(view.layout, { listId }),
+            layout: { type: "avt", listId },
           }),
       }),
     onSettled: async () => {
-      await Promise.all(
-        [
-          ...entityCreateLocalInvalidationKeys(workspaceId),
-          legalListKeys.all(workspaceId),
-        ].map(
-          async (queryKey) => await queryClient.invalidateQueries({ queryKey }),
-        ),
-      );
+      await Promise.all([
+        invalidateCreatedEntities(queryClient, workspaceId),
+        queryClient.invalidateQueries({
+          queryKey: legalListKeys.all(workspaceId),
+        }),
+      ]);
     },
     onError: (error) => {
       notifyUserError(error, t("avt.view.loadSampleFailed"));

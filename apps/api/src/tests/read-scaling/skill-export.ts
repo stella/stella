@@ -9,6 +9,8 @@ import archiveResources from "@/api/handlers/skills/resources/archive";
 import applyChanges from "@/api/handlers/skills/resources/changes/create";
 import downloadResource from "@/api/handlers/skills/resources/download";
 import { isHttpStatusResponse } from "@/api/http/status";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
+import type { SkillUse } from "@/api/lib/agent-skills/skill-publication";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
@@ -23,7 +25,7 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 export const seedSkillExportScaling = async (
   db: GatedTestDb,
   size: number,
-  updatedAt?: Date,
+  { updatedAt, use }: { updatedAt?: Date; use?: SkillUse } = {},
 ) => {
   const organizationId = mintAuthProviderId<"organization">();
   const userId = mintAuthProviderId<"user">();
@@ -70,7 +72,7 @@ export const seedSkillExportScaling = async (
       role: "member",
       createdAt: new Date(),
     });
-    const expectedUpdatedAt = await scopedDb(async (tx) => {
+    const expectedCopyVersion = await scopedDb(async (tx) => {
       const [created] = await tx
         .insert(agentSkills)
         .values({
@@ -85,9 +87,10 @@ export const seedSkillExportScaling = async (
           scope: "private",
           slug: "export-scaling",
           updatedAt,
+          ...use,
           userId,
         })
-        .returning({ updatedAt: agentSkills.updatedAt });
+        .returning({ skillWrites: agentSkills.copyWrites });
       await tx.insert(agentSkillResources).values(
         Array.from({ length: size }, (_, index) => ({
           id: index === 0 ? resourceId : createSafeId<"agentSkillResource">(),
@@ -98,10 +101,13 @@ export const seedSkillExportScaling = async (
           skillId,
         })),
       );
-      return created?.updatedAt.toISOString() ?? panic("Missing skill");
+      return workingCopyVersion({
+        draftWrites: 0,
+        skillWrites: created?.skillWrites ?? panic("Missing skill"),
+      });
     });
     return {
-      expectedUpdatedAt,
+      expectedCopyVersion,
       cleanup,
       resourceId,
       email,
@@ -135,6 +141,7 @@ export const skillExportScalingScenarios = [
             audit: fixture.recordAuditEvent,
             params: { skillId: fixture.skillId },
             body: { resourceIds: [fixture.resourceId] },
+            query: { state: "published" },
             request: new Request(
               `https://example.test/v1/skills/${fixture.skillId}/resources/archive`,
               { method: "POST" },
@@ -210,7 +217,7 @@ export const skillExportScalingScenarios = [
           createTestHandlerContext<Parameters<typeof exportSkill.handler>[0]>({
             audit: fixture.recordAuditEvent,
             params: { skillId: fixture.skillId },
-            query: { format: "zip" },
+            query: { format: "zip", state: "published" },
             request: new Request(
               `https://example.test/v1/skills/${fixture.skillId}/export?format=zip`,
             ),
@@ -250,7 +257,7 @@ export const skillExportScalingScenarios = [
     expectedRows: 1,
     measure: async (fixture: SkillExportFixture) =>
       await runWithMeasuredQueryCounter(async (counter) => {
-        const { skillId, expectedUpdatedAt } = fixture;
+        const { skillId, expectedCopyVersion } = fixture;
         const path = "references/ref-0000.md";
         const response = await applyChanges.handler(
           createTestHandlerContext<Parameters<typeof applyChanges.handler>[0]>({
@@ -258,10 +265,10 @@ export const skillExportScalingScenarios = [
             memberRole: sessionMemberRole("member"),
             params: { skillId },
             body: {
-              expectedUpdatedAt,
+              expectedCopyVersion,
               changes: [
                 {
-                  expectedUpdatedAt,
+                  expectedCopyVersion,
                   path,
                   to: path,
                   content: "Revised notice.",

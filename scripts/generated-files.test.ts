@@ -14,7 +14,10 @@ import { MCP_APPS } from "../packages/mcp-apps/src/manifest";
 import { repoRelativePath } from "../packages/portable-path/src/index";
 import { API_TYPECHECK_REGENERATION_COMMANDS } from "../packages/scripts/src/api-typecheck-regenerate";
 import { ciGeneratedFiles } from "../packages/scripts/src/generated-file-inventory";
-import { MCP_APP_DIRECTORY_OUTPUTS } from "../packages/scripts/src/generated-files";
+import {
+  MCP_APP_DIRECTORY_OUTPUTS,
+  MCP_CONNECT_WEIGHT_DIRECTORY,
+} from "../packages/scripts/src/generated-files";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { parseSource } from "../packages/scripts/src/syntax-tree";
 import { createProgram } from "../packages/scripts/src/typescript-program";
@@ -983,6 +986,54 @@ test.each([
   );
 });
 
+test("dispatched proofs check the original connect weights until the layout changes", async () => {
+  const cli = ciGeneratedStepRun(
+    "CLI sharded registry and derived runtime guard",
+  );
+  const guard =
+    /^if \[\[ "\$GITHUB_EVENT_NAME"[^\n]*check-connect-weight-files\.ts[^\n]*\n[\s\S]*?^fi$/mu.exec(
+      cli,
+    )?.[0];
+  if (!guard) {
+    panic("Missing connect weights guard");
+  }
+  const cwd = await mkdtemp(nodePath.join(tmpdir(), "connect-proof-"));
+  const file = "apps/api/mcp-connect-tool-weights.json";
+  const env = { PATH: process.env["PATH"], HOME: cwd };
+  const run = (event: string) =>
+    Bun.spawnSync(["bash", "-eu", "-c", guard], {
+      cwd,
+      env: { ...env, GITHUB_EVENT_NAME: event },
+    }).exitCode;
+  try {
+    await mkdir(nodePath.join(cwd, "apps/api"), { recursive: true });
+    const output = nodePath.join(cwd, file);
+    await writeFile(output, "{}");
+    const git = (...args: string[]) =>
+      expect(Bun.spawnSync(["git", ...args], { cwd, env }).exitCode).toBe(0);
+    git("init", "--quiet");
+    expect(run("workflow_dispatch")).not.toBe(0);
+    git("add", file);
+    git(
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.test",
+      "commit",
+      "-m",
+      "test(ci): record original weights",
+    );
+    expect(run("workflow_dispatch")).toBe(0);
+    expect(run("pull_request")).not.toBe(0);
+    await writeFile(output, '{"changed":true}');
+    expect(run("workflow_dispatch")).not.toBe(0);
+    await rm(output);
+    expect(run("workflow_dispatch")).not.toBe(0);
+  } finally {
+    await rm(cwd, { force: true, recursive: true });
+  }
+});
+
 test("CI diff path guards stay pinned to manifest outputs", () => {
   const cli = ciGeneratedStepRun(
     "CLI sharded registry and derived runtime guard",
@@ -997,6 +1048,11 @@ test("CI diff path guards stay pinned to manifest outputs", () => {
       break;
     }
   }
+  // Its own script checks the connect weight directory, untracked files too.
+  expect(cli).toContain(
+    "\nelse\n  bun scripts/check-connect-weight-files.ts\nfi\n",
+  );
+  paths.push(MCP_CONNECT_WEIGHT_DIRECTORY);
   expect(paths.toSorted()).toEqual(
     generator("cli-registry")
       .outputs.map((glob) => glob.replace(/\/\*\*$/u, ""))

@@ -7,5 +7,5 @@ import type { DispatchCheck } from "@/api/lib/tanstack-ai-generate";
  * model calls this first, as the real generation does.
  */
 export const runDispatchCheck = async (check: DispatchCheck | undefined) => {
-  await checkBeforeDispatch(check);
+  await checkBeforeDispatch(check, { outputCeiling: undefined });
 };

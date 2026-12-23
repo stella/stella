@@ -109,7 +109,8 @@
       "completion",
       "completion_attachments",
       "network_policy",
-      "network_ask"
+      "network_ask",
+      "partial_answers"
     ],
     "harnessUnavailableReasons": [
       "harness_failed",
@@ -246,7 +247,8 @@
               "completion",
               "completion_attachments",
               "network_policy",
-              "network_ask"
+              "network_ask",
+              "partial_answers"
             ],
             "approvalModes": ["ask", "auto", "full_auto"],
             "models": [

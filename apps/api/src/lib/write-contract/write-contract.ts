@@ -11,6 +11,7 @@ import {
 import {
   assertUnchangedSince,
   VERSION_CONFLICT_ERROR_CODE,
+  versionConflictMessage,
 } from "@/api/lib/optimistic-concurrency";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
@@ -28,9 +29,6 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/fields/upsert.ts",
   "apps/api/src/handlers/folio-collab/snapshot-store.ts",
   "apps/api/src/handlers/legal-reader/annotations/update.ts",
-  "apps/api/src/handlers/lists/items/fact-details/update.ts",
-  "apps/api/src/handlers/organization-settings/anonymization-blacklist/update.ts",
-  "apps/api/src/handlers/organization-settings/practice-jurisdictions/update.ts",
   "apps/api/src/handlers/organization-settings/update-ai-config.ts",
   "apps/api/src/handlers/playbooks/update.ts",
   "apps/api/src/handlers/properties/update.ts",
@@ -41,7 +39,6 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/templates/document/update.ts",
   "apps/api/src/handlers/templates/update.ts",
   "apps/api/src/handlers/views/reorder.ts",
-  "apps/api/src/handlers/views/update.ts",
   "POST /v1/desktop-edit-sessions/:sessionId/checkpoint",
 ] as const;
 
@@ -50,6 +47,7 @@ const REVISION_PRECONDITIONS = {
   messageRevision: ["baseRevision", "selectedTextHash"],
   collaborationSnapshot: ["expectedGeneration", "expectedSnapshotRevision"],
   desktopCheckpoint: ["sessionToken"],
+  skillCopy: ["expectedCopyVersion"],
 } as const;
 
 type RevisionFields =
@@ -86,6 +84,7 @@ type WritePreconditionArgs =
       field: RevisionFields[number];
       storedRevision: string | number;
       expectedRevision: string | number;
+      recovery?: "editor";
       resource: string;
     };
 
@@ -110,7 +109,7 @@ export const enforceWritePrecondition = (
       return new HandlerError({
         code: VERSION_CONFLICT_ERROR_CODE,
         status: 409,
-        message: `${args.resource} changed while it was being edited; reload and try again`,
+        message: versionConflictMessage(args),
       });
     default:
       return panic(args satisfies never);

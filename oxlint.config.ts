@@ -143,6 +143,12 @@ const colourExemptions = [
     ],
   },
   {
+    reason:
+      "Ink drawn into the picture a clip is saved as: document data that " +
+      "must look the same whatever theme it was drawn in.",
+    files: ["apps/desktop/src/clipboard/clip-markup.ts"],
+  },
+  {
     reason: "Third-party brand artwork, drawn in its owner's colours.",
     files: [...THIRD_PARTY_ARTWORK_FILES],
   },
@@ -3337,6 +3343,7 @@ const config = {
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column.tsx",
         "apps/web/src/components/workspaces/table/workspace-table/workspace-table.tsx",
         "apps/web/src/features/statutes/components/statute-compare-view.tsx",
+        "apps/web/src/components/skill-changes/virtual-review-rows.tsx",
         "packages/ui/src/kanban/virtual-cell.tsx",
       ],
       rules: {
@@ -3723,10 +3730,9 @@ const config = {
     {
       files: [
         ".oxlint-plugins/__fixtures__/query-invalidation-scope.fixture.ts",
-        "apps/web/src/lib/workspaces/mutations/entities.ts",
-        "apps/web/src/lib/workspaces/mutations/entities.logic.ts",
-        "apps/web/src/lib/workspaces/queries/entities.ts",
+        "apps/web/src/**/*.{ts,tsx}",
       ],
+      excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
         "query-invalidation-scope/query-invalidation-scope": "error",
       },

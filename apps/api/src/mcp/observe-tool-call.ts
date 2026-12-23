@@ -27,15 +27,22 @@ import { isRecord } from "@/api/lib/type-guards";
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestContext } from "@/api/mcp/context";
 import { isMcpErrorCode, type McpErrorCode } from "@/api/mcp/error-codes";
+import type { McpToolAudience } from "@/api/mcp/gateway/mode-policy";
 import { classifyMcpMetricToolName } from "@/api/mcp/metric-tool-name";
 import {
   addMcpSlotWait,
   currentMcpMetricTransport,
+  currentMcpRequestBytes,
+  setMcpMetricCapabilityId,
 } from "@/api/mcp/request-metrics";
 import {
   ALL_MCP_TOOL_DEFINITIONS,
-  getStaticMcpToolDefinition,
+  getServedMcpToolDefinition,
 } from "@/api/mcp/static-tool-definitions";
+import {
+  type McpToolCallCapability,
+  runWithMcpToolCallCapability,
+} from "@/api/mcp/tool-call-capability";
 import {
   getMcpToolCallAnalyticsOutcome,
   getMcpToolCallOutcome,
@@ -86,7 +93,7 @@ const captureMcpToolCalled = ({
     return;
   }
   const base = {
-    tool: classifyMcpMetricToolName(toolName, mode),
+    tool: classifyMcpMetricToolName(toolName, { mode, session: context }),
     mode,
     duration_ms: Math.max(0, Math.round(durationMs)),
     credential_type: context.sessionCredentialType ?? "unspecified",
@@ -247,11 +254,11 @@ type McpToolCallRefusal =
 const describeRefusal = ({
   result,
   toolName,
-  mode,
+  audience,
 }: {
   result: CallToolResult;
   toolName: string;
-  mode: McpMode;
+  audience: McpToolAudience;
 }): McpToolCallRefusal | undefined => {
   const envelope = readToolErrorEnvelope(result);
   if (envelope === undefined) {
@@ -259,7 +266,10 @@ const describeRefusal = ({
     // reads as a logging gap, not as a tool answering in plain text.
     return result.isError === true ? { "error.code": "unknown" } : undefined;
   }
-  const inputSchema = getStaticMcpToolDefinition(toolName, mode)?.inputSchema;
+  const inputSchema = getServedMcpToolDefinition(
+    toolName,
+    audience,
+  )?.inputSchema;
   const topLevel = Object.keys(inputSchema?.properties ?? {});
   const declared = getRegistryDeclaredNames();
   const refused = envelope.issues.map(({ path, reason }) => {
@@ -318,7 +328,7 @@ export const observeMcpToolCall = async ({
   ) {
     return await run();
   }
-  const tool = classifyMcpMetricToolName(toolName, mode);
+  const tool = classifyMcpMetricToolName(toolName, { mode, session: context });
   return await withExceptionScope(
     { type: "handler", handlerId: `mcp.tool.${mode}.${tool}` },
     async () =>
@@ -334,30 +344,50 @@ export const observeMcpToolCall = async ({
         let slotWaitMs: number | undefined;
         // Filled only by a tool that times its phases.
         const phases: McpToolCallPhases = {};
+        // Filled only by a capability executor that resolved its capability.
+        const capability: McpToolCallCapability = {};
         try {
           const result = await runWithMcpToolCallPhases(
             phases,
             async () =>
-              await runWithPublicReadSlotWaitSink((waitedMs) => {
-                slotWaitMs = (slotWaitMs ?? 0) + waitedMs;
-                addMcpSlotWait(waitedMs);
-              }, run),
+              await runWithMcpToolCallCapability(
+                capability,
+                async () =>
+                  await runWithPublicReadSlotWaitSink((waitedMs) => {
+                    slotWaitMs = (slotWaitMs ?? 0) + waitedMs;
+                    addMcpSlotWait(waitedMs);
+                  }, run),
+              ),
           );
           outcome = getMcpToolCallOutcome(result);
           resultOutcome = getMcpToolCallAnalyticsOutcome(result);
-          refusal = describeRefusal({ result, toolName, mode });
+          refusal = describeRefusal({
+            result,
+            toolName,
+            audience: { mode, session: context },
+          });
           return result;
         } catch (error) {
           thrownError = error;
           throw error;
         } finally {
           const durationMs = performance.now() - startedAt;
+          const requestBytes = currentMcpRequestBytes();
+          if (capability.id !== undefined) {
+            setMcpMetricCapabilityId(capability.id);
+          }
           logger.info("mcp.tool_call.completed", {
             event: "mcp_tool_call",
             tool,
             mode,
             outcome,
             duration_ms: durationMs,
+            ...(capability.id === undefined
+              ? {}
+              : { capability_id: capability.id }),
+            ...(requestBytes === undefined
+              ? {}
+              : { request_bytes: requestBytes }),
             ...(slotWaitMs === undefined
               ? {}
               : { slot_wait_ms: Math.round(slotWaitMs) }),

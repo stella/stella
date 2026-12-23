@@ -2,6 +2,7 @@ import { contextStore } from "@/api/lib/async-context/context-stores";
 import { currentQueryCount } from "@/api/lib/db-query-counter";
 import { emitMcpRequestMetric } from "@/api/lib/observability/request-metrics";
 import type { McpMode, McpTransport } from "@/api/mcp/constants";
+import type { McpToolAudience } from "@/api/mcp/gateway/mode-policy";
 import { classifyMcpMetricToolName } from "@/api/mcp/metric-tool-name";
 import { mcpToolLatencyBudgetMs } from "@/api/mcp/tool-latency-budgets";
 
@@ -36,6 +37,8 @@ type McpRequestMetricState = {
   mode: McpMode;
   path: McpTransport;
   toolName?: string;
+  capabilityId?: string;
+  requestBytes?: number;
   phases: Record<McpMetricPhase, number>;
   activePhase: McpMetricPhase | undefined;
   overlap: boolean;
@@ -122,12 +125,35 @@ export const setMcpMetricParsedMethod = (method: string): void => {
   state.method = normalizeMcpMetricMethod(method);
 };
 
-export const setMcpMetricToolName = (toolName: string, mode: McpMode): void => {
+export const setMcpMetricToolName = (
+  toolName: string,
+  audience: McpToolAudience,
+): void => {
   const state = phaseStore.getStore();
   if (state !== undefined) {
-    state.toolName = classifyMcpMetricToolName(toolName, mode);
+    state.toolName = classifyMcpMetricToolName(toolName, audience);
   }
 };
+
+/** The catalog id of the capability the request's tool call resolved to. */
+export const setMcpMetricCapabilityId = (capabilityId: string): void => {
+  const state = phaseStore.getStore();
+  if (state !== undefined) {
+    state.capabilityId = capabilityId;
+  }
+};
+
+/** The body size the transport metered while reading the request. */
+export const setMcpMetricRequestBytes = (bytes: number): void => {
+  const state = phaseStore.getStore();
+  if (state !== undefined) {
+    state.requestBytes = bytes;
+  }
+};
+
+/** Undefined outside an observed request, or before its body was read. */
+export const currentMcpRequestBytes = (): number | undefined =>
+  phaseStore.getStore()?.requestBytes;
 
 export const observeMcpRequest = async <T>({
   method,
@@ -166,6 +192,12 @@ export const observeMcpRequest = async <T>({
                 ? { latencyBudgetMs: mcpToolLatencyBudgetMs(state.toolName) }
                 : {}),
             }),
+        ...(state.capabilityId === undefined
+          ? {}
+          : { capabilityId: state.capabilityId }),
+        ...(state.requestBytes === undefined
+          ? {}
+          : { requestBytes: state.requestBytes }),
         phases: state.phases,
         ...(state.slotWaitMs === undefined
           ? {}

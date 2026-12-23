@@ -1,6 +1,7 @@
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import {
+  noResourceSetUpdates,
   organizationResourceSetUpdates,
   workspaceResourceSetUpdates,
 } from "@/api/lib/resource-set-realtime";
@@ -17,12 +18,80 @@ export const firmBillingCodeRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.BILLING_CODE,
 );
 
+export const organizationRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.ORGANIZATION,
+);
+
 export const sellerProfileRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.SELLER_PROFILE,
 );
 
 export const catalogueRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.AGENT_SKILL,
+);
+
+export const clauseRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.CLAUSE,
+);
+
+export const clauseCategoryRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.CLAUSE_CATEGORY,
+);
+
+/** A clause and a category changed together: an import creates both, and
+ *  deleting a category uncategorizes its clauses. */
+export const clauseAndCategoryRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.CLAUSE,
+  RESOURCE_TYPE.CLAUSE_CATEGORY,
+]);
+
+export const clauseVariantRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.CLAUSE_VARIANT,
+);
+
+/** A published version changes the clause and what templates insert from it. */
+export const clauseVersionRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.CLAUSE,
+  RESOURCE_TYPE.CLAUSE_VERSION,
+]);
+
+/** A deleted clause takes its variants and versions with it. */
+export const clauseDeleteRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.CLAUSE,
+  RESOURCE_TYPE.CLAUSE_VARIANT,
+  RESOURCE_TYPE.CLAUSE_VERSION,
+]);
+
+export const templateCategoryRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE_CATEGORY,
+);
+
+/** Deleting a category uncategorizes its templates. */
+export const templateCategoryDeleteRealtimeUpdates =
+  organizationResourceSetUpdates([
+    RESOURCE_TYPE.TEMPLATE,
+    RESOURCE_TYPE.TEMPLATE_CATEGORY,
+  ]);
+
+export const templateRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE,
+);
+
+/** A stored document is the template's next version and its field list. */
+export const templateDocumentRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.TEMPLATE,
+  RESOURCE_TYPE.TEMPLATE_VERSION,
+]);
+
+export const templateClauseRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE_CLAUSE,
+);
+
+export const templateLookupFormatRealtimeUpdates =
+  organizationResourceSetUpdates(RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT);
+
+export const templateRecipeRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE_RECIPE,
 );
 
 export const documentVersionRealtimeUpdates = workspaceResourceSetUpdates([
@@ -119,6 +188,10 @@ export const skillRealtimeUpdates = organizationResourceSetUpdates([
   RESOURCE_TYPE.AGENT_SKILL_REVISION,
 ]);
 
+export const styleSetRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.STYLE_SET,
+);
+
 export const taskCreateRealtimeUpdates = workspaceResourceSetUpdates([
   RESOURCE_TYPE.ENTITY,
   RESOURCE_TYPE.LEGAL_LIST,
@@ -126,6 +199,25 @@ export const taskCreateRealtimeUpdates = workspaceResourceSetUpdates([
 
 export const taskRealtimeUpdates = workspaceResourceSetUpdates(
   RESOURCE_TYPE.ENTITY,
+);
+
+/** Timers are personal: only their owner's own devices show them. */
+export const timerRealtimeUpdates = noResourceSetUpdates(
+  "Personal timers: the owner's devices learn of it from the timers.changed user event `announceTimerChange` sends.",
+);
+
+/**
+ * A timer that ends as a time entry changes the time of its matter and of
+ * its owner's week. The timer itself reaches its owner's devices as every
+ * other timer change does.
+ */
+export const timerCompletionRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TIME_ENTRY,
+);
+
+/** Submitted, approved and returned time spans matters in one call. */
+export const timeReviewRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TIME_ENTRY,
 );
 
 export const timeEntryRealtimeUpdates = workspaceResourceSetUpdates(

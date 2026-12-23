@@ -128,6 +128,14 @@ export const TABLE_RETENTION = {
   agent_skills: {
     boundedBy: "Organization-owned skill configuration and deletion.",
   },
+  skill_blind_tests: {
+    ttlColumn: "expires_at",
+    sweeper: "skillBlindTests.sweepExpired",
+  },
+  skill_builds: {
+    boundedBy:
+      "One row per build chat or saved skill of a user, removed with the unsaved chat, the skill, the organization or the user.",
+  },
   audit_logs: {
     boundedBy: "Organization-owned audit history and organization deletion.",
   },
@@ -241,6 +249,14 @@ export const TABLE_RETENTION = {
   hosted_checkout_claims: {
     boundedBy:
       "At most one claim per organization, taken over in place once expired and deleted with its owner.",
+  },
+  agent_skill_drafts: {
+    boundedBy:
+      "At most one row per skill, emptied when its changes are published or discarded and deleted with the skill.",
+  },
+  agent_skill_draft_files: {
+    boundedBy:
+      "At most the changed files of one skill, held to the per-skill file cap; deleted when the draft is published or discarded.",
   },
   agent_skill_grants: {
     boundedBy:

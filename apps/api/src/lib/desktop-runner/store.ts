@@ -3046,6 +3046,8 @@ export type ChatRunForRequest = {
   readonly askedBy: DesktopRunnerEventType;
   /** That message as the desktop sent it. */
   readonly request: unknown;
+  /** Its harness last reported `partial_answers`. */
+  readonly takesPartialAnswers: boolean;
 };
 
 /**
@@ -3056,8 +3058,8 @@ export type ChatRunForRequest = {
 export const readChatRunForRequest = async (
   db: Pick<DesktopRunnerDb, "select">,
   { owner, chat, requestId }: ChatRunForRequestOptions,
-): Promise<ChatRunForRequest | null> =>
-  (
+): Promise<ChatRunForRequest | null> => {
+  const row = (
     await db
       .select({
         runId: runs.runId,
@@ -3067,6 +3069,7 @@ export const readChatRunForRequest = async (
         chatReadSeq: runs.chatReadSeq,
         askedBy: desktopRunnerEvents.type,
         request: desktopRunnerEvents.message,
+        harnesses: runner.harnesses,
       })
       .from(runs)
       .innerJoin(
@@ -3074,6 +3077,15 @@ export const readChatRunForRequest = async (
         and(
           eq(desktopRunnerEvents.runId, runs.runId),
           eq(desktopRunnerEvents.requestId, requestId),
+        ),
+      )
+      .leftJoin(
+        runner,
+        and(
+          eq(runner.userId, runs.userId),
+          eq(runner.organizationId, runs.organizationId),
+          eq(runner.desktopId, runs.desktopId),
+          eq(runner.deviceJkt, runs.deviceJkt),
         ),
       )
       .where(
@@ -3085,7 +3097,22 @@ export const readChatRunForRequest = async (
         ),
       )
       .limit(1)
-  ).at(0) ?? null;
+  ).at(0);
+  if (row === undefined) {
+    return null;
+  }
+  const { harnesses, ...run } = row;
+  const report =
+    harnesses === null
+      ? undefined
+      : storedHarnessReports(harnesses).find(({ id }) => id === run.harness);
+  return {
+    ...run,
+    takesPartialAnswers:
+      report?.state === DESKTOP_RUNNER_HARNESS_STATE.ready &&
+      report.capabilities.includes("partial_answers"),
+  };
+};
 
 /**
  * How run `runId` reported request `requestId` closed
@@ -3130,19 +3157,20 @@ export const readRunRequestClosure = async (
 };
 
 /**
- * Whether an answer to request `requestId` of run `runId` is queued: an
- * approval's decision or a question's answers, keyed by the request.
+ * The command that answers request `requestId` of run `runId`, as the queue
+ * stores it: an approval's decision or a question's answers, keyed by the
+ * request. `null` while none is queued.
  */
-export const readRunRequestAnswered = async (
+export const readRunRequestAnswer = async (
   db: Pick<DesktopRunnerDb, "select">,
   {
     owner,
     runId,
     requestId,
   }: { owner: RunOwner; runId: string; requestId: string },
-): Promise<boolean> => {
+): Promise<{ payload: unknown } | null> => {
   const [answer] = await db
-    .select({ id: desktopRunnerCommands.id })
+    .select({ payload: desktopRunnerCommands.payload })
     .from(desktopRunnerCommands)
     .innerJoin(runs, eq(runs.runId, desktopRunnerCommands.runId))
     .where(
@@ -3158,7 +3186,7 @@ export const readRunRequestAnswered = async (
       ),
     )
     .limit(1);
-  return answer !== undefined;
+  return answer ?? null;
 };
 
 export type ChatTurnRunOptions = { owner: RunOwner; chat: ChatRunBinding };

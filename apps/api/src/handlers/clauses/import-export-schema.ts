@@ -1,5 +1,10 @@
+import * as v from "valibot";
+
+import { displayNameSchema } from "@stll/api-contract/display-name";
+
 import { isClauseBody } from "@/api/lib/clauses/types";
 import type { ClauseBody } from "@/api/lib/clauses/types";
+import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
 
 import type { ClauseMetadata } from "./metadata";
@@ -20,8 +25,8 @@ export type ClauseExportItem = {
   // exported: it is instance-local and the current body imports as v1.
   variants?: ClauseExportVariant[];
   metadata: ClauseMetadata | Record<string, unknown> | null;
-  categoryName: string | null;
-  categoryPath: string[] | null;
+  categoryName?: string | null;
+  categoryPath?: string[] | null;
 };
 
 export type ClauseExportPayload = {
@@ -50,6 +55,12 @@ const isClauseExportVariantShape = (value: unknown): boolean => {
   return isClauseBody(value["body"]);
 };
 
+const categoryNameSchema = displayNameSchema();
+const isCategoryName = (name: unknown): name is string => {
+  const parsed = v.safeParse(categoryNameSchema, name);
+  return parsed.success && parsed.output === name;
+};
+
 const isClauseExportItemShape = (value: unknown): boolean => {
   if (!isRecord(value)) {
     return false;
@@ -68,6 +79,22 @@ const isClauseExportItemShape = (value: unknown): boolean => {
     value["metadata"] !== undefined &&
     value["metadata"] !== null &&
     !isRecord(value["metadata"])
+  ) {
+    return false;
+  }
+  const name = value["categoryName"];
+  const path = value["categoryPath"];
+  if (name !== undefined && name !== null && !isCategoryName(name)) {
+    return false;
+  }
+  if (
+    path !== undefined &&
+    path !== null &&
+    (!Array.isArray(path) ||
+      path.length === 0 ||
+      path.length > LIMITS.clauseCategoriesCount ||
+      !path.every(isCategoryName) ||
+      (name !== undefined && name !== null && path.at(-1) !== name))
   ) {
     return false;
   }

@@ -16,6 +16,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { summarizeVersionChange } from "@/api/lib/entity-versions/version-change-summary";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { loadClauseVersionDiffSources } from "../version-diff";
 
@@ -35,6 +36,9 @@ const config = {
     "model call. Consumes AI usage.",
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: noResourceSetUpdates(
+    "The summary goes back to the caller and nothing is stored.",
+  ),
   mcp: {
     type: "capability",
     reason: "knowledge_library_admin",

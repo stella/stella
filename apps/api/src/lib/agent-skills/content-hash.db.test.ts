@@ -17,6 +17,7 @@ import { locateLawCitations } from "@/api/handlers/legal-resolve/law";
 import createSkill from "@/api/handlers/skills/create";
 import createSkillFromBlueprint from "@/api/handlers/skills/from-blueprint/create";
 import reviewSkillProposal from "@/api/handlers/skills/proposals/review";
+import publishSkill from "@/api/handlers/skills/publish";
 import createSkillResource from "@/api/handlers/skills/resources/create";
 import deleteSkillResource from "@/api/handlers/skills/resources/delete";
 import renameSkillResource from "@/api/handlers/skills/resources/rename";
@@ -29,10 +30,12 @@ import {
 } from "@/api/lib/agent-skills/binding";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import { noModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import {
   type ActiveEditableSkillContext,
   createSkillTools,
 } from "@/api/lib/agent-skills/skill-tools";
+import type { AuditEvent } from "@/api/lib/audit-log";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -168,6 +171,7 @@ const seedSkillWithResource = async () => {
     organizationId: ids.orgA,
     userId: ids.userA1,
     body: CITED_BODY,
+    publication: "unpublished",
   });
   const prepared = await prepareSkillCitations(
     CITED_BODY,
@@ -187,7 +191,7 @@ const seedSkillWithResource = async () => {
     await createSkillResource.handler(
       context(createSkillResource.handler, {
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           path: "references/checklist.md",
           content: "Check one.",
         },
@@ -206,13 +210,15 @@ const skillEditTools = async (skillId: SafeId<"agentSkill">) => {
     displayName: "Fixture",
     documentedChatReads: [],
     editable: true,
-    updatedAt: await skillBase(testDb, skillId),
+    copyVersion: await skillBase(testDb, skillId),
     excludedChatTools: [],
     id: skillId,
     origin: "authored",
     requiredTools: [],
     resources: [{ path: "references/checklist.md" }],
     source: "installed",
+    state: "draft",
+    unpublishedChanges: false,
     toolName: "fixture",
     version: null,
   };
@@ -315,13 +321,43 @@ const MUTATION_PATHS = {
       );
     return seeded?.id ?? panic("seeded skill is missing");
   },
+  "skills.publish": async () => {
+    const skillId = await seedSkillWithResource();
+    const publish = async () => {
+      expectOk(
+        await publishSkill.handler(
+          context(publishSkill.handler, {
+            body: {
+              conflict: "refuse",
+              expectedCopyVersion: await skillBase(testDb, skillId),
+            },
+            params: { skillId },
+          }),
+        ),
+      );
+    };
+    await publish();
+    expectOk(
+      await updateSkill.handler(
+        context(updateSkill.handler, {
+          body: {
+            expectedCopyVersion: await skillBase(testDb, skillId),
+            body: "Published instructions.",
+          },
+          params: { skillId },
+        }),
+      ),
+    );
+    await publish();
+    return skillId;
+  },
   "skills.update body": async () => {
     const skillId = await seedSkillWithResource();
     expectOk(
       await updateSkill.handler(
         context(updateSkill.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             body: "Edited instructions.",
           },
           params: { skillId },
@@ -336,7 +372,7 @@ const MUTATION_PATHS = {
       await updateSkill.handler(
         context(updateSkill.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             name: "Renamed skill",
             description: "Edited description.",
             version: "2.0.0",
@@ -377,7 +413,7 @@ const MUTATION_PATHS = {
       await updateSkillResource.handler(
         context(updateSkillResource.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             path: "references/checklist.md",
             content: "Check two.",
           },
@@ -392,7 +428,7 @@ const MUTATION_PATHS = {
     const renamed = await renameSkillResource.handler(
       context(renameSkillResource.handler, {
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           oldPath: "references/checklist.md",
           newPath: "references/renamed.md",
         },
@@ -403,7 +439,7 @@ const MUTATION_PATHS = {
     expect(renamed).toMatchObject({
       path: "references/renamed.md",
       content: "Check one.",
-      updatedAt: new Date(await skillBase(testDb, skillId)),
+      copyVersion: await skillBase(testDb, skillId),
     });
     return skillId;
   },
@@ -413,7 +449,7 @@ const MUTATION_PATHS = {
       await deleteSkillResource.handler(
         context(deleteSkillResource.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             path: "references/checklist.md",
           },
           params: { skillId },
@@ -428,7 +464,7 @@ const MUTATION_PATHS = {
       await uploadSkillResource.handler(
         context(uploadSkillResource.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             path: "references/uploaded.md",
             file: new File(["Uploaded knowledge."], "uploaded.md", {
               type: "text/markdown",
@@ -478,6 +514,7 @@ const MUTATION_PATHS = {
   "chat save_skill_package update": async () => {
     const skillId = await seedSkillWithResource();
     return await savePackage({
+      expectedCopyVersion: await skillBase(testDb, skillId),
       skillId,
       skillMd: `---\nname: hashed-update\ndescription: Updated.\n---\n${REPLACEMENT}`,
       resources: [
@@ -558,6 +595,7 @@ describe("skill content hash", () => {
     }
     const install = async () =>
       await installSkill({
+        use: INSTALLED_SKILL_USE,
         memberRole: sessionMemberRole("owner"),
         origin: "url",
         parsed: fetched.value,
@@ -580,9 +618,20 @@ describe("skill content hash", () => {
       await createSkillResource.handler(
         context(createSkillResource.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             path: "references/local.md",
             content: "Local addition.",
+          },
+          params: { skillId },
+        }),
+      ),
+    );
+    expectOk(
+      await publishSkill.handler(
+        context(publishSkill.handler, {
+          body: {
+            conflict: "refuse",
+            expectedCopyVersion: await skillBase(testDb, skillId),
           },
           params: { skillId },
         }),
@@ -600,13 +649,13 @@ describe("skill content hash", () => {
 
 test("a stale resource edit preserves the first writer's file", async () => {
   const skillId = await seedSkillWithResource();
-  const expectedUpdatedAt = await skillBase(testDb, skillId);
+  const expectedCopyVersion = await skillBase(testDb, skillId);
   const path = "references/checklist.md";
   const write = async (content: string) =>
     updateSkillResource.handler(
       context(updateSkillResource.handler, {
         params: { skillId },
-        body: { path, content, expectedUpdatedAt },
+        body: { path, content, expectedCopyVersion },
       }),
     );
   expectOk(await write("First revision."));
@@ -620,7 +669,7 @@ test("a stale resource edit preserves the first writer's file", async () => {
       context(createSkillResource.handler, {
         params,
         body: {
-          expectedUpdatedAt,
+          expectedCopyVersion,
           path,
           content: "Outline.",
         },
@@ -630,7 +679,7 @@ test("a stale resource edit preserves the first writer's file", async () => {
       context(renameSkillResource.handler, {
         params,
         body: {
-          expectedUpdatedAt,
+          expectedCopyVersion,
           oldPath: "references/gone.md",
           newPath: "references/terms.md",
         },
@@ -639,14 +688,14 @@ test("a stale resource edit preserves the first writer's file", async () => {
     await deleteSkillResource.handler(
       context(deleteSkillResource.handler, {
         params,
-        body: { expectedUpdatedAt, path: "references/gone.md" },
+        body: { expectedCopyVersion, path: "references/gone.md" },
       }),
     ),
     await uploadSkillResource.handler(
       context(uploadSkillResource.handler, {
         params,
         body: {
-          expectedUpdatedAt,
+          expectedCopyVersion,
           path,
           file: new File(["Terms."], "terms.md", { type: "text/markdown" }),
         },
@@ -688,12 +737,12 @@ test("a chat turn advances its own snapshot and refuses edits after an external 
   };
   await save(change);
   await execute({ content: "Second draft." });
-  const expectedUpdatedAt = await skillBase(testDb, skillId);
+  const expectedCopyVersion = await skillBase(testDb, skillId);
   expectOk(
     await updateSkill.handler(
       context(updateSkill.handler, {
         params: { skillId },
-        body: { body: "External edit.", expectedUpdatedAt },
+        body: { body: "External edit.", expectedCopyVersion },
       }),
     ),
   );
@@ -709,4 +758,179 @@ test("a chat turn advances its own snapshot and refuses edits after an external 
     .from(agentSkills)
     .where(eq(agentSkills.id, skillId));
   expect(skill?.body).toBe("External edit.");
+});
+
+test("resource batches move linked files under one base and refuse partial moves and deletes", async () => {
+  const skillId = await insertTestSkill(testDb, {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    scope: "team",
+    body: "Read `src/a.md` and [terms](src/b.md).\n",
+    // Its editors change the files of a skill nobody published in place.
+    publication: "unpublished",
+  });
+  const params = { skillId };
+  const rows = await testDb
+    .insert(agentSkillResources)
+    .values(
+      [
+        { path: "src/a.md", content: "[terms](b.md) [index](../index.md)" },
+        { path: "src/b.md", content: "Terms." },
+        { path: "index.md", content: "[check](src/a.md)" },
+      ].map((file) => ({
+        ...file,
+        skillId,
+        organizationId: ids.orgA,
+        sizeBytes: file.content.length,
+      })),
+    )
+    .returning({ id: agentSkillResources.id, path: agentSkillResources.path });
+  const snapshot = () =>
+    testDb
+      .select({
+        id: agentSkillResources.id,
+        path: agentSkillResources.path,
+        content: agentSkillResources.content,
+      })
+      .from(agentSkillResources)
+      .where(eq(agentSkillResources.skillId, skillId))
+      .orderBy(agentSkillResources.path);
+  const original = await snapshot();
+  const expectedCopyVersion = await skillBase(testDb, skillId);
+  const moves = [
+    { oldPath: "src/a.md", newPath: "nested/docs/a.md" },
+    { oldPath: "src/b.md", newPath: "terms.md" },
+  ];
+  const auditEvents: AuditEvent[] = [];
+  const move = async (
+    batch: typeof moves,
+    role: "owner" | "member" = "owner",
+  ) =>
+    renameSkillResource.handler(
+      skillHandlerContext<Parameters<typeof renameSkillResource.handler>[0]>({
+        testDb,
+        auditEvents,
+        organizationId: ids.orgA,
+        userId: role === "owner" ? ids.userAdmin : ids.userA2,
+        role,
+        params,
+        body: { expectedCopyVersion, moves: batch },
+      }),
+    );
+  expect(handlerFailure(await move(moves, "member"))).toMatchObject({
+    code: 403,
+  });
+  expect(
+    handlerFailure(
+      await move([
+        ...moves.slice(0, 1),
+        { oldPath: "src/b.md", newPath: "index.md" },
+      ]),
+    ),
+  ).toMatchObject({ code: 409 });
+  expect(
+    handlerFailure(
+      await move([
+        ...moves.slice(0, 1),
+        { oldPath: "missing.md", newPath: "terms.md" },
+      ]),
+    ),
+  ).toMatchObject({ code: 404 });
+  // An import ignores these paths, so the exported skill would lose the file.
+  for (const newPath of ["__MACOSX/a.md", "docs/._a.md", "docs/Thumbs.db"]) {
+    expect(
+      handlerFailure(await move([{ oldPath: "src/a.md", newPath }])),
+    ).toMatchObject({ code: 400 });
+  }
+  expect(await snapshot()).toEqual(original);
+  expect(auditEvents).toHaveLength(0);
+
+  const result = await move(moves);
+  expectOk(result);
+  const nextBody = "Read `nested/docs/a.md` and [terms](terms.md).";
+  expect(result).toMatchObject({ rewrites: { body: nextBody } });
+  expect(
+    await testDb
+      .select({ body: agentSkills.body })
+      .from(agentSkills)
+      .where(eq(agentSkills.id, skillId)),
+  ).toEqual([{ body: nextBody }]);
+  const after = await snapshot();
+  const originalId = (name: string) =>
+    rows.find(({ path }) => path === name)?.id ??
+    panic("Missing original file");
+  expect(after).toEqual([
+    {
+      id: originalId("index.md"),
+      path: "index.md",
+      content: "[check](nested/docs/a.md)",
+    },
+    {
+      id: originalId("src/a.md"),
+      path: "nested/docs/a.md",
+      content: "[terms](../../terms.md) [index](../../index.md)",
+    },
+    {
+      id: originalId("src/b.md"),
+      path: "terms.md",
+      content: "Terms.",
+    },
+  ]);
+  expect(auditEvents).toHaveLength(3);
+  expect(auditEvents.slice(1)).toMatchObject(
+    moves.map(({ oldPath, newPath }) => ({
+      resourceId: skillId,
+      changes: { resource: { old: { path: oldPath }, new: { path: newPath } } },
+      metadata: { oldPath, newPath },
+    })),
+  );
+  await expectFreshHash(skillId);
+  expect(handlerFailure(await move(moves))).toMatchObject({
+    code: 409,
+    refusal: "version_conflict",
+  });
+  expect(auditEvents).toHaveLength(3);
+
+  const current = await skillBase(testDb, skillId);
+  const remove = async (
+    paths: string[],
+    role: "owner" | "member" = "owner",
+    base = current,
+  ) =>
+    deleteSkillResource.handler(
+      skillHandlerContext<Parameters<typeof deleteSkillResource.handler>[0]>({
+        organizationId: ids.orgA,
+        testDb,
+        auditEvents,
+        role,
+        userId: role === "owner" ? ids.userAdmin : ids.userA2,
+        params,
+        body: { expectedCopyVersion: base, paths },
+      }),
+    );
+  const deleting = ["nested/docs/a.md", "terms.md"];
+  expect(handlerFailure(await remove(["terms.md", "terms.md"]))).toMatchObject({
+    code: 400,
+  });
+  expect(handlerFailure(await remove(deleting, "member"))).toMatchObject({
+    code: 403,
+  });
+  expect(
+    handlerFailure(await remove(deleting, "owner", expectedCopyVersion)),
+  ).toMatchObject({
+    code: 409,
+    refusal: "version_conflict",
+  });
+  expect(
+    handlerFailure(await remove(["nested/docs/a.md", "missing.md"])),
+  ).toMatchObject({ code: 404 });
+  expect(await snapshot()).toEqual(after);
+  expect(auditEvents).toHaveLength(3);
+  expectOk(await remove(deleting));
+  expect(auditEvents).toHaveLength(3 + deleting.length);
+  expect(
+    new Set(auditEvents.slice(3).map((event) => event.metadata?.["path"])),
+  ).toEqual(new Set(deleting));
+  expect(await snapshot()).toEqual(after.slice(0, 1));
+  await expectFreshHash(skillId);
 });

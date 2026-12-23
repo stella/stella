@@ -45,6 +45,7 @@ import sparqlFixture from "@/api/handlers/case-law/ingestion/adapters/__fixtures
 import { euEcjAdapter } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import {
   abortableSleep,
+  registerSharedPublisherGate,
   withPublisherGateFixture,
 } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { EU_COMPLETION_LIMITS } from "@/api/handlers/case-law/ingestion/eu-completion";
@@ -86,6 +87,8 @@ import {
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+
+registerSharedPublisherGate();
 
 const testState = createTestState({ file: import.meta.path, config: {} });
 

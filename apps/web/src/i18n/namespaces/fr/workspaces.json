@@ -9,6 +9,11 @@
       "unknown": "Indéterminé"
     },
     "backToList": "Retour à la correspondance",
+    "courtPortal": {
+      "details": "Collez les détails d’une notification. Ils seront enregistrés dans un fichier texte avec le reçu EPOK et les pièces jointes sélectionnées.",
+      "invalid": "Indiquez une seule fois Identyfikator et Sygnatura sur deux lignes distinctes, dans la limite de {limit, number} caractères au total.",
+      "upload": "Sélectionner les fichiers et les importer"
+    },
     "createAddress": "Créer une adresse",
     "dataBox": {
       "acceptedAt": "Notifié",
@@ -55,6 +60,7 @@
     "forwardedBy": "Transféré par <address>{sender}</address>",
     "forwardedByAuthenticated": "Transféré par <address>{sender}</address> · authentifié",
     "inboundNotConfigured": "La réception des e-mails n’est pas configurée. Demandez à votre administrateur de configurer le domaine de réception.",
+    "invalidDeliveryArchive": "Choisissez une archive ZIP lisible d’e-Doręczenia avec un seul message PDF PPSA-E, limitée à {size, number} Mo et {entries, number} éléments.",
     "markHandled": "Marquer comme traité",
     "markNew": "Marquer comme nouveau",
     "noAddress": "Aucune adresse e-mail active.",
@@ -136,6 +142,10 @@
     "bcc": "Cci",
     "bodyTitle": "Corps de l’e-mail",
     "cc": "Copie",
+    "filingInvalid": "Ce courriel n’a pas été ajouté à la correspondance, car il est illisible.",
+    "filingLimit": "Ce courriel dépasse la taille ou le nombre de destinataires autorisés pour la correspondance.",
+    "filingNoSender": "Ce courriel n’a pas été ajouté à la correspondance, car aucun expéditeur n’est indiqué.",
+    "filingUnauthorized": "Ce courriel n’a pas été ajouté à la correspondance, car les droits de la personne qui l’a importé n’ont pas pu être confirmés.",
     "from": "Expéditeur",
     "hideQuotedHistory": "Masquer les messages précédents",
     "hideSignature": "Masquer la signature",
@@ -342,7 +352,6 @@
         "warn": "Demander si d’autres personnes peuvent ouvrir le dossier"
       },
       "description": "Les membres connectent leur propre compte Microsoft et importent des fichiers dans les dossiers. stella lit uniquement ce que chaque membre peut ouvrir dans Microsoft 365.",
-      "disableConfirm": "Désactiver",
       "disableDescription": "La connexion Microsoft de chaque membre est supprimée et sa session enregistrée est effacée. Les documents déjà importés restent dans leurs dossiers. Les membres devront se reconnecter si vous réactivez cette fonction.",
       "disableInputLabel": "Saisissez {confirmation} pour désactiver",
       "disableTitle": "Désactiver SharePoint et OneDrive ?",
@@ -710,9 +719,11 @@
     "duplicateMatter": "Dupliquer le dossier",
     "duplicateMatterDescription": "Vous allez dupliquer le dossier, son nom, son client, les membres de l'équipe, les parties et les vues.",
     "duplicateMatterWithContentDescription": "Vous allez dupliquer le dossier, son nom, son client, les membres de l'équipe, les parties, les vues et son contenu.",
+    "duplicateUnconfirmed": "Le dossier est peut-être encore en cours de copie. Consultez votre liste de dossiers dans quelques minutes avant de le dupliquer à nouveau.",
     "duplicateWithContent": "Dupliquer avec le contenu",
     "duplicatingRow": "Duplication de la ligne…",
     "duplicatingWorkspace": "Duplication du dossier",
+    "duplicatingWorkspaceDescription": "Cela peut prendre plusieurs minutes pour un dossier contenant de nombreux fichiers. Vous pouvez continuer à travailler.",
     "emptyArchivedMatters": "Aucun dossier archivé",
     "emptyDocuments": {
       "description": "Importez des documents pour activer l’extraction de tableaux, l’organisation des documents, la modification dans le navigateur et la recherche dans ce dossier.",
@@ -980,6 +991,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# dossier vide à supprimer} other {# dossiers vides à supprimer} many {# dossiers vides à supprimer}}",
       "expandFolder": "Développer le dossier",
       "failed": "Échec de l’organisation",
+      "foldersKept": "Les dossiers qui ne sont plus vides ont été conservés : {folders}",
       "generateAi": "Générer des suggestions IA",
       "generating": "Génération des suggestions IA…",
       "instructionsEmpty": "Aucune instruction personnalisée",
@@ -1497,6 +1509,7 @@
       "exportDocxPlain": "Exporter en DOCX (tableau simple)",
       "exportDocxTemplate": "Exporter un DOCX depuis un modèle…",
       "exportFailed": "Échec de l’export",
+      "exportRowsChanged": "Les lignes ont changé pendant l’export. Actualisez la vue et réessayez.",
       "exportTable": "Exporter le tableau",
       "exportXlsx": "Exporter en XLSX",
       "filter": "Filtrer",

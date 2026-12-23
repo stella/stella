@@ -33,6 +33,7 @@ import {
 import type { ProviderPromptCaching } from "@/api/lib/tanstack-ai-caching";
 import { AZURE_FOUNDRY_FAMILY_RUNTIME } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
+import { getChatRegistryToolDefinition } from "@/api/mcp/static-tool-definitions";
 import {
   createApprovalHarness,
   pendingApprovalCallOf,
@@ -48,6 +49,8 @@ import {
   estimatedTokens,
   estimatedWireTokens,
   findStablePrefixDrift,
+  findToolsOverLimit,
+  findUnneededToolLimits,
   readChatPromptBaseline,
   systemBlocksOf,
   systemTextOf,
@@ -505,13 +508,31 @@ const messageTextsOf = (
     ),
   );
 
-/** The stable-prefix size each surface measured, for the ratchet test. */
-const measuredStablePrefixes = new Map<string, number>();
+const stablePrefixKey = (endpoint: CacheEndpoint, tools: ToolSurface) =>
+  `${endpoint.key}/${tools}`;
+
+/** Holds one surface's stable prefix to its committed ratchet, or records it
+ *  on an update run. */
+const expectStablePrefixWithinRatchet = (key: string, measured: number) => {
+  const reason = chatPromptBaselineUpdateReason();
+  if (reason !== null) {
+    writeStablePrefixTokens({ measured: new Map([[key, measured]]), reason });
+    return;
+  }
+  expect(
+    findStablePrefixDrift({
+      baseline: readChatPromptBaseline(),
+      key,
+      measured,
+    }),
+  ).toEqual([]);
+};
+
 const BILLING_BUDGET_FEATURE_ID = "time-billing";
 
 /** Two members of the organization send `endpoint` the same tools and system
  *  prompt through its organization layer, marked where the provider caches at
- *  markers; records the surface's stable-prefix size. */
+ *  markers, and the surface's stable prefix holds to its ratchet. */
 const expectMembersShareThePrefix = async (
   endpoint: CacheEndpoint,
   tools: ToolSurface,
@@ -568,8 +589,8 @@ const expectMembersShareThePrefix = async (
         .join(""),
     ).toBe(cacheable);
   }
-  measuredStablePrefixes.set(
-    `${endpoint.key}/${tools}`,
+  expectStablePrefixWithinRatchet(
+    stablePrefixKey(endpoint, tools),
     estimatedWireTokens(toolsSectionOf(provider, a)) +
       estimatedTokens({ prose: cacheable }),
   );
@@ -685,24 +706,17 @@ describe("chat requests: the cached prefix", () => {
     }
   }
 
-  test("each surface's stable prefix holds to its committed ratchet", () => {
-    expect(measuredStablePrefixes.size).toBe(
-      CACHE_ENDPOINTS.length * TOOL_SURFACES.length,
-    );
-    const reason = chatPromptBaselineUpdateReason();
-    if (reason !== null) {
-      writeStablePrefixTokens({ measured: measuredStablePrefixes, reason });
-      return;
-    }
-    const baseline = readChatPromptBaseline();
-    expect([
-      ...[...measuredStablePrefixes].flatMap(([key, measured]) =>
-        findStablePrefixDrift({ baseline, key, measured }),
+  test("the committed ratchet names only surfaces measured here", () => {
+    const measured = new Set(
+      CACHE_ENDPOINTS.flatMap((endpoint) =>
+        TOOL_SURFACES.map((tools) => stablePrefixKey(endpoint, tools)),
       ),
-      ...Object.keys(baseline.stablePrefixTokens)
-        .filter((key) => !measuredStablePrefixes.has(key))
-        .map((key) => `${key}: committed but no longer measured`),
-    ]).toEqual([]);
+    );
+    expect(
+      Object.keys(readChatPromptBaseline().stablePrefixTokens).filter(
+        (key) => !measured.has(key),
+      ),
+    ).toEqual([]);
   });
 
   test(
@@ -727,7 +741,6 @@ describe("chat requests: the cached prefix", () => {
           member: { ...firstMember, matterId: ids.wsA2 },
           tools: "extended",
         });
-        const { toolTokenBudget, toolsOverBudget } = readChatPromptBaseline();
         const sizes = new Map(
           anthropicToolEntriesOf(body).map(({ name, wire }) => [
             name,
@@ -735,23 +748,17 @@ describe("chat requests: the cached prefix", () => {
           ]),
         );
         expect(sizes.size).toBeGreaterThan(0);
-        expect([
-          ...[...sizes]
-            .filter(
-              ([name, tokens]) =>
-                tokens > toolTokenBudget && toolsOverBudget[name] === undefined,
-            )
-            .map(
-              ([name, tokens]) =>
-                `${name}: ${String(tokens)} estimated tokens, over the ${String(toolTokenBudget)} budget; trim it or add a written reason to toolsOverBudget`,
-            ),
-          ...Object.keys(toolsOverBudget)
-            .filter((name) => (sizes.get(name) ?? 0) <= toolTokenBudget)
-            .map(
-              (name) =>
-                `${name}: listed over budget but ${String(sizes.get(name) ?? 0)} estimated tokens fit it; remove the entry`,
-            ),
-        ]).toEqual([]);
+        const baseline = readChatPromptBaseline();
+        expect(findToolsOverLimit(baseline, sizes)).toEqual([]);
+        // The canary toolsets size every other tool; they enrol in no feature.
+        const gatedSizes = new Map(
+          [...sizes].filter(
+            ([name]) =>
+              getChatRegistryToolDefinition(name)?.featureId !== undefined,
+          ),
+        );
+        expect(gatedSizes.size).toBeGreaterThan(0);
+        expect(findUnneededToolLimits(baseline, gatedSizes)).toEqual([]);
       } finally {
         await testDb
           .delete(featureEnrolments)

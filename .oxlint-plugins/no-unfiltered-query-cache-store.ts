@@ -1,6 +1,19 @@
 // Unfiltered getQueryCache().subscribe() listeners run on every TanStack Query
 // cache event in the application, causing redundant snapshot reads and renders.
 // Filter by query key with subscribeQueryCacheKey() or inspect event.query.
+//
+// The cache is followed through local const aliases, and a listener named by a
+// local function, or an alias of one, is read where it is declared. A listener
+// that takes no event, or takes one it never reads, cannot filter. An imported
+// listener is opaque.
+//
+// Flags:
+//   queryClient.getQueryCache().subscribe(() => onStoreChange())
+//   const cache = queryClient.getQueryCache(); cache.subscribe(refreshAll)
+//     // where `refreshAll` is a local function without parameters
+//
+// Allows:
+//   cache.subscribe((event) => { if (matches(event.query)) onStoreChange(); })
 
 import type { Context, ESTree, Plugin } from "@oxlint/plugins";
 
@@ -10,38 +23,57 @@ import {
   filenameForContext,
   isAstNode,
   isIdentifier,
+  isIdentifierReference,
+  memberPropertyName,
+  resolveLocalFunction,
+  resolveVariable,
+  stableInitializer,
+  unwrapExpression,
 } from "./utils.ts";
 
 const RULE_NAME = "no-unfiltered-query-cache-store";
 
-const isDirectMember = (node: unknown, name: string): AstNode | null => {
-  if (
-    !isAstNode(node) ||
-    node.type !== "MemberExpression" ||
-    node.computed === true ||
-    node.optional === true ||
-    !isIdentifier(node.property, name) ||
-    !isAstNode(node.object)
-  ) {
-    return null;
+/** Whether `value` is a query cache, spelled out or through const aliases. */
+const isQueryCache = (
+  context: Context,
+  value: unknown,
+  seen = new Set<unknown>(),
+): boolean => {
+  const node = unwrapExpression(value);
+  if (node?.type === "CallExpression") {
+    const callee = unwrapExpression(node.callee);
+    return (
+      callee?.type === "MemberExpression" &&
+      memberPropertyName(callee) === "getQueryCache"
+    );
   }
-  return node.object;
+  if (!isIdentifierReference(node)) {
+    return false;
+  }
+  const variable = resolveVariable(context, node);
+  if (variable === null || seen.has(variable)) {
+    return false;
+  }
+  seen.add(variable);
+  // A destructured name holds a part of its initializer, not the cache.
+  const declarator: unknown = variable.defs.at(0)?.node;
+  if (!isAstNode(declarator) || !isIdentifier(declarator.id)) {
+    return false;
+  }
+  const initializer = stableInitializer(variable);
+  return initializer !== null && isQueryCache(context, initializer, seen);
 };
 
-const isQueryCacheSubscribeCall = (node: ESTree.CallExpression): boolean => {
-  if (node.optional || node.arguments.length !== 1) {
-    return false;
-  }
-  const cacheExpr = isDirectMember(node.callee, "subscribe");
-  if (
-    cacheExpr?.type !== "CallExpression" ||
-    cacheExpr.optional === true ||
-    !Array.isArray(cacheExpr.arguments) ||
-    cacheExpr.arguments.length !== 0
-  ) {
-    return false;
-  }
-  return isDirectMember(cacheExpr.callee, "getQueryCache") !== null;
+const isQueryCacheSubscribeCall = (
+  context: Context,
+  node: ESTree.CallExpression,
+): boolean => {
+  const callee = unwrapExpression(node.callee);
+  return (
+    callee?.type === "MemberExpression" &&
+    memberPropertyName(callee) === "subscribe" &&
+    isQueryCache(context, callee.object)
+  );
 };
 
 const isStoreChangeParam = (
@@ -64,23 +96,33 @@ const isStoreChangeParam = (
   return false;
 };
 
-const isUnfilteredListener = (
-  call: ESTree.CallExpression,
-  listener: unknown,
-): boolean => {
-  if (!isAstNode(listener)) {
+const ignoresEvent = (context: Context, listener: AstNode): boolean => {
+  const event: unknown = Array.isArray(listener.params)
+    ? listener.params.at(0)
+    : undefined;
+  if (event === undefined) {
+    return true;
+  }
+  if (!isIdentifierReference(event)) {
     return false;
   }
-  if (
-    listener.type === "ArrowFunctionExpression" ||
-    listener.type === "FunctionExpression"
-  ) {
-    return Array.isArray(listener.params) && listener.params.length === 0;
+  return resolveVariable(context, event)?.references.length === 0;
+};
+
+const isUnfilteredListener = (
+  context: Context,
+  call: ESTree.CallExpression,
+  value: unknown,
+): boolean => {
+  const listener = unwrapExpression(value);
+  if (listener === null) {
+    return false;
   }
-  if (isIdentifier(listener)) {
-    return isStoreChangeParam(call, listener.name);
+  const local = resolveLocalFunction(context, listener);
+  if (local !== null) {
+    return ignoresEvent(context, local);
   }
-  return false;
+  return isIdentifier(listener) && isStoreChangeParam(call, listener.name);
 };
 
 const enforcesCall = (context: Context, node: ESTree.CallExpression) => {
@@ -105,18 +147,18 @@ export default {
         schema: [],
         messages: {
           unfiltered:
-            "Unfiltered getQueryCache().subscribe() runs on every query cache event in the app. Use subscribeQueryCacheKey() or filter on event.query.",
+            "This listener runs its work on every query cache event in the app. Subscribe with subscribeQueryCacheKey({ queryClient, queryKey, onStoreChange }), or read event.query and return early for queries it does not concern.",
         },
       },
       createOnce(context) {
         return {
           CallExpression(node) {
-            if (!isQueryCacheSubscribeCall(node)) {
+            if (!isQueryCacheSubscribeCall(context, node)) {
               return;
             }
             const listener = node.arguments.at(0);
             if (
-              !isUnfilteredListener(node, listener) ||
+              !isUnfilteredListener(context, node, listener) ||
               !enforcesCall(context, node)
             ) {
               return;

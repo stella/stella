@@ -243,6 +243,18 @@ export type ApiClientOptions = {
       }
     | { readonly type: "undeclared" }
     | undefined;
+  /** Only deep validation can report and continue. Wire and body checks always reject. */
+  readonly schemaValidation?:
+    | { readonly mode: "strict" }
+    | {
+        readonly mode: "report-only";
+        readonly report: (event: {
+          readonly method: string;
+          readonly routeTemplate: string;
+          readonly httpStatus: number;
+          readonly reason: "schema";
+        }) => void;
+      };
   /** Only declared method/template pairs may carry an Idempotency-Key. */
   readonly requestReplayRoutes?: readonly RequestReplayRoute[];
   /** Observes the same unread response with its declared route, before decoding. */
@@ -542,10 +554,15 @@ const transportFailure = (cause: unknown) => {
   } satisfies ApiResult<Record<never, never>>;
 };
 
+type ResponseChecks = {
+  scope: Parameters<ScopedResponseObserver>[0]["scope"];
+  expected: ReturnType<NonNullable<ApiClientOptions["responseContract"]>>;
+  schemaValidation: ApiClientOptions["schemaValidation"];
+};
+
 const decodeResponse = async (
   response: Response,
-  scope: Parameters<ScopedResponseObserver>[0]["scope"],
-  expected: ReturnType<NonNullable<ApiClientOptions["responseContract"]>>,
+  { scope, expected, schemaValidation }: ResponseChecks,
 ) => {
   const type = mediaType(response.headers.get("content-type") ?? "");
   const rejectProtocol = async (reason: ProtocolReason) => {
@@ -590,7 +607,15 @@ const decodeResponse = async (
     declaredMedia !== undefined &&
     !expected?.validate(value, declaredMedia)
   ) {
-    return await rejectProtocol("schema");
+    if (schemaValidation?.mode !== "report-only") {
+      return await rejectProtocol("schema");
+    }
+    schemaValidation.report({
+      method: scope.method,
+      routeTemplate: scope.routeTemplate,
+      httpStatus: response.status,
+      reason: "schema",
+    });
   }
   const transport = {
     status: response.status,
@@ -677,10 +702,16 @@ const send = async (
 
   const expected = config.options.responseContract?.({
     ...scope,
-    query: new URLSearchParams(query),
+    get query() {
+      return new URLSearchParams(query);
+    },
     status: response.status,
   });
-  return await decodeResponse(response, scope, expected);
+  return await decodeResponse(response, {
+    scope,
+    expected,
+    schemaValidation: config.options.schemaValidation,
+  });
 };
 
 /** A path parameter call names one value: `workspaces({ workspaceId })`. */

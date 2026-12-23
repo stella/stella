@@ -428,6 +428,7 @@
         "@stll/agent-input": "workspace:*",
         "@stll/api-contract": "workspace:*",
         "@stll/brand": "workspace:*",
+        "@stll/chat": "workspace:*",
         "@stll/chat-limits": "workspace:*",
         "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
@@ -627,6 +628,7 @@
         "@stll/catalogue": "workspace:*",
         "@stll/chat": "workspace:*",
         "@stll/chat-limits": "workspace:*",
+        "@stll/citations": "workspace:*",
         "@stll/clipboard": "workspace:*",
         "@stll/collation": "workspace:*",
         "@stll/collections": "workspace:*",
@@ -1090,7 +1092,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.65",
+      "version": "0.6.66",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1136,9 +1138,27 @@
         "bun-types": "catalog:",
       },
     },
+    "packages/citations": {
+      "name": "@stll/citations",
+      "version": "0.0.0",
+      "dependencies": {
+        "@stll/api-contract": "workspace:*",
+        "@stll/collections": "workspace:*",
+        "@stll/legal-ast": "workspace:*",
+        "@stll/locales": "workspace:*",
+        "@stll/time": "0.5.2",
+        "better-result": "catalog:",
+      },
+      "devDependencies": {
+        "@stll/property-testing": "workspace:*",
+        "@stll/typescript-config": "workspace:*",
+        "bun-types": "catalog:",
+        "fast-check": "catalog:",
+      },
+    },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.13.1",
+      "version": "9.15.0",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -1914,6 +1934,7 @@
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
         "better-result": "catalog:",
+        "diff": "catalog:",
       },
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
@@ -2072,7 +2093,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.125.1",
+      "version": "0.126.0",
       "dependencies": {
         "better-result": "catalog:",
         "lucide-react": "catalog:",
@@ -2166,7 +2187,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.27.24",
+      "version": "0.27.25",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",
@@ -3730,6 +3751,8 @@
     "@stll/chat": ["@stll/chat@workspace:packages/chat"],
 
     "@stll/chat-limits": ["@stll/chat-limits@workspace:packages/chat-limits"],
+
+    "@stll/citations": ["@stll/citations@workspace:packages/citations"],
 
     "@stll/cli": ["@stll/cli@workspace:packages/cli"],
 

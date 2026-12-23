@@ -6,6 +6,7 @@ import {
   AUDIT_RESOURCE_TYPE,
 } from "@stll/api-contract/audit-log";
 
+import { GUIDE_ANCHORS } from "../../src/features/guides/guide-anchors";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDelete, apiGet, apiStatus } from "../helpers/api";
 import { test } from "../helpers/member-test";
@@ -44,13 +45,8 @@ type CreateFromBlueprintOptions = {
   scope: "team" | "private";
 };
 
-// Opens the blueprint gallery from the Tools catalogue and lands in the new
-// draft's editor. Team scope is picked in the gallery; private is its default.
-const createSkillFromBlueprint = async ({
-  blueprint,
-  page,
-  scope,
-}: CreateFromBlueprintOptions): Promise<string> => {
+// Opens the new-skill page from the Tools catalogue and its blueprint gallery.
+const openBlueprintGallery = async (page: Page): Promise<Locator> => {
   await page.goto("/knowledge/tools?kind=skill", { waitUntil: "commit" });
   const addCustom = page.getByRole("button", { name: "Add custom" });
   await expect(addCustom).toBeVisible({
@@ -58,11 +54,22 @@ const createSkillFromBlueprint = async ({
   });
   await addCustom.click();
   await page.getByRole("menuitem", { name: "Add skill" }).click();
-
+  await page.getByRole("button", { name: "Start from a template" }).click();
   const gallery = page.getByRole("dialog", {
     name: "How should your skill work?",
   });
   await expect(gallery).toBeVisible();
+  return gallery;
+};
+
+// Creates a skill in the blueprint gallery and lands in the new draft's
+// editor. Team scope is picked in the gallery; private is its default.
+const createSkillFromBlueprint = async ({
+  blueprint,
+  page,
+  scope,
+}: CreateFromBlueprintOptions): Promise<string> => {
+  const gallery = await openBlueprintGallery(page);
   const visibility = gallery.getByRole("combobox", { name: "Visibility" });
   if (scope === "team") {
     await visibility.click();
@@ -125,7 +132,7 @@ test(
 
     try {
       // 1. The owner starts a team skill from a blueprint, describes it, and
-      //    enables it with the editor's one enable control.
+      //    publishes it, which also switches it on.
       const createdTeamSkillId = await createSkillFromBlueprint({
         blueprint: "Check against rules",
         page,
@@ -137,19 +144,16 @@ test(
         name: "Description",
         exact: true,
       });
-      const enableSkill = page.getByRole("button", { name: "Enable skill" });
+      const publish = page.getByRole("button", {
+        name: "Publish",
+        exact: true,
+      });
       const disableSkill = page.getByRole("button", { name: "Disable skill" });
-      await expect(name).toBeEditable({
+      await expect(description).toBeEditable({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       // The description sits in the instructions card, so it is committed
-      // before the settings view replaces that card.
-      await commitSkillField({
-        field: name,
-        page,
-        skillId: teamSkillId,
-        value: teamSkillName,
-      });
+      // before the settings view, which holds the name, replaces that card.
       await commitSkillField({
         field: description,
         page,
@@ -157,13 +161,16 @@ test(
         value: teamSkillDescription,
       });
       await openSkillSettings(page);
+      await commitSkillField({
+        field: name,
+        page,
+        skillId: teamSkillId,
+        value: teamSkillName,
+      });
+      await publish.click();
+      await expect(publish).toHaveCount(0);
       await expect(page.getByText("Everyone in the team")).toBeVisible();
-
-      const enabled = page.waitForResponse(isSkillPatch(teamSkillId));
-      await enableSkill.click();
-      expect((await enabled).ok()).toBe(true);
       await expect(disableSkill).toBeVisible();
-      await expect(enableSkill).toHaveCount(0);
 
       const expectedSkill = {
         id: createdTeamSkillId,
@@ -177,11 +184,11 @@ test(
       expect(saved).toMatchObject(expectedSkill);
 
       await page.reload({ waitUntil: "commit" });
-      await expect(name).toHaveValue(teamSkillName, {
+      await expect(description).toHaveValue(teamSkillDescription, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
-      await expect(description).toHaveValue(teamSkillDescription);
       await openSkillSettings(page);
+      await expect(name).toHaveValue(teamSkillName);
       await expect(disableSkill).toBeVisible();
 
       // 2. The owner picks the skill from the composer's slash menu. The sent
@@ -217,12 +224,19 @@ test(
         .click();
       await expect(composer).toContainText(teamSkillName);
       await composer.pressSequentially(" Review the indemnity clause.");
-      await page.getByRole("button", { name: "Send message" }).click();
+      // Inspector chats stay open across pages, so the build chat from before
+      // has a composer and a transcript of its own here.
+      await page
+        .locator(`[data-guide-anchor="${GUIDE_ANCHORS.chatComposer}"]`)
+        .getByRole("button", { name: "Send message" })
+        .click();
       await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/u, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
 
-      const transcript = page.getByRole("log");
+      const transcript = page
+        .getByRole("log")
+        .filter({ hasText: "Review the indemnity clause." });
       const retry = transcript.getByRole("button", { name: "Retry" });
       const resend = transcript.getByRole("button", { name: "Resend" });
       await expect(transcript.getByText(teamSkillName)).toBeVisible({
@@ -277,20 +291,20 @@ test(
           name: "Name",
           exact: true,
         });
-        await expect(memberName).toHaveValue(teamSkillName, {
-          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-        });
-        await expect(memberName).not.toBeEditable();
         const memberDescription = memberPage.getByRole("textbox", {
           name: "Description",
           exact: true,
         });
-        await expect(memberDescription).toHaveValue(teamSkillDescription);
+        await expect(memberDescription).toHaveValue(teamSkillDescription, {
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        });
         await expect(memberDescription).not.toBeEditable();
         expect(await apiGet<SkillPayload>(memberApi, skillPath)).toMatchObject(
           expectedSkill,
         );
         await openSkillSettings(memberPage);
+        await expect(memberName).toHaveValue(teamSkillName);
+        await expect(memberName).not.toBeEditable();
         await expect(
           memberPage.getByText("Everyone in the team"),
         ).toBeVisible();
@@ -300,20 +314,7 @@ test(
 
         // 4. The member starts a private skill from a blueprint; the gallery
         //    defaults to private visibility, and the draft is listed for them.
-        await memberPage.goto("/knowledge/tools?kind=skill", {
-          waitUntil: "commit",
-        });
-        const memberAddCustom = memberPage.getByRole("button", {
-          name: "Add custom",
-        });
-        await expect(memberAddCustom).toBeVisible({
-          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-        });
-        await memberAddCustom.click();
-        await memberPage.getByRole("menuitem", { name: "Add skill" }).click();
-        const memberGallery = memberPage.getByRole("dialog", {
-          name: "How should your skill work?",
-        });
+        const memberGallery = await openBlueprintGallery(memberPage);
         const answerFromSources = memberGallery.getByRole("button", {
           name: /Answer from sources/u,
         });
@@ -331,10 +332,10 @@ test(
           name: "Name",
           exact: true,
         });
+        await openSkillSettings(memberPage);
         await expect(privateName).toBeEditable({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
-        await openSkillSettings(memberPage);
         // The visibility badge and the availability summary both say "Only me"
         // for a private, unbound skill; assert the summary itself.
         await expect(

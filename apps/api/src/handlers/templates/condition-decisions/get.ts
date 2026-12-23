@@ -16,6 +16,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { CONDITION_DECISION_ID } from "@/api/lib/docx/ai-condition-question";
 import {
   createModelActionAdmitter,
   modelActionRefusal,
@@ -129,6 +130,7 @@ export const createConditionPreviewHandler = ({
                     },
                     abortSignal: AbortSignal.any([abortSignal, signal]),
                     generation: {
+                      completion: CONDITION_DECISION_ID,
                       dataClass: "customer",
                       userId: user.id,
                       orgAIConfig,

@@ -9,6 +9,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
+import type { ChatLocalRunToolNamedBy } from "@stll/api-contract/chat-local-run-request";
 import { chatLocalRunApprovalMessage } from "@stll/api-contract/chat-local-run-tool";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import {
@@ -20,6 +21,13 @@ import {
   harnessBoundarySchema,
 } from "@stll/api-contract/desktop-runner";
 
+import type {
+  ApprovalField,
+  ApprovalGrant,
+  AskedAction,
+  TouchedPath,
+} from "./approval-paths";
+import { spelledOutName, spelledOutText, spelledOutValue } from "./shown-text";
 import type { HarnessStepOutput } from "./step-output";
 
 type DesktopRunnerApprovalDecision =
@@ -135,6 +143,12 @@ export type HarnessToolCall = {
   name: string;
   input: unknown;
   /**
+   * Set where the stella server serves the call, whatever its name: decided
+   * by the server the harness named (`mcpToolCall`), so it holds for a tool
+   * this build does not know. Absent for a connector's tool and a native step.
+   */
+  servedBy?: "stella";
+  /**
    * What the harness asked of a native tool whose record leaves it out, such
    * as the file a read opened. It stays in this process: only the skill filter
    * reads it, and it is not part of what a turn reports.
@@ -173,23 +187,45 @@ export type HarnessApprovalOption = {
 export type HarnessApprovalRequest = {
   requestId: string;
   kind: DesktopRunnerApprovalKind;
-  /** The tool call awaiting approval; it is opened first if not yet started. */
+  /**
+   * The call awaiting approval as the harness asked it, which is what an
+   * approval lets run; it is opened first if not yet started. A step already
+   * open keeps the call it opened with.
+   */
   toolCall: HarnessToolCall;
+  /** Whether the harness names the call's tool, or the agent's own words do. */
+  toolNamedBy: ChatLocalRunToolNamedBy;
+  /** Everything the call touches: the values the adapter decided on. */
+  paths: readonly TouchedPath[];
+  /** What the call was given that its step does not show. */
+  fields: readonly ApprovalField[];
+  /** What the answer allows beyond this one action. */
+  grants: readonly ApprovalGrant[];
+  /** Set where the agent decides what an approval for the session covers. */
+  lasting: AskedAction["lasting"];
   reason: string | null;
   options: readonly HarnessApprovalOption[];
 };
+
+/** The reason a request gives, as the person asked reads it. */
+export const spelledOutReason = (reason: string | null): string | null =>
+  reason === null ? null : spelledOutText(reason);
 
 /**
  * What an approval asks the user to allow, from what chat keeps of the call
  * (`chatLocalRunApprovalMessage`): a command's shown command line, else the
  * harness's shown reason, or the tool's name. Never more of a step than its
- * call shows, so a heredoc's text is never in it.
+ * call shows, so a heredoc's text is never in it. Each text is spelled out
+ * before it is cut.
  */
-export const approvalMessage = (request: HarnessApprovalRequest): string =>
+export const approvalMessage = ({
+  toolCall,
+  reason,
+}: HarnessApprovalRequest): string =>
   chatLocalRunApprovalMessage({
-    toolName: request.toolCall.name,
-    input: request.toolCall.input,
-    reason: request.reason,
+    toolName: spelledOutName(toolCall.name),
+    input: spelledOutValue(toolCall.input),
+    reason: spelledOutReason(reason),
   });
 
 /** One question of a blocking question, as the chat contract carries it. */
@@ -303,6 +339,10 @@ export type HarnessFailure =
  * - `retrying`: a model request failed and the harness retries it on its
  *   own; the attempt and its bound where the harness counts them.
  * - `config_warning`: the harness warned about its own configuration.
+ * - `approval_not_shown`: an action was declined because an approval could
+ *   not show all of it.
+ * - `approval_changed`: an action changed while its approval was pending, so
+ *   the approval was not given to it.
  * - `agent_notice`: the agent the harness runs reported a problem of its
  *   own (a warning or an error), told by its severity alone.
  * - `capability_unavailable`: a capability the turn was offered could not
@@ -314,6 +354,8 @@ export type HarnessNotice =
   | { kind: "retrying"; attempt: number | null; maxAttempts: number | null }
   | { kind: "config_warning" }
   | { kind: "agent_notice" }
+  | { kind: "approval_not_shown" }
+  | { kind: "approval_changed" }
   | {
       kind: "capability_unavailable";
       capability: ChatLocalRunNoticeCapability;
@@ -339,8 +381,9 @@ export type HarnessEvent =
   | { type: "question.requested"; request: HarnessQuestionRequest }
   /**
    * A pending approval or blocking question was answered or withdrawn.
-   * `closed` says how, where the sidecar knows (`sidecar/host`): an adapter
-   * leaves it unset, which reads as answered.
+   * `closed` says how, where the sidecar knows (`sidecar/host`). An adapter
+   * sets it only for an approval it did not give to an action that changed
+   * (`withdrawn`); unset reads as answered.
    */
   | {
       type: "interaction.resolved";

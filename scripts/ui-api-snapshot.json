@@ -1177,6 +1177,7 @@
       "DocumentMark",
       "isDocumentMarkKind"
     ],
+    "./editable-target": ["isEditableEventTarget"],
     "./effects": [
       "useDebouncedCallback",
       "useDebouncedValue",
@@ -1428,6 +1429,7 @@
       "MoonIcon",
       "MoreHorizontalIcon",
       "MoveToSideIcon",
+      "MoveUpRightIcon",
       "NewChatIcon",
       "PackageIcon",
       "PaletteIcon",
@@ -1500,6 +1502,7 @@
       "Trash2Icon",
       "TrashIcon",
       "TriangleAlertIcon",
+      "TypeIcon",
       "UnderlineIcon",
       "Undo2Icon",
       "UndoIcon",
@@ -2188,7 +2191,7 @@
     ],
     "BidiText.as": ["bdi", "div", "p", "span"],
     "BidiText.direction": ["auto", "ltr", "rtl"],
-    "Button.focusRing": ["inside", "outside"],
+    "Button.focusRing": ["container", "inside", "outside"],
     "Button.layout": ["wrap"],
     "Button.shape": ["box", "round"],
     "Button.size": [
@@ -2387,6 +2390,7 @@
     "DropdownMenuTrigger.appearance": ["caption", "default"],
     "EntityActionsButton.align": ["center", "end", "start"],
     "EntityActionsButton.side": ["bottom", "left", "right", "top"],
+    "EntityActionsButton.size": ["sm", "xs"],
     "Field.density": ["default", "snug"],
     "Field.layout": ["inline", "stack"],
     "FieldFace.density": ["default", "snug"],

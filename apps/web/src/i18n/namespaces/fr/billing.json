@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Factures d’acompte",
+      "changed": "Les montants ont changé. Vérifiez le rapport actualisé avant le téléchargement.",
+      "download": "Télécharger le ZIP",
+      "fallback": "Sans date de prestation, la date de facture est utilisée.",
+      "large": "Le rapport est trop volumineux. Exportez chaque dossier séparément.",
+      "noImport": "Sans import comptable",
+      "outstanding": "Solde dû sur ces pièces",
+      "received": "Paiements reçus",
+      "refunded": "Remboursé",
+      "scope": "Tous les dossiers accessibles. Les paiements et les remboursements sont comptés à leur date respective.",
+      "title": "Export comptable mensuel",
+      "unsupported": "Certaines pièces ne sont pas compatibles avec ce format. Téléchargez le fichier sans import comptable."
+    },
     "addEntry": "Ajouter une entrée",
     "amount": "Montant",
     "amountMustBePositive": "Le montant doit être supérieur à zéro",
@@ -145,6 +159,7 @@
       "issueFailed": "Le brouillon a été enregistré, mais la facture n’a pas pu être émise.",
       "issueInvoice": "Émettre la facture",
       "issuedTitle": "Facture {number} émise",
+      "issuedWithoutNumberTitle": "Facture émise",
       "lines": "Lignes de facture",
       "loggedHours": "{hours} h saisies",
       "noCharge": "Non facturé",
@@ -335,6 +350,7 @@
         "notDelivered": "Non remise à {addresses}",
         "notOpened": "Pas encore ouverte",
         "opened": "Ouverte le {date}",
+        "outcomeUnknown": "On ne sait pas si cette facture a été envoyée par e-mail. Vérifiez auprès des destinataires ou dans l'historique des envois avant de la renvoyer.",
         "recipients": "Destinataires",
         "recipientsHint": "Une adresse par ligne ou séparées par des virgules, {max, number} au maximum.",
         "recipientsInvalid": "Vérifiez les adresses e-mail.",
@@ -351,6 +367,8 @@
         "sentPartial": "Facture envoyée, mais ces adresses n'ont pas pu être atteintes : {addresses}",
         "title": "Envoyer la facture {number}"
       },
+      "statusOutOfDate": "La modification a été effectuée, mais cette page n’est pas à jour",
+      "statusUnconfirmed": "Impossible de confirmer le statut de la facture",
       "statuses": {
         "draft": "Brouillon",
         "finalized": "Finalisée",
@@ -402,17 +420,21 @@
       "title": "Séries de numérotation"
     },
     "quickEntry": {
+      "editWindowLimit": "Le temps peut être saisi jusqu’à {days, plural, one {# jour} many {# jours} other {# jours}} en arrière, à partir du {date}. Pour une date antérieure, adressez-vous à un administrateur.",
       "entrySaved": "Entrée de temps enregistrée",
       "expenseSaved": "Dépense enregistrée",
       "expenseTitle": "Ajouter une dépense",
       "futureDate": "Choisissez aujourd’hui ou une date antérieure.",
       "invalidDate": "Choisissez une date de travail valide.",
+      "lockedThroughLimit": "Le temps est verrouillé jusqu’au {date} inclus. Choisissez une date ultérieure.",
       "minimumUnit": "Le temps est arrondi au supérieur selon l’unité minimale de facturation.",
       "narrativeRequired": "Ajoutez une description avant d’enregistrer le temps.",
-      "outsideEditWindow": "Cette date est hors du délai de modification.",
+      "outsideEditWindow": "Cette date est hors du délai de modification. Demandez à un administrateur de faire la modification.",
       "periodLocked": "Ce mois est verrouillé.",
       "positiveDurationRequired": "Saisissez une durée supérieure à zéro.",
       "rateReadFailed": "Réessayez de charger le tarif avant d’enregistrer.",
+      "recordedInLockedPeriod": "Ce mois est verrouillé. Demandez à un administrateur de le déverrouiller.",
+      "recordedOutsideWindow": "Cette saisie date de plus de {days, plural, one {# jour} many {# jours} other {# jours}} : vous ne pouvez ni la modifier ni la déplacer à un autre jour. Demandez à un administrateur de le faire.",
       "saveAndAddExpense": "Enregistrer et ajouter une dépense",
       "saveAndNew": "Enregistrer et ajouter une entrée",
       "viewDay": "Voir la journée"
@@ -448,13 +470,10 @@
       "override": "Remplacer",
       "perHour": "/h",
       "rateCard": "Grille tarifaire",
-      "rateCardNoLongerAvailable": "Cette grille tarifaire n’est plus disponible. Revenez en arrière et choisissez-en une autre.",
       "rateCardSectionDescription": "Tarifs des dossiers sans barème propre et codes de facturation utilisables dans tout dossier.",
       "rateCards": "Grilles tarifaires",
       "rateCount": "{count, plural, one {# tarif} other {# tarifs} many {# tarifs}}",
-      "rateEntries": "Entrées tarifaires",
       "rateResolved": "Tarif résolu",
-      "rateTableNoLongerAvailable": "Ce barème n’est plus disponible. Revenez en arrière et choisissez un autre barème.",
       "rateTables": "Barèmes",
       "rates": "Tarifs",
       "setAsDefault": "Définir par défaut",
@@ -464,6 +483,18 @@
         "organization": "De la grille tarifaire de l’équipe"
       },
       "tableNamePlaceholder": "p. ex. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Annuler cette écriture de remboursement ? Le montant sera de nouveau dû.",
+      "date": "Date du remboursement",
+      "empty": "Aucun remboursement enregistré",
+      "record": "Enregistrer un remboursement",
+      "summary": "Montant remboursé : {amount}",
+      "title": "Remboursements",
+      "unavailable": "Vérifiez que la date du remboursement ne précède pas celle de l’émission de l’avoir et que le montant ne dépasse pas le solde remboursable.",
+      "unconfirmed": "Vérifiez l’historique avant de réessayer. Ce remboursement est peut-être déjà enregistré.",
+      "void": "Annuler le remboursement",
+      "voidFirst": "Annulez les écritures de remboursement liées avant d’annuler ce paiement."
     },
     "revertToDraft": "Repasser en brouillon",
     "savedNarratives": {
@@ -543,9 +574,6 @@
       "privacyNote": "Vous seul voyez ces suggestions. Rien n’est enregistré tant que vous n’avez pas accepté.",
       "title": "Suggestions issues de votre activité",
       "unnamedRecord": "Élément du dossier"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Choisissez une date de travail qui permet d’ajouter des saisies de temps."
     },
     "timeEntry": {
       "checkRate": "Vérifiez le tarif horaire et la devise."

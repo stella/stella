@@ -252,6 +252,7 @@ test.each([
   ["pg-error", "isPgStatementTimeout"],
   ["pg-error", "pgCancellation"],
   ["observability/failure", "identityFields"],
+  ["observability/failure", "failureLabel"],
 ] as const)(
   "trusts only the stable exported declaration in owner %s",
   async (owner, name) => {

@@ -8,6 +8,7 @@ import { CLAUDE_STEER_PRIORITY } from "../src/harness/claude-code/protocol";
 import { bundledRecommendedVersion } from "../src/harness/recommended-release";
 import { browseAsAgent, claudeMcpEndpoints } from "./fake-browser";
 import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
+import { listedStellaTools } from "./fake-stella-tools";
 import {
   FAKE_STELLA_ANSWER,
   FAKE_STELLA_SERVER,
@@ -83,10 +84,11 @@ export type FakeStep =
       };
     }
   /**
-   * Browse the fixture library through the browser and stella MCP servers
-   * `mcp_set_servers` registered, and report each call and the answer.
+   * Act as the agent on the MCP servers `mcp_set_servers` registered: browse
+   * the fixture library and report each call and the answer, or call every
+   * stella tool.
    */
-  | { browse: true };
+  | { act: "browse" | "call_stella_tools" };
 
 /** A scenario that starts differently when the client resumes a session. */
 type FakeScenario =
@@ -336,6 +338,30 @@ const canUseTool = (
 });
 
 /** A connector tool: any MCP server other than the stella binding. */
+/** Two questions asked in one call. */
+const FAKE_QUESTION_SET = {
+  questions: [
+    {
+      question: "Which law governs the lease?",
+      header: "Governing law",
+      options: [
+        { label: "Czech", description: "Czech Civil Code" },
+        { label: "Slovak", description: "Slovak Civil Code" },
+      ],
+      multiSelect: false,
+    },
+    {
+      question: "Which term?",
+      header: "Term",
+      options: [
+        { label: "One year", description: "" },
+        { label: "Two years", description: "" },
+      ],
+      multiSelect: false,
+    },
+  ],
+};
+
 export const FAKE_MCP_CALL = {
   id: "call-mcp",
   name: "mcp__docs__search",
@@ -472,6 +498,23 @@ const CleanupAskedSchema = v.object({
   }),
 });
 
+/** A turn where only the managed permission rules, which allow `allow`, apply. */
+const managedRulesOnly = (allow: readonly string[]): FakeStep[] => [
+  initialize(),
+  {
+    expect: "get_settings",
+    respond: () =>
+      settingsAnswer({
+        ...flagSettings(process.argv),
+        allowManagedPermissionRulesOnly: true,
+        permissions: { allow },
+      }),
+  },
+  ...freshTurn().slice(1),
+  assistant("msg-1", [toolUse("call-1", "mcp__stella__save_document", {})]),
+  result(),
+];
+
 /** A dictation cleanup's answer: the transcript it was sent, with its end. */
 const cleanedDictation: FakeStep = {
   answerUser: (user) => {
@@ -495,6 +538,19 @@ const warmedUp: FakeStep[] = [
   { expectUser: true },
   cleanedDictation,
   { expectUser: true },
+];
+
+/** Every stella tool, called by the turn and by a subagent it started. */
+const stellaTools: FakeStep[] = [
+  assistant("msg-1", [
+    toolUse(FAKE_SUBAGENT_CALL, "Agent", {
+      description: "Tidy the matter",
+      subagent_type: "general-purpose",
+      prompt: FAKE_PRIVATE_TEXT.subagentPrompt,
+    }),
+  ]),
+  { act: "call_stella_tools" },
+  toolResult(FAKE_SUBAGENT_CALL, "Done."),
 ];
 
 export const FAKE_SCENARIOS = {
@@ -595,7 +651,7 @@ export const FAKE_SCENARIOS = {
     result(),
   ],
   /** The local browser canary: a search, a result, a sign-in, a citation. */
-  browse: [...freshTurn(), { browse: true }, result()],
+  browse: [...freshTurn(), { act: "browse" }, result()],
   /**
    * A turn that leaves a dev server running in the background; the chat's
    * next user message continues in this process, and the server exits
@@ -1299,6 +1355,21 @@ export const FAKE_SCENARIOS = {
     { sleep: 200 },
     result(),
   ],
+  /** Every stella tool, called by the turn and by a subagent it started. */
+  every_stella_tool: [...freshTurn(), ...stellaTools, result()],
+  /** As `every_stella_tool`, and again in the kept process's next turn. */
+  every_stella_tool_kept: [
+    ...freshTurn(),
+    ...devServer,
+    backgroundTasks([["task-serve", "local_bash"]]),
+    ...stellaTools,
+    result(),
+    { expect: "set_permission_mode", response: {} },
+    { expectUser: true },
+    backgroundTasks([]),
+    ...stellaTools,
+    result(),
+  ],
   /** A declined plan: the CLI stays in plan mode and the turn ends. */
   plan_declined: [
     ...freshTurn(),
@@ -1363,6 +1434,15 @@ export const FAKE_SCENARIOS = {
     }),
     toolResult("ask-1", "User answered: Czech"),
     assistant("msg-2", [{ type: "text", text: "Using Czech law." }]),
+    result(),
+  ],
+  question_set: [
+    ...freshTurn(),
+    assistant("msg-1", [
+      toolUse("ask-1", "AskUserQuestion", FAKE_QUESTION_SET),
+    ]),
+    canUseTool("ask-1", "AskUserQuestion", FAKE_QUESTION_SET),
+    toolResult("ask-1", "User answered: Czech"),
     result(),
   ],
   /** The CLI withdraws a prompt it no longer needs answered. */
@@ -1966,6 +2046,13 @@ export const FAKE_SCENARIOS = {
     result(),
   ],
   /**
+   * The managed settings keep only their own permission rules, so the rule
+   * that asks before stella's tools does not apply.
+   */
+  managed_rules_only: managedRulesOnly(["Bash(ls)"]),
+  /** As above, and they allow stella's tools ahead. */
+  managed_rules_allow_stella: managedRulesOnly(["mcp__stella"]),
+  /**
    * Another settings source adds a host and lets commands ask for the rest,
    * so the turn's network limit is not what is in effect; the prompt, if it
    * came, would fetch a page.
@@ -2384,6 +2471,142 @@ const controlAnswer = (
       }
     : { subtype: "error", request_id: requestId, error: step.error };
 
+const AllowAnswerSchema = v.object({
+  response: v.object({
+    response: v.variant("behavior", [
+      v.object({
+        behavior: v.literal("allow"),
+        updatedInput: v.object({ called: v.string() }),
+        updatedPermissions: v.optional(
+          v.array(
+            v.object({ rules: v.array(v.object({ toolName: v.string() })) }),
+          ),
+          [],
+        ),
+      }),
+      v.object({ behavior: v.literal("deny") }),
+    ]),
+  }),
+});
+
+/**
+ * Whether the CLI asks its client before a stella tool, in its documented
+ * order: an `ask` rule first, then the allowed tools and the rules its answers
+ * added, then the permission mode. Auto mode's own check stands in as one
+ * that lets every call through.
+ */
+const asksBeforeStella = (
+  args: readonly string[],
+  tool: string,
+  sessionRules: ReadonlySet<string>,
+) => {
+  const server = `mcp__${FAKE_STELLA_SERVER}`;
+  const permissions = recordOf(flagSettings(args)["permissions"]);
+  if (listOf(permissions["ask"]).includes(server)) {
+    return true;
+  }
+  if (
+    sessionRules.has(tool) ||
+    (claudeArgValue(args, "--allowedTools") ?? "").split(",").includes(server)
+  ) {
+    return false;
+  }
+  return claudeArgValue(args, "--permission-mode") !== "auto";
+};
+
+/** The tools an answer allowed for the rest of this process. */
+const SESSION_RULES = new Set<string>();
+
+/** The `call_stella_tools` act, by the turn and by its subagent. */
+const playStellaTools = async ({
+  registeredServers,
+  write,
+  log,
+  take,
+}: PlayBrowseOptions & {
+  take: (queue: "responses") => Promise<unknown>;
+}) => {
+  const tools = await listedStellaTools(
+    claudeMcpEndpoints(registeredServers).get(FAKE_STELLA_SERVER),
+  );
+  for (const agent of ["main", "subagent"] as const) {
+    const parent = {
+      parent_tool_use_id: agent === "main" ? null : FAKE_SUBAGENT_CALL,
+      session_id: "s",
+    };
+    for (const tool of tools) {
+      const id = `${agent}-${tool.name}`;
+      const name = `mcp__${FAKE_STELLA_SERVER}__${tool.name}`;
+      write({
+        type: "assistant",
+        message: {
+          id: `msg-${id}`,
+          role: "assistant",
+          content: [toolUse(id, name, tool.arguments)],
+          stop_reason: null,
+        },
+        uuid: `msg-${id}-uuid`,
+        ...parent,
+      });
+      let runs = true;
+      if (asksBeforeStella(process.argv, name, SESSION_RULES)) {
+        write({
+          type: "control_request",
+          request_id: `ask-${id}`,
+          request: {
+            subtype: "can_use_tool",
+            tool_name: name,
+            input: tool.arguments,
+            tool_use_id: id,
+            permission_suggestions: [
+              {
+                type: "addRules",
+                rules: [{ toolName: name }],
+                behavior: "allow",
+                destination: "localSettings",
+              },
+            ],
+            ...(agent === "main" ? {} : { agent_id: "agent-1" }),
+          },
+        });
+        // await-in-loop: the CLI waits for each answer.
+        const { response } = v.parse(
+          AllowAnswerSchema,
+          await take("responses"),
+        ).response;
+        runs =
+          response.behavior === "allow" &&
+          response.updatedInput.called === tool.name;
+        if (response.behavior === "allow") {
+          for (const { rules } of response.updatedPermissions) {
+            for (const { toolName } of rules) {
+              SESSION_RULES.add(toolName);
+            }
+          }
+        }
+      }
+      if (runs) {
+        log({ ran: { agent, tool: tool.name } });
+      }
+      write({
+        type: "user",
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: id,
+              content: runs ? "{}" : "The user denied this action.",
+              is_error: !runs,
+            },
+          ],
+        },
+        ...parent,
+      });
+    }
+  }
+};
+
 type PlayBrowseOptions = {
   /** The servers `mcp_set_servers` registered. */
   registeredServers: unknown;
@@ -2454,6 +2677,8 @@ const playBrowse = async ({
     uuid: "msg-browse-answer-uuid",
   });
 };
+
+const ACTS = { browse: playBrowse, call_stella_tools: playStellaTools };
 
 export const run = async (
   steps: readonly FakeStep[],
@@ -2652,8 +2877,8 @@ export const run = async (
       process.stdout.write(`${step.raw}\n`);
     } else if ("sleep" in step) {
       await pause(step.sleep);
-    } else if ("browse" in step) {
-      await playBrowse({ registeredServers, write, log });
+    } else if ("act" in step) {
+      await ACTS[step.act]({ registeredServers, write, log, take });
     } else {
       process.exit(step.exit);
     }

@@ -14,18 +14,15 @@ import type {
 } from "@stll/api-contract/chat-connector";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
+import { CHAT_LOCAL_RUN_STEER_SOURCE } from "@stll/api-contract/chat-run-target";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import type { RequestSecretOutput } from "@stll/api-contract/chat-secret";
 import {
-  CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
   CHAT_TURN_STEERING,
   type ChatMemberSendAction,
-  type ChatSendIntent,
-  chatSendIntent,
-  type ChatThreadSendState,
 } from "@stll/api-contract/chat-send-intent";
-import type { OlderPageAuthors } from "@stll/api-contract/chat-thread-seat";
+import type { ThreadPageAuthorship } from "@stll/api-contract/chat-thread-seat";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { sleep } from "@stll/concurrency/sleep";
 import type { HandlerExceptionScope } from "@stll/errors";
@@ -56,6 +53,8 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import {
   consumePlaybookSaveToolCalls,
+  consumeSkillBuildToolCalls,
+  consumeSkillSaveToolCalls,
   getAwaitedAssistantMessageId,
   getChatAssistantTurnError,
   getChatWorkAwaitedAtOpen,
@@ -64,8 +63,9 @@ import {
   isNonPersistentGrantChatToolName,
   isSuggestChangesApplyOutput,
   openHarnessApprovalRequestIds,
-  openMemberWaitKeys,
+  openSendWaitOf,
   projectCanonicalChatUIMessages,
+  questionAnsweredBySend,
   sanitizeRunningToolCalls,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/components/chat/chat-ui-tools";
@@ -111,9 +111,20 @@ import "@/components/chat/create-document-draft-inspector";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import { plainTextOfChatHtml } from "@/components/chat/chat-draft-text";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { entityReferenceHref } from "@/components/references/reference.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
+import {
+  type ChatSendDestination,
+  chatSendDestination,
+  type ChatThreadSendRead,
+  questionReplyNotice,
+  type QuestionReplyRefusal,
+  routeMessage,
+  THREAD_MESSAGE,
+} from "@/features/chat/chat-question-reply";
 import {
   type ChatQueue,
   type ChatQueueItem,
@@ -139,6 +150,7 @@ import {
   queuedSendNow,
   queuedSteerOf,
   queueMoveTarget,
+  rawMessageText,
   snapshotChatRequestOptions,
   steerableMessageText,
   withQueuedMessageMoved,
@@ -195,11 +207,16 @@ import {
 import type { PlaybookPaneMode } from "@/features/chat/hooks/use-chat-session-playbook-save.logic";
 import { reconcileReaderAnnotationWriteToolCalls } from "@/features/chat/hooks/use-chat-session-reader-annotation-write.logic";
 import {
+  invalidateReplacedDocuments,
+  openDocumentEntityId,
+} from "@/features/chat/hooks/use-chat-session-replaced-document.logic";
+import {
   fetchChatMessage,
   fetchOlderMessages,
   invalidateChatThreadAcrossScopes,
   nextChatThreadTick,
 } from "@/features/chat/queries";
+import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-store";
 import { getChatTurnPhase } from "@/features/chat/turn-notifications.logic";
 import { useChatTurnNotifications } from "@/features/chat/use-chat-turn-notifications";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -228,6 +245,7 @@ import {
   playbookDraftTabId,
 } from "@/lib/knowledge/playbook-draft-view";
 import { knowledgeKeys, playbookDetailOptions } from "@/lib/knowledge/queries";
+import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
 import type { PropertyId } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -237,7 +255,6 @@ import {
   workspacesKeys,
   workspacesNavigationOptions,
 } from "@/lib/workspaces/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import {
   type CurrentWorkspaceDocument,
@@ -265,6 +282,11 @@ type UseChatSessionOptions = {
    * someone in the chat cannot open.
    */
   sendRefusalAction?: ChatSendRefusalAction | undefined;
+  /**
+   * In a shared chat, whether the turn a message belongs to is the member's
+   * own to answer; every turn of any other chat is. Keep it stable.
+   */
+  actsOnTurnOf?: ((messageId: string) => boolean) | undefined;
   /**
    * The runtime the page acquired this render. Held, not used: what the page
    * shows is read through `useHeldChatSnapshot`, and every action reaches the
@@ -477,6 +499,8 @@ const openCreatedDocumentInInspector = async (
 
 const EMPTY_CHAT_QUEUE: ChatQueue = { hold: null, items: [] };
 
+const actsOnEveryTurn = () => true;
+
 export const useChatSession = ({
   exceptionScope: { handlerId: exceptionHandlerId },
   chat,
@@ -492,6 +516,7 @@ export const useChatSession = ({
   timingSurface,
   workspaceId,
   sendRefusalAction,
+  actsOnTurnOf = actsOnEveryTurn,
 }: UseChatSessionOptions) => {
   const t = useTranslations();
   const { activeOrganizationId: organizationId, id: userId } =
@@ -762,13 +787,6 @@ export const useChatSession = ({
   const stop = useCallback(() => {
     liveChat().stop();
   }, [liveChat]);
-  const answerLocalRunQuestion = useCallback<
-    ChatRuntime["answerLocalRunQuestion"]
-  >(
-    async (interruptId, answers) =>
-      await liveChat().answerLocalRunQuestion(interruptId, answers),
-    [liveChat],
-  );
   // Leaving lets go of the runtime this render held, never a later one.
   const leave = chat.leave;
 
@@ -786,9 +804,9 @@ export const useChatSession = ({
   // auto-trigger is suppressed (see ChatThreadMessages) so a still-visible
   // sentinel cannot loop the request. Cleared on a manual retry or a re-seed.
   const [loadOlderError, setLoadOlderError] = useState(false);
-  // Who wrote each older page loaded since the last seed, for a shared
-  // thread: the thread read names only its newest page.
-  const [olderAuthors, setOlderAuthors] = useState<OlderPageAuthors>([]);
+  // Who wrote each older page loaded since the last seed, oldest first: the
+  // thread read says so of its newest page alone.
+  const [olderPages, setOlderPages] = useState<ThreadPageAuthorship[]>([]);
   const [seededChat, setSeededChat] = useState(chat);
   const isLoadingOlderRef = useRef(false);
   const olderCursorRef = useRef(olderCursor);
@@ -802,7 +820,7 @@ export const useChatSession = ({
   const seededChatRef = useRef(chat);
   if (seededChat !== chat) {
     setSeededChat(chat);
-    setOlderAuthors([]);
+    setOlderPages([]);
     setOlderCursor(initialOlderCursor);
     setIsLoadingOlder(false);
     setLoadOlderError(false);
@@ -909,10 +927,11 @@ export const useChatSession = ({
       });
       showOlderChatMessages(requestedRuntime, prepend);
     }
-    if (older.authorship.type === "shared") {
-      const { authors } = older.authorship;
-      setOlderAuthors((known) => [...authors, ...known]);
-    }
+    const page = {
+      authorship: older.authorship,
+      messageIds: older.messages.map((message) => message.id),
+    };
+    setOlderPages((known) => [page, ...known]);
     olderCursorRef.current = older.olderCursor;
     setOlderCursor(older.olderCursor);
   }, [liveChat, t, threadRef, exceptionHandlerId]);
@@ -1030,42 +1049,53 @@ export const useChatSession = ({
   }, [liveChat]);
 
   /** What the thread is doing now, as the send routing reads it. */
-  const threadSendState = useCallback((): ChatThreadSendState => {
+  const readThreadSend = useCallback((): ChatThreadSendRead => {
+    const openChat = liveChat();
     // A wait is read first: a card can show while the request that brought
     // it still ends, and a steer then has to decline it to reach the turn.
     const {
       localRunQuestion,
       messages: shown,
       turnSteering: steering,
-    } = liveChat().getSnapshot();
-    if (
-      openMemberWaitKeys({
-        localRunQuestion,
-        messages: projectCanonicalChatUIMessages(shown),
-      }).length > 0
-    ) {
-      return { type: "waiting_on_member", steering };
+    } = openChat.getSnapshot();
+    const run = openChat.currentRun();
+    const waiting = openSendWaitOf({
+      actsOnTurnOf,
+      localRunQuestion,
+      messages: projectCanonicalChatUIMessages(shown),
+    });
+    if (waiting !== null) {
+      return {
+        state: { type: "waiting_on_member", steering, wait: waiting.wait },
+        waiting,
+        run,
+      };
     }
     if (turnRuns()) {
-      return { type: "working", steering };
+      return { state: { type: "working", steering }, waiting, run };
     }
     // Messages queued ahead that nothing holds go first: the server is
     // about to send them, and refuses a new one that would jump them.
     const current = readQueue();
-    return current.items.length > 0 && current.hold === null
-      ? { type: "working", steering: CHAT_TURN_STEERING.notSteerable }
-      : { type: "idle" };
-  }, [liveChat, readQueue, turnRuns]);
+    return {
+      state:
+        current.items.length > 0 && current.hold === null
+          ? { type: "working", steering: CHAT_TURN_STEERING.notSteerable }
+          : { type: "idle" },
+      waiting,
+      run,
+    };
+  }, [actsOnTurnOf, liveChat, readQueue, turnRuns]);
 
   /**
-   * Where a message the member sends now goes (`chatSendIntent`), read
-   * synchronously, so a send handler can decide inside the member's gesture
-   * whether the message starts a turn.
+   * Where a message the member sends now goes. Read synchronously, inside the
+   * member's gesture and before anything the send waits for: it says whether
+   * the message starts a turn, and which question it answers.
    */
-  const sendIntentOf = useCallback(
-    (action: ChatMemberSendAction): ChatSendIntent =>
-      chatSendIntent(threadSendState(), action),
-    [threadSendState],
+  const sendDestinationOf = useCallback(
+    (action: ChatMemberSendAction) =>
+      chatSendDestination(readThreadSend(), action),
+    [readThreadSend],
   );
 
   /** Put a message the server did not take back into the composer. Falls
@@ -1222,8 +1252,9 @@ export const useChatSession = ({
       removedHereRef.current.add(id);
       const outcome = await liveChat().steerLocalTurn({
         inputId: id,
+        run: liveChat().currentRun(),
+        source: { type: CHAT_LOCAL_RUN_STEER_SOURCE.queued, revision },
         text,
-        revision,
       });
       if (outcome.type === "steered") {
         await settleSteeredHandOff(id);
@@ -1254,20 +1285,69 @@ export const useChatSession = ({
     text: string;
   } | null>(null);
 
-  // Where a message goes is `chatSendIntent`'s call, by what the thread is
-  // doing and whether the member sent it plainly or queued it.
-  const routeMessage = useCallback(
+  /** Says why the composer still holds a message sent to answer a question. */
+  const notifyReplyKept = useCallback(
+    (reason: QuestionReplyRefusal) => {
+      const { description, title } = questionReplyNotice(reason);
+      stellaToast.add({
+        title: t(title),
+        ...(description === undefined ? {} : { description: t(description) }),
+        type: "info",
+      });
+    },
+    [t],
+  );
+
+  /** A card's answer that may have arrived says so, as a typed one does. */
+  const sayUnconfirmed = useCallback(
+    (delivery: ChatAnswerDelivery): ChatAnswerDelivery => {
+      if (delivery === "unknown") {
+        notifyReplyKept("answer_unconfirmed");
+      }
+      return delivery;
+    },
+    [notifyReplyKept],
+  );
+  const answerLocalRunQuestion = useCallback<
+    ChatRuntime["answerLocalRunQuestion"]
+  >(
+    async (interruptId, answers) =>
+      sayUnconfirmed(
+        await liveChat().answerLocalRunQuestion(interruptId, answers),
+      ),
+    [liveChat, sayUnconfirmed],
+  );
+
+  /**
+   * Sends a message where the member sent it (`sendDestinationOf`): to the
+   * question it answers, or into the thread as it is now.
+   */
+  const sendMessage = useCallback(
     async (
-      action: ChatMemberSendAction,
       message: ChatUserMessageInput,
+      destination: ChatSendDestination,
       options?: ChatSendMessageOptions,
     ): Promise<ChatSendOutcome> => {
       if (editPauseRef.current.sessions.size > 0) {
         stellaToast.info(t("chat.queue.waitForEdit"));
         return CHAT_SEND_KEPT;
       }
-      const state = threadSendState();
-      const intent = chatSendIntent(state, action);
+      const html = rawMessageText(message, withRequestSnapshots(options));
+      const words = html === null ? null : plainTextOfChatHtml(html);
+      const route = await routeMessage({
+        destination,
+        message: html === null || words === null ? null : { html, words },
+        readThread: readThreadSend,
+        runtime: liveChat(),
+      });
+      if (route.type === "sent") {
+        return CHAT_SEND_SENT;
+      }
+      if (route.type === "kept") {
+        notifyReplyKept(route.reason);
+        return CHAT_SEND_KEPT;
+      }
+      const { intent, state } = route;
       switch (intent) {
         case CHAT_SEND_INTENT.steer: {
           const text = steerableMessageText(
@@ -1411,34 +1491,15 @@ export const useChatSession = ({
     [
       enqueueMessage,
       liveChat,
+      notifyReplyKept,
       notifySendRefused,
       notifySteerRefused,
+      readThreadSend,
       steerQueuedMessage,
       t,
-      threadSendState,
       timingSurface,
       withRequestSnapshots,
     ],
-  );
-
-  const sendMessage = useCallback(
-    async (
-      message: ChatUserMessageInput,
-      options?: ChatSendMessageOptions,
-    ): Promise<ChatSendOutcome> =>
-      await routeMessage(CHAT_MEMBER_SEND_ACTION.send, message, options),
-    [routeMessage],
-  );
-
-  /** The member's queue action: the message waits for the turn's end
-   *  wherever a turn runs or waits; on an idle thread it is sent. */
-  const queueMessage = useCallback(
-    async (
-      message: ChatUserMessageInput,
-      options?: ChatSendMessageOptions,
-    ): Promise<ChatSendOutcome> =>
-      await routeMessage(CHAT_MEMBER_SEND_ACTION.queue, message, options),
-    [routeMessage],
   );
 
   /**
@@ -1454,7 +1515,7 @@ export const useChatSession = ({
       if (item === undefined) {
         return "done";
       }
-      const route = queuedSendNow(threadSendState(), item);
+      const route = queuedSendNow(readThreadSend().state, item);
       switch (route.type) {
         case "steer":
           detached(
@@ -1503,8 +1564,8 @@ export const useChatSession = ({
     [
       readQueue,
       steerQueuedMessage,
+      readThreadSend,
       threadRef.threadId,
-      threadSendState,
       writeQueue,
     ],
   );
@@ -1671,10 +1732,13 @@ export const useChatSession = ({
   // A turn paused on its budget runs its next step only on the user's word:
   // Continue sends that word as their next message, which opens a new budget.
   const continuePausedTurn = useCallback(async () => {
-    await sendMessage({
-      content: t("chat.turnPaused.continue"),
-      id: toSafeId<"chatMessage">(createUuid()),
-    });
+    await sendMessage(
+      {
+        content: t("chat.turnPaused.continue"),
+        id: toSafeId<"chatMessage">(createUuid()),
+      },
+      THREAD_MESSAGE,
+    );
   }, [sendMessage, t]);
 
   const resendLatestMessage = useCallback(
@@ -1725,23 +1789,29 @@ export const useChatSession = ({
         !requiresPerCallChatApproval(toolName) &&
         !isNonPersistentGrantChatToolName(toolName)
       ) {
-        const stored = await Result.tryPromise({
-          try: async () =>
-            await storeChatToolGrant({
-              scope,
-              threadId: conversationId,
-              toolName,
-            }),
-          catch: (cause) =>
-            cause instanceof Error
-              ? cause
-              : new Error("Could not store the approval"),
-        });
-        if (Result.isError(stored)) {
-          notifyError(stored.error);
-        }
-        await queryClient.invalidateQueries({
-          queryKey: chatKeys.toolGrants(organizationId, userId, conversationId),
+        await liveChat().holdToolApproval(id, async () => {
+          const stored = await Result.tryPromise({
+            try: async () =>
+              await storeChatToolGrant({
+                scope,
+                threadId: conversationId,
+                toolName,
+              }),
+            catch: (cause) =>
+              cause instanceof Error
+                ? cause
+                : new Error("Could not store the approval"),
+          });
+          if (Result.isError(stored)) {
+            notifyError(stored.error);
+          }
+          await queryClient.invalidateQueries({
+            queryKey: chatKeys.toolGrants(
+              organizationId,
+              userId,
+              conversationId,
+            ),
+          });
         });
       }
       // The runtime the page shows once the grant is stored: a thread read
@@ -1811,14 +1881,12 @@ export const useChatSession = ({
     [liveChat],
   );
   const handleAskUserSubmit = useCallback(
-    async (toolCallId: string, output: AskUserOutput) => {
-      await addToolResult({
-        tool: "ask-user",
-        toolCallId,
-        output,
-      });
-    },
-    [addToolResult],
+    async (
+      toolCallId: string,
+      output: AskUserOutput,
+    ): Promise<ChatAnswerDelivery> =>
+      sayUnconfirmed(await liveChat().answerAskUser({ toolCallId, output })),
+    [liveChat, sayUnconfirmed],
   );
   // Submitting the decision and continuing the chat are separate
   // steps: once the server commits a decision, the card keeps the
@@ -1932,25 +2000,22 @@ export const useChatSession = ({
 
   /**
    * Answer an answered ask-user card again: its card goes back to awaiting
-   * the answer, and `addToolResult` writes the new one, which drives the
+   * the answer, and `answerAskUser` writes the new one, which drives the
    * next turn.
    */
   const handleAskUserEditAndRerun = useCallback(
-    async (toolCallId: string, output: AskUserOutput) => {
-      await replayFromTruncation(
+    async (
+      toolCallId: string,
+      output: AskUserOutput,
+    ): Promise<ChatAnswerDelivery> => {
+      const delivery = await replayFromTruncation(
         { type: "ask-user-answer", toolCallId },
-        async (options) => {
+        async (options) =>
           // The runtime the replay just rewound: nothing awaited since.
-          await liveChat().addToolResult(
-            {
-              tool: "ask-user",
-              toolCallId,
-              output,
-            },
-            options,
-          );
-        },
+          await liveChat().answerAskUser({ toolCallId, output }, options),
       );
+      // Nothing to replay from: the call left the transcript.
+      return delivery ?? "not_sent";
     },
     [liveChat, replayFromTruncation],
   );
@@ -2115,6 +2180,8 @@ export const useChatSession = ({
   const handledDocumentDeletionToolCallIdsRef = useRef(new Set<string>());
   const handledDocxReplacementToolCallIdsRef = useRef(new Set<string>());
   const handledPlaybookSaveToolCallIdsRef = useRef(new Set<string>());
+  const handledSkillSaveToolCallIdsRef = useRef(new Set<string>());
+  const handledSkillBuildToolCallIdsRef = useRef(new Set<string>());
   const handledReaderAnnotationWriteToolCallIdsRef = useRef(new Set<string>());
 
   // Chat registry writes run outside the workspace route's HTTP mutation, so
@@ -2128,7 +2195,6 @@ export const useChatSession = ({
         : getContextMatterIds();
     detached(
       reconcileDocumentDeletionToolCalls({
-        entityKeys: entitiesKeys,
         contextMatterIds,
         handledToolCallIds: handledDocumentDeletionToolCallIdsRef.current,
         messages,
@@ -2274,6 +2340,53 @@ export const useChatSession = ({
     queryClient,
   ]);
 
+  // A chat `save_skill_package` writes outside the skill page's own mutations,
+  // so the skills and the catalogue refetch once per completed save, and the
+  // page that opened this chat learns which skill it is building.
+  useExternalSyncEffect(() => {
+    const skillId = consumeSkillSaveToolCalls({
+      handledToolCallIds: handledSkillSaveToolCallIdsRef.current,
+      messages,
+    });
+    if (skillId === null) {
+      return;
+    }
+    useThreadSavedSkillStore
+      .getState()
+      .recordSavedSkill(threadRef.threadId, skillId);
+    detached(
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: knowledgeKeys.skills.all(organizationId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: catalogueKeys.all(organizationId),
+        }),
+      ]),
+      "use-chat-session.reconcile-skill-save-tool-calls",
+    );
+  }, [messages, organizationId, queryClient, threadRef.threadId]);
+
+  // The page beside a build chat shows what the chat records about the skill.
+  useExternalSyncEffect(() => {
+    const changed = consumeSkillBuildToolCalls({
+      handledToolCallIds: handledSkillBuildToolCallIdsRef.current,
+      messages,
+    });
+    if (changed) {
+      detached(
+        queryClient.invalidateQueries({
+          queryKey: knowledgeKeys.skills.build(
+            organizationId,
+            userId,
+            threadRef.threadId,
+          ),
+        }),
+        "use-chat-session.reconcile-skill-build-tool-calls",
+      );
+    }
+  }, [messages, organizationId, queryClient, threadRef.threadId, userId]);
+
   // A chat highlight or comment on the open decision or statute writes outside
   // the reader's own mutations, so its margin refetches once per completed write.
   useExternalSyncEffect(() => {
@@ -2294,7 +2407,7 @@ export const useChatSession = ({
   // moves the file-chat mapping in the same transaction, so resolving the new
   // field id preserves this conversation.
   useExternalSyncEffect(() => {
-    let shouldInvalidateEntities = false;
+    const replacedEntityIds: (string | null)[] = [];
 
     for (const message of messages) {
       if (message.role !== "assistant") {
@@ -2314,17 +2427,24 @@ export const useChatSession = ({
         }
 
         handledDocxReplacementToolCallIdsRef.current.add(part.id);
-        useInspectorTabsStore
-          .getState()
-          .replaceFileFieldId(part.output.replacedFieldId, part.output.fieldId);
-        shouldInvalidateEntities = true;
+        // Read before the tab moves on: a later edit replaces this one's field.
+        const { tabs, replaceFileFieldId } = useInspectorTabsStore.getState();
+        replacedEntityIds.push(
+          openDocumentEntityId({
+            tabs,
+            fieldId: part.output.replacedFieldId,
+          }),
+        );
+        replaceFileFieldId(part.output.replacedFieldId, part.output.fieldId);
       }
     }
 
-    if (shouldInvalidateEntities && workspaceId !== undefined) {
+    if (replacedEntityIds.length > 0 && workspaceId !== undefined) {
       detached(
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        invalidateReplacedDocuments({
+          queryClient,
+          workspaceId,
+          entityIds: replacedEntityIds,
         }),
         "use-chat-session.invalidate",
       );
@@ -2486,11 +2606,8 @@ export const useChatSession = ({
 
       await invalidateCreatedDocumentQueries({
         queryClient,
-        queryKeys: [
-          entitiesKeys.all(matterId),
-          workspacesKeys.activityAll(matterId),
-          workspacesKeys.overviewActivityAll(matterId),
-        ],
+        workspaceId: matterId,
+        entityId: output.entityId,
       });
 
       // Prime the file-bytes cache the moment the server returns —
@@ -2575,11 +2692,12 @@ export const useChatSession = ({
   // turn ready while it still loads.
   const turnRunning = isGenerating || clientLoading;
   // A turn paused on the member: an approval or a question is open.
-  const turnAwaitsMember =
-    openMemberWaitKeys({
-      localRunQuestion: snapshot.localRunQuestion,
-      messages,
-    }).length > 0;
+  const sendWait = openSendWaitOf({
+    actsOnTurnOf,
+    localRunQuestion: snapshot.localRunQuestion,
+    messages,
+  });
+  const turnAwaitsMember = sendWait !== null;
   useChatTurnNotifications({
     conversationId,
     phase: getChatTurnPhase({
@@ -2692,6 +2810,7 @@ export const useChatSession = ({
   return {
     activitySession: chat,
     approvalIdsAwaitedAtOpen: workAwaitedAtOpen.approvalIds,
+    questionAnswers: snapshot.questionAnswers,
     browserGate: chat.browserGate,
     workAwaitedAtOpen,
     clientStatus: status,
@@ -2700,14 +2819,13 @@ export const useChatSession = ({
     error,
     messages,
     loadOlder,
-    olderAuthors,
+    olderPages,
     olderCursor,
     isLoadingOlder,
     loadOlderError,
     resendLatestMessage,
     sendMessage,
-    queueMessage,
-    sendIntentOf,
+    sendDestinationOf,
     continuePausedTurn,
     queue,
     editQueuedMessage,
@@ -2722,6 +2840,8 @@ export const useChatSession = ({
     isGenerating,
     /** The turn waits on the member: an approval or a question is open. */
     turnAwaitsMember,
+    /** The question a message sent plainly now answers, if one is open. */
+    messageAnswers: questionAnsweredBySend(sendWait, snapshot.turnSteering),
     /** A stop was asked for and the turn has not ended yet. */
     stopPending: stopState.status === "pending",
     turnAbandoned,

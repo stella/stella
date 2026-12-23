@@ -20,11 +20,27 @@ import {
   type BrowserStepDecision,
 } from "@stll/api-contract/browser-step-gate";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
+import type { ChatLocalRunApprovalAnswer } from "@stll/api-contract/chat-local-run-approval-answers";
 import {
+  CHAT_LOCAL_RUN_GRANTING_ANSWERS,
+  type ChatLocalRunApprovalChange,
+  type ChatLocalRunApprovalGrant,
+  type ChatLocalRunApprovalScope,
+  type ChatLocalRunApprovalValue,
+  isLocalRunCommandShortened,
+  localRunApprovalListing,
+  localRunApprovalPathsView,
+} from "@stll/api-contract/chat-local-run-approval-paths";
+import type { ChatLocalRunApprovalAsk } from "@stll/api-contract/chat-local-run-request";
+import {
+  localRunApprovalSubtitle,
   localRunProposedPlan,
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
-import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
+import {
+  CHAT_LOCAL_RUN_TOOL_NAMES,
+  isChatLocalRunToolName,
+} from "@stll/api-contract/chat-local-run-tool";
 import {
   requiresPerCallChatApproval,
   USE_CONNECTOR_SECRET_TOOL_NAME,
@@ -39,6 +55,7 @@ import {
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Collapsible,
@@ -91,11 +108,15 @@ import {
 import { useLocalRunSubtitleText } from "@/components/chat/local-run-subtitle";
 import { findMcpConnectorIconHref } from "@/components/chat/mcp-connector-icon";
 import {
+  answersSentTo,
   canGrantExternalMcpTool,
   describeProposedDocxEdits,
   describeSuggestChangesApplyOutcome,
   hasAutomaticApproval,
+  NOTHING_OFFERED,
+  offeredApprovals,
   type ProposedDocxInput,
+  takesStoredAnswer,
 } from "@/components/chat/tool-approval-card.logic";
 import {
   buildRegistryWriteSummaryRows,
@@ -125,6 +146,7 @@ import {
   getBrowserApprovalDetails,
 } from "@/features/chat/browser-control/browser-approval-summary";
 import { useBrowserSiteGrants } from "@/features/chat/browser-control/browser-site-grants";
+import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
 import { revealTranscriptElement } from "@/hooks/use-stick-to-bottom";
 import type { TranslationKey } from "@/i18n/types";
@@ -414,6 +436,8 @@ type ToolApprovalCardProps = {
   /** Whether the turn this card belongs to is still running. */
   isTurnActive: boolean;
   part: ApprovalToolPart;
+  /** What a run on the member's computer asked; `null` when stella asks. */
+  asked: ChatLocalRunApprovalAsk | null;
 };
 
 // Connector reads only decorate the card with an icon; the approval stays
@@ -509,6 +533,31 @@ const browserCardQuestion = ({
       decision satisfies never;
       return panic("Unhandled browser step decision");
   }
+};
+
+const unsubscribed = () => () => undefined;
+
+/**
+ * The permission level a browser card's step is decided at. A card that
+ * waits hears when the level changes, so one that asked before the
+ * organization's ceiling was read is decided again once it is.
+ */
+const useBrowserCardLevel = ({
+  browserGate,
+  toolCallId,
+  waits,
+}: {
+  browserGate: ChatBrowserGate | undefined;
+  toolCallId: string;
+  waits: boolean;
+}): DesktopRunnerApprovalMode => {
+  const readLevel = () =>
+    browserGate?.levelFor(toolCallId) ?? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE;
+  return useSyncExternalStore(
+    waits && browserGate !== undefined ? browserGate.subscribe : unsubscribed,
+    readLevel,
+    readLevel,
+  );
 };
 
 /**
@@ -697,8 +746,8 @@ const AlwaysAllowSiteButton = ({
   site,
 }: {
   allow: ReturnType<typeof useBrowserSiteGrants>["allow"];
-  /** Answers the card; false when it was already answered. */
-  approve: () => boolean;
+  /** Answers the card. */
+  approve: () => void;
   site: string;
 }) => {
   const t = useTranslations();
@@ -711,9 +760,8 @@ const AlwaysAllowSiteButton = ({
   return (
     <Button
       onClick={() => {
-        if (approve()) {
-          detached(allowSite(), "tool-approval-card.allow-browser-site");
-        }
+        approve();
+        detached(allowSite(), "tool-approval-card.allow-browser-site");
       }}
       size="xs"
       title={browserSiteGrantHost(site)}
@@ -828,6 +876,37 @@ const ToolFailureMark = ({
 };
 
 /**
+ * How far the card is with answering `approvalId` without the member. It does
+ * so once: an answer that did not go out leaves the approval to the member.
+ */
+const useAutomaticAnswer = (approvalId: string | null) => {
+  const [automatic, setAutomatic] = useState<{
+    approvalId: string;
+    step: "confirming" | "answered";
+  } | null>(null);
+  return {
+    automaticStep:
+      automatic !== null && automatic.approvalId === approvalId
+        ? automatic.step
+        : null,
+    setAutomatic,
+  };
+};
+
+/** Why the harness asks, in its own words. */
+const ApprovalReason = ({ asked }: Pick<ToolApprovalCardProps, "asked">) => {
+  const reason = asked?.reason ?? null;
+  return reason === null ? null : (
+    <p
+      className="border-border/50 border-t px-3 py-2 text-xs wrap-break-word whitespace-pre-wrap"
+      dir="auto"
+    >
+      {reason}
+    </p>
+  );
+};
+
+/**
  * A card the thread already waited on when the page opened is the user's to
  * answer: answering it on its own would resume tool work on a reopened thread
  * with no one asking.
@@ -843,7 +922,9 @@ export const ToolApprovalCard = ({
   isAwaitingUser,
   isTurnActive,
   part,
+  asked,
 }: ToolApprovalCardProps) => {
+  const scope = asked?.scope ?? null;
   const {
     activeOrganizationId,
     approvalIdsAwaitedAtOpen,
@@ -852,15 +933,19 @@ export const ToolApprovalCard = ({
     conversationApprovedTools,
     confirmStoredApprovalGrant,
     blockedApprovalTools,
-    handleAllowInConversation: onAllowInConversation,
-    handleAlwaysAllow: onAlwaysAllow,
     handleApprove: onApprove,
     handleDeny: onDeny,
+    questionAnswers,
   } = useChatApproval();
   const t = useTranslations();
   const name = getApprovalToolName(part);
-  const submittedApprovalIdRef = useRef<string | null>(null);
-  const [responded, setResponded] = useState(false);
+  const approvalId =
+    part.state === "approval-requested" ? getApprovalId(part) : null;
+  const { automaticStep, setAutomatic } = useAutomaticAnswer(approvalId);
+  // The runtime says where the answer is; it has none for one that failed.
+  const responded =
+    approvalId !== null &&
+    (questionAnswers.has(approvalId) || automaticStep === "confirming");
   // The approval a stored grant could not be confirmed for: that card asks.
   const [unconfirmedGrantApprovalId, setUnconfirmedGrantApprovalId] = useState<
     string | null
@@ -900,19 +985,30 @@ export const ToolApprovalCard = ({
     ? toolFailureLabelKey({ name, output: part.output, state: part.state })
     : undefined;
 
-  const approvalId = isApprovalRequested ? getApprovalId(part) : null;
   const browserCommand =
     name === BROWSER_CONTROL_TOOL_NAME
       ? parseBrowserControlCommand(getApprovalPartInput(part))
       : null;
+  const browserLevel = useBrowserCardLevel({
+    browserGate,
+    toolCallId: part.id,
+    waits: browserCommand !== null && approvalId !== null,
+  });
   const browserApproval = useBrowserCardApproval({
     browserCommand,
-    level:
-      browserGate?.levelFor(part.id) ?? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+    level: browserLevel,
     local: localBrowserQuestion(name, getApprovalPartInput(part)),
     threadId: browserGate?.threadId ?? null,
     unconfirmed: approvalId === unconfirmedGrantApprovalId,
   });
+  const offered = isBlocked
+    ? NOTHING_OFFERED
+    : offeredApprovals({
+        asked,
+        canAllowInConversation,
+        canAlwaysAllow,
+        offeredSite: browserApproval.offeredSite,
+      });
   // A stored grant or website approval answers a card only once the API
   // confirms it still holds; a browser step the level decides needs none.
   const isGrantAutoApproval =
@@ -930,34 +1026,40 @@ export const ToolApprovalCard = ({
       : async () => await browserApproval.confirmSiteGrant();
   const shouldAutoApprove =
     !isBlocked &&
+    automaticStep !== "answered" &&
     !awaitedAtOpen(approvalId, approvalIdsAwaitedAtOpen) &&
     !requiresPerCallChatApproval(name) &&
-    (isGrantAutoApproval ||
-      browserApproval.answersByLevel ||
-      browserApproval.siteGrantOrigin !== null);
+    ((isGrantAutoApproval && takesStoredAnswer(asked, "tool")) ||
+      (browserApproval.answersByLevel && takesStoredAnswer(asked, "gate")) ||
+      (browserApproval.siteGrantOrigin !== null &&
+        takesStoredAnswer(asked, "site")));
   const automaticResponse =
     approvalId === null
       ? null
       : {
           key: `${approvalId}:${isBlocked ? "deny" : "approve"}`,
           respond: () => {
-            setResponded(true);
+            const answered = { approvalId, step: "answered" } as const;
             if (isBlocked) {
+              setAutomatic(answered);
               onDeny(approvalId);
             } else if (browserApproval.answersByLevel) {
+              setAutomatic(answered);
               onApprove(approvalId, name);
             } else if (shouldAutoApprove) {
+              setAutomatic({ approvalId, step: "confirming" });
               const answerIfConfirmed = async () => {
-                if (await confirmAutoApproval()) {
-                  if (browserApproval.siteGrantOrigin === null) {
-                    await onApprove(approvalId, name);
-                  } else {
-                    browserApproval.approveSite(approvalId, name);
-                  }
-                  return;
+                const confirmed = await confirmAutoApproval();
+                setAutomatic((current) =>
+                  current?.approvalId === approvalId ? answered : current,
+                );
+                if (!confirmed) {
+                  setUnconfirmedGrantApprovalId(approvalId);
+                } else if (browserApproval.siteGrantOrigin === null) {
+                  await onApprove(approvalId, name);
+                } else {
+                  browserApproval.approveSite(approvalId, name);
                 }
-                setUnconfirmedGrantApprovalId(approvalId);
-                setResponded(false);
               };
               detached(
                 answerIfConfirmed(),
@@ -967,7 +1069,10 @@ export const ToolApprovalCard = ({
           },
           // A card the user already answered is not answered again.
           shouldRespond:
-            isAwaitingUser && !responded && (isBlocked || shouldAutoApprove),
+            isAwaitingUser &&
+            !responded &&
+            automaticStep === null &&
+            (isBlocked || shouldAutoApprove),
         };
   // Answered cards stop asking, even while the answer waits for the rest of
   // a batch; a browser step the level decides never asks at all.
@@ -977,16 +1082,9 @@ export const ToolApprovalCard = ({
     !responded &&
     !isProcessing &&
     !(shouldAutoApprove && browserApproval.answersByLevel);
-  const isAwaitingDecision = asksForDecision && !isBlocked;
-  const beginManualResponse = (id: string): boolean => {
-    if (submittedApprovalIdRef.current === id) {
-      return false;
-    }
-
-    submittedApprovalIdRef.current = id;
-    setResponded(true);
-    return true;
-  };
+  // A blocked tool is denied on its own, or by the member if that failed.
+  const isAwaitingDecision =
+    asksForDecision && (!isBlocked || automaticStep === "answered");
 
   return (
     <ApprovalCardFrame
@@ -1007,28 +1105,13 @@ export const ToolApprovalCard = ({
       <div className="flex items-center gap-2 px-3 py-2">
         <ToolApprovalLeadingIcon iconHref={mcpIconHref} toolName={name} />
         <span className="font-medium">{label}</span>
-        {isProcessing && (
-          <Loader
-            className="ms-auto size-3.5 shrink-0"
-            label={t("common.running")}
-            size="sm"
-          />
-        )}
-        {isApproved && (
-          <CheckIcon
-            aria-label={t("chat.approval.allowed")}
-            className="text-success ms-auto size-3.5 shrink-0"
-            role="img"
-          />
-        )}
-        {isDenied && (
-          <XIcon
-            aria-label={t("chat.approval.denied")}
-            className="text-destructive ms-auto size-3.5 shrink-0"
-            role="img"
-          />
-        )}
-        {isFailed && <ToolFailureMark failureLabelKey={failureLabelKey} />}
+        <ToolApprovalStatus
+          failureLabelKey={failureLabelKey}
+          isApproved={isApproved}
+          isDenied={isDenied}
+          isFailed={isFailed}
+          isProcessing={isProcessing}
+        />
         {action !== undefined && (
           <Button
             className="-me-1 shrink-0"
@@ -1048,95 +1131,193 @@ export const ToolApprovalCard = ({
         externalInput={showsExternalInput ? externalInput : undefined}
         isAwaitingDecision={isAwaitingDecision}
         part={part}
+        scope={scope}
         providerName={externalMcpProviderName ?? label}
       />
+      <ApprovalReason asked={asked} />
+      {scope !== null && (
+        <ApprovalScope answers={answersSentTo(offered)} scope={scope} />
+      )}
       {failureLabelKey !== undefined && (
         <div className="px-3">
           <ToolCallRawError rawErrorDetails={rawErrorDetails} />
         </div>
       )}
-      {approvalId && asksForDecision && !isBlocked && (
+      {approvalId && isAwaitingDecision && (
         <>
           <BrowserAskReasonLine reason={browserApproval.reason} />
           <LocalBrowserUpdateNotice
             activeOrganizationId={activeOrganizationId}
             toolName={name}
           />
+          <ApprovalAnswers
+            allowSite={browserApproval.sites.allow}
+            approvalId={approvalId}
+            approveSite={browserApproval.approveSite}
+            name={name}
+            offered={offered}
+          />
         </>
-      )}
-      {approvalId && asksForDecision && !isBlocked && (
-        <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
-          <Button
-            autoFocus
-            onClick={() => {
-              if (!beginManualResponse(approvalId)) {
-                return;
-              }
-              onApprove(approvalId, name);
-            }}
-            size="xs"
-          >
-            {t("chat.approval.allowOnce")}
-          </Button>
-          {browserApproval.offeredSite !== null && (
-            <AlwaysAllowSiteButton
-              allow={browserApproval.sites.allow}
-              approve={() => {
-                if (!beginManualResponse(approvalId)) {
-                  return false;
-                }
-                browserApproval.approveSite(approvalId, name);
-                return true;
-              }}
-              site={browserApproval.offeredSite}
-            />
-          )}
-          {canAllowInConversation && (
-            <Button
-              onClick={() => {
-                if (!beginManualResponse(approvalId)) {
-                  return;
-                }
-                onAllowInConversation(approvalId, name);
-              }}
-              size="xs"
-              variant="outline"
-            >
-              {t("chat.approval.allowInConversation")}
-            </Button>
-          )}
-          {canAlwaysAllow && (
-            <Button
-              onClick={() => {
-                if (!beginManualResponse(approvalId)) {
-                  return;
-                }
-                onAlwaysAllow(approvalId, name);
-              }}
-              size="xs"
-              variant="outline"
-            >
-              {t("chat.approval.alwaysAllow")}
-            </Button>
-          )}
-          <Button
-            className="ms-auto"
-            onClick={() => {
-              if (!beginManualResponse(approvalId)) {
-                return;
-              }
-              onDeny(approvalId);
-            }}
-            size="xs"
-            variant="ghost"
-          >
-            {t("chat.approval.deny")}
-          </Button>
-        </div>
       )}
     </ApprovalCardFrame>
   );
 };
+
+/** How the call stands: working, allowed, denied or failed. */
+const ToolApprovalStatus = ({
+  failureLabelKey,
+  isApproved,
+  isDenied,
+  isFailed,
+  isProcessing,
+}: Pick<
+  ReturnType<typeof getToolApprovalState>,
+  "isApproved" | "isDenied" | "isFailed" | "isProcessing"
+> & {
+  failureLabelKey: ReturnType<typeof toolFailureLabelKey> | undefined;
+}) => {
+  const t = useTranslations();
+  return (
+    <>
+      {isProcessing && (
+        <Loader
+          className="ms-auto size-3.5 shrink-0"
+          label={t("common.running")}
+          size="sm"
+        />
+      )}
+      {isApproved && (
+        <CheckIcon
+          aria-label={t("chat.approval.allowed")}
+          className="text-success ms-auto size-3.5 shrink-0"
+          role="img"
+        />
+      )}
+      {isDenied && (
+        <XIcon
+          aria-label={t("chat.approval.denied")}
+          className="text-destructive ms-auto size-3.5 shrink-0"
+          role="img"
+        />
+      )}
+      {isFailed && <ToolFailureMark failureLabelKey={failureLabelKey} />}
+    </>
+  );
+};
+
+/** The buttons of a card that asks: what it offers, and a denial. */
+const ApprovalAnswers = ({
+  allowSite,
+  approvalId,
+  approveSite,
+  name,
+  offered,
+}: {
+  allowSite: ReturnType<typeof useBrowserCardApproval>["sites"]["allow"];
+  approvalId: string;
+  approveSite: ReturnType<typeof useBrowserCardApproval>["approveSite"];
+  name: ApprovalToolName;
+  offered: ReturnType<typeof offeredApprovals>;
+}) => {
+  const t = useTranslations();
+  const {
+    handleAllowInConversation,
+    handleAlwaysAllow,
+    handleApprove,
+    handleApproveForRun,
+    handleDeny,
+  } = useChatApproval();
+  return (
+    <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
+      {offered.once && (
+        <Button
+          autoFocus
+          onClick={() => {
+            handleApprove(approvalId, name);
+          }}
+          size="xs"
+        >
+          {t("chat.approval.allowOnce")}
+        </Button>
+      )}
+      {offered.site !== null && (
+        <AlwaysAllowSiteButton
+          allow={allowSite}
+          approve={() => {
+            approveSite(approvalId, name);
+          }}
+          site={offered.site}
+        />
+      )}
+      {offered.conversation !== null && (
+        <Button
+          onClick={() => {
+            if (offered.conversation === "run") {
+              handleApproveForRun(approvalId);
+            } else {
+              handleAllowInConversation(approvalId, name);
+            }
+          }}
+          size="xs"
+          variant="outline"
+        >
+          {t("chat.approval.allowInConversation")}
+        </Button>
+      )}
+      {offered.always && (
+        <Button
+          onClick={() => {
+            handleAlwaysAllow(approvalId, name);
+          }}
+          size="xs"
+          variant="outline"
+        >
+          {t("chat.approval.alwaysAllow")}
+        </Button>
+      )}
+      <Button
+        className="ms-auto"
+        onClick={() => {
+          handleDeny(approvalId);
+        }}
+        size="xs"
+        variant="ghost"
+      >
+        {t("chat.approval.deny")}
+      </Button>
+    </div>
+  );
+};
+
+/** What a call of stella's own asks for, read from its checked input. */
+const ValidatedInputSummary = ({
+  activeFileName,
+  part,
+}: {
+  activeFileName: string | undefined;
+  part: Exclude<ApprovalToolPart, { state: "input-streaming" }>;
+}) => (
+  <>
+    {part.name === "update-entity-fields" && part.input !== undefined && (
+      <UpdateSummary input={part.input} />
+    )}
+    {part.name === "suggest_changes" && part.input !== undefined && (
+      <SuggestChangesSummary
+        activeFileName={activeFileName}
+        input={part.input}
+      />
+    )}
+    {part.name === "create_matter_document" && part.input !== undefined && (
+      <CreateWorkspaceDocumentSummary input={part.input} />
+    )}
+    {part.name === "search-all-past-chats" && part.input !== undefined && (
+      <SearchAllPastChatsSummary
+        isAwaitingDecision={part.state === "approval-requested"}
+        query={part.input.query}
+      />
+    )}
+  </>
+);
 
 const ToolApprovalSummary = ({
   activeFileName,
@@ -1144,6 +1325,7 @@ const ToolApprovalSummary = ({
   externalInput,
   isAwaitingDecision,
   part,
+  scope,
   providerName,
 }: {
   activeFileName: string | undefined;
@@ -1151,6 +1333,7 @@ const ToolApprovalSummary = ({
   externalInput: unknown;
   isAwaitingDecision: boolean;
   part: ApprovalToolPart;
+  scope: ChatLocalRunApprovalScope | null;
   providerName: string;
 }) => {
   if (part.state === "input-streaming") {
@@ -1160,17 +1343,17 @@ const ToolApprovalSummary = ({
   const name = getApprovalToolName(part);
   const input = getApprovalPartInput(part);
   const proposedPlan = localRunProposedPlan({ name, input });
+  // A run's approval of a tool that is not its agent's own: every argument
+  // goes to the tool as given, so the card reads each whole. Nothing has
+  // checked them against the tool's schema yet.
+  const isRunToolCall =
+    name === LOCAL_RUN_PERMISSIONS_TOOL ||
+    (scope !== null && !isChatLocalRunToolName(name));
   return (
     <>
       {proposedPlan !== null && <LocalRunPlanSummary plan={proposedPlan} />}
-      {part.name === "update-entity-fields" && part.input !== undefined && (
-        <UpdateSummary input={part.input} />
-      )}
-      {part.name === "suggest_changes" && part.input !== undefined && (
-        <SuggestChangesSummary
-          activeFileName={activeFileName}
-          input={part.input}
-        />
+      {!isRunToolCall && (
+        <ValidatedInputSummary activeFileName={activeFileName} part={part} />
       )}
       {part.name === "suggest_changes" &&
         part.state === "complete" &&
@@ -1178,15 +1361,6 @@ const ToolApprovalSummary = ({
         isSuggestChangesApplyOutput(part.output) && (
           <SuggestChangesApplyResult output={part.output} />
         )}
-      {part.name === "create_matter_document" && part.input !== undefined && (
-        <CreateWorkspaceDocumentSummary input={part.input} />
-      )}
-      {part.name === "search-all-past-chats" && part.input !== undefined && (
-        <SearchAllPastChatsSummary
-          isAwaitingDecision={part.state === "approval-requested"}
-          query={part.input.query}
-        />
-      )}
       {name === BROWSER_CONTROL_TOOL_NAME && input !== undefined && (
         <BrowserControlInputSummary
           input={input}
@@ -1196,16 +1370,26 @@ const ToolApprovalSummary = ({
       )}
       {externalInput !== undefined && (
         <ExternalMcpInputSummary
+          extent={
+            isRunToolCall || name === USE_CONNECTOR_SECRET_TOOL_NAME
+              ? "whole"
+              : "readable"
+          }
           input={externalInput}
           isAwaitingDecision={isAwaitingDecision}
           providerName={providerName}
-          toolName={name}
+          toolName={getExternalMcpTool(name)}
         />
       )}
-      {isRegistryWriteSummaryToolName(name) && input !== undefined && (
-        <RegistryWriteSummary input={input} toolName={name} />
+      {!isRunToolCall &&
+        isRegistryWriteSummaryToolName(name) &&
+        input !== undefined && (
+          <RegistryWriteSummary input={input} toolName={name} />
+        )}
+      {isRunToolCall && externalInput === undefined && (
+        <LocalRunInputSummary input={input} />
       )}
-      <LocalRunToolSummary input={input} name={name} />
+      <LocalRunToolSummary input={input} name={name} scope={scope} />
     </>
   );
 };
@@ -1219,19 +1403,369 @@ const ToolApprovalSummary = ({
 const LocalRunToolSummary = ({
   input,
   name,
+  scope,
 }: {
   input: unknown;
   name: string;
+  scope: ChatLocalRunApprovalScope | null;
 }) => {
   const localRunSubtitleText = useLocalRunSubtitleText();
-  const view = localRunToolView({ name, input, output: undefined });
-  const subtitle = view === null ? null : localRunSubtitleText(view.subtitle);
+  const subtitle = localRunSubtitleText(
+    localRunApprovalSubtitle({ name, input, scope }),
+  );
   if (subtitle === null || subtitle === "") {
     return null;
   }
   return (
     <div className="border-border/50 border-t px-3 py-2">
-      <p className="text-xs wrap-break-word">{subtitle}</p>
+      <p className="text-xs wrap-break-word whitespace-pre-wrap">{subtitle}</p>
+    </div>
+  );
+};
+
+/** The step a coding agent asks for more access in. */
+const LOCAL_RUN_PERMISSIONS_TOOL =
+  "request_permissions" satisfies ApprovalToolName;
+
+/** Every argument of a call a coding agent asks about, uncut. */
+const LocalRunInputSummary = ({ input }: { input: unknown }) => {
+  const t = useTranslations();
+  const mattersById = useMattersById();
+  return (
+    <div className="border-border/50 border-t px-3 py-2 text-xs">
+      <DetailsGrid variant="list">
+        {getCompleteConnectorInputRows({
+          emptyLabel: t("common.empty"),
+          input,
+          requestLabel: t("chat.toolCall.input"),
+        }).map((row) => (
+          <RegistryWriteSummaryRow
+            key={row.key}
+            label={row.label}
+            matter={mattersById.get(row.value)}
+            value={row.value}
+          />
+        ))}
+      </DetailsGrid>
+    </div>
+  );
+};
+
+/** Says how many lines of a text its approval could not carry. */
+const LinesNotShown = ({ count }: { count: number }) => {
+  const t = useTranslations();
+  return count === 0 ? null : (
+    <p>{t("chat.localRun.approvalLinesNotShown", { count })}</p>
+  );
+};
+
+/** What the action was given that its step does not show. */
+const ApprovalFields = ({
+  fields,
+}: {
+  fields: readonly ChatLocalRunApprovalValue[];
+}) =>
+  fields.length === 0 ? null : (
+    <div className="border-border/50 border-t text-xs">
+      <ScrollArea axis="vertical" className="max-h-96">
+        <div className="px-3 py-2">
+          <DetailsGrid variant="list">
+            {fields.map(({ hiddenLines, name, value }) => (
+              <DetailsItem
+                key={`${name}:${value}`}
+                label={humanizeIdentifier(name)}
+              >
+                <WholeValue>{value}</WholeValue>
+                <LinesNotShown count={hiddenLines} />
+              </DetailsItem>
+            ))}
+          </DetailsGrid>
+        </div>
+      </ScrollArea>
+    </div>
+  );
+
+const CHANGE_LABELS = {
+  add: "chat.localRun.approvalChangeAdd",
+  update: "chat.localRun.approvalChangeUpdate",
+  delete: "common.deleteFile",
+  move: "chat.localRun.approvalChangeMove",
+} as const satisfies Record<ChatLocalRunApprovalChange["kind"], string>;
+
+/** What the action does to each file: the first ones, then how many follow. */
+const ApprovalChanges = ({
+  changes,
+}: {
+  changes: readonly ChatLocalRunApprovalChange[];
+}) => {
+  const [extent, setExtent] = useState<"first" | "all">("first");
+  const { shown, more } = localRunApprovalPathsView(changes, extent);
+  return shown.length === 0 ? null : (
+    <div className="border-border/50 space-y-2 border-t px-3 py-2 text-xs">
+      {/* One file may be changed twice in one action. */}
+      {shown.map((change) => (
+        <ApprovalChange
+          change={change}
+          key={`${change.path}:${change.content}`}
+        />
+      ))}
+      <MoreFiles
+        count={more}
+        onOpen={() => {
+          setExtent("all");
+        }}
+      />
+    </div>
+  );
+};
+
+/** One file and what happens to it; its contents open on request. */
+const ApprovalChange = ({ change }: { change: ChatLocalRunApprovalChange }) => {
+  const t = useTranslations();
+  const [content, setContent] = useState<"closed" | "open">("closed");
+  const { hiddenLines, kind, movedTo, path } = change;
+  return (
+    <div>
+      <span className="text-muted-foreground block">
+        {t(CHANGE_LABELS[kind])}
+      </span>
+      <BidiText
+        as="span"
+        className="wrap-anywhere whitespace-pre-wrap"
+        direction="ltr"
+      >
+        {movedTo === null ? path : `${path} → ${movedTo}`}
+      </BidiText>
+      {content === "open" && (
+        <ScrollArea axis="vertical" className="max-h-96">
+          <pre
+            className="py-1 font-mono wrap-anywhere whitespace-pre-wrap"
+            dir="ltr"
+          >
+            {change.content}
+          </pre>
+        </ScrollArea>
+      )}
+      <LinesNotShown count={hiddenLines} />
+      {content === "closed" && change.content !== "" && (
+        <Button
+          className="mt-1"
+          onClick={() => {
+            setContent("open");
+          }}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {t("chat.localRun.approvalContentShow")}
+        </Button>
+      )}
+    </div>
+  );
+};
+
+/** Opens the files a list leaves out, and says how many they are. */
+const MoreFiles = ({
+  count,
+  onOpen,
+}: {
+  count: number;
+  onOpen: () => void;
+}) => {
+  const t = useTranslations();
+  return count === 0 ? null : (
+    <Button
+      className="mt-1"
+      onClick={onOpen}
+      size="xs"
+      type="button"
+      variant="ghost"
+    >
+      {t("chat.localRun.approvalMorePaths", { count })}
+    </Button>
+  );
+};
+
+/** A value drawn as it is: its spaces and lines kept, a long one wrapped. */
+const WholeValue = ({ children }: { children: string }) => (
+  <span className="wrap-anywhere whitespace-pre-wrap">{children}</span>
+);
+
+/**
+ * All an approval of a coding agent's action allows, whatever tool asks: its
+ * whole command, what else it was given, every path it touches, and what else
+ * the answer opens.
+ */
+const ApprovalScope = ({
+  answers,
+  scope,
+}: {
+  /** The answers the card's buttons send. */
+  answers: readonly ChatLocalRunApprovalAnswer[];
+  scope: ChatLocalRunApprovalScope;
+}) => {
+  const t = useTranslations();
+  switch (scope.type) {
+    case "unknown":
+      return (
+        <p className="border-border/50 border-t px-3 py-2 text-xs">
+          {t("chat.localRun.approvalScopeUnknown")}
+        </p>
+      );
+    case "known": {
+      const { changes, paths, values } = localRunApprovalListing(scope);
+      return (
+        <>
+          {scope.command !== null &&
+            isLocalRunCommandShortened(scope.command) && (
+              <ApprovalCommand command={scope.command} />
+            )}
+          <ApprovalChanges changes={changes} />
+          <ApprovalFields fields={values} />
+          <ApprovalPaths paths={paths} />
+          <ApprovalGrants
+            grants={scope.grants.filter(({ by }) => answers.includes(by))}
+          />
+          {scope.lasting !== null &&
+            answers.includes("approve_for_session") && (
+              <ApprovalLasting option={scope.lasting.option} />
+            )}
+        </>
+      );
+    }
+    default:
+      scope satisfies never;
+      return panic("Unknown approval scope");
+  }
+};
+
+/** Says that the step's line cuts the command, and opens the whole of it. */
+const ApprovalCommand = ({ command }: { command: string }) => {
+  const t = useTranslations();
+  const [extent, setExtent] = useState<"start" | "all">("start");
+  return (
+    <div className="border-border/50 border-t text-xs">
+      {extent === "all" ? (
+        <ScrollArea axis="vertical" className="max-h-96">
+          <pre
+            aria-label={t("chat.localRun.approvalCommand")}
+            className="px-3 py-2 font-mono wrap-anywhere whitespace-pre-wrap"
+            dir="ltr"
+          >
+            {command}
+          </pre>
+        </ScrollArea>
+      ) : (
+        <div className="px-3 py-2">
+          <p>{t("chat.localRun.approvalCommandShortened")}</p>
+          <Button
+            className="mt-1"
+            onClick={() => {
+              setExtent("all");
+            }}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
+            {t("chat.localRun.approvalCommandShow")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const GRANT_LABELS = {
+  folder: "chat.localRun.approvalGrantFolder",
+  tool: "chat.localRun.approvalGrantTool",
+  rule: "chat.localRun.approvalGrantRule",
+} as const satisfies Record<ChatLocalRunApprovalGrant["type"], string>;
+
+const GRANTED_BY = {
+  approve: "chat.localRun.approvalAlsoAllows",
+  approve_for_session: "chat.localRun.approvalAlsoAllowsInConversation",
+} as const satisfies Record<ChatLocalRunApprovalGrant["by"], string>;
+
+/** Says that the agent decides what it remembers, and its name for it. */
+const ApprovalLasting = ({ option }: { option: string | null }) => {
+  const t = useTranslations();
+  return (
+    <div className="border-border/50 border-t px-3 py-2 text-xs">
+      <p>{t("chat.localRun.approvalAgentRemembers")}</p>
+      {option !== null && (
+        <p className="text-muted-foreground mt-1 wrap-anywhere">
+          <BidiText as="span">{option}</BidiText>
+        </p>
+      )}
+    </div>
+  );
+};
+
+/** What an answer allows beyond the one action, under the answer giving it. */
+const ApprovalGrants = ({
+  grants,
+}: {
+  grants: readonly ChatLocalRunApprovalGrant[];
+}) => {
+  const t = useTranslations();
+  return CHAT_LOCAL_RUN_GRANTING_ANSWERS.map((by) => {
+    const given = grants.filter((grant) => grant.by === by);
+    return given.length === 0 ? null : (
+      <div className="border-border/50 border-t text-xs" key={by}>
+        <ScrollArea axis="vertical" className="max-h-96">
+          <div className="px-3 py-2">
+            <p>{t(GRANTED_BY[by])}</p>
+            <ul aria-label={t(GRANTED_BY[by])} className="mt-1 space-y-1">
+              {given.map(({ type, name }) => (
+                <li key={`${type}:${name}`}>
+                  <span className="text-muted-foreground block">
+                    {t(GRANT_LABELS[type])}
+                  </span>
+                  <BidiText
+                    as="span"
+                    className="wrap-anywhere whitespace-pre-wrap"
+                    direction="ltr"
+                  >
+                    {name}
+                  </BidiText>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </ScrollArea>
+      </div>
+    );
+  });
+};
+
+/**
+ * Every file and folder an approval touches, whatever tool asks: the first
+ * ones, then how many follow, which opens the rest. A long path wraps.
+ */
+const ApprovalPaths = ({ paths }: { paths: readonly string[] }) => {
+  const t = useTranslations();
+  const [extent, setExtent] = useState<"first" | "all">("first");
+  const { shown, more } = localRunApprovalPathsView(paths, extent);
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <div className="border-border/50 border-t px-3 py-2 text-xs">
+      <ul aria-label={t("chat.localRun.approvalPaths")} className="space-y-1">
+        {shown.map((path) => (
+          <li className="wrap-anywhere whitespace-pre-wrap" key={path}>
+            <BidiText as="span" direction="ltr">
+              {path}
+            </BidiText>
+          </li>
+        ))}
+      </ul>
+      <MoreFiles
+        count={more}
+        onOpen={() => {
+          setExtent("all");
+        }}
+      />
     </div>
   );
 };
@@ -1455,7 +1989,7 @@ const RegistryWriteSummaryRow = ({
         <TruncatedText>{matter.name}</TruncatedText>
       </span>
     ) : (
-      value
+      <WholeValue>{value}</WholeValue>
     )}
   </DetailsItem>
 );
@@ -1545,15 +2079,19 @@ const SearchAllPastChatsSummary = ({
 };
 
 const ExternalMcpInputSummary = ({
+  extent,
   input,
   isAwaitingDecision,
   providerName,
   toolName,
 }: {
+  /** `whole` where the approval sends the arguments exactly as shown. */
+  extent: "readable" | "whole";
   input: unknown;
   isAwaitingDecision: boolean;
   providerName: string;
-  toolName: ApprovalToolName;
+  /** The connector's own name for the tool; `null` for a tool of stella's. */
+  toolName: string | null;
 }) => {
   const t = useTranslations();
   const rowOptions = {
@@ -1562,7 +2100,7 @@ const ExternalMcpInputSummary = ({
     requestLabel: t("chat.toolCall.input"),
   };
   const rows =
-    toolName === USE_CONNECTOR_SECRET_TOOL_NAME
+    extent === "whole"
       ? getCompleteConnectorInputRows(rowOptions)
       : getReadableInputRows(rowOptions);
 
@@ -1571,7 +2109,14 @@ const ExternalMcpInputSummary = ({
       {isAwaitingDecision && (
         <div>
           <p className="text-sm font-medium">
-            {t("chat.approval.externalMcpQuestion", { provider: providerName })}
+            {toolName === null
+              ? t("chat.approval.externalMcpQuestion", {
+                  provider: providerName,
+                })
+              : t("chat.approval.externalMcpToolQuestion", {
+                  provider: providerName,
+                  tool: toolName,
+                })}
           </p>
           <p className="text-muted-foreground mt-0.5 text-xs">
             {t("chat.approval.externalMcpDescription")}
@@ -1590,7 +2135,7 @@ const ExternalMcpInputSummary = ({
               <DetailsGrid variant="list">
                 {rows.map((row) => (
                   <DetailsItem key={row.key} label={row.label}>
-                    {row.value}
+                    <WholeValue>{row.value}</WholeValue>
                   </DetailsItem>
                 ))}
               </DetailsGrid>
@@ -1740,6 +2285,12 @@ const getExternalMcpConnectorSlug = (
   const [, connectorSlug] = toolName.split("__");
   return connectorSlug ?? null;
 };
+
+/** The connector's own name for its tool, as the call names it. */
+const getExternalMcpTool = (toolName: ApprovalToolName): string | null =>
+  isExternalMcpToolName(toolName)
+    ? toolName.split("__").slice(2).join("__") || null
+    : null;
 
 const TOOL_ICON_COMPONENTS = {
   browser: BrowserControlIcon,

@@ -163,7 +163,11 @@ export const EffectiveSettingsSchema = v.object({
     }),
   ),
   permissions: v.optional(
-    v.object({ allow: SettingsListSchema, deny: SettingsListSchema }),
+    v.object({
+      allow: SettingsListSchema,
+      ask: SettingsListSchema,
+      deny: SettingsListSchema,
+    }),
     {},
   ),
   allowManagedPermissionRulesOnly: v.optional(v.boolean()),
@@ -559,6 +563,8 @@ export const CanUseToolRequestSchema = v.object({
   tool_name: v.string(),
   input: v.record(v.string(), v.unknown()),
   tool_use_id: v.string(),
+  /** The path that made the CLI ask, when one did. */
+  blocked_path: v.nullish(v.string()),
   permission_suggestions: v.optional(
     v.array(v.looseObject({ type: v.string() })),
   ),

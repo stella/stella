@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { readCapabilityCatalog } from "./capability-catalog-data.js";
@@ -6,8 +6,11 @@ import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import {
   type ImportLibraryDependencies,
   importLibraryFiles,
+  type ImportLibraryInput,
   LIBRARY_IMPORT_CAPABILITIES,
+  MARKDOWN_MAX_BYTES,
 } from "./import-library.js";
+import type { CapabilityInvocation } from "./upload-document.js";
 
 const SAMPLE_PREVIEW = {
   plan: {
@@ -21,6 +24,7 @@ const SAMPLE_PREVIEW = {
         authors: ["J. Novak"],
         editionLabel: "2nd edition, 2025",
         publicationYear: 2025,
+        editorialCutoffDate: null,
         publisher: "Academic Press",
         isbn: null,
         language: "en",
@@ -53,6 +57,14 @@ const SAMPLE_PREVIEW = {
     ],
   },
   files: [],
+};
+
+const NO_STATED_LINKS = {
+  type: "stored",
+  stated: 0,
+  found: 0,
+  notChecked: 0,
+  notFound: 0,
 };
 
 const DEFAULT_BYTES = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
@@ -111,6 +123,7 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
               parseStatus: "ready",
               parseError: null,
               sectionCount: 14,
+              statedLinks: NO_STATED_LINKS,
             },
           };
         }
@@ -199,6 +212,7 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
               parseStatus: "ready",
               parseError: null,
               sectionCount: 20,
+              statedLinks: NO_STATED_LINKS,
             },
           };
         }
@@ -261,6 +275,7 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
               parseStatus: "ready",
               parseError: null,
               sectionCount: 5,
+              statedLinks: NO_STATED_LINKS,
             },
           };
         }
@@ -362,5 +377,202 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
       expect(entry).toBeDefined();
       expect(entry?.access).toBe("write");
     }
+  });
+
+  const importMarkdownBook = async ({
+    report,
+    stored = NO_STATED_LINKS,
+    input = {},
+    refusal,
+  }: {
+    readonly report: Record<string, unknown>;
+    readonly refusal?: Extract<CapabilityInvocation, { status: "tool-error" }>;
+    readonly stored?: Record<string, unknown>;
+    readonly input?: Partial<ImportLibraryInput>;
+  }) => {
+    const bodies = new Map<string, unknown>();
+    const deps = createDeps({
+      invoke: async (capability, { body }) => {
+        bodies.set(capability, body);
+        switch (capability) {
+          case LIBRARY_IMPORT_CAPABILITIES.reserve:
+            return {
+              status: "ok",
+              payload: {
+                uploadId: "slot-1",
+                url: "https://storage.example.test/slot-1",
+                headers: {},
+              },
+            };
+          case LIBRARY_IMPORT_CAPABILITIES.inspect:
+            return {
+              status: "ok",
+              payload: {
+                plan: {
+                  ...SAMPLE_PREVIEW.plan,
+                  groups: SAMPLE_PREVIEW.plan.groups.map((group) => ({
+                    ...group,
+                    editorialCutoffDate: "2090-07-01",
+                    parts: group.parts.slice(0, 1),
+                  })),
+                },
+                files: [
+                  {
+                    filename: "book.md",
+                    frontMatterProblems: [],
+                    statedLinks: report,
+                  },
+                ],
+              },
+            };
+          case LIBRARY_IMPORT_CAPABILITIES.commit:
+            if (refusal !== undefined) {
+              return refusal;
+            }
+            return {
+              status: "ok",
+              payload: {
+                workId: "work-1",
+                editionId: "edition-1",
+                revisionId: "rev-1",
+                partCount: 1,
+                parseStatus: "ready",
+                parseError: null,
+                sectionCount: 2,
+                statedLinks: stored,
+              },
+            };
+          case LIBRARY_IMPORT_CAPABILITIES.assignCollections:
+            return panic("These imports name no collection");
+          default:
+            capability satisfies never;
+            return panic("Unhandled capability");
+        }
+      },
+    });
+    const result = await importLibraryFiles({
+      dependencies: deps,
+      input: { filePaths: ["/tmp/book.md"], ...input },
+    });
+    return { bodies, result };
+  };
+
+  const CHECKED_REPORT = {
+    type: "checked",
+    stated: 2,
+    found: 2,
+    notChecked: 0,
+    notFound: 0,
+    unconfirmed: [],
+    truncated: false,
+  };
+
+  test("a Markdown book keeps its day of the law and prints the links stored", async () => {
+    const stored = {
+      type: "stored",
+      stated: 2,
+      found: 1,
+      notChecked: 0,
+      notFound: 1,
+    };
+    const { bodies, result } = await importMarkdownBook({
+      report: CHECKED_REPORT,
+      stored,
+    });
+    expect(bodies.get(LIBRARY_IMPORT_CAPABILITIES.reserve)).toMatchObject({
+      mimeType: "text/markdown",
+    });
+    expect(bodies.get(LIBRARY_IMPORT_CAPABILITIES.commit)).toMatchObject({
+      manifest: { editorialCutoffDate: "2090-07-01" },
+    });
+    expect(result.unwrap()).toMatchObject({
+      imported: { statedLinks: stored },
+    });
+  });
+
+  test("links the server did not store are not reported as found", async () => {
+    const { result } = await importMarkdownBook({
+      report: CHECKED_REPORT,
+      stored: { type: "not_stored" },
+    });
+    expect(result.unwrap()).toMatchObject({
+      imported: { statedLinks: { type: "not_stored" } },
+    });
+  });
+
+  test("the links are checked for the edition the command imports into", async () => {
+    const targetOf = async (input: Partial<ImportLibraryInput>) =>
+      (await importMarkdownBook({ report: CHECKED_REPORT, input })).bodies.get(
+        LIBRARY_IMPORT_CAPABILITIES.inspect,
+      );
+    expect(await targetOf({ editionId: "edition-1" })).toMatchObject({
+      target: { type: "existing_edition", editionId: "edition-1" },
+    });
+    expect(await targetOf({ workId: "work-1" })).toMatchObject({
+      target: { type: "new_edition" },
+    });
+  });
+
+  test("a refused import is a failure with the server's words, not a book", async () => {
+    const refusal = {
+      status: "tool-error",
+      result: {
+        isError: true,
+        content: [{ type: "text", text: "Nothing was saved. Try again." }],
+      },
+    } satisfies CapabilityInvocation;
+    const { result } = await importMarkdownBook({
+      report: { type: "unavailable" },
+      refusal,
+      input: { collectionIds: ["collection-1"] },
+    });
+    expect(result).toMatchObject({
+      status: "error",
+      error: { type: "tool", result: refusal.result },
+    });
+  });
+
+  test("an unreadable book is not committed", async () => {
+    const { bodies, result } = await importMarkdownBook({
+      report: { type: "unreadable", message: "Nested too deep" },
+    });
+    expect(result.isErr()).toBe(true);
+    expect(bodies.has(LIBRARY_IMPORT_CAPABILITIES.commit)).toBe(false);
+  });
+
+  test("every file is checked before the first is uploaded", async () => {
+    const importWith = async (
+      last: Awaited<ReturnType<ImportLibraryDependencies["readLocalFile"]>>,
+    ) => {
+      const invoked: string[] = [];
+      const deps = createDeps({
+        invoke: async (capability) => {
+          invoked.push(capability);
+          return await Promise.resolve(panic("Nothing may be sent"));
+        },
+      });
+      const result = await importLibraryFiles({
+        dependencies: {
+          ...deps,
+          readLocalFile: async (filePath) =>
+            filePath === "/tmp/last.md"
+              ? last
+              : await deps.readLocalFile(filePath),
+        },
+        input: { filePaths: ["/tmp/first.md", "/tmp/last.md"] },
+      });
+      expect(result.isErr()).toBe(true);
+      return invoked;
+    };
+    const fileOf = (byteLength: number) =>
+      Result.ok({
+        bytes: new Uint8Array(byteLength),
+        mimeType: "text/markdown",
+        name: "last.md",
+        sha256Hex: DEFAULT_SHA,
+      });
+    expect(await importWith(Result.err("Could not open"))).toEqual([]);
+    expect(await importWith(fileOf(0))).toEqual([]);
+    expect(await importWith(fileOf(MARKDOWN_MAX_BYTES + 1))).toEqual([]);
   });
 });

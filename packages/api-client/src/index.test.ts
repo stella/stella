@@ -191,6 +191,104 @@ const origin = server.url.href;
 const client = (options?: ApiClientOptions) =>
   createApiClient<TestRoutes>(origin, options).v1;
 
+describe("response contracts", () => {
+  const contract = {
+    type: "allowed",
+    mediaTypes: ["application/json"],
+    accepts: (value: unknown) => typeof value === "object" && value !== null,
+    validate: () => false,
+  } as const;
+
+  test("schema mismatches reject by default", async () => {
+    const result = await client({
+      responseContract: () => contract,
+    }).answers.json.get();
+    expect(result.error).toMatchObject({
+      kind: "protocol",
+      cause: { reason: "schema", httpStatus: 200 },
+    });
+  });
+
+  test("report-only preserves the answer and reports only the route template, method, status and reason", async () => {
+    const reports: unknown[] = [];
+    let requests = 0;
+    const api = client({
+      responseContract: ({ query }) => {
+        expect(query.get("filter")).toBe("private-filter");
+        return contract;
+      },
+      schemaValidation: {
+        mode: "report-only",
+        report: (event) => {
+          reports.push(event);
+        },
+      },
+      onRequest: () => {
+        requests++;
+      },
+    });
+    const result = await api.items({ itemId: "private-id" }).patch(
+      { title: "private-title" },
+      {
+        query: { filter: "private-filter" },
+        headers: { "x-trace": "private-trace" },
+      },
+    );
+    expect(requests).toBe(1);
+    expect(result.data?.body).toEqual({ title: "private-title" });
+    expect(result.response.bodyUsed).toBe(true);
+    expect(reports).toEqual([
+      {
+        method: "PATCH",
+        routeTemplate: "/v1/items/:itemId",
+        httpStatus: 200,
+        reason: "schema",
+      },
+    ]);
+  });
+
+  test("report-only keeps protocol checks strict and skips unenrolled answers", async () => {
+    const reports: unknown[] = [];
+    const api = client({
+      responseContract: ({ routeTemplate, status }) => {
+        if (routeTemplate === "/v1/answers/bytes") {
+          return undefined;
+        }
+        if (status === 404) {
+          return { type: "undeclared" };
+        }
+        if (status === 204) {
+          return { ...contract, mediaTypes: [""] };
+        }
+        return routeTemplate === "/v1/answers/json"
+          ? { ...contract, accepts: () => false }
+          : contract;
+      },
+      schemaValidation: {
+        mode: "report-only",
+        report: (event) => {
+          reports.push(event);
+        },
+      },
+    }).answers;
+    for (const [result, reason] of [
+      [await api.refused.get(), "status"],
+      [await api.text.get(), "media"],
+      [await api.empty.delete(), "empty"],
+      [await api.broken.get(), "malformed-json"],
+      [await api["broken-refusal"].get(), "malformed-json"],
+      [await api.json.get(), "body"],
+    ] as const) {
+      expect(result.error).toMatchObject({
+        kind: "protocol",
+        cause: { reason },
+      });
+    }
+    expect((await api.bytes.get()).data).toBeInstanceOf(ArrayBuffer);
+    expect(reports).toEqual([]);
+  });
+});
+
 describe("createApiClient", () => {
   test("walks segments and path parameters to the request path", async () => {
     const api = client();

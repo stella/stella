@@ -26,6 +26,7 @@ const invoice = {
   dir: "ltr",
   documentType: "invoice",
   settlement: { kind: "open" },
+  refunded: null,
   outstandingAmount: cents(12_000),
   seller: "Legal practice",
   buyer: "Client",
@@ -83,12 +84,16 @@ test("a fully credited invoice says nothing is due and requests no payment", () 
   expect(open.textContent).not.toContain(messages.invoiceLink.credited);
 });
 
-test("an overpaid invoice states the refund the client is owed", () => {
+test("a partial refund distinguishes the amount returned from the amount still owed", () => {
   const host = renderSummary({
     ...invoice,
+    refunded: "EUR 10.00",
     settlement: { kind: "overpaid", refund: "EUR 20.00" },
     outstandingAmount: cents(0),
   });
+  expect(host.textContent).toContain(
+    messages.billing.refunds.summary.replace("{amount}", "EUR 10.00"),
+  );
   expect(host.textContent).toContain(
     messages.invoiceLink.overpaid.replace("{amount}", "EUR 20.00"),
   );

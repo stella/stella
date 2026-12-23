@@ -18,10 +18,18 @@ import type { McpMode } from "@/api/mcp/constants";
 import { DECISION_READER_TOOL_SET } from "@/api/mcp/decision-reader-tools";
 import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
 import { FEEDBACK_TOOL_SET } from "@/api/mcp/feedback-tools";
+import {
+  AGENT_RUN_SURFACE,
+  isAgentRunSession,
+  isToolServed,
+  type McpToolAudience,
+  type McpToolSession,
+} from "@/api/mcp/gateway/mode-policy";
 import { KNOWLEDGE_TOOL_SET } from "@/api/mcp/knowledge-tools";
 import { LEGAL_RESOLVE_TOOL_SET } from "@/api/mcp/legal-resolve-tools";
 import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
 import { MATTER_TOOL_SET } from "@/api/mcp/matter-tools";
+import { MEMORY_TOOL_SET } from "@/api/mcp/memory-tools";
 import { READER_ANNOTATION_TOOL_SET } from "@/api/mcp/reader-annotation-tools";
 import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import { SITE_NOTES_TOOL_SET } from "@/api/mcp/site-notes-tools";
@@ -67,6 +75,7 @@ type DefaultMcpToolSets = readonly [
   typeof KNOWLEDGE_TOOL_SET,
   typeof READER_ANNOTATION_TOOL_SET,
   typeof SITE_NOTES_TOOL_SET,
+  typeof MEMORY_TOOL_SET,
   typeof BILLING_TOOL_SET,
   typeof RESEARCH_ADMIN_TOOL_SET,
   typeof FEEDBACK_TOOL_SET,
@@ -89,6 +98,7 @@ export const DEFAULT_MCP_TOOL_SETS: DefaultMcpToolSets = [
   KNOWLEDGE_TOOL_SET,
   READER_ANNOTATION_TOOL_SET,
   SITE_NOTES_TOOL_SET,
+  MEMORY_TOOL_SET,
   BILLING_TOOL_SET,
   RESEARCH_ADMIN_TOOL_SET,
   FEEDBACK_TOOL_SET,
@@ -134,6 +144,7 @@ export const DEFAULT_MCP_TOOL_DEFINITIONS: readonly RegisteredMcpToolDefinition[
     ...KNOWLEDGE_TOOL_SET.definitions,
     ...READER_ANNOTATION_TOOL_SET.definitions,
     ...SITE_NOTES_TOOL_SET.definitions,
+    ...MEMORY_TOOL_SET.definitions,
     ...BILLING_TOOL_SET.definitions,
     ...RESEARCH_ADMIN_TOOL_SET.definitions,
     ...FEEDBACK_TOOL_SET.definitions,
@@ -153,18 +164,16 @@ export const MODEL_VISIBLE_MCP_TOOL_DEFINITIONS =
       isMcpToolVisibleTo(tool, "model"),
   );
 
-const PURPOSE_BUILT_MCP_TOOL_DEFINITIONS = DEFAULT_MCP_TOOL_DEFINITIONS.filter(
-  ({ name, scope }) =>
-    MCP_DEFAULT_RESOURCE_SCOPES.some((candidate) => candidate === scope) &&
-    // Chat and advanced clients can poll individual runs. The default
-    // audience keeps the existing matter-wide playbook operation.
-    name !== "run_document_review" &&
-    name !== "read_document_review" &&
-    name !== "list_capabilities" &&
-    name !== "describe_capability" &&
-    name !== MCP_CAPABILITY_EXECUTORS.read &&
-    name !== MCP_CAPABILITY_EXECUTORS.write,
-);
+const isPurposeBuiltMcpTool = ({ name, scope }: McpToolDefinition): boolean =>
+  MCP_DEFAULT_RESOURCE_SCOPES.some((candidate) => candidate === scope) &&
+  // Chat and advanced clients can poll individual runs. The default
+  // audience keeps the existing matter-wide playbook operation.
+  name !== "run_document_review" &&
+  name !== "read_document_review" &&
+  name !== "list_capabilities" &&
+  name !== "describe_capability" &&
+  name !== MCP_CAPABILITY_EXECUTORS.read &&
+  name !== MCP_CAPABILITY_EXECUTORS.write;
 
 export type AnonymizingMcpToolName = Extract<
   (typeof DEFAULT_MCP_TOOL_SETS)[number]["definitions"][number],
@@ -497,6 +506,22 @@ export const LAW_MCP_TOOL_DEFINITIONS = scopeDefinitionsToSurface([
   ),
 ]) satisfies readonly McpToolDefinition[];
 
+/** The default surface as one session is served it. */
+const defaultSurfaceDefinitions = (
+  session: McpToolSession,
+): readonly McpToolDefinition[] =>
+  scopeDefinitionsToSurface(
+    DEFAULT_MCP_TOOL_DEFINITIONS.filter((tool: McpToolDefinition) =>
+      isToolServed(
+        {
+          listed: isPurposeBuiltMcpTool(tool),
+          agentRunSurface: tool.agentRunSurface,
+        },
+        { mode: "default", session },
+      ),
+    ),
+  );
+
 /**
  * The advertised tool list per audience, in wire order. Total over `McpMode`:
  * a new audience states its projection here rather than inheriting another
@@ -506,11 +531,20 @@ const MCP_TOOL_DEFINITIONS_BY_MODE: Readonly<
   Record<McpMode, readonly McpToolDefinition[]>
 > = {
   advanced: DEFAULT_MCP_TOOL_DEFINITIONS,
-  default: scopeDefinitionsToSurface(PURPOSE_BUILT_MCP_TOOL_DEFINITIONS),
+  default: defaultSurfaceDefinitions({}),
   anonymized: ANONYMIZED_MCP_TOOL_DEFINITIONS,
   documents: DOCUMENTS_MCP_TOOL_DEFINITIONS,
   law: LAW_MCP_TOOL_DEFINITIONS,
 };
+
+/** What an agent run is served: its surface also lists the run's own tools. */
+const AGENT_RUN_MCP_TOOL_DEFINITIONS_BY_MODE: typeof MCP_TOOL_DEFINITIONS_BY_MODE =
+  {
+    ...MCP_TOOL_DEFINITIONS_BY_MODE,
+    [AGENT_RUN_SURFACE]: defaultSurfaceDefinitions({
+      sessionCredentialType: "agent_run",
+    }),
+  };
 
 const toToolDefinitionMap = (definitions: readonly McpToolDefinition[]) =>
   new Map<string, McpToolDefinition>(
@@ -525,6 +559,13 @@ const MCP_TOOL_DEFINITION_MAPS: Readonly<
   anonymized: toToolDefinitionMap(MCP_TOOL_DEFINITIONS_BY_MODE.anonymized),
   documents: toToolDefinitionMap(MCP_TOOL_DEFINITIONS_BY_MODE.documents),
   law: toToolDefinitionMap(MCP_TOOL_DEFINITIONS_BY_MODE.law),
+};
+
+const AGENT_RUN_MCP_TOOL_DEFINITION_MAPS: typeof MCP_TOOL_DEFINITION_MAPS = {
+  ...MCP_TOOL_DEFINITION_MAPS,
+  [AGENT_RUN_SURFACE]: toToolDefinitionMap(
+    AGENT_RUN_MCP_TOOL_DEFINITIONS_BY_MODE[AGENT_RUN_SURFACE],
+  ),
 };
 
 /**
@@ -597,7 +638,7 @@ export type UncheckedMcpToolName = string & {
 };
 
 const isRegisteredMcpToolName = (name: string): name is RegisteredMcpToolName =>
-  MCP_TOOL_DEFINITION_MAPS.default.has(name);
+  MCP_TOOL_DEFINITION_MAPS.advanced.has(name);
 
 /** Marks a name as passed on unchecked; the brand is type-only. */
 const markUncheckedMcpToolName: (
@@ -606,7 +647,7 @@ const markUncheckedMcpToolName: (
 
 /**
  * A name read at run time, as a name `handleMcpToolCall` takes. It returns
- * the same string: a name the default registry serves keeps its registered
+ * the same string: a name in the default registry keeps its registered
  * type, and any other (a skill, a relayed tool, a law-only or unknown name)
  * is passed on unchecked, so dispatch answers it exactly as before.
  */
@@ -620,10 +661,33 @@ export const resolveMcpToolName = (
   return name;
 };
 
+/** One static tool as this session is served it; absent when it is not. */
+export const getServedMcpToolDefinition = (
+  toolName: string,
+  { mode, session }: McpToolAudience,
+): McpToolDefinition | undefined =>
+  (isAgentRunSession(session)
+    ? AGENT_RUN_MCP_TOOL_DEFINITION_MAPS
+    : MCP_TOOL_DEFINITION_MAPS)[mode].get(toolName);
+
+/** Every static tool this session is served, before scopes and features. */
+export const listServedMcpToolDefinitions = ({
+  mode,
+  session,
+}: McpToolAudience): readonly McpToolDefinition[] =>
+  (isAgentRunSession(session)
+    ? AGENT_RUN_MCP_TOOL_DEFINITIONS_BY_MODE
+    : MCP_TOOL_DEFINITIONS_BY_MODE)[mode];
+
+/**
+ * The published surface, for callers with no session (generators, budgets,
+ * connect-time text). A request resolves its tools with
+ * `getServedMcpToolDefinition`.
+ */
 export const getStaticMcpToolDefinition = (
   toolName: string,
   mode: McpMode = "default",
-) => MCP_TOOL_DEFINITION_MAPS[mode].get(toolName);
+) => getServedMcpToolDefinition(toolName, { mode, session: {} });
 
 /** Chat chooses its tools through its own projection and permission checks. */
 export const getChatRegistryToolDefinition = (name: string) =>
@@ -645,4 +709,5 @@ export const getStaticMcpToolHandler = (
 
 export const listStaticMcpToolDefinitions = (
   mode: McpMode = "default",
-): readonly McpToolDefinition[] => MCP_TOOL_DEFINITIONS_BY_MODE[mode];
+): readonly McpToolDefinition[] =>
+  listServedMcpToolDefinitions({ mode, session: {} });

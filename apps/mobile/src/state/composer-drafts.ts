@@ -16,19 +16,25 @@ export type ComposerDraft = {
   readonly refusal?: SendRefusal | undefined;
 };
 
-type Composer = {
+export type Composer = {
   readonly active: ComposerDraft;
   readonly importing: boolean;
   readonly pending: readonly ComposerDraft[];
 };
 
-export type ReturnDraft = (reason?: SendRefusal) => void;
+/** Hands a draft back, always with why, which the composer says. */
+export type ReturnDraft = (reason: SendRefusal) => void;
+
+export const DRAFT_TAKEN = "taken";
+
+/** What became of a draft at once: taken, or why it stays in the box. */
+export type DraftTake = typeof DRAFT_TAKEN | SendRefusal;
 
 export type TakeDraft = (
   draft: ChatDraft,
   onRefused: ReturnDraft,
   mode: DraftSendMode,
-) => boolean;
+) => DraftTake;
 
 export const canSubmit = ({ active, importing }: Composer, canChange = true) =>
   canChange &&
@@ -129,17 +135,22 @@ export function createComposerDrafts(
       ) {
         return false;
       }
-      const accepted = take(
+      const outcome = take(
         { text: draft.text.trim(), files: readyFiles(draft.attachments) },
         (refusal) => {
           (returnDraft ?? keep)({ ...draft, refusal });
         },
         mode,
       );
-      if (accepted && draft === state.active) {
-        update({ text: "", attachments: [] });
+      const isTaken = outcome === DRAFT_TAKEN;
+      if (draft === state.active) {
+        update(
+          isTaken
+            ? { text: "", attachments: [] }
+            : { ...draft, refusal: outcome },
+        );
       }
-      return accepted;
+      return isTaken;
     },
   };
 }

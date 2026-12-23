@@ -15,7 +15,10 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
-import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
+import {
+  rehydrateCaseLawCandidates,
+  searchCorpusIndexDecisions,
+} from "@/api/handlers/case-law/decisions/search";
 import {
   type CaseLawSearchCallScope,
   createCaseLawSearchCallScope,
@@ -468,6 +471,56 @@ const searchUnder = async (
     resetPublicCaseLawConfigForTesting();
   }
 };
+
+test("each admission step reads its colliding judgment keys in one batch", async () => {
+  // The first 32 candidates and the remaining 40 each contain two pairs
+  // whose members both survive the published-copy check.
+  const candidates = ids.map((id, index) => ({
+    id,
+    score: 1 - index / DECISIONS,
+  }));
+  const byRevision = new Map(
+    passages.map((hit) => [hit["projection_revision"], hit]),
+  );
+  const batches: string[][] = [];
+  let probes = 0;
+  await rehydrateCaseLawCandidates({
+    body: { country: "CZE", query: "lazyq1x" },
+    candidates,
+    caseLawDb,
+    courtWeights: courtWeightMapFromSeed(),
+    generation: GENERATION,
+    carryGroups: false,
+    timeDbRead: async (run) => {
+      probes += 1;
+      return await run();
+    },
+    readGroupsTogether: async ({ items, read }) => {
+      batches.push([...items.keys()].toSorted());
+      return await read(items);
+    },
+    indexed: {
+      servable: new Map(),
+      appliedProjections: (applied) =>
+        new Map(
+          [...applied].flatMap(([id, { revision }]) => {
+            const hit = byRevision.get(revision);
+            return hit === undefined ? [] : [[id, hit] as const];
+          }),
+        ),
+      lazy: {
+        demand: { size: 16, settles: () => false },
+        scannedUpperScores: () =>
+          new Map(candidates.map(({ id, score }) => [id, score + 1])),
+      },
+    },
+  });
+  expect(probes).toBe(2);
+  expect(batches).toEqual([
+    ["g-0", "g-4"],
+    ["g-6", "g-9"],
+  ]);
+});
 
 const numberOf = (attributes: Record<string, unknown>, key: string) => {
   const value = attributes[key];

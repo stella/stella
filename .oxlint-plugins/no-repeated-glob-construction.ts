@@ -11,6 +11,7 @@
 import type { Plugin, Scope } from "@oxlint/plugins";
 
 import {
+  FUNCTION_NODE_TYPES,
   isAstNode,
   isIdentifier,
   isPerIterationLoopPosition,
@@ -36,12 +37,6 @@ const ARRAY_ITERATION_METHODS = new Set([
   "findLastIndex",
   "reduce",
   "reduceRight",
-]);
-
-const FUNCTION_NODE_TYPES = new Set([
-  "ArrowFunctionExpression",
-  "FunctionExpression",
-  "FunctionDeclaration",
 ]);
 
 const findVariableInScope = (scope: Scope, name: string) => {

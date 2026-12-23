@@ -4,6 +4,8 @@ import path from "node:path";
 import * as v from "valibot";
 
 import {
+  CHAT_LOCAL_RUN_STELLA_WRITES,
+  CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS,
   CHAT_LOCAL_RUN_WEB_SEARCH,
   CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
 } from "@stll/api-contract/chat-run-target";
@@ -53,6 +55,7 @@ import { MEMBER_WAIT_CALL_TIMEOUT_MS } from "../member-wait";
 import { packageCacheEnvironment } from "../package-cache";
 import { sandboxReads } from "../sandbox-reads";
 import { redactingSkillPaths } from "../skill-redaction";
+import { knownStellaTools } from "../stella-tools";
 import { toolPathEnvironment } from "../tool-path";
 import {
   buildTurnParts,
@@ -168,6 +171,8 @@ const CLAUDE_CODE_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   // The proxy asks about each host it was not given, and the turn puts the
   // request to the member; same releases and platforms as `network_policy`.
   network_ask: true,
+  // The answers are keyed by question; one left out was not answered.
+  partial_answers: true,
 };
 
 /** Claude reads images and PDFs as model input. */
@@ -368,6 +373,16 @@ const approvalModes = (
   );
 
 /**
+ * Where the level asks about stella's writes, an `ask` rule sends each call to
+ * `can_use_tool` before any allow rule, and before auto's own check, decides.
+ */
+const askRules = ({ mcp, policy: { approvals } }: HarnessTurnInput) =>
+  CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS["claude-code"][approvals] ===
+  CHAT_LOCAL_RUN_STELLA_WRITES.asks
+    ? { ask: [`mcp__${mcp.serverName}`] }
+    : null;
+
+/**
  * The turn's `--settings`, which load even with an empty `--setting-sources`:
  * the sandbox in full auto and the rules for its skill folders. They stay on
  * the command line: the CLI reads settings from `initialize` only behind an
@@ -380,16 +395,28 @@ const turnSettings = (
   input: HarnessTurnInput,
   skills: SkillPlugin | null,
 ) => {
+  const asks = askRules(input);
   if (limitsNetwork(input.policy)) {
-    return networkLimitedSettings(options, input, skills);
+    const settings = networkLimitedSettings(options, input, skills);
+    return {
+      ...settings,
+      permissions: { ...settings.permissions, ...asks },
+    };
   }
   return {
     ...(input.policy.approvals === "full_auto"
       ? sandboxSettings(options, input, skills)
       : {}),
-    ...(skills === null
+    ...(skills === null && asks === null
       ? {}
-      : { permissions: skillPluginPermissions(skills, options.platform) }),
+      : {
+          permissions: {
+            ...(skills === null
+              ? {}
+              : skillPluginPermissions(skills, options.platform)),
+            ...asks,
+          },
+        }),
   };
 };
 
@@ -524,12 +551,13 @@ const keepsNetworkPolicy = (platform: NodeJS.Platform, version: string) =>
   Bun.semver.satisfies(version, NETWORK_POLICY_RANGE);
 
 /**
- * The tools that run without the CLI asking. The stella MCP server enforces
- * its own approvals for writes, and the browser server asks the member by
- * the run's approval mode. Web search follows the permission level:
- * pre-allowed where the level runs it without asking; at Ask it goes through
- * the approval request, which carries its query. Fetching a page follows the
- * permission mode like any other tool.
+ * The tools that run without the CLI asking. stella's tools are here only
+ * where the level runs its writes unasked; elsewhere each call asks, and the
+ * turn answers for those that only read (`knownStellaTools`). The browser
+ * server asks the member by the run's approval mode. Web search follows the
+ * permission level: pre-allowed where the level runs it without asking; at Ask
+ * it goes through the approval request, which carries its query. Fetching a
+ * page follows the permission mode like any other tool.
  */
 const allowedToolsArgs = ({
   approvals,
@@ -547,20 +575,21 @@ const allowedToolsArgs = ({
   if (approvals === "plan") {
     return [];
   }
+  const writesUnasked =
+    CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS["claude-code"][approvals] ===
+    CHAT_LOCAL_RUN_STELLA_WRITES.unasked;
   const searchesUnasked =
     !networkLimited &&
     CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS["claude-code"][approvals] ===
       CHAT_LOCAL_RUN_WEB_SEARCH.unasked;
-  return [
-    {
-      flag: "--allowedTools",
-      value: [
-        `mcp__${serverName}`,
-        ...(browserServerName === null ? [] : [`mcp__${browserServerName}`]),
-        ...(searchesUnasked ? [WEB_SEARCH_TOOL] : []),
-      ].join(","),
-    },
+  const allowed = [
+    ...(writesUnasked ? [`mcp__${serverName}`] : []),
+    ...(browserServerName === null ? [] : [`mcp__${browserServerName}`]),
+    ...(searchesUnasked ? [WEB_SEARCH_TOOL] : []),
   ];
+  return allowed.length === 0
+    ? []
+    : [{ flag: "--allowedTools", value: allowed.join(",") }];
 };
 
 const PROTOCOL_ARGS = [
@@ -981,11 +1010,10 @@ const turnArgs = (
     ? []
     : ([{ flag: "--plugin-dir", value: skills.dir }] satisfies ClaudeArg[])),
   ...toolsArgs(input),
-  // The stella MCP server enforces its own approvals for destructive
-  // calls, and the browser server asks by the run's approval mode. In plan
-  // nothing is allowed ahead: every call is asked about until the member
-  // approves the plan, so nothing lands before it (the turn stays this way
-  // after approval: asks more, not less).
+  // stella's tools and web search follow the level, and the browser server
+  // asks by the run's approval mode. In plan nothing is allowed ahead: every
+  // call is asked about until the member approves the plan, so nothing lands
+  // before it (the turn stays this way after approval: asks more, not less).
   ...allowedToolsArgs({
     approvals: input.policy.approvals,
     browserServerName: input.browser?.serverName ?? null,
@@ -1027,6 +1055,7 @@ const turnSession = (
   skills: SkillPlugin | null,
 ) => {
   const session = new ClaudeCodeTurnSession({
+    workspaceDir: input.workspaceDir,
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: input.mcp.serverName,
@@ -1124,10 +1153,18 @@ const openSession = async (
   }
   // A turn runs only with what confines it in effect (full auto's sandbox,
   // the skill folders' rules at every level, the organization's network
-  // limit): the CLI says which settings it applied before anything is sent
-  // that could run a tool.
+  // limit, the rule that asks before stella's tools): the CLI says which
+  // settings it applied before anything is sent that could run a tool.
   const { sandbox, permissions } = turnSettings(options, input, skills);
-  const sent = { sandbox, permissions };
+  const asks = askRules(input);
+  const sent = {
+    sandbox,
+    permissions: { deny: permissions?.deny },
+    stellaWrites:
+      asks === null
+        ? undefined
+        : { ...asks, approvals: input.policy.approvals },
+  };
   if (confines(sent)) {
     const applied = await client.request("get_settings");
     const notInEffect = settingsNotInEffect(
@@ -1257,12 +1294,26 @@ const openingOf = (
   }
 };
 
+/**
+ * The stella tools the turn answers for: in plan none, as it asks about every
+ * call, nor where its writes run unasked, as the server is allowed ahead.
+ */
+const unaskedTools = async (
+  options: ClaudeCodeHarnessAdapterOptions,
+  input: HarnessTurnInput,
+): Promise<ReadonlySet<string>> =>
+  input.policy.approvals === "plan" || askRules(input) === null
+    ? new Set()
+    : (await knownStellaTools(input, options.onBackgroundError)).reads;
+
 const openTurn = async (
   options: ClaudeCodeHarnessAdapterOptions,
   input: HarnessTurnInput,
   skills: SkillPlugin | null,
   standalone: HarnessTurnParts,
 ): Promise<Result<HarnessTurn, HarnessStartError>> => {
+  // Read while the CLI starts; it never rejects.
+  const reading = unaskedTools(options, input);
   const fresh = (): SessionTarget => ({
     type: "fresh",
     sessionId: harnessSessionId(crypto.randomUUID()),
@@ -1310,6 +1361,7 @@ const openTurn = async (
     session,
     client,
     input,
+    unaskedTools: await reading,
     sessionId: target.sessionId,
     prompt: prompt.value,
     continuation,
@@ -1328,6 +1380,7 @@ const sendTurn = ({
   session,
   client,
   input,
+  unaskedTools: unaskedStella,
   sessionId,
   prompt,
   continuation,
@@ -1336,6 +1389,8 @@ const sendTurn = ({
   session: ClaudeCodeTurnSession;
   client: ClaudeCliClient;
   input: HarnessTurnInput;
+  /** `unaskedTools` for the turn. */
+  unaskedTools: ReadonlySet<string>;
   sessionId: HarnessSessionId;
   prompt: HarnessTurnParts;
   continuation: HarnessContinuation;
@@ -1350,6 +1405,7 @@ const sendTurn = ({
     sessionId,
     continuation,
     unavailable: browserUnavailable ? ["browser"] : [],
+    unaskedStellaTools: unaskedStella,
   });
   // A message held since the start can end the turn (settings the CLI
   // dropped): the prompt then never reaches it.
@@ -1564,6 +1620,7 @@ const continueTurn = async (
     }
   }
   held.settings = wanted;
+  const reading = unaskedTools(options, input);
   // A kept process may have left the mode it started in (an approved plan
   // switches to Ask's mode): every turn starts in its own mode.
   const wantedMode = PERMISSION_MODE[input.policy.approvals];
@@ -1592,6 +1649,7 @@ const continueTurn = async (
     session,
     client,
     input,
+    unaskedTools: await reading,
     sessionId: live.sessionId,
     prompt: prompt.value,
     continuation: { type: "resumed" },
@@ -1730,6 +1788,7 @@ const startCompletion = async (
     sessionId,
   });
   const session = new ClaudeCodeTurnSession({
+    workspaceDir: input.workspaceDir,
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: NO_TOOL_SERVER,
@@ -1777,6 +1836,7 @@ const startCompletion = async (
     sessionId,
     continuation: { type: "fresh" },
     unavailable: [],
+    unaskedStellaTools: new Set(),
   });
   const uuid = crypto.randomUUID();
   session.promptWritten(uuid);

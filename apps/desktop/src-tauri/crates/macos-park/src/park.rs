@@ -307,12 +307,13 @@ fn park_panel(ns_window: &NSWindow) {
 
 /// Whether the persistent clipboard panel is currently presented. Native
 /// presentation state is the source of truth because AppKit can park the panel
-/// directly when an outside click makes it resign key status.
+/// directly when an outside click makes it resign key status. A window created
+/// hidden is neither parked nor presented.
 pub fn is_panel_presented<R: Runtime>(window: &WebviewWindow<R>) -> bool {
   let Some((_, ns_window)) = ns_window(window) else {
     return false;
   };
-  panel_presented(ns_window)
+  ns_window.isVisible() && panel_presented(ns_window)
 }
 
 /// Stops the webview from tracking window occlusion, so a parked window

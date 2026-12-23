@@ -15,7 +15,9 @@ import {
   ManualTimeEntryForm,
   type ManualTimeEntryValues,
 } from "@/components/billing/manual-time-entry-form";
+import { emptyTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
 import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
+import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import { weekOf } from "@/components/billing/work-week.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
@@ -72,13 +74,7 @@ type WeekDialog =
 const dialogDefaults = (dialog: WeekDialog): ManualTimeEntryValues => {
   switch (dialog.type) {
     case "create":
-      return {
-        dateWorked: dialog.date,
-        durationMinutes: 0,
-        narrative: "",
-        narrativeLanguage: null,
-        billable: false,
-      };
+      return emptyTimeEntryValues(dialog.date);
     case "accept":
       return {
         dateWorked: dialog.target.date,
@@ -239,6 +235,26 @@ const TeamTimeReportLink = () => {
   ) : null;
 };
 
+type LogTimeButtonProps = {
+  /** Why time cannot be logged on the day; null when it can. */
+  refusal: string | null;
+  onClick: () => void;
+};
+
+const LogTimeButton = ({ refusal, onClick }: LogTimeButtonProps) => {
+  const tCommon = useTranslations("common");
+  return (
+    <Button
+      disabled={refusal !== null}
+      disabledReason={refusal}
+      onClick={onClick}
+      size="sm"
+    >
+      {tCommon("logTime")}
+    </Button>
+  );
+};
+
 export const MyWeek = ({
   organizationId,
   userId,
@@ -269,9 +285,17 @@ export const MyWeek = ({
   const canDecide = usePermissions({ timeEntry: ["create"] });
   const canEdit = usePermissions({ timeEntry: ["update"] });
   const canApprove = usePermissions({ timeEntry: ["approve"] });
-  const actions = useMyWeekActions({ organizationId, timezoneId });
+  const logTimeRefusal = useTimeEntryDates({
+    timezoneId,
+    recordedDay: null,
+  }).refusalOf(date);
   const submitGuard = useSingleFlight();
   const [dialog, setDialog] = useState<WeekDialog>({ type: "closed" });
+  const actions = useMyWeekActions({
+    organizationId,
+    timezoneId,
+    editedEntryId: dialog.type === "edit" ? dialog.entry.id : null,
+  });
   const [refusals, setRefusals] = useState<
     ReadonlyMap<string, TimeSubmitRefusal>
   >(() => new Map());
@@ -286,6 +310,8 @@ export const MyWeek = ({
   const refusalNotes = new Map(
     [...refusals].map(([id, reason]) => [id, t(SUBMIT_REFUSAL_KEYS[reason])]),
   );
+
+  const openCreate = () => setDialog({ type: "create", date, matter: null });
 
   const submitDialog = async (values: ManualTimeEntryValues) =>
     await submitGuard.run(async () => {
@@ -334,14 +360,7 @@ export const MyWeek = ({
         actions={
           <>
             {canDecide && (
-              <Button
-                onClick={() =>
-                  setDialog({ type: "create", date, matter: null })
-                }
-                size="sm"
-              >
-                {tCommon("logTime")}
-              </Button>
+              <LogTimeButton onClick={openCreate} refusal={logTimeRefusal} />
             )}
             <TeamTimeReportLink />
             {/* Members approve what is assigned to them, so the link follows
@@ -387,6 +406,7 @@ export const MyWeek = ({
             entries={entries}
             entriesComplete={entriesComplete}
             loggedMinutes={loggedMinutes}
+            logTimeRefusal={logTimeRefusal}
             onAccept={(matter, suggestion, narrative) =>
               detached(
                 actions.fromRow(
@@ -416,7 +436,7 @@ export const MyWeek = ({
                 narrative,
               })
             }
-            onCreate={() => setDialog({ type: "create", date, matter: null })}
+            onCreate={openCreate}
             onEditEntry={(entry) =>
               setDialog({ type: "edit", entry, matter: movableMatterOf(entry) })
             }
@@ -505,6 +525,8 @@ export const MyWeek = ({
             )}
             {matterId !== null && (
               <ManualTimeEntryForm
+                recordedDay={dialog.type === "edit" ? dialog.entry : null}
+                timezoneId={timezoneId}
                 dateLocked={dialog.type === "accept"}
                 defaultValues={dialogDefaults(dialog)}
                 leading={

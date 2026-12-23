@@ -59,6 +59,8 @@ const exemptions = {
   "src/handlers/reports/report-export-queue.ts:writeS3ObjectWithRetry:0":
     "export",
   "src/handlers/chat/export/create.ts:writeS3ObjectWithRetry:0": "export",
+  "src/handlers/invoice-reports/monthly/export.ts:writeS3ObjectWithRetry:0":
+    "export",
   "src/handlers/data-exports/data-export-worker.ts:openS3StreamingUpload:0":
     "export",
   "src/handlers/data-exports/data-export-worker.ts:writeS3ObjectWithRetry:0":
@@ -108,6 +110,7 @@ const expectedWriteCounts = {
   "src/handlers/entities/finalize-desktop-edit-session.ts": 2,
   "src/handlers/entities/publish-folio-collab-version.ts": 2,
   "src/handlers/entities/upload.ts": 2,
+  "src/handlers/invoice-reports/monthly/export.ts": 1,
   "src/handlers/reports/report-export-queue.ts": 1,
   "src/handlers/style-sets/storage.ts": 2,
   "src/handlers/workspaces/duplicate.ts": 1,

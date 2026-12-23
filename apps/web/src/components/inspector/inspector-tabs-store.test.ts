@@ -17,6 +17,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import {
   holdInspectorRestoreSettle,
+  inspectorScopeKey,
   isFileFacet,
   readPersistedInspectorPaneOpen,
   startNewPageLoadForTest,
@@ -2376,6 +2377,50 @@ describe("Inspector tab broadcast", () => {
       ),
     ).toBeNull();
   });
+
+  test("names the member it is attached to only while their saved state is", () => {
+    installFakeBroadcastChannel();
+    const attached = () => useInspectorTabsStore.getState().attachedScopeKey;
+    const first = { organizationId: "org-1", userId: "user-1" };
+    const second = { organizationId: "org-2", userId: "user-1" };
+    expect(attached()).toBeNull();
+
+    const releaseFirst = initializeInspectorTabBroadcast(first);
+    const releaseFirstAgain = initializeInspectorTabBroadcast(first);
+    expect(attached()).toBe(inspectorScopeKey(first));
+    releaseFirst();
+    expect(attached()).toBe(inspectorScopeKey(first));
+    releaseFirstAgain();
+    expect(attached()).toBeNull();
+
+    cleanupInspectorBroadcast = initializeInspectorTabBroadcast(second);
+    expect(attached()).toBe(inspectorScopeKey(second));
+    cleanupInspectorBroadcast();
+    cleanupInspectorBroadcast = null;
+    expect(attached()).toBeNull();
+  });
+
+  test.each([true, false])(
+    "a member with no saved tab keeps the tabs on screen and their pane, minimized %p",
+    (minimized) => {
+      installFakeBroadcastChannel();
+      const scope = { organizationId: "org-first", userId: "user-first" };
+      const threadId = toChatThreadId("on-screen");
+      useInspectorTabsStore.getState().openChat({
+        id: threadId,
+        focus: INSPECTOR_FOCUS_INTENT.claim,
+      });
+      useInspectorTabsStore.getState().setMinimized(minimized);
+
+      cleanupInspectorBroadcast = initializeInspectorTabBroadcast(scope);
+
+      expect(useInspectorTabsStore.getState()).toMatchObject({
+        activeId: threadId,
+        minimized,
+        tabs: [{ id: threadId }],
+      });
+    },
+  );
 
   test("storage-only scope switching clears old tabs and persists minimized state", () => {
     installFakeBroadcastChannel();

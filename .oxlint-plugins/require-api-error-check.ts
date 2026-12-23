@@ -23,6 +23,8 @@ import type { Plugin, Ranged, Variable } from "@oxlint/plugins";
 // Flags:
 //   api.tasks({ id }).patch(body).then((response) => { ... })
 //   api.tasks({ id }).patch(body).then(cb).catch(cb)
+//   const apiResult = api.tasks.get(); apiResult.then(cb); // the same chain
+//                                // through a local alias (see "Aliasing")
 //   api.entities({ id })["some-route"].post(body).catch(cb)
 //   await api.tasks({ id }).patch(body);      // bare statement, result discarded
 //   api.tasks({ id }).patch(body);            // bare fire-and-forget, no await/void at all
@@ -35,9 +37,6 @@ import type { Plugin, Ranged, Variable } from "@oxlint/plugins";
 //   const { data, error } = await api.tasks.get()
 //   return unwrapApiResponse(response)
 //   promise.then(cb)            // chain rooted at a non-`api` identifier
-//   apiResult.then(cb)          // `api` call already assigned to a variable;
-//                                // trace the call site where the variable
-//                                // was produced instead
 //   const api = makeScopedClient(); api.tasks({ id }).patch(body);
 //                                     // a local `api` that shadows the
 //                                     // `@/lib/api` import resolves to a
@@ -1057,7 +1056,8 @@ export default {
             current = current.parent;
           }
 
-          while (current !== null) {
+          // Once no path is unhandled, no later statement can be unsafe.
+          while (current !== null && hasUnhandled(states)) {
             const parent = isAstNode(current.parent) ? current.parent : null;
             if (
               parent !== null &&
@@ -1120,6 +1120,8 @@ export default {
             apiLocalNames.clear();
             pendingApiClientBindings.clear();
             assignedResults.length = 0;
+            // Only a chain rooted at the client import is ever reported.
+            return context.sourceCode.text.includes(API_MODULE);
           },
           ImportDeclaration(node) {
             if (node.source.value !== API_MODULE) {

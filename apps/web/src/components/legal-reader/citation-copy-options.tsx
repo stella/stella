@@ -4,16 +4,16 @@ import { useTranslations } from "use-intl";
 
 import { READER_COPY_MODES } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
+import type { QuotationMarks } from "@stll/citations/quotation";
+import {
+  punctuateCitation,
+  selectionCopyText,
+} from "@stll/citations/quoted-copy";
 import { Button } from "@stll/ui/button";
 import { MenuPreviewLayout, PreviewPane } from "@stll/ui/preview-pane";
 
 import type { CopyControlState } from "@/components/copy-control";
-import { previewQuotation } from "@/components/legal-reader/citation-copy.logic";
-import type { QuotationMarks } from "@/components/legal-reader/citation-copy.logic";
-import {
-  punctuateCitation,
-  selectionCopyText,
-} from "@/components/selection-toolbar-copy.logic";
+import { previewQuotation } from "@/components/legal-reader/quotation-preview.logic";
 import { detached } from "@/lib/detached";
 
 /**

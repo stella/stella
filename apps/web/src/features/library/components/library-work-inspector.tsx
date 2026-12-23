@@ -38,7 +38,7 @@ export type LibraryInspectorWork = {
   collectionIds: string[];
   editions: {
     id: string;
-    editionLabel: string;
+    editionLabel: string | null;
     publicationYear: number | null;
     publisher?: string | null;
     isbn?: string | null;
@@ -224,11 +224,13 @@ export const LibraryWorkInspector = ({
                             params={{ editionId: edition.id, workId: work.id }}
                             to="/knowledge/library/$workId/$editionId"
                           >
-                            {edition.editionLabel}
+                            {edition.editionLabel ??
+                              t("internalLibrary.editionNotStated")}
                           </Link>
                         ) : (
                           <span className="font-medium">
-                            {edition.editionLabel}
+                            {edition.editionLabel ??
+                              t("internalLibrary.editionNotStated")}
                           </span>
                         )}
                         {status?.showInList ? (

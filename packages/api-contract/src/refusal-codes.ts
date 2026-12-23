@@ -4,8 +4,12 @@ import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
 
 import type { ActionAdmissionCode } from "./action-admission";
 import type {
+  SKILL_DRAFT_CONFLICT_CODE,
   SKILL_EXPORT_TOO_LARGE_CODE,
   SKILL_FROM_CHAT_REFUSAL_CODE,
+  SKILL_NAME_TAKEN_CODE,
+  SKILL_NOT_PUBLISHED_CODE,
+  SKILL_NOTHING_TO_PUBLISH_CODE,
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
   SKILL_PROPOSAL_NOT_FOUND_CODE,
@@ -50,6 +54,7 @@ import type {
 import type { CHAT_THREAD_SCOPE_MISMATCH_CODE } from "./chat-thread-scope";
 import type { ChatThreadShareRefusalCode } from "./chat-thread-shares";
 import type { ChatTurnFailureCode } from "./chat-turn-errors";
+import type { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "./citation-check-codes";
 import type { CONFLICT_CHECK_REFUSAL_CODE } from "./conflict-checks-codes";
 import type { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "./correspondence-codes";
 import type { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "./data-box-codes";
@@ -77,9 +82,11 @@ import type {
   DOCUMENT_TOO_LARGE_ERROR_CODE,
   DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
+  FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
+  OrganizationLeaveRefusalCode,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "./error";
@@ -100,6 +107,8 @@ import type {
   LIBRARY_COLLECTION_CYCLE_CODE,
   LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE,
   LIBRARY_COLLECTION_NOT_FOUND_CODE,
+  LIBRARY_EDITION_CHANGED_CODE,
+  LIBRARY_EDITION_FILES_INCOMPLETE_CODE,
   LIBRARY_EDITION_NOT_FOUND_CODE,
   LIBRARY_SECTION_NOT_FOUND_CODE,
   LIBRARY_SOURCE_EMPTY_CODE,
@@ -234,6 +243,7 @@ export type DomainApiRefusalCode =
   | typeof CHAT_LOCAL_RUN_STEP_CONTENT_INVALID_CODE
   | typeof CHAT_MESSAGE_EMPTY_ERROR_CODE
   | typeof CHAT_THREAD_NOT_FOUND_ERROR_CODE
+  | typeof CITATION_CHECK_CHAT_ANONYMIZED_CODE
   | typeof CHAT_THREAD_SCOPE_MISMATCH_CODE
   | typeof CHAT_TURN_NOT_OWNED_ERROR_CODE
   | typeof CLAUSE_LIMIT_ERROR_CODE
@@ -248,6 +258,7 @@ export type DomainApiRefusalCode =
   | typeof DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE
   | typeof ENCRYPTED_CONTENT_ERROR_CODE
   | typeof FILE_PROPERTY_TYPE_IMMUTABLE_CODE
+  | typeof FLOW_REVIEW_STEP_CHANGED_CODE
   | typeof FOLIO_COLLAB_SEED_PREPARING_CODE
   | typeof IDEMPOTENCY_IN_PROGRESS_CODE
   | typeof IDEMPOTENCY_KEY_REUSED_CODE
@@ -255,6 +266,8 @@ export type DomainApiRefusalCode =
   | typeof LIBRARY_COLLECTION_CYCLE_CODE
   | typeof LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE
   | typeof LIBRARY_COLLECTION_NOT_FOUND_CODE
+  | typeof LIBRARY_EDITION_CHANGED_CODE
+  | typeof LIBRARY_EDITION_FILES_INCOMPLETE_CODE
   | typeof LIBRARY_EDITION_NOT_FOUND_CODE
   | typeof LIBRARY_SECTION_NOT_FOUND_CODE
   | typeof LIBRARY_SOURCE_EMPTY_CODE
@@ -267,6 +280,7 @@ export type DomainApiRefusalCode =
   | typeof MATTER_STEWARD_HANDOVER_REQUIRED_CODE
   | typeof MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE
   | typeof MEMBER_REMOVAL_BUSY_CODE
+  | OrganizationLeaveRefusalCode
   | typeof ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE
   | typeof PREVIEW_UNAVAILABLE_ERROR_CODE
   | typeof PROFESSIONAL_USE_REQUIRED_CODE
@@ -274,7 +288,11 @@ export type DomainApiRefusalCode =
   | typeof READER_ANSWER_ANCHOR_MISMATCH_CODE
   | typeof SAVED_SEARCH_NOT_FOUND_ERROR_CODE
   | typeof SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE
+  | typeof SKILL_DRAFT_CONFLICT_CODE
   | typeof SKILL_EXPORT_TOO_LARGE_CODE
+  | typeof SKILL_NAME_TAKEN_CODE
+  | typeof SKILL_NOT_PUBLISHED_CODE
+  | typeof SKILL_NOTHING_TO_PUBLISH_CODE
   | typeof SKILL_PACKAGE_SKILL_NOT_FOUND_CODE
   | typeof SKILL_PROPOSAL_NOT_FOUND_CODE
   | typeof SKILL_PROPOSAL_SELF_REVIEW_CODE
@@ -326,6 +344,8 @@ export type StructuralApiRefusalCode =
   | "ai_config_stored_unreadable"
   | "ai_member_assignment_required"
   | "already_reviewed"
+  | "anonymization_term_conflict"
+  | "anonymization_term_limit_reached"
   | "attachment_required"
   | "audio_too_large"
   | "audio_too_long"
@@ -344,12 +364,15 @@ export type StructuralApiRefusalCode =
   | "chronology_too_large"
   | "claim_changed_during_recheck"
   | "claim_not_found"
+  | "clause_not_found"
+  | "clause_variant_not_found"
   | "client_not_found"
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
   | "company_not_found"
   | "contact_export_too_large"
   | "conflict"
+  | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "credit_note_released_work"
   | "credited_line_amount_fixed"
@@ -392,6 +415,7 @@ export type StructuralApiRefusalCode =
   | "entity_transfer_source_limit"
   | "entity_transfer_source_referenced"
   | "entry_adjustment_forbidden"
+  | "fact_detail_required"
   | "fact_extraction_enqueue_failed"
   | "file_comparison_input_released"
   | "file_corrupted"
@@ -402,6 +426,7 @@ export type StructuralApiRefusalCode =
   | "filing_too_large"
   | "flat_fee_expenses"
   | "flat_fee_invoice_locked"
+  | "folder_not_empty"
   | "folder_not_found"
   | "folio_collab_base_version_changed"
   | "folio_collab_checkpoint_changed"
@@ -450,13 +475,19 @@ export type StructuralApiRefusalCode =
   | "invoice_not_sendable"
   | "invoice_original_unavailable"
   | "invoice_participation_changed"
+  | "invoice_receipt_refunded"
+  | "invoice_refund_unavailable"
   | "invoice_removal_blocked"
   | "invoice_removal_changed"
   | "invoice_removal_reason_required"
+  | "invoice_report_archive_too_large"
+  | "invoice_report_import_unsupported"
   | "invoice_seller_unavailable"
   | "invoice_send_limit"
+  | "invoice_send_outcome_unknown"
   | "invoice_send_state_changed"
   | "invoice_total_changed"
+  | "invoice_transition_unavailable"
   | "last_provider_while_required"
   | "legal_source_document_too_large"
   | "legal_source_entity_limit_reached"
@@ -480,6 +511,9 @@ export type StructuralApiRefusalCode =
   | "mcp_oauth_redirect_uri_refused"
   | "mcp_oauth_registration_refused"
   | "mcp_oauth_registration_unusable"
+  | "memory_already_everywhere"
+  | "memory_content_changed"
+  | "memory_not_in_use"
   | "missing_file_field"
   | "missing_scope"
   | "model_output_invalid"
@@ -537,6 +571,8 @@ export type StructuralApiRefusalCode =
   | "pending_not_found"
   | "permission_denied"
   | "playbook_scope_unresolved"
+  | "practice_jurisdiction_limit_reached"
+  | "practice_jurisdiction_unknown"
   | "previous_version_not_found"
   | "professional_use_statement_outdated"
   | "properties_limit_reached"
@@ -547,6 +583,7 @@ export type StructuralApiRefusalCode =
   | "rate_entry_activity_code_not_found"
   | "rate_entry_invalid_range"
   | "rate_entry_limit_reached"
+  | "rate_entry_not_found"
   | "rate_entry_overlap"
   | "rate_entry_selector_conflict"
   | "rate_entry_user_not_member"
@@ -596,8 +633,14 @@ export type StructuralApiRefusalCode =
   | "sso_saml_metadata_invalid_url"
   | "stream_incomplete"
   | "style_set_cleanup_pending"
+  | "style_set_not_found"
   | "target_file_not_found"
+  | "template_clause_link_not_found"
+  | "template_lookup_format_not_found"
+  | "template_not_found"
   | "time_entry_invoiced"
+  | "time_entry_not_found"
+  | "time_timer_not_found"
   | "time_entry_limit"
   | "time_entry_narrative_input_required"
   | "time_entry_rate_required"

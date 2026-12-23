@@ -29,6 +29,7 @@ const MODEL_REQUESTS_WITHOUT_CHAT_CONTENT = [
   "apps/api/src/lib/bbox/ai-generate-b-boxes.ts",
   "apps/api/src/lib/bilingual/ai.ts",
   "apps/api/src/lib/case-law/research-answer-runner.ts",
+  "apps/api/src/lib/skill-blind-tests/model.ts",
   "apps/api/src/lib/uploads/document-naming/document-naming.ts",
   "apps/api/src/lib/document-review/parties.ts",
   "apps/api/src/lib/document-review/reference-grade.ts",
@@ -42,14 +43,36 @@ const MODEL_REQUESTS_WITHOUT_CHAT_CONTENT = [
   "apps/api/src/lib/workflow/verdict-engine.ts",
 ] as const;
 
+const EVALUATIONS_OVER_FIXTURES = [
+  "apps/api/evals/agent-orientation.ts",
+  "apps/api/evals/avt-verification.ts",
+  "apps/api/evals/create-document-drafting.ts",
+  "apps/api/evals/document-review-routing.ts",
+  "apps/api/evals/graph-tools.ts",
+  "apps/api/evals/lib/judge-model.ts",
+  "apps/api/evals/lib/playbook-eval-tools.ts",
+  "apps/api/evals/recording-cleanup.ts",
+  "apps/api/evals/sharepoint-refusal.ts",
+  "apps/api/evals/statute-coverage.ts",
+  "apps/api/evals/suggest-changes-precision.ts",
+  "apps/api/evals/template-authoring.ts",
+  "apps/api/evals/template-fill.ts",
+] as const;
+
 export default {
   id: "model-request-send-mode",
   capability: "Sending a request to an AI model",
   owner: [
+    "apps/api/src/lib/ai-execution/customer-completion.ts",
     "apps/api/src/lib/tanstack-ai-generate.ts",
     "apps/api/src/lib/chat/tanstack-chat-runtime.ts",
   ],
   summary:
+    "New AI work reaches a model through `lib/ai-execution/customer-completion.ts`, " +
+    "which carries its caller's request unchanged to the acting member's " +
+    "computer or to the cloud. The other callers listed here only shrink: the " +
+    "`model-dispatch-callers` ratchet refuses a new file and " +
+    "`model-dispatch-references` a further unfunded reference in a listed one. " +
     "Every request to a model decides how a chat thread's send mode " +
     "applies to what it carries. The chat turn, its subagents and its " +
     "compaction prepare their payload through " +
@@ -58,7 +81,7 @@ export default {
     "suggestions, a background summary, memory extraction) reads " +
     "`readThreadStoredContentSendModeOnTx` after loading that content and " +
     "sends nothing for a thread that used anonymized mode. The rest carry " +
-    "no chat content. A new caller joins this list with its decision.",
+    "no chat content. Each caller states its decision.",
   enforcement: {
     kind: "import",
     specifiers: [
@@ -78,11 +101,6 @@ export default {
         path: "apps/api/src/handlers/desktop-time-entries/drafting-model.ts",
         reason:
           "Sends selected activity evidence, window titles, own bounded time history and, once the organization binds them, authorized guideline files; carries no chat transcript. Takes only a DraftingAdmission and reads the organization's switch and the member's consent again before every provider request.",
-      },
-      {
-        path: "apps/api/src/lib/ai-execution/customer-completion.ts",
-        reason:
-          "Carries its caller's request unchanged to the member's computer or to the cloud generation it falls back to; each caller states its send-mode decision in this list.",
       },
       {
         path: "apps/api/src/handlers/chat/messages/revisions/span-edit.ts",
@@ -173,10 +191,10 @@ export default {
         path: modulePath,
         reason: "Carries no chat content.",
       })),
-      {
-        path: "apps/api/evals/",
-        reason: "Offline evaluations over fixture conversations.",
-      },
+      ...EVALUATIONS_OVER_FIXTURES.map((modulePath) => ({
+        path: modulePath,
+        reason: "Offline evaluation over fixture content.",
+      })),
       {
         path: "apps/api/scripts/ai-native-image-canary.ts",
         reason: "Provider canary with synthetic content.",

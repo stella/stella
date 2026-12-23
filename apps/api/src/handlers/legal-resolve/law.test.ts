@@ -126,6 +126,7 @@ const preview = projectProvisionPreview({
   language: "cs",
   anchorId: "par_12a",
   citedAnchorId: null,
+  wordingOnDay: { status: "undated" },
   headings: [],
   heading: null,
   blocks: [],
@@ -389,6 +390,7 @@ describe("law citation resolution", () => {
         language: "cs",
         anchorId: "par_52",
         citedAnchorId: null,
+        wordingOnDay: { status: "undated" },
         headings: [],
         heading: null,
         blocks: anchorIds.map((anchorId, index) => ({
@@ -1144,12 +1146,13 @@ const readUs = async (
         country: "USA",
       };
     }) satisfies typeof readPublicLegislationHandler,
-    readPreview: (async ({ documentId: id, anchor, citedAnchor }) => {
+    readPreview: (async ({ documentId: id, anchor, citedAnchor, asOf }) => {
       const built = buildProvisionPreview({
         version: { id, country: "USA", language: "en" },
         blocks: stored(id).blocks,
         anchor,
         citedAnchor,
+        day: asOf ?? "2026-12-20",
       });
       return built.blocks.length === 0
         ? status(404, documentMiss(id, anchor))
@@ -1159,7 +1162,7 @@ const readUs = async (
             url: `https://example.test/${citedAnchor ?? anchor}`,
           });
     }) satisfies typeof readProvisionPreviewHandler,
-    readRootPreview: (async ({ documentId: id }) => {
+    readRootPreview: (async ({ documentId: id, asOf }) => {
       const { blocks } = stored(id);
       const anchor = blocks.at(0)?.anchorId ?? panic(`${id} has no blocks`);
       const built = buildProvisionPreview({
@@ -1167,6 +1170,7 @@ const readUs = async (
         blocks,
         anchor,
         citedAnchor: undefined,
+        day: asOf ?? "2026-12-20",
       });
       return projectProvisionPreview({
         ...built,

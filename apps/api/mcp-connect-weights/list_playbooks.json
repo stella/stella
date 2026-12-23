@@ -1,0 +1,9 @@
+{
+  "name": "list_playbooks",
+  "nameChars": 14,
+  "descriptionChars": 229,
+  "inputSchemaChars": 587,
+  "totalChars": 830,
+  "estimatedTokens": 326,
+  "modelVisibleTokens": 349
+}

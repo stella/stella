@@ -6,9 +6,9 @@
       "fix": "#11940",
       "behaviour": "Chat advertises minted references for mediated arguments while direct library handles keep their UUID schema.",
       "status": "active",
-      "file": "src/handlers/chat/tools/registry-write-tools.ts",
-      "search": "toToolInputSchema(definition.inputSchema, entry)",
-      "replace": "toToolInputSchema(definition.inputSchema, { ...entry, inputRefs: [] })",
+      "file": "src/handlers/chat/tools/registry-direct-tools.ts",
+      "search": "toToolInputSchema(definition.inputSchema, inputProjection)",
+      "replace": "toToolInputSchema(definition.inputSchema, { ...inputProjection, inputRefs: [] })",
       "scenario": {
         "file": "src/handlers/chat/tools/tool-schema.test.ts",
         "test": "provider write schemas accept minted refs at every mediated input"
@@ -323,8 +323,8 @@
       "behaviour": "With the tool allowed for the conversation, the approval card answers itself when it appears.",
       "status": "active",
       "file": "../web/src/components/chat/tool-approval-card.tsx",
-      "search": "            isAwaitingUser && !responded && (isBlocked || shouldAutoApprove),",
-      "replace": "            isAwaitingUser && !responded && isBlocked,",
+      "search": "            (isBlocked || shouldAutoApprove),",
+      "replace": "            isBlocked,",
       "scenario": {
         "file": "../web/src/components/chat/recorded-conversations.dom.test.tsx",
         "test": "conversation-grant shows what the server stored, live and in a second tab"

@@ -1,0 +1,5 @@
+{
+  "metric": "api-lib-top-level-entries",
+  "delta": 1,
+  "reason": "lib/skill-builds owns the build record of a skill: its own table, write base and withdrawal marks. A build exists before any skill is saved and outlives chat turns, so neither lib/agent-skills (saved skills) nor lib/chat owns it."
+}

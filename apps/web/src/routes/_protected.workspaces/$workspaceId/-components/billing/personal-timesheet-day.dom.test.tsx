@@ -1,0 +1,169 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+
+import type { TimeEntry } from "@stll/api-contract/time-entry-types";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { Temporal } from "@stll/time";
+
+import messages from "@/i18n/langs/en.json";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
+
+const { Suspense } = await import("react");
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
+  await import("@testing-library/react");
+const { QueryClient } = await import("@tanstack/react-query");
+const {
+  draftTimeEntry,
+  seedTimeEntryForms,
+  serveTimeEntries,
+  TIME_ENTRY_MATTER,
+  TIME_ENTRY_FORMS_CLIENT_CONFIG,
+  TimeEntryFormsHost,
+} = await import("@/__fixtures__/time-entry-forms");
+const { citationCheckSettings } =
+  await import("@/__fixtures__/citation-check-settings");
+const { localISODate } = await import("@/lib/local-iso-date");
+const { PersonalTimesheetDay } = await import("./personal-timesheet-day");
+
+const originalFetch = globalThis.fetch;
+
+afterEach(async () => {
+  await act(async () => {
+    cleanup();
+  });
+  globalThis.fetch = originalFetch;
+});
+afterAll(unregisterDomEnvironment);
+
+const mountDay = (entries: TimeEntry[]) => {
+  const writes = serveTimeEntries({ entries });
+  render(
+    <TimeEntryFormsHost
+      client={seedTimeEntryForms(
+        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+      )}
+      messages={messages}
+    >
+      <Suspense fallback={null}>
+        <PersonalTimesheetDay
+          date={localISODate()}
+          logTimeRefusal={null}
+          workspaceId={TIME_ENTRY_MATTER.id}
+        />
+      </Suspense>
+    </TimeEntryFormsHost>,
+  );
+  return writes;
+};
+
+const openDialog = async (name: string) => {
+  const [action] = await screen.findAllByRole("button", { name });
+  if (action === undefined) {
+    throw new TypeError(`Expected the ${name} action`);
+  }
+  await act(async () => {
+    fireEvent.click(action);
+  });
+  return within(await screen.findByRole("dialog"));
+};
+
+type FormQueries = Awaited<ReturnType<typeof openDialog>>;
+
+const billable = (form: FormQueries) =>
+  form
+    .getByRole("checkbox", { name: messages.billing.billable })
+    .getAttribute("aria-checked");
+
+const save = async (form: FormQueries) => {
+  const button = form.getByRole("button", { name: messages.common.save });
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+  await act(async () => {
+    fireEvent.click(button);
+  });
+};
+
+describe("the billable flag on the matter's day", () => {
+  test("a new entry opens and saves billable", async () => {
+    const writes = mountDay([]);
+    const form = await openDialog(messages.common.logTime);
+    expect(billable(form)).toBe("true");
+    await act(async () => {
+      fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+        target: { value: "45" },
+      });
+      fireEvent.change(form.getByLabelText(messages.common.description), {
+        target: { value: "Draft notice" },
+      });
+    });
+    await save(form);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes.at(0)).toMatchObject({
+      method: "PUT",
+      body: { billable: true, durationMinutes: 45 },
+    });
+  });
+
+  test("editing a non-billable entry keeps it non-billable", async () => {
+    const entries = [
+      draftTimeEntry({ billable: false, dateWorked: localISODate() }),
+    ];
+    const writes = mountDay(entries);
+    const form = await openDialog(
+      `${messages.common.edit}: Review lease schedule`,
+    );
+    expect(billable(form)).toBe("false");
+    await act(async () => {
+      fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+        target: { value: "45" },
+      });
+    });
+    await save(form);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes.at(0)?.body).not.toHaveProperty("billable");
+    expect(entries.at(0)).toMatchObject({
+      billable: false,
+      durationMinutes: 45,
+    });
+  });
+});
+
+test("an entry on a closed day opens locked, with the reason", async () => {
+  const dateWorked = Temporal.PlainDate.from(localISODate())
+    .subtract({ days: 32 })
+    .toString();
+  const writes = serveTimeEntries({
+    entries: [draftTimeEntry({ dateWorked })],
+    settings: () => Response.json(citationCheckSettings("hidden")),
+  });
+  render(
+    <TimeEntryFormsHost
+      client={seedTimeEntryForms(
+        new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+        { role: "member" },
+      )}
+      messages={messages}
+    >
+      <Suspense fallback={null}>
+        <PersonalTimesheetDay
+          date={dateWorked}
+          logTimeRefusal={null}
+          workspaceId={TIME_ENTRY_MATTER.id}
+        />
+      </Suspense>
+    </TimeEntryFormsHost>,
+  );
+  const form = await openDialog(
+    `${messages.common.edit}: Review lease schedule`,
+  );
+  expect((await form.findByRole("alert")).textContent).toContain(
+    "This entry is more than 30 days old",
+  );
+  expect(form.getByLabelText(messages.common.date).tagName).toBe("OUTPUT");
+  const button = form.getByRole("button", { name: messages.common.save });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(writes).toEqual([]);
+});

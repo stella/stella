@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { Temporal } from "@stll/time";
+
 import {
   extractCitations,
   normalizeDecisionIdentifierValueIn,
@@ -8,6 +10,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 
 import { extractLibraryRevisionCitations } from "./extract-citations";
+import { nothingStated } from "./section-statements";
 
 describe("extractLibraryRevisionCitations", () => {
   test("extracts explicit and implicit statute provisions and preserves case-law occurrences across sections without deduplication", async () => {
@@ -22,7 +25,7 @@ describe("extractLibraryRevisionCitations", () => {
           sectionIndex: 0,
           slug: "par-1729",
           title: "§ 1729 Předsmluvní odpovědnost",
-          scopeActEli: null,
+          stated: nothingStated(),
           blocks: [
             {
               id: "b-1",
@@ -75,7 +78,7 @@ describe("extractLibraryRevisionCitations", () => {
           sectionIndex: 1,
           slug: "par-1730",
           title: "§ 1730",
-          scopeActEli: null,
+          stated: nothingStated(),
           blocks: [
             {
               id: "b-3",
@@ -100,6 +103,7 @@ describe("extractLibraryRevisionCitations", () => {
       jurisdiction: "CZE",
       language: "cs",
       editorialCutoffDate: "2025-01-01",
+      extractedAt: Temporal.Now.instant(),
       caseLawExtractor: {
         extractCitations,
         normalizeDecisionIdentifierValueIn,
@@ -155,6 +159,13 @@ describe("extractLibraryRevisionCitations", () => {
         o.targetProvisionAnchor === "par_1728",
     );
     expect(footnoteHit).toBeDefined();
+    // No reader was given, so no provision could be confirmed.
+    expect(
+      occurrences.filter(
+        ({ targetKind, resolutionStatus }) =>
+          targetKind === "statute_provision" && resolutionStatus === "resolved",
+      ),
+    ).toEqual([]);
 
     // Case-law decision 25 Cdo 1234/2020 appears in section 1 prose, section 1 footnote, and section 2 prose (3 occurrences).
     const decisionHits = occurrences.filter(
@@ -190,7 +201,7 @@ describe("extractLibraryRevisionCitations", () => {
             },
           ],
           notes: [],
-          scopeActEli: null,
+          stated: nothingStated(),
         },
       ],
       workKind: "commentary",
@@ -199,6 +210,7 @@ describe("extractLibraryRevisionCitations", () => {
       jurisdiction: "CZ",
       language: "cs",
       editorialCutoffDate: null,
+      extractedAt: Temporal.Now.instant(),
       resolveDecisionIds: () => Result.ok(new Map()),
       caseLawExtractor: {
         extractCitations: () => [
@@ -247,7 +259,13 @@ test.each([
               sectionIndex: 0,
               slug: "chapter",
               title,
-              scopeActEli,
+              stated: {
+                ...nothingStated(),
+                actScope:
+                  scopeActEli === null
+                    ? { type: "edition" }
+                    : { type: "act", eli: scopeActEli },
+              },
               notes: [],
               blocks: [
                 {
@@ -275,6 +293,7 @@ test.each([
           jurisdiction: "EU",
           language: "en",
           editorialCutoffDate: "2020-01-01",
+          extractedAt: Temporal.Now.instant(),
         })
       ).unwrap();
     const hits = await extract(scoped);

@@ -4,9 +4,8 @@ import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
@@ -84,9 +83,13 @@ export const DeductAdvanceAction = ({
   }
   return (
     <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
+      <InvoiceActionButton
+        onClick={() => setOpen(true)}
+        size="sm"
+        variant="outline"
+      >
         {t("billing.invoices.deduction.deductAdvance")}
-      </Button>
+      </InvoiceActionButton>
       <AdvanceDeductionDialog
         advances={advances}
         detail={detail}

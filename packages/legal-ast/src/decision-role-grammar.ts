@@ -25,6 +25,7 @@ import {
 } from "./polish-document-roles.js";
 import {
   isSkReasoningMarker,
+  isSkReasoningTitle,
   isSkVerdictFormulaLine,
 } from "./slovak-document-roles.js";
 
@@ -62,6 +63,9 @@ export type DecisionRoleGrammar = {
 const isPlOperativeLine = (text: string): boolean =>
   containsPlOperativeVerb(text) || isPlHoldingHeading(text);
 
+const isSkReasonsHeading = (text: string): boolean =>
+  isSkReasoningMarker(text) || isSkReasoningTitle(text);
+
 const DECISION_ROLE_GRAMMARS: ReadonlyMap<string, DecisionRoleGrammar> =
   new Map([
     [
@@ -86,7 +90,7 @@ const DECISION_ROLE_GRAMMARS: ReadonlyMap<string, DecisionRoleGrammar> =
     [
       "sk",
       {
-        isReasonsHeading: isSkReasoningMarker,
+        isReasonsHeading: isSkReasonsHeading,
         isVerdictFormulaLine: isSkVerdictFormulaLine,
       },
     ],

@@ -8,6 +8,27 @@ export const LIBRARY_WORK_KINDS = [
 ] as const;
 export type LibraryWorkKind = (typeof LIBRARY_WORK_KINDS)[number];
 
+/** Longest search of the book list. */
+export const LIBRARY_WORK_SEARCH_MAX_LENGTH = 200;
+
+/**
+ * Orders of the book list: last changed first, title from A, or the year of a
+ * book's latest edition from the newest, books without a year last.
+ */
+export const LIBRARY_WORK_SORTS = ["updated", "title", "year"] as const;
+export type LibraryWorkSort = (typeof LIBRARY_WORK_SORTS)[number];
+
+/** Parts of the book list; `processing` holds books not read to the end. */
+export const LIBRARY_WORK_SHELVES = [
+  "commentaries",
+  "references",
+  "processing",
+] as const;
+export type LibraryWorkShelf = (typeof LIBRARY_WORK_SHELVES)[number];
+
+/** In place of a collection: the books that are in none. */
+export const LIBRARY_UNFILED = "unfiled";
+
 /** Parse lifecycle of one immutable library processing revision. */
 export const LIBRARY_PARSE_STATUSES = [
   "queued",
@@ -68,6 +89,24 @@ export const LIBRARY_CITATION_RESOLUTION_STATUSES = [
 export type LibraryCitationResolutionStatus =
   (typeof LIBRARY_CITATION_RESOLUTION_STATUSES)[number];
 
+/** Whether a citation was read from the text or linked by the book's author. */
+export const LIBRARY_CITATION_ORIGINS = ["detected", "stated"] as const;
+export type LibraryCitationOrigin = (typeof LIBRARY_CITATION_ORIGINS)[number];
+
+/** Why the target of a stated link could not be confirmed. */
+export const LIBRARY_CITATION_RESOLUTION_REASONS = [
+  "act_not_held",
+  "no_text_on_date",
+  "provision_not_found",
+  "decision_not_held",
+  "address_not_understood",
+  "reference_not_found",
+  /** The target is understood, and nothing held here can confirm it. */
+  "not_checked",
+] as const;
+export type LibraryCitationResolutionReason =
+  (typeof LIBRARY_CITATION_RESOLUTION_REASONS)[number];
+
 /** Public legal corpus target kind referenced by a library occurrence. */
 export const LIBRARY_CITATION_TARGET_KINDS = [
   "statute_provision",
@@ -114,6 +153,19 @@ export const LIBRARY_WORK_NOT_FOUND_CODE = "library_work_not_found" as const;
 export const LIBRARY_EDITION_NOT_FOUND_CODE =
   "library_edition_not_found" as const;
 
+/**
+ * Refusal code returned when a file cannot be added to an edition, because
+ * the files its text was read from cannot all be listed.
+ */
+export const LIBRARY_EDITION_FILES_INCOMPLETE_CODE =
+  "library_edition_files_incomplete" as const;
+
+/**
+ * Refusal code returned when another file was added to an edition while the
+ * request read its own.
+ */
+export const LIBRARY_EDITION_CHANGED_CODE = "library_edition_changed" as const;
+
 /** Refusal code returned when a library section shard does not exist. */
 export const LIBRARY_SECTION_NOT_FOUND_CODE =
   "library_section_not_found" as const;
@@ -153,11 +205,15 @@ export const LIBRARY_WORK_TITLE_MAX_LENGTH = 512;
 export const LIBRARY_WORK_AUTHOR_MAX_LENGTH = 256;
 export const LIBRARY_WORK_AUTHORS_MAX_COUNT = 32;
 export const LIBRARY_EDITION_LABEL_MAX_LENGTH = 128;
+export const LIBRARY_PUBLICATION_YEAR_MIN = 1400;
+export const LIBRARY_PUBLICATION_YEAR_MAX = 2100;
+export const LIBRARY_PUBLISHER_MAX_LENGTH = 160;
 export const LIBRARY_ISBN_MAX_LENGTH = 32;
 export const LIBRARY_JURISDICTION_MIN_LENGTH = 2;
 export const LIBRARY_JURISDICTION_MAX_LENGTH = 16;
 export const LIBRARY_LANGUAGE_MAX_LENGTH = 16;
 export const LIBRARY_ELI_MAX_LENGTH = 512;
+export const LIBRARY_STATED_ADDRESS_MAX_LENGTH = 2048;
 export const LIBRARY_ANCHOR_MAX_LENGTH = 256;
 export const LIBRARY_SEARCH_QUERY_MAX_LENGTH = 200;
 export const LIBRARY_MIN_NON_EMPTY_LENGTH = 1;

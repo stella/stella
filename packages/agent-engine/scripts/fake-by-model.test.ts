@@ -48,6 +48,7 @@ const codex = () => {
     environment: {
       FAKE_HARNESS_LOG: log,
       FAKE_CODEX_PACE_MS: "20",
+      HOME: home,
       PATH: process.env["PATH"] ?? "",
     },
     clientVersion: "0.0.1",
@@ -81,6 +82,7 @@ const turnInput = (workspaceDir: string, model: string): HarnessTurnInput => ({
     url: "https://mcp.example.test/mcp",
     token: "run-token",
   },
+  stellaTools: async () => Result.ok({ all: new Set(), reads: new Set() }),
   browser: null,
   transcript: [{ role: "user", content: "Which leases are there?" }],
   inputFiles: [],

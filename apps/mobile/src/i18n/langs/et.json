@@ -122,6 +122,7 @@
       "title": "Muuda sõnumit"
     },
     "elsewhereBrowser": "See samm töötab teie arvuti brauseris, stella laienduse kaudu. Lõpetamiseks avage see vestlus seal rakenduses stella.",
+    "elsewhereComputer": "See samm pärineb teie arvutis toimunud käivitusest, mis on juba lõppenud, seega ei saa sellele vastata. Peatage see ja saatke uus sõnum.",
     "elsewhereConnector": "See samm ühendab rakenduse. Turvalisuse huvides ühendatakse rakendused arvutis rakenduses stella, mitte mobiilirakenduses.",
     "elsewhereReview": "Vaadake pakutud muudatused dokumendiredaktoris üle. Seejärel tulge siia tagasi ja värskendage vestlust.",
     "elsewhereSecret": "See samm vajab võtit. Turvalisuse huvides lisatakse võtmed arvutis rakenduses stella, mitte mobiilirakenduses.",
@@ -175,6 +176,24 @@
     "loadMoreFailed": "Laadi veel",
     "loadOlderFailed": "Laadi varasemad sõnumid",
     "localRun": {
+      "approvalAgentRemembers": "Teie arvutis töötav agent otsustab ise, mida ta sellest vastusest meelde jätab.",
+      "approvalAlsoAllows": "Lubades lubate ka:",
+      "approvalAlsoAllowsInConversation": "Selles vestluses lubades lubate ilma uuesti küsimata ka:",
+      "approvalChangeAdd": "Loo fail",
+      "approvalChangeDelete": "Kustuta fail",
+      "approvalChangeMove": "Teisalda fail",
+      "approvalChangeUpdate": "Muuda faili",
+      "approvalCommand": "Täielik käsk",
+      "approvalCommandShortened": "Näidatud on ainult käsu algus.",
+      "approvalCommandShow": "Näita täielikku käsku",
+      "approvalContentShow": "Kuva sisu",
+      "approvalGrantFolder": "Kõik kaustas",
+      "approvalGrantRule": "Iga reeglile vastav toiming",
+      "approvalGrantTool": "Tööriista iga kasutus",
+      "approvalLinesNotShown": "{count, plural, one {# rida pole näidatud.} other {# rida pole näidatud.}}",
+      "approvalMorePaths": "{count, plural, one {ja veel # fail} other {ja veel # faili}}",
+      "approvalPaths": "Failid ja kaustad",
+      "approvalScopeUnknown": "Pole teada, milliseid faile see puudutab ja mida veel lubab.",
       "browserClick": "Klõpsa elemendil „{target}“ lehel {url}",
       "browserPressKey": "Vajuta klahvi {key} elemendis „{target}“ lehel {url}",
       "browserSelect": "Vali „{option}“ elemendis „{target}“ lehel {url}",
@@ -190,6 +209,8 @@
       "limitResumeScheduled": "Jätkub automaatselt alates {time}.",
       "notices": {
         "agentNotice": "Teie arvutis töötav programmeerimisagent teatas probleemist ja jätkas tööd. Kui vastus tundub vale, kontrollige agenti selles arvutis või saatke sõnum uuesti.",
+        "approvalChanged": "Teie arvutis töötav programmeerimisagent muutis toimingut pärast loa küsimist, seega teie nõusolekut ei kasutatud ja toiming lükati tagasi. Kui soovite seda endiselt, küsige uuesti.",
+        "approvalNotShown": "Teie arvutis töötav programmeerimisagent küsis luba toiminguks, mida ei saanud teile täielikult näidata, seega lükati see tagasi. Andke töö väiksemate sammudena.",
         "browserUnavailable": "Selle sõnumi jaoks ei õnnestunud brauserit käivitada, seega töötas agent ilma selleta.",
         "configWarning": "Teie arvutis töötav programmeerimisagent hoiatas oma seadete pärast ja jätkas tööd. Kui miski tundub vale, kontrollige tema seadeid selles arvutis.",
         "recovered": "Mudel vastas jälle pärast seda, kui teie arvutis töötav programmeerimisagent uuesti proovis.",
@@ -275,6 +296,7 @@
     "questionDismiss": "Jäta kõrvale ja peata",
     "questionOwnWords": "Kirjuta oma",
     "questionPlaceholder": "Teie vastus",
+    "questionReplyPlaceholder": "Vastake või valige ülal sobiv variant",
     "questionSecretPlaceholder": "Teie vastus jääb peidetuks",
     "questionSelectAll": "Vali kõik",
     "questionShowOptions": "Näita valikuid",
@@ -308,6 +330,14 @@
     "reasoning": "Arutlus",
     "refreshChat": "Värskenda vestlust",
     "removeAttachment": "Eemalda {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Teie vastus võis kohale jõuda. Enne uuesti saatmist vaadake vestlust.",
+      "notSent": "Teie vastust ei saadetud. Proovige uuesti.",
+      "partialNotTaken": "See stella desktopi versioon võtab vastu ainult vastused kõigile küsimustele korraga. Uuendage stella desktopi või vastake kaardil igale küsimusele.",
+      "questionClosed": "See küsimus ei ole enam avatud, seetõttu teie vastust ei saadetud.",
+      "secretInCard": "Kaart küsib salajast teavet. Sisestage see kaardile; teie sõnumit ei saadetud.",
+      "tooLong": "Teie sõnum on sellele küsimusele vastamiseks liiga pikk. Lühendage seda ja saatke uuesti."
+    },
     "resend": "Saada uuesti",
     "retry": "Proovi uuesti",
     "runBanner": {
@@ -318,6 +348,7 @@
     "runsLoadFailed": "Ei õnnestunud kontrollida, millised vestlused teid ootavad.",
     "scanDocument": "Skanni dokument",
     "search": "Otsi vestlusi",
+    "secretAnswer": "Vastus on peidetud",
     "sections": {
       "earlier": "Varem",
       "needsYou": "Ootavad teid",
@@ -406,10 +437,12 @@
       "notTaken": "Agent ei saanud teie sõnumit praegu vastu võtta.",
       "queuedMessageChanged": "Sõnum on vahepeal muutunud või pole enam järjekorras, seega agent seda ei saanud.",
       "runFull": "Agent ei saa praegu rohkem sõnumeid vastu võtta.",
-      "turnNotRunning": "Agent praegu ei tööta."
+      "turnNotRunning": "Agent praegu ei tööta.",
+      "unconfirmed": "Agent ei pruukinud teie sõnumit kätte saada. Enne uuesti saatmist vaadake tema vastust."
     },
     "stepCount": "{count, plural, one {# samm} other {# sammu}}",
     "stop": "Peata",
+    "stopFailed": "Vastust ei õnnestunud peatada. Proovige uuesti.",
     "submitAnswers": "Esita vastused",
     "takePhoto": "Tee foto",
     "threadLoadFailed": "Seda vestlust ei õnnestunud laadida.",
@@ -514,6 +547,7 @@
       "show_in_document": "Dokumendis kuvamine",
       "show_visual": "Loodud vaade",
       "skill-edit": "Muuda",
+      "skill_build": "Oskuse koostamise uuendamine",
       "spawn_subagents": "Delegeerimine alamagentidele",
       "suggest_changes": "Dokumendi muudatuste ettevalmistamine",
       "suggest_template_fields": "Pakun malli välju",
@@ -996,6 +1030,59 @@
   },
   "network": {
     "offline": "Võrguühenduseta · muudatused sünkroonitakse ühenduse taastumisel"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-post",
+        "inApp": "Rakenduses",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kui teie organisatsioon avaldab teadaande.",
+          "title": "Teadaanded"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kui töövoog ootab teie kinnitust.",
+          "title": "Kinnitused"
+        },
+        "flowRunCompleted": {
+          "description": "Kui teie käivitatud töövoog lõpeb.",
+          "title": "Lõpetatud töövood"
+        },
+        "flowRunFailed": {
+          "description": "Kui teie käivitatud töövoog ebaõnnestub.",
+          "title": "Ebaõnnestunud töövood"
+        },
+        "localRunLimitReset": {
+          "description": "Kui teie arvutis olev programmeerimisagent saab jätkata vestlust, mille kohta küsisite.",
+          "title": "Agent saab jätkata"
+        },
+        "mention": {
+          "description": "Kui keegi mainib teid kommentaaris.",
+          "title": "Mainimised"
+        },
+        "reportExportFailed": {
+          "description": "Kui teie käivitatud aruande eksport ebaõnnestub.",
+          "title": "Ebaõnnestunud aruandeekspordid"
+        },
+        "reportExportSucceeded": {
+          "description": "Kui teie käivitatud aruande eksport on valmis.",
+          "title": "Valmis aruandeekspordid"
+        },
+        "taskAssigned": {
+          "description": "Kui keegi määrab teile ülesande.",
+          "title": "Määratud ülesanded"
+        }
+      },
+      "loadFailed": "Teie teavituste seadeid ei õnnestunud laadida.",
+      "pushNotAllowed": "Push-teavitused pole selles telefonis stella jaoks sisse lülitatud. Lubage teavitused seadetes ja tulge siis siia tagasi.",
+      "pushUnsupported": "See rakenduse versioon ei saa push-teavitusi vastu võtta.",
+      "saveFailed": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
+      "saveUnconfirmed": "Teie server ei vastanud, seega ei pruugi see seade olla salvestatud. Laadige uuesti, et näha, mis salvestati."
+    },
+    "title": "Teavitused"
   },
   "palette": {
     "noResults": "Päringule „{query}” ei vasta midagi",

@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Facturas de anticipo",
+      "changed": "Los importes han cambiado. Revisa el informe actualizado antes de descargarlo.",
+      "download": "Descargar ZIP",
+      "fallback": "Si falta la fecha de prestación, se usa la fecha de factura.",
+      "large": "El informe es demasiado grande. Exporta los asuntos por separado.",
+      "noImport": "Sin importación contable",
+      "outstanding": "Pendiente de estos documentos",
+      "received": "Pagos recibidos",
+      "refunded": "Reembolsado",
+      "scope": "Todos los asuntos accesibles. Los pagos y reembolsos se contabilizan según su propia fecha.",
+      "title": "Exportación contable mensual",
+      "unsupported": "Algunos documentos no se pueden importar en este formato. Descarga el archivo sin importación contable."
+    },
     "addEntry": "Añadir entrada",
     "amount": "Importe",
     "amountMustBePositive": "El importe debe ser mayor que cero",
@@ -145,6 +159,7 @@
       "issueFailed": "El borrador se guardó, pero no se pudo emitir la factura.",
       "issueInvoice": "Emitir factura",
       "issuedTitle": "Factura {number} emitida",
+      "issuedWithoutNumberTitle": "Factura emitida",
       "lines": "Líneas de la factura",
       "loggedHours": "{hours} h registradas",
       "noCharge": "Sin cargo",
@@ -335,6 +350,7 @@
         "notDelivered": "No entregada a {addresses}",
         "notOpened": "Aún no abierta",
         "opened": "Abierta el {date}",
+        "outcomeUnknown": "No está claro si esta factura se envió por correo. Consulte a los destinatarios o el historial de envíos antes de volver a enviarla.",
         "recipients": "Destinatarios",
         "recipientsHint": "Una dirección por línea o separadas por comas, como máximo {max, number}.",
         "recipientsInvalid": "Revise las direcciones de correo.",
@@ -351,6 +367,8 @@
         "sentPartial": "Factura enviada, pero no se pudo entregar a estas direcciones: {addresses}",
         "title": "Enviar factura {number}"
       },
+      "statusOutOfDate": "El cambio se ha aplicado, pero esta página no está actualizada",
+      "statusUnconfirmed": "No se pudo confirmar el estado de la factura",
       "statuses": {
         "draft": "Borrador",
         "finalized": "Finalizada",
@@ -402,17 +420,21 @@
       "title": "Series de numeración"
     },
     "quickEntry": {
+      "editWindowLimit": "Puedes registrar tiempo de hasta {days, plural, one {# día} many {# días} other {# días}} atrás, desde el {date}. Para fechas anteriores, consulta a un administrador.",
       "entrySaved": "Registro de tiempo guardado",
       "expenseSaved": "Gasto guardado",
       "expenseTitle": "Añadir gasto",
       "futureDate": "Elige hoy o una fecha anterior.",
       "invalidDate": "Elige una fecha de trabajo válida.",
+      "lockedThroughLimit": "El tiempo está bloqueado hasta el {date} inclusive. Elige una fecha posterior.",
       "minimumUnit": "El tiempo se redondea hacia arriba a la unidad mínima de facturación.",
       "narrativeRequired": "Añade una descripción antes de guardar el tiempo.",
-      "outsideEditWindow": "Esta fecha queda fuera del plazo de edición.",
+      "outsideEditWindow": "Esta fecha queda fuera del plazo de edición. Pide a un administrador que haga el cambio.",
       "periodLocked": "Este mes está bloqueado.",
       "positiveDurationRequired": "Introduzca una duración mayor que cero.",
       "rateReadFailed": "Vuelva a intentar cargar la tarifa antes de guardar.",
+      "recordedInLockedPeriod": "Este mes está bloqueado. Pide a un administrador que lo desbloquee.",
+      "recordedOutsideWindow": "Este registro tiene más de {days, plural, one {# día} many {# días} other {# días}}, por lo que no puedes modificarlo ni moverlo a otro día. Pide a un administrador que lo haga.",
       "saveAndAddExpense": "Guardar y añadir gasto",
       "saveAndNew": "Guardar y añadir otra entrada",
       "viewDay": "Ver día"
@@ -448,13 +470,10 @@
       "override": "Excepción",
       "perHour": "/h",
       "rateCard": "Tarifario",
-      "rateCardNoLongerAvailable": "Este tarifario ya no está disponible. Vuelva atrás y elija otro tarifario.",
       "rateCardSectionDescription": "Tarifas para los asuntos sin tabla de tarifas propia y códigos de facturación que cualquier asunto puede usar.",
       "rateCards": "Tarifarios",
       "rateCount": "{count, plural, one {# tarifa} other {# tarifas} many {# tarifas}}",
-      "rateEntries": "Entradas de tarifa",
       "rateResolved": "Tarifa resuelta",
-      "rateTableNoLongerAvailable": "Esta tabla de tarifas ya no está disponible. Vuelva atrás y elija otra tabla.",
       "rateTables": "Tablas de tarifas",
       "rates": "Tarifas",
       "setAsDefault": "Establecer como predeterminada",
@@ -464,6 +483,18 @@
         "organization": "Del tarifario del equipo"
       },
       "tableNamePlaceholder": "p. ej. Estándar 2025"
+    },
+    "refunds": {
+      "confirmVoid": "¿Anular este registro de reembolso? El importe volverá a estar pendiente.",
+      "date": "Fecha del reembolso",
+      "empty": "No hay reembolsos registrados",
+      "record": "Registrar reembolso",
+      "summary": "Reembolsado {amount}",
+      "title": "Reembolsos",
+      "unavailable": "Comprueba que la fecha del reembolso no sea anterior a la emisión de la factura rectificativa y que el importe no supere el saldo reembolsable.",
+      "unconfirmed": "Revisa el historial antes de volver a intentarlo. Puede que ya se haya registrado el reembolso.",
+      "void": "Anular reembolso",
+      "voidFirst": "Anula los registros de reembolso asociados antes de anular este pago."
     },
     "revertToDraft": "Volver a borrador",
     "savedNarratives": {
@@ -543,9 +574,6 @@
       "privacyNote": "Solo tú puedes ver estas sugerencias. No se registra nada hasta que la aceptas.",
       "title": "Sugerencias a partir de tu actividad",
       "unnamedRecord": "Registro del asunto"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Elija una fecha de trabajo que admita nuevos registros de tiempo."
     },
     "timeEntry": {
       "checkRate": "Compruebe la tarifa por hora y la moneda."

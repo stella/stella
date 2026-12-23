@@ -14,9 +14,13 @@ import { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import {
   INVOICE_CREDITED_AMOUNT_EXTRA,
+  invoiceCreditedAmountSql,
+  invoicePaidAmountSql,
   invoicePaymentAmounts,
   invoicePaymentView,
+  invoiceRefundedAmount,
   paidAmountOf,
+  refundableOnOriginal,
 } from "@/api/lib/billing/invoice-payments";
 import { readInvoiceRemoval } from "@/api/lib/billing/invoice-removal";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
@@ -76,7 +80,10 @@ const readInvoiceById = createSafeHandler(
             id: { eq: params.invoiceId },
             RAW: (table) => invoiceInMatter(table, workspaceId),
           },
-          extras: INVOICE_CREDITED_AMOUNT_EXTRA,
+          extras: {
+            ...INVOICE_CREDITED_AMOUNT_EXTRA,
+            refundedAmount: invoiceRefundedAmount,
+          },
           with: {
             ...INVOICE_DETAIL_RELATIONS,
             lines: {
@@ -112,13 +119,25 @@ const readInvoiceById = createSafeHandler(
         const original =
           invoice.originalInvoiceId === null
             ? undefined
-            : await tx.query.invoices.findFirst({
-                where: {
-                  id: { eq: invoice.originalInvoiceId },
-                  organizationId: { eq: invoice.organizationId },
-                },
-                columns: { id: true, invoiceNumber: true, status: true },
-              });
+            : (
+                await tx
+                  .select({
+                    id: invoices.id,
+                    invoiceNumber: invoices.invoiceNumber,
+                    status: invoices.status,
+                    totalAmount: invoices.totalAmount,
+                    paidAmount: invoicePaidAmountSql(invoices),
+                    creditedAmount: invoiceCreditedAmountSql(invoices),
+                  })
+                  .from(invoices)
+                  .where(
+                    and(
+                      eq(invoices.id, invoice.originalInvoiceId),
+                      eq(invoices.organizationId, invoice.organizationId),
+                    ),
+                  )
+                  .limit(1)
+              ).at(0);
         const corrected =
           invoice.correctsInvoiceId === null
             ? undefined
@@ -136,6 +155,7 @@ const readInvoiceById = createSafeHandler(
               invoiceNumber: invoices.invoiceNumber,
               status: invoices.status,
               invoiceDate: invoices.invoiceDate,
+              refundedAmount: invoicePaidAmountSql(invoices),
             })
             .from(invoices)
             .where(
@@ -195,6 +215,20 @@ const readInvoiceById = createSafeHandler(
       ),
     );
 
+    const amounts = invoicePaymentAmounts({
+      totalAmount: invoice.totalAmount,
+      paidAmount: paidAmountOf(invoice.payments),
+      creditedAmount,
+      status: invoice.status,
+    });
+    const refundLimit =
+      links.original &&
+      (invoice.status === "finalized" || invoice.status === "sent")
+        ? Math.min(
+            amounts.outstandingAmount,
+            refundableOnOriginal(links.original),
+          )
+        : 0;
     return Result.ok({
       ...detail,
       netAmount: totals.netAmountMinor,
@@ -206,7 +240,14 @@ const readInvoiceById = createSafeHandler(
           invoice.documentType === "credit_note" ? line.creditedLineId : null,
         creditedById: creditedBy.get(line.id) ?? null,
       })),
-      originalInvoice: links.original ?? null,
+      originalInvoice: links.original
+        ? {
+            id: links.original.id,
+            invoiceNumber: links.original.invoiceNumber,
+            status: links.original.status,
+          }
+        : null,
+      refundLimit: invoice.documentType === "credit_note" ? refundLimit : null,
       correctedInvoice: links.corrected ?? null,
       creditNotes: links.creditNotes,
       advanceDeductions: advanceDeductionViews(invoice.advanceDeductions),
@@ -215,12 +256,7 @@ const readInvoiceById = createSafeHandler(
       removal: links.removal,
       totals,
       payments: invoice.payments.map(invoicePaymentView),
-      ...invoicePaymentAmounts({
-        totalAmount: invoice.totalAmount,
-        paidAmount: paidAmountOf(invoice.payments),
-        creditedAmount,
-        status: invoice.status,
-      }),
+      ...amounts,
       sentAt: invoice.sentAt?.toISOString() ?? null,
       paidAt: invoice.paidAt?.toISOString() ?? null,
       finalizedAt: invoice.finalizedAt?.toISOString() ?? null,

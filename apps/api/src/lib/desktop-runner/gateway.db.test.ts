@@ -4660,6 +4660,11 @@ describe("chat turns on a computer", () => {
           requestId,
           kind: "command",
           toolCall,
+          paths: [],
+          fields: [],
+          grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -4723,12 +4728,88 @@ describe("chat turns on a computer", () => {
     ]);
     // The approved call keeps one id across the ask.
     expect(new Set(toolCallIdsOf(chunks)).size).toBe(1);
-    // An answer once the run took one is told so, and sends nothing more.
+    // Once the run took it, the same answer is told so again and another
+    // that the request is resolved; neither sends anything more.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
+    ).toEqual({ type: "answered" });
+    expect(
+      await answerRequest(chatThreadId, chatTurnId, requestId, {
+        type: "approval",
+        decision: "deny",
+      }),
     ).toEqual({ type: "already_resolved" });
     expect(await commandsOf(runId, "run.approval")).toHaveLength(1);
   });
+
+  test.each(["before", "after"] as const)(
+    "an approval no card can show is declined, and the run goes on (named %s it is asked)",
+    async (named) => {
+      const chatThreadId = await newThread();
+      const { desktop } = shared();
+      const requestId = Bun.randomUUIDv7();
+      const { turn, runId, run } = await acceptedTurn({
+        desktop,
+        chatThreadId,
+        chatRunId: `chat-run-unshown-${named}`,
+        content: "Run the tests",
+      });
+      const sent = await harnessChunks(runId, [
+        {
+          type: "session.started",
+          sessionId: harnessSessionId("codex-session-unshown"),
+          continuation: { type: "fresh" },
+        },
+        {
+          type: "approval.requested",
+          request: {
+            requestId,
+            kind: "command",
+            toolCall: {
+              id: "item_7",
+              name: "command_execution",
+              input: { command: "bun test" },
+            },
+            paths: [],
+            // More than the reader takes: a computer declines it itself.
+            fields: Array.from({ length: 501 }, (_, index) => ({
+              type: "value" as const,
+              name: String(index),
+              value: "x",
+              shows: "whole" as const,
+            })),
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
+            reason: null,
+            options: [{ id: "accept", decision: "approve" }],
+          },
+        },
+        { type: "interaction.resolved", requestId },
+        { type: "text.completed", messageId: "msg_9", text: "Went on." },
+        { type: "turn.completed", usage: null, boundary: null },
+      ]);
+      const askAt = sent.findIndex(isAsk) + 1;
+      expect(askAt).toBeGreaterThan(0);
+      if (named === "before") {
+        await run.approvalRequest(requestId);
+      }
+      await run.events(sent.slice(0, askAt));
+      if (named === "after") {
+        await run.approvalRequest(requestId);
+      }
+      expect(await desktop.receive("run.approval", ofRun(runId))).toMatchObject(
+        { requestId, decision: "deny" },
+      );
+      await run.events(sent.slice(askAt));
+      await run.finish("completed", "codex-session-unshown");
+      const chunks = await turn.done;
+      expect(requestsOf(chunks)).toEqual([]);
+      expect(JSON.stringify(chunks)).toContain('"approval_not_shown"');
+      expect(chunks.at(-1)).toMatchObject({ type: EventType.RUN_FINISHED });
+      expect(await commandsOf(runId, "run.approval")).toHaveLength(1);
+    },
+  );
 
   test("a native call opened before its approval and ended after it carries its arguments and its end once", async () => {
     const chatThreadId = await newThread();
@@ -4757,6 +4838,11 @@ describe("chat turns on a computer", () => {
           requestId,
           kind: "command",
           toolCall,
+          paths: [],
+          fields: [],
+          grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: null,
           options: [{ id: "accept", decision: "approve" }],
         },
@@ -4845,6 +4931,11 @@ describe("chat turns on a computer", () => {
             requestId,
             kind: "command",
             toolCall: { id: "item_2", name: "command_execution", input: {} },
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },
@@ -4997,6 +5088,45 @@ describe("chat turns on a computer", () => {
       desktop.received.filter((message) => message.type === "run.interrupt"),
     ).toEqual([]);
 
+    // One that leaves a question open goes only to a harness that takes it;
+    // refused, nothing was sent and the question is still the member's.
+    expect(
+      await answerRequest(chatThreadId, chatTurnId, requestId, {
+        type: "question",
+        answers: { ...ANSWERS, passphrase: [] },
+      }),
+    ).toEqual({ type: "refused", reason: "partial_answer_not_taken" });
+    const takesPartialAnswers = async () =>
+      (
+        await control.readChatRunForRequest({
+          owner,
+          chat: { threadId: chatThreadId, turnId: chatTurnId },
+          requestId,
+        })
+      ).unwrap()?.takesPartialAnswers;
+    expect(await takesPartialAnswers()).toBe(false);
+    const where = eq(desktopRunners.desktopId, desktopId);
+    const [row] = await db
+      .select({ harnesses: desktopRunners.harnesses })
+      .from(desktopRunners)
+      .where(where);
+    await db
+      .update(desktopRunners)
+      .set({
+        harnesses: v
+          .parse(v.array(desktopRunnerHarnessReportSchema), row?.harnesses)
+          .map((report) =>
+            report.state === "ready"
+              ? {
+                  ...report,
+                  capabilities: [...report.capabilities, "partial_answers"],
+                }
+              : report,
+          ),
+      })
+      .where(where);
+    expect(await takesPartialAnswers()).toBe(true);
+
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
     ).toEqual({ type: "answered" });
@@ -5036,10 +5166,22 @@ describe("chat turns on a computer", () => {
         })
       ).unwrap(),
     ).toEqual({ type: "duplicate" });
-    // The member's repeat replays its receipt.
+    // The member's repeat replays its receipt; another device's different
+    // answer, or its dismissal, is told that the question is resolved.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
     ).toEqual({ type: "answered" });
+    expect(
+      await answerRequest(chatThreadId, chatTurnId, requestId, {
+        type: "question",
+        answers: { ...ANSWERS, passphrase: ["another phrase"] },
+      }),
+    ).toEqual({ type: "already_resolved" });
+    expect(
+      await answerRequest(chatThreadId, chatTurnId, requestId, {
+        type: "dismiss",
+      }),
+    ).toEqual({ type: "already_resolved" });
     const after = desktopRun(back, runId, run.position.seq);
     await after.events(sent.slice(askAt));
     await after.finish("completed", "codex-session-q");
@@ -5995,6 +6137,11 @@ describe("chat turns on a computer", () => {
           requestId,
           kind: "command",
           toolCall: gated,
+          paths: [],
+          fields: [],
+          grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -6074,7 +6221,7 @@ describe("chat turns on a computer", () => {
       {
         requestId,
         status: "resolved",
-        ask: { kind: "approval", toolName: COMMAND_EXECUTION },
+        ask: { kind: "approval", approvalKind: "command" },
       },
     ]);
 
@@ -6705,6 +6852,11 @@ describe("chat turns on a computer", () => {
             requestId,
             kind: "command",
             toolCall: heredoc,
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },
@@ -6750,10 +6902,16 @@ describe("chat turns on a computer", () => {
     }, "codex-session-approval");
     expect(turn.finish.outcome).toMatchObject({ type: "completed" });
     const stored = persistTurn(turn.finish, "harness").unwrap();
+    // Only the scope of a request still waiting has the whole command, for
+    // the member who decides on it.
     expect(
-      JSON.stringify({ emitted: turn.emitted, finish: turn.finish, stored }),
+      JSON.stringify(turn.emitted, (key, value: unknown) =>
+        key === "scope" ? undefined : value,
+      ),
     ).not.toContain(secret);
-    const shownCommand = "cat > notes.md <<'EOF'…";
+    expect(JSON.stringify({ finish: turn.finish, stored })).not.toContain(
+      secret,
+    );
     // The request keeps only what its card shows, and reads as expired
     // once the run ended without the step.
     expect(requestsOf(turn.emitted)).toEqual([
@@ -6762,15 +6920,7 @@ describe("chat turns on a computer", () => {
         toolCallId: expect.any(String),
         status: "expired",
         expiry: "run_finished",
-        ask: {
-          kind: "approval",
-          message: shownCommand,
-          reason: "Writes notes…",
-          toolName: COMMAND_EXECUTION,
-          input: { command: shownCommand },
-          approvalKind: "command",
-          decisions: ["approve"],
-        },
+        ask: { kind: "approval", approvalKind: "command" },
       },
     ]);
     expect(chatLocalRunRequestsOf(stored.reloaded.metadata)).toEqual(
@@ -6847,6 +6997,11 @@ describe("chat turns on a computer", () => {
             requestId,
             kind: "command",
             toolCall: command,
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
             reason: null,
             options: [{ id: "allow", decision: "approve" }],
           },
@@ -6988,11 +7143,8 @@ describe("chat turns on a computer", () => {
         toolCallId: commandCallId,
         status: "expired",
         expiry: "run_finished",
-        ask: {
-          kind: "approval",
-          toolName: COMMAND_EXECUTION,
-          input: { command: "rm draft.md" },
-        },
+        // Closed, so it keeps only what its card draws; the call has the rest.
+        ask: { kind: "approval", approvalKind: "command" },
       },
     ]);
     expect(chatLocalRunRequestsOf(stored.reloaded.metadata)).toEqual(
@@ -7098,6 +7250,11 @@ describe("chat turns on a computer", () => {
             requestId,
             kind: "command",
             toolCall: { id: "item_3", name: "command_execution", input: {} },
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },
@@ -7205,6 +7362,11 @@ describe("chat turns on a computer", () => {
             requestId,
             kind: "command",
             toolCall: { id: "item_4", name: "command_execution", input: {} },
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },
@@ -7489,10 +7651,18 @@ describe("chat turns on a computer", () => {
     expect(turn.finish.outcome).toEqual({ type: "completed" });
     expect(await commandsOf(runId, "run.answer")).toHaveLength(1);
     expect(await commandsOf(runId, "run.interrupt")).toEqual([]);
-    // Once the run took it, a later answer is told so.
+    // Once the run took it, the same answer is told so again and another
+    // that the question is resolved; neither sends anything more.
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, CZECH_LAW),
+    ).toEqual({ type: "answered" });
+    expect(
+      await answerRequest(chatThreadId, chatTurnId, requestId, {
+        type: "question",
+        answers: { law: ["Slovak"] },
+      }),
     ).toEqual({ type: "already_resolved" });
+    expect(await commandsOf(runId, "run.answer")).toHaveLength(1);
 
     // Only the computer that held the question stores it, and a reload
     // reads the call back as the harness's, complete.

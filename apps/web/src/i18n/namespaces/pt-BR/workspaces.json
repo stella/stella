@@ -9,6 +9,11 @@
       "unknown": "Não determinado"
     },
     "backToList": "Voltar para correspondência",
+    "courtPortal": {
+      "details": "Cole os dados de uma notificação. Eles serão salvos em um arquivo de texto com o recibo EPOK e os anexos selecionados.",
+      "invalid": "Inclua apenas um Identyfikator e uma Sygnatura em linhas separadas, com até {limit, number} caracteres no total.",
+      "upload": "Selecionar e enviar arquivos"
+    },
     "createAddress": "Criar endereço",
     "dataBox": {
       "acceptedAt": "Recebido",
@@ -55,6 +60,7 @@
     "forwardedBy": "Encaminhado por <address>{sender}</address>",
     "forwardedByAuthenticated": "Encaminhado por <address>{sender}</address> · autenticado",
     "inboundNotConfigured": "O recebimento de e-mails não está configurado. Peça ao administrador para configurar o domínio de recebimento.",
+    "invalidDeliveryArchive": "Escolha um ZIP legível do e-Doręczenia com uma mensagem PPSA-E em PDF, de até {size, number} MB e {entries, number} itens.",
     "markHandled": "Marcar como resolvido",
     "markNew": "Marcar como novo",
     "noAddress": "Nenhum endereço de e-mail está ativo.",
@@ -136,6 +142,10 @@
     "bcc": "Cco",
     "bodyTitle": "Corpo do e-mail",
     "cc": "Cópia",
+    "filingInvalid": "O e-mail não foi adicionado à correspondência porque não foi possível lê-lo.",
+    "filingLimit": "O e-mail excede o limite de tamanho ou de destinatários da correspondência.",
+    "filingNoSender": "O e-mail não foi adicionado à correspondência porque não tem remetente.",
+    "filingUnauthorized": "O e-mail não foi adicionado à correspondência porque não foi possível confirmar as permissões de quem fez o upload do arquivo.",
     "from": "Remetente",
     "hideQuotedHistory": "Ocultar mensagens anteriores",
     "hideSignature": "Ocultar assinatura",
@@ -342,7 +352,6 @@
         "warn": "Perguntar quando outras pessoas puderem abrir o caso"
       },
       "description": "Os membros conectam a própria conta da Microsoft e importam arquivos para os casos. A stella lê apenas o que cada membro pode abrir no Microsoft 365.",
-      "disableConfirm": "Desativar",
       "disableDescription": "A conexão da Microsoft de todos os membros é removida e o login armazenado deles é excluído. Os documentos já importados permanecem em seus casos. Os membros precisarão se conectar novamente se você reativar a função.",
       "disableInputLabel": "Digite {confirmation} para desativar",
       "disableTitle": "Desativar o SharePoint e o OneDrive?",
@@ -710,9 +719,11 @@
     "duplicateMatter": "Duplicar caso",
     "duplicateMatterDescription": "Você duplicará o caso, seu nome, cliente, membros da equipe, partes e visualizações.",
     "duplicateMatterWithContentDescription": "Você duplicará o caso, seu nome, cliente, membros da equipe, partes, visualizações e conteúdo.",
+    "duplicateUnconfirmed": "O caso ainda pode estar sendo copiado. Confira sua lista de casos em alguns minutos antes de duplicá-lo novamente.",
     "duplicateWithContent": "Duplicar com conteúdo",
     "duplicatingRow": "Duplicando a linha…",
     "duplicatingWorkspace": "Duplicando caso",
+    "duplicatingWorkspaceDescription": "Isso pode levar vários minutos em um caso com muitos arquivos. Você pode continuar trabalhando.",
     "emptyArchivedMatters": "Nenhum caso arquivado",
     "emptyDocuments": {
       "description": "Envie documentos para habilitar extração de tabelas, organização de documentos, edição no navegador e pesquisa neste caso.",
@@ -980,6 +991,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# pasta vazia para excluir} many {# pastas vazias para excluir} other {# pastas vazias para excluir}}",
       "expandFolder": "Expandir pasta",
       "failed": "Falha na organização",
+      "foldersKept": "As pastas que não estão mais vazias foram mantidas: {folders}",
       "generateAi": "Gerar sugestões de IA",
       "generating": "Gerando sugestões de IA…",
       "instructionsEmpty": "Sem instruções personalizadas",
@@ -1497,6 +1509,7 @@
       "exportDocxPlain": "Exportar DOCX (tabela simples)",
       "exportDocxTemplate": "Exportar DOCX a partir de um modelo…",
       "exportFailed": "Falha na exportação",
+      "exportRowsChanged": "As linhas mudaram durante a exportação. Atualize a visualização e tente novamente.",
       "exportTable": "Exportar tabela",
       "exportXlsx": "Exportar XLSX",
       "filter": "Filtrar",

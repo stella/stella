@@ -5,8 +5,14 @@ import {
   LIBRARY_UNSUPPORTED_FORMAT_CODE,
 } from "@stll/api-contract/library";
 import {
+  LIBRARY_MARKDOWN_MAX_BYTES,
+  LIBRARY_MARKDOWN_MAX_SIZE_TEXT,
+} from "@stll/api-contract/library-markdown";
+import { LIBRARY_SOURCE_MIME_BY_EXTENSION } from "@stll/api-contract/library-source-files";
+import {
   DOCX_MIME_TYPE,
   EPUB_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { classifyFailure } from "@stll/errors";
@@ -30,6 +36,7 @@ import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
+import { decodeMarkdown } from "@/api/lib/library/markdown-book";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -42,18 +49,35 @@ import {
 } from "@/api/lib/s3-presign";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 
-export type LibrarySourceFormat = "docx" | "pdf" | "epub";
+export type LibrarySourceFormat = "docx" | "pdf" | "epub" | "markdown";
 
 export const LIBRARY_SOURCE_UPLOAD_MIME_TYPES = [
   DOCX_MIME_TYPE,
   PDF_MIME_TYPE,
   EPUB_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
 ] as const;
 
 export type LibrarySourceUploadMimeType =
   (typeof LIBRARY_SOURCE_UPLOAD_MIME_TYPES)[number];
 
 const UPLOAD_READ_TIMEOUT_MS = 60_000;
+
+/** Whether a file is small enough for its format, before it is uploaded. */
+export const checkLibrarySourceSize = (
+  format: LibrarySourceFormat,
+  byteSize: number,
+): Result<void, HandlerError> =>
+  format === "markdown" && byteSize > LIBRARY_MARKDOWN_MAX_BYTES
+    ? Result.err(
+        new HandlerError({
+          status: 400,
+          code: LIBRARY_UNSUPPORTED_FORMAT_CODE,
+          message: `The Markdown file is larger than ${LIBRARY_MARKDOWN_MAX_SIZE_TEXT}.`,
+          hint: "Split the book into several files and import them together.",
+        }),
+      )
+    : Result.ok();
 
 export const libraryImportUploadKey = ({
   organizationId,
@@ -73,20 +97,19 @@ export const librarySourceFormatForMimeType = (
       return "pdf";
     case EPUB_MIME_TYPE:
       return "epub";
+    case MARKDOWN_MIME_TYPE:
+      return "markdown";
     default:
       mimeType satisfies never;
       return panic("Unsupported library source MIME type");
   }
 };
 
-const DOCX_EXTENSION = ".docx";
-const PDF_EXTENSION = ".pdf";
-const EPUB_EXTENSION = ".epub";
-
 const MIME_BY_FORMAT = {
   docx: DOCX_MIME_TYPE,
   pdf: PDF_MIME_TYPE,
   epub: EPUB_MIME_TYPE,
+  markdown: MARKDOWN_MIME_TYPE,
 } as const satisfies Record<LibrarySourceFormat, string>;
 
 const LIBRARY_CLEANUP_FAILURE = failureSink({
@@ -110,20 +133,20 @@ const buildLibraryEditionObjectKey = ({
   });
 
 /**
- * Validate source format admission (DOCX, text-native PDF, and EPUB).
+ * Validate source format admission (DOCX, text-native PDF, EPUB and Markdown).
  */
 export const validateLibrarySourceFormat = (
   file: File,
 ): Result<LibrarySourceFormat, HandlerError> => {
   const lowerName = file.name.toLowerCase();
-  if (file.type === DOCX_MIME_TYPE || lowerName.endsWith(DOCX_EXTENSION)) {
-    return Result.ok("docx");
-  }
-  if (file.type === PDF_MIME_TYPE || lowerName.endsWith(PDF_EXTENSION)) {
-    return Result.ok("pdf");
-  }
-  if (file.type === EPUB_MIME_TYPE || lowerName.endsWith(EPUB_EXTENSION)) {
-    return Result.ok("epub");
+  const named = Object.entries(LIBRARY_SOURCE_MIME_BY_EXTENSION).find(
+    ([extension]) => lowerName.endsWith(extension),
+  );
+  const mimeType =
+    named?.[1] ??
+    LIBRARY_SOURCE_UPLOAD_MIME_TYPES.find((accepted) => accepted === file.type);
+  if (mimeType !== undefined) {
+    return Result.ok(librarySourceFormatForMimeType(mimeType));
   }
 
   return Result.err(
@@ -131,7 +154,7 @@ export const validateLibrarySourceFormat = (
       status: 400,
       code: LIBRARY_UNSUPPORTED_FORMAT_CODE,
       message:
-        "Unsupported library file format. Upload a DOCX, text-native PDF, or EPUB file.",
+        "Unsupported library file format. Upload a DOCX, text-native PDF, EPUB, or Markdown file.",
     }),
   );
 };
@@ -153,6 +176,10 @@ const scanLibrarySourceBytes = async ({
   fileName: string;
   format: LibrarySourceFormat;
 }): Promise<Result<ScannedLibrarySource, HandlerError>> => {
+  const sized = checkLibrarySourceSize(format, bytes.byteLength);
+  if (Result.isError(sized)) {
+    return sized;
+  }
   const fileName = sanitizeFilenamePreservingExtension(rawFileName);
   const scanned = await scanUploadForHandler({
     bytes,
@@ -172,6 +199,21 @@ const scanLibrarySourceBytes = async ({
         message: "Uploaded library source file must not be empty.",
       }),
     );
+  }
+
+  // Nothing in the bytes marks Markdown, so its name alone says what it is.
+  if (format === "markdown") {
+    const decoded = decodeMarkdown(new Uint8Array(scanned.value.bytes));
+    if (Result.isError(decoded)) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: LIBRARY_UNSUPPORTED_FORMAT_CODE,
+          message: decoded.error.message,
+          cause: decoded.error,
+        }),
+      );
+    }
   }
 
   const sha256Hex = createSha256()

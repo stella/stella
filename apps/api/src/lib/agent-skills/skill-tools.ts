@@ -1,21 +1,29 @@
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { and, eq, ne } from "drizzle-orm";
 import * as v from "valibot";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import { isStorableSkillResourcePath } from "@stll/skills/format";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
-import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import type { SafeDb } from "@/api/db/safe-db-types";
+import type { Transaction } from "@/api/db/types";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
+import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import {
-  prepareSkillCitations,
-  rewriteSkillCitations,
-} from "@/api/lib/agent-skills/citations";
+  lockSkillFolder,
+  requireFreeSkillPath,
+  requireRoomForSkillFile,
+  requireSkillFile,
+} from "@/api/lib/agent-skills/edit-skill";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
-import { RESOURCE_PATH_PATTERN } from "@/api/lib/agent-skills/resource-path";
 import { windowSkillResource } from "@/api/lib/agent-skills/resource-window";
 import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
+import {
+  skillFileWrite,
+  type WorkingSkillFolder,
+  writeSkillFolder,
+} from "@/api/lib/agent-skills/skill-folder-write";
 import {
   recordSkillReadAudit,
   SKILL_READ_OUTCOME,
@@ -25,20 +33,21 @@ import type { SkillReadOutcome } from "@/api/lib/agent-skills/skill-read-audit";
 import {
   ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
   type ActiveSkillContext,
+  activeSkillRead,
   chatSkillId,
+  type ChatSkillLoadError,
   chatSkillOrigin,
   type ChatSkillRef,
   loadAvailableChatSkill,
   readAvailableChatSkillResource,
   SKILL_RESOURCE_READ_STATUS,
 } from "@/api/lib/agent-skills/skills";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { CHAT_TOOL_SET_PURPOSE } from "@/api/lib/chat/chat-tool-types";
 import type { ChatToolSetPurpose } from "@/api/lib/chat/chat-tool-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
-import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import {
   ChatToolError,
   type HandlerError,
@@ -49,12 +58,6 @@ import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/r
 import { BOUND_TEXT_CURSOR_MAX_CHARS } from "@/api/mcp/bound-text-window";
 
 import { auditedSkillBody } from "./audited-body";
-import {
-  lockSkillForResourceWrite,
-  refreshSkillContentHash,
-  skillContentHashAfter,
-} from "./content-hash";
-import { skillConflict } from "./write-base";
 
 type CreateSkillToolsProps = {
   editSnapshot?: ActiveEditableSkillContext | null;
@@ -136,7 +139,7 @@ export const createSkillTools = ({
   const availableSkillIds = new Set(
     skills === undefined ? undefined : skills.map((skill) => skill.name),
   );
-  const activeSkillId = activeSkillContext?.id ?? undefined;
+  const activeSkill = activeSkillRead(activeSkillContext);
   const currentSkillEditTools =
     editSnapshot && recordAuditEvent !== undefined
       ? createCurrentSkillEditTools({
@@ -178,7 +181,7 @@ export const createSkillTools = ({
 
       const skill = unwrapSkillRead(
         await loadAvailableChatSkill({
-          activeSkillId,
+          activeSkill,
           bindingScope,
           organizationId,
           safeDb,
@@ -204,6 +207,7 @@ export const createSkillTools = ({
         contentHash: skill.contentHash,
         name: skill.name,
         skillId,
+        copyVersion: skill.copyVersion,
         version: skill.version,
         description: skill.description,
         instructions: skill.body,
@@ -223,7 +227,7 @@ export const createSkillTools = ({
 
       const read = unwrapSkillRead(
         await readAvailableChatSkillResource({
-          activeSkillId,
+          activeSkill,
           bindingScope,
           organizationId,
           path,
@@ -338,20 +342,49 @@ export type ActiveEditableSkillContext = ActiveSkillContext & {
   editable: true;
 };
 
+type EditCurrentSkillOptions = {
+  edit: (
+    tx: Transaction,
+    folder: WorkingSkillFolder,
+  ) => Promise<Result<string, HandlerError>>;
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+  skill: ActiveEditableSkillContext;
+};
+
+/** Edit the skill this chat was opened from, at the version the turn read. */
+const editCurrentSkill = async ({
+  edit,
+  organizationId,
+  safeDb,
+  skill,
+}: EditCurrentSkillOptions) =>
+  await safeDb(async (tx) => {
+    const folder = await lockSkillFolder(tx, {
+      expectedCopyVersion: skill.copyVersion,
+      organizationId,
+      skillId: skill.id,
+    });
+    return Result.isError(folder) ? folder : await edit(tx, folder.value);
+  });
+
 // Only advance the turn-local copy after the transaction commits.
 const acknowledgeSkillWrite = (
   skill: ActiveEditableSkillContext,
-  result: Date | HandlerError,
+  result: Result<string, HandlerError>,
 ) => {
-  if (!(result instanceof Date)) {
+  if (Result.isError(result)) {
+    const { error } = result;
     throw new ChatToolError({
       kind: "invalid-input",
       message:
-        "The skill changed. Reload the latest version and reconcile the edits before retrying.",
-      cause: result,
+        error.code === API_VERSION_CONFLICT_ERROR_CODE
+          ? "The skill changed. Reload the latest version and reconcile the edits before retrying."
+          : error.message,
+      cause: error,
     });
   }
-  skill.updatedAt = result.toISOString();
+  skill.copyVersion = result.value;
 };
 
 export const toActiveEditableSkillContext = (
@@ -445,6 +478,7 @@ const createCurrentSkillEditTools = ({
           activeSkillContext,
           content,
           editorId,
+          organizationId,
           path,
           recordAuditEvent,
           safeDb,
@@ -509,66 +543,39 @@ const updateCurrentSkillBody = async ({
   safeDb,
   organizationId,
 }: UpdateCurrentSkillBodyProps) => {
-  const expectedUpdatedAt = activeSkillContext.updatedAt;
   const prepared = await prepareSkillCitations(content);
-  const result = await safeDb(
-    async (tx) =>
-      await withAggregateSavepoint(tx, async (innerTx) => {
-        const lockedSkill = await lockSkillForResourceWrite(
-          innerTx,
-          activeSkillContext.id,
-        );
-        const conflict = skillConflict(
-          lockedSkill.updatedAt,
-          expectedUpdatedAt,
-        );
-        if (conflict) {
-          return conflict;
-        }
-        // The content hash covers the body and goes out in the same write:
-        // the revision trigger snapshots whatever hash the row carries.
-        const [written] = await innerTx
-          .update(agentSkills)
-          .set({
-            body: content,
-            contentHash: await skillContentHashAfter(innerTx, {
-              skillId: activeSkillContext.id,
-              patch: { body: content },
-            }),
-            updatedBy: editorId,
-          })
-          .where(
-            and(
-              eq(agentSkills.id, activeSkillContext.id),
-              eq(agentSkills.organizationId, organizationId),
-              ne(agentSkills.body, content),
-            ),
-          )
-          .returning({ updatedAt: agentSkills.updatedAt });
-
-        if (written === undefined) {
-          return lockedSkill.updatedAt;
-        }
-        await rewriteSkillCitations(innerTx, {
-          organizationId,
-          skillId: activeSkillContext.id,
-          prepared,
-        });
-        await recordAuditEvent(innerTx, {
+  const result = await editCurrentSkill({
+    edit: async (tx, folder) => {
+      if (content === folder.skill.body) {
+        return Result.ok(folder.copyVersion);
+      }
+      const written = await writeSkillFolder(tx, folder, {
+        audit: {
           action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-          resourceId: activeSkillContext.id,
           changes: {
             body: {
-              old: auditedSkillBody(activeSkillContext.body),
+              old: auditedSkillBody(folder.skill.body),
               new: auditedSkillBody(content),
             },
           },
-          metadata: { slug: activeSkillContext.toolName },
-        });
-        return written.updatedAt;
-      }),
-  );
+          metadata: {
+            slug: activeSkillContext.toolName,
+          },
+        },
+        recordAuditEvent,
+        changes: { text: { body: content } },
+        editorId,
+        prepared,
+      });
+      if (Result.isError(written)) {
+        return written;
+      }
+      return Result.ok(written.value.copyVersion);
+    },
+    organizationId,
+    safeDb,
+    skill: activeSkillContext,
+  });
   if (Result.isError(result)) {
     throw new ChatToolError({
       kind: "server-defect",
@@ -591,6 +598,7 @@ type UpdateCurrentSkillResourceProps = {
   activeSkillContext: ActiveEditableSkillContext;
   content: string;
   editorId: SafeId<"user">;
+  organizationId: SafeId<"organization">;
   path: string;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
@@ -600,6 +608,7 @@ const updateCurrentSkillResource = async ({
   activeSkillContext,
   content,
   editorId,
+  organizationId,
   path,
   recordAuditEvent,
   safeDb,
@@ -614,78 +623,40 @@ const updateCurrentSkillResource = async ({
     });
   }
 
-  const existingResource = await safeDb((tx) =>
-    tx
-      .select({
-        id: agentSkillResources.id,
-        path: agentSkillResources.path,
-        sizeBytes: agentSkillResources.sizeBytes,
-      })
-      .from(agentSkillResources)
-      .where(
-        and(
-          eq(agentSkillResources.skillId, activeSkillContext.id),
-          eq(agentSkillResources.path, path),
-        ),
-      )
-      .limit(1),
-  );
-  if (Result.isError(existingResource)) {
-    throw new ChatToolError({
-      kind: "server-defect",
-      message: "Current skill resource could not be loaded.",
-      cause: existingResource.error,
-    });
-  }
-  const row = existingResource.value.at(0);
-  if (!row) {
-    throw new ChatToolError({
-      kind: "not-found",
-      message: "Resource is not part of the current active skill.",
-    });
-  }
-
-  const nextSizeBytes = Buffer.byteLength(content);
-  const expectedUpdatedAt = activeSkillContext.updatedAt;
-  const result = await safeDb(
-    async (tx) =>
-      await withAggregateSavepoint(tx, async (innerTx) => {
-        const lockedSkill = await lockSkillForResourceWrite(
-          innerTx,
-          activeSkillContext.id,
-        );
-        const conflict = skillConflict(
-          lockedSkill.updatedAt,
-          expectedUpdatedAt,
-        );
-        if (conflict) {
-          return conflict;
-        }
-        await innerTx
-          .update(agentSkillResources)
-          .set({ content, sizeBytes: nextSizeBytes })
-          .where(eq(agentSkillResources.id, row.id));
-        const updatedAt = await refreshSkillContentHash(
-          innerTx,
-          lockedSkill,
-          editorId,
-        );
-
-        await recordAuditEvent(innerTx, {
+  const result = await editCurrentSkill({
+    edit: async (tx, folder) => {
+      const file = requireSkillFile(folder, path);
+      if (Result.isError(file)) {
+        return file;
+      }
+      const next = skillFileWrite({ content, path });
+      const written = await writeSkillFolder(tx, folder, {
+        audit: {
           action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-          resourceId: activeSkillContext.id,
           changes: {
             resource: {
-              old: { path: row.path, sizeBytes: row.sizeBytes },
-              new: { path: row.path, sizeBytes: nextSizeBytes },
+              old: { path, sizeBytes: file.value.sizeBytes },
+              new: { path, sizeBytes: next.sizeBytes },
             },
           },
-          metadata: { slug: activeSkillContext.toolName, path: row.path },
-        });
-        return updatedAt;
-      }),
-  );
+          metadata: {
+            slug: activeSkillContext.toolName,
+            path,
+          },
+        },
+        recordAuditEvent,
+        changes: { files: [next] },
+        editorId,
+      });
+      if (Result.isError(written)) {
+        return written;
+      }
+      return Result.ok(written.value.copyVersion);
+    },
+    organizationId,
+    safeDb,
+    skill: activeSkillContext,
+  });
   if (Result.isError(result)) {
     throw new ChatToolError({
       kind: "server-defect",
@@ -723,109 +694,51 @@ const createCurrentSkillResource = async ({
   safeDb,
 }: CreateCurrentSkillResourceProps) => {
   const trimmedPath = path.trim();
-  if (!RESOURCE_PATH_PATTERN.test(trimmedPath)) {
+  if (!isStorableSkillResourcePath(trimmedPath)) {
     throw new ChatToolError({
       kind: "invalid-input",
       message: "Invalid resource path.",
     });
   }
 
-  const existingCount = await safeDb((tx) =>
-    tx.$count(
-      agentSkillResources,
-      eq(agentSkillResources.skillId, activeSkillContext.id),
-    ),
-  );
-  if (Result.isError(existingCount)) {
-    throw new ChatToolError({
-      kind: "server-defect",
-      message: "Current skill files could not be counted.",
-      cause: existingCount.error,
-    });
-  }
-  if (existingCount.value >= LIMITS.agentSkillResourcesPerSkill) {
-    throw new ChatToolError({
-      kind: "limit",
-      message: "Skill has reached the maximum number of files.",
-    });
-  }
-
-  const duplicateCount = await safeDb((tx) =>
-    tx.$count(
-      agentSkillResources,
-      and(
-        eq(agentSkillResources.skillId, activeSkillContext.id),
-        eq(agentSkillResources.path, trimmedPath),
-      ),
-    ),
-  );
-  if (Result.isError(duplicateCount)) {
-    throw new ChatToolError({
-      kind: "server-defect",
-      message: "Current skill files could not be checked.",
-      cause: duplicateCount.error,
-    });
-  }
-  if (duplicateCount.value > 0) {
-    throw new ChatToolError({
-      kind: "invalid-input",
-      message: "File already exists.",
-    });
-  }
-
-  const sizeBytes = Buffer.byteLength(content);
-  const expectedUpdatedAt = activeSkillContext.updatedAt;
-  const result = await safeDb(
-    async (tx) =>
-      await withAggregateSavepoint(tx, async (innerTx) => {
-        const lockedSkill = await lockSkillForResourceWrite(
-          innerTx,
-          activeSkillContext.id,
-        );
-        const conflict = skillConflict(
-          lockedSkill.updatedAt,
-          expectedUpdatedAt,
-        );
-        if (conflict) {
-          return conflict;
-        }
-        const rows = await innerTx
-          .insert(agentSkillResources)
-          .values({
-            organizationId,
-            skillId: activeSkillContext.id,
+  const result = await editCurrentSkill({
+    edit: async (tx, folder) => {
+      const room = requireRoomForSkillFile(folder);
+      if (Result.isError(room)) {
+        return room;
+      }
+      const free = requireFreeSkillPath(folder, trimmedPath);
+      if (Result.isError(free)) {
+        return free;
+      }
+      const file = skillFileWrite({ content, path: trimmedPath });
+      const written = await writeSkillFolder(tx, folder, {
+        audit: {
+          action: AUDIT_ACTION.CREATE,
+          changes: {
+            resource: {
+              old: null,
+              new: { path: trimmedPath, sizeBytes: file.sizeBytes },
+            },
+          },
+          metadata: {
+            slug: activeSkillContext.toolName,
             path: trimmedPath,
-            content,
-            sizeBytes,
-          })
-          .returning({ id: agentSkillResources.id });
-        const updatedAt = await refreshSkillContentHash(
-          innerTx,
-          lockedSkill,
-          editorId,
-        );
-        const row = rows.at(0);
-        if (row) {
-          await recordAuditEvent(innerTx, {
-            action: AUDIT_ACTION.CREATE,
-            resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-            resourceId: activeSkillContext.id,
-            changes: {
-              resource: {
-                old: null,
-                new: { path: trimmedPath, sizeBytes },
-              },
-            },
-            metadata: {
-              slug: activeSkillContext.toolName,
-              path: trimmedPath,
-            },
-          });
-        }
-
-        return row ? updatedAt : null;
-      }),
-  );
+          },
+        },
+        recordAuditEvent,
+        changes: { files: [file] },
+        editorId,
+      });
+      if (Result.isError(written)) {
+        return written;
+      }
+      return Result.ok(written.value.copyVersion);
+    },
+    organizationId,
+    safeDb,
+    skill: activeSkillContext,
+  });
   if (Result.isError(result)) {
     throw new ChatToolError({
       kind: "server-defect",
@@ -833,13 +746,6 @@ const createCurrentSkillResource = async ({
       cause: result.error,
     });
   }
-  if (!result.value) {
-    throw new ChatToolError({
-      kind: "server-defect",
-      message: "Current skill resource could not be created.",
-    });
-  }
-
   acknowledgeSkillWrite(activeSkillContext, result.value);
   return formatCurrentSkillFileOutput({
     activeSkillContext,
@@ -895,7 +801,7 @@ const inferSkillResourceMimeType = (path: string): string => {
 
 /** A skill read that failed in the database is a server defect for the tool. */
 const unwrapSkillRead = <T>(
-  result: Result<T, SafeDbError>,
+  result: Result<T, ChatSkillLoadError>,
   message: string,
 ): T => {
   if (Result.isError(result)) {

@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  cutoffOfNewEdition,
   deriveLibraryFileMetadata,
+  groupLibraryImport,
   planLibraryImport,
-  validateIsbnChecksum,
 } from "@/api/lib/library/derive-metadata";
+import { validateIsbnChecksum } from "@/api/lib/library/isbn";
 
 const buildStoredZip = (entries: Record<string, string>): Uint8Array => {
   const encoder = new TextEncoder();
@@ -112,6 +114,7 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
         sha256Hex: "c".repeat(64),
         byteSize: 100,
         bytes: emptyBytes,
+        openingText: "",
       }),
       deriveLibraryFileMetadata({
         filename: "01_Kapitola_1.docx",
@@ -119,6 +122,7 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
         sha256Hex: "a".repeat(64),
         byteSize: 100,
         bytes: emptyBytes,
+        openingText: "",
       }),
       deriveLibraryFileMetadata({
         filename: "01_Kapitola_1_dup.docx",
@@ -126,27 +130,13 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
         sha256Hex: "d".repeat(64),
         byteSize: 100,
         bytes: emptyBytes,
+        openingText: "",
       }),
     ];
 
-    const plan = planLibraryImport({
-      files,
-      existingWorks: [
-        {
-          workId: "w-1",
-          title: "Existing Book",
-          authors: [],
-          primaryActEli: null,
-          editions: [
-            {
-              editionId: "e-1",
-              editionLabel: "1st edition",
-              isbn: null,
-              sourceSha256Hex: "a".repeat(64),
-            },
-          ],
-        },
-      ],
+    const plan = planLibraryImport(groupLibraryImport(files), {
+      suggestedTargets: [{ kind: "new_work" }],
+      workTitleBySha256: new Map([["a".repeat(64), "Existing Book"]]),
     });
 
     expect(plan.recommendedMode).toBe("one_book");
@@ -175,6 +165,7 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
       bytes: new Uint8Array(),
       sha256Hex: "0".repeat(64),
       byteSize: 0,
+      openingText: "",
     });
     expect(derived.commonStem).toBe("Civil Code – Commentary on Family Law");
     expect(derived.partLabel?.value).toBe("§§ 655–975");
@@ -201,4 +192,115 @@ test("prefers an identifiable EU instrument and leaves tied instruments for revi
   expect(derive(`${tied}; ${act}`).primaryActEli?.value).toBe(
     "eli/reg/2022/2065/oj",
   );
+});
+
+test("states only the year and edition the book states", () => {
+  const derive = (
+    filename: string,
+    openingText = "",
+    bytes: Uint8Array = new Uint8Array(),
+  ) => {
+    const file = deriveLibraryFileMetadata({
+      filename,
+      format: filename.endsWith(".epub") ? "epub" : "docx",
+      sha256Hex: "a".repeat(64),
+      byteSize: bytes.byteLength,
+      bytes,
+      openingText,
+    });
+    const [group] = planLibraryImport(groupLibraryImport([file]), {
+      suggestedTargets: [{ kind: "new_work" }],
+      workTitleBySha256: new Map(),
+    }).groups;
+    return {
+      year: group?.publicationYear,
+      edition: group?.editionLabel,
+    };
+  };
+  const unknown = { year: null, edition: null };
+  const created = buildStoredZip({
+    "docProps/core.xml":
+      '<cp:coreProperties><dcterms:created xsi:type="dcterms:W3CDTF">2031-05-06T07:08:09Z</dcterms:created></cp:coreProperties>',
+  });
+  expect(derive("Book.docx", "", created)).toEqual(unknown);
+  expect(derive("Book.docx", "Komentář k zákonu č. 12/2034 Sb.")).toEqual(
+    unknown,
+  );
+  // An act's number and year in a file name, however the two are joined.
+  for (const joint of ["-", "_", " - ", " "]) {
+    for (const gap of [" ", "-", "_"]) {
+      expect(derive(`12${joint}2034${gap}komentář.docx`)).toEqual(unknown);
+      expect(derive(`komentář${gap}12${joint}2034.docx`)).toEqual(unknown);
+      expect(
+        derive(`Louky${gap}2031${gap}zákon${gap}12${joint}2034.docx`),
+      ).toEqual({ year: 2031, edition: null });
+    }
+  }
+  expect(derive("Book.docx", "Since 2003 the law has changed.")).toEqual(
+    unknown,
+  );
+  expect(derive("Book.docx", "1987\n1993")).toEqual(unknown);
+  expect(derive("Book.docx", "3rd edition, Exampletown 2029")).toEqual({
+    year: 2029,
+    edition: "3rd edition",
+  });
+  const history = "1st edition 2018\n2nd edition 2025";
+  expect(derive("Book.docx", history)).toEqual(unknown);
+  expect(derive("Book 2031.docx", history)).toEqual(unknown);
+  expect(derive("Book, 2nd edition.docx", history)).toEqual({
+    year: 2025,
+    edition: "2nd edition",
+  });
+  expect(
+    derive("Book, 2nd edition.docx", "1st edition 2018\n2nd edition"),
+  ).toEqual({ year: null, edition: "2nd edition" });
+  expect(
+    derive("Book, 2nd edition.docx", "1st edition 2018, 2nd edition 2025"),
+  ).toEqual({ year: null, edition: "2nd edition" });
+  expect(derive("Book.docx", "\u00A9 Example Author, 2019, 2027")).toEqual({
+    year: 2027,
+    edition: null,
+  });
+  expect(derive("Book.docx", "Exampletown\n2026")).toEqual({
+    year: 2026,
+    edition: null,
+  });
+
+  const epub = (date: string) =>
+    buildStoredZip({
+      "META-INF/container.xml":
+        '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
+      "book.opf": `<package><metadata>${date}</metadata></package>`,
+    });
+  expect(
+    derive(
+      "Book.epub",
+      "",
+      epub('<dc:date opf:event="modification">2030-01-01</dc:date>'),
+    ),
+  ).toEqual(unknown);
+  expect(
+    derive("Book.epub", "", epub("<dc:date>2028-01-01</dc:date>")),
+  ).toEqual({
+    year: 2028,
+    edition: null,
+  });
+});
+
+describe("the day of the law of a new edition", () => {
+  const files = [
+    { lawAsOf: { type: "not_stated" as const } },
+    { lawAsOf: { type: "day" as const, day: "2091-01-01" } },
+    { lawAsOf: { type: "day" as const, day: "2092-01-01" } },
+  ];
+
+  test("is the one asked for, and none where the person leaves it open", () => {
+    expect(cutoffOfNewEdition("2090-01-01", files)).toBe("2090-01-01");
+    expect(cutoffOfNewEdition(null, files)).toBeNull();
+  });
+
+  test("is otherwise the first its files state", () => {
+    expect(cutoffOfNewEdition(undefined, files)).toBe("2091-01-01");
+    expect(cutoffOfNewEdition(undefined, files.slice(0, 1))).toBeNull();
+  });
 });

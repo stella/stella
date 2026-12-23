@@ -122,6 +122,7 @@
       "title": "Rediģēt ziņu"
     },
     "elsewhereBrowser": "Šis solis darbojas jūsu datora pārlūkā, ar stella paplašinājumu. Lai to pabeigtu, atveriet šo sarunu tur, stella.",
+    "elsewhereComputer": "Šī darbība ir no izpildes jūsu datorā, kas jau ir beigusies, tāpēc uz to nevar atbildēt. Apturiet to un nosūtiet jaunu ziņojumu.",
     "elsewhereConnector": "Šis solis pievieno lietotni. Drošības dēļ lietotnes pievieno stella datorā, nevis lietotnē.",
     "elsewhereReview": "Pārskatiet ierosinātās izmaiņas dokumentu redaktorā. Pēc tam atgriezieties šeit un atsvaidziniet sarunu.",
     "elsewhereSecret": "Šim solim nepieciešama atslēga. Drošības dēļ atslēgas pievieno stella datorā, nevis lietotnē.",
@@ -175,6 +176,24 @@
     "loadMoreFailed": "Ielādēt vairāk",
     "loadOlderFailed": "Ielādēt agrākās ziņas",
     "localRun": {
+      "approvalAgentRemembers": "To, ko atcerēties no šīs atbildes, izlemj aģents jūsu datorā.",
+      "approvalAlsoAllows": "Atļaujot jūs atļaujat arī:",
+      "approvalAlsoAllowsInConversation": "Atļaujot šajā sarunā, jūs bez atkārtotas jautāšanas atļaujat arī:",
+      "approvalChangeAdd": "Izveidot failu",
+      "approvalChangeDelete": "Dzēst failu",
+      "approvalChangeMove": "Pārvietot failu",
+      "approvalChangeUpdate": "Rediģēt failu",
+      "approvalCommand": "Pilna komanda",
+      "approvalCommandShortened": "Redzams tikai komandas sākums.",
+      "approvalCommandShow": "Rādīt pilnu komandu",
+      "approvalContentShow": "Rādīt saturu",
+      "approvalGrantFolder": "Visu mapē",
+      "approvalGrantRule": "Katru darbību, kas atbilst kārtulai",
+      "approvalGrantTool": "Katru rīka lietojumu",
+      "approvalLinesNotShown": "{count, plural, zero {# rindu netiek rādītas.} one {# rinda netiek rādīta.} other {# rindas netiek rādītas.}}",
+      "approvalMorePaths": "{count, plural, zero {un vēl # failu} one {un vēl # fails} other {un vēl # faili}}",
+      "approvalPaths": "Faili un mapes",
+      "approvalScopeUnknown": "Nav zināms, kurus failus tas skar un ko vēl atļauj.",
       "browserClick": "Noklikšķināt uz „{target}” lapā {url}",
       "browserPressKey": "Nospiest taustiņu {key} elementā „{target}” lapā {url}",
       "browserSelect": "Atlasīt „{option}” elementā „{target}” lapā {url}",
@@ -190,6 +209,8 @@
       "limitResumeScheduled": "Automātiski turpināsies pēc {time}.",
       "notices": {
         "agentNotice": "Programmēšanas aģents jūsu datorā ziņoja par problēmu un turpināja darbu. Ja atbilde šķiet nepareiza, pārbaudiet aģentu šajā datorā vai nosūtiet ziņojumu vēlreiz.",
+        "approvalChanged": "Programmēšanas aģents jūsu datorā mainīja darbību pēc tam, kad lūdza atļauju, tāpēc jūsu apstiprinājums netika izmantots un darbība tika noraidīta. Ja to joprojām vēlaties, lūdziet vēlreiz.",
+        "approvalNotShown": "Programmēšanas aģents jūsu datorā lūdza atļaut darbību, kuru nevarēja parādīt pilnībā, tāpēc tā tika noraidīta. Uzdodiet darbu mazākos soļos.",
         "browserUnavailable": "Šim ziņojumam neizdevās palaist pārlūku, tāpēc aģents strādāja bez tā.",
         "configWarning": "Programmēšanas aģents jūsu datorā brīdināja par saviem iestatījumiem un turpināja darbu. Ja kaut kas šķiet nepareizi, pārbaudiet tā iestatījumus šajā datorā.",
         "recovered": "Modelis atkal atbildēja, kad programmēšanas aģents jūsu datorā mēģināja vēlreiz.",
@@ -275,6 +296,7 @@
     "questionDismiss": "Noraidīt un apturēt",
     "questionOwnWords": "Rakstīt savu",
     "questionPlaceholder": "Jūsu atbilde",
+    "questionReplyPlaceholder": "Atbildiet vai izvēlieties variantu augstāk",
     "questionSecretPlaceholder": "Jūsu atbilde paliks paslēpta",
     "questionSelectAll": "Atlasīt visus",
     "questionShowOptions": "Rādīt iespējas",
@@ -308,6 +330,14 @@
     "reasoning": "Argumentācija",
     "refreshChat": "Atsvaidzināt sarunu",
     "removeAttachment": "Noņemt {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Jūsu atbilde, iespējams, ir saņemta. Pirms sūtāt vēlreiz, pārbaudiet sarunu.",
+      "notSent": "Jūsu atbilde netika nosūtīta. Mēģiniet vēlreiz.",
+      "partialNotTaken": "Šī stella desktop versija pieņem tikai atbildes uz visiem jautājumiem uzreiz. Atjauniniet stella desktop vai atbildiet uz katru kartītes jautājumu.",
+      "questionClosed": "Šis jautājums vairs nav atvērts, tāpēc jūsu atbilde netika nosūtīta.",
+      "secretInCard": "Kartīte prasa slepenu informāciju. Ievadiet to kartītē; jūsu ziņa netika nosūtīta.",
+      "tooLong": "Jūsu ziņa ir pārāk gara, lai atbildētu uz šo jautājumu. Saīsiniet to un nosūtiet vēlreiz."
+    },
     "resend": "Nosūtīt vēlreiz",
     "retry": "Mēģināt vēlreiz",
     "runBanner": {
@@ -318,6 +348,7 @@
     "runsLoadFailed": "Neizdevās pārbaudīt, kuras sarunas gaida jūs.",
     "scanDocument": "Skenēt dokumentu",
     "search": "Meklēt tērzēšanas",
+    "secretAnswer": "Atbilde ir paslēpta",
     "sections": {
       "earlier": "Agrāk",
       "needsYou": "Gaida jūs",
@@ -406,10 +437,12 @@
       "notTaken": "Aģents pašlaik nevarēja pieņemt jūsu ziņu.",
       "queuedMessageChanged": "Ziņa ir mainīta vai vairs nav rindā, tāpēc aģents to nesaņēma.",
       "runFull": "Aģents pašlaik nevar pieņemt vairāk ziņu.",
-      "turnNotRunning": "Aģents pašlaik nestrādā."
+      "turnNotRunning": "Aģents pašlaik nestrādā.",
+      "unconfirmed": "Aģents, iespējams, nesaņēma jūsu ziņu. Pirms sūtāt vēlreiz, pārbaudiet tā atbildi."
     },
     "stepCount": "{count, plural, zero {# soļu} one {# solis} other {# soļi}}",
     "stop": "Apturēt",
+    "stopFailed": "Atbildi neizdevās apturēt. Mēģiniet vēlreiz.",
     "submitAnswers": "Iesniegt atbildes",
     "takePhoto": "Uzņemt fotoattēlu",
     "threadLoadFailed": "Šo sarunu neizdevās ielādēt.",
@@ -514,6 +547,7 @@
       "show_in_document": "Rādīšana dokumentā",
       "show_visual": "Ģenerēts skats",
       "skill-edit": "Rediģēt",
+      "skill_build": "Atjaunina prasmes izveidi",
       "spawn_subagents": "Deleģēšana apakšaģentiem",
       "suggest_changes": "Dokumenta izmaiņu sagatavošana",
       "suggest_template_fields": "Iesaka veidnes laukus",
@@ -996,6 +1030,59 @@
   },
   "network": {
     "offline": "Bezsaistē · izmaiņas sinhronizēsies, kad būs savienojums"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-pasts",
+        "inApp": "Lietotnē",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kad jūsu organizācija publicē paziņojumu.",
+          "title": "Paziņojumi organizācijai"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
+          "title": "Apstiprinājumi"
+        },
+        "flowRunCompleted": {
+          "description": "Kad jūsu palaista darbplūsma tiek pabeigta.",
+          "title": "Pabeigtās darbplūsmas"
+        },
+        "flowRunFailed": {
+          "description": "Kad jūsu palaista darbplūsma neizdodas.",
+          "title": "Neizdevušās darbplūsmas"
+        },
+        "localRunLimitReset": {
+          "description": "Kad programmēšanas aģents jūsu datorā var turpināt tērzēšanu, par kuru jautājāt.",
+          "title": "Aģents var turpināt"
+        },
+        "mention": {
+          "description": "Kad kāds jūs piemin komentārā.",
+          "title": "Pieminējumi"
+        },
+        "reportExportFailed": {
+          "description": "Kad jūsu sāktais pārskata eksports neizdodas.",
+          "title": "Neizdevušies pārskatu eksporti"
+        },
+        "reportExportSucceeded": {
+          "description": "Kad jūsu sāktais pārskata eksports ir gatavs.",
+          "title": "Gatavie pārskatu eksporti"
+        },
+        "taskAssigned": {
+          "description": "Kad kāds jums piešķir uzdevumu.",
+          "title": "Piešķirtie uzdevumi"
+        }
+      },
+      "loadFailed": "Jūsu paziņojumu iestatījumus neizdevās ielādēt.",
+      "pushNotAllowed": "Push paziņojumi šajā tālrunī lietotnei stella nav ieslēgti. Atļaujiet paziņojumus iestatījumos un pēc tam atgriezieties šeit.",
+      "pushUnsupported": "Šī lietotnes versija nevar saņemt push paziņojumus.",
+      "saveFailed": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz.",
+      "saveUnconfirmed": "Jūsu serveris neatbildēja, tāpēc šis iestatījums, iespējams, nav saglabāts. Ielādējiet no jauna, lai redzētu, kas ir saglabāts."
+    },
+    "title": "Paziņojumi"
   },
   "palette": {
     "noResults": "Nekas neatbilst “{query}”",

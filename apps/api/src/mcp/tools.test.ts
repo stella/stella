@@ -91,6 +91,7 @@ import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 import { slugify } from "@stll/text-normalize";
 
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
   WORK_OBLIGATION_STATUS,
@@ -142,6 +143,15 @@ import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { activeStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { readPresent } from "@/api/lib/errors/read-outcome";
 import { DatabaseError, TimeoutError } from "@/api/lib/errors/tagged-errors";
+import {
+  createFeatureAccessSnapshot,
+  decideFeatureAccess,
+} from "@/api/lib/feature-access/policy";
+import {
+  AI_MEMORY_FEATURE_ID,
+  FEATURE_REGISTRY,
+  SEARCH_MEMORY_TOOL_NAME,
+} from "@/api/lib/feature-access/registry";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { createFileKey } from "@/api/lib/file-key";
@@ -10443,7 +10453,7 @@ describe("OpenAI-compatible MCP tools", () => {
               {
                 health: { state: "current", storedCount: "stale" },
                 healthSentence:
-                  "Updates are current. The stored count is out of date.",
+                  "Checked recently. The stored count is out of date.",
                 completeness: { state: "not-measured-yet" },
               },
             ],
@@ -11718,7 +11728,7 @@ describe("OpenAI-compatible MCP tools", () => {
     // Total over the reasons: a new one fails to compile until it has an
     // answer.
     const HELD_TEXT_ANSWERS = {
-      not_published: {
+      not_served: {
         textUnavailableReason: expect.stringContaining(
           "not available from this corpus",
         ),
@@ -17231,6 +17241,72 @@ test("reports the text size limit for an owned file delivery", async () => {
     toolName: "read_file_delivery_text",
   });
   expect(result.structuredContent).toEqual({ text: { status: "too_large" } });
+});
+
+test("search_memory answers an outside client with a firm memory in full", async () => {
+  const context = createContext();
+  const updatedAt = new Date("2026-12-14T12:00:00.000Z");
+  const answers = [
+    { enabled: true, inAnswers: true },
+    [
+      {
+        id: toSafeId<"aiMemory">("mem_1"),
+        scope: "organization",
+        kind: "fact",
+        status: "active",
+        content: "Firm uses OSCOLA",
+        workspaceId: null,
+        pinned: true,
+        updatedAt,
+        createdAtCursor: updatedAt.toISOString(),
+      },
+    ],
+  ];
+  const result = await handleMcpToolCall({
+    args: { query: "OSCOLA" },
+    context: {
+      ...context,
+      featureAccessSnapshot: createFeatureAccessSnapshot({
+        organizationId: context.organizationId,
+        userId: context.userId,
+        decisions: new Map([
+          [
+            AI_MEMORY_FEATURE_ID,
+            decideFeatureAccess({
+              registry: FEATURE_REGISTRY,
+              featureId: AI_MEMORY_FEATURE_ID,
+              organizationId: context.organizationId,
+              userId: context.userId,
+              membership: true,
+              deploymentEnabled: true,
+              user: { email: "member@example.test", emailVerified: true },
+              grants: {},
+            }),
+          ],
+        ]),
+      }),
+      safeDb: asTestRaw<SafeDb>(async () => Result.ok(answers.shift())),
+    },
+    mode: "advanced",
+    toolName: SEARCH_MEMORY_TOOL_NAME,
+  });
+  expect(result.isError).not.toBe(true);
+  expect(result.structuredContent).toEqual({
+    query: "OSCOLA",
+    results: [
+      {
+        memoryId: "mem_1",
+        scope: "organization",
+        kind: "fact",
+        status: "active",
+        content: "Firm uses OSCOLA",
+        matterRef: null,
+        pinned: true,
+        updatedAt: updatedAt.toISOString(),
+      },
+    ],
+    nextCursor: null,
+  });
 });
 
 // Tests may run in any order (a seeded shuffle runs them out of order), so

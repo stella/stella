@@ -15,6 +15,7 @@ import {
   type ChatToolScope,
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
+import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   paginationCursorSchema,
@@ -22,12 +23,13 @@ import {
 } from "@/api/lib/custom-schema";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import {
-  libraryWorkCursor,
   listLibraryWorks,
   readActiveLibrarySectionText,
+  readLibraryHitPlaces,
   searchLibrary,
   searchLibraryEditionSections,
 } from "@/api/lib/library/library-reads";
+import { decodeLibraryWorkCursor } from "@/api/lib/library/library-work-page";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
@@ -52,6 +54,7 @@ const LIBRARY_READ_PERMISSION = {
 } satisfies PermissionInput;
 const LIBRARY_QUERY_MAX_CHARS = 200;
 const LIBRARY_BOOKS_PAGE_SIZE = 25;
+const LIBRARY_BOOKS_SORT = "updated";
 const LIBRARY_LINE_MAX_CHARS = 512;
 const SEARCHABLE_CHARACTER = /[\p{L}\p{N}]/u;
 
@@ -122,12 +125,15 @@ const readLibrarySectionInputSchema = v.strictObject({
     description: "Section id from search_library",
   }),
   cursor: v.optional(
-    paginationCursorSchema({ description: "nextCursor of the last read" }),
+    paginationCursorSchema({ description: "nextCursor or hit cursor" }),
   ),
 });
 
 const line = (text: string): string =>
   sanitizePromptLine({ maxLength: LIBRARY_LINE_MAX_CHARS, text });
+
+const lineOrNull = (text: string | null): string | null =>
+  text === null ? null : line(text);
 
 const invalidInput = (message: string) =>
   Result.err(new ChatToolError({ kind: "invalid-input", message }));
@@ -148,7 +154,9 @@ const listBooks = async (
 ) =>
   await Result.gen(async function* () {
     const after =
-      cursor === undefined ? undefined : libraryWorkCursor.decode(cursor);
+      cursor === undefined
+        ? undefined
+        : decodeLibraryWorkCursor(cursor, LIBRARY_BOOKS_SORT);
     if (after === null) {
       return invalidInput(
         "This cursor is not from the book list. Omit it to start again.",
@@ -160,7 +168,8 @@ const listBooks = async (
         limit: LIBRARY_BOOKS_PAGE_SIZE,
         organizationId,
         safeDb,
-        search: undefined,
+        filters: {},
+        sort: LIBRARY_BOOKS_SORT,
       })
     ).mapError(readFailure);
     return Result.ok({
@@ -171,7 +180,7 @@ const listBooks = async (
         jurisdiction: work.jurisdiction,
         editions: work.editions.map((edition) => ({
           editionId: edition.id,
-          label: line(edition.editionLabel),
+          label: lineOrNull(edition.editionLabel),
           year: edition.publicationYear,
           lawAsOf: edition.editorialCutoffDate,
           status:
@@ -185,14 +194,89 @@ const listBooks = async (
     });
   });
 
+type Pages = {
+  printedPage?: string | undefined;
+  pdfPageIndex?: number | undefined;
+}[];
+
+/** Null where either end is unknown: a shorter range would read as complete. */
+const pageRange = (pages: readonly (string | number | undefined)[]) => {
+  const first = pages.at(0);
+  const last = pages.at(-1);
+  if (first === undefined || last === undefined) {
+    return null;
+  }
+  return line(first === last ? String(first) : `${first}-${last}`);
+};
+
+const pagesOf = (provenance: Readonly<Pages>) => ({
+  printed: pageRange(provenance.map(({ printedPage }) => printedPage)),
+  pdf: pageRange(provenance.map(({ pdfPageIndex }) => pdfPageIndex)),
+});
+
+/** Marks a cursor whose offset counts the stored text, not the cleaned one. */
+const MATCH_CURSOR = "match";
+/** Text kept before a match, so the window opens on its context. */
+const MATCH_LEAD_CHARS = 400;
+
+/**
+ * A text offset, then the section it belongs to: an offset alone would read
+ * as the end of any shorter section. A search hit's cursor counts characters
+ * of the stored text, which the read converts to the cleaned text it cuts.
+ */
+const sectionCursor = {
+  belongsTo: (cursor: string, sectionId: SafeId<"librarySection">): boolean =>
+    decodePaginationCursor(cursor)?.at(1) === sectionId,
+  of: (cursor: string, sectionId: SafeId<"librarySection">): string => {
+    const offset = decodePaginationCursor(cursor)?.at(0);
+    return typeof offset === "number"
+      ? encodePaginationCursor([offset, sectionId])
+      : panic("A text window cursor holds an offset");
+  },
+  atMatch: (offset: number, sectionId: SafeId<"librarySection">): string =>
+    encodePaginationCursor([offset, sectionId, MATCH_CURSOR]),
+  /** The cursor to cut the cleaned text at; a match's starts at a line. */
+  inCleanText: (cursor: string, storedText: string): string => {
+    const [offset, , kind] = arrayOrEmpty(decodePaginationCursor(cursor));
+    if (kind !== MATCH_CURSOR || typeof offset !== "number") {
+      return cursor;
+    }
+    // Postgres counts code points, a string UTF-16 units.
+    const before = Array.from(storedText).slice(0, offset).join("");
+    const lineStart = before.lastIndexOf("\n") + 1;
+    const start =
+      before.length - lineStart <= MATCH_LEAD_CHARS
+        ? lineStart
+        : before.length - MATCH_LEAD_CHARS;
+    return encodePaginationCursor([
+      neutralizePromptText(before.slice(0, start)).length,
+    ]);
+  },
+};
+
 type LibraryHit = Awaited<ReturnType<typeof searchLibrary>>["items"][number];
 
-const toHit = (hit: LibraryHit) => ({
+type HitPlace =
+  Awaited<ReturnType<typeof readLibraryHitPlaces>> extends ReadonlyMap<
+    unknown,
+    infer Place
+  >
+    ? Place
+    : never;
+
+const toHit = (hit: LibraryHit, place: HitPlace) => ({
   sectionId: hit.sectionId,
   title: line(hit.title),
+  path: place.path.map(line),
+  pages: pagesOf(place.pageProvenance),
+  /** Null where the section is read from its start. */
+  cursor:
+    place.matchOffset === null || place.matchOffset === 0
+      ? null
+      : sectionCursor.atMatch(place.matchOffset, hit.sectionId),
   snippet: neutralizePromptText(hit.snippet),
   book: line(hit.workTitle),
-  edition: line(hit.editionLabel),
+  edition: lineOrNull(hit.editionLabel),
   editionId: hit.editionId,
 });
 
@@ -200,6 +284,24 @@ type SearchTextOptions = {
   editionId: SafeId<"libraryEdition"> | undefined;
   query: string;
 };
+
+const placedHits = async (
+  { organizationId, safeDb }: LibraryContext,
+  hits: readonly LibraryHit[],
+) =>
+  (
+    await safeDb(
+      async (tx) => await readLibraryHitPlaces(tx, { hits, organizationId }),
+    )
+  )
+    .map((places) =>
+      // A book replaced between the two reads takes its old hits with it.
+      hits.flatMap((hit) => {
+        const place = places.get(hit.sectionId);
+        return place === undefined ? [] : [toHit(hit, place)];
+      }),
+    )
+    .mapError(readFailure);
 
 const searchText = async (
   { organizationId, safeDb }: LibraryContext,
@@ -216,7 +318,7 @@ const searchText = async (
         )
       ).mapError(readFailure);
       return Result.ok({
-        hits: found.items.map(toHit),
+        hits: yield* await placedHits({ organizationId, safeDb }, found.items),
         truncated: found.truncated,
         editionsNotProcessedYet: found.unreadEditionCount,
       });
@@ -244,7 +346,10 @@ const searchText = async (
         );
       case "searched":
         return Result.ok({
-          hits: found.items.map(toHit),
+          hits: yield* await placedHits(
+            { organizationId, safeDb },
+            found.items,
+          ),
           truncated: found.truncated,
           editionsNotProcessedYet: 0,
         });
@@ -254,46 +359,11 @@ const searchText = async (
     }
   });
 
-type Pages = {
-  printedPage?: string | undefined;
-  pdfPageIndex?: number | undefined;
-}[];
-
-/** Null where either end is unknown: a shorter range would read as complete. */
-const pageRange = (pages: readonly (string | number | undefined)[]) => {
-  const first = pages.at(0);
-  const last = pages.at(-1);
-  if (first === undefined || last === undefined) {
-    return null;
-  }
-  return line(first === last ? String(first) : `${first}-${last}`);
-};
-
-const pagesOf = (provenance: Readonly<Pages>) => ({
-  printed: pageRange(provenance.map(({ printedPage }) => printedPage)),
-  pdf: pageRange(provenance.map(({ pdfPageIndex }) => pdfPageIndex)),
-});
-
 const neighbour = (section: { id: string; title: string } | null) =>
   section === null ? null : { id: section.id, title: line(section.title) };
 
 const SECTION_CURSOR_MESSAGE =
   "This cursor is not from this section. Omit it to start again.";
-
-/**
- * A text offset, then the section it belongs to: an offset alone would read
- * as the end of any shorter section.
- */
-const sectionCursor = {
-  belongsTo: (cursor: string, sectionId: SafeId<"librarySection">): boolean =>
-    decodePaginationCursor(cursor)?.at(1) === sectionId,
-  of: (cursor: string, sectionId: SafeId<"librarySection">): string => {
-    const offset = decodePaginationCursor(cursor)?.at(0);
-    return typeof offset === "number"
-      ? encodePaginationCursor([offset, sectionId])
-      : panic("A text window cursor holds an offset");
-  },
-};
 
 type ReadSectionOptions = {
   cursor: string | undefined;
@@ -325,7 +395,10 @@ const readSection = async (
         // Cleaned as a whole before it is cut: cleaning each window would drop
         // text a cut happens to leave at the start of a line.
         const window = windowTextByCursor({
-          cursor,
+          cursor:
+            cursor === undefined
+              ? undefined
+              : sectionCursor.inCleanText(cursor, section.plainText),
           maxChars: MCP_CONTENT_MAX_CHARS,
           text: neutralizePromptText(section.plainText),
         });
@@ -334,7 +407,7 @@ const readSection = async (
         }
         return Result.ok({
           book: line(section.workTitle),
-          edition: line(section.editionLabel),
+          edition: lineOrNull(section.editionLabel),
           editionId: section.editionId,
           lawAsOf: section.editorialCutoffDate,
           title: line(section.title),

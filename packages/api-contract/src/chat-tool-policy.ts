@@ -110,7 +110,6 @@ export const BUILT_IN_CHAT_TOOL_POLICY_KINDS = {
   // batch of files.
   save_skill_package: CHAT_TOOL_POLICY_KIND.mutation,
   "search-chat-history": CHAT_TOOL_POLICY_KIND.internal,
-  "search-memory": CHAT_TOOL_POLICY_KIND.internal,
   // The organization's own books, which every member may read.
   search_library: CHAT_TOOL_POLICY_KIND.internal,
   read_library_section: CHAT_TOOL_POLICY_KIND.internal,
@@ -122,6 +121,9 @@ export const BUILT_IN_CHAT_TOOL_POLICY_KINDS = {
   "update-current-skill-body": CHAT_TOOL_POLICY_KIND.mutation,
   "update-current-skill-resource": CHAT_TOOL_POLICY_KIND.mutation,
   "update-entity-fields": CHAT_TOOL_POLICY_KIND.mutation,
+  // The build chat's own working record, beside which its author sits; saving
+  // the skill itself is a separate, approved call.
+  skill_build: CHAT_TOOL_POLICY_KIND.internal,
   // Checks a package in memory, or a skill the caller may edit; writes nothing.
   validate_skill_package: CHAT_TOOL_POLICY_KIND.internal,
   // Client-executed Chrome control. Each command reaches a signed-in website

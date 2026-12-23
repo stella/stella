@@ -28,6 +28,7 @@ type McpHttpToolCallOptions<
   args: McpToolCall<TName, TArgs>["args"];
   context: McpRequestResources;
   mode: McpMode;
+  scopes?: readonly string[];
   toolName: TName;
 };
 
@@ -35,8 +36,9 @@ type McpHttpToolCallOptions<
  * A `tools/call` over the HTTP transport the CLI and every remote client use,
  * with the production tool lookup, admission and dispatch. Only the session,
  * its context and the demo action counter's store are stubbed, so the answer
- * is the one the server's own ordering produces. The session holds every scope: scope
- * refusals are covered elsewhere and would mask the decision under test.
+ * is the one the server's own ordering produces. The session holds every scope
+ * unless `scopes` names its own: a scope refusal would mask the decision under
+ * test.
  */
 export const callMcpToolOverHttp = async <
   const TName extends McpCallToolName,
@@ -46,6 +48,7 @@ export const callMcpToolOverHttp = async <
   args,
   context,
   mode,
+  scopes = MCP_ALL_RESOURCE_SCOPES,
   toolName,
 }: McpHttpToolCallOptions<TName, TArgs>): Promise<CallToolResult> => {
   // The session's user is not the demo account, so its budget never counts.
@@ -66,7 +69,7 @@ export const callMcpToolOverHttp = async <
       await Promise.resolve(
         Result.ok({
           organizationId: "org_1",
-          scopes: [...MCP_ALL_RESOURCE_SCOPES],
+          scopes: [...scopes],
           userId: "user_1",
         }),
       ),

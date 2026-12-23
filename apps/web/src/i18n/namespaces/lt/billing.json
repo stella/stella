@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Išankstinės sąskaitos",
+      "changed": "Sumos pasikeitė. Prieš atsisiųsdami patikrinkite atnaujintą ataskaitą.",
+      "download": "Atsisiųsti ZIP",
+      "fallback": "Jei tiekimo data nenurodyta, naudojama sąskaitos data.",
+      "large": "Ataskaita per didelė. Eksportuokite kiekvieną bylą atskirai.",
+      "noImport": "Be apskaitos importo",
+      "outstanding": "Šių dokumentų likutis",
+      "received": "Gauti mokėjimai",
+      "refunded": "Grąžinta",
+      "scope": "Visos prieinamos bylos. Mokėjimams ir grąžinimams taikomos jų atlikimo datos.",
+      "title": "Mėnesio eksportas apskaitai",
+      "unsupported": "Kai kurių dokumentų negalima importuoti šiuo formatu. Atsisiųskite failą be apskaitos importo."
+    },
     "addEntry": "Pridėti įrašą",
     "amount": "Suma",
     "amountMustBePositive": "Suma turi būti didesnė už nulį",
@@ -145,6 +159,7 @@
       "issueFailed": "Juodraštis išsaugotas, bet sąskaitos išrašyti nepavyko.",
       "issueInvoice": "Išrašyti sąskaitą",
       "issuedTitle": "Sąskaita {number} išrašyta",
+      "issuedWithoutNumberTitle": "Sąskaita išrašyta",
       "lines": "Sąskaitos eilutės",
       "loggedHours": "užregistruota {hours} val.",
       "noCharge": "Be mokesčio",
@@ -335,6 +350,7 @@
         "notDelivered": "Nepristatyta: {addresses}",
         "notOpened": "Dar neatidaryta",
         "opened": "Atidaryta {date}",
+        "outcomeUnknown": "Neaišku, ar ši sąskaita buvo išsiųsta el. paštu. Prieš siųsdami dar kartą, pasiteiraukite gavėjų arba patikrinkite siuntimo istoriją.",
         "recipients": "Gavėjai",
         "recipientsHint": "Po vieną adresą eilutėje arba atskirti kableliais, ne daugiau kaip {max, number}.",
         "recipientsInvalid": "Patikrinkite el. pašto adresus.",
@@ -351,6 +367,8 @@
         "sentPartial": "Sąskaita išsiųsta, bet šiais adresais jos pristatyti nepavyko: {addresses}",
         "title": "Siųsti sąskaitą {number}"
       },
+      "statusOutOfDate": "Pakeitimas atliktas, bet šis puslapis neatnaujintas",
+      "statusUnconfirmed": "Sąskaitos būsenos patvirtinti nepavyko",
       "statuses": {
         "draft": "Juodraštis",
         "finalized": "Užbaigta",
@@ -402,17 +420,21 @@
       "title": "Numerių serijos"
     },
     "quickEntry": {
+      "editWindowLimit": "Laiką galima registruoti ne daugiau kaip {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}} atgal (anksčiausia data: {date}). Dėl ankstesnių datų kreipkitės į administratorių.",
       "entrySaved": "Laiko įrašas išsaugotas",
       "expenseSaved": "Išlaida išsaugota",
       "expenseTitle": "Pridėti išlaidą",
       "futureDate": "Pasirinkite šiandieną arba ankstesnę datą.",
       "invalidDate": "Pasirinkite galiojančią darbo datą.",
+      "lockedThroughLimit": "Laikas užrakintas iki {date} imtinai. Pasirinkite vėlesnę datą.",
       "minimumUnit": "Laikas apvalinamas į didesnę pusę iki mažiausio atsiskaitymo vieneto.",
       "narrativeRequired": "Prieš išsaugodami laiką pridėkite aprašymą.",
-      "outsideEditWindow": "Ši data nepatenka į redagavimo terminą.",
+      "outsideEditWindow": "Ši data nepatenka į redagavimo terminą. Paprašykite administratoriaus atlikti pakeitimą.",
       "periodLocked": "Šis mėnuo užrakintas.",
       "positiveDurationRequired": "Įveskite trukmę, didesnę už nulį.",
       "rateReadFailed": "Prieš išsaugodami bandykite dar kartą įkelti įkainį.",
+      "recordedInLockedPeriod": "Šis mėnuo užrakintas. Paprašykite administratoriaus jį atrakinti.",
+      "recordedOutsideWindow": "Šis įrašas senesnis nei {days, plural, one {# diena} few {# dienos} many {# dienos} other {# dienų}}, todėl negalite jo keisti ar perkelti į kitą dieną. Paprašykite tai padaryti administratoriaus.",
       "saveAndAddExpense": "Išsaugoti ir pridėti išlaidą",
       "saveAndNew": "Išsaugoti ir pridėti kitą įrašą",
       "viewDay": "Peržiūrėti dieną"
@@ -448,13 +470,10 @@
       "override": "Nepaisyti",
       "perHour": "/val.",
       "rateCard": "Įkainių sąrašas",
-      "rateCardNoLongerAvailable": "Šis įkainių sąrašas nebepasiekiamas. Grįžkite ir pasirinkite kitą sąrašą.",
       "rateCardSectionDescription": "Įkainiai byloms be savos įkainių lentelės ir atsiskaitymo kodai, kuriuos gali naudoti kiekviena byla.",
       "rateCards": "Įkainių sąrašai",
       "rateCount": "{count, plural, one {# įkainis} few {# įkainiai} many {# įkainio} other {# įkainių}}",
-      "rateEntries": "Įkainių įrašai",
       "rateResolved": "Įkainis nustatytas",
-      "rateTableNoLongerAvailable": "Ši įkainių lentelė nebepasiekiama. Grįžkite ir pasirinkite kitą lentelę.",
       "rateTables": "Įkainių lentelės",
       "rates": "Įkainiai",
       "setAsDefault": "Nustatyti kaip numatytąjį",
@@ -464,6 +483,18 @@
         "organization": "Iš komandos įkainių sąrašo"
       },
       "tableNamePlaceholder": "pvz. Standartinis 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Anuliuoti grąžinimo įrašą? Suma vėl bus rodoma kaip negrąžinta.",
+      "date": "Grąžinimo data",
+      "empty": "Nėra registruotų grąžinimų",
+      "record": "Registruoti grąžinimą",
+      "summary": "Grąžinta {amount}",
+      "title": "Grąžinimai",
+      "unavailable": "Patikrinkite, ar grąžinimo data nėra ankstesnė už kreditinės sąskaitos išrašymo datą ir ar suma neviršija grąžintino likučio.",
+      "unconfirmed": "Prieš bandydami dar kartą patikrinkite istoriją. Grąžinimas jau gali būti užregistruotas.",
+      "void": "Anuliuoti grąžinimą",
+      "voidFirst": "Prieš anuliuodami šį mokėjimą anuliuokite susijusius grąžinimo įrašus."
     },
     "revertToDraft": "Grąžinti į juodraštį",
     "savedNarratives": {
@@ -543,9 +574,6 @@
       "privacyNote": "Šiuos pasiūlymus matote tik jūs. Niekas neįrašoma, kol pasiūlymo nepriimate.",
       "title": "Pasiūlymai pagal jūsų veiklą",
       "unnamedRecord": "Bylos įrašas"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Pasirinkite darbo datą, kuriai galima pridėti naujų laiko įrašų."
     },
     "timeEntry": {
       "checkRate": "Patikrinkite valandinį įkainį ir valiutą."

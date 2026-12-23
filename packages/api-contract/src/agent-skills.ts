@@ -16,9 +16,16 @@ export const SKILL_SOURCE_UNREACHABLE_CODE = "skill_source_unreachable";
 /**
  * A skill resource refusal: an unsafe path, a DOCX or PDF whose text cannot
  * be read, or a file's text past what one stored resource may hold or past
- * what a model may read in one piece (an AI rewrite reads the whole file).
+ * what a model may read in one piece (an AI rewrite reads the whole file); a
+ * file that is not in the skill, a path another file has, or a skill that
+ * holds as many files as it may; or a move whose links run through more text
+ * than one request updates.
  */
 export const SKILL_RESOURCE_REFUSAL_CODE = {
+  countLimit: "skill_resource_count_limit",
+  linksTooLarge: "skill_resource_links_too_large",
+  notFound: "skill_resource_not_found",
+  pathTaken: "skill_resource_path_taken",
   pathInvalid: "skill_resource_path_invalid",
   textUnreadable: "skill_resource_text_unreadable",
   tooLarge: "skill_resource_too_large",
@@ -68,6 +75,81 @@ export const SKILL_FROM_CHAT_REFUSAL_CODE = {
  */
 export const SKILL_PACKAGE_SKILL_NOT_FOUND_CODE =
   "skill_package_skill_not_found";
+
+/**
+ * Which state of a skill a reader asks for. `published` is what everybody
+ * runs and the default everywhere; `draft` is the folder its editors are
+ * working on, which equals the published one while nothing is unpublished.
+ * A skill nobody has published yet has only the draft state.
+ */
+export const SKILL_STATES = ["published", "draft"] as const;
+export type SkillState = (typeof SKILL_STATES)[number];
+
+/**
+ * What a person may write to a skill directly: its text, files and settings;
+ * only whether and how it runs, for one that ships with the product; or
+ * nothing. The server decides it and sends it with each read of a skill.
+ */
+export type SkillEditAccess = "content" | "enablement" | "none";
+
+type ShownSkillCopyOptions = {
+  access: SkillEditAccess;
+  /** A reader asked to look at the unpublished changes. */
+  lookAtDraft: boolean;
+};
+
+/**
+ * Which copy of a skill a person is shown and tries out: its editors the one
+ * they are working on, everyone else the published one.
+ */
+export const shownSkillCopy = ({
+  access,
+  lookAtDraft,
+}: ShownSkillCopyOptions): SkillState =>
+  access === "content" || lookAtDraft ? "draft" : "published";
+
+/** How a file of a skill's draft differs from the published folder. */
+export type SkillDraftFileChange = "added" | "changed" | "deleted" | "renamed";
+
+type SkillDraftFilePlace = {
+  /** The draft holds a text of its own for the file. */
+  content: boolean;
+  /** Where the draft has the file; null once deleted. */
+  path: string | null;
+  /** Where the file is published; null for a new one. */
+  publishedPath: string | null;
+};
+
+/** Null: the draft has nothing of the file that is not published. */
+export const skillFileChangeOf = ({
+  content,
+  path,
+  publishedPath,
+}: SkillDraftFilePlace): SkillDraftFileChange | null => {
+  if (path === null) {
+    return "deleted";
+  }
+  if (publishedPath === null) {
+    return "added";
+  }
+  if (path !== publishedPath) {
+    return "renamed";
+  }
+  // Without a text of its own the file moved, and was published there since.
+  return content ? "changed" : null;
+};
+
+/** The published state of a skill that has never been published. */
+export const SKILL_NOT_PUBLISHED_CODE = "skill_not_published";
+
+/** Publish found nothing in the skill's draft that is not published yet. */
+export const SKILL_NOTHING_TO_PUBLISH_CODE = "skill_nothing_to_publish";
+
+/**
+ * The published instructions changed after the skill's draft changed them, so
+ * publishing needs a choice between the two.
+ */
+export const SKILL_DRAFT_CONFLICT_CODE = "skill_draft_conflict";
 
 /** A skill holds more than one archive download may carry. */
 export const SKILL_EXPORT_TOO_LARGE_CODE = "skill_export_too_large";
@@ -148,3 +230,6 @@ export const CHAT_SKILL_CONTEXT_NEED = {
 
 export type ChatSkillContextNeed =
   (typeof CHAT_SKILL_CONTEXT_NEED)[keyof typeof CHAT_SKILL_CONTEXT_NEED];
+
+/** Another skill of the organization has this name or slash command. */
+export const SKILL_NAME_TAKEN_CODE = "skill_name_taken";

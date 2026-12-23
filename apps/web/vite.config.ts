@@ -15,6 +15,7 @@ import {
   parseSync,
   type Plugin,
   type PluginOption,
+  type UserConfig,
 } from "vite";
 
 import stllAhoCorasickWasm from "@stll/aho-corasick-wasm/vite";
@@ -28,6 +29,10 @@ import {
 
 import { chatRuntimeBuildGuard } from "./chat-runtime-build-guard.ts";
 import { devRouteBuildGuard } from "./dev-route-build-guard.ts";
+import {
+  createRouteSplitBehavior,
+  delegatedPendingRouteIds,
+} from "./route-code-splitting.ts";
 import { routeTreeOptions } from "./route-tree.config.ts";
 import { bootChainPreloadsPlugin } from "./scripts/boot-chain-preloads-plugin.ts";
 import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
@@ -445,8 +450,9 @@ const docxZipModules = () => {
   );
 };
 
-export default defineConfig(({ mode, command }) => {
+export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
   const routeOptions = routeTreeOptions(command);
+  const delegatedPending = await delegatedPendingRouteIds({ command });
   const zipModules = docxZipModules();
   const shouldAnalyze = mode === ANALYZE_MODE || process.env["ANALYZE"] === "1";
   const devApiProxyTarget = process.env["DEV_API_PROXY_TARGET"];
@@ -504,6 +510,8 @@ export default defineConfig(({ mode, command }) => {
               command === "build"
                 ? [["loader"], ["component"], ["pendingComponent"]]
                 : [["loader"], ["component"]],
+            // A layout's delegated pending view stays with its route.
+            splitBehavior: createRouteSplitBehavior(delegatedPending),
           },
         },
       }),

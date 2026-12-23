@@ -1,5 +1,7 @@
 import { ok } from "node:assert";
 
+import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
+
 import renameResource from "@/api/handlers/skills/resources/rename";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withSkillEditWorkflow } from "@/api/tests/helpers/skill-edit-workflow";
@@ -16,8 +18,7 @@ testPostgresWriteWorkflow(
         skillId,
         resourceId,
         target,
-        start,
-        next,
+        copy,
         conflict,
         read,
         before,
@@ -33,7 +34,7 @@ testPostgresWriteWorkflow(
             body: {
               oldPath: target.path,
               newPath,
-              expectedUpdatedAt: start.toISOString(),
+              expectedCopyVersion: copy.first,
             },
           });
         const file = { ...target, path: "references/guide.md" };
@@ -41,10 +42,23 @@ testPostgresWriteWorkflow(
           read,
           before,
           refused: rename(sibling.path),
-          refusal: { code: 409, response: { message: "File already exists" } },
+          refusal: {
+            code: 409,
+            response: {
+              code: SKILL_RESOURCE_REFUSAL_CODE.pathTaken,
+              message: "File already exists",
+            },
+          },
           retry: () => rename(file.path),
           replay: conflict,
-          success: { id: resourceId, skillId, ...file, updatedAt: next },
+          success: {
+            id: resourceId,
+            skillId,
+            ...file,
+            copyVersion: copy.edited,
+            moved: [{ id: resourceId, oldPath: target.path, path: file.path }],
+            rewrites: undefined,
+          },
           after: saved({
             file,
             changes: {

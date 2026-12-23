@@ -67,6 +67,7 @@ import {
   type HarnessSessionLoss,
 } from "../harness/events";
 import { readSkillFolderNetworkHosts } from "../harness/skill-network-hosts";
+import { listStellaTools } from "../harness/stella-tools";
 import type { HarnessStepOutput } from "../harness/step-output";
 import { harnessEventsToChunks } from "../harness/stream-chunks";
 import { harnessTranscriptSchema } from "../harness/transcript-handoff";
@@ -648,6 +649,10 @@ const resolvedInteraction = (
   event: Extract<HarnessEvent, { type: "interaction.resolved" }>,
 ): HarnessEvent => {
   const requestId = runnerRequestIdOf(run.requests, event.requestId);
+  if (event.closed !== undefined) {
+    // The member answered, and the harness was not given that answer.
+    return { ...event, requestId };
+  }
   // A browser question the run's approvals let go on before it was
   // relabelled is recorded under its own id.
   const decision = run.answered.has(requestId)
@@ -2114,6 +2119,7 @@ export class SidecarHost {
         approvals: message.policy.approvals,
       },
       mcp: binding.value,
+      stellaTools: async () => await listStellaTools(binding.value),
       browser,
       transcript: transcript.output,
       inputFiles: input.files,

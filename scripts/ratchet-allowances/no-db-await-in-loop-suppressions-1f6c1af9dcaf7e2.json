@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/decisions/list.ts",
+  "delta": 2,
+  "reason": "Keyset batches of one page walk: each batch starts after the last row of the batch before, and the group read of a batch decides how many rows the page still needs, so neither read can be issued ahead or joined into one bounded query."
+}

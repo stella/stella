@@ -99,6 +99,7 @@ checks:
       bun run check:aggregate-locks
       bun run check:aggregate-mutations
       bun run check:write-contracts
+      bun run check:web-write-coverage
 
   - name: Split-button census
     if: ${{ !cancelled() }}

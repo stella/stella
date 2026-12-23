@@ -73,9 +73,19 @@ const ACCOUNT = {
   avatar: null,
 } satisfies DesktopAccountSnapshot;
 
+/** What a native command rejects with: English for the log, not the user. */
+const INTERNAL_ERROR = "clipboard handle unavailable (os error 5)";
+
 type Native = {
   activity?: boolean;
   dictation?: DictationAccess;
+  /** What each attempt to delete the account's files answers, in order. */
+  files?: ("erased" | "left" | Promise<"erased" | "left">)[];
+  /** How the system answers a support action: `false` when it refused, or
+   *  the native command's own untranslated error. */
+  support?: "done" | "refused" | "failed";
+  /** Whether AI apps on this computer already read recorded days. */
+  sharesActivity?: boolean;
   /** "pending" never answers `get_state`, as before the snapshot arrives. */
   snapshot?: "ready" | "pending";
 };
@@ -84,9 +94,13 @@ type Native = {
 const renderApp = async ({
   activity = false,
   dictation = "unavailable",
+  files = [],
+  sharesActivity = false,
   snapshot = "ready",
+  support = "done",
 }: Native) => {
   const commands: string[] = [];
+  const answers = [...files];
   mockWindows("main");
   mockIPC(
     async (command) => {
@@ -94,10 +108,31 @@ const renderApp = async ({
       switch (command) {
         case "account_get_state":
           return ACCOUNT;
+        case "account_disconnect":
+        case "account_erase_left_files":
+          return (await answers.shift()) ?? "erased";
         case "get_state":
           return snapshot === "ready"
             ? APP_STATE
             : await Promise.withResolvers<never>().promise;
+        case "copy_diagnostics":
+        case "email_support":
+        case "reveal_support_root":
+          if (support === "failed") {
+            throw new TypeError(INTERNAL_ERROR);
+          }
+          return support === "done";
+        case "local_mcp_get_settings":
+          return {
+            activityBlockedByPolicy: false,
+            blockedByPolicy: false,
+            configSnippet: null,
+            executablePath: "/stella-desktop",
+            shareActivity: sharesActivity,
+            shareTranscribe: false,
+            signedIn: true,
+            transcribeBlockedByPolicy: false,
+          };
         case "updater_state":
           return { revision: 1, state: { status: "idle" } };
         case "check_for_updates":
@@ -278,6 +313,116 @@ test("General holds the account as one row, the app settings and privacy", async
   ).toBeTruthy();
 });
 
+test("Disconnect asks before it takes this computer off the account", async () => {
+  const { commands, getAllByRole, getByRole } = await renderApp({});
+  const { settings, activity } = defaultMessages;
+  const press = async (button: HTMLElement | undefined) => {
+    if (!button) {
+      throw new TypeError("The button is not shown");
+    }
+    await act(async () => {
+      button.click();
+    });
+  };
+
+  await press(getAllByRole("button", { name: settings.disconnect }).at(0));
+  const question = getByRole("dialog", { name: settings.disconnectTitle });
+  await press(within(question).getByRole("button", { name: activity.cancel }));
+  expect(commands).not.toContain("account_disconnect");
+
+  await press(getAllByRole("button", { name: settings.disconnect }).at(0));
+  await press(
+    within(getByRole("dialog", { name: settings.disconnectTitle })).getByRole(
+      "button",
+      { name: settings.disconnect },
+    ),
+  );
+  await waitFor(() => {
+    expect(commands).toContain("account_disconnect");
+  });
+});
+
+test("Disconnect says when files stay on this computer, until they are gone", async () => {
+  const { commands, getAllByRole, getByRole, queryByRole } = await renderApp({
+    files: ["left", "left", "erased"],
+  });
+  const { settings } = defaultMessages;
+  const press = async (button: HTMLElement) => {
+    await act(async () => {
+      button.click();
+    });
+  };
+  const [disconnect] = getAllByRole("button", { name: settings.disconnect });
+  if (!disconnect) {
+    throw new TypeError("Disconnect is not shown");
+  }
+  await press(disconnect);
+  await press(
+    within(getByRole("dialog", { name: settings.disconnectTitle })).getByRole(
+      "button",
+      { name: settings.disconnect },
+    ),
+  );
+
+  const left = await waitFor(() =>
+    getByRole("dialog", { name: settings.filesLeftTitle }),
+  );
+  expect(left.textContent).toContain(settings.filesLeft);
+  await press(within(left).getByRole("button", { name: settings.tryAgain }));
+  await waitFor(() => {
+    expect(left.textContent).toContain(settings.filesStillLeft);
+  });
+  await press(within(left).getByRole("button", { name: settings.tryAgain }));
+  await waitFor(() => {
+    expect(queryByRole("dialog", { name: settings.filesLeftTitle })).toBeNull();
+  });
+  expect(
+    commands.filter((command) => command === "account_erase_left_files"),
+  ).toHaveLength(2);
+});
+
+test("an answer after the dialog closed leaves the next one open", async () => {
+  const late = Promise.withResolvers<"erased" | "left">();
+  const { getAllByRole, getByRole, queryByRole } = await renderApp({
+    files: ["left", late.promise],
+  });
+  const { activity, settings } = defaultMessages;
+  const press = async (button: HTMLElement) => {
+    await act(async () => {
+      button.click();
+    });
+  };
+  const ask = async () => {
+    const [disconnect] = getAllByRole("button", { name: settings.disconnect });
+    if (!disconnect) {
+      throw new TypeError("Disconnect is not shown");
+    }
+    await press(disconnect);
+    return within(getByRole("dialog", { name: settings.disconnectTitle }));
+  };
+  const question = await ask();
+  await press(question.getByRole("button", { name: settings.disconnect }));
+  const left = within(
+    await waitFor(() => getByRole("dialog", { name: settings.filesLeftTitle })),
+  );
+  await press(left.getByRole("button", { name: settings.tryAgain }));
+  await press(left.getByRole("button", { name: activity.cancel }));
+  await waitFor(() => {
+    expect(queryByRole("dialog", { name: settings.filesLeftTitle })).toBeNull();
+  });
+  // The account is connected again and the person asks to disconnect it.
+  await act(async () => {
+    await emit("desktop-account-changed");
+  });
+  await ask();
+  await act(async () => {
+    late.resolve("erased");
+    await late.promise;
+    await drainReactScheduler();
+  });
+  expect(getByRole("dialog", { name: settings.disconnectTitle })).toBeTruthy();
+});
+
 test("the native side opens a page by its id", async () => {
   const { getByRole, nav } = await renderApp({});
 
@@ -400,3 +545,42 @@ test("dictation turned off by the organization keeps its page, which says so", a
   ]);
   expect(await findByText(defaultMessages.dictation.managed)).toBeTruthy();
 });
+
+for (const support of ["refused", "failed"] as const) {
+  test(`a support action that ${support} says so in the app's own words`, async () => {
+    const { container, entry, getByRole } = await renderApp({ support });
+    const { settings } = defaultMessages;
+    await act(async () => {
+      fireEvent.click(entry(pages.about));
+    });
+
+    for (const [action, message] of [
+      [settings.copyDiagnostics, settings.errorCopyDiagnostics],
+      [settings.revealAppData, settings.errorRevealAppData],
+    ] as const) {
+      await act(async () => {
+        getByRole("button", { name: action }).click();
+      });
+      await waitFor(() => {
+        expect(container.textContent).toContain(message);
+      });
+      expect(container.textContent).not.toContain(INTERNAL_ERROR);
+    }
+  });
+}
+
+for (const sharesActivity of [false, true]) {
+  test(`Developer access is ${sharesActivity ? "open while it shares data" : "folded until opened"}`, async () => {
+    const { entry, getByRole } = await renderApp({ sharesActivity });
+    await act(async () => {
+      fireEvent.click(entry(pages.agents));
+    });
+
+    const trigger = await waitFor(() =>
+      getByRole("button", {
+        name: new RegExp(defaultMessages.localMcp.developerTitle, "u"),
+      }),
+    );
+    expect(trigger.getAttribute("aria-expanded")).toBe(String(sharesActivity));
+  });
+}

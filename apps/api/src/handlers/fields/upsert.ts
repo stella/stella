@@ -6,6 +6,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   FIELD_VALUE_WRITE_PERMISSIONS,
+  multiSelectChangeSchema,
   upsertFieldContentSchema,
   writeFieldValue,
 } from "@/api/lib/fields/write-field";
@@ -22,7 +23,9 @@ const config = {
     "Pass the document entityId, the propertyId (from list_properties), and " +
     "a content object whose 'type' matches the property's value type: text " +
     "(value: string), single-select (value: string or null), multi-select " +
-    "(value: array of strings), date (value: ISO YYYY-MM-DD or null), or int " +
+    "(value: array of strings, replacing the options; or type " +
+    "multi-select-change with added and removed options, keeping the rest), " +
+    "date (value: ISO YYYY-MM-DD or null), or int " +
     "(value: integer, optional currency: 3-letter ISO code). An empty value " +
     "clears the cell, as does null content.",
   permissions: FIELD_VALUE_WRITE_PERMISSIONS,
@@ -36,7 +39,9 @@ const config = {
     entityId: resourceIdSchema("entity", {
       description: "Document entity ID whose cell to set",
     }),
-    content: v.nullable(upsertFieldContentSchema),
+    content: v.nullable(
+      v.union([upsertFieldContentSchema, multiSelectChangeSchema]),
+    ),
   }),
 } satisfies WorkspaceHandlerConfig;
 

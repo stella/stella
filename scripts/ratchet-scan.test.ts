@@ -219,6 +219,217 @@ describe("shared ratchet scan", () => {
     }
   });
 
+  describe("model dispatch census", () => {
+    const metricById = (id: string) =>
+      RATCHET_METRICS.find((metric) => metric.id === id) ??
+      panic(`${id} is missing`);
+    const callers = metricById("model-dispatch-callers");
+    const references = metricById("model-dispatch-references");
+    const metrics = [callers, references];
+    const module = '"@/api/lib/tanstack-ai-generate"';
+    const dispatch = `import { generateTanStackTextForTask } from ${module};`;
+    const existing = "apps/api/src/handlers/existing.ts";
+    const measure = (files: Readonly<Record<string, string>>) => {
+      const root = mkdtempSync(path.join(tmpdir(), "ratchet-dispatch-"));
+      try {
+        for (const [file, source] of Object.entries(files)) {
+          mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+          writeFileSync(path.join(root, file), source);
+        }
+        return scanTree({ tree: openSourceTree(root), metrics }).snapshot;
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    const refusedBy = (files: Readonly<Record<string, string>>) =>
+      assessMeasurements({
+        current: measure(files),
+        baseline: measure({ [existing]: dispatch }),
+        metrics,
+      })
+        .diffs.filter(({ status }) => status === "regressed")
+        .map(({ id }) => id);
+
+    test("refuses a new caller, also next to the owner or in a freed place", () => {
+      const reached = `const { streamTanStackChatRun: run } = await import(${module});`;
+      for (const file of [
+        "apps/api/src/handlers/new.ts",
+        "apps/api/src/lib/ai-execution/wrapper.ts",
+      ]) {
+        expect(refusedBy({ [existing]: dispatch, [file]: reached })).toContain(
+          callers.id,
+        );
+        expect(measure({ [file]: reached })[callers.id]?.files).toEqual({
+          [file]: 1,
+        });
+      }
+      expect(
+        refusedBy({
+          [existing]: dispatch,
+          "apps/api/src/lib/ai-execution/customer-completion.ts": dispatch,
+          "apps/api/src/handlers/fixture.test.ts": dispatch,
+        }),
+      ).toEqual([]);
+      expect(callers.growth).toBe("shrink-only");
+    });
+
+    test("holds a listed file to its references, which an allowance can fund", () => {
+      for (const added of [
+        "generateTanStackTextForTask({});",
+        "const run = generateTanStackTextForTask;",
+        "hand({ generateTanStackTextForTask });",
+        "deps.generateTanStackTextForTask({});",
+        'deps["generateTanStackTextForTask"]({});',
+      ]) {
+        expect(refusedBy({ [existing]: `${dispatch}\n${added}` })).toEqual([
+          references.id,
+        ]);
+      }
+      expect(references).toMatchObject({ perFile: true });
+      expect(references.growth).toBeUndefined();
+    });
+
+    test("follows a renamed import or copy to its calls", () => {
+      const count = (source: string) =>
+        measure({ [existing]: source })[references.id]?.count;
+      expect(
+        count(
+          `import { generateTanStackTextForTask as ask } from ${module}; ask(1); ask(2); other.ask(3);`,
+        ),
+      ).toBe(3);
+      expect(
+        count(`${dispatch} const ask = generateTanStackTextForTask; ask(1);`),
+      ).toBe(3);
+    });
+
+    test("follows a copy of an alias, chained and in any order", () => {
+      const imported = `import { generateTanStackTextForTask as raw } from ${module};`;
+      // The import, each hand-on and each call count; a binding does not.
+      expect(
+        measure({ [existing]: `${imported} const invoke = raw; invoke(1);` })[
+          references.id
+        ]?.count,
+      ).toBe(3);
+      expect(
+        measure({
+          [existing]: `const call = () => last(1); ${imported} const last = invoke; const invoke = raw;`,
+        })[references.id]?.count,
+      ).toBe(4);
+    });
+
+    test("takes no alias from a parameter name in a type", () => {
+      const named = "{ generateTanStackTextForTask: run }: Deps";
+      for (const declaration of [
+        `type Call = (${named}) => void;`,
+        `interface Seam { call(${named}): void }`,
+        `declare function call(${named}): void;`,
+      ]) {
+        expect(
+          measure({ [existing]: `${declaration} run(1);` })[references.id]
+            ?.count ?? 0,
+        ).toBe(0);
+      }
+    });
+
+    test("ignores strings, templates, comments, types and literal keys", () => {
+      expect(
+        refusedBy({
+          [existing]: dispatch,
+          "apps/api/src/handlers/unrelated.ts": [
+            `import type { generateTanStackTextForTask } from ${module};`,
+            `import { type streamTanStackChatRun } from ${module};`,
+            `import type { generateTanStackObjectForTask as run } from ${module};`,
+            "run();",
+            "type Ask = typeof generateTanStackTextForTask;",
+            "type Deps = { generateTanStackTextForTask: Ask };",
+            "interface Seam { generateTanStackTextForTask: Ask }",
+            "// generateTanStackTextForTask",
+            'log("generateTanStackTextForTask");',
+            "log(`generateTanStackTextForTask`);",
+            "const seam = { generateTanStackTextForTask: null };",
+          ].join("\n"),
+        }),
+      ).toEqual([]);
+    });
+  });
+
+  test("the local run backlog only shrinks, name by name", () => {
+    const metric =
+      RATCHET_METRICS.find(({ id }) => id === "local-run-backlog") ??
+      panic("Local run backlog metric is missing");
+    const file = "apps/api/src/lib/ai-execution/local-run-backlog.ts";
+    const scan = (source: string | null) => {
+      const root = mkdtempSync(path.join(tmpdir(), "ratchet-local-run-"));
+      try {
+        if (source !== null) {
+          mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+          writeFileSync(path.join(root, file), source);
+        }
+        return scanTree({ tree: openSourceTree(root), metrics: [metric] })
+          .snapshot;
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    const lists = (
+      kinds: readonly string[],
+      decisions: readonly string[],
+      tools: Readonly<Record<string, string>>,
+    ) =>
+      [
+        `export const NOT_YET_OWNED_KINDS = ${JSON.stringify(kinds)} as const;`,
+        `const CLOUD_ONLY_DECISIONS = ${JSON.stringify(decisions)} as const;`,
+        `export const HAND_WRITTEN_CHAT_TOOLS = { ${Object.entries(tools)
+          .map(
+            ([name, answer]) =>
+              `${name}: ${answer === "cloud_only" ? "CLOUD_ONLY_CHAT_TOOL" : JSON.stringify(answer)}`,
+          )
+          .join(", ")} } as const;`,
+      ].join("\n");
+    const measure = (...entries: Parameters<typeof lists>) =>
+      scan(lists(...entries));
+    const base = { a: "cloud_only", b: "web_access" };
+    const baseline = measure(["k"], ["d"], base);
+    const allowed = (...entries: Parameters<typeof lists>) =>
+      assessMeasurements({
+        current: measure(...entries),
+        baseline,
+        metrics: [metric],
+      }).allowed;
+    expect(allowed(["k"], ["d"], base)).toBe(true);
+    expect(allowed([], [], { b: "web_access" })).toBe(true);
+    expect(allowed(["k"], ["d"], { ...base, a: "subagents" })).toBe(true);
+    expect(allowed(["other"], ["d"], base)).toBe(false);
+    expect(allowed(["k"], ["d", "e"], base)).toBe(false);
+    expect(allowed(["k"], ["d"], { ...base, c: "cloud_only" })).toBe(false);
+    expect(allowed(["k"], ["d"], { ...base, c: "web_access" })).toBe(false);
+    expect(allowed(["k"], ["d"], { ...base, b: "cloud_only" })).toBe(false);
+
+    // The answer spelled as its value is no harness feature.
+    const spelled = scan(
+      lists(["k"], ["d"], base).replace("CLOUD_ONLY_CHAT_TOOL", '"cloud_only"'),
+    );
+    expect(spelled).toEqual(baseline);
+
+    // Read as data: code beside the lists never runs, and a list that is not
+    // literal, or is gone, fails instead of counting as empty.
+    const marker = "local-run-backlog-ran";
+    scan(`${lists(["k"], ["d"], base)}\nglobalThis["${marker}"] = true;`);
+    expect(marker in globalThis).toBe(false);
+    const unreadable = [
+      lists(["k"], ["d"], base).replace('["k"]', '[...["k"]]'),
+      lists(["k"], ["d"], base).replace('["d"]', "readDecisions()"),
+      lists(["k"], ["d"], base).replace("a: ", "...more, a: "),
+      lists(["k"], ["d"], base).replace("CLOUD_ONLY_CHAT_TOOL", "other"),
+      lists(["k"], ["d"], base).replace("NOT_YET_OWNED_KINDS", "RENAMED"),
+      "",
+    ];
+    for (const source of unreadable) {
+      expect(() => scan(source)).toThrow("is not a list of literal entries");
+    }
+    expect(() => scan(null)).toThrow("is missing");
+  });
+
   test("counters parse through the shared per-file memo", async () => {
     const counters = await Bun.file(
       path.join(ROOT, "scripts/ratchet.ts"),

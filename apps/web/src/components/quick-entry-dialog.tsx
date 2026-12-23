@@ -30,9 +30,10 @@ import { ExpenseForm } from "@/components/billing/expense-form";
 import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { ManualTimeEntryForm } from "@/components/billing/manual-time-entry-form";
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
+import { emptyTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
 import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
+import { todayIn } from "@/components/billing/work-week.logic";
 import { QuickEntryRefusal } from "@/components/quick-entry-refusal";
-import { emptyQuickEntryValues } from "@/components/quick-entry.logic";
 import { useQuickEntryMatter } from "@/components/use-quick-entry-matter";
 import { MatterCombobox } from "@/components/workspaces/matter-combobox";
 import type { MatterOption } from "@/components/workspaces/matter-combobox";
@@ -40,7 +41,6 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { localISODate } from "@/lib/local-iso-date";
 import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { useCreateExpense } from "@/lib/workspaces/mutations/expenses";
 import { useCreateTimeEntry } from "@/lib/workspaces/mutations/time-entries";
@@ -81,7 +81,7 @@ const QuickEntryDialog = () => {
   );
   const [step, setStep] = useState<EntryStep>({
     type: "time",
-    defaults: emptyQuickEntryValues(localISODate()),
+    defaults: emptyTimeEntryValues(todayIn(user.timezoneId)),
     revision: 0,
   });
   const pending = createTime.isPending || createExpense.isPending;
@@ -137,7 +137,7 @@ const QuickEntryDialog = () => {
         setMatterBaseline(matter);
         setStep({
           type: "time",
-          defaults: emptyQuickEntryValues(values.dateWorked),
+          defaults: emptyTimeEntryValues(values.dateWorked),
           revision: step.revision + 1,
         });
         return undefined;
@@ -269,6 +269,8 @@ const QuickEntryDialog = () => {
                 )}
               {matter !== null && (
                 <ManualTimeEntryForm
+                  recordedDay={null}
+                  timezoneId={user.timezoneId}
                   key={`${matter.id}:${step.revision}`}
                   workspaceId={matter.id}
                   userId={user.id}

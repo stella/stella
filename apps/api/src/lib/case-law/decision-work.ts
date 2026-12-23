@@ -1,4 +1,5 @@
-// parser-output-unchanged: [case-law-citations] only stored edge reads skip rival checks for a single populated citing version. Extraction is unchanged.
+// parser-output-unchanged: [case-law-citations] The read window over stored citations changes; extraction and stored rows do not.
+// parser-output-unchanged: [case-law-citations] The shelf predicate and source column alias only read published versions. Citation extraction still uses languageGroupWorkKey.
 /**
  * The work a decision row belongs to: one judgment, however many language
  * versions of it the corpus holds.
@@ -20,12 +21,22 @@
  * docket where a decision has no ECLI, and one docket can hold several
  * decisions. Two rows of one language in one group are therefore distinct
  * decisions, never one work. A row is a version of a multilingual work only
- * when its own language, and every other member's, occurs exactly once among
- * the group's public rows; any other row is a work of its own. The relation is
- * an equivalence, so every member computes the same member set and every
- * member reads the same citations. A group holding more public rows than
- * `DECISION_WORK_MANIFESTATIONS_MAX` is treated as malformed: each of its rows
- * stands alone, which keeps the read bounded without picking a subset.
+ * when every member has a nonempty language that occurs exactly once among
+ * the group's public rows, languages compared as the public routes spell them
+ * (lower case, hyphenated); any other row is a work of its own. The relation
+ * is an equivalence, so every member computes the same member set and every
+ * member reads the same citations. A group holding more published rows than
+ * `DECISION_WORK_MANIFESTATIONS_MAX`, whichever sources may redistribute
+ * them, is treated as malformed: each of its rows stands alone, which keeps
+ * the read bounded without picking a subset. The ceiling counts every
+ * published row because the group index answers it alone; a row whose source
+ * withholds it is still a member of its group, and a ceiling over public rows
+ * would read every withheld row of a key to find the public ones.
+ * `isWorkVersionSql` states the rule for one row and `groupWorkVersionsSql`
+ * for a whole group: the citation reads here and the language versions a page
+ * offers (`language-alternates.ts`) read the group form, the search fold
+ * (`workGroupKeySql`) the row form, and `citation-work.db.test.ts` binds both
+ * to one oracle.
  *
  * **Which citation rows are one citation.** Each version of the citing
  * judgment carries its own rows for the same references. An edge's identity is
@@ -98,54 +109,214 @@ export const languageGroupWorkKeySql = ({
 export const DECISION_WORK_MANIFESTATIONS_MAX =
   LIMITS.caseLawLanguageAlternatesPerGroupMax;
 
+/** A decision language as the public routes spell it: lower case, hyphenated. */
+export const normalizedDecisionLanguageSql = (language: SQLWrapper): SQL =>
+  sql`replace(lower(${language}), '_', '-')`;
+
+/**
+ * The published rows of the group `languageGroupKey` names, whatever their
+ * source, under the alias `as`: the FROM and WHERE of a read the group index
+ * answers alone.
+ */
+const publishedGroupRowsSql = (
+  as: string,
+  languageGroupKey: SQLWrapper,
+): SQL => sql`
+        FROM ${publishedCaseLawDecisions} ${sql.identifier(as)}
+       WHERE ${sql.identifier(as)}.language_group_key = ${languageGroupKey}`;
+
+/**
+ * The public rows (published, from a redistributable source) of the group
+ * `languageGroupKey` names, under the alias `as`: the FROM and WHERE of a
+ * read over them.
+ */
+const publicGroupRowsSql = (as: string, languageGroupKey: SQLWrapper): SQL => {
+  const row = sql.identifier(as);
+  const source = sql.identifier(`${as}_source`);
+  return sql`
+        FROM ${publishedCaseLawDecisions} ${row}
+        JOIN ${caseLawSources} ${source}
+          ON ${source}.id = ${row}.source_id
+         AND ${redistributableCaseLawSourceFor(sql`${source}.descriptor`)}
+       WHERE ${row}.language_group_key = ${languageGroupKey}`;
+};
+
+const hasVersionLanguageSql = (normalized: SQLWrapper) =>
+  sql<boolean>`btrim(${normalized}) <> ''`;
+
+type WorkVersionRow = {
+  id: SQLWrapper;
+  languageGroupKey: SQLWrapper;
+  language: SQLWrapper;
+};
+
+/**
+ * Whether a public row is a version of its group's multilingual work: its
+ * group holds at most `DECISION_WORK_MANIFESTATIONS_MAX` published rows and
+ * no other public row holds its language. Every language of a work occurring
+ * once is what makes the members one equivalence class, so a row reading its
+ * own group and a page reading many groups agree on every member.
+ *
+ * Asked of one row by two bounded probes of the group index, and never by a
+ * read that sorts the group, so a search can ask it of every candidate and a
+ * facet of every match. The size probe runs first, on the index alone, and
+ * fetches one row past the ceiling: a group that fills it is malformed
+ * whichever rows came back, so the answer never depends on which subset the
+ * scan returned, and the namesake probe after it reads at most the ceiling.
+ * Rows a reader may not show (another country, a language no route spells,
+ * a source that withholds them) still count toward the ceiling: they are
+ * members of the group whether or not a page shows them.
+ */
+export const isWorkVersionSql = (
+  { id, languageGroupKey, language }: WorkVersionRow,
+  sibling?: Pick<WorkVersionRow, "id" | "language">,
+): SQL<boolean> => {
+  // For a pair known to share a key, check the size once and look for
+  // either namesake in the same pass over the public group.
+  const rows =
+    sibling === undefined ? [{ id, language }] : [{ id, language }, sibling];
+  return sql<boolean>`CASE
+    WHEN ${languageGroupKey} IS NULL THEN false
+    WHEN NOT (${sql.join(
+      rows.map((row) =>
+        hasVersionLanguageSql(normalizedDecisionLanguageSql(row.language)),
+      ),
+      sql` AND `,
+    )}) THEN false
+    WHEN ${groupOverflowsSql(languageGroupKey)} THEN false
+    ELSE NOT EXISTS (
+      SELECT 1 ${publicGroupRowsSql("work_namesake", languageGroupKey)}
+         AND (${sql.join(rows.map(namesakeOfSql), sql` OR `)})
+    )
+  END`;
+};
+
+/** Whether the group holds more published rows than one work may span. */
+const groupOverflowsSql = (languageGroupKey: SQLWrapper): SQL<boolean> =>
+  sql<boolean>`EXISTS (
+      SELECT 1 ${publishedGroupRowsSql("work_overflow", languageGroupKey)}
+      OFFSET ${DECISION_WORK_MANIFESTATIONS_MAX}
+    )`;
+
+const namesakeOfSql = ({
+  id,
+  language,
+}: Pick<WorkVersionRow, "id" | "language">) =>
+  sql`(work_namesake.id <> ${id}
+    AND ${normalizedDecisionLanguageSql(sql`work_namesake.language`)}
+      = ${normalizedDecisionLanguageSql(language)})`;
+
+/**
+ * The public rows of the group `languageGroupKey` names (an expression, which
+ * may name a column of the enclosing statement), each with `is_version`:
+ * `isWorkVersionSql`, read for the whole group at once. The read is bounded
+ * without an order, one published row past the ceiling: a group that fills it
+ * has overflowed, and otherwise it holds the whole group, so counting a
+ * language among its public rows is probing the group for a namesake. Kept a
+ * count rather than a probe per row so a read of a group costs one pass over
+ * it.
+ */
+export const groupWorkVersionsSql = (
+  languageGroupKey: SQLWrapper,
+  columns: readonly string[] = [],
+): SQL => {
+  // A page can carry its fields through the bounded read instead of looking
+  // up every version again by id. Membership alone only needs the id.
+  const fields = (alias: string) =>
+    sql.join(
+      columns.map(
+        (column) => sql`, ${sql.identifier(alias)}.${sql.identifier(column)}`,
+      ),
+    );
+  const isPublic = redistributableCaseLawSourceFor(
+    sql`group_row_source.descriptor`,
+  );
+  return sql`
+  SELECT counted_group.id, counted_group.is_version${fields("counted_group")}
+    FROM (
+      SELECT bounded_group.id${fields("bounded_group")},
+             ${isPublic} AS is_public,
+             count(*) OVER () <= ${DECISION_WORK_MANIFESTATIONS_MAX}
+               AND ${hasVersionLanguageSql(sql`bounded_group.normalized_language`)}
+               AND count(*) FILTER (WHERE ${isPublic})
+                 OVER (PARTITION BY bounded_group.normalized_language) = 1
+               AS is_version
+        FROM (
+          SELECT group_row.id${fields("group_row")},
+                 group_row.source_id as membership_source_id,
+                 ${normalizedDecisionLanguageSql(sql`group_row.language`)} AS normalized_language
+            ${publishedGroupRowsSql("group_row", languageGroupKey)}
+           LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX + 1}
+        ) bounded_group
+        JOIN ${caseLawSources} group_row_source
+          ON group_row_source.id = bounded_group.membership_source_id
+    ) counted_group
+   WHERE counted_group.is_public`;
+};
+
+/**
+ * A preferred sibling must itself be a version. Collect eligible ids first:
+ * the first match can be a namesake, and a group larger than the bound
+ * cannot fold. The fenced aggregate admits at most one row to the public
+ * group read, and none when the walk has no better candidate.
+ */
+export const hasPreferredWorkVersionSql = (
+  row: Pick<WorkVersionRow, "id" | "languageGroupKey">,
+  betterSiblings: SQL,
+): SQL<boolean> => sql<boolean>`EXISTS (
+  SELECT 1
+    FROM (
+      SELECT array_agg(preferred.id) AS ids
+        FROM (${betterSiblings} LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX}) preferred
+      HAVING count(*) > 0
+      OFFSET 0
+    ) eligible
+   WHERE (
+     SELECT bool_or(v.id = ${row.id}) AND bool_or(v.id = ANY(eligible.ids))
+       FROM (${groupWorkVersionsSql(row.languageGroupKey)}) v
+      WHERE v.is_version
+   )
+   OFFSET 0
+)`;
+
+/**
+ * The key that folds a public row with the other versions of its work: its
+ * language group key when it is one of them (`isWorkVersionSql`), else NULL,
+ * so the row stands alone. Search folds versions, builds the tokens that keep
+ * a judgment off later pages and counts judgments by this, never by the raw
+ * key, which also groups distinct decisions of one docket.
+ */
+export const workGroupKeySql = (row: WorkVersionRow): SQL<string | null> =>
+  sql<string | null>`CASE WHEN ${isWorkVersionSql(row)}
+    THEN ${row.languageGroupKey} END`;
+
 /**
  * The ids of every version of the work `decisionId` belongs to, the decision
  * itself included, as a subquery with one `id` column. Correlated use is the
- * point: the expression may name a column of the enclosing statement.
- *
- * The group read is bounded without an order: it fetches one row past the
- * ceiling, and a group that fills it is treated as malformed whichever rows
- * came back, so the answer never depends on which subset the scan returned.
+ * point: the expression may name a column of the enclosing statement. A
+ * decision that is not a version of its group's work is its work alone.
  */
 const decisionWorkMembersSql = (decisionId: SQLWrapper): SQL => sql`
   SELECT ${decisionId}::uuid AS id
   UNION
   SELECT work_member.id
     FROM (
-      SELECT work_group.id,
-             count(*) OVER () AS group_size,
-             count(*) OVER (PARTITION BY work_group.language) AS language_size,
-             count(*) FILTER (WHERE work_group.language = work_group.subject_language) OVER ()
-               AS subject_language_size,
-             bool_or(work_group.id = work_group.subject_id) OVER () AS holds_subject
+      SELECT work_version.id,
+             work_version.is_version,
+             bool_or(work_version.is_version AND work_version.id = work_subject.id)
+               OVER () AS subject_is_version
         FROM (
-          SELECT work_version.id,
-                 work_version.language,
-                 work_subject.id AS subject_id,
-                 work_subject.language AS subject_language
-            FROM (
-              SELECT subject_row.id,
-                     subject_row.language,
-                     subject_row.language_group_key
-                FROM ${publishedCaseLawDecisions} subject_row
-               WHERE subject_row.id = ${decisionId}
-               LIMIT 1
-            ) work_subject
-            CROSS JOIN LATERAL (
-              SELECT group_row.id, group_row.language
-                FROM ${publishedCaseLawDecisions} group_row
-                JOIN ${caseLawSources} group_row_source
-                  ON group_row_source.id = group_row.source_id
-                 AND ${redistributableCaseLawSourceFor(sql`group_row_source.descriptor`)}
-               WHERE group_row.language_group_key = work_subject.language_group_key
-               LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX + 1}
-            ) work_version
-        ) work_group
+          SELECT subject_row.id, subject_row.language_group_key
+            FROM ${publishedCaseLawDecisions} subject_row
+           WHERE subject_row.id = ${decisionId}
+           LIMIT 1
+        ) work_subject
+        CROSS JOIN LATERAL (
+          ${groupWorkVersionsSql(sql`work_subject.language_group_key`)}
+        ) work_version
     ) work_member
-   WHERE work_member.group_size <= ${DECISION_WORK_MANIFESTATIONS_MAX}
-     AND work_member.language_size = 1
-     AND work_member.subject_language_size = 1
-     AND work_member.holds_subject`;
+   WHERE work_member.is_version
+     AND work_member.subject_is_version`;
 
 /** The versions of one decision's work, read once for a request. */
 export type DecisionWork = {
@@ -166,7 +337,10 @@ export type DecisionWork = {
  */
 export const ownTextScope = (
   decisionId: SafeId<"caseLawDecision">,
-): DecisionWork => ({ subjectId: decisionId, manifestationIds: [decisionId] });
+): DecisionWork => ({
+  subjectId: decisionId,
+  manifestationIds: [decisionId],
+});
 
 /** Whether the work is the subject alone, so no other version can hold its edges. */
 export const isSingleManifestationWork = (work: DecisionWork): boolean =>
@@ -439,6 +613,13 @@ type WorkCitationStreamOptions = {
    * by a read of a single version's whole range, which its index bounds.
    */
   limit: number | undefined;
+  /**
+   * Canonical rows the caller keeps in id order (for paginated reads). When
+   * set on an outgoing multi-version read, every version's range stops at the
+   * `canonicalLimit`-th row of the lowest populated version, because every row
+   * of that version is canonical and nothing after it can reach the page.
+   */
+  canonicalLimit?: number | undefined;
 };
 
 /**
@@ -456,6 +637,143 @@ const hostQueuedSql = (decisionId: SQLWrapper | string) =>
  */
 export const citationHostQueuedSql = (decisionId: SafeId<"caseLawDecision">) =>
   hostQueuedSql(decisionId);
+
+type CitationRow = typeof caseLawCitations.$inferSelect;
+
+type OutgoingCanonicalWindowSqlOptions = {
+  capped: SQLWrapper;
+  workIds: SQL;
+  canonicalAnchorId: SafeId<"caseLawDecision">;
+};
+
+// Batches outgoing far-end work lookups and distinct rival probes over the capped window.
+const outgoingCanonicalWindowSql = ({
+  capped,
+  workIds,
+  canonicalAnchorId,
+}: OutgoingCanonicalWindowSqlOptions): SQL =>
+  // sql-perf-allow: bounded by capped citation window and DECISION_WORK_MANIFESTATIONS_MAX per group
+  sql`WITH
+    capped AS MATERIALIZED (
+      SELECT capped_rows.*,
+             row_number() OVER (ORDER BY capped_rows.id)::int AS ordinal
+        FROM (${capped}) capped_rows
+    ),
+    distinct_far_decisions AS (
+      SELECT DISTINCT capped.edge_cited_decision_id AS decision_id
+        FROM capped
+       WHERE capped.edge_cited_decision_id IS NOT NULL
+         AND EXISTS (
+           SELECT 1
+             FROM capped non_lowest
+            WHERE non_lowest.edge_citing_decision_id > ${canonicalAnchorId}
+         )
+    ),
+    far_decision_groups AS (
+      SELECT d.decision_id, p.language_group_key
+        FROM distinct_far_decisions d
+        LEFT JOIN ${publishedCaseLawDecisions} p
+          ON p.id = d.decision_id
+    ),
+    distinct_far_groups AS (
+      SELECT DISTINCT language_group_key
+        FROM far_decision_groups
+       WHERE language_group_key IS NOT NULL
+    ),
+    far_group_versions AS (
+      SELECT g.language_group_key,
+             array_agg(v.id ORDER BY v.id) AS members
+        FROM distinct_far_groups g
+        CROSS JOIN LATERAL (${groupWorkVersionsSql(sql`g.language_group_key`)}) v
+       WHERE v.is_version
+       GROUP BY g.language_group_key
+    ),
+    far_end_work AS (
+      SELECT fg.decision_id,
+             CASE
+               WHEN gv.members IS NOT NULL AND fg.decision_id = ANY (gv.members)
+                 THEN 'g:' || fg.language_group_key
+               ELSE 'd:' || fg.decision_id::text
+             END AS work_key,
+             CASE
+               WHEN gv.members IS NOT NULL AND fg.decision_id = ANY (gv.members)
+                 THEN gv.members
+               ELSE ARRAY[fg.decision_id]::uuid[]
+             END AS work_members
+        FROM far_decision_groups fg
+        LEFT JOIN far_group_versions gv
+          ON gv.language_group_key = fg.language_group_key
+    ),
+    window_identities AS (
+      SELECT c.*,
+             CASE
+               WHEN c.edge_cited_decision_id IS NULL THEN 'u:' || c.citation_text
+               ELSE coalesce(fw.work_key, 'd:' || c.edge_cited_decision_id::text)
+             END AS edge_key,
+             fw.work_members AS cited_work_members,
+             first_value(c.edge_citing_decision_id) OVER (
+               PARTITION BY
+                 CASE
+                   WHEN c.edge_cited_decision_id IS NULL THEN 'u:' || c.citation_text
+                   ELSE coalesce(fw.work_key, 'd:' || c.edge_cited_decision_id::text)
+                 END,
+                 c.kind
+               ORDER BY c.edge_citing_decision_id
+             ) AS min_in_window_citing_id
+        FROM capped c
+        LEFT JOIN far_end_work fw
+          ON fw.decision_id = c.edge_cited_decision_id
+    ),
+    distinct_probes AS (
+      SELECT DISTINCT
+             edge_key,
+             kind,
+             min_in_window_citing_id,
+             edge_cited_decision_id IS NULL AS is_unresolved,
+             CASE WHEN edge_cited_decision_id IS NULL THEN citation_text ELSE NULL END AS unresolved_text,
+             cited_work_members
+        FROM window_identities
+       WHERE min_in_window_citing_id > ${canonicalAnchorId}
+    ),
+    probe_results AS (
+      SELECT dp.edge_key,
+             dp.kind,
+             NOT EXISTS (
+               SELECT 1
+                 FROM ${caseLawCitations} canonical_rival
+                WHERE canonical_rival.citing_decision_id = ANY (${workIds})
+                  AND canonical_rival.citing_decision_id < dp.min_in_window_citing_id
+                  AND canonical_rival.kind = dp.kind
+                  AND (
+                        (dp.is_unresolved
+                          AND canonical_rival.cited_decision_id IS NULL
+                          AND canonical_rival.citation_text = dp.unresolved_text)
+                     OR (NOT dp.is_unresolved
+                          AND canonical_rival.cited_decision_id = ANY (dp.cited_work_members))
+                      )
+             ) AS is_canonical
+        FROM distinct_probes dp
+    )
+    SELECT wi.id,
+           wi.citation_text,
+           wi.section_index,
+           wi.polarity,
+           wi.doctrinal_treatment,
+           wi.evidence_quote,
+           wi.related_id,
+           wi.edge_citing_decision_id,
+           wi.edge_cited_decision_id,
+           wi.kind,
+           wi.ordinal,
+           CASE
+             WHEN wi.edge_citing_decision_id = ${canonicalAnchorId} THEN true
+             WHEN wi.edge_citing_decision_id > wi.min_in_window_citing_id THEN false
+             ELSE pr.is_canonical
+           END AS canonical
+      FROM window_identities wi
+      LEFT JOIN probe_results pr
+        ON pr.edge_key = wi.edge_key
+       AND pr.kind = wi.kind`;
 
 /**
  * The work's citation rows in citation-id order: the first `limit` rows
@@ -484,11 +802,49 @@ export const workCitationStream = ({
   where,
   after,
   limit,
+  canonicalLimit,
 }: WorkCitationStreamOptions) => {
   const { anchor, related } = CITATION_WORK_ENDPOINTS[direction];
   if (limit === undefined && !isSingleManifestationWork(work)) {
     return panic("A read over several versions needs a window");
   }
+  // Other consumers require a SQL relation even for an empty direction.
+  // Detail pages short-circuit that case before constructing the stream.
+  const populated = work.citationAnchors?.[direction];
+  const anchors =
+    populated !== undefined && populated.length > 0
+      ? populated
+      : work.manifestationIds;
+  const canonicalAnchorId = anchors.at(0);
+  if (canonicalAnchorId === undefined) {
+    return panic("A work holds at least its subject");
+  }
+  const useCanonicalRule = canonicalRuleApplies(direction, work);
+  const outgoingCutoff =
+    useCanonicalRule &&
+    direction === "outgoing" &&
+    canonicalLimit !== undefined &&
+    canonicalLimit > 0
+      ? sql`coalesce(
+          (${tx
+            .select({ id: caseLawCitations.id })
+            .from(caseLawCitations)
+            .where(
+              and(
+                eq(caseLawCitations.citingDecisionId, canonicalAnchorId),
+                where,
+                after === undefined
+                  ? undefined
+                  : gt(caseLawCitations.id, after),
+              ),
+            )
+            .orderBy(asc(caseLawCitations.id))
+            .offset(canonicalLimit - 1)
+            .limit(1)}),
+          'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid
+        )`
+      : undefined;
+
   const branch = (manifestationId: SafeId<"caseLawDecision">) =>
     tx
       .select({
@@ -519,15 +875,11 @@ export const workCitationStream = ({
             : undefined,
           where,
           after === undefined ? undefined : gt(caseLawCitations.id, after),
+          outgoingCutoff === undefined
+            ? undefined
+            : sql`${caseLawCitations.id} <= (${outgoingCutoff})`,
         ),
       );
-  // Other consumers require a SQL relation even for an empty direction.
-  // Detail pages short-circuit that case before constructing the stream.
-  const populated = work.citationAnchors?.[direction];
-  const anchors =
-    populated !== undefined && populated.length > 0
-      ? populated
-      : work.manifestationIds;
   const [first, ...rest] = anchors.map(branch);
   if (first === undefined) {
     return panic("A work holds at least its subject");
@@ -557,27 +909,54 @@ export const workCitationStream = ({
   if (limit !== undefined) {
     capped.orderBy(asc(anchored.id)).limit(limit);
   }
+
   const rows = capped.as("work_citation_capped");
-  const canonical = canonicalRuleApplies(direction, work)
-    ? canonicalWorkCitationSql({
-        direction,
-        workIds: decisionWorkIdsSql(work),
-        row: {
-          citingDecisionId: rows.citingDecisionId,
-          citedDecisionId: rows.citedDecisionId,
-          kind: rows.kind,
-          citationText: rows.citationText,
-        },
-      })
-    : sql<boolean>`true`;
+  const window =
+    useCanonicalRule && direction === "outgoing"
+      ? {
+          source: sql`(${outgoingCanonicalWindowSql({
+            capped,
+            workIds: decisionWorkIdsSql(work),
+            canonicalAnchorId,
+          })}) AS "work_citation_capped"`,
+          ordinal: sql<number>`"work_citation_capped"."ordinal"`,
+          canonical: sql<boolean>`"work_citation_capped"."canonical"`,
+        }
+      : {
+          source: sql`${rows}`,
+          ordinal: sql<number>`row_number() OVER (ORDER BY ${rows.id})`,
+          canonical: useCanonicalRule
+            ? canonicalWorkCitationSql({
+                direction,
+                workIds: decisionWorkIdsSql(work),
+                row: {
+                  citingDecisionId: rows.citingDecisionId,
+                  citedDecisionId: rows.citedDecisionId,
+                  kind: rows.kind,
+                  citationText: rows.citationText,
+                },
+              })
+            : sql<boolean>`true`,
+        };
+  // Both sources expose the capped columns under one alias, so every reader
+  // sees one row type whichever of them the window reads.
   return tx
     .select({
-      id: rows.id,
-      citationText: rows.citationText,
-      sectionIndex: rows.sectionIndex,
-      polarity: rows.polarity,
-      doctrinalTreatment: rows.doctrinalTreatment,
-      evidenceQuote: rows.evidenceQuote,
+      id: sql<CitationRow["id"]>`${rows.id}`.as("id"),
+      citationText: sql<CitationRow["citationText"]>`${rows.citationText}`.as(
+        "citation_text",
+      ),
+      sectionIndex: sql<CitationRow["sectionIndex"]>`${rows.sectionIndex}`.as(
+        "section_index",
+      ),
+      polarity: sql<CitationRow["polarity"]>`${rows.polarity}`.as("polarity"),
+      doctrinalTreatment:
+        sql<DoctrineTreatment | null>`${rows.doctrinalTreatment}`.as(
+          "doctrinal_treatment",
+        ),
+      evidenceQuote: sql<string | null>`${rows.evidenceQuote}`.as(
+        "evidence_quote",
+      ),
       relatedId: (direction === "outgoing"
         ? sql<SafeId<"caseLawDecision"> | null>`CASE WHEN ${rows.relatedId} IS NOT NULL AND ${hostQueuedSql(rows.relatedId)} THEN NULL ELSE ${rows.relatedId} END`
         : sql<SafeId<"caseLawDecision"> | null>`${rows.relatedId}`
@@ -588,17 +967,20 @@ export const workCitationStream = ({
       farEndId: sql<SafeId<"caseLawDecision"> | null>`${rows.relatedId}`.as(
         "far_end_id",
       ),
-      citingDecisionId: rows.citingDecisionId,
-      citedDecisionId: rows.citedDecisionId,
-      kind: rows.kind,
-      ordinal: sql<number>`row_number() OVER (ORDER BY ${rows.id})`.as(
-        "ordinal",
-      ),
+      citingDecisionId: sql<
+        SafeId<"caseLawDecision">
+      >`${rows.citingDecisionId}`.as("edge_citing_decision_id"),
+      citedDecisionId:
+        sql<SafeId<"caseLawDecision"> | null>`${rows.citedDecisionId}`.as(
+          "edge_cited_decision_id",
+        ),
+      kind: sql<CitationRow["kind"]>`${rows.kind}`.as("kind"),
+      ordinal: window.ordinal.as("ordinal"),
       // Computed here, once per row the window yields: the window is never
       // flattened into its reader (it holds a window function), so a filter
       // and a count over it read this column instead of probing again.
-      canonical: canonical.as("canonical"),
+      canonical: window.canonical.as("canonical"),
     })
-    .from(rows)
+    .from(window.source)
     .as("work_citation_window");
 };

@@ -78,12 +78,12 @@ export const INLINE_ENDPOINT_ALLOWLIST: Record<string, number> = {
   // endpoint. Endpoints made with it count under `createSafePublicSubjectHandler`
   // in their own files.
   "apps/api/src/handlers/case-law/decisions/public-subject.ts": 1,
-  "apps/api/src/handlers/case-law/public-routes.ts": 13,
+  "apps/api/src/handlers/case-law/public-routes.ts": 12,
   // Factories: each route table builds its decision and law resolvers with
   // its own authorization and resolved-response sink.
   "apps/api/src/handlers/legal-resolve/decision-endpoint.ts": 1,
   "apps/api/src/handlers/legal-resolve/law-endpoint.ts": 1,
-  "apps/api/src/handlers/legislation/public-routes.ts": 11,
+  "apps/api/src/handlers/legislation/public-routes.ts": 10,
   // Built by a factory so tests can inject the bundled catalogue; all six are
   // internal-only public reads with no MCP tool.
   "apps/api/src/handlers/public-knowledge/endpoints.ts": 6,
@@ -161,6 +161,8 @@ const TOOLS_WITHOUT_ENUMERABLE_ENDPOINT: Record<string, string> = {
     "no dedicated endpoint: MCP and chat tool over the house-style formatter; it reads the stored document and template and returns a temporary DOCX download (apps/api/src/mcp/reformat-into-template-tool.ts)",
   read_site_notes:
     "no dedicated endpoint: the agent's own website notes, read through the store the chat tool and Settings share (apps/api/src/mcp/site-notes-tools.ts)",
+  search_memory:
+    "no dedicated endpoint: the assistant's search of saved memories within one chat's matters; Settings lists memories at /v1/memories (apps/api/src/mcp/memory-tools.ts)",
   save_site_notes:
     "no dedicated endpoint: the agent's own website notes, written through the store the chat tool shares; Settings lists and removes them at /v1/chat/browser-site-notes (apps/api/src/mcp/site-notes-tools.ts)",
   submit_feedback:

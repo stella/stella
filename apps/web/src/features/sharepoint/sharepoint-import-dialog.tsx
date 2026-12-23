@@ -1,10 +1,6 @@
 import { useState } from "react";
 
-import {
-  useIsMutating,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -16,6 +12,7 @@ import {
   type SharepointFileLinkMode,
   type SharepointSyncAvailability,
 } from "@stll/api-contract/sharepoint";
+import { pushEach } from "@stll/collections";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import {
@@ -54,7 +51,10 @@ import { apiCodeMessage, unwrapApiResponse } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import {
+  type ChangedEntities,
+  useResourceMutation,
+} from "@/lib/workspace-realtime";
 
 import { SharepointAccessWarningStep } from "./sharepoint-access-warning-dialog";
 import { isSharepointAccessWarningRefusal } from "./sharepoint-access-warning.logic";
@@ -78,6 +78,7 @@ import {
   deferredSharepointFiles,
   isSharepointFileSelected,
   SHAREPOINT_PICKER_START,
+  sharepointImportChanges,
   type SharepointImportOutcome,
   type SharepointImportSummary,
   sharepointItemAction,
@@ -302,54 +303,25 @@ const postImportRound = async ({
 type ImportRoundResult = Awaited<ReturnType<typeof postImportRound>>[number];
 
 /**
- * Every answer the rounds returned, and the failure that stopped a later
- * round (`null` when the rounds ran to the end). Files the answers do not
- * settle are reported as unconfirmed.
+ * Every answer the rounds returned, and the failure that stopped a round
+ * (`null` when the rounds ran to the end). Files the answers do not settle
+ * are reported as unconfirmed.
  */
 type ImportRun = {
   results: readonly ImportRoundResult[];
   interruption: Error | null;
 };
 
-type ImportRoundsInput = {
-  workspaceId: string;
-  parentId: string | null;
-  mode: SharepointFileLinkMode;
-  confirmAccessWarning: boolean;
-  /** Every picked file, in pick order. */
-  files: readonly SharepointSelectedFile[];
-  /** The files the last round sent. */
-  sent: readonly SharepointSelectedFile[];
-  /** Every result the rounds so far returned. */
-  results: readonly ImportRoundResult[];
+/** The first round's request; `files` is every picked file, in pick order. */
+type ImportRunInput = Parameters<typeof postImportRound>[0] & {
   onProgress: (settled: number) => void;
 };
 
-/**
- * Re-sends the deferred files until none is left. Each round sends only the
- * files the one before deferred, so it needs that answer first. A round that
- * settles nothing ends the run, so a stuck budget cannot repeat forever. A
- * round that fails ends it too, keeping what the earlier rounds stored.
- */
-const continueImport = async ({
-  sent,
-  results,
-  ...input
-}: ImportRoundsInput): Promise<ImportRun> => {
-  const deferred = deferredSharepointFiles(input.files, results);
-  if (deferred.length === 0 || deferred.length >= sent.length) {
-    return { results, interruption: null };
-  }
-  input.onProgress(input.files.length - deferred.length);
-  const round = await Result.tryPromise({
-    try: async () =>
-      await postImportRound({
-        workspaceId: input.workspaceId,
-        parentId: input.parentId,
-        mode: input.mode,
-        confirmAccessWarning: input.confirmAccessWarning,
-        files: deferred,
-      }),
+const tryImportRound = async (
+  round: Parameters<typeof postImportRound>[0],
+): Promise<Result<readonly ImportRoundResult[], Error>> =>
+  await Result.tryPromise({
+    try: async () => await postImportRound(round),
     catch: (cause) =>
       cause instanceof Error
         ? cause
@@ -359,17 +331,38 @@ const continueImport = async ({
             cause,
           }),
   });
-  if (Result.isError(round)) {
-    return { results, interruption: round.error };
+
+/**
+ * Sends the picked files, then the deferred ones until none is left. Each
+ * round sends only the files the one before deferred, so it needs that answer
+ * first. A round that settles nothing ends the run, so a stuck budget cannot
+ * repeat forever. A round that fails ends it too, keeping what the earlier
+ * rounds stored.
+ */
+const runImport = async ({
+  files,
+  onProgress,
+  ...input
+}: ImportRunInput): Promise<ImportRun> => {
+  const results: ImportRoundResult[] = [];
+  let sending = files;
+  while (true) {
+    const round = await tryImportRound({ ...input, files: sending });
+    if (Result.isError(round)) {
+      return { results, interruption: round.error };
+    }
+    pushEach(results, round.value);
+    const deferred = deferredSharepointFiles(files, results);
+    if (deferred.length === 0 || deferred.length >= sending.length) {
+      return { results, interruption: null };
+    }
+    onProgress(files.length - deferred.length);
+    sending = deferred;
   }
-  return await continueImport({
-    ...input,
-    sent: deferred,
-    results: [...results, ...round.value],
-  });
 };
 
 type ImportRequest = {
+  workspaceId: string;
   files: readonly SharepointSelectedFile[];
   confirmAccessWarning: boolean;
 };
@@ -426,11 +419,6 @@ const SharepointBrowser = ({
 
   const reportFailure = async (error: Error) => {
     notifyUserError(error, t("errors.actionFailed"));
-    // A failed or timed-out request may still have stored some files before
-    // it ended, so the matter's documents are read again either way.
-    await queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(workspaceId),
-    });
     // A lost grant shows the connect prompt in place of the picker.
     const refusal = browseRefusal(error).type;
     if (refusal === "not-connected" || refusal === "reconnect-required") {
@@ -450,53 +438,52 @@ const SharepointBrowser = ({
     type: "closed",
   });
 
-  const importFiles = useMutation({
+  const importFiles = useResourceMutation({
+    resource: { mutation: "importSharepointFiles" },
     mutationKey: sharepointImportMutationKey(workspaceId),
-    mutationFn: async ({ files, confirmAccessWarning }: ImportRequest) => {
+    mutationFn: async (request: ImportRequest) => {
       setSettledCount(0);
-      const runMode = effectiveMode;
-      // The first round's failure is the import's failure; later rounds keep
-      // what the earlier ones stored.
-      const first = await postImportRound({
-        workspaceId,
+      const run = await runImport({
+        ...request,
         parentId,
-        files,
-        mode: runMode,
-        confirmAccessWarning,
-      });
-      return await continueImport({
-        workspaceId,
-        parentId,
-        mode: runMode,
-        confirmAccessWarning,
-        files,
-        sent: files,
-        results: first,
+        mode: effectiveMode,
         onProgress: setSettledCount,
       });
+      // An access warning stops an import before it stores anything. Any other
+      // failed or timed-out request may have stored some files before it
+      // ended, and no answer names them.
+      const changedEntities: ChangedEntities =
+        run.interruption === null ||
+        isSharepointAccessWarningRefusal(run.interruption)
+          ? sharepointImportChanges(run.results)
+          : { type: "unknown" };
+      return { ...run, changedEntities };
     },
-    onSuccess: async ({ results, interruption }, { files }) => {
-      const summary = summarizeSharepointImport(files, results);
-      if (interruption !== null) {
-        await reportFailure(interruption);
-      } else {
-        // Even an unchanged file may have switched how it is kept up to date,
-        // and a document's link is read with the document.
-        await queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
-        });
-      }
-      onImported(summary);
-    },
-    onError: async (error, { files, confirmAccessWarning }) => {
+    onSuccess: async (
+      { results, interruption },
+      { files, confirmAccessWarning },
+    ) => {
       // The organization asks who will read the files: nothing was
       // imported, so the member confirms and the same files go again.
-      if (!confirmAccessWarning && isSharepointAccessWarningRefusal(error)) {
+      if (
+        !confirmAccessWarning &&
+        results.length === 0 &&
+        isSharepointAccessWarningRefusal(interruption)
+      ) {
         setAccessWarning({ type: "confirming", files });
         return;
       }
-      await reportFailure(error);
+      if (interruption !== null) {
+        await reportFailure(interruption);
+        // The first round's failure is the import's failure: the picker stays
+        // open. Later rounds keep what the earlier ones stored.
+        if (results.length === 0) {
+          return;
+        }
+      }
+      onImported(summarizeSharepointImport(files, results));
     },
+    onError: reportFailure,
   });
 
   const footerStatus = () => {
@@ -530,7 +517,11 @@ const SharepointBrowser = ({
         dismissLabel={t("common.back")}
         onConfirm={() => {
           setAccessWarning({ type: "closed" });
-          importFiles.mutate({ files, confirmAccessWarning: true });
+          importFiles.mutate({
+            workspaceId,
+            files,
+            confirmAccessWarning: true,
+          });
         }}
         onDismiss={() => {
           setAccessWarning({ type: "closed" });
@@ -601,6 +592,7 @@ const SharepointBrowser = ({
           loading={importFiles.isPending}
           onClick={() =>
             importFiles.mutate({
+              workspaceId,
               files: selection,
               confirmAccessWarning: false,
             })

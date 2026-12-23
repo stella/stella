@@ -2,7 +2,11 @@ import { panic, Result } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
-import { CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS,
+  CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS,
+  type ChatLocalRunStellaWrites,
+} from "@stll/api-contract/chat-run-target";
 import { isPathInside } from "@stll/portable-path";
 
 import {
@@ -25,6 +29,7 @@ import {
 import { directOnlyServerName } from "../tool-parts";
 import type { AppServerClient } from "./app-server-client";
 import { readableCodexMessage } from "./errors";
+import type { GitConfigFolder } from "./git-identity";
 import {
   CODEX_APPROVALS_REVIEWER,
   type CodexFolderTrust,
@@ -112,6 +117,15 @@ const WEB_SEARCH_MODE = {
   (typeof CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS)["codex"][HarnessRunPolicy["approvals"]],
   string
 >;
+/**
+ * Codex's approval mode for stella's tools, for each way a write runs.
+ * `writes` asks about every tool whose annotations do not say it is
+ * read-only, one without annotations included.
+ */
+const STELLA_TOOLS_APPROVAL_MODE = {
+  asks: "writes",
+  unasked: "approve",
+} as const satisfies Record<ChatLocalRunStellaWrites, string>;
 /** A dotted config key carries the name, so it must stay a bare TOML key. */
 const MCP_SERVER_NAME = /^[A-Za-z0-9_-]+$/u;
 
@@ -250,9 +264,33 @@ const profileUnavailable = () =>
     message: "Codex could not confirm the file permissions for this run.",
   });
 
+/**
+ * Git for a run that cannot read the member's home: it would stop at a global
+ * config it may not open. It gets the member's name and e-mail alone; aliases,
+ * signing and credential helpers can hold secrets or need unreadable files, so
+ * they are left out, and a commit is unsigned even when that config asks for
+ * signing. A repository's own settings still win. Without an identity git
+ * refuses to commit rather than make one up from the account and host names.
+ */
+const gitEnvironment = (gitConfig: GitConfigFolder | null) => ({
+  "shell_environment_policy.set.GIT_CONFIG_GLOBAL":
+    gitConfig?.file ?? "/dev/null",
+  "shell_environment_policy.set.GIT_CONFIG_COUNT": "1",
+  "shell_environment_policy.set.GIT_CONFIG_KEY_0": "user.useConfigOnly",
+  "shell_environment_policy.set.GIT_CONFIG_VALUE_0": "true",
+});
+
+/** So a commit left unsigned is never a surprise to the member. */
+const GIT_INSTRUCTIONS =
+  "Of the member's global git settings, git in your commands has at most their name and email, so commits are not signed. Say so if they expect signed commits.";
+
 // A unique name keeps home and project settings out of this profile. Only
 // the run's workspace and package cache reopen for writes under desktop data.
-const filePermissions = (input: HarnessTurnInput, network: boolean) => {
+const filePermissions = (
+  input: HarnessTurnInput,
+  network: boolean,
+  gitConfig: GitConfigFolder | null,
+) => {
   const workspace = path.resolve(input.workspaceDir);
   const cache = path.resolve(input.cacheDir);
   const needed = [
@@ -275,9 +313,12 @@ const filePermissions = (input: HarnessTurnInput, network: boolean) => {
   });
   const writable = [workspace, cache];
   if (
-    [...writable, ...needed, ...input.unreadablePaths].some(
-      unsupportedProfilePath,
-    ) ||
+    [
+      ...writable,
+      ...needed,
+      ...input.unreadablePaths,
+      ...(gitConfig === null ? [] : [gitConfig.folder]),
+    ].some(unsupportedProfilePath) ||
     writable.some((root) => deny.some((entry) => isPathInside(root, entry)))
   ) {
     return Result.err(profileUnavailable());
@@ -296,6 +337,7 @@ const filePermissions = (input: HarnessTurnInput, network: boolean) => {
     ...deny.map((entry) => [entry, "deny"] as const),
     ...readable.map((entry) => [entry, "read"] as const),
     ...writable.map((entry) => [entry, "write"] as const),
+    ...(gitConfig === null ? [] : [[gitConfig.folder, "read"] as const]),
   ]);
   const permissions = `stella-${crypto.randomUUID()}`;
   return Result.ok({
@@ -306,6 +348,7 @@ const filePermissions = (input: HarnessTurnInput, network: boolean) => {
       "shell_environment_policy.set.TMPDIR": cache,
       "shell_environment_policy.set.TMP": cache,
       "shell_environment_policy.set.TEMP": cache,
+      ...gitEnvironment(gitConfig),
       [`permissions.${permissions}`]: {
         filesystem,
         network: { enabled: network },
@@ -358,8 +401,15 @@ const runFolderTrust = async (
 
 const threadParams = (
   input: HarnessTurnInput,
-  disabledSkills: readonly string[],
-  projects: CodexFolderTrust,
+  {
+    disabledSkills,
+    projects,
+    gitConfig,
+  }: {
+    disabledSkills: readonly string[];
+    projects: CodexFolderTrust;
+    gitConfig: GitConfigFolder | null;
+  },
 ): Result<CodexThreadSettings, HarnessStartError> => {
   if (
     !MCP_SERVER_NAME.test(input.mcp.serverName) ||
@@ -377,7 +427,9 @@ const threadParams = (
     : panic("Codex adapter: the turn's approval mode is not a Codex one");
   const network = NETWORK_ACCESS[input.policy.network] && level.networkAccess;
   const profile =
-    input.unreadablePaths.length > 0 ? filePermissions(input, network) : null;
+    input.unreadablePaths.length > 0
+      ? filePermissions(input, network, gitConfig)
+      : null;
   if (profile && Result.isError(profile)) {
     return profile;
   }
@@ -389,7 +441,9 @@ const threadParams = (
     ...(profile
       ? { permissions: profile.value.permissions }
       : { sandbox: SANDBOX_MODE[input.policy.fs] }),
-    developerInstructions: input.instructions,
+    developerInstructions: profile
+      ? `${input.instructions}\n\n${GIT_INSTRUCTIONS}`
+      : input.instructions,
     config: {
       projects,
       // Codex's own web search follows the permission level: live rather
@@ -420,8 +474,12 @@ const threadParams = (
       [`mcp_servers.${input.mcp.serverName}`]: {
         url: input.mcp.url,
         http_headers: { Authorization: `Bearer ${input.mcp.token}` },
-        // The stella MCP server enforces its own approvals for writes.
-        default_tools_approval_mode: "approve",
+        default_tools_approval_mode:
+          STELLA_TOOLS_APPROVAL_MODE[
+            CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS.codex[
+              input.policy.approvals
+            ]
+          ],
       },
       // The extension holds the browser to its own policy: the origin
       // policy, containment, budgets and the sign-in handoff.
@@ -595,6 +653,7 @@ const reopenThread = async (
 export const openThread = async (
   client: AppServerClient,
   input: HarnessTurnInput,
+  gitConfig: GitConfigFolder | null,
 ): Promise<Result<OpenedThread, HarnessStartError>> => {
   const disabledSkills = await establishSkills(client, input);
   if (Result.isError(disabledSkills)) {
@@ -604,7 +663,11 @@ export const openThread = async (
   if (Result.isError(projects)) {
     return Result.err(projects.error);
   }
-  const settings = threadParams(input, disabledSkills.value, projects.value);
+  const settings = threadParams(input, {
+    disabledSkills: disabledSkills.value,
+    projects: projects.value,
+    gitConfig,
+  });
   if (Result.isError(settings)) {
     return Result.err(settings.error);
   }

@@ -2105,6 +2105,12 @@
       }
     },
     {
+      "id": "DELETE /v1/skill-blind-tests/:testId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/skills/:skillId",
       "reason": {
         "type": "awaits-write-harness"
@@ -2718,6 +2724,12 @@
     },
     {
       "id": "PATCH /v1/sharepoint/links/:workspaceId/:entityId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PATCH /v1/skill-builds/:skillBuildId",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -3613,6 +3625,12 @@
       }
     },
     {
+      "id": "POST /v1/invoice-reports/monthly/export",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/invoices/:workspaceId/:invoiceId/corrections",
       "reason": {
         "type": "awaits-write-harness"
@@ -3859,6 +3877,12 @@
       }
     },
     {
+      "id": "POST /v1/memories/:memoryId/use-everywhere",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/memories/bulk",
       "reason": {
         "type": "awaits-write-harness"
@@ -4080,6 +4104,13 @@
       "id": "POST /v1/organizations/audit-export",
       "reason": {
         "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/organizations/leave",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New route over the existing membership removal, pending write scaling harness coverage."
       }
     },
     {
@@ -4306,6 +4337,36 @@
     },
     {
       "id": "POST /v1/signals/requests",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests/:testId/decisions",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests/:testId/run-again",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests/:testId/stop",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-builds",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -5133,12 +5194,6 @@
       }
     },
     {
-      "id": "PUT /v1/organization-settings/anonymization-blacklist",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
       "id": "PUT /v1/organization-settings/feature-enrolments/:featureId",
       "reason": {
         "type": "awaits-write-harness"
@@ -5214,6 +5269,12 @@
     },
     {
       "id": "PUT /v1/sharepoint/enablement",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/skill-blind-tests/:testId/points",
       "reason": {
         "type": "awaits-write-harness"
       }

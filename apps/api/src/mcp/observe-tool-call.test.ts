@@ -259,7 +259,7 @@ test.each([
       method: "tools/call",
       mode: "default",
       run: async () => {
-        setMcpMetricToolName(toolName, "default");
+        setMcpMetricToolName(toolName, { mode: "default", session: {} });
         return await observeMcpToolCall({
           context,
           mode: "default",

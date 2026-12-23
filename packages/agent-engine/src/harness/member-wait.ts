@@ -16,11 +16,11 @@ import {
  * that still waits then is withdrawn like any step that never ran: the run
  * goes on, and its end closes the question.
  *
- * A harness's own approvals (a command, a file change, a stella tool in
- * Claude Code) are asked before the call starts and are not bounded by a
- * tool timeout. The stella MCP server never waits on the member: it answers
- * a destructive call that lacks confirmation with `confirmation_required`,
- * and the adapters decline its elicitations at once.
+ * A harness's own approvals (a command, a file change, a stella write) are
+ * asked before the call starts and are not bounded by a tool timeout, so
+ * stella's server keeps each harness's default. The server itself never waits
+ * on the member: it answers a destructive call that lacks confirmation with
+ * `confirmation_required`, and the adapters decline its elicitations at once.
  */
 export const MEMBER_WAIT_CALL_TIMEOUT_MS = 24 * 60 * 60_000;
 

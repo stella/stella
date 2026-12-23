@@ -1,17 +1,21 @@
 import * as v from "valibot";
 
 import { decisionParagraphRangeSchema } from "@stll/api-contract/decision-paragraph-range";
+import { boundedApiDateSchema } from "@stll/api-contract/domain-schemas";
 
 import { LIMITS } from "@/api/lib/limits";
 
+import { blocksDecisionOutputOf } from "../lib/chat/decision-reader-projections";
 import { cursorInput, nullAsAbsent, uuidInputSchema } from "./input-schemas";
 
 export { READER_PAGE_MAX_CHARS } from "@stll/api-contract/limits";
 export {
   openDecisionOutput,
-  blocksDecisionOutput,
   provisionPreviewOutput,
 } from "../lib/chat/decision-reader-projections";
+/** Its anchors state the day as `preview_cited_provision` takes it. */
+export const blocksDecisionOutput =
+  blocksDecisionOutputOf(boundedApiDateSchema);
 export const READER_PAGE_CONTENT_CHARS = LIMITS.decisionReaderPageContentChars;
 export const READER_FRAGMENT_CHARS =
   Math.floor(READER_PAGE_CONTENT_CHARS / 2) - 1024;
@@ -62,6 +66,14 @@ export const previewProvisionArgs = nullAsAbsent(
             v.maxLength(LIMITS.decisionReaderProvisionAnchorMaxChars),
             v.description(
               "Exact cited provision anchor supplied by the anchor, when it differs from anchor.",
+            ),
+          ),
+        ),
+        as_of: v.optional(
+          v.pipe(
+            boundedApiDateSchema,
+            v.description(
+              "Day the provision is read for, supplied by the anchor (default today).",
             ),
           ),
         ),

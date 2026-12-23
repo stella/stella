@@ -22,6 +22,7 @@ import { expect, test as base } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
 
 const skillRoute = "/knowledge/tools/skills/$skillId";
+const newSkillRoute = "/knowledge/tools/skills/new";
 const { hosts, providerSources } = readDockedChatHosts();
 const viewports = [
   { width: 1280, height: 800 },
@@ -200,6 +201,40 @@ const expectSkillReaderGeometry = async (
     .toBe(true);
 };
 
+/** This page opens its own chat in front of the restored document, so the
+ * document's reader is brought back the way a reader would do it. */
+const showRestoredDocument = async (
+  page: Page,
+  { fileTab }: DockedChatWorld,
+) => {
+  // The page has opened its chat once its heading replaces the placeholder.
+  await expect(
+    page.getByRole("heading", {
+      name: messages.knowledge.agentSkills.newSkill,
+      exact: true,
+      includeHidden: true,
+      level: 1,
+    }),
+  ).toBeAttached({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
+  // The rail names each tab after its document.
+  const railTab = page.getByRole("button", {
+    name: fileTab.label,
+    exact: true,
+  });
+  const switcher = page.locator('[data-slot="inspector-tab-switcher"]:visible');
+  await expect(railTab.or(switcher).first()).toBeVisible();
+  if (await railTab.isVisible()) {
+    await railTab.click();
+    return;
+  }
+  await switcher.click();
+  await page
+    .getByRole("menuitemradio", {
+      name: new RegExp(path.parse(fileTab.label).name, "u"),
+    })
+    .click();
+};
+
 // Interleave route families between shard-sized blocks; keep viewports paired
 // so neither public-law navigation nor mobile checks collect on one shard.
 for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
@@ -282,6 +317,9 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
             .getByRole("button", { name: messages.common.close, exact: true })
             .click();
           await expect(inspector).not.toBeVisible();
+        }
+        if (host.template === newSkillRoute) {
+          await showRestoredDocument(page, world);
         }
         // A hydrated saved answer opens the actual card without an AI request.
         await expectDockGeometry(page);

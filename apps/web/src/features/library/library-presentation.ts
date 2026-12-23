@@ -109,6 +109,8 @@ export const formatMetadataSourceLabel = (source: string): string => {
       return "DOCX properties";
     case "epub_opf":
       return "EPUB metadata";
+    case "front_matter":
+      return "Front matter";
     case "pdf_info":
       return "PDF metadata";
     case "title_page":

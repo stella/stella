@@ -35,6 +35,7 @@ const snapshots = fc
           createdBy: null,
           source: null,
           collaborationContributorUserIds: null,
+          emailFilingRefusal: null,
           detectedLanguage: null,
           createdAt: new Date(createdAt),
           deletedAt: null,
@@ -118,6 +119,12 @@ test("entity-transfer.carried-state-invariance", () => {
               collaborationContributorUserIds: [
                 toSafeId<"user">("contributor"),
               ],
+            },
+            emailFilingRefusal: {
+              emailFilingRefusal: {
+                sourceFileId: "source",
+                reason: "no_sender",
+              },
             },
             detectedLanguage: { detectedLanguage: "CS" },
             deletedAt: { deletedAt: new Date(version.createdAt.getTime() + 2) },

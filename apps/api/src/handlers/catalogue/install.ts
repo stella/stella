@@ -6,6 +6,7 @@ import { findCatalogueEntry, isGithubSkillEntry } from "@stll/catalogue";
 import type { AGENT_SKILL_SCOPES } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { catalogueRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -97,6 +98,7 @@ const installBundledSkill = createSafeRootHandler(
     }
 
     const installResult = await installSkill({
+      use: INSTALLED_SKILL_USE,
       memberRole,
       // Both in-tree and github-sourced catalogue skills are curated content
       // pinned by the catalogue (github skills by commit SHA), so they use the

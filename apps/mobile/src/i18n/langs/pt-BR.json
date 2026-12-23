@@ -122,6 +122,7 @@
       "title": "Editar mensagem"
     },
     "elsewhereBrowser": "Esta etapa roda no navegador do seu computador, pela extensão da stella. Abra esta conversa na stella lá para concluí-la.",
+    "elsewhereComputer": "Esta etapa veio de uma execução no seu computador que já terminou, por isso não pode mais ser respondida. Pare-a e envie uma nova mensagem.",
     "elsewhereConnector": "Esta etapa conecta um app. Por segurança, apps são conectados na stella no seu computador, não no app.",
     "elsewhereReview": "Revise as alterações propostas no editor de documentos. Depois, volte aqui e atualize a conversa.",
     "elsewhereSecret": "Esta etapa precisa de uma chave. Por segurança, chaves são adicionadas na stella no seu computador, não no app.",
@@ -175,6 +176,24 @@
     "loadMoreFailed": "Carregar mais",
     "loadOlderFailed": "Carregar mensagens anteriores",
     "localRun": {
+      "approvalAgentRemembers": "O agente no seu computador decide o que lembrar desta resposta.",
+      "approvalAlsoAllows": "Permitir isto também permite:",
+      "approvalAlsoAllowsInConversation": "Permitir nesta conversa também permite, sem perguntar de novo:",
+      "approvalChangeAdd": "Criar arquivo",
+      "approvalChangeDelete": "Excluir arquivo",
+      "approvalChangeMove": "Mover arquivo",
+      "approvalChangeUpdate": "Editar arquivo",
+      "approvalCommand": "Comando completo",
+      "approvalCommandShortened": "Só o início do comando é mostrado.",
+      "approvalCommandShow": "Mostrar comando completo",
+      "approvalContentShow": "Mostrar conteúdo",
+      "approvalGrantFolder": "Tudo o que está na pasta",
+      "approvalGrantRule": "Toda ação que corresponda à regra",
+      "approvalGrantTool": "Todo uso da ferramenta",
+      "approvalLinesNotShown": "{count, plural, one {# linha não é exibida.} many {# linhas não são exibidas.} other {# linhas não são exibidas.}}",
+      "approvalMorePaths": "{count, plural, one {e mais # arquivo} many {e mais # arquivos} other {e mais # arquivos}}",
+      "approvalPaths": "Arquivos e pastas",
+      "approvalScopeUnknown": "Não se sabe quais arquivos são afetados nem o que mais é permitido.",
       "browserClick": "Clicar em “{target}” em {url}",
       "browserPressKey": "Pressionar a tecla {key} em “{target}” em {url}",
       "browserSelect": "Selecionar “{option}” em “{target}” em {url}",
@@ -190,6 +209,8 @@
       "limitResumeScheduled": "Continuará automaticamente a partir de {time}.",
       "notices": {
         "agentNotice": "O agente de programação do seu computador relatou um problema e continuou. Se a resposta parecer estranha, confira o agente nesse computador ou envie sua mensagem de novo.",
+        "approvalChanged": "O agente de programação do seu computador alterou uma ação depois de pedir sua permissão, então sua aprovação não foi usada e a ação foi recusada. Peça de novo se ainda quiser.",
+        "approvalNotShown": "O agente de programação do seu computador pediu para fazer algo que não pôde ser mostrado por inteiro, então a ação foi recusada. Peça o trabalho em etapas menores.",
         "browserUnavailable": "Não foi possível abrir o navegador para esta mensagem, então o agente trabalhou sem ele.",
         "configWarning": "O agente de programação do seu computador avisou sobre um problema nas próprias configurações e continuou. Se algo parecer estranho, confira as configurações dele nesse computador.",
         "recovered": "O modelo voltou a responder depois que o agente de programação do seu computador tentou de novo.",
@@ -275,6 +296,7 @@
     "questionDismiss": "Descartar e parar",
     "questionOwnWords": "Escreva o seu próprio",
     "questionPlaceholder": "Sua resposta",
+    "questionReplyPlaceholder": "Responda ou escolha uma opção acima",
     "questionSecretPlaceholder": "Sua resposta fica oculta",
     "questionSelectAll": "Selecionar tudo",
     "questionShowOptions": "Mostrar opções",
@@ -308,6 +330,14 @@
     "reasoning": "Raciocínio",
     "refreshChat": "Atualizar conversa",
     "removeAttachment": "Remover {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Sua resposta pode ter chegado. Confira a conversa antes de enviá-la de novo.",
+      "notSent": "Sua resposta não foi enviada. Tente novamente.",
+      "partialNotTaken": "Esta versão do stella desktop só aceita respostas a todas as perguntas de uma vez. Atualize o stella desktop ou responda a cada pergunta do cartão.",
+      "questionClosed": "Esta pergunta não está mais aberta, então sua resposta não foi enviada.",
+      "secretInCard": "Um cartão está pedindo uma informação secreta. Digite-a no cartão; sua mensagem não foi enviada.",
+      "tooLong": "Sua mensagem é longa demais para responder a esta pergunta. Encurte-a e envie de novo."
+    },
     "resend": "Reenviar",
     "retry": "Tentar novamente",
     "runBanner": {
@@ -318,6 +348,7 @@
     "runsLoadFailed": "Não foi possível verificar quais conversas aguardam você.",
     "scanDocument": "Digitalizar um documento",
     "search": "Pesquisar conversas",
+    "secretAnswer": "Resposta oculta",
     "sections": {
       "earlier": "Anteriores",
       "needsYou": "Aguardando você",
@@ -406,10 +437,12 @@
       "notTaken": "O agente não conseguiu receber sua mensagem agora.",
       "queuedMessageChanged": "A mensagem mudou ou saiu da fila, então o agente não a recebeu.",
       "runFull": "O agente não pode aceitar mais mensagens agora.",
-      "turnNotRunning": "O agente não está trabalhando agora."
+      "turnNotRunning": "O agente não está trabalhando agora.",
+      "unconfirmed": "O agente pode não ter recebido sua mensagem. Confira a resposta dele antes de enviá-la de novo."
     },
     "stepCount": "{count, plural, one {# etapa} other {# etapas} many {# etapas}}",
     "stop": "Parar",
+    "stopFailed": "Não foi possível parar a resposta. Tente de novo.",
     "submitAnswers": "Enviar respostas",
     "takePhoto": "Tirar uma foto",
     "threadLoadFailed": "Não foi possível carregar esta conversa.",
@@ -514,6 +547,7 @@
       "show_in_document": "Mostrando no documento",
       "show_visual": "Visualização gerada",
       "skill-edit": "Editar",
+      "skill_build": "Atualizando a criação da habilidade",
       "spawn_subagents": "Delegando para subagentes",
       "suggest_changes": "Preparando edições no documento",
       "suggest_template_fields": "Sugerindo campos do modelo",
@@ -996,6 +1030,59 @@
   },
   "network": {
     "offline": "Sem conexão · alterações serão sincronizadas ao reconectar"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "No app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Quando sua organização publica um comunicado.",
+          "title": "Comunicados"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Quando um fluxo de trabalho aguarda sua aprovação.",
+          "title": "Aprovações"
+        },
+        "flowRunCompleted": {
+          "description": "Quando um fluxo de trabalho que você iniciou termina.",
+          "title": "Fluxos de trabalho concluídos"
+        },
+        "flowRunFailed": {
+          "description": "Quando um fluxo de trabalho que você iniciou falha.",
+          "title": "Fluxos de trabalho com falha"
+        },
+        "localRunLimitReset": {
+          "description": "Quando o agente de programação no seu computador pode continuar um chat sobre o qual você perguntou.",
+          "title": "O agente pode continuar"
+        },
+        "mention": {
+          "description": "Quando alguém menciona você em um comentário.",
+          "title": "Menções"
+        },
+        "reportExportFailed": {
+          "description": "Quando uma exportação de relatório que você iniciou falha.",
+          "title": "Exportações de relatório com falha"
+        },
+        "reportExportSucceeded": {
+          "description": "Quando uma exportação de relatório que você iniciou fica pronta.",
+          "title": "Exportações de relatório prontas"
+        },
+        "taskAssigned": {
+          "description": "Quando alguém atribui uma tarefa a você.",
+          "title": "Tarefas atribuídas"
+        }
+      },
+      "loadFailed": "Não foi possível carregar suas configurações de notificações.",
+      "pushNotAllowed": "O push não está ativado para o stella neste celular. Permita as notificações em Ajustes e depois volte aqui.",
+      "pushUnsupported": "Esta versão do app não pode receber notificações push.",
+      "saveFailed": "Não foi possível salvar esta configuração. Tente novamente.",
+      "saveUnconfirmed": "Seu servidor não respondeu, então esta configuração pode não ter sido salva. Recarregue para ver o que foi salvo."
+    },
+    "title": "Notificações"
   },
   "palette": {
     "noResults": "Nada corresponde a “{query}”",

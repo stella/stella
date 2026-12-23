@@ -9,6 +9,11 @@
       "unknown": "Nem megállapított"
     },
     "backToList": "Vissza a levelezéshez",
+    "courtPortal": {
+      "details": "Illessze be egy kézbesítés adatait. Ezeket szövegfájlként mentjük a kiválasztott EPOK-igazolással és mellékletekkel együtt.",
+      "invalid": "Az Identyfikator és a Sygnatura egyszer szerepeljen, külön sorban, összesen legfeljebb {limit, number} karakterben.",
+      "upload": "Fájlok kiválasztása és feltöltése"
+    },
     "createAddress": "Cím létrehozása",
     "dataBox": {
       "acceptedAt": "Átvéve",
@@ -55,6 +60,7 @@
     "forwardedBy": "Továbbította: <address>{sender}</address>",
     "forwardedByAuthenticated": "Továbbította: <address>{sender}</address> · hitelesítve",
     "inboundNotConfigured": "A bejövő levelezés nincs beállítva. Kérje meg a rendszergazdát a bejövő levelek domainjének beállítására.",
+    "invalidDeliveryArchive": "Válasszon olvasható e-Doręczenia ZIP-fájlt egyetlen PPSA-E üzenettel PDF-ben, legfeljebb {size, number} MB méretben és {entries, number} bejegyzéssel.",
     "markHandled": "Megjelölés elintézettként",
     "markNew": "Megjelölés újként",
     "noAddress": "Nincs aktív e-mail-cím.",
@@ -136,6 +142,10 @@
     "bcc": "Titkos másolat",
     "bodyTitle": "E-mail törzse",
     "cc": "Másolat",
+    "filingInvalid": "Az e-mail nem került be a levelezésbe, mert nem lehetett beolvasni.",
+    "filingLimit": "Az e-mail mérete vagy a címzettek száma meghaladja a levelezésben megengedett határt.",
+    "filingNoSender": "Az e-mail nem került be a levelezésbe, mert nincs feladója.",
+    "filingUnauthorized": "Az e-mail nem került be a levelezésbe, mert nem sikerült ellenőrizni a feltöltő jogosultságát.",
     "from": "Feladó",
     "hideQuotedHistory": "Korábbi üzenetek elrejtése",
     "hideSignature": "Aláírás elrejtése",
@@ -342,7 +352,6 @@
         "warn": "Rákérdezés, ha mások is megnyithatják az ügyet"
       },
       "description": "A tagok saját Microsoft-fiókjukat csatlakoztatják, és fájlokat importálnak az ügyekbe. A stella csak azt olvassa, amit az adott tag meg tud nyitni a Microsoft 365-ben.",
-      "disableConfirm": "Kikapcsolás",
       "disableDescription": "Minden tag Microsoft-kapcsolata megszűnik, és a tárolt bejelentkezésük törlődik. A már importált dokumentumok az ügyeikben maradnak. A tagoknak újra csatlakozniuk kell, ha visszakapcsolja a funkciót.",
       "disableInputLabel": "A kikapcsoláshoz írja be: {confirmation}",
       "disableTitle": "Kikapcsolja a SharePointot és a OneDrive-ot?",
@@ -710,9 +719,11 @@
     "duplicateMatter": "Ügy másolása",
     "duplicateMatterDescription": "Másolni fogja az ügyet, annak nevét, ügyfelét, csapattagjait, feleit és nézeteit.",
     "duplicateMatterWithContentDescription": "Másolni fogja az ügyet, annak nevét, ügyfelét, csapattagjait, feleit, nézeteit és tartalmát.",
+    "duplicateUnconfirmed": "Lehet, hogy az ügy másolása még tart. Mielőtt újra másolná, néhány perc múlva nézze meg az ügyek listáját.",
     "duplicateWithContent": "Másolás tartalommal",
     "duplicatingRow": "Sor másolása…",
     "duplicatingWorkspace": "Ügy másolása folyamatban",
+    "duplicatingWorkspaceDescription": "Sok fájlt tartalmazó ügynél ez több percig is tarthat. Közben tovább dolgozhat.",
     "emptyArchivedMatters": "Nincsenek archivált ügyek",
     "emptyDocuments": {
       "description": "Töltsön fel dokumentumokat a táblázatok kinyeréséhez, a dokumentumok rendszerezéséhez, a böngészőn belüli szerkesztéshez és az ügyön belüli kereséshez.",
@@ -980,6 +991,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# törölhető üres mappa} other {# törölhető üres mappa}}",
       "expandFolder": "Mappa kibontása",
       "failed": "A rendezés sikertelen",
+      "foldersKept": "A már nem üres mappák megmaradtak: {folders}",
       "generateAi": "AI-javaslatok generálása",
       "generating": "AI-javaslatok generálása…",
       "instructionsEmpty": "Nincs egyedi utasítás",
@@ -1497,6 +1509,7 @@
       "exportDocxPlain": "DOCX exportálása (egyszerű táblázat)",
       "exportDocxTemplate": "DOCX exportálása sablonból…",
       "exportFailed": "Az exportálás sikertelen",
+      "exportRowsChanged": "A sorok exportálás közben megváltoztak. Frissítse a nézetet, és próbálja újra.",
       "exportTable": "Táblázat exportálása",
       "exportXlsx": "XLSX exportálása",
       "filter": "Szűrés",

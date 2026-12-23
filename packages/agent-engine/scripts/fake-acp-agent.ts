@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
+import { listedStellaTools } from "./fake-stella-tools";
+import { FAKE_STELLA_SERVER } from "./fake-stella-turn";
 
 /**
  * A stand-in for an Agent Client Protocol agent that replays a handwritten
@@ -44,6 +46,8 @@ type Step =
   | { permission: Record<string, unknown>; wait?: false; sessionId?: string }
   | { awaitResponse: true }
   | { expectNotification: string }
+  /** Call every tool of the stella server `session/new` registered. */
+  | { callStellaTools: true }
   | { raw: string }
   | { stderr: string }
   | { sleep: number }
@@ -482,6 +486,37 @@ const FAKE_ACP_SCENARIOS = {
         status: "failed",
       },
     },
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  /** Two steps that may be any MCP tool, then a command. */
+  unnamed_permission: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    ...[
+      { toolCallId: "call-no-kind", title: "Save the document" },
+      { toolCallId: "call-other", title: "Save the document", kind: "other" },
+      ...["save_document", "Edit a.md"].map((title, index) => ({
+        toolCallId: index === 0 ? "call-tool-name" : "call-edit",
+        title,
+        kind: "edit",
+        locations: [{ path: "a.md" }],
+      })),
+      {
+        toolCallId: "call-command",
+        title: "rm -rf build",
+        kind: "execute",
+      },
+    ].map((toolCall) => ({
+      permission: { toolCall, options: PERMISSION_OPTIONS },
+    })),
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  every_stella_tool: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    { callStellaTools: true },
     endTurn(),
     { expectNotification: "never" },
   ],
@@ -1013,6 +1048,89 @@ export type FakeAcpScenario = keyof typeof FAKE_ACP_SCENARIOS;
 const isScenario = (name: string): name is FakeAcpScenario =>
   Object.hasOwn(FAKE_ACP_SCENARIOS, name);
 
+const HttpServersSchema = v.object({
+  mcpServers: v.array(
+    v.object({
+      name: v.string(),
+      url: v.string(),
+      headers: v.array(v.object({ name: v.string(), value: v.string() })),
+    }),
+  ),
+});
+
+const PermissionAnswerSchema = v.object({
+  result: v.object({
+    outcome: v.object({
+      outcome: v.string(),
+      optionId: v.optional(v.string()),
+    }),
+  }),
+});
+
+type PlayStellaToolsOptions = {
+  /** The `session/new` params, which name the MCP servers. */
+  session: unknown;
+  write: (message: object) => void;
+  takeResponse: () => Promise<unknown>;
+  log: (entry: object) => void;
+};
+
+/** The `callStellaTools` step: the agent asks before every MCP tool. */
+const playStellaTools = async ({
+  session,
+  write,
+  takeResponse,
+  log,
+}: PlayStellaToolsOptions) => {
+  const server = v
+    .parse(HttpServersSchema, session)
+    .mcpServers.find(({ name }) => name === FAKE_STELLA_SERVER);
+  const bearer = server?.headers.at(0)?.value ?? "";
+  const tools = await listedStellaTools(
+    server && { url: server.url, token: bearer.slice("Bearer ".length) },
+  );
+  for (const tool of tools) {
+    const toolCall = {
+      toolCallId: `main-${tool.name}`,
+      title: `Running mcp_${FAKE_STELLA_SERVER}_${tool.name}`,
+      kind: "other",
+      rawInput: tool.arguments,
+    };
+    const update = (fields: object) => {
+      write({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: { sessionId: FAKE_ACP_SESSION, update: fields },
+      });
+    };
+    update({ sessionUpdate: "tool_call", ...toolCall, status: "pending" });
+    write({
+      jsonrpc: "2.0",
+      id: `ask-${tool.name}`,
+      method: "session/request_permission",
+      params: {
+        sessionId: FAKE_ACP_SESSION,
+        toolCall,
+        options: PERMISSION_OPTIONS,
+      },
+    });
+    // await-in-loop: the agent waits for each answer.
+    const { outcome } = v.parse(
+      PermissionAnswerSchema,
+      await takeResponse(),
+    ).result;
+    const runs = outcome.optionId === "allow";
+    if (runs) {
+      log({ ran: { agent: "main", tool: tool.name } });
+    }
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: toolCall.toolCallId,
+      status: runs ? "completed" : "failed",
+    });
+  }
+};
+
 const run = async (scenario: FakeAcpScenario) => {
   const log = fakeHarnessLog();
   log({ startup: { cwd: process.cwd(), env: { ...process.env } } });
@@ -1039,6 +1157,7 @@ const run = async (scenario: FakeAcpScenario) => {
         .replaceAll("UNREADABLE", () => unreadable),
     );
   let permissions = 0;
+  let session: unknown = undefined;
   const steps: readonly Step[] = FAKE_ACP_SCENARIOS[scenario];
   for (const step of steps) {
     if ("expect" in step) {
@@ -1047,6 +1166,9 @@ const run = async (scenario: FakeAcpScenario) => {
         return;
       }
       const id = message.id ?? panic("A request without an id");
+      if (step.expect === "session/new") {
+        session = message.params;
+      }
       if (step.hold !== undefined) {
         held.set(step.hold, id);
         continue;
@@ -1099,6 +1221,13 @@ const run = async (scenario: FakeAcpScenario) => {
       ) {
         return;
       }
+    } else if ("callStellaTools" in step) {
+      await playStellaTools({
+        session,
+        write: peer.write,
+        takeResponse: async () => await peer.take("response"),
+        log,
+      });
     } else if ("raw" in step) {
       process.stdout.write(`${step.raw}\n`);
     } else if ("stderr" in step) {

@@ -1,12 +1,7 @@
-import {
-  hashKey,
-  infiniteQueryOptions,
-  type QueryClient,
-  queryOptions,
-} from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
+import { RESOURCE_TYPE, type SkillState } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -68,8 +63,6 @@ type ClausesListKey = {
   limit?: number | undefined;
 };
 
-const FILL_DISCOVER_SEGMENT = "fill-discover";
-
 const PLAYBOOK_DETAIL_KEY_SEGMENT = "detail";
 
 // An organization's Knowledge rows sit under one audience + org prefix, so no
@@ -104,6 +97,65 @@ export const knowledgeKeys = {
       ...knowledgeKeys.skills.user(organizationId, userId),
       skillId,
       "detail",
+    ],
+    // Under `all`, so saving a skill from a chat refreshes its build too.
+    builds: (organizationId: string, userId: string) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      "builds",
+    ],
+    build: (organizationId: string, userId: string, threadId: string) => [
+      ...knowledgeKeys.skills.builds(organizationId, userId),
+      threadId,
+    ],
+    // Apart from the skill itself: a running test is read again and again,
+    // and saving the skill changes no test.
+    blindTests: (organizationId: string, userId: string) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      "blind-tests",
+    ],
+    blindTestLists: (organizationId: string, userId: string) => [
+      ...knowledgeKeys.skills.blindTests(organizationId, userId),
+      "of-skill",
+    ],
+    blindTestsOf: (organizationId: string, userId: string, skillId: string) => [
+      ...knowledgeKeys.skills.blindTestLists(organizationId, userId),
+      skillId,
+    ],
+    blindTest: (organizationId: string, userId: string, testId: string) => [
+      ...knowledgeKeys.skills.blindTests(organizationId, userId),
+      "test",
+      testId,
+    ],
+    citationCheck: (
+      organizationId: string,
+      userId: string,
+      skillId: string,
+    ) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      skillId,
+      "citation-check",
+    ],
+    // Under `detail`, so whatever refreshes the skill refreshes both.
+    published: (organizationId: string, userId: string, skillId: string) => [
+      ...knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      "published",
+    ],
+    review: (organizationId: string, userId: string, skillId: string) => [
+      ...knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      "review",
+    ],
+    /** A text under review, named by its version: nothing refreshes it. */
+    reviewedFile: (
+      organizationId: string,
+      userId: string,
+      skillId: string,
+      file: { key: string; version: string },
+    ) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      skillId,
+      "reviewed-files",
+      file.key,
+      file.version,
     ],
     monitor: (
       organizationId: string,
@@ -192,37 +244,38 @@ export const knowledgeKeys = {
       "clauses",
     ],
     // Resolved plain text of each linked clause slot, for the Fill subtab's
-    // live in-document preview. Nested under the `clauses` key so invalidating
-    // the clause links (both edit sites do) prefix-matches and refreshes the
-    // preview text; keeping it a sibling would leave the preview stale.
+    // live in-document preview.
     clausePreview: (organizationId: string, templateId: string) => [
-      ...knowledgeKeys.templates.clauses(organizationId, templateId),
-      "preview",
+      ...knowledgeKeys.templates.all(organizationId),
+      templateId,
+      "clause-preview",
     ],
     check: (organizationId: string, templateId: string) => [
       ...knowledgeKeys.templates.all(organizationId),
       templateId,
       "check",
     ],
-    docxBuffer: (organizationId: string, templateId: string) => [
+    docxBuffer: (
+      organizationId: string,
+      templateId: string,
+      sha256: string,
+    ) => [
       ...knowledgeKeys.templates.all(organizationId),
       templateId,
       "docx-buffer",
+      sha256,
     ],
-    // Server re-discovered fill schema for the saved document. Nested under
-    // `detail` (the document reference it depends on), keyed on the stable
-    // template and clause/link stamps: the presigned URL rotates on detail refetch and
-    // must not be part of the cache identity.
-    fillDiscoverRoot: (organizationId: string, templateId: string) => [
-      ...knowledgeKeys.templates.detail(organizationId, templateId),
-      FILL_DISCOVER_SEGMENT,
-    ],
+    // Server re-discovered fill schema for the saved document, keyed on the
+    // stable template and clause/link stamps: the presigned URL rotates on
+    // detail refetch and must not be part of the cache identity.
     fillDiscover: (
       organizationId: string,
       templateId: string,
       sourceStamp: string,
     ) => [
-      ...knowledgeKeys.templates.fillDiscoverRoot(organizationId, templateId),
+      ...knowledgeKeys.templates.all(organizationId),
+      templateId,
+      "fill-discover",
       sourceStamp,
     ],
     // What the decision model makes of the values entered so far. `valuesHash`
@@ -352,109 +405,124 @@ export const knowledgeKeys = {
   },
 };
 
-/**
- * Whether a key is a `templates.fillDiscover` entry. The template editor
- * invalidates the templates subtree while excluding this one (it must refetch
- * only after the new detail lands), and reads the marker the factory appends
- * rather than restating it.
- */
-export const isTemplateFillDiscoverKey = (
-  queryKey: readonly unknown[],
-): boolean => queryKey.at(-2) === FILL_DISCOVER_SEGMENT;
-
 // ── Template queries ────────────────────────────────
 
 export const templatesOptions = (
   organizationId: string,
   categoryId?: string | null,
 ) =>
-  infiniteQueryOptions({
-    queryKey: knowledgeKeys.templates.list(organizationId, {
-      categoryId: categoryId ?? null,
-      limit: TEMPLATES_PAGE_SIZE,
-    }),
-    queryFn: async ({ pageParam, signal }) => {
-      const query: {
-        categoryId?: SafeId<"templateCategory"> | "uncategorized";
-        limit: number;
-        cursor?: string;
-      } = { limit: TEMPLATES_PAGE_SIZE };
-      if (categoryId === "uncategorized") {
-        query.categoryId = "uncategorized";
-      } else if (categoryId) {
-        query.categoryId = toSafeId<"templateCategory">(categoryId);
-      }
-      if (pageParam !== "") {
-        query.cursor = pageParam;
-      }
-      const response = await api.templates.get({
-        query,
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: knowledgeKeys.templates.list(organizationId, {
+        categoryId: categoryId ?? null,
+        limit: TEMPLATES_PAGE_SIZE,
+      }),
+      queryFn: async ({ pageParam, signal }) => {
+        const query: {
+          categoryId?: SafeId<"templateCategory"> | "uncategorized";
+          limit: number;
+          cursor?: string;
+        } = { limit: TEMPLATES_PAGE_SIZE };
+        if (categoryId === "uncategorized") {
+          query.categoryId = "uncategorized";
+        } else if (categoryId) {
+          query.categoryId = toSafeId<"templateCategory">(categoryId);
+        }
+        if (pageParam !== "") {
+          query.cursor = pageParam;
+        }
+        const response = await api.templates.get({
+          query,
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: "",
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.TEMPLATE],
+      scope: { type: "organization", organizationId },
     },
-    initialPageParam: "",
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export const templateDetailOptions = (
   organizationId: string,
   templateId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.templates.detail(organizationId, templateId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .templates({ templateId: toSafeId<"template">(templateId) })
-        .get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.templates.detail(organizationId, templateId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .templates({ templateId: toSafeId<"template">(templateId) })
+          .get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      // A template id that is not this org's never becomes one: fail the 404
+      // straight away so a stale `?template=` link falls back to the list
+      // instead of retrying through the default backoff first.
+      retry: shouldRetryAPIRequest,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.TEMPLATE],
+      scope: { type: "organization", organizationId },
     },
-    // A template id that is not this org's never becomes one: fail the 404
-    // straight away so a stale `?template=` link falls back to the list
-    // instead of retrying through the default backoff first.
-    retry: shouldRetryAPIRequest,
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export const templatePreviewOptions = (
   organizationId: string,
   templateId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.templates.preview(organizationId, templateId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .templates({ templateId: toSafeId<"template">(templateId) })
-        .preview.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.templates.preview(organizationId, templateId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .templates({ templateId: toSafeId<"template">(templateId) })
+          .preview.get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.TEMPLATE_VERSION],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Fetches the template's source .docx bytes via the expiring delivery URL
 // from templateDetailOptions, for a full-fidelity Folio preview. Keyed on the
-// template so the cache survives delivery URL rotation and
-// is cleared by templates-subtree invalidation on update.
+// file's hash: a rotated URL finds the bytes already read, and a saved
+// document is a new entry, so the bytes of an earlier version never stand in.
 export const templateDocxBufferOptions = (
   organizationId: string,
   templateId: string,
-  downloadUrl: string,
+  { downloadUrl, sha256 }: { downloadUrl: string; sha256: string },
 ) =>
-  // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- the delivery URL rotates; keep the cache keyed on the stable template id.
-  queryOptions({
-    queryKey: knowledgeKeys.templates.docxBuffer(organizationId, templateId),
-    queryFn: async ({ signal }) =>
-      await fetchStorageArrayBuffer(downloadUrl, {
-        signal,
-        purpose: "display",
-        deadlineMs: 15_000,
-      }),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  resourceQueryOptions(
+    // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- the delivery URL rotates; the hash identifies the bytes it serves.
+    queryOptions({
+      queryKey: knowledgeKeys.templates.docxBuffer(
+        organizationId,
+        templateId,
+        sha256,
+      ),
+      queryFn: async ({ signal }) =>
+        await fetchStorageArrayBuffer(downloadUrl, {
+          signal,
+          purpose: "display",
+          deadlineMs: 15_000,
+        }),
+      staleTime: Infinity,
+    }),
+    { type: "independent" },
+  );
 
 // Re-parses a *saved* template's stored .docx server-side to recover the
 // fillable field schema (the same merge the fill endpoint applies, so
@@ -483,35 +551,46 @@ export const templateFillDiscoverOptions = ({
   key,
   context,
 }: TemplateFillDiscoverOptionsInput) =>
-  // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- presignedUrl/fileName are runtime-only context; source stamps identify stored content; signed URL rotation must not evict discovery.
-  queryOptions({
-    queryKey: knowledgeKeys.templates.fillDiscover(
-      key.organizationId,
-      key.templateId,
-      key.sourceStamp,
-    ),
-    queryFn: async ({ signal }) => {
-      if (
-        context.presignedUrl === undefined ||
-        context.fileName === undefined
-      ) {
-        panic("template fill: saved template document is unavailable");
-      }
-      const response = await api.templates.discover.post(
-        { templateId: toSafeId<"template">(key.templateId) },
-        { fetch: { signal } },
-      );
-      if (response.error) {
-        throw toAPIError(response.error);
-      }
-      if (response.data instanceof Response) {
-        panic("template fill: discover returned a raw response");
-      }
-      return response.data;
+  resourceQueryOptions(
+    // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- presignedUrl/fileName are runtime-only context; source stamps identify stored content; signed URL rotation must not evict discovery.
+    queryOptions({
+      queryKey: knowledgeKeys.templates.fillDiscover(
+        key.organizationId,
+        key.templateId,
+        key.sourceStamp,
+      ),
+      queryFn: async ({ signal }) => {
+        if (
+          context.presignedUrl === undefined ||
+          context.fileName === undefined
+        ) {
+          panic("template fill: saved template document is unavailable");
+        }
+        const response = await api.templates.discover.post(
+          { templateId: toSafeId<"template">(key.templateId) },
+          { fetch: { signal } },
+        );
+        if (response.error) {
+          throw toAPIError(response.error);
+        }
+        if (response.data instanceof Response) {
+          panic("template fill: discover returned a raw response");
+        }
+        return response.data;
+      },
+      enabled:
+        context.presignedUrl !== undefined && context.fileName !== undefined,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.TEMPLATE_VERSION,
+        RESOURCE_TYPE.TEMPLATE_CLAUSE,
+        RESOURCE_TYPE.CLAUSE_VARIANT,
+        RESOURCE_TYPE.CLAUSE_VERSION,
+      ],
+      scope: { type: "organization", organizationId: key.organizationId },
     },
-    enabled:
-      context.presignedUrl !== undefined && context.fileName !== undefined,
-  });
+  );
 
 const TEMPLATE_VERSIONS_PAGE_SIZE = 20;
 
@@ -519,46 +598,64 @@ export const templateVersionsOptions = (
   organizationId: string,
   templateId: string,
 ) =>
-  infiniteQueryOptions({
-    queryKey: knowledgeKeys.templates.versions(organizationId, templateId),
-    queryFn: async ({ pageParam, signal }) => {
-      const query: { limit: number; cursor?: string } = {
-        limit: TEMPLATE_VERSIONS_PAGE_SIZE,
-      };
-      if (pageParam !== "") {
-        query.cursor = pageParam;
-      }
-      const response = await api
-        .templates({ templateId: toSafeId<"template">(templateId) })
-        .versions.get({ query, fetch: { signal } });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: knowledgeKeys.templates.versions(organizationId, templateId),
+      queryFn: async ({ pageParam, signal }) => {
+        const query: { limit: number; cursor?: string } = {
+          limit: TEMPLATE_VERSIONS_PAGE_SIZE,
+        };
+        if (pageParam !== "") {
+          query.cursor = pageParam;
+        }
+        const response = await api
+          .templates({ templateId: toSafeId<"template">(templateId) })
+          .versions.get({ query, fetch: { signal } });
 
-      const page = unwrapApiResponse(response);
-      if (!("items" in page)) {
-        // 404 body shape; the error channel already covers real 404s.
-        throw new APIError({ status: 404, message: "Template not found" });
-      }
-      return page;
+        const page = unwrapApiResponse(response);
+        if (!("items" in page)) {
+          // 404 body shape; the error channel already covers real 404s.
+          throw new APIError({ status: 404, message: "Template not found" });
+        }
+        return page;
+      },
+      initialPageParam: "",
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.TEMPLATE_VERSION],
+      scope: { type: "organization", organizationId },
     },
-    initialPageParam: "",
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export const templateClausesOptions = (
   organizationId: string,
   templateId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.templates.clauses(organizationId, templateId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .templates({ templateId: toSafeId<"template">(templateId) })
-        .clauses.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.templates.clauses(organizationId, templateId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .templates({ templateId: toSafeId<"template">(templateId) })
+          .clauses.get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      // A link shows the clause's title and versions, never its working text:
+      // a rename changes the links, a deletion the versions.
+      resources: [
+        RESOURCE_TYPE.TEMPLATE_CLAUSE,
+        RESOURCE_TYPE.CLAUSE_VARIANT,
+        RESOURCE_TYPE.CLAUSE_VERSION,
+      ],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Resolved plain text for each linked clause slot (slotName -> text). The
 // Fill subtab merges this into its preview values map so linked clause slots
@@ -567,17 +664,31 @@ export const templateClausePreviewOptions = (
   organizationId: string,
   templateId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.templates.clausePreview(organizationId, templateId),
-    queryFn: async ({ signal }) => {
-      const response = await api.clauses["template-slot-preview"]({
-        templateId: toSafeId<"template">(templateId),
-      }).get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.templates.clausePreview(
+        organizationId,
+        templateId,
+      ),
+      queryFn: async ({ signal }) => {
+        const response = await api.clauses["template-slot-preview"]({
+          templateId: toSafeId<"template">(templateId),
+        }).get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.TEMPLATE_VERSION,
+        RESOURCE_TYPE.TEMPLATE_CLAUSE,
+        RESOURCE_TYPE.CLAUSE_VARIANT,
+        RESOURCE_TYPE.CLAUSE_VERSION,
+      ],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Pre-flight validation findings. No staleTime: the author typically edits
 // the template and re-opens the check, so each mount refetches.
@@ -585,60 +696,89 @@ export const templateCheckOptions = (
   organizationId: string,
   templateId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.templates.check(organizationId, templateId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .templates({ templateId: toSafeId<"template">(templateId) })
-        .check.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.templates.check(organizationId, templateId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .templates({ templateId: toSafeId<"template">(templateId) })
+          .check.get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.TEMPLATE_VERSION,
+        RESOURCE_TYPE.TEMPLATE_CLAUSE,
+        RESOURCE_TYPE.CLAUSE_VARIANT,
+        RESOURCE_TYPE.CLAUSE_VERSION,
+      ],
+      scope: { type: "organization", organizationId },
     },
-  });
+  );
 
 // ── Recipe queries ──────────────────────────────────
 
 // The full org-wide recipe set: bounded server-side, no pagination.
 export const templateRecipesOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.templateRecipes.all(organizationId),
-    queryFn: async ({ signal }) => {
-      const response = await api["template-recipes"].get({
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.templateRecipes.all(organizationId),
+      queryFn: async ({ signal }) => {
+        const response = await api["template-recipes"].get({
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.TEMPLATE_RECIPE],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // ── Category queries ────────────────────────────────
 
 export const templateCategoriesOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.templateCategories.all(organizationId),
-    queryFn: async ({ signal }) => {
-      const response = await api["template-categories"].get({
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.templateCategories.all(organizationId),
+      queryFn: async ({ signal }) => {
+        const response = await api["template-categories"].get({
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.TEMPLATE_CATEGORY],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export const clauseCategoriesOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.clauseCategories.all(organizationId),
-    queryFn: async ({ signal }) => {
-      const response = await api["clause-categories"].get({
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.clauseCategories.all(organizationId),
+      queryFn: async ({ signal }) => {
+        const response = await api["clause-categories"].get({
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CLAUSE_CATEGORY],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // ── Clause queries ──────────────────────────────────
 
@@ -646,35 +786,41 @@ export const clausesOptions = (
   organizationId: string,
   params: ClausesListKey,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.clauses.list(organizationId, params),
-    queryFn: async ({ signal }) => {
-      const query: {
-        categoryId?: SafeId<"clauseCategory">;
-        uncategorized?: boolean;
-        q?: string;
-        limit?: number;
-      } = { limit: params.limit ?? 50 };
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.clauses.list(organizationId, params),
+      queryFn: async ({ signal }) => {
+        const query: {
+          categoryId?: SafeId<"clauseCategory">;
+          uncategorized?: boolean;
+          q?: string;
+          limit?: number;
+        } = { limit: params.limit ?? 50 };
 
-      if (params.categoryId === "uncategorized") {
-        query.uncategorized = true;
-      } else if (params.categoryId) {
-        query.categoryId = toSafeId<"clauseCategory">(params.categoryId);
-      }
+        if (params.categoryId === "uncategorized") {
+          query.uncategorized = true;
+        } else if (params.categoryId) {
+          query.categoryId = toSafeId<"clauseCategory">(params.categoryId);
+        }
 
-      if (params.search) {
-        query.q = params.search;
-      }
+        if (params.search) {
+          query.q = params.search;
+        }
 
-      const response = await api.clauses.get({
-        query,
-        fetch: { signal },
-      });
+        const response = await api.clauses.get({
+          query,
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CLAUSE],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 /** How many clauses one page of the clauses page's list holds. */
 const CLAUSE_LIST_PAGE_LIMIT = 50;
@@ -726,17 +872,28 @@ export const clauseListOptions = (
   );
 
 export const clauseDetailOptions = (organizationId: string, clauseId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.clauses.detail(organizationId, clauseId),
-    queryFn: async ({ signal }) => {
-      const response = await api.clauses({ clauseId }).get({
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.clauses.detail(organizationId, clauseId),
+      queryFn: async ({ signal }) => {
+        const response = await api.clauses({ clauseId }).get({
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.CLAUSE,
+        RESOURCE_TYPE.CLAUSE_VARIANT,
+        RESOURCE_TYPE.CLAUSE_VERSION,
+      ],
+      scope: { type: "organization", organizationId },
+      keptCurrentBy: ["saveClauseBody", "deleteClause"],
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // ── Playbook queries ────────────────────────────────
 
@@ -786,15 +943,21 @@ export const recentPlaybooksOptions = (
 // in the editor. Root-scoped API (keyed off the active org); keyed by org so a
 // switch doesn't serve a stale taxonomy.
 export const documentTypesOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.documentTypes.all(organizationId),
-    queryFn: async ({ signal }) => {
-      const response = await api["document-types"].get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.documentTypes.all(organizationId),
+      queryFn: async ({ signal }) => {
+        const response = await api["document-types"].get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.DOCUMENT_TYPE],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Ready-made starter playbooks (NDA, DPA, MSA) a user can instantiate into
 // their org in one click. Minimal metadata only — the gallery does not need
@@ -949,40 +1112,82 @@ export const chatUnavailableSkillsOptions = (
   userId: string,
   chat?: ChatSkillAvailabilityQuery,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.chatUnavailable(
-      organizationId,
-      userId,
-      chat,
-    ),
-    queryFn: async ({ signal }) =>
-      await invokeAppOnlyWrite("chat.skill-availability.read", async () => {
-        const response = await api.chat["skill-availability"].post(chat ?? {}, {
-          fetch: { signal },
-        });
-        return unwrapApiResponse(response);
-      }),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.chatUnavailable(
+        organizationId,
+        userId,
+        chat,
+      ),
+      queryFn: async ({ signal }) =>
+        await invokeAppOnlyWrite("chat.skill-availability.read", async () => {
+          const response = await api.chat["skill-availability"].post(
+            chat ?? {},
+            { fetch: { signal } },
+          );
+          return unwrapApiResponse(response);
+        }),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.MCP_CONNECTOR],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
+/**
+ * One skill with its files. `draft` is the skill as its editors see it: with
+ * the unpublished changes, or as published when there are none. Read through
+ * `useSkillView` where it matters which of the two a person is shown.
+ */
 export const skillDetailOptions = (
   organizationId: string,
   userId: string,
   skillId: string,
+  state: SkillState = "draft",
 ) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      queryKey:
+        state === "draft"
+          ? knowledgeKeys.skills.detail(organizationId, userId, skillId)
+          : knowledgeKeys.skills.published(organizationId, userId, skillId),
       queryFn: async ({ signal }) => {
         const response = await api
           .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-          .get({ fetch: { signal } });
+          .get({ query: { state }, fetch: { signal } });
         return unwrapApiResponse(response);
       },
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     {
       // The detail carries the skill and its files.
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      ],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
+
+/** What publishing a skill would change, without the texts of its files. */
+export const skillReviewOptions = (
+  organizationId: string,
+  userId: string,
+  skillId: string,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.review(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .draft.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
       resources: [
         RESOURCE_TYPE.AGENT_SKILL,
         RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
@@ -1030,16 +1235,25 @@ export const skillRevisionsOptions = (
   userId: string,
   skillId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.revisions(organizationId, userId, skillId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .revisions.get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.revisions(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .revisions.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_REVISION,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // One recorded revision in full. `revisionId` is null while the history menu
 // has no selection, which disables the query instead of fetching.
@@ -1049,26 +1263,35 @@ export const skillRevisionOptions = (
   skillId: string,
   revisionId: string | null,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.revision(
-      organizationId,
-      userId,
-      skillId,
-      revisionId,
-    ),
-    queryFn: async ({ signal }) => {
-      if (revisionId === null) {
-        panic("skill revision: query ran without a selected revision");
-      }
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .revisions({ revisionId: toSafeId<"agentSkillRevision">(revisionId) })
-        .get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.revision(
+        organizationId,
+        userId,
+        skillId,
+        revisionId,
+      ),
+      queryFn: async ({ signal }) => {
+        if (revisionId === null) {
+          panic("skill revision: query ran without a selected revision");
+        }
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .revisions({ revisionId: toSafeId<"agentSkillRevision">(revisionId) })
+          .get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      enabled: revisionId !== null,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_REVISION,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    enabled: revisionId !== null,
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Every proposal raised against the skill, newest first and without bodies.
 // Unfiltered: the toolbar counts the open ones and renders the decided ones
@@ -1078,16 +1301,25 @@ export const skillProposalsOptions = (
   userId: string,
   skillId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.proposals(organizationId, userId, skillId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .proposals.get({ query: {}, fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.proposals(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .proposals.get({ query: {}, fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // One proposal with its body and the body of the revision it branched from.
 // `proposalId` is null while no proposal is open, which disables the query.
@@ -1097,28 +1329,37 @@ export const skillProposalOptions = (
   skillId: string,
   proposalId: string | null,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.proposal(
-      organizationId,
-      userId,
-      skillId,
-      proposalId,
-    ),
-    queryFn: async ({ signal }) => {
-      if (proposalId === null) {
-        panic("skill proposal: query ran without an open proposal");
-      }
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .proposals({
-          proposalId: toSafeId<"agentSkillProposal">(proposalId),
-        })
-        .get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.proposal(
+        organizationId,
+        userId,
+        skillId,
+        proposalId,
+      ),
+      queryFn: async ({ signal }) => {
+        if (proposalId === null) {
+          panic("skill proposal: query ran without an open proposal");
+        }
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .proposals({
+            proposalId: toSafeId<"agentSkillProposal">(proposalId),
+          })
+          .get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      enabled: proposalId !== null,
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      ],
+      scope: { type: "organization", organizationId, userId },
     },
-    enabled: proposalId !== null,
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Every comment anchored to the skill, across its revisions and proposals.
 // No staleTime: the review view is opened to act on comments, so each mount
@@ -1128,15 +1369,21 @@ export const skillCommentsOptions = (
   userId: string,
   skillId: string,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.comments(organizationId, userId, skillId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-        .comments.get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.comments(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .comments.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.AGENT_SKILL_COMMENT],
+      scope: { type: "organization", organizationId, userId },
     },
-  });
+  );
 
 // ── MCP queries ─────────────────────────────────────
 
@@ -1179,61 +1426,6 @@ export const mcpConnectionsOptions = (organizationId: string, userId: string) =>
 export type McpConnectionsResponse = Awaited<
   ReturnType<NonNullable<ReturnType<typeof mcpConnectionsOptions>["queryFn"]>>
 >;
-
-/**
- * After any clause write (a rename, an edit, a new language or category, a
- * variant, a delete): every clause read goes stale, the library and the
- * list as much as the detail, whether or not the detail closes. A deleted
- * clause's own detail is left alone, so its open view does not refetch into
- * a 404 on its way out.
- */
-export const invalidateClauses = async (
-  queryClient: QueryClient,
-  organizationId: string,
-  { deleted }: { deleted?: string | undefined } = {},
-) => {
-  const deletedDetail =
-    deleted === undefined
-      ? null
-      : hashKey(knowledgeKeys.clauses.detail(organizationId, deleted));
-  await queryClient.invalidateQueries({
-    queryKey: knowledgeKeys.clauses.all(organizationId),
-    predicate: (query) =>
-      deletedDetail === null || hashKey(query.queryKey) !== deletedDetail,
-  });
-};
-
-/**
- * After a body save (each autosave among them): the detail reads again, and
- * the collections only go stale. The body is nothing a list draws, but the
- * save moves the clause's last change, which the library shows and orders
- * by; a list reads again when it is next shown or refreshed, not on every
- * keystroke's save while it is hidden.
- */
-export const invalidateClauseBody = async (
-  queryClient: QueryClient,
-  organizationId: string,
-  clauseId: string,
-) => {
-  await Promise.all([
-    queryClient.invalidateQueries({
-      queryKey: knowledgeKeys.clauses.detail(organizationId, clauseId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: knowledgeKeys.clauses.all(organizationId),
-      refetchType: "none",
-    }),
-  ]);
-};
-
-/** Clause publications and link edits refresh both schema discovery and slot previews. */
-export const invalidateTemplateClauseSources = async (
-  queryClient: QueryClient,
-  organizationId: string,
-) =>
-  await queryClient.invalidateQueries({
-    queryKey: knowledgeKeys.templates.all(organizationId),
-  });
 
 type ClauseSourceLink = {
   id: string;

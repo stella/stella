@@ -928,6 +928,44 @@ test("an .xml signature stored as plain text opens as the signature", async () =
   expect(mounted.getByText("Example court registry")).toBeTruthy();
 });
 
+test("e-Doręczenia XML shows the stated event alongside the unverified signature", async () => {
+  const tab = {
+    ...pdfTab,
+    id: toSafeId<"field">("field-edoreczenia"),
+    fileName: "dowod.xml",
+    mimeType: "application/xml",
+  };
+  const key = { fieldId: tab.id, workspaceId: tab.workspaceId };
+  const preview: SignaturePreviewData = {
+    type: "signature",
+    standard: "xades",
+    packaging: "enveloped",
+    signers: [],
+    statedFileNames: [],
+    signedFiles: [],
+    deliveryEvidence: {
+      evidenceId: "PL-receipt-004",
+      eventId: "http://uri.etsi.org/19522/Event/ConsignmentRejection",
+      eventTime: "2026-03-16T13:02:00+01:00",
+      messageId: "PL-message-005",
+    },
+    document: {
+      fileName: tab.fileName,
+      mimeType: tab.mimeType,
+      text: "Treść dowodu",
+    },
+  };
+  const mounted = renderFileTab(tab, (client) => {
+    client.setQueryData(signaturePreviewOptions(key).queryKey, preview);
+  });
+  expect(await mounted.findByText("PL-receipt-004")).toBeTruthy();
+  expect(mounted.getByText("PL-message-005")).toBeTruthy();
+  expect(mounted.getByText(/ConsignmentRejection/u)).toBeTruthy();
+  expect(mounted.getByText("2026-03-16T13:02:00+01:00")).toBeTruthy();
+  expect(mounted.getByText("Treść dowodu")).toBeTruthy();
+  expect(mounted.getByText(englishMessages.signedFile.unverified)).toBeTruthy();
+});
+
 test("an .xml file the server finds no signature in keeps its own viewer", async () => {
   const tab = {
     ...pdfTab,
@@ -1854,6 +1892,7 @@ function renderFileTab(
       currentVersionId: ENTITY_VERSION_ID,
       currentVersionCreatedAt: "2026-10-17T00:00:00.000Z",
       extractionFileFieldId: null,
+      emailFilingRefusal: null,
       currentVersionReference: null,
       fields: [
         {

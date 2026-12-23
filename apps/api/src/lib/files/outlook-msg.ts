@@ -378,9 +378,12 @@ const dataViewFor = (bytes: Uint8Array): DataView =>
   new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /** @throws {CompoundFileParseError} when the container is malformed or a limit is reached */
-export const parseOutlookMsg = (fileBuffer: ArrayBuffer): OutlookMsgEmail => {
+export const parseOutlookMsg = (
+  fileBuffer: ArrayBuffer,
+  streamBudget?: number,
+): OutlookMsgEmail => {
   const compoundFile = unwrapParse(
-    CompoundFile.parse(new Uint8Array(fileBuffer)),
+    CompoundFile.parse(new Uint8Array(fileBuffer), streamBudget),
   );
   const indexed = indexMsgStreams(compoundFile);
   const rootProperties = collectProperties(compoundFile, indexed.rootStreams);

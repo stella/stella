@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
 
-import { useQuery } from "@tanstack/react-query";
-import { useRouteContext } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DEFAULT_CHAT_ANON_ENTITY_LABELS } from "@stll/anonymize-chat";
+import { anonymizationTermKey } from "@stll/api-contract/anonymization-term";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -41,10 +41,12 @@ import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { normalizeOptionalArray } from "@/lib/arrays";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   ANONYMIZATION_FORM_ROW_CLASS,
   ANONYMIZATION_IMPORT_HINT_CLASS,
@@ -53,21 +55,20 @@ import {
   AnonymizationEntriesPending,
   AnonymizationEntryRow,
 } from "@/routes/_protected.settings/organization/-components/organization/anonymization-deny-list-card.pending";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
-import {
-  organizationAnonymizationBlacklistKeys,
-  organizationAnonymizationBlacklistOptions,
-} from "@/routes/_protected.settings/organization/-queries/anonymization-blacklist";
+import { organizationAnonymizationBlacklistOptions } from "@/routes/_protected.settings/organization/-queries/anonymization-blacklist";
 
 type OrgAnonymizationBlacklistEntry = {
   canonical: string;
   label: string;
   variants?: readonly string[];
-  enabled?: boolean;
 };
 
-type UpdateBlacklistVars = {
-  entries: readonly OrgAnonymizationBlacklistEntry[];
+type DenyListChange = {
+  add?: readonly OrgAnonymizationBlacklistEntry[];
+  /** Canonical forms of the terms to remove. */
+  remove?: readonly string[];
 };
 
 // Entity labels come from the pipeline package so the firm-wide
@@ -289,7 +290,7 @@ const dedupeByCanonical = (
 ): OrgAnonymizationBlacklistEntry[] => {
   const seen = new Map<string, OrgAnonymizationBlacklistEntry>();
   for (const entry of entries) {
-    const key = entry.canonical.toLocaleLowerCase();
+    const key = anonymizationTermKey(entry.canonical);
     if (!seen.has(key)) {
       seen.set(key, entry);
     }
@@ -297,43 +298,49 @@ const dedupeByCanonical = (
   return [...seen.values()];
 };
 
-export const AnonymizationDenyListCard = () => {
-  const t = useTranslations();
-  const canEdit = usePermissions({ organizationSettings: ["update"] });
-  const activeOrganizationId = useRouteContext({
-    from: "/_protected",
-    select: (ctx) => ctx.user.activeOrganizationId,
-  });
-  const blacklistQuery = useQuery(
-    organizationAnonymizationBlacklistOptions({
-      organizationId: activeOrganizationId,
-    }),
+/** The stored deny list and the one save that changes it. */
+const useDenyList = () => {
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const queryClient = useQueryClient();
+  const blacklistView = queryView(
+    useQuery(
+      organizationAnonymizationBlacklistOptions({
+        organizationId: activeOrganizationId,
+      }),
+    ),
   );
-  const blacklistView = queryView(blacklistQuery);
-  // Replace the org-wide deny list. Endpoint performs a full
-  // upsert: rows missing from the request are deleted, present
-  // rows are upserted (keyed on lowercased canonical). Callers
-  // therefore submit the full target list, not a delta.
+  // A change names only its own terms, so it never depends on how fresh the
+  // list on this page is.
   const updateMutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
       handlerId: "AnonymizationDenyListCard.updateMutation.useSettingsMutation",
     },
-    mutationFn: async ({ entries }: UpdateBlacklistVars) =>
-      unwrapApiResponse(
-        await api["organization-settings"]["anonymization-blacklist"].put({
-          entries: entries.map((entry) => ({
-            canonical: entry.canonical,
-            label: entry.label,
-            ...(entry.variants ? { variants: [...entry.variants] } : {}),
-            ...(entry.enabled !== undefined ? { enabled: entry.enabled } : {}),
-          })),
-        }),
-      ),
-    invalidate: organizationAnonymizationBlacklistKeys.byOrganization({
-      organizationId: activeOrganizationId,
+    mutationFn: resourceMutation({
+      mutation: "updateAnonymizationDenyList",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async ({ add = [], remove = [] }: DenyListChange) =>
+        unwrapApiResponse(
+          await api["organization-settings"]["anonymization-blacklist"].patch({
+            add: add.map(({ canonical, label, variants }) => ({
+              canonical,
+              label,
+              ...(variants ? { variants: [...variants] } : {}),
+            })),
+            remove: [...remove],
+          }),
+        ),
     }),
+    saveOrder: SETTINGS_SAVE_ORDER.anonymizationDenyList(activeOrganizationId),
   });
+  return { blacklistView, updateMutation };
+};
+
+export const AnonymizationDenyListCard = () => {
+  const t = useTranslations();
+  const canEdit = usePermissions({ organizationSettings: ["update"] });
+  const { blacklistView, updateMutation } = useDenyList();
 
   const [pendingCanonical, setPendingCanonical] = useState("");
   const [pendingLabel, setPendingLabel] = useState<LabelOption>(DEFAULT_LABEL);
@@ -344,24 +351,18 @@ export const AnonymizationDenyListCard = () => {
   const renderedEntries = normalizeOptionalArray(entries);
 
   const submitTerm = async () => {
-    if (!canEdit) {
+    if (!canEdit || updateMutation.isPending) {
       return;
     }
     const canonical = pendingCanonical.trim();
-    if (canonical.length === 0 || entries === undefined) {
+    if (canonical.length === 0) {
       return;
     }
-    const next = dedupeByCanonical([
-      ...entries.map((entry) => ({
-        canonical: entry.canonical,
-        label: entry.label,
-        variants: entry.variants,
-        enabled: entry.enabled,
-      })),
-      { canonical, label: pendingLabel },
-    ]);
     const saved = await Result.tryPromise({
-      try: async () => await updateMutation.mutateAsync({ entries: next }),
+      try: async () =>
+        await updateMutation.mutateAsync({
+          add: [{ canonical, label: pendingLabel }],
+        }),
       catch: (error) => error,
     });
     if (Result.isError(saved)) {
@@ -386,23 +387,12 @@ export const AnonymizationDenyListCard = () => {
   };
 
   const removeEntry = (canonical: string) => {
-    if (!canEdit || entries === undefined) {
+    if (!canEdit || updateMutation.isPending) {
       return;
     }
 
-    const next: OrgAnonymizationBlacklistEntry[] = [];
-    for (const entry of entries) {
-      if (entry.canonical !== canonical) {
-        next.push({
-          canonical: entry.canonical,
-          label: entry.label,
-          variants: entry.variants,
-          enabled: entry.enabled,
-        });
-      }
-    }
     updateMutation.mutate(
-      { entries: next },
+      { remove: [canonical] },
       {
         onSuccess: () => {
           setPendingDelete(null);
@@ -415,7 +405,7 @@ export const AnonymizationDenyListCard = () => {
   };
 
   const handleImportFile = async (file: File) => {
-    if (!canEdit || entries === undefined) {
+    if (!canEdit) {
       return;
     }
 
@@ -435,39 +425,29 @@ export const AnonymizationDenyListCard = () => {
       );
       return;
     }
-    const merged = dedupeByCanonical([
-      ...entries.map((entry) => ({
-        canonical: entry.canonical,
-        label: entry.label,
-        variants: entry.variants,
-        enabled: entry.enabled,
-      })),
-      ...parsed,
-    ]);
-    updateMutation.mutate(
-      { entries: merged },
-      {
-        onSuccess: () => {
-          stellaToast.add({
-            title: t("settings.organization.anonymization.importSuccessToast", {
-              count: parsed.length,
-            }),
-            type: "success",
-          });
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
-      },
-    );
+    const saved = await Result.tryPromise({
+      try: async () =>
+        await updateMutation.mutateAsync({ add: dedupeByCanonical(parsed) }),
+      catch: (error) => error,
+    });
+    if (Result.isError(saved)) {
+      notifyUserError(saved.error, t("errors.actionFailed"));
+      return;
+    }
+    stellaToast.add({
+      title: t("settings.organization.anonymization.importSuccessToast", {
+        count: saved.value.added,
+      }),
+      type: "success",
+    });
   };
 
   if (blacklistView.type === "error") {
     return <SettledQueryViewFeedback view={blacklistView} />;
   }
 
-  // While the list loads, the form stands ready (its writes wait on the
-  // list) and placeholder rows hold the list's place.
+  // While the list loads, the form already works and placeholder rows hold
+  // the list's place.
   const resolveAddDenyListTermDisabledReason = () => {
     if (!canEdit) {
       return t("errors.api.forbidden");
@@ -475,20 +455,7 @@ export const AnonymizationDenyListCard = () => {
     if (updateMutation.isPending) {
       return t("common.saving");
     }
-    if (entries === undefined) {
-      return t("common.loading");
-    }
     return t("common.enterTerm");
-  };
-
-  const resolveImportDisabledReason = () => {
-    if (!canEdit) {
-      return t("errors.api.forbidden");
-    }
-    if (updateMutation.isPending) {
-      return t("common.saving");
-    }
-    return t("common.loading");
   };
 
   return (
@@ -546,7 +513,6 @@ export const AnonymizationDenyListCard = () => {
               disabled={
                 !canEdit ||
                 pendingCanonical.trim().length === 0 ||
-                entries === undefined ||
                 updateMutation.isPending
               }
               disabledReason={resolveAddDenyListTermDisabledReason()}
@@ -555,10 +521,10 @@ export const AnonymizationDenyListCard = () => {
           </div>
           <div className={ANONYMIZATION_FORM_ROW_CLASS}>
             <Button
-              disabled={
-                !canEdit || entries === undefined || updateMutation.isPending
+              disabled={!canEdit || updateMutation.isPending}
+              disabledReason={
+                canEdit ? t("common.saving") : t("errors.api.forbidden")
               }
-              disabledReason={resolveImportDisabledReason()}
               onClick={() => {
                 openFilePicker({
                   accept:
@@ -683,7 +649,6 @@ const DeleteDenyListEntryDialog = ({
 type DenyListEntriesProps = {
   canEdit: boolean;
   entries: readonly {
-    id: string;
     canonical: string;
     label: string;
   }[];
@@ -741,7 +706,7 @@ const DenyListEntries = ({
               <BidiText>{entry.canonical}</BidiText>
             </TruncatedText>
           }
-          key={entry.id}
+          key={entry.canonical}
           label={
             isKnownLabel(entry.label)
               ? t(LABEL_TRANSLATION_KEY[entry.label])

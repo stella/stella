@@ -12,7 +12,9 @@ export const MARKETING_REPO_ROOT = path.resolve(
 export default defineConfig({
   reporter: playwrightEnv.ci
     ? [
-        ["dot"],
+        // A line per finished test: the dot reporter writes no newline until
+        // the run ends, and `bun --filter` holds an unfinished line back.
+        ["list"],
         [
           "json",
           {
@@ -28,6 +30,10 @@ export default defineConfig({
   // One test walks every capture in both themes, each first visit
   // paying a cold route compile; a full pass on the CI runner takes ~4 min.
   timeout: 600_000,
+  // Ends the run while the CI job still has time to print the failures and
+  // upload the traces: the three locales' own budgets add up to more than the
+  // job has.
+  globalTimeout: 720_000,
   expect: { timeout: 15_000 },
   snapshotPathTemplate: path.join(
     MARKETING_REPO_ROOT,
@@ -47,5 +53,9 @@ export default defineConfig({
     // leaving room for the one-time compile. Matches COLD_COMPILE_TIMEOUT in
     // the app specs.
     navigationTimeout: 60_000,
+    // Actions wait without a limit by default too, so a control that never
+    // appears would hold its test for the whole test budget. Captures act only
+    // on pages they have already waited for.
+    actionTimeout: 15_000,
   },
 });

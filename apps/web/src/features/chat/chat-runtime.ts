@@ -13,28 +13,37 @@ import * as v from "valibot";
 
 import { CHAT_SEND_MODE, isChatSendMode } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
+import { CHAT_TRANSPORT_ERROR_CODES } from "@stll/anonymize-chat/transport-error";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
 import type { ChatSendRequest } from "@stll/api-contract";
+import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
 import {
   isSameLocalRunQuestionPause,
   type LocalRunQuestionPause,
+  shownLocalRunAnswers,
 } from "@stll/api-contract/chat-local-run-question";
 import {
   type ChatLocalRunRequestAnswer,
   type ChatLocalRunRequestAnswerOutcome,
+  chatLocalRunRequestsOf,
+  isChatLocalRunRequestAnswerable,
   pendingLocalRunApprovalOf,
   pendingLocalRunQuestionOf,
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  answerRunTarget,
+  approvalModeWithin,
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
+  CHAT_LOCAL_RUN_REFUSAL,
   CHAT_LOCAL_RUN_STEER_EVENT,
-  CHAT_LOCAL_RUN_STEER_SOURCE,
+  CHAT_LOWEST_APPROVAL_CEILING,
+  CHAT_RUN_TARGET_KIND,
   chatLocalRunComputerEventSchema,
   type ChatLocalRunQuestionReply,
   type ChatLocalRunSteerEvent,
@@ -59,6 +68,7 @@ import {
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
+import { mayHaveReachedServer } from "@stll/api-contract/request-delivery";
 import {
   ChatReconnectError,
   createDurableChatTransport,
@@ -74,19 +84,23 @@ import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
 
+import { withSubagentRunParts } from "@/components/chat/chat-subagent-parts.logic";
 import type {
   ChatClientTools,
   PersistedChatMessage,
 } from "@/components/chat/chat-ui-tools";
 import {
   awaitsApprovalAnswer,
+  awaitsCardAnswer,
   getAwaitedAssistantMessageId,
   hasRunningToolCallInLatestAssistantMessage,
+  isApprovalPart,
   isChatClientRequestActive,
   openMemberWaitKeys,
 } from "@/components/chat/chat-ui-tools";
 import {
   browserTurnLevel,
+  forgetBrowserTurnLevels,
   recordBrowserTurnLevel,
 } from "@/features/chat/browser-control/browser-approval-state";
 import { createBrowserExtensionTool } from "@/features/chat/browser-control/browser-client-tool";
@@ -103,6 +117,13 @@ import {
   withCurrentChatMessages,
 } from "@/features/chat/chat-persisted-messages";
 import { getChatRuntimeContextKind } from "@/features/chat/chat-query-contract";
+import {
+  type ChatAnswerDelivery,
+  type ChatGivenAnswer,
+  type ChatQuestionAnswers,
+  createQuestionAnswers,
+  NO_QUESTION_ANSWERS,
+} from "@/features/chat/chat-question-answers";
 import { keepShownRejoinMessages } from "@/features/chat/chat-rejoin-messages";
 import { createChatSendTiming } from "@/features/chat/chat-send-timing";
 import { keepPostedMessagesInSnapshots } from "@/features/chat/chat-snapshot-history";
@@ -205,10 +226,6 @@ type ChatRouteHandoffStart = {
  * open, so Stop stays available). A stop the server accepted never fails:
  * the page reloads the turn as the server stores it.
  */
-/** Whether a local question's answer went out; one that did not can be
- *  sent again. */
-export type LocalRunAnswerDelivery = "sent" | "not_sent";
-
 export type ChatStopState =
   | { status: "idle" }
   | { status: "pending"; turnId: SafeId<"chatTurn"> }
@@ -223,6 +240,9 @@ type ChatRuntimeSnapshot = {
    * (`pendingLocalRunQuestionOf`), live and reloaded alike.
    */
   localRunQuestion: LocalRunQuestionPause | null;
+  /** Where each answer the member gave a question is; every card, and every
+   *  other place a question is answered from, reads it here. */
+  questionAnswers: ChatQuestionAnswers;
   reconnecting: boolean;
   /** The transcript as the page draws it, stored or streamed alike. */
   messages: ShownChatMessage[];
@@ -262,6 +282,12 @@ export type ChatToolResultInput = Omit<TanStackClientToolResult, "output"> & {
 };
 
 const CHAT_RUNTIME_BRAND: unique symbol = Symbol("StellaChatRuntime");
+
+/**
+ * One run of a turn as this page reads it: a new one with each request that
+ * streams an answer, on any runtime, so two are never taken for each other.
+ */
+export type ChatRun = symbol;
 
 /**
  * What became of a message handed to a turn running on the member's
@@ -323,25 +349,53 @@ export type ToolApprovalResponse = {
 /**
  * What a chat's browser steps are decided by besides what the extension
  * reported: the chat, and the permission level of the turn a tool call
- * belongs to (the one it was sent with), so a later pick in the composer
- * applies to the next turn only.
+ * belongs to (the one it was last sent with), so a later pick in the composer
+ * applies to the next turn, or to this one from an answer that lowers it.
+ * Never above the organization's ceiling as read now, nor, until it is read,
+ * above what every organization allows.
  */
 export type ChatBrowserGate = {
   threadId: string;
   levelFor: (toolCallId: string) => DesktopRunnerApprovalMode;
+  /** Reads the ceiling and hears when it, and so a level, may have changed. */
+  subscribe: (onChange: () => void) => () => void;
+};
+
+/** The organization's permission ceiling, as the page reads it. */
+export type ApprovalCeilingSource = {
+  /** `undefined` until it is read, and while its latest read failed. */
+  read: () => DesktopRunnerApprovalMode | undefined;
+  /** Keeps it read while subscribed. */
+  subscribe: (onChange: () => void) => () => void;
 };
 
 export type ChatRuntime = ChatActivitySession & {
   readonly [CHAT_RUNTIME_BRAND]: true;
   browserGate: ChatBrowserGate;
+  /**
+   * Answer an approval. Where the answer is reads from `questionAnswers`,
+   * under the approval's id: one that did not go out leaves it open.
+   */
   resolveToolApproval: (
     response: ToolApprovalResponse,
     options?: ChatSendMessageOptions,
   ) => Promise<void>;
+  /** Hold the approval `id` while `work` its answer rests on runs. */
+  holdToolApproval: (id: string, work: () => Promise<void>) => Promise<void>;
   addToolResult: (
     result: ChatToolResultInput,
     options?: ChatSendMessageOptions,
   ) => Promise<void>;
+  /**
+   * Answer the model's clarifying questions with `addToolResult`. A failure
+   * is shown as the turn's error, and the delivery says whether the server
+   * took the answers all the same. Answers that wait for the turn's other
+   * steps settle once the request that carries them has gone out.
+   */
+  answerAskUser: (
+    result: Pick<ChatToolResultInput, "toolCallId"> & { output: AskUserOutput },
+    options?: ChatSendMessageOptions,
+  ) => Promise<ChatAnswerDelivery>;
   /**
    * Answer the question a local run waits on, or, with `null`, dismiss it:
    * the server then stops the run's turn. A question is answered once.
@@ -349,19 +403,23 @@ export type ChatRuntime = ChatActivitySession & {
   answerLocalRunQuestion: (
     interruptId: string,
     answers: ChatLocalRunQuestionReply["answers"] | null,
-  ) => Promise<LocalRunAnswerDelivery>;
+  ) => Promise<ChatAnswerDelivery>;
   /**
-   * Hand queued message `inputId`, read at `revision`, to the turn running
-   * on the member's computer without stopping it; idempotent on `inputId`.
-   * See `ChatSteerOutcome`. This page steers only messages it has queued,
-   * so a message is on screen from its send until the turn shows it as its
-   * own, and a turn that does not take it leaves it where it is.
+   * Hand message `inputId` to the turn running on the member's computer
+   * without stopping it; idempotent on `inputId`. See `ChatSteerOutcome`. A
+   * queued one (`source`, at the revision read) stays on screen until the
+   * turn shows it as its own, and stays queued when the turn does not take
+   * it; one from the composer is the sender's to keep until then. It goes
+   * only to `run`: one that is over by then refuses it.
    */
   steerLocalTurn: (input: {
     inputId: string;
+    run: ChatRun;
+    source: ChatLocalRunSteerSource;
     text: string;
-    revision: number;
   }) => Promise<ChatSteerOutcome>;
+  /** The run the page reads now, to send it a message later. */
+  currentRun: () => ChatRun;
   getSnapshot: () => ChatRuntimeSnapshot;
   /** Answer the latest message again: a regeneration, which the server
    *  takes only for a message it stores. */
@@ -541,6 +599,8 @@ type CreateChatRuntimeProps = {
   /** Hears each error the page shows; the runtime then reloads the thread. */
   onError: (error: Error) => void;
   onFinish: () => void;
+  /** A turn wrote to the shown messages, or is about to. */
+  onTurnActivity?: () => void;
   onMemberWait?: () => void;
   /** Reload the thread from what the server stored: once a stop has settled,
    *  once the page has left a turn that was still running, or once a request
@@ -555,10 +615,86 @@ type CreateChatRuntimeProps = {
   /** Where the thread's turns run, as the server stored it when read: what
    *  a turn not sent from this page, or sent naming no target, runs at. */
   storedRunTarget?: ChatRunTarget | undefined;
+  approvalCeiling: ApprovalCeilingSource;
 };
 
 type ActiveToolResultOperation = {
+  /** The answers of a request the server did not accept, and whether it may
+   *  have them, told once the messages shown are back as they were. */
+  unaccepted: {
+    answers: readonly HeldAnswer[];
+    delivery: "not_sent" | "unknown";
+  };
   rejection: Error | undefined;
+};
+
+/**
+ * An answer the page holds until a request takes it to the server. A turn
+ * that waits on several cards sends their answers together, so the first one
+ * is held while another card is open.
+ */
+type HeldAnswer = {
+  /** The call the answer is the result of. */
+  toolCallId: string;
+  /** The run whose interrupt the answer resolves; `null` when the turn is
+   *  continued with its messages alone. */
+  interruptedRunId: string | null;
+  /** The messages shown before the answer was added to them. */
+  messagesBefore: PersistedChatMessage[];
+} & ToolResultCarrier;
+
+/** Hears where a tool's result is until it went, or none will take it. */
+type ToolResultCarrier = {
+  progress: (status: "sending" | "held") => void;
+  settle: (delivery: ChatAnswerDelivery) => void;
+};
+
+/** Whether `message` holds the result of call `toolCallId`. */
+const holdsToolResult = (
+  message: PersistedChatMessage,
+  toolCallId: string,
+): boolean =>
+  withSubagentRunParts(message.parts).some(
+    (part) =>
+      (part.type === "tool-result" && part.toolCallId === toolCallId) ||
+      (part.type === "tool-call" &&
+        part.id === toolCallId &&
+        part.output !== undefined),
+  );
+
+/** Whether the thread shows the question an answer is kept by: a call of its
+ *  messages, the approval one asks for, or what a local run asks beside its
+ *  turn. */
+const asksQuestion = (
+  {
+    localRunQuestion,
+    messages,
+  }: Pick<ChatRuntimeSnapshot, "localRunQuestion" | "messages">,
+  questionId: string,
+): boolean =>
+  localRunQuestion?.interruptId === questionId ||
+  messages.some(
+    (message) =>
+      withSubagentRunParts(message.parts).some(
+        (part) =>
+          (part.type === "tool-call" && part.id === questionId) ||
+          (isApprovalPart(part) && part.approval.id === questionId),
+      ) ||
+      chatLocalRunRequestsOf(message.metadata).some(
+        (request) =>
+          isChatLocalRunRequestAnswerable(request) &&
+          request.requestId === questionId,
+      ),
+  );
+/** What became of an answer to a local run's request: what the server said,
+ *  or, when it said nothing, whether it may have it. */
+type LocalRunRequestAnswerDelivery =
+  ChatLocalRunRequestAnswerOutcome | { type: "not_sent" } | { type: "unknown" };
+
+/** For a result nothing on the page waits to hear about. */
+const UNHEARD_CARRIER: ToolResultCarrier = {
+  progress: () => undefined,
+  settle: () => undefined,
 };
 
 const toError = (error: unknown): Error =>
@@ -583,8 +719,27 @@ export const hasChatErrorCode = (error: unknown, code: string): boolean => {
   return false;
 };
 
+/** Whether the server may have what a failed request carried. */
+const undeliveredBy = (error: unknown): "not_sent" | "unknown" => {
+  const visited = new Set<Error>();
+  let current = error;
+  while (current instanceof Error && !visited.has(current)) {
+    if (APIError.is(current)) {
+      return mayHaveReachedServer(current.status) ? "unknown" : "not_sent";
+    }
+    visited.add(current);
+    current = current.cause;
+  }
+  return "unknown";
+};
+
 const isRejectedChatContinuation = (error: unknown): boolean =>
   hasChatErrorCode(error, CHAT_CONTINUATION_REJECTED_ERROR_CODE);
+
+/** The server refused to go on at the anonymized boundary, which it checks
+ *  once the answers a continuation carries are stored. */
+const isRefusedAfterAnswersStored = (error: unknown): boolean =>
+  CHAT_TRANSPORT_ERROR_CODES.some((code) => hasChatErrorCode(error, code));
 
 /** The server refused a request for a turn it already settled (failed,
  *  completed or superseded): its stored outcome is the answer. */
@@ -719,10 +874,12 @@ export const createChatRuntime = ({
   key,
   onError,
   onFinish,
+  onTurnActivity,
   onMemberWait,
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
   storedRunTarget,
+  approvalCeiling,
   turnsStarted = 0,
 }: CreateChatRuntimeProps): ChatRuntime => {
   const readContext = typeof context === "function" ? context : () => context;
@@ -749,6 +906,7 @@ export const createChatRuntime = ({
     localRunQuestion: pendingLocalRunQuestionOf(
       initialMessages.at(-1)?.metadata,
     ),
+    questionAnswers: NO_QUESTION_ANSWERS,
     reconnecting: activeTurnId !== null,
     messages: shownInitialMessages,
     sessionGenerating: false,
@@ -763,23 +921,35 @@ export const createChatRuntime = ({
     turnSentAt: null,
     turnsStarted,
   };
-  // The level of the thread's turns as the server stored it: a turn this
-  // page did not send, or one sent naming no target, runs at it.
+  // The level of the thread's turns as the server stored it: a send naming no
+  // target runs at it.
   const storedApprovals =
     storedRunTarget?.approvals ?? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE;
   const browserGate: ChatBrowserGate = {
     threadId: key.threadId,
     levelFor: (toolCallId) => {
       const turn = browserTurnId(snapshot.messages, toolCallId);
-      return (
+      const mode =
         (turn === null ? null : browserTurnLevel(key.threadId, turn)) ??
-        storedApprovals
-      );
+        // Not sent from this tab. The page's browser steps are stella's, and a
+        // computer's level says nothing about those.
+        (storedRunTarget?.kind === CHAT_RUN_TARGET_KIND.cloud
+          ? storedRunTarget.approvals
+          : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE);
+      return approvalModeWithin({
+        mode,
+        ceiling: approvalCeiling.read() ?? CHAT_LOWEST_APPROVAL_CEILING,
+      });
     },
+    subscribe: approvalCeiling.subscribe,
   };
   /** The server turn the latest request runs; null from a new message until
    *  the server names its turn. */
   let turnId = activeTurnId;
+  /** Where the turn the page last sent, or loaded, was sent to, which its
+   *  answers go by (`answerRunTarget`). */
+  let turnRunTarget = storedRunTarget;
+  let postedRunTarget: ChatRunTarget | undefined;
   /** The turn the user last stopped. Its continuations never leave the page:
    *  the server settles it, and a result for it would only be refused. */
   let stoppedTurnId: SafeId<"chatTurn"> | null = null;
@@ -799,7 +969,7 @@ export const createChatRuntime = ({
   let routeHandoff: ChatRouteHandoff | null = null;
   /** Counts the page's loadings, so a steer stays with the one it was asked
    *  in. */
-  let loadingGeneration = 0;
+  let currentRun: ChatRun = Symbol("chat-run");
   /** Steers waiting to hear from the running turn, by input id. */
   const pendingSteers = new Map<string, (outcome: ChatSteerOutcome) => void>();
   const settleSteer = (inputId: string, outcome: ChatSteerOutcome) => {
@@ -919,12 +1089,63 @@ export const createChatRuntime = ({
     return normalized;
   };
 
-  const enqueueToolResult = async (
-    operation: () => Promise<void>,
-  ): Promise<void> => {
+  const enqueueToolResult = async <T>(
+    operation: () => Promise<T>,
+  ): Promise<T> => {
     const queued = toolResultQueue.then(operation);
     toolResultQueue = Promise.allSettled([queued]).then(() => undefined);
-    await queued;
+    return await queued;
+  };
+
+  const questionAnswers = createQuestionAnswers({
+    isAsked: (questionId) => asksQuestion(snapshot, questionId),
+    show: (answers) => {
+      setSnapshot({ questionAnswers: answers });
+    },
+  });
+
+  const heldAnswers = new Set<HeldAnswer>();
+  const settleHeldAnswers = (
+    answers: Iterable<HeldAnswer>,
+    delivery: ChatAnswerDelivery,
+  ): void => {
+    for (const answer of answers) {
+      heldAnswers.delete(answer);
+      answer.settle(delivery);
+    }
+  };
+  /**
+   * Follows the messages shown: an answer lives as long as its question. A
+   * held one whose question left them (a rewind, another turn) closes, so its
+   * words go back to the member, and a settled one is forgotten.
+   */
+  const dropGoneAnswers = (): void => {
+    settleHeldAnswers(
+      [...heldAnswers].filter(
+        ({ toolCallId }) => !asksQuestion(snapshot, toolCallId),
+      ),
+      "closed",
+    );
+    questionAnswers.dropGone();
+  };
+  /** Closes the held answers whose turn no longer waits for them: a message
+   *  superseded it, it was stopped or it goes on elsewhere, so nothing will
+   *  send them. */
+  const closeSupersededAnswers = (
+    state: ChatInterruptState<ChatClientTools>,
+  ): void => {
+    if (heldAnswers.size === 0 || state.resuming) {
+      return;
+    }
+    const waitingRunId = client.getResumeState()?.runId ?? null;
+    settleHeldAnswers(
+      [...heldAnswers].filter(
+        ({ interruptedRunId }) =>
+          isStoppedTurn() ||
+          (interruptedRunId !== null && interruptedRunId !== waitingRunId),
+      ),
+      "closed",
+    );
   };
 
   type PendingInterruptResolution = {
@@ -998,6 +1219,78 @@ export const createChatRuntime = ({
     }
   };
 
+  /**
+   * The held answers a request takes to the server. `settle` tells them what
+   * became of it: the error it failed with, or `null` once it was accepted.
+   */
+  const takeHeldAnswers = (
+    method: string | undefined,
+  ): { settle: (failure: Error | null) => void } => {
+    if (method === "GET") {
+      return { settle: () => undefined };
+    }
+    // A continuation takes the answers its message holds, never one of
+    // another message; a message of the member's own replaces the turn that
+    // waited for them all.
+    const posted = toPersistedChatMessages(client.getMessages()).at(-1);
+    if (posted?.role !== "assistant") {
+      const superseded = [...heldAnswers];
+      return {
+        settle: (failure) => {
+          if (failure === null) {
+            // The member's own message starts a turn where it was sent to.
+            turnRunTarget = postedRunTarget;
+            settleHeldAnswers(superseded, "closed");
+          }
+        },
+      };
+    }
+    const carried = [...heldAnswers].filter(({ toolCallId }) =>
+      holdsToolResult(posted, toolCallId),
+    );
+    for (const answer of carried) {
+      answer.progress("sending");
+    }
+    return {
+      settle: (failure) => {
+        // The ceiling is below what this page read, if it read one. The turn
+        // drops to a level every organization allows, so its next answer is
+        // taken; kept outside this runtime, which the reload can replace.
+        const turnMessageId = browserTurnId(snapshot.messages);
+        if (
+          turnMessageId !== null &&
+          hasChatErrorCode(failure, CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit)
+        ) {
+          recordBrowserTurnLevel(
+            key.threadId,
+            turnMessageId,
+            answerRunTarget({
+              turn: turnRunTarget,
+              lastSent:
+                browserTurnLevel(key.threadId, turnMessageId) ?? undefined,
+            }).approvals,
+          );
+        }
+        // A refusal that kept the answers comes back as a response
+        // (`refusedChatResponse`) or names the boundary; every other one put
+        // them back.
+        if (failure === null || isRefusedAfterAnswersStored(failure)) {
+          settleHeldAnswers(carried, "sent");
+          return;
+        }
+        const delivery = undeliveredBy(failure);
+        if (activeToolResultOperation === undefined) {
+          settleHeldAnswers(carried, delivery);
+          return;
+        }
+        activeToolResultOperation.unaccepted = { answers: carried, delivery };
+        for (const answer of carried) {
+          heldAnswers.delete(answer);
+        }
+      },
+    };
+  };
+
   const turnObservingFetchClient = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       // A send waiting to hear whether its turn was accepted hears it from
@@ -1010,6 +1303,7 @@ export const createChatRuntime = ({
       const commandRunId =
         init?.method === "GET" ? undefined : postedCommandRunId;
       postedCommandRunId = undefined;
+      const heldByRequest = takeHeldAnswers(init?.method);
       const received = await Result.tryPromise({
         try: async () =>
           commandRunId === undefined
@@ -1024,6 +1318,11 @@ export const createChatRuntime = ({
         commandRunId !== undefined
           ? { runId: commandRunId, turnId: received.error.turnId }
           : undefined;
+      heldByRequest.settle(
+        Result.isError(received) && replayed === undefined
+          ? received.error
+          : null,
+      );
       if (Result.isError(received) && replayed === undefined) {
         acceptance?.resolve({ status: "failed", error: received.error });
         return readQueryResult(received);
@@ -1200,6 +1499,9 @@ export const createChatRuntime = ({
           },
         );
       }
+      const turnMessageId = messages.findLast(
+        ({ role }) => role === "user",
+      )?.id;
       const prepared = Result.try({
         try: () =>
           buildSendRequestBody({
@@ -1208,6 +1510,15 @@ export const createChatRuntime = ({
             messages: toPersistedChatMessages(messages),
             run: runContext,
             requestBody: normalizeChatContinuationRequestBody(data),
+            answers: {
+              turn: turnRunTarget,
+              lastSent:
+                turnMessageId === undefined
+                  ? undefined
+                  : (browserTurnLevel(key.threadId, turnMessageId) ??
+                    undefined),
+              ceiling: approvalCeiling.read(),
+            },
           }),
         catch: (cause) =>
           new ChatRequestError({
@@ -1217,13 +1528,14 @@ export const createChatRuntime = ({
           }),
       });
       const requestBody = readQueryResult(prepared);
-      // A new turn keeps the level it is sent with: a later pick in the
-      // composer applies to the next turn, never to this one's browser
-      // steps. A send that names no target runs where the thread runs.
-      if (requestBody.message.role === "user") {
+      // The turn's browser steps run at the level it was last sent with: the
+      // member's message sets it, an answer only lowers it. A send that names
+      // no target runs where the thread runs.
+      postedRunTarget = requestBody.runTarget ?? storedRunTarget;
+      if (turnMessageId !== undefined) {
         recordBrowserTurnLevel(
           key.threadId,
-          requestBody.message.id,
+          turnMessageId,
           requestBody.runTarget?.approvals ?? storedApprovals,
         );
       }
@@ -1442,6 +1754,7 @@ export const createChatRuntime = ({
     },
     onInterruptStateChange: (state) => {
       observeInterruptSubmission(state);
+      closeSupersededAnswers(state);
     },
     onCustomEvent: (name, value) => {
       if (name === CHAT_LOCAL_RUN_STEER_EVENT) {
@@ -1487,8 +1800,9 @@ export const createChatRuntime = ({
     },
     onLoadingChange: (isLoading) => {
       if (isLoading) {
-        loadingGeneration += 1;
+        currentRun = Symbol("chat-run");
         requestAnswered = Promise.withResolvers<undefined>();
+        onTurnActivity?.();
       } else {
         if (snapshot.isLoading && openMemberWaitKeys(snapshot).length > 0) {
           onMemberWait?.();
@@ -1507,6 +1821,11 @@ export const createChatRuntime = ({
       });
     },
     onMessagesChange: (messages) => {
+      // Not on the client's own first read, which changes nothing shown: no
+      // turn is running then.
+      if (snapshot.isLoading) {
+        onTurnActivity?.();
+      }
       const persisted = toPersistedChatMessages(messages);
       const shown =
         replayFloor === undefined
@@ -1531,6 +1850,7 @@ export const createChatRuntime = ({
       observeTurnTimings(snapshot.messages, performance.now());
       sendTiming.messagesChanged(snapshot.messages);
       emitMessagesChange();
+      dropGoneAnswers();
     },
     onSessionGeneratingChange: (sessionGenerating) =>
       setSnapshot({ sessionGenerating }),
@@ -1550,6 +1870,7 @@ export const createChatRuntime = ({
     }
     heldMessages = messages;
     setSnapshot({ messages: toPersistedChatMessages(messages) });
+    dropGoneAnswers();
   };
 
   /**
@@ -1898,30 +2219,29 @@ export const createChatRuntime = ({
    */
   const localRunAnswers = new Map<
     string,
-    Promise<ChatLocalRunRequestAnswerOutcome | null>
+    Promise<LocalRunRequestAnswerDelivery>
   >();
 
   /**
    * Answer a request the run on the member's computer asked, beside its
    * running turn (`answer-request.ts`). The turn's stream says once the run
    * took it; the outcome says when it could not (resolved already, expired,
-   * refused). `null` when no turn of this page runs to take it, or the
-   * request failed.
+   * refused), and otherwise whether the request may have reached it.
    */
   const answerLocalRunRequest = async (
     requestId: string,
     answer: ChatLocalRunRequestAnswer,
-  ): Promise<ChatLocalRunRequestAnswerOutcome | null> => {
+  ): Promise<LocalRunRequestAnswerDelivery> => {
     const answering = localRunAnswers.get(requestId);
     if (answering !== undefined) {
       return await answering;
     }
-    const send = async (): Promise<ChatLocalRunRequestAnswerOutcome | null> => {
+    const send = async (): Promise<LocalRunRequestAnswerDelivery> => {
       // A request still on its way has no turn the server runs yet.
       await requestAnswered.promise;
       const answeredTurn = turnId;
       if (answeredTurn === null || isStoppedTurn()) {
-        return null;
+        return { type: "not_sent" };
       }
       const sent = await Result.tryPromise(
         async (): Promise<Result<ChatLocalRunRequestAnswerOutcome, APIError>> =>
@@ -1937,7 +2257,7 @@ export const createChatRuntime = ({
           }),
       );
       // An answer to a turn the page has left is not this turn's error.
-      const failed = (cause: unknown) => {
+      const failed = (cause: unknown): LocalRunRequestAnswerDelivery => {
         if (turnId === answeredTurn) {
           captureRuntimeError(cause);
         } else {
@@ -1946,7 +2266,7 @@ export const createChatRuntime = ({
             scope: { type: "handler", handlerId: "chatRuntime:localRunAnswer" },
           });
         }
-        return null;
+        return { type: undeliveredBy(cause) };
       };
       if (Result.isError(sent)) {
         return failed(sent.error.cause);
@@ -1959,11 +2279,149 @@ export const createChatRuntime = ({
     const answered = send();
     localRunAnswers.set(requestId, answered);
     const outcome = await answered;
-    // Not sent, or refused unsent: the member can answer again.
-    if (outcome === null || outcome.type === "refused") {
+    // Not known to be taken, or refused unsent: the member can answer again.
+    if (
+      outcome.type === "not_sent" ||
+      outcome.type === "unknown" ||
+      outcome.type === "refused"
+    ) {
       localRunAnswers.delete(requestId);
     }
     return outcome;
+  };
+
+  /**
+   * Adds a client tool's result and continues the turn with it. `carrier`
+   * hears what became of the result once a request took it to the server, or
+   * once none will.
+   */
+  const deliverToolResult = async (
+    result: ChatToolResultInput,
+    options: ChatSendMessageOptions | undefined,
+    carrier: ToolResultCarrier = UNHEARD_CARRIER,
+  ): Promise<Result<void, Error>> => {
+    if (isStoppedTurn()) {
+      carrier.settle("not_sent");
+      return Result.ok();
+    }
+    return await enqueueToolResult(async () => {
+      if (!(await awaitRequestEnd())) {
+        carrier.settle("not_sent");
+        return Result.ok();
+      }
+      // A refused request puts back every answer it carried, also those held
+      // from before.
+      const [firstHeld] = heldAnswers;
+      const messagesBeforeResult =
+        firstHeld?.messagesBefore ?? snapshot.messages;
+      const errorBeforeResult = snapshot.error;
+      const operation: ActiveToolResultOperation = {
+        unaccepted: { answers: [], delivery: "not_sent" },
+        rejection: undefined,
+      };
+      activeToolResultOperation = operation;
+      const held: HeldAnswer = {
+        toolCallId: result.toolCallId,
+        interruptedRunId: client.getResumeState()?.runId ?? null,
+        messagesBefore: snapshot.messages,
+        ...carrier,
+      };
+      heldAnswers.add(held);
+      const outcome = await Result.tryPromise({
+        try: async () =>
+          await withBody(options, async () => {
+            try {
+              const resumingBefore = client.getInterruptState().resuming;
+              const continued = client.addToolResult({
+                tool: result.tool,
+                toolCallId: result.toolCallId,
+                output: result.output,
+                ...(result.state === undefined ? {} : { state: result.state }),
+                ...(result.errorText === undefined
+                  ? {}
+                  : { errorText: result.errorText }),
+              });
+              // A result the turn paused on resolves its interrupt, and
+              // TanStack posts the continuation on its own: the call above
+              // returns before the server answered it. The result is added
+              // once that submission ran, as a continuation the stream posts
+              // is, so a refused one fails this call and its caller can add
+              // the result again.
+              const resumedInterrupt =
+                !resumingBefore && client.getInterruptState().resuming;
+              await continued;
+              const submitted = resumedInterrupt
+                ? await Result.tryPromise({
+                    try: awaitInterruptSubmission,
+                    catch: toError,
+                  })
+                : Result.ok();
+              if (isStoppedTurn()) {
+                // The stop ends the turn, and the page reloads how it ended.
+                return;
+              }
+              if (
+                operation.rejection !== undefined &&
+                isSettledTurnRefusal(operation.rejection)
+              ) {
+                // The turn had settled: the result was never stored, and the
+                // reload shows the turn as the server ended it.
+                showMessages(messagesBeforeResult);
+                return;
+              }
+              readQueryResult(submitted);
+              if (
+                snapshot.error !== undefined &&
+                snapshot.error !== errorBeforeResult
+              ) {
+                throw snapshot.error;
+              }
+            } catch (error) {
+              if (
+                operation.rejection !== undefined ||
+                isRejectedChatContinuation(error)
+              ) {
+                // TanStack applies the result optimistically before it sends
+                // the continuation. A rejected request must not leave that
+                // local result looking durable: generated-document saving
+                // uses the completed server message as its authorization
+                // proof. A failure after a successful HTTP response is
+                // different: the server has already persisted the result, so
+                // the optimistic state is true.
+                showMessages(messagesBeforeResult);
+              }
+              throw error;
+            }
+          }),
+        catch: toError,
+      });
+      if (activeToolResultOperation === operation) {
+        activeToolResultOperation = undefined;
+      }
+      // Told unsent below, so shown unsent, whatever kept the request from
+      // the server. A stopped turn's cards come with its reload.
+      if (operation.unaccepted.answers.length > 0 && !isStoppedTurn()) {
+        showMessages(messagesBeforeResult);
+      }
+      settleHeldAnswers(
+        operation.unaccepted.answers,
+        operation.unaccepted.delivery,
+      );
+      // Held on only while its turn still waits, for another card's answer.
+      if (
+        heldAnswers.has(held) &&
+        (Result.isError(outcome) ||
+          isStoppedTurn() ||
+          (held.interruptedRunId === null &&
+            getAwaitedAssistantMessageId(snapshot.messages) === null))
+      ) {
+        settleHeldAnswers([held], "not_sent");
+      }
+      if (heldAnswers.has(held)) {
+        held.progress("held");
+      }
+      return outcome;
+    });
   };
 
   /**
@@ -1973,16 +2431,72 @@ export const createChatRuntime = ({
   const answerLocalRunQuestion = async (
     interruptId: string,
     answers: ChatLocalRunQuestionReply["answers"] | null,
-  ): Promise<LocalRunAnswerDelivery> => {
+  ): Promise<ChatAnswerDelivery> => {
     if (isStoppedTurn()) {
-      return "not_sent";
+      return questionAnswers.untaken(interruptId, "not_sent");
     }
+    // Answered already, and the turn's stream has not closed it yet.
+    if (
+      !questionAnswers.isOnItsWay(interruptId) &&
+      localRunAnswers.has(interruptId)
+    ) {
+      return questionAnswers.untaken(interruptId, "closed");
+    }
+    return await questionAnswers.send({
+      content: JSON.stringify(answers),
+      deliver: async () => await deliverLocalRunAnswer(interruptId, answers),
+      given: givenLocalRunAnswer(interruptId, answers),
+      questionId: interruptId,
+    });
+  };
+
+  /** What the page keeps of an answer. One whose questions it does not hold
+   *  shows none: nothing says whether a secret is among them. */
+  const givenLocalRunAnswer = (
+    interruptId: string,
+    answers: ChatLocalRunQuestionReply["answers"] | null,
+  ): ChatGivenAnswer => {
+    if (answers === null) {
+      return { type: "dismissal" };
+    }
+    const asked = snapshot.localRunQuestion;
+    return {
+      type: "answers",
+      answers:
+        asked?.interruptId === interruptId
+          ? shownLocalRunAnswers(asked.questions, answers)
+          : {},
+    };
+  };
+
+  /** Posts the answer; the request's outcome says who has its words. */
+  const deliverLocalRunAnswer = async (
+    interruptId: string,
+    answers: ChatLocalRunQuestionReply["answers"] | null,
+  ): Promise<ChatAnswerDelivery> => {
     const outcome = await answerLocalRunRequest(
       interruptId,
       answers === null ? { type: "dismiss" } : { type: "question", answers },
     );
-    // Refused unsent: the question stays open for another answer.
-    return outcome === null || outcome.type === "refused" ? "not_sent" : "sent";
+    switch (outcome.type) {
+      case "answered":
+        return "sent";
+      // The question stays open for another answer.
+      case "not_sent":
+      case "unknown":
+        return outcome.type;
+      case "refused":
+        return outcome.reason === "partial_answer_not_taken"
+          ? "partial_not_taken"
+          : "not_sent";
+      case "already_resolved":
+      case "expired":
+      case "cancelled":
+        return "closed";
+      default:
+        outcome satisfies never;
+        return panic("Unhandled local run answer outcome");
+    }
   };
 
   /**
@@ -1995,22 +2509,21 @@ export const createChatRuntime = ({
    */
   const steerLocalTurn = async ({
     inputId,
+    run,
+    source,
     text,
-    revision,
   }: {
     inputId: string;
+    run: ChatRun;
+    source: ChatLocalRunSteerSource;
     text: string;
-    revision: number;
   }): Promise<ChatSteerOutcome> => {
-    const source = {
-      type: CHAT_LOCAL_RUN_STEER_SOURCE.queued,
-      revision,
-    } as const satisfies ChatLocalRunSteerSource;
-    // The loading the steer was asked in: a later one is another request,
-    // which the steer must not reach.
-    const loading = loadingGeneration;
+    // A later run is another request, which the steer must not reach.
+    if (currentRun !== run) {
+      return { type: "refused", reason: "turn_not_running" };
+    }
     const running = () =>
-      loadingGeneration === loading && snapshot.isLoading && !isStoppedTurn();
+      currentRun === run && snapshot.isLoading && !isStoppedTurn();
     if (!running()) {
       return STEER_UNSETTLED;
     }
@@ -2082,20 +2595,16 @@ export const createChatRuntime = ({
     // running turn: its answer goes to the run at once, never after the
     // request ends.
     const localRequest = snapshot.messages
-      .flatMap((message) =>
-        message.parts.flatMap((part) =>
-          part.type === "tool-call"
-            ? [pendingLocalRunApprovalOf(message.metadata, part.id)]
-            : [],
-        ),
-      )
-      .find((request) => request?.requestId === response.id);
-    if (localRequest !== undefined && localRequest !== null) {
+      .map(({ metadata }) => pendingLocalRunApprovalOf(metadata, response.id))
+      .find((request) => request !== null);
+    if (localRequest !== undefined) {
       const outcome = await answerLocalRunRequest(localRequest.requestId, {
         type: "approval",
         decision: localRunDecisionOf(response),
       });
-      return outcome === null || outcome.type === "refused"
+      return outcome.type === "not_sent" ||
+        outcome.type === "unknown" ||
+        outcome.type === "refused"
         ? Result.err(
             new ChatRequestError({
               kind: "preparation_failed",
@@ -2291,114 +2800,80 @@ export const createChatRuntime = ({
         await pending;
         return;
       }
-      const answer = Result.tryPromise({
-        try: async () => await answerToolApproval(response, options),
-        catch: toError,
-      }).then((outcome) => outcome.andThen((result) => result));
-      approvalAnswers.set(
-        response.id,
-        answer.then(() => undefined),
-      );
-      const outcome = await answer;
-      if (Result.isError(outcome)) {
+      const deliver = async (): Promise<ChatAnswerDelivery> => {
+        const outcome = (
+          await Result.tryPromise({
+            try: async () => await answerToolApproval(response, options),
+            catch: toError,
+          })
+        ).andThen((result) => result);
+        if (Result.isOk(outcome)) {
+          return "sent";
+        }
         approvalAnswers.delete(response.id);
         // The turn ended first, stopped or settled by the server: the page
         // reloads how it ended, and the answer failed nothing.
         if (isStoppedTurn() || isSettledTurnRefusal(outcome.error)) {
-          return;
+          return "closed";
         }
         // The failed continuation is the turn's error, shown like any other.
-        // Its card stays answered; the thread reloads from the server, and
-        // the next message settles the turn.
+        // An approval still asked for takes another answer.
         captureRuntimeError(outcome.error);
-      }
+        return "not_sent";
+      };
+      const answer = questionAnswers.send({
+        content: JSON.stringify(response),
+        deliver,
+        given: { type: "approval" },
+        questionId: response.id,
+      });
+      approvalAnswers.set(
+        response.id,
+        answer.then(() => undefined),
+      );
+      await answer;
     },
+    holdToolApproval: questionAnswers.hold,
     answerLocalRunQuestion,
     steerLocalTurn,
     addToolResult: async (result, options) => {
-      if (isStoppedTurn()) {
-        return;
-      }
-      await enqueueToolResult(async () => {
-        if (!(await awaitRequestEnd())) {
-          return;
-        }
-        const messagesBeforeResult = snapshot.messages;
-        const errorBeforeResult = snapshot.error;
-        const operation: ActiveToolResultOperation = { rejection: undefined };
-        activeToolResultOperation = operation;
-        try {
-          await withBody(options, async () => {
-            try {
-              const resumingBefore = client.getInterruptState().resuming;
-              const continued = client.addToolResult({
-                tool: result.tool,
-                toolCallId: result.toolCallId,
-                output: result.output,
-                ...(result.state === undefined ? {} : { state: result.state }),
-                ...(result.errorText === undefined
-                  ? {}
-                  : { errorText: result.errorText }),
-              });
-              // A result the turn paused on resolves its interrupt, and
-              // TanStack posts the continuation on its own: the call above
-              // returns before the server answered it. The result is added
-              // once that submission ran, as a continuation the stream posts
-              // is, so a refused one fails this call and its caller can add
-              // the result again.
-              const resumedInterrupt =
-                !resumingBefore && client.getInterruptState().resuming;
-              await continued;
-              const submitted = resumedInterrupt
-                ? await Result.tryPromise({
-                    try: awaitInterruptSubmission,
-                    catch: toError,
-                  })
-                : Result.ok();
-              if (isStoppedTurn()) {
-                // The stop ends the turn, and the page reloads how it ended.
-                return;
-              }
-              if (
-                operation.rejection !== undefined &&
-                isSettledTurnRefusal(operation.rejection)
-              ) {
-                // The turn had settled: the result was never stored, and the
-                // reload shows the turn as the server ended it.
-                showMessages(messagesBeforeResult);
-                return;
-              }
-              readQueryResult(submitted);
-              if (
-                snapshot.error !== undefined &&
-                snapshot.error !== errorBeforeResult
-              ) {
-                throw snapshot.error;
-              }
-            } catch (error) {
-              if (
-                operation.rejection !== undefined ||
-                isRejectedChatContinuation(error)
-              ) {
-                // TanStack applies the result optimistically before it sends
-                // the continuation. A rejected request must not leave that
-                // local result looking durable: generated-document saving
-                // uses the completed server message as its authorization
-                // proof. A failure after a successful HTTP response is
-                // different: the server has already persisted the result, so
-                // the optimistic state is true.
-                showMessages(messagesBeforeResult);
-              }
-              throw error;
-            }
-          });
-        } finally {
-          if (activeToolResultOperation === operation) {
-            activeToolResultOperation = undefined;
-          }
-        }
-      });
+      readQueryResult(await deliverToolResult(result, options));
     },
+    answerAskUser: async ({ output, toolCallId }, options) =>
+      await questionAnswers.send({
+        content: JSON.stringify(output),
+        deliver: async (progress) => {
+          // A message holds its question while it is prepared, and the
+          // question may have closed by then.
+          if (
+            !isStoppedTurn() &&
+            !awaitsCardAnswer(snapshot.messages, toolCallId)
+          ) {
+            return "closed";
+          }
+          const settled = Promise.withResolvers<ChatAnswerDelivery>();
+          // Settled as soon as the server says it has the answer; the turn's
+          // answer streams on, and its failure is the thread's to show.
+          const deliver = async () => {
+            const outcome = await deliverToolResult(
+              { tool: "ask-user", toolCallId, output },
+              options,
+              { progress, settle: settled.resolve },
+            );
+            if (Result.isError(outcome)) {
+              captureRuntimeError(outcome.error);
+            }
+          };
+          detached(
+            deliver().catch(settled.reject),
+            "chat-runtime.answer-ask-user",
+          );
+          return await settled.promise;
+        },
+        given: { type: "output", output },
+        questionId: toolCallId,
+      }),
+    currentRun: () => currentRun,
     getSnapshot: () => snapshot,
     reload: async (options) => {
       await postLatestMessageAgain({
@@ -2487,7 +2962,16 @@ export const createChatRuntime = ({
         // remounting, a move between surfaces) leaves an open request to
         // end with its turn; `leave` is what drops delivery on purpose.
         if (subscriberCount === 0 && !client.getIsLoading()) {
+          // No view is left to complete them with the other cards' answers.
+          // Their cards ask again when a view returns to this runtime. Told
+          // first: detaching drops the interrupts, which reads as the turn
+          // going on without them.
+          const [firstHeld] = heldAnswers;
+          settleHeldAnswers([...heldAnswers], "not_sent");
           client.detach();
+          if (firstHeld !== undefined) {
+            showMessages(firstHeld.messagesBefore);
+          }
         }
       };
     },
@@ -2578,6 +3062,7 @@ export const buildSendRequestBody = ({
   purpose = "send",
   run,
   requestBody,
+  answers,
 }: {
   context: ChatThreadOptionsContext | undefined;
   key: ChatThreadKey;
@@ -2588,6 +3073,8 @@ export const buildSendRequestBody = ({
     "parentRunId" | "resume" | "runId" | "threadId"
   >;
   requestBody?: ChatContinuationRequestBody | undefined;
+  /** The turn a continuation answers, as `answerRunTarget` reads it. */
+  answers?: Omit<Parameters<typeof answerRunTarget>[0], "picked"> | undefined;
 }): ChatSendRequest => {
   const message = messages.at(-1);
   if (!message) {
@@ -2653,7 +3140,14 @@ export const buildSendRequestBody = ({
     context,
     key,
     messageRole: message.role,
-    requestedTarget: requestBody?.runTarget,
+    requestedTarget:
+      message.role === "assistant"
+        ? answerRunTarget({
+            turn: undefined,
+            ...answers,
+            picked: context?.getRunTarget?.(),
+          })
+        : requestBody?.runTarget,
     resumesRun: run.resume !== undefined,
   });
 
@@ -2869,6 +3363,7 @@ const applyChatContext = ({
       ...(activeSkill.skillId === undefined
         ? {}
         : { skillId: toSafeId<"agentSkill">(activeSkill.skillId) }),
+      ...(activeSkill.state === undefined ? {} : { state: activeSkill.state }),
     };
   }
 
@@ -3095,4 +3590,5 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const resetChatRequestStateForTests = (): void => {
   activeTurnDocxEditPreferences.clear();
   activeTurnSendModes.clear();
+  forgetBrowserTurnLevels();
 };

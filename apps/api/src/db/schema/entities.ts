@@ -4,6 +4,7 @@ import type {
   AiCellSettlement,
   ApiFileSecurityRejectionDetails,
 } from "@stll/api-contract";
+import type { EmailFilingRefusal } from "@stll/api-contract/correspondence";
 import { DESKTOP_HANDOFF_FAILURE_REASONS } from "@stll/api-contract/desktop-handoff";
 import type { DocumentTranslationSourceLanguageCode } from "@stll/api-contract/document-translation";
 
@@ -101,7 +102,7 @@ export const entities = p.pgTable(
       },
     ),
     name: p.text("name").notNull(),
-    // The root of an in-matter copy records its source so a caller-provided
+    // The root of a copy records its source so a caller-provided
     // target identity can be replayed without creating another document.
     duplicateSourceEntityId: safeUuid<"entity">("duplicate_source_entity_id"),
     displayName: p
@@ -404,6 +405,11 @@ export const entityVersions = p.pgTable(
     workspaceId: safeWorkspaceId("workspace_id").notNull(),
     entityId: safeUuid<"entity">("entity_id").notNull(),
     versionNumber: p.integer("version_number").notNull().default(1),
+    /** Refusal for the projected email file in this version, cleared on a successful replay. */
+    emailFilingRefusal: jsonb("email_filing_refusal").$type<{
+      sourceFileId: string;
+      reason: EmailFilingRefusal;
+    }>(),
     /** Frozen human-readable reference (e.g. "2026/001/015.v3"). */
     stamp: p.varchar("stamp", { length: 128 }),
     /** User-assigned workflow label (e.g. "Internal draft", "Final version"). */
@@ -823,7 +829,9 @@ export const folioCollabRooms = p.pgTable(
     /** Persisted snapshot hash captured with this checkpoint, before any normalization. */
     docxCheckpointSnapshotSha256Hex: p.varchar(
       "docx_checkpoint_snapshot_sha256_hex",
-      { length: 64 },
+      {
+        length: 64,
+      },
     ),
     docxCheckpointSizeBytes: p.integer("docx_checkpoint_size_bytes"),
     docxCheckpointScanWarnings: jsonb("docx_checkpoint_scan_warnings").$type<
@@ -1533,6 +1541,10 @@ export const bufferObjectCleanupIntents = p.pgTable(
       AND NOT EXISTS (
         SELECT 1 FROM agent_skill_resources r
         WHERE r.original_s3_key = ${table.objectKey}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM agent_skill_draft_files d
+        WHERE d.original_s3_key = ${table.objectKey}
       )
     )`;
     // Internal library source writers reserve cleanup intents for

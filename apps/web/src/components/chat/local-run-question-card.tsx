@@ -1,15 +1,17 @@
 import type { ComponentProps } from "react";
 import { useId, useState } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
   answersInOwnWords,
   canSubmitLocalRunAnswers,
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
-  localRunAnswerOf,
+  type LocalRunAnsweredQuestion,
   localRunAnswersOf,
   localRunOptionLayout,
+  localRunPickedOptionsOf,
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
   toggleLocalRunOption,
@@ -17,9 +19,9 @@ import {
 } from "@stll/api-contract/chat-local-run-question";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
-import { HelpCircleIcon, PencilIcon } from "@stll/ui/icons";
+import { CheckIcon, HelpCircleIcon, PencilIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 import { Step, Steps } from "@stll/ui/steps";
@@ -27,8 +29,13 @@ import { contentDir } from "@stll/ui/use-content-dir";
 import { cn } from "@stll/ui/utils";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
+import { useKeepUnsentWords } from "@/components/chat/use-keep-unsent-words";
 import { SecretInput } from "@/components/secret-input";
-import type { LocalRunAnswerDelivery } from "@/features/chat/chat-runtime";
+import type {
+  ChatAnswerDelivery,
+  ChatQuestionAnswer,
+} from "@/features/chat/chat-question-answers";
+import { localRunCardPicks } from "@/features/chat/chat-question-drafts";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   useFormattingLocale,
@@ -38,16 +45,16 @@ import { detached } from "@/lib/detached";
 
 type LocalRunQuestionCardProps = {
   pause: LocalRunQuestionPause;
+  /** Where the member's answer is; see `ChatRuntimeSnapshot`. */
+  answer: ChatQuestionAnswer | undefined;
   /** Answer the pause, or dismiss it with `null`; see `answerLocalRunQuestion`. */
   onAnswer: (
     interruptId: string,
     answers: Record<string, string[]> | null,
-  ) => Promise<LocalRunAnswerDelivery>;
+  ) => Promise<ChatAnswerDelivery>;
   /** See `ChatLocalRunQuestionContextValue`. */
   threadRef: ChatThreadRef;
 };
-
-type Sent = { type: "answered" } | { type: "dismissed" } | null;
 
 /**
  * A blocking question a coding agent on the member's computer asked, shown
@@ -58,6 +65,7 @@ type Sent = { type: "answered" } | { type: "dismissed" } | null;
  */
 export const LocalRunQuestionCard = ({
   pause,
+  answer,
   onAnswer,
   threadRef,
 }: LocalRunQuestionCardProps) => {
@@ -67,11 +75,10 @@ export const LocalRunQuestionCard = ({
   const [drafts, setDrafts] = useState<Record<string, LocalRunQuestionDraft>>(
     {},
   );
-  const [sent, setSent] = useState<Sent>(null);
   const cardId = useId();
   const { questions } = pause;
-  const canSubmit =
-    sent === null && canSubmitLocalRunAnswers(questions, drafts);
+  const isDone = answer !== undefined;
+  const canSubmit = !isDone && canSubmitLocalRunAnswers(questions, drafts);
 
   const draftOf = (question: ChatLocalRunQuestion): LocalRunQuestionDraft =>
     Object.hasOwn(drafts, question.id)
@@ -91,34 +98,39 @@ export const LocalRunQuestionCard = ({
     }));
   };
 
-  const send = (answers: Record<string, string[]> | null) => {
-    setSent(answers === null ? { type: "dismissed" } : { type: "answered" });
-    detached(
-      (async () => {
-        // An answer that did not go out leaves the card usable again,
-        // never on a spinner that waits for nothing.
-        if ((await onAnswer(pause.interruptId, answers)) === "not_sent") {
-          setSent(null);
-        }
-      })(),
-      "local-run-question-card.answer",
-    );
-  };
-
   // Words typed into the card and not sent (the turn stopped, a new
   // message replaced it, it was answered elsewhere) go to the composer, so
   // they are not lost; a secret's never do.
   // Through the live composer when one is on screen, so the member's latest
   // typing there, not yet in the stored draft, stays.
   const { appendParagraphToThread } = useChatEditorManager();
-  const keepUnsent = useLatestCallback(() => {
-    const words = sent === null ? unsentOwnWords(questions, drafts) : "";
-    if (words !== "") {
-      appendParagraphToThread(threadRef, words);
-    }
+  const { markSent } = useKeepUnsentWords({
+    open: true,
+    words: unsentOwnWords(questions, drafts),
+    onKeep: (words) => appendParagraphToThread(threadRef, words),
   });
-  // Only on unmount: the callback is stable, so no re-render runs it.
-  useExternalSyncEffect(() => () => keepUnsent(), [keepUnsent]);
+
+  // A message that answers the question takes the options picked here too.
+  useExternalSyncEffect(
+    () =>
+      localRunCardPicks.share(
+        pause.interruptId,
+        localRunPickedOptionsOf(questions, drafts),
+      ),
+    [drafts, pause.interruptId, questions],
+  );
+
+  const send = (answers: Record<string, string[]> | null) => {
+    const notTaken = markSent();
+    detached(
+      (async () => {
+        if ((await onAnswer(pause.interruptId, answers)) !== "sent") {
+          notTaken();
+        }
+      })(),
+      "local-run-question-card.answer",
+    );
+  };
 
   const handleSubmit: NonNullable<ComponentProps<"form">["onSubmit"]> = (
     event,
@@ -129,8 +141,6 @@ export const LocalRunQuestionCard = ({
     }
     send(localRunAnswersOf(questions, drafts));
   };
-
-  const isDone = sent !== null;
 
   return (
     <div
@@ -143,8 +153,8 @@ export const LocalRunQuestionCard = ({
       <div className="flex items-center gap-2 px-3 py-2">
         <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">{t("chat.tool.ask-user")}</span>
-        {/* Sent: the agent continues, or stops, on the member's computer. */}
-        {sent !== null && (
+        {/* The agent continues, or stops, on the member's computer. */}
+        {isDone && answer.status !== "closed" && (
           <Loader
             className="ms-auto size-3.5 shrink-0"
             label={t("common.loading")}
@@ -183,11 +193,7 @@ export const LocalRunQuestionCard = ({
 
                       {isDone ? (
                         <LocalRunQuestionSentAnswer
-                          answers={
-                            sent.type === "answered"
-                              ? localRunAnswerOf(question, draft)
-                              : []
-                          }
+                          answers={shownAnswerOf(question, answer)}
                           question={question}
                         />
                       ) : (
@@ -348,15 +354,90 @@ export const LocalRunQuestionCard = ({
   );
 };
 
-/** What was sent for one question; a secret's answer is never shown back. */
+/**
+ * What answered `question`, as it was sent: a message from the composer
+ * answers it too, with words this card never held.
+ */
+const shownAnswerOf = (
+  question: ChatLocalRunQuestion,
+  { given, status }: ChatQuestionAnswer,
+): readonly string[] | null => {
+  // The answer that closed the question was given elsewhere, and is not the
+  // one this page sent.
+  if (status === "closed") {
+    return null;
+  }
+  switch (given.type) {
+    case "dismissal":
+      return [];
+    case "answers":
+      return Object.hasOwn(given.answers, question.id)
+        ? (given.answers[question.id] ?? null)
+        : null;
+    case "approval":
+    case "output":
+      return panic("Only answers or a dismissal answer a local run's question");
+    default:
+      given satisfies never;
+      return panic("Unhandled given answer");
+  }
+};
+
+/**
+ * A question the member answered, where the agent asked it: what they picked
+ * or wrote, which the call itself only holds as its result.
+ */
+export const LocalRunAnsweredQuestions = ({
+  answered,
+}: {
+  answered: readonly LocalRunAnsweredQuestion[];
+}) => {
+  const t = useTranslations();
+  const formattingLocale = useFormattingLocale();
+  const markerStyle = useStepsMarkerStyle();
+  return (
+    <div className="bg-muted/40 my-1 rounded-lg border border-transparent text-sm">
+      <div className="flex items-center gap-2 px-3 py-2">
+        <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
+        <span className="font-medium">{t("chat.tool.ask-user")}</span>
+        <CheckIcon className="text-success ms-auto size-3.5 shrink-0" />
+      </div>
+      <div className="border-border/50 border-t px-3 py-3">
+        <Steps lang={formattingLocale} markerStyle={markerStyle}>
+          {answered.map(({ answers, question }) => (
+            <Step key={question.id}>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium" dir="auto">
+                  {question.prompt}
+                </p>
+                <LocalRunQuestionSentAnswer
+                  answers={answers}
+                  question={question}
+                />
+              </div>
+            </Step>
+          ))}
+        </Steps>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * What answered one question; a secret's answer is never shown back. `null`
+ * for a card opened after its answer went, which does not hold what it said.
+ */
 const LocalRunQuestionSentAnswer = ({
   question,
   answers,
 }: {
   question: ChatLocalRunQuestion;
-  answers: readonly string[];
+  answers: readonly string[] | null;
 }) => {
   const t = useTranslations();
+  if (answers === null) {
+    return null;
+  }
   if (answers.length === 0) {
     return (
       <p className="text-muted-foreground text-xs">
@@ -373,9 +454,9 @@ const LocalRunQuestionSentAnswer = ({
   }
   return (
     <ul className="text-muted-foreground space-y-0.5 text-xs">
-      {answers.map((answer) => (
-        <li dir="auto" key={answer}>
-          {answer}
+      {answers.map((given) => (
+        <li dir="auto" key={given}>
+          {given}
         </li>
       ))}
     </ul>

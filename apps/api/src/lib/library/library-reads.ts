@@ -6,7 +6,6 @@ import {
   desc,
   eq,
   gt,
-  ilike,
   inArray,
   isNull,
   lt,
@@ -24,12 +23,15 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  createTimestampIdCursorCodec,
-  type TimestampIdCursor,
-} from "@/api/lib/db-pagination";
 import { readCapped } from "@/api/lib/db/read-bounded";
-import { escapeLike } from "@/api/lib/escape-like";
+import {
+  LIBRARY_EDITION_COLUMNS,
+  LIBRARY_WORK_COLUMNS,
+} from "@/api/lib/library/library-columns";
+import {
+  listLibraryWorkIds,
+  type ListLibraryWorkIdsOptions,
+} from "@/api/lib/library/library-work-page";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -114,73 +116,48 @@ type UnexpectedSectionColumn = UnbackedProjectionKeys<
 true satisfies MissingSectionColumn extends never ? true : never;
 true satisfies UnexpectedSectionColumn extends never ? true : never;
 
-/** A work's place in the list, most recently updated first. */
-export const libraryWorkCursor = createTimestampIdCursorCodec({
-  column: libraryWorks.updatedAt,
-  brandId: (id) => id,
-});
-
-type ListLibraryWorksOptions = {
-  /** The last work of the previous page. */
-  after?: TimestampIdCursor<string> | undefined;
-  limit: number;
-  organizationId: SafeId<"organization">;
+type ListLibraryWorksOptions = ListLibraryWorkIdsOptions & {
   safeDb: SafeDb;
-  /** Matches part of the work's title. */
-  search: string | undefined;
 };
 
-/** The organization's works with their editions, most recently updated first. */
+/** One page of the organization's works with their editions. */
 export const listLibraryWorks = async ({
-  after,
-  limit,
-  organizationId,
   safeDb,
-  search,
+  ...page
 }: ListLibraryWorksOptions) =>
   await Result.gen(async function* () {
-    const worksPage = yield* Result.await(
+    const { organizationId } = page;
+    const { works, nextCursor } = yield* Result.await(
       safeDb(async (tx) => {
-        const whereClause = and(
-          eq(libraryWorks.organizationId, organizationId),
-          search
-            ? // sql-perf-allow: bounded by organization_id index and the page limit
-              ilike(libraryWorks.title, `%${escapeLike(search)}%`)
-            : undefined,
-          after
-            ? libraryWorkCursor.keysetAfter({
-                cursor: after,
-                idColumn: libraryWorks.id,
-                direction: "descending",
-              })
-            : undefined,
-        );
-
-        return readCapped(
-          tx
-            .select({
-              work: libraryWorks,
-              updatedAtCursor:
-                libraryWorkCursor.cursorValue.as("updated_at_cursor"),
-            })
-            .from(libraryWorks)
-            .where(whereClause)
-            .orderBy(desc(libraryWorks.updatedAt), desc(libraryWorks.id)),
-          limit,
-        );
+        const { ids, nextCursor: next } = await listLibraryWorkIds(tx, page);
+        const { rows } =
+          ids.length === 0
+            ? { rows: [] }
+            : await readCapped(
+                tx
+                  .select(LIBRARY_WORK_COLUMNS)
+                  .from(libraryWorks)
+                  .where(
+                    and(
+                      eq(libraryWorks.organizationId, organizationId),
+                      inArray(libraryWorks.id, ids),
+                    ),
+                  ),
+                ids.length,
+              );
+        const workById = new Map(rows.map((work) => [work.id, work]));
+        return {
+          works: ids.flatMap((id) => {
+            const work = workById.get(id);
+            // Deleted between the two reads.
+            return work === undefined ? [] : [work];
+          }),
+          nextCursor: next,
+        };
       }),
     );
-
-    const { rows, truncated } = worksPage;
-    const works = rows.map(({ work }) => work);
-    const last = rows.at(-1);
-    if (last === undefined) {
-      return Result.ok({
-        editionsTruncated: false,
-        items: [],
-        nextCursor: null,
-        truncated: false,
-      });
+    if (works.length === 0) {
+      return Result.ok({ editionsTruncated: false, items: [], nextCursor });
     }
 
     const workIds = works.map((work) => work.id);
@@ -205,7 +182,7 @@ export const listLibraryWorks = async ({
 
           const editionPage = await readCapped(
             tx
-              .select()
+              .select(LIBRARY_EDITION_COLUMNS)
               .from(libraryEditions)
               .where(
                 and(
@@ -294,10 +271,7 @@ export const listLibraryWorks = async ({
         editions: arrayOrEmpty(editionsByWork.get(work.id)),
         collectionIds: arrayOrEmpty(collectionIdsByWork.get(work.id)),
       })),
-      nextCursor: truncated
-        ? libraryWorkCursor.encode(last.updatedAtCursor, last.work.id)
-        : null,
-      truncated,
+      nextCursor,
     });
   });
 
@@ -315,7 +289,7 @@ const librarySectionHits = async (
 ) => {
   const tsQuery = sql`plainto_tsquery('simple', ${query})`;
   const rankExpr = sql<number>`ts_rank(${librarySections.searchVector}, ${tsQuery})`;
-  const snippetExpr = sql<string>`ts_headline('simple', ${librarySections.plainText}, ${tsQuery}, 'StartSel=, StopSel=, MaxFragments=2, MaxWords=24, MinWords=8')`;
+  const snippetExpr = sql<string>`ts_headline('simple', ${librarySections.plainText}, ${tsQuery}, 'StartSel="", StopSel="", MaxFragments=2, MaxWords=24, MinWords=8')`;
 
   return await readCapped(
     tx
@@ -359,6 +333,113 @@ const librarySectionHits = async (
         librarySections.id,
       ),
     MAX_SEARCH_HITS,
+  );
+};
+
+/** Headings nest six levels deep, so a section has at most five above it. */
+const MAX_SECTION_ANCESTORS = 5;
+/** What `ts_headline` prints between the fragments of a snippet. */
+const HEADLINE_FRAGMENT_DELIMITER = " ... ";
+
+type LibraryHitPlacesOptions = {
+  hits: readonly {
+    sectionId: SafeId<"librarySection">;
+    snippet: string;
+  }[];
+  organizationId: SafeId<"organization">;
+};
+
+type LibraryHitPlace = {
+  /** The headings above the section, outermost first. */
+  path: string[];
+  pageProvenance: LibrarySectionRow["pageProvenance"];
+  /** Characters before the snippet in the section's text; null if not found. */
+  matchOffset: number | null;
+};
+
+/** Where search hits are in their books: heading path, pages and text offset. */
+export const readLibraryHitPlaces = async (
+  tx: Transaction,
+  { hits, organizationId }: LibraryHitPlacesOptions,
+): Promise<ReadonlyMap<SafeId<"librarySection">, LibraryHitPlace>> => {
+  if (hits.length === 0) {
+    return new Map();
+  }
+  const fragments = JSON.stringify(
+    hits.map(({ sectionId, snippet }) => ({
+      id: sectionId,
+      fragment: snippet.split(HEADLINE_FRAGMENT_DELIMITER, 1).at(0) ?? "",
+    })),
+  );
+  const sections = await tx
+    .select({
+      id: librarySections.id,
+      parentSectionId: librarySections.parentSectionId,
+      pageProvenance: librarySections.pageProvenance,
+      // Zero where the snippet is not a verbatim part of the text.
+      matchPosition: sql<number>`strpos(${librarySections.plainText}, hit.fragment)`,
+    })
+    .from(librarySections)
+    .innerJoin(
+      sql`jsonb_to_recordset(${fragments}::text::jsonb) AS hit(id uuid, fragment text)`,
+      sql`hit.id = ${librarySections.id}`,
+    )
+    .where(eq(librarySections.organizationId, organizationId))
+    .limit(hits.length);
+
+  const ancestors = new Map<
+    SafeId<"librarySection">,
+    { title: string; parentSectionId: SafeId<"librarySection"> | null }
+  >();
+  let wanted = sections.map(({ parentSectionId }) => parentSectionId);
+  for (let depth = 0; depth < MAX_SECTION_ANCESTORS; depth += 1) {
+    const missing = [...new Set(wanted)].filter(
+      (id): id is SafeId<"librarySection"> => id !== null && !ancestors.has(id),
+    );
+    if (missing.length === 0) {
+      break;
+    }
+    const parents = await tx
+      .select({
+        id: librarySections.id,
+        title: librarySections.title,
+        parentSectionId: librarySections.parentSectionId,
+      })
+      .from(librarySections)
+      .where(
+        and(
+          eq(librarySections.organizationId, organizationId),
+          inArray(librarySections.id, missing),
+        ),
+      )
+      .limit(missing.length);
+    for (const { id, ...parent } of parents) {
+      ancestors.set(id, parent);
+    }
+    wanted = parents.map(({ parentSectionId }) => parentSectionId);
+  }
+
+  return new Map(
+    sections.map(({ id, parentSectionId, pageProvenance, matchPosition }) => {
+      const path: string[] = [];
+      let above =
+        parentSectionId === null ? undefined : ancestors.get(parentSectionId);
+      while (above !== undefined && path.length < MAX_SECTION_ANCESTORS) {
+        path.unshift(above.title);
+        above =
+          above.parentSectionId === null
+            ? undefined
+            : ancestors.get(above.parentSectionId);
+      }
+      return [
+        id,
+        {
+          path,
+          pageProvenance,
+          matchOffset: matchPosition > 0 ? matchPosition - 1 : null,
+        },
+      ];
+    }),
   );
 };
 

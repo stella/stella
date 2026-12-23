@@ -154,12 +154,18 @@ import {
 } from "@/components/chat/create-document-draft-runtime";
 import { DockedComposerPending } from "@/components/chat/docked-composer";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import type { DocxComments } from "@/components/docx/app-docx-editor";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { getLiveEditor } from "@/components/live-editor";
 import { useAIKeyGate } from "@/components/require-ai-key";
+import {
+  type ChatSendDestination,
+  THREAD_MESSAGE,
+} from "@/features/chat/chat-question-reply";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -1521,6 +1527,7 @@ const FileChatOverlayInner = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
   // Until the user picks, the selection is the server's persisted set; for
   // a brand-new file thread (empty set) it is the file's own matter, so "the
   // matter this file lives in" is the default context. A global file preview
@@ -1546,11 +1553,12 @@ const FileChatOverlayInner = ({
     loadOlder,
     loadOlderError,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     workAwaitedAtOpen,
     continuePausedTurn,
     resendLatestMessage,
-    sendIntentOf,
+    sendDestinationOf,
     sendMessage,
     queue,
     stop,
@@ -1571,6 +1579,7 @@ const FileChatOverlayInner = ({
     resolveSecretTarget,
     secretAvailabilityKey,
     handleAskUserSubmit,
+    messageAnswers,
     handleAskUserEditAndRerun,
     handleAlwaysAllow,
     handleApproveForRun,
@@ -1612,9 +1621,11 @@ const FileChatOverlayInner = ({
   });
   const handlePromptSubmit = useLatestCallback(
     async ({
+      destination,
       prompt,
       files,
     }: {
+      destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
@@ -1669,7 +1680,7 @@ const FileChatOverlayInner = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      return await sendMessage(message.value, {
+      return await sendMessage(message.value, destination, {
         body: { runTarget: composer.getRunTarget() },
       });
     },
@@ -1702,8 +1713,13 @@ const FileChatOverlayInner = ({
       turnAbandoned,
     });
 
+  const { placeholder, questionPlaceholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    filePlaceholder,
+  );
   const editorController = useChatEditor({
-    placeholder: filePlaceholder,
+    placeholder,
     threadRef,
   });
   // Focus the composer when the user explicitly starts a new thread,
@@ -2184,7 +2200,11 @@ const FileChatOverlayInner = ({
             detached(
               editorController.submit(
                 async ({ files, html }) =>
-                  await handlePromptSubmit({ files, prompt: html }),
+                  await handlePromptSubmit({
+                    destination: THREAD_MESSAGE,
+                    files,
+                    prompt: html,
+                  }),
               ),
               "file-chat-overlay.handoff-send",
             );
@@ -2555,8 +2575,9 @@ const FileChatOverlayInner = ({
         },
       });
       if (!handledReserved) {
-        composer.openDesktopForSend(sendIntentOf(CHAT_MEMBER_SEND_ACTION.send));
-        return await handlePromptSubmit({ prompt, files });
+        const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
+        composer.openDesktopForSend(destination.intent);
+        return await handlePromptSubmit({ destination, prompt, files });
       }
 
       const newThreadMessage = newThreadMessages.at(0);
@@ -2669,7 +2690,9 @@ const FileChatOverlayInner = ({
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -2692,7 +2715,9 @@ const FileChatOverlayInner = ({
     }),
     [
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -2735,6 +2760,7 @@ const FileChatOverlayInner = ({
               answerRewriteAvailability={
                 data.usedAnonymization ? "anonymized" : "available"
               }
+              threadAnonymization={threadAnonymization}
               activeFileName={activeFile?.fileName}
               textDensity="compact"
               error={error}
@@ -2752,9 +2778,10 @@ const FileChatOverlayInner = ({
                   ) {
                     return;
                   }
-                  composer.openDesktopForSend(
-                    sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
+                  const destination = sendDestinationOf(
+                    CHAT_MEMBER_SEND_ACTION.send,
                   );
+                  composer.openDesktopForSend(destination.intent);
                   editorController.setContent(composerStoredMarkdown(prompt));
                   detached(
                     editorController.submit(async (draft) => {
@@ -2775,7 +2802,7 @@ const FileChatOverlayInner = ({
                         );
                         return CHAT_SEND_KEPT;
                       }
-                      return await sendMessage(message.value, {
+                      return await sendMessage(message.value, destination, {
                         body: { runTarget: composer.getRunTarget() },
                       });
                     }),
@@ -2856,6 +2883,7 @@ const FileChatOverlayInner = ({
           emptyPlaceholder={
             <FileChatEmptyPlaceholder
               placeholderAction={filePlaceholderAction}
+              questionPlaceholder={questionPlaceholder}
               sourceLabel={filePlaceholderSourceLabel}
             />
           }

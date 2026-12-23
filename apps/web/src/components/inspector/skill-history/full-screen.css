@@ -1,0 +1,14 @@
+/* A filled page takes the place of the rails beside it. They are only hidden,
+ * so the navigation and the inspector come back with the width, the tabs and
+ * the scroll they had. Below md neither rail is there. */
+@media (width >= 48rem) {
+  [data-slot="workspace-shell"]:has([data-full-screen-root="filled"])
+    :is([data-slot="sidebar"], [data-slot="inspector-dock"]) {
+    display: none;
+  }
+}
+
+/* The Markdown editor keeps its lines to a width it writes on the element. */
+[data-full-screen-root="filled"] .md-editor-content {
+  max-width: 100% !important;
+}

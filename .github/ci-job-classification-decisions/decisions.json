@@ -91,6 +91,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/case-law-fixture-freshness.yml/page-fixtures": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/case-law-search-probe.yml/probe": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
@@ -492,10 +496,6 @@
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
   "candidate:.github/workflows/nightly-property-test.yml/turn-outcome-combinations": {
-    "kind": "ordinary",
-    "qualifier": "Checks; no publication, tag creation, or deployment."
-  },
-  "candidate:.github/workflows/nightly-test.yml/case-law-fixture-freshness": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },

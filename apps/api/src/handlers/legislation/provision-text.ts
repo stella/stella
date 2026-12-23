@@ -1,6 +1,10 @@
 import { panic } from "better-result";
 
-import type { Block } from "@stll/legal-ast/document-ast";
+import type {
+  AppliedAnchor,
+  Block,
+  ProvisionWording,
+} from "@stll/legal-ast/document-ast";
 import { resolveDocumentAnchor } from "@stll/legal-ast/document-ast";
 import {
   enclosingHeadingAnchor,
@@ -9,12 +13,23 @@ import {
   provisionPreviewBlocks,
 } from "@stll/legal-ast/provision-preview";
 import type { GoverningWordingPosition } from "@stll/legal-ast/provision-preview";
+import {
+  appliedAnchor,
+  printedAnchor,
+} from "@stll/legal-ast/provision-wording";
+import type {
+  ProvisionOnDay,
+  WordingUndeterminedReason,
+} from "@stll/legal-ast/provision-wording";
 import { unfiledAnchor } from "@stll/legal-ast/statute-anchor-scheme";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
 
 import { LIMITS } from "@/api/lib/limits";
 
-type SubdivisionTarget = { provisionAnchorId: string; citedAnchorId: string };
+type SubdivisionTarget = {
+  provisionAnchorId: AppliedAnchor;
+  citedAnchorId: AppliedAnchor;
+};
 
 /**
  * The blocks one subdivision anchor owns, or null when the provision it is
@@ -53,10 +68,12 @@ const subdivisionBlocks = (
 const headingHolding = (
   statute: StatuteBlocks<Block>,
   block: Block,
-): string | null =>
-  statute.blocks
+): AppliedAnchor | null => {
+  const heading = statute.blocks
     .slice(0, Math.max(statute.blocks.indexOf(block), 0))
-    .findLast((candidate) => candidate.type === "heading")?.anchorId ?? null;
+    .findLast((candidate) => candidate.type === "heading");
+  return heading === undefined ? null : printedAnchor(heading);
+};
 
 /** Where a subdivision's governing wording sits, as a reader states it. */
 type ProvisionGoverningText = {
@@ -68,11 +85,16 @@ type ProvisionGoverningText = {
 export type ProvisionReading = {
   text: string;
   /**
+   * The anchor whose text was read: the wording that applies on the day, by
+   * the anchor it is printed under. A link to the read opens here.
+   */
+  anchor: AppliedAnchor;
+  /**
    * The heading the read sits under: the anchor itself for a whole
    * provision, the provision a subdivision is filed or printed under
    * otherwise. Where a caller places the read in the act's structure.
    */
-  provisionAnchor: string;
+  provisionAnchor: AppliedAnchor;
   /**
    * Wording outside the cited subdivision that governs it: the lead-in of
    * each unit it is nested in and the closing text after their lists. Empty
@@ -119,9 +141,9 @@ const joinedText = (blocks: readonly Block[]): string =>
  * anchor in another publisher's grammar continues no heading, so it reads as
  * absent too.
  */
-export const readProvision = (
+const readSettled = (
   statute: StatuteBlocks<Block>,
-  anchorId: string,
+  anchorId: AppliedAnchor,
 ): ProvisionReading | null => {
   // A provision heading first, because that is what the anchor usually is and
   // a heading anchor may itself contain a separator (`sec-1-a`): the anchor
@@ -130,9 +152,10 @@ export const readProvision = (
   if (whole !== null) {
     return {
       text: joinedText(whole),
-      provisionAnchor: (
-        whole.at(0) ?? panic("A provision's blocks open with its heading")
-      ).anchorId,
+      anchor: anchorId,
+      provisionAnchor: printedAnchor(
+        whole.at(0) ?? panic("A provision's blocks open with its heading"),
+      ),
       governing: [],
       governingTruncated: false,
     };
@@ -144,14 +167,17 @@ export const readProvision = (
     return null;
   }
   const provisionAnchorId =
-    enclosingHeadingAnchor(statute, cited.anchorId) ??
+    enclosingHeadingAnchor(statute, printedAnchor(cited)) ??
     (unfiledAnchor(statute.scheme, cited.anchorId)
       ? headingHolding(statute, cited)
       : null);
   if (provisionAnchorId === null) {
     return null;
   }
-  const target = { provisionAnchorId, citedAnchorId: cited.anchorId };
+  const target = {
+    provisionAnchorId,
+    citedAnchorId: printedAnchor(cited),
+  };
   const owned = subdivisionBlocks(statute, target);
   if (owned === null) {
     return null;
@@ -164,14 +190,110 @@ export const readProvision = (
   );
   return {
     text: joinedText(owned),
+    anchor: anchorId,
     provisionAnchor: provisionAnchorId,
     governing: governing.slice(0, LIMITS.legislationGoverningTextMax),
     governingTruncated: governing.length > LIMITS.legislationGoverningTextMax,
   };
 };
 
+type PrintedReading = {
+  /** The date this wording states for itself; null where it states none. */
+  wording: ProvisionWording | null;
+  reading: ProvisionReading;
+};
+
+export type ProvisionRead =
+  | {
+      type: "found";
+      reading: ProvisionReading;
+      /** Null for a provision not printed in dated wordings. */
+      wording: ProvisionWording | null;
+    }
+  /** The dates the wordings state settle on none of them for the day. */
+  | {
+      type: "undetermined";
+      reason: WordingUndeterminedReason;
+      /** Every wording the consolidation prints, in its order. */
+      printed: readonly [PrintedReading, ...PrintedReading[]];
+    }
+  | { type: "absent" };
+
+/**
+ * A provision by its number, on a day (see `readSettled` for what an anchor
+ * owns). A consolidation may print it in several wordings, each from or until
+ * a day; where their dates name none for this one, every wording is returned
+ * with its date and none is singled out.
+ */
+export const readProvision = (
+  statute: StatuteBlocks<Block>,
+  provision: ProvisionOnDay,
+): ProvisionRead => {
+  const named = appliedAnchor(statute, provision);
+  switch (named.type) {
+    case "applied": {
+      const reading = readSettled(statute, named.anchorId);
+      return reading === null
+        ? { type: "absent" }
+        : { type: "found", reading, wording: named.wording };
+    }
+    case "undetermined": {
+      const [first, ...others] = named.printed.flatMap(
+        ({ anchorId, wording }) => {
+          const reading = readSettled(statute, anchorId);
+          return reading === null ? [] : [{ wording, reading }];
+        },
+      );
+      return first === undefined
+        ? { type: "absent" }
+        : {
+            type: "undetermined",
+            reason: named.reason,
+            printed: [first, ...others],
+          };
+    }
+    default:
+      named satisfies never;
+      return panic("Unhandled anchor on a day");
+  }
+};
+
+/**
+ * Everything a consolidation prints under a number, for a reader who compares
+ * consolidations with each other: the wording of the day, or, where the day
+ * settles on none, all of them in printed order.
+ */
+export const everyPrintedReading = (
+  read: ProvisionRead,
+): ProvisionReading | null => {
+  switch (read.type) {
+    case "found":
+      return read.reading;
+    case "absent":
+      return null;
+    case "undetermined": {
+      const readings = read.printed.map(({ reading }) => reading);
+      return {
+        ...read.printed[0].reading,
+        text: readings.map(({ text }) => text).join("\n"),
+        governing: readings
+          .flatMap(({ governing }) => governing)
+          .slice(0, LIMITS.legislationGoverningTextMax),
+        governingTruncated:
+          readings.some(({ governingTruncated }) => governingTruncated) ||
+          readings.flatMap(({ governing }) => governing).length >
+            LIMITS.legislationGoverningTextMax,
+      };
+    }
+    default:
+      read satisfies never;
+      return panic("Unhandled provision read");
+  }
+};
+
 /** The text one anchor owns; see `readProvision`. */
 export const extractProvisionText = (
   statute: StatuteBlocks<Block>,
-  anchorId: string,
-): string | null => readProvision(statute, anchorId)?.text ?? null;
+  provision: ProvisionOnDay,
+): string | null =>
+  everyPrintedReading(readProvision(statute, provision))?.text ?? null;

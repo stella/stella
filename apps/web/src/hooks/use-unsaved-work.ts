@@ -9,7 +9,8 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 
 // The single owner of "local work a reload or navigation would lose".
 // Editors report dirtiness through `useUnsavedWork`; route blocking and the
-// `beforeunload` prompt both go through TanStack's history blocker here, and
+// `beforeunload` prompt both go through TanStack's history blocker here (or
+// `holdUnsavedWork`, where no component lives as long as the work), and
 // the stale-client refresh reads `hasUnsavedWork()` before reloading. The
 // `no-direct-unsaved-work-guard` lint rule keeps other modules from
 // installing their own blocker or unload listener.
@@ -25,6 +26,7 @@ type UnsavedWorkSurface =
   | "file-upload"
   | "pdf-page-organizer"
   | "playbook-editor"
+  | "skill-editor"
   | "template-studio";
 
 // Open registrations per surface: a surface can be dirty in more than one
@@ -42,6 +44,7 @@ const useUnsavedWorkStore = create<
   "file-upload": 0,
   "pdf-page-organizer": 0,
   "playbook-editor": 0,
+  "skill-editor": 0,
   "template-studio": 0,
 }));
 
@@ -59,8 +62,30 @@ const registerUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
 export const hasUnsavedWork = (): boolean =>
   Object.values(useUnsavedWorkStore.getState()).some((count) => count > 0);
 
+const askBeforeUnload = (event: BeforeUnloadEvent) => {
+  event.preventDefault();
+};
+
+/**
+ * For work a module holds beyond any mounted editor: closing the tab asks, and
+ * the stale-client refresh waits, until the returned function is called.
+ */
+export const holdUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
+  const unregister = registerUnsavedWork(surface);
+  const listening = new AbortController();
+  window.addEventListener("beforeunload", askBeforeUnload, {
+    signal: listening.signal,
+  });
+  return () => {
+    listening.abort();
+    unregister();
+  };
+};
+
 /** Saves or ends the work; resolves true when the navigation must not go on. */
 type SettleWork = () => Promise<boolean>;
+
+type Move = Parameters<ShouldBlockFn>[0];
 
 type UnsavedWorkGuard =
   // Only defers the silent stale-client reload; no prompt, no route block.
@@ -73,8 +98,13 @@ type UnsavedWorkGuard =
   | { guard: "confirm-navigation"; shouldBlockNavigation?: () => boolean }
   // Blocks in-app navigation when `shouldBlockNavigation` resolves true;
   // the caller settles the work itself, with no resolver dialog. It is not told
-  // the destination, because navigations that overlap share its answer.
-  | { guard: "decide-navigation"; shouldBlockNavigation: SettleWork };
+  // the destination, because navigations that overlap share its answer;
+  // `leavesWork` tells beforehand which navigations leave the work at all.
+  | {
+      guard: "decide-navigation";
+      leavesWork?: (move: Pick<Move, "current" | "next">) => boolean;
+      shouldBlockNavigation: SettleWork;
+    };
 
 type UseUnsavedWorkOptions = UnsavedWorkGuard & {
   surface: UnsavedWorkSurface;
@@ -121,8 +151,12 @@ const shouldBlockFor = (
       const { shouldBlockNavigation } = options;
       return () => shouldBlockNavigation?.() ?? true;
     }
-    case "decide-navigation":
-      return shareSettlement(options.shouldBlockNavigation);
+    case "decide-navigation": {
+      const { leavesWork } = options;
+      const settle = shareSettlement(options.shouldBlockNavigation);
+      return async (move) =>
+        leavesWork?.(move) === false ? false : await settle();
+    }
     default:
       options satisfies never;
       return panic(`Unhandled unsaved-work guard: ${String(options)}`);

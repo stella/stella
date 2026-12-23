@@ -15,6 +15,10 @@ import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { printError, sanitizeErrorForOutput } from "@stll/errors";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -62,6 +66,9 @@ type RunCaseLawSourceBackfillOptions<
   adapterKey: AdapterKey;
   /** `process.argv.slice(2)`, read for `--budget=<requests>`. */
   argv: readonly string[];
+  /** The gate the pass's publisher requests wait on, or that it sends none. */
+  publisherRequests:
+    { type: "gated"; gate: RegisteredPublisherGate } | { type: "none" };
   run: (
     context: CaseLawSourceBackfillContext,
   ) => Promise<Result<TReport, TError>>;
@@ -81,8 +88,12 @@ export const runCaseLawSourceBackfill = async <
 >({
   adapterKey,
   argv,
+  publisherRequests,
   run,
 }: RunCaseLawSourceBackfillOptions<TReport, TError>): Promise<never> => {
+  if (publisherRequests.type === "gated") {
+    assertRegisteredPublisherGate(publisherRequests.gate);
+  }
   const budgetArgument = argv.find((argument) =>
     argument.startsWith(BUDGET_PREFIX),
   );

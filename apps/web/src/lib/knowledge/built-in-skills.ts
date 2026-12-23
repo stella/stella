@@ -36,11 +36,20 @@ export const BUILT_IN_SKILL_COPY = {
       },
     ],
   },
+  "skill-builder": {
+    name: "knowledge.agentSkills.builtIn.skillBuilder.name",
+    description: "knowledge.agentSkills.builtIn.skillBuilder.description",
+    openingTitle: "knowledge.agentSkills.builtIn.skillBuilder.openingTitle",
+    openingPrompts: [],
+  },
 } as const satisfies Record<
   BuiltInSkillId,
   {
     name: TranslationKey;
     description: TranslationKey;
+    /** Heads an empty chat instead of the name: the question the chat opens
+     *  with. */
+    openingTitle?: TranslationKey;
     /** First messages offered while a chat with the skill is still empty. */
     openingPrompts: readonly { name: TranslationKey; body: TranslationKey }[];
   }
@@ -230,7 +239,7 @@ export const useActiveSkillIntro = (skill: SkillNames): ActiveSkillIntro => {
     skill.skillId === undefined ? builtInSkillCopy(skill.skillName) : undefined;
   if (copy !== undefined) {
     return {
-      title,
+      title: "openingTitle" in copy ? t(copy.openingTitle) : title,
       description: t(copy.description),
       prompts: copy.openingPrompts.map(({ name, body }) => ({
         id: body,

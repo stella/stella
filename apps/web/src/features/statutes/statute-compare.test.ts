@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
+import { appliedAnchorsOn } from "@stll/legal-ast/provision-wording";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   compareStatuteBlocks,
@@ -13,6 +14,7 @@ import type { StatuteWordDiffSegment } from "@stll/legal-ast/statute-comparison-
 import type { StatuteCompareSide } from "@stll/legal-ast/statute-diff-marks";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
+import { versionAnchors } from "@/features/statutes/provision-reading";
 import {
   actCompareSide,
   comparisonAfterPick,
@@ -34,6 +36,12 @@ const segmentTypes = (
   side: StatuteCompareSide | null | undefined,
 ): StatuteWordDiffSegment["type"][] =>
   side?.segments.map((segment) => segment.type) ?? [];
+
+/** A provision of a text that prints it once, without a date. */
+const undated = appliedAnchorsOn(
+  { blocks: [], scheme: E_SBIRKA_ANCHORS },
+  "2026-01-01",
+);
 
 const heading = (value: string): Block => ({
   type: "heading",
@@ -355,7 +363,7 @@ describe("a consolidation without a usable AST", () => {
     expect(
       provisionCompareSide({
         blocks: null,
-        provision: "par_1",
+        provision: undated("par_1"),
         scheme: E_SBIRKA_ANCHORS,
       }),
     ).toEqual(unstructured);
@@ -425,7 +433,7 @@ describe("one provision compared", () => {
     const rows = rowsBetween(
       provisionCompareSide({
         blocks: onScreen,
-        provision: "par_5",
+        provision: undated("par_5"),
         scheme: E_SBIRKA_ANCHORS,
       }),
       readSide("Delivery and acceptance"),
@@ -442,12 +450,62 @@ describe("one provision compared", () => {
       rowsBetween(
         provisionCompareSide({
           blocks: onScreen,
-          provision: "par_5",
+          provision: undated("par_5"),
           scheme: E_SBIRKA_ANCHORS,
         }),
         readSide("Delivery"),
       ).every((row) => row.status === "unchanged"),
     ).toBe(true);
+  });
+});
+
+describe("a compared provision printed in two wordings", () => {
+  const printed = (anchorId: string, type: "until" | "from"): Block[] => [
+    {
+      type: "heading",
+      id: `h-${type}`,
+      anchorId,
+      level: 4,
+      inlines: [{ type: "text", text: "§ 5" }],
+      plainText: "§ 5",
+      wording: { type, date: "2027-04-01" },
+    },
+    {
+      type: "paragraph",
+      id: `p-${type}`,
+      anchorId: `${anchorId}-odst_1`,
+      inlines: [{ type: "text", text: type }],
+      plainText: type,
+    },
+  ];
+  const orders = [
+    [...printed("par_5", "until"), ...printed("par_5~2", "from")],
+    [...printed("par_5", "from"), ...printed("par_5~2", "until")],
+  ];
+
+  test.each([
+    ["2027-03-31", "until"],
+    ["2027-04-01", "from"],
+    ["2027-04-02", "from"],
+  ])("on %s the side holds the %s wording alone", (day, wording) => {
+    for (const blocks of orders) {
+      const side = provisionCompareSide({
+        blocks,
+        provision: versionAnchors({
+          blocks,
+          version: {
+            country: "CZE",
+            versionValidFrom: "2026-01-01",
+            versionValidTo: null,
+          },
+          wording: { type: "on_day", day },
+        })("par_5"),
+        scheme: E_SBIRKA_ANCHORS,
+      });
+      expect(
+        side.type === "ready" ? side.blocks.map(({ id }) => id) : side,
+      ).toEqual([`h-${wording}`, `p-${wording}`]);
+    }
   });
 });
 

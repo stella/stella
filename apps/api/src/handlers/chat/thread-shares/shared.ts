@@ -21,17 +21,17 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { stopChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
-import {
-  chatThreadAccessColumns,
-  ownerOnlyChatThreadError,
-  readableChatThreadPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
 import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import {
+  chatThreadAccessColumns,
+  ownerOnlyChatThreadError,
+  readableChatThreadPredicate,
+} from "@/api/lib/chat/thread-access";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
   authProviderIdSchema,

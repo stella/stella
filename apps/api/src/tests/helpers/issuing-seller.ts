@@ -1,7 +1,12 @@
 import { eq } from "drizzle-orm";
 
 import { sellerProfiles } from "@/api/db/schema";
+import { createOrganizationBackgroundDb } from "@/api/db/scoped";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import {
+  applicationRoleDatabase,
+  type DriverRlsDatabase,
+} from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 /**
@@ -24,27 +29,46 @@ export const ISSUABLE_BUYER_PARTICULARS = {
   buyerCountry: "CZ",
 } as const;
 
+type SellerProfileSeed = Omit<
+  typeof sellerProfiles.$inferInsert,
+  "id" | "organizationId"
+>;
+
+/**
+ * Seeds a seller profile as its organization: the table enforces RLS even on
+ * its owner, so an insert through an unscoped connection is refused.
+ */
+export const seedSellerProfile = async (
+  database: DriverRlsDatabase,
+  organizationId: SafeId<"organization">,
+  seller: SellerProfileSeed,
+): Promise<SafeId<"sellerProfile">> => {
+  const id = createSafeId<"sellerProfile">();
+  await createOrganizationBackgroundDb(
+    applicationRoleDatabase(database),
+    organizationId,
+  )(async (tx) => {
+    await tx.insert(sellerProfiles).values({ ...seller, id, organizationId });
+  });
+  return id;
+};
+
 /**
  * Seeds the organization's default seller profile, which issuing an invoice
  * requires. Its country has no VAT currency of its own, so it adds no
  * exchange-rate or exemption rule to the invoices a test issues.
  */
 export const seedIssuingSeller = async (
-  db: TestDatabase,
+  database: DriverRlsDatabase,
   organizationId: SafeId<"organization">,
-): Promise<SafeId<"sellerProfile">> => {
-  const id = createSafeId<"sellerProfile">();
-  await db.insert(sellerProfiles).values({
-    id,
-    organizationId,
+): Promise<SafeId<"sellerProfile">> =>
+  await seedSellerProfile(database, organizationId, {
     legalName: "Kanzlei Rhein",
     ...ISSUABLE_SELLER_PARTICULARS,
     country: "DE",
     defaultCurrency: "USD",
     isDefault: true,
   });
-  return id;
-};
 
 /** Removes a seller seeded by {@link seedIssuingSeller}, once its invoices are gone. */
 export const removeIssuingSeller = async (

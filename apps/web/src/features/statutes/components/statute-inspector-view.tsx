@@ -32,7 +32,12 @@ import { OpenOriginalButton } from "@/components/legal-reader/open-original-butt
 import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import Tooltip from "@/components/tooltip";
+import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteReaderBody } from "@/features/statutes/components/statute-reader-body";
+import {
+  versionAnchors,
+  wordingToday,
+} from "@/features/statutes/provision-reading";
 import {
   statuteOptions,
   statuteVersionsOptions,
@@ -107,6 +112,18 @@ export const StatuteInspectorView = ({
       scheme: statuteAnchorSchemeFor(payload.country),
     },
     payload,
+    versionAnchors({
+      blocks: preparedReader.blocks,
+      version: statute ?? {
+        country: payload.country,
+        versionValidFrom: null,
+        versionValidTo: null,
+      },
+      wording:
+        payload.wordingDay === undefined
+          ? wordingToday(payload.country)
+          : { type: "on_day", day: payload.wordingDay },
+    }),
   );
   // The chat is bound to the consolidation the tab holds, which is the
   // document the full reader binds: a question asked here and one asked there
@@ -207,14 +224,19 @@ export const StatuteInspectorView = ({
                 </div>
               )}
               {statute !== undefined && (
-                <StatuteReaderBody
-                  blocks={preparedReader.blocks}
-                  landingAnchorIds={landingAnchorIds}
-                  masthead={preparedReader.masthead}
-                  scrollContainerRef={contentRef}
-                  statute={statute}
-                  versionCount={versionCount}
-                />
+                <>
+                  {statute.expressionKind === "promulgated" && (
+                    <StatuteIneligibleVersionNotice version={statute} />
+                  )}
+                  <StatuteReaderBody
+                    blocks={preparedReader.blocks}
+                    landingAnchorIds={landingAnchorIds}
+                    masthead={preparedReader.masthead}
+                    scrollContainerRef={contentRef}
+                    statute={statute}
+                    versionCount={versionCount}
+                  />
+                </>
               )}
             </div>
           </div>
@@ -264,7 +286,10 @@ const StatuteMainViewAction = ({
           render={
             <Link
               onClick={onNavigate}
-              search={{ q: searchQuery || undefined }}
+              search={{
+                q: searchQuery || undefined,
+                wordingDay: payload.wordingDay,
+              }}
               {...(payload.anchorId === undefined
                 ? {}
                 : { hash: payload.anchorId })}

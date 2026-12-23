@@ -4,10 +4,10 @@ import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { toStatuteCountrySegment } from "@stll/api-contract/statute-route";
 
 import { yearDateRange } from "@/features/case-law/case-law-index-search.logic";
-import { decisionYear } from "@/features/case-law/citation-format";
 import { decisionCaseListLink } from "@/features/case-law/decision-case-list-link";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import type { PublicStatute } from "@/features/statutes/queries/statutes";
+import { decisionYear } from "@/lib/decision-date";
 import { statuteDocumentIdentity } from "@/lib/legal/statute-act-number";
 import { hasOtherCaseFileDocuments } from "@/routes/law/-components/public-decision-case-file.logic";
 
@@ -77,7 +77,7 @@ type DecisionLawCrumbTrailInput = Pick<
   | "caseNumber"
   | "decisionDate"
   | "id"
-  | "languageGroupKey"
+  | "languageAlternates"
   | "metadata"
 > & {
   courtTier?: PublicCaseLawDecision["courtTier"] | undefined;
@@ -92,11 +92,11 @@ export const decisionLawCrumbTrailOf = ({
   caseNumber,
   decisionDate,
   id,
-  languageGroupKey,
+  languageAlternates,
   metadata,
 }: DecisionLawCrumbTrailInput) => {
   const year = decisionYear(decisionDate);
-  const current = { id, languageGroupKey };
+  const current = { id, languageAlternates };
   return {
     kind: "decision",
     country: { code: country, link: decisionCaseListLink({ country }) },

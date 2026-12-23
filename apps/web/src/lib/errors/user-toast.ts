@@ -15,7 +15,10 @@ import {
 } from "@/lib/analytics/action-failure";
 import { telemetryErrorType } from "@/lib/analytics/error-diagnostics";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { resetReportedErrorsForTests } from "@/lib/analytics/reported-error";
+import {
+  isReportedError,
+  resetReportedErrorsForTests,
+} from "@/lib/analytics/reported-error";
 import { BoundedSet } from "@/lib/bounded-set";
 import type { DetachedOperationId } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
@@ -55,13 +58,13 @@ type UserErrorToastOptions = Omit<
 };
 
 type WriteFailureOptions = UserErrorToastOptions & {
+  /**
+   * Shows the message in place; false leaves it to a toast. Notices with a step
+   * of their own, such as signing in again, stay toasts.
+   */
+  showInPlace?: (message: string) => boolean;
   /** A missing reply can mean a committed write. Avoid generic retry advice. */
   unconfirmedWriteMessage?: string;
-  /**
-   * Who sends the failure to telemetry. `"caller"` has already captured it
-   * under its own scope, so the toast only shows it.
-   */
-  reportedBy?: "toast" | "caller";
 };
 
 type ProblemToastOptions = Omit<
@@ -113,7 +116,7 @@ export const reportUserVisibleError = (
   routeTemplate: string | undefined,
   { notice, occurrence }: UserVisibleErrorReportOptions = {},
 ): void => {
-  if (error === undefined || error === null) {
+  if (error === undefined || error === null || isReportedError(error)) {
     return;
   }
   const reportable = error;
@@ -193,8 +196,8 @@ export const notifyUserError = <Cause>(
   {
     feature,
     occurrence,
-    reportedBy = "toast",
     routeTemplate,
+    showInPlace,
     toastId,
     unconfirmedWriteMessage,
     ...options
@@ -230,12 +233,10 @@ export const notifyUserError = <Cause>(
     unconfirmedWriteMessage !== undefined && isUnconfirmedWriteError(error)
       ? unconfirmedWriteMessage
       : userErrorFromThrown(error, fallback);
-  if (reportedBy === "toast") {
-    reportUserVisibleError(error, feature, routeTemplate, {
-      notice: refusal?.messageKey ?? title,
-      occurrence,
-    });
-  }
+  reportUserVisibleError(error, feature, routeTemplate, {
+    notice: refusal?.messageKey ?? title,
+    occurrence,
+  });
   if (refusal) {
     const t = getCoreTranslator();
     stellaToast.add({
@@ -261,6 +262,12 @@ export const notifyUserError = <Cause>(
       stellaToast.close(toastId);
     }
     return false;
+  }
+  if (showInPlace?.(title) === true) {
+    if (toastId !== undefined) {
+      stellaToast.close(toastId);
+    }
+    return true;
   }
   // A provider refusal adds its setup fix; its own wording stays out of sight.
   const setupCode = providerDiagnosticFromThrown(error)?.code ?? null;

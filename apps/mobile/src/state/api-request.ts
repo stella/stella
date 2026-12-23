@@ -2,6 +2,7 @@ import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { DICTATION_PREFERENCES_PATH } from "@stll/api-contract/dictation-preferences";
+import { mayHaveReachedServer } from "@stll/api-contract/request-delivery";
 
 import { SignedOutError } from "@/connection/errors";
 import type { TokenError } from "@/connection/errors";
@@ -60,6 +61,14 @@ export const needsConsent = (error: ApiError): boolean =>
 
 export type ApiError = ApiRequestError | SignedOutError | TokenError;
 
+/**
+ * Whether a request that failed may still have done what it asked
+ * (`mayHaveReachedServer`); one that never went for want of a sign-in did
+ * nothing.
+ */
+export const mayHaveArrived = (error: ApiError): boolean =>
+  error._tag === "ApiRequestError" && mayHaveReachedServer(error.status);
+
 /** One load of a screen's data, stamped with when it returned so rows can say "2 hours ago" without reading the clock while rendering. */
 export type Load<T> = {
   readonly loadedAt: number;
@@ -79,6 +88,8 @@ type ApiRequest<TSchema extends v.GenericSchema> = {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** For a route that is slow by design; the default suits the rest. */
   readonly timeoutMs?: number;
+  /** Ends the request early; one not sent yet is then never sent. */
+  readonly signal?: AbortSignal;
 };
 
 // PUT also serves idempotent setters. Those endpoints reject receipt keys.
@@ -140,6 +151,7 @@ const requestJson = async <TSchema extends v.GenericSchema>(
     body,
     method = body === undefined ? "GET" : "POST",
     timeoutMs,
+    signal,
     replay,
   }: Omit<ApiRequest<TSchema>, "path"> & {
     replay?: ReturnType<PutIntent["prepare"]> | undefined;
@@ -165,6 +177,7 @@ const requestJson = async <TSchema extends v.GenericSchema>(
             ...(replay === undefined ? {} : { "Idempotency-Key": replay.key }),
           },
           method,
+          ...(signal === undefined ? {} : { signal }),
           ...(body === undefined
             ? {}
             : { body: replay?.json ?? form ?? JSON.stringify(body) }),

@@ -642,6 +642,8 @@ export const windowGeometryViolations = async (page: Page, inset: number) =>
         if (
           style.display === "none" ||
           style.visibility === "hidden" ||
+          // A folded section keeps its content in the page, out of sight.
+          style.contentVisibility === "hidden" ||
           style.opacity === "0"
         ) {
           return false;

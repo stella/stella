@@ -148,6 +148,7 @@ const provision = {
     provisionLabel: "§ 1",
     statuteTitle: "Civil Code",
     versionCount: 1,
+    wording: { type: "on_day", day: "2026-06-01" },
     versionValidFrom: "2014-01-01",
   },
   preview: {

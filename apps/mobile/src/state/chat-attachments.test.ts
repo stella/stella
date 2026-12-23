@@ -18,7 +18,6 @@ import {
   sendRefusal,
   sendsAnonymized,
   steersDraft,
-  waitSendRoute,
 } from "./chat-attachments";
 import type {
   ChatAttachment,
@@ -252,6 +251,12 @@ describe("sending a refused draft as written", () => {
       "file-refused": false,
       "file-not-anonymizable": false,
       "local-run-not-anonymizable": true,
+      "reply-too-long": false,
+      "reply-partial-not-taken": false,
+      "reply-not-sent": false,
+      "reply-unconfirmed": false,
+      "reply-question-closed": false,
+      "reply-secret-in-card": false,
     } as const satisfies Record<Exclude<SendRefusal, object>, boolean>;
     const isRefusal = (key: string): key is keyof typeof refusals =>
       key in refusals;
@@ -298,15 +303,5 @@ describe("a draft sent while a turn waits on the member", () => {
   test("steers the turn with text only", () => {
     expect(steersDraft(text)).toBe(true);
     expect(steersDraft(withFile)).toBe(false);
-  });
-
-  test("declines and steers with text, and sends a draft with files to the queue", () => {
-    expect(waitSendRoute({ declineOffered: true, draft: text })).toBe(
-      "decline-and-steer",
-    );
-    expect(waitSendRoute({ declineOffered: true, draft: withFile })).toBe(
-      "send",
-    );
-    expect(waitSendRoute({ declineOffered: false, draft: text })).toBe("send");
   });
 });

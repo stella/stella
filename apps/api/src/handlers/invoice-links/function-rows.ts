@@ -286,6 +286,7 @@ const settlementAmountSchema = v.pipe(
 const settlementFunctionRowSchema = v.object({
   paidAmount: settlementAmountSchema,
   creditedAmount: settlementAmountSchema,
+  refundedAmount: settlementAmountSchema,
   latestPaidOn: v.nullable(apiDateSchema),
 });
 export const parseInvoiceLinkSettlementRow = (row: unknown) =>
@@ -301,7 +302,8 @@ export const readInvoiceLinkSettlement = async (
       latestPaidOn: sql`latest_paid_on::text`,
       paidAmount: sql`paid_amount`.mapWith(Number),
       creditedAmount: sql`credited_amount`.mapWith(Number),
+      refundedAmount: sql`refunded_amount`.mapWith(Number),
     })
-    .from(sql`public.invoice_link_settlement(${tokenHash})`);
+    .from(sql`public.invoice_link_balance(${tokenHash})`);
   return rows.map(parseInvoiceLinkSettlementRow).at(0);
 };

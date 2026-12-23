@@ -47,6 +47,11 @@ export default {
           "Keeps what the MCP server answered a run's token for a tool a chat app presents, so the chat turn can pair the run's reported calls with it.",
       },
       {
+        path: "apps/api/src/mcp/context.ts",
+        reason:
+          "Reads which chat a run's token belongs to, for a tool that answers from the chat's matters.",
+      },
+      {
         path: "apps/api/src/lib/ai-execution/customer-completion.ts",
         reason:
           "Starts an AI action's completion on the acting member's computer through the control and waits for its answer on the run bell.",

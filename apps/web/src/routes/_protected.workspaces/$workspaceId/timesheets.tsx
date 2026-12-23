@@ -25,6 +25,7 @@ import {
   draftMatterExpensesOptions,
   submittedMatterTimeOptions,
 } from "./-components/billing/matter-approval-queries";
+import { ensureReviewsMatterExpenses } from "./-components/billing/matter-expense-review-access";
 import { TimesheetsPage } from "./-timesheets.page";
 import { MatterTimesheetsPending } from "./-timesheets.pending";
 
@@ -81,6 +82,14 @@ export const Route = createFileRoute(
     const { workspaceId } = params;
     const opensApprovals =
       deps.view === "approvals" && context.canApproveMatterTime;
+    const opensLeadExpenses =
+      deps.view === "approvals" &&
+      !context.canApproveMatterTime &&
+      (await ensureReviewsMatterExpenses({
+        queryClient,
+        userId: user.id,
+        workspaceId,
+      }));
     const today = Temporal.Now.instant()
       .toZonedDateTimeISO(Temporal.Now.timeZoneId())
       .toPlainDate()
@@ -101,9 +110,13 @@ export const Route = createFileRoute(
       today,
       Temporal.Now.timeZoneId(),
     );
-    const queries = opensApprovals
-      ? [submitted, approved, draftExpenses, approvedExpenses]
+    const expenseQueries = [draftExpenses, approvedExpenses];
+    const personalOrExpenseQueries = opensLeadExpenses
+      ? expenseQueries
       : [entries, summary, suggestions];
+    const queries = opensApprovals
+      ? [submitted, approved, ...expenseQueries]
+      : personalOrExpenseQueries;
     let hasCachedPages = true;
     for (const options of queries) {
       if (queryClient.getQueryData(options.queryKey) === undefined) {
@@ -115,18 +128,31 @@ export const Route = createFileRoute(
     if (hasCachedPages && mode === "background") {
       return;
     }
-    const loading = opensApprovals
-      ? Promise.all([
+    const loadExpenses = async () =>
+      await Promise.all([
+        ensureRouteQueryData(queryClient, draftExpenses),
+        ensureRouteQueryData(queryClient, approvedExpenses),
+      ]);
+    const load = async () => {
+      if (opensApprovals) {
+        await Promise.all([
           ensureRouteQueryData(queryClient, submitted),
           ensureRouteQueryData(queryClient, approved),
-          ensureRouteQueryData(queryClient, draftExpenses),
-          ensureRouteQueryData(queryClient, approvedExpenses),
-        ])
-      : Promise.all([
-          ensureRouteInfiniteQueryData(queryClient, entries),
-          ensureRouteQueryData(queryClient, summary),
-          ensureRouteQueryData(queryClient, suggestions),
+          loadExpenses(),
         ]);
+        return;
+      }
+      if (opensLeadExpenses) {
+        await loadExpenses();
+        return;
+      }
+      await Promise.all([
+        ensureRouteInfiniteQueryData(queryClient, entries),
+        ensureRouteQueryData(queryClient, summary),
+        ensureRouteQueryData(queryClient, suggestions),
+      ]);
+    };
+    const loading = load();
     if (mode === "await") {
       await loading;
     } else {

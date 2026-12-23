@@ -147,9 +147,13 @@ export const REVIEW_RESET_KEPT_TABLES = {
 export const REVIEW_RESET_CLEARED_TABLES = [
   "agent_skill_grants",
   "agent_skill_comments",
+  "agent_skill_draft_files",
   "agent_skill_proposals",
   "agent_skill_resources",
+  "agent_skill_drafts",
   "agent_skill_revisions",
+  "skill_blind_tests", // Its texts are its author's private record.
+  "skill_builds", // Its sources and checks are its author's private record.
   "agent_skills",
   "ai_execution_records",
   "ai_memories",
@@ -294,7 +298,16 @@ export const REVIEW_RESET_CLEARED_TABLES = [
 export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_RESET_CLEARED_TABLES)[number][])[] =
   [
     // Include all-skills grants, which have no individual skill to cascade from.
-    ["agent_skill_grants", "agent_skill_comments"],
+    ["agent_skill_grants", "agent_skill_comments", "agent_skill_draft_files"],
+    // A skill's unpublished text, its earlier versions and the records of
+    // building it: none references another, and all go before the skills they
+    // point at.
+    [
+      "agent_skill_drafts",
+      "agent_skill_revisions",
+      "skill_blind_tests",
+      "skill_builds",
+    ],
     // Clear both independent anonymization lists in one owner statement.
     ["anonymization_allowlist_entries", "anonymization_blacklist_entries"],
     ["clipboard_pin_envelopes", "dictation_learned_fixes"],

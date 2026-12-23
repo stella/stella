@@ -6,6 +6,7 @@ import {
   ADAPTER_KEYS,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import type { HealthConfig, Verdict } from "@stll/db-load-gate/health";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
@@ -26,6 +27,7 @@ import {
   failOverranMaintenancePass,
 } from "@/api/lib/case-law/maintenance-lane";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { isLocalTestRun } from "@/api/runtime-mode";
 import {
   assertReplaySlot,
@@ -353,12 +355,21 @@ const createCompletionFence = async ({
 };
 
 type RunCompletionSessionOptions = CompletionFenceOptions & {
+  publisherGate: RegisteredPublisherGate;
   fixture: CompletionFixtureOptions;
 };
 const runCompletionSession = async (
   options: RunCompletionSessionOptions,
 ): Promise<EuCompletionReport> => {
-  const { runtime, handles, cleanup, sourceId, signal, fixture } = options;
+  const {
+    publisherGate,
+    runtime,
+    handles,
+    cleanup,
+    sourceId,
+    signal,
+    fixture,
+  } = options;
   const environment = readEuCompletionTickEnvironment();
   const now = fixture.now ?? systemNow;
   const store = runtime.createEuCompletionStore({
@@ -388,6 +399,7 @@ const runCompletionSession = async (
   });
   let requests = 0;
   const runner = runtime.createEuCompletionRunner({
+    publisherGate,
     rootDb: handles.rootDb,
     ingestionDb: handles.ingestionDb,
     store,
@@ -526,6 +538,7 @@ const runCompletionSession = async (
 };
 
 const runEnabledWithOptions = async (
+  publisherGate: RegisteredPublisherGate,
   signal: AbortSignal,
   fixture: CompletionFixtureOptions,
 ): Promise<EuCompletionReport> => {
@@ -565,6 +578,7 @@ const runEnabledWithOptions = async (
         },
         async ({ connection }) =>
           await runCompletionSession({
+            publisherGate,
             runtime,
             handles,
             cleanup,
@@ -582,11 +596,15 @@ const runEnabledWithOptions = async (
   return report.status === "ran" ? report.value : emptyReport("held");
 };
 
-const runEnabledEuCompletionTick = async (signal: AbortSignal) =>
-  await runEnabledWithOptions(signal, {});
+const runEnabledEuCompletionTick = async (
+  publisherGate: RegisteredPublisherGate,
+  signal: AbortSignal,
+) => await runEnabledWithOptions(publisherGate, signal, {});
 
 /** Test configuration is inaccessible before a local harness passes this guard. */
-export const getEuCompletionFixtureRunner = () => {
+export const getEuCompletionFixtureRunner = (
+  publisherGate: RegisteredPublisherGate,
+) => {
   if (!isLocalTestRun()) {
     return panic("Completion fixtures require a local test run");
   }
@@ -594,11 +612,12 @@ export const getEuCompletionFixtureRunner = () => {
     if (!isLocalTestRun()) {
       return panic("Completion fixtures require a local test run");
     }
-    return await runEnabledWithOptions(signal, fixture);
+    return await runEnabledWithOptions(publisherGate, signal, fixture);
   };
 };
 
 type CompletionScriptOptions = {
+  publisherGate: RegisteredPublisherGate;
   args?: readonly string[];
   environment?: ReturnType<typeof readEuCompletionTickEnvironment>;
   runEnabled?: typeof runEnabledEuCompletionTick;
@@ -606,11 +625,12 @@ type CompletionScriptOptions = {
 };
 
 export const runEuCompletionTickScript = async ({
+  publisherGate,
   args = [],
   environment,
   runEnabled = runEnabledEuCompletionTick,
   log: write = log,
-}: CompletionScriptOptions = {}) => {
+}: CompletionScriptOptions) => {
   let mode: ReturnType<
     typeof readEuCompletionTickEnvironment
   >["CASE_LAW_EU_COMPLETION_MODE"] = "dry-run";
@@ -626,6 +646,7 @@ export const runEuCompletionTickScript = async ({
       !controls.CASE_LAW_EU_COMPLETION_KILL_SWITCH;
     const report = enabled
       ? await runEnabled(
+          publisherGate,
           AbortSignal.timeout(EU_COMPLETION_LIMITS.hardDurationMs),
         )
       : emptyReport("off");
@@ -658,9 +679,13 @@ export const runEuCompletionTickScript = async ({
 };
 
 if (import.meta.main) {
+  const publisherGate = registerSharedPublisherGate();
   await runScriptWithErrorOutput(async () => {
     process.exit(
-      await runEuCompletionTickScript({ args: process.argv.slice(2) }),
+      await runEuCompletionTickScript({
+        publisherGate,
+        args: process.argv.slice(2),
+      }),
     );
   });
 }

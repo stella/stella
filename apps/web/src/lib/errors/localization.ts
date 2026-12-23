@@ -35,6 +35,7 @@ export const STATUS_TO_KEY: Readonly<
   500: STATUS_ERROR_KEYS.server,
   502: STATUS_ERROR_KEYS.serviceUnavailable,
   503: STATUS_ERROR_KEYS.serviceUnavailable,
+  504: STATUS_ERROR_KEYS.serviceUnavailable,
 };
 
 /**

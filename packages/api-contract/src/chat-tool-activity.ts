@@ -168,7 +168,7 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
   },
   save_skill_package: { category: "mutation", label: "save_skill_package" },
   "search-chat-history": { category: "research", label: "search-chat-history" },
-  "search-memory": { category: "research", label: "search-memory" },
+  search_memory: { category: "research", label: "search-memory" },
   search_library: { category: "research", label: "search_library" },
   read_library_section: { category: "research", label: "read_section" },
   "search-past-chats": { category: "research", label: "search-past-chats" },
@@ -197,6 +197,7 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
     category: "mutation",
     label: "update_reader_annotation",
   },
+  skill_build: { category: "mutation", label: "skill_build" },
   use_connector_secret: { category: "mutation", label: "use_connector_secret" },
   validate_skill_package: {
     category: "computation",
@@ -258,6 +259,8 @@ const RETIRED_CHAT_TOOL_DISPLAY = {
     category: "research",
     label: "search-across-matters",
   },
+  // `search_memory` under its earlier name.
+  "search-memory": { category: "research", label: "search-memory" },
 } as const satisfies Record<string, ChatToolDisplay>;
 
 /**
@@ -555,6 +558,7 @@ const RESEARCH_TOOL_READ_AREA = {
   "search-all-past-chats": "chats",
   "search-chat-history": "chats",
   "search-memory": null,
+  search_memory: null,
   search_library: "other",
   read_library_section: "other",
   "search-past-chats": "chats",

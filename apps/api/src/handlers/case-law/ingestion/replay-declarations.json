@@ -1701,6 +1701,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "sk-courts",
+    "parserVersion": 41,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "cz-nss",
     "parserVersion": 54,
     "type": "pending-enrolment-wave",
@@ -1720,7 +1726,7 @@
   },
   {
     "source": "sk-courts",
-    "parserVersion": 41,
+    "parserVersion": 42,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
   },

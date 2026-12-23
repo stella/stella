@@ -396,7 +396,12 @@ test(
       caseLawDb,
       languageGroupKeys: [GROUP_KEY],
     });
-    expect(alternates.alternatesFor(GROUP_KEY)).toEqual([]);
+    expect(
+      alternates.alternatesFor({
+        id: groupPublishedId,
+        languageGroupKey: GROUP_KEY,
+      }),
+    ).toEqual([]);
 
     // The subject gate answers the decision page, both citation lists and the
     // provisions at once: none of them exist for a listing-only row.
@@ -438,7 +443,9 @@ test(
       languageGroupKeys: [GROUP_KEY],
     });
     expect(
-      alternates.alternatesFor(GROUP_KEY).map((alternate) => alternate.id),
+      alternates
+        .alternatesFor({ id: groupPublishedId, languageGroupKey: GROUP_KEY })
+        .map((alternate) => alternate.id),
     ).toEqual([groupPublishedId, groupPendingId]);
     expect(
       await withRedistributableSubject(

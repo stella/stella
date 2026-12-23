@@ -22,6 +22,7 @@ import {
   STORED_RAW_REPARSE_REJECTION,
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import { createTestClock } from "@stll/test-kit";
 
@@ -45,7 +46,12 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 import { SHELL_STEM } from "../parsers/__fixtures__/eu-ecj/corpus";
 import sparqlFixture from "./__fixtures__/eu-ecj-sparql.json";
-import { resetPublisherGateFixtures } from "./publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  resetPublisherGateFixtures,
+} from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 beforeEach(resetPublisherGateFixtures);
@@ -849,6 +855,7 @@ const variantDecisions = async (walk: "crawl" | "celex" | "reconciliation") => {
       return (await ecjAdapter.fetchPage("2024-01-18", {})).unwrap().decisions;
     case "celex":
       return await readDecisionsByCelex({
+        publisherGate: getPublisherRequestGate(),
         celexNumbers: [enBinding.celex.value],
         signal: new AbortController().signal,
       });

@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
-import { isCodeToolName } from "@stll/api-contract/chat-code-step";
+import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import {
   CHAT_COMMAND_CONFIRMATION_MS,
   CHAT_COMMAND_ID_HEADER,
@@ -25,11 +25,11 @@ import {
 import {
   CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY,
   chatLocalRunParentCallId,
-  isChatLocalRunToolName,
 } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_LOCAL_RUN_STEER_EVENT,
+  type ChatCloudRunTarget,
   chatLocalRunSteerEventSchema,
   type ChatLocalRunSteerOutcome,
   chatLocalRunSteerOutcomeSchema,
@@ -59,13 +59,13 @@ import {
   withAccessToken,
 } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
-import { answerBlocks, messageText } from "@/state/chat-answer";
+import { answerBlocks, messageText, readsToolInput } from "@/state/chat-answer";
 import { attachmentParts } from "@/state/chat-attachments";
 import type { ReadyFile } from "@/state/chat-attachments";
 import { streamedTurnFailure } from "@/state/chat-failure";
 import { contextNoticeIn, shownLocalRunNotices } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
-import type { LocalRunTarget } from "@/state/chat-pending-input";
+import { storedToolInput } from "@/state/chat-tool-input";
 
 /** One server-sent event: the id it carried, if any, and its data lines joined. */
 type SseEvent = {
@@ -286,6 +286,38 @@ export const EMPTY_ANSWER: StreamedAnswer = {
   localRunNotices: [],
 };
 
+/** An ask-user call as a continuation carries it once answered. */
+const answeredAskSchema = v.object({
+  type: v.literal("tool-call"),
+  id: v.string(),
+  name: v.literal(ASK_USER_TOOL_NAME),
+  state: v.literal("complete"),
+  input: v.optional(v.unknown()),
+  arguments: v.optional(v.string()),
+  output: v.unknown(),
+});
+
+/**
+ * How the answer to a continuation opens: with the questions the person just
+ * answered, since the stored message on screen still holds them open. The
+ * stored thread, read once the turn ends, shows them the same.
+ */
+export const continuedAnswer = (
+  continuationParts: readonly unknown[],
+): StreamedAnswer => ({
+  ...EMPTY_ANSWER,
+  parts: continuationParts.flatMap((part): StreamedPart[] => {
+    const ask = v.safeParse(answeredAskSchema, part);
+    if (!ask.success) {
+      return [];
+    }
+    const { id, name, output, state, type } = ask.output;
+    return [
+      { type, id, name, state, input: storedToolInput(ask.output), output },
+    ];
+  }),
+});
+
 /**
  * A start that only restates what the run asked: the server's own, never
  * the start of text.
@@ -419,7 +451,7 @@ export const applyChatEvent = (
         parts: answer.parts.map((part): StreamedPart =>
           part.type === "tool-call" &&
           part.id === event.toolCallId &&
-          (isChatLocalRunToolName(part.name) || isCodeToolName(part.name))
+          readsToolInput(part.name)
             ? { ...part, args: `${part.args ?? ""}${event.delta}` }
             : part,
         ),
@@ -524,7 +556,7 @@ export const answerEntry = (
   role: "assistant",
   createdAt,
   text: messageText(answer.parts),
-  blocks: answerBlocks(endedParts(answer)),
+  blocks: answerBlocks(endedParts(answer), answer.localRunRequests),
   files: [],
   // The stored answer names its drafts once the thread is read again.
   drafts: [],
@@ -648,9 +680,8 @@ export const queuedChatSend = ({
  * it in a new run. The paused assistant message goes back with the calls the
  * answer settles, the paused run is named as the parent, and each interrupt
  * gets its resume item, at the top level and again in the forwarded props,
- * as the web sends one. A turn a coding agent on the person's computer runs
- * names the thread's local run target, so the server hands the answer to the
- * computer that paused.
+ * as the web sends one. It names where the turn that asked runs, so the
+ * answer reaches that turn whatever target the thread takes next.
  */
 export const chatContinueBody = ({
   anonymized,
@@ -664,7 +695,7 @@ export const chatContinueBody = ({
   readonly continuation: ChatContinuation;
   readonly matterId: string | undefined;
   readonly runId: string;
-  readonly runTarget: LocalRunTarget | undefined;
+  readonly runTarget: ChatCloudRunTarget | undefined;
   readonly threadId: string;
 }) => {
   // Snapshot-less cloud replies use the API's assistant message form.
@@ -692,13 +723,14 @@ export const chatContinueBody = ({
 /**
  * Answers the thread's latest message again: the stored message goes back
  * as it is, asking for a regeneration, which replaces the answer that
- * failed. A thread whose turns run on the person's computer names its
- * target, so the turn runs there again rather than on stella's own models.
+ * failed. It names no run target, as every send here but an answer: the
+ * server runs the turn where its thread runs, at a level the organization
+ * allows.
  */
 export const chatRegenerateBody = ({
   anonymized,
   matterId,
-  retry: { messageId, parts, runTarget },
+  retry: { messageId, parts },
   runId,
   threadId,
 }: {
@@ -710,7 +742,6 @@ export const chatRegenerateBody = ({
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
-    ...(runTarget === undefined ? {} : { runTarget }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.regenerate,
   };
@@ -730,9 +761,7 @@ export const chatRegenerateBody = ({
  * Replaces one of the person's stored messages with its edit and answers it
  * again ("Edit from here", as the web sends it): the edited message goes
  * under the same id, naming itself as where the thread is cut, so the
- * server drops it and every later turn before the model runs. A thread
- * whose turns run on the person's computer names its target, as a
- * regeneration does.
+ * server drops it and every later turn before the model runs.
  */
 export const chatEditBody = ({
   anonymized,
@@ -740,7 +769,6 @@ export const chatEditBody = ({
   messageId,
   parts,
   runId,
-  runTarget,
   threadId,
 }: {
   readonly anonymized: boolean;
@@ -748,12 +776,10 @@ export const chatEditBody = ({
   readonly messageId: string;
   readonly parts: readonly unknown[];
   readonly runId: string;
-  readonly runTarget: LocalRunTarget | undefined;
   readonly threadId: string;
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
-    ...(runTarget === undefined ? {} : { runTarget }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.edit,
     truncateAfterMessageId: messageId,
@@ -1194,7 +1220,7 @@ export const continueChatTurn = async ({
   readonly onEvent: (event: ChatEvent) => void;
   readonly onTurn: (turnId: string) => void;
   readonly runId: string;
-  readonly runTarget: LocalRunTarget | undefined;
+  readonly runTarget: ChatCloudRunTarget | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;
@@ -1267,7 +1293,6 @@ export const editChatTurn = async ({
   onTurn,
   parts,
   runId,
-  runTarget,
   signal,
   source,
   threadId,
@@ -1280,7 +1305,6 @@ export const editChatTurn = async ({
   readonly onTurn: (turnId: string) => void;
   readonly parts: readonly unknown[];
   readonly runId: string;
-  readonly runTarget: LocalRunTarget | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;
@@ -1293,7 +1317,6 @@ export const editChatTurn = async ({
         messageId,
         parts,
         runId,
-        runTarget,
         threadId,
       }),
     ),

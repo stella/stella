@@ -5,6 +5,7 @@ import type { UsageEventLane } from "@/api/db/schema";
 import {
   chatThreadNeedsCompaction,
   compactChatMessagesForModel,
+  omitSummarizedAttachments,
 } from "@/api/handlers/chat/compaction";
 import type { CompactedHistory } from "@/api/handlers/chat/compaction";
 import {
@@ -167,6 +168,34 @@ export const compactMessagesForContext = async ({
     triggerTokens,
   });
 };
+
+type HistoryForStepCompactionProps = Omit<
+  ChatCompactionModelProps,
+  "managedAIResidency"
+> & {
+  admission: ModelDispatchAdmission;
+  messages: ChatMessage[];
+};
+
+/** The history of a turn that compacts at its model steps, not before them. */
+export const historyForStepCompaction = ({
+  admission,
+  chatModelOverride,
+  messages,
+  organizationId,
+  orgAIConfig,
+}: HistoryForStepCompactionProps): CompactedHistory<ChatMessage> => ({
+  messages: omitSummarizedAttachments({
+    messages,
+    ...resolveChatCompactionBudget({
+      chatModelOverride,
+      orgAIConfig,
+      organizationId,
+      modelTier: admission.modelTier,
+    }),
+  }),
+  notice: null,
+});
 
 type MarkChatCompactionDueProps = Omit<
   ChatCompactionModelProps,

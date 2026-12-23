@@ -74,6 +74,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "corpus_index_route_proofs.pass_ranges",
   // A route's winning attempt per retried batch: sequence to attempt number.
   "corpus_generation_routes.winners",
+  // The skill's own columns by name: texts, invocation and metadata.
+  "agent_skill_drafts.fields",
   "agent_skills.metadata",
   "anonymization_blacklist_entries.variants",
   "bilingual_translation_rows.warnings",
@@ -182,6 +184,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "entities.recurrence",
   "entities.external_data",
   "entities.metadata",
+  "entity_versions.email_filing_refusal",
   "entity_versions.source",
   "entity_views.layout",
   "eu_completion_approvals.reviewed_counts",
@@ -271,6 +274,10 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "sanctions_screening_events.old_match",
   "scheduler_jobs.schedule",
   "scheduler_jobs.payload",
+  "skill_blind_tests.decisions",
+  "skill_builds.checks",
+  "skill_builds.folders",
+  "skill_builds.sources",
   "signals.subject",
   "signals.suggestions",
   "signals.accepted_result",
@@ -441,6 +448,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "case_law_matter_links.linked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "agent_skill_draft_files.updated_by":
+    "Attribution of an unpublished change; this column grants no access.",
+  "agent_skill_drafts.text_updated_by":
+    "Attribution of an unpublished change; this column grants no access.",
   "agent_skill_grants.created_by": "Historical attribution for skill access.",
   "organization_groups.created_by":
     "Historical attribution for group creation.",
@@ -603,6 +614,10 @@ const RETAINED_MEMBER_COLUMNS = {
   "saved_searches.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "saved_time_narratives.user_id":
+    "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "skill_blind_tests.user_id":
+    "User-owned matter content; the row policies and every read ask for the author's current organization and matter membership, and the test expires.",
+  "skill_builds.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "sharepoint_file_links.created_by":
     "Retained attribution or request history; this column grants no matter membership.",

@@ -122,6 +122,7 @@
       "title": "Upraviť správu"
     },
     "elsewhereBrowser": "Tento krok beží vo vašom prehliadači na počítači, cez rozšírenie stella. Dokončite ho tam, v aplikácii stella otvorte túto konverzáciu.",
+    "elsewhereComputer": "Tento krok patrí k behu na vašom počítači, ktorý sa už skončil, takže naň nemožno odpovedať. Zastavte ho a pošlite novú správu.",
     "elsewhereConnector": "Tento krok pripája aplikáciu. Z bezpečnostných dôvodov sa aplikácie pripájajú v aplikácii stella na počítači, nie v mobilnej aplikácii.",
     "elsewhereReview": "Skontrolujte navrhované zmeny v editore dokumentov. Potom sa sem vráťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potrebuje kľúč. Z bezpečnostných dôvodov sa kľúče pridávajú v aplikácii stella na počítači, nie v mobilnej aplikácii.",
@@ -175,6 +176,24 @@
     "loadMoreFailed": "Načítať ďalšie",
     "loadOlderFailed": "Načítať staršie správy",
     "localRun": {
+      "approvalAgentRemembers": "Čo si z tejto odpovede zapamätá, určuje agent vo vašom počítači.",
+      "approvalAlsoAllows": "Povolením zároveň povolíte:",
+      "approvalAlsoAllowsInConversation": "Povolením v tejto konverzácii zároveň bez ďalšej otázky povolíte:",
+      "approvalChangeAdd": "Vytvoriť súbor",
+      "approvalChangeDelete": "Vymazať súbor",
+      "approvalChangeMove": "Presunúť súbor",
+      "approvalChangeUpdate": "Upraviť súbor",
+      "approvalCommand": "Celý príkaz",
+      "approvalCommandShortened": "Zobrazený je len začiatok príkazu.",
+      "approvalCommandShow": "Zobraziť celý príkaz",
+      "approvalContentShow": "Zobraziť obsah",
+      "approvalGrantFolder": "Všetko v priečinku",
+      "approvalGrantRule": "Každú akciu zodpovedajúcu pravidlu",
+      "approvalGrantTool": "Každé použitie nástroja",
+      "approvalLinesNotShown": "{count, plural, one {# riadok nie je zobrazený.} few {# riadky nie sú zobrazené.} many {# riadka nie je zobrazeného.} other {# riadkov nie je zobrazených.}}",
+      "approvalMorePaths": "{count, plural, one {a # ďalší súbor} few {a # ďalšie súbory} many {a # ďalšieho súboru} other {a # ďalších súborov}}",
+      "approvalPaths": "Súbory a priečinky",
+      "approvalScopeUnknown": "Nie je známe, ktorých súborov sa akcia dotkne ani čo ďalšie povolí.",
       "browserClick": "Kliknúť na „{target}“ na stránke {url}",
       "browserPressKey": "Stlačiť kláves {key} v „{target}“ na stránke {url}",
       "browserSelect": "Vybrať „{option}“ v „{target}“ na stránke {url}",
@@ -190,6 +209,8 @@
       "limitResumeScheduled": "Automaticky pokračuje po {time}.",
       "notices": {
         "agentNotice": "Programovací agent vo vašom počítači nahlásil problém a pokračoval ďalej. Ak vám odpoveď nesedí, skontrolujte agenta v tom počítači alebo správu pošlite znova.",
+        "approvalChanged": "Programovací agent vo vašom počítači zmenil akciu po tom, čo vás o ňu požiadal, preto sa vaše schválenie nepoužilo a akcia bola zamietnutá. Ak ju stále chcete, zadajte ju znova.",
+        "approvalNotShown": "Programovací agent vo vašom počítači žiadal o akciu, ktorú nebolo možné zobraziť celú, preto bola zamietnutá. Zadajte prácu po menších krokoch.",
         "browserUnavailable": "Prehliadač sa pre túto správu nepodarilo spustiť, agent preto pracoval bez neho.",
         "configWarning": "Programovací agent vo vašom počítači upozornil na problém vo svojich nastaveniach a pokračoval ďalej. Ak vám niečo nesedí, skontrolujte jeho nastavenia v tom počítači.",
         "recovered": "Model znova odpovedal po tom, ako to programovací agent vo vašom počítači skúsil znova.",
@@ -275,6 +296,7 @@
     "questionDismiss": "Zamietnuť a zastaviť",
     "questionOwnWords": "Napísať vlastnú",
     "questionPlaceholder": "Vaša odpoveď",
+    "questionReplyPlaceholder": "Odpovedzte alebo vyberte možnosť vyššie",
     "questionSecretPlaceholder": "Vaša odpoveď zostane skrytá",
     "questionSelectAll": "Vybrať všetko",
     "questionShowOptions": "Zobraziť možnosti",
@@ -308,6 +330,14 @@
     "reasoning": "Uvažovanie",
     "refreshChat": "Obnoviť chat",
     "removeAttachment": "Odstrániť {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Odpoveď možno dorazila. Skôr než ju pošlete znova, pozrite si konverzáciu.",
+      "notSent": "Odpoveď sa neodoslala. Skúste to znova.",
+      "partialNotTaken": "Táto verzia stella desktop prijíma len odpovede na všetky otázky naraz. Aktualizujte stella desktop alebo odpovedzte na každú otázku na karte.",
+      "questionClosed": "Táto otázka už nie je otvorená, preto sa odpoveď neodoslala.",
+      "secretInCard": "Karta žiada o tajný údaj. Zadajte ho na karte; vaša správa sa neodoslala.",
+      "tooLong": "Správa je na odpoveď na túto otázku príliš dlhá. Skráťte ju a odošlite znova."
+    },
     "resend": "Odoslať znova",
     "retry": "Skúsiť znova",
     "runBanner": {
@@ -318,6 +348,7 @@
     "runsLoadFailed": "Nepodarilo sa zistiť, ktoré konverzácie na vás čakajú.",
     "scanDocument": "Naskenovať dokument",
     "search": "Hľadať konverzácie",
+    "secretAnswer": "Odpoveď je skrytá",
     "sections": {
       "earlier": "Skôr",
       "needsYou": "Čaká na vás",
@@ -406,10 +437,12 @@
       "notTaken": "Agent teraz vašu správu nemohol prijať.",
       "queuedMessageChanged": "Správa sa medzičasom zmenila alebo už nie je v poradí, preto ju agent nedostal.",
       "runFull": "Agent teraz ďalšie správy neprijme.",
-      "turnNotRunning": "Agent práve nepracuje."
+      "turnNotRunning": "Agent práve nepracuje.",
+      "unconfirmed": "Agent možno vašu správu nedostal. Skôr než ju pošlete znova, pozrite si jeho odpoveď."
     },
     "stepCount": "{count, plural, one {# krok} few {# kroky} many {# kroku} other {# krokov}}",
     "stop": "Zastaviť",
+    "stopFailed": "Odpoveď sa nepodarilo zastaviť. Skúste to znova.",
     "submitAnswers": "Odoslať odpovede",
     "takePhoto": "Odfotiť",
     "threadLoadFailed": "Túto konverzáciu sa nepodarilo načítať.",
@@ -514,6 +547,7 @@
       "show_in_document": "Zobrazenie v dokumente",
       "show_visual": "Vygenerovaný prehľad",
       "skill-edit": "Upraviť",
+      "skill_build": "Aktualizácia tvorby zručnosti",
       "spawn_subagents": "Delegovanie na čiastkových agentov",
       "suggest_changes": "Príprava úprav dokumentu",
       "suggest_template_fields": "Navrhujem polia vzoru",
@@ -996,6 +1030,59 @@
   },
   "network": {
     "offline": "Offline · zmeny sa zosynchronizujú po pripojení"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "V aplikácii",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Keď vaša organizácia zverejní oznámenie.",
+          "title": "Oznámenia organizácie"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Keď workflow čaká na vaše schválenie.",
+          "title": "Schvaľovanie"
+        },
+        "flowRunCompleted": {
+          "description": "Keď workflow, ktoré ste spustili, skončí.",
+          "title": "Dokončené workflow"
+        },
+        "flowRunFailed": {
+          "description": "Keď workflow, ktoré ste spustili, zlyhá.",
+          "title": "Neúspešné workflow"
+        },
+        "localRunLimitReset": {
+          "description": "Keď agent na programovanie vo vašom počítači môže pokračovať v chate, na ktorý ste sa pýtali.",
+          "title": "Agent môže pokračovať"
+        },
+        "mention": {
+          "description": "Keď vás niekto spomenie v komentári.",
+          "title": "Zmienky"
+        },
+        "reportExportFailed": {
+          "description": "Keď export reportu, ktorý ste spustili, zlyhá.",
+          "title": "Neúspešné exporty reportov"
+        },
+        "reportExportSucceeded": {
+          "description": "Keď je export reportu, ktorý ste spustili, pripravený.",
+          "title": "Hotové exporty reportov"
+        },
+        "taskAssigned": {
+          "description": "Keď vám niekto pridelí úlohu.",
+          "title": "Pridelené úlohy"
+        }
+      },
+      "loadFailed": "Nastavenia oznámení sa nepodarilo načítať.",
+      "pushNotAllowed": "Push oznámenia nie sú pre aplikáciu stella v tomto telefóne zapnuté. Povoľte oznámenia v Nastaveniach a potom sa vráťte sem.",
+      "pushUnsupported": "Táto verzia aplikácie nedokáže prijímať push oznámenia.",
+      "saveFailed": "Toto nastavenie sa nepodarilo uložiť. Skúste to znova.",
+      "saveUnconfirmed": "Server neodpovedal, takže toto nastavenie možno nie je uložené. Načítajte znova a uvidíte, čo sa uložilo."
+    },
+    "title": "Oznámenia"
   },
   "palette": {
     "noResults": "Nič nezodpovedá „{query}“",

@@ -55,7 +55,7 @@ import {
 } from "@/lib/workspaces/mutations/create-file-tree-upload.logic";
 import {
   buildEntityCreatePresignPayload,
-  entityCreateLocalInvalidationKeys,
+  invalidateCreatedEntities,
 } from "@/lib/workspaces/mutations/create-file-upload-payload.logic";
 import {
   createFileEntityUploader,
@@ -872,12 +872,7 @@ export const useCreateFileEntities = (workspaceId: string) => {
     },
     onSettled: () => {
       detached(
-        Promise.all(
-          entityCreateLocalInvalidationKeys(workspaceId).map(
-            async (key) =>
-              await queryClient.invalidateQueries({ queryKey: key }),
-          ),
-        ),
+        invalidateCreatedEntities(queryClient, workspaceId),
         "use-create-file-entities.invalidate",
       );
     },

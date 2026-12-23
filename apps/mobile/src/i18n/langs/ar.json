@@ -122,6 +122,7 @@
       "title": "تعديل الرسالة"
     },
     "elsewhereBrowser": "تعمل هذه الخطوة في متصفحك على حاسوبك عبر إضافة stella. افتح هذه المحادثة في stella هناك لإكمالها.",
+    "elsewhereComputer": "تعود هذه الخطوة إلى تشغيل على حاسوبك انتهى بالفعل، لذلك لا يمكن الرد عليها. أوقفها ثم أرسل رسالة جديدة.",
     "elsewhereConnector": "تربط هذه الخطوة تطبيقًا. حفاظًا على الأمان، تُربط التطبيقات في stella على حاسوبك، لا في التطبيق.",
     "elsewhereReview": "راجع التغييرات المقترحة في محرر المستندات، ثم عد إلى هنا وحدّث الدردشة.",
     "elsewhereSecret": "تحتاج هذه الخطوة إلى مفتاح. حفاظًا على الأمان، تُضاف المفاتيح في stella على حاسوبك، لا في التطبيق.",
@@ -175,6 +176,24 @@
     "loadMoreFailed": "تحميل المزيد",
     "loadOlderFailed": "تحميل الرسائل السابقة",
     "localRun": {
+      "approvalAgentRemembers": "يقرر الوكيل على حاسوبك ما يتذكره من هذه الإجابة.",
+      "approvalAlsoAllows": "السماح بهذا يسمح أيضًا بما يلي:",
+      "approvalAlsoAllowsInConversation": "السماح به في هذه المحادثة يسمح أيضًا، دون سؤال آخر، بما يلي:",
+      "approvalChangeAdd": "إنشاء ملف",
+      "approvalChangeDelete": "حذف الملف",
+      "approvalChangeMove": "نقل ملف",
+      "approvalChangeUpdate": "تعديل ملف",
+      "approvalCommand": "الأمر الكامل",
+      "approvalCommandShortened": "يظهر أول الأمر فقط.",
+      "approvalCommandShow": "عرض الأمر الكامل",
+      "approvalContentShow": "عرض المحتوى",
+      "approvalGrantFolder": "كل ما في المجلد",
+      "approvalGrantRule": "كل إجراء يطابق القاعدة",
+      "approvalGrantTool": "كل استخدام للأداة",
+      "approvalLinesNotShown": "{count, plural, zero {# سطر غير معروض.} one {سطر واحد غير معروض.} two {سطران غير معروضين.} few {# أسطر غير معروضة.} many {# سطرًا غير معروض.} other {# سطر غير معروض.}}",
+      "approvalMorePaths": "{count, plural, zero {و# ملف آخر} one {وملف واحد آخر} two {وملفان آخران} few {و# ملفات أخرى} many {و# ملفًا آخر} other {و# ملف آخر}}",
+      "approvalPaths": "الملفات والمجلدات",
+      "approvalScopeUnknown": "لا يُعرف أي ملفات يمسّها هذا ولا ما الذي يسمح به أيضًا.",
       "browserClick": "النقر على «{target}» في {url}",
       "browserPressKey": "الضغط على المفتاح {key} في «{target}» في {url}",
       "browserSelect": "تحديد «{option}» في «{target}» في {url}",
@@ -190,6 +209,8 @@
       "limitResumeScheduled": "ستُستأنف تلقائيًا بعد {time}.",
       "notices": {
         "agentNotice": "أبلغ وكيل البرمجة على حاسوبك عن مشكلة وواصل العمل. إن بدا لك الرد غير صحيح، فتحقق من الوكيل على ذلك الحاسوب أو أعد إرسال رسالتك.",
+        "approvalChanged": "غيّر وكيل البرمجة على حاسوبك إجراءً بعد أن طلب إذنك، لذا لم تُستخدم موافقتك ورُفض الإجراء. اطلبه مجددًا إن كنت لا تزال تريده.",
+        "approvalNotShown": "طلب وكيل البرمجة على حاسوبك تنفيذ إجراء تعذّر عرضه كاملًا، لذا رُفض. اطلب العمل على خطوات أصغر.",
         "browserUnavailable": "تعذّر تشغيل المتصفح لهذه الرسالة، لذا عمل الوكيل من دونه.",
         "configWarning": "نبّه وكيل البرمجة على حاسوبك إلى مشكلة في إعداداته وواصل العمل. إن بدا لك شيء غير صحيح، فراجع إعداداته على ذلك الحاسوب.",
         "recovered": "عاد النموذج إلى الاستجابة بعد أن أعاد وكيل البرمجة على حاسوبك المحاولة.",
@@ -275,6 +296,7 @@
     "questionDismiss": "تجاهل وإيقاف",
     "questionOwnWords": "اكتب إجابتك الخاصة",
     "questionPlaceholder": "إجابتك",
+    "questionReplyPlaceholder": "اكتب ردك، أو اختر أحد الخيارات أعلاه",
     "questionSecretPlaceholder": "تبقى إجابتك مخفية",
     "questionSelectAll": "تحديد الكل",
     "questionShowOptions": "عرض الخيارات",
@@ -308,6 +330,14 @@
     "reasoning": "استدلال",
     "refreshChat": "تحديث الدردشة",
     "removeAttachment": "إزالة {name}",
+    "replyKept": {
+      "answerUnconfirmed": "ربما وصلت إجابتك. راجع المحادثة قبل إرسالها مرة أخرى.",
+      "notSent": "لم تُرسل إجابتك. حاول مرة أخرى.",
+      "partialNotTaken": "لا يقبل هذا الإصدار من stella desktop إلا الإجابات عن جميع الأسئلة معًا. حدّث stella desktop أو أجب عن كل سؤال في البطاقة.",
+      "questionClosed": "لم يعد هذا السؤال مفتوحًا، لذلك لم تُرسل إجابتك.",
+      "secretInCard": "تطلب بطاقة معلومة سرية. أدخلها في البطاقة؛ لم تُرسل رسالتك.",
+      "tooLong": "رسالتك أطول من أن تكون إجابة عن هذا السؤال. اختصرها ثم أرسلها مرة أخرى."
+    },
     "resend": "إعادة الإرسال",
     "retry": "إعادة المحاولة",
     "runBanner": {
@@ -318,6 +348,7 @@
     "runsLoadFailed": "تعذّر التحقق من المحادثات التي بانتظارك.",
     "scanDocument": "مسح مستند ضوئيًا",
     "search": "البحث في الدردشات",
+    "secretAnswer": "الإجابة مخفية",
     "sections": {
       "earlier": "سابقًا",
       "needsYou": "بانتظارك",
@@ -406,10 +437,12 @@
       "notTaken": "تعذّر على الوكيل استلام رسالتك الآن.",
       "queuedMessageChanged": "تغيّرت الرسالة أو لم تعد في قائمة الانتظار، لذا لم تُسلَّم إلى الوكيل.",
       "runFull": "لا يمكن للوكيل استقبال المزيد من الرسائل الآن.",
-      "turnNotRunning": "الوكيل لا يعمل الآن."
+      "turnNotRunning": "الوكيل لا يعمل الآن.",
+      "unconfirmed": "ربما لم يستلم الوكيل رسالتك. راجع إجابته قبل إرسالها مرة أخرى."
     },
     "stepCount": "{count, plural, zero {# خطوة} one {# خطوة} two {# خطوتان} few {# خطوات} many {# خطوة} other {# خطوة}}",
     "stop": "إيقاف",
+    "stopFailed": "تعذّر إيقاف الرد. حاول مرة أخرى.",
     "submitAnswers": "إرسال الإجابات",
     "takePhoto": "التقاط صورة",
     "threadLoadFailed": "تعذّر تحميل هذه المحادثة.",
@@ -514,6 +547,7 @@
       "show_in_document": "العرض في المستند",
       "show_visual": "عرض مُنشأ",
       "skill-edit": "تعديل",
+      "skill_build": "تحديث إنشاء المهارة",
       "spawn_subagents": "تفويض المهام إلى وكلاء فرعيين",
       "suggest_changes": "جارٍ تجهيز تعديلات المستند",
       "suggest_template_fields": "اقتراح حقول القالب",
@@ -996,6 +1030,59 @@
   },
   "network": {
     "offline": "دون اتصال · ستتزامن التغييرات عند عودة الاتصال"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "البريد الإلكتروني",
+        "inApp": "داخل التطبيق",
+        "push": "فوري"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "عندما تنشر مؤسستك إعلانًا.",
+          "title": "الإعلانات"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "عندما ينتظر سير عمل موافقتك.",
+          "title": "الموافقات"
+        },
+        "flowRunCompleted": {
+          "description": "عندما يكتمل سير عمل بدأته.",
+          "title": "سير العمل المكتمل"
+        },
+        "flowRunFailed": {
+          "description": "عندما يفشل سير عمل بدأته.",
+          "title": "سير العمل الفاشل"
+        },
+        "localRunLimitReset": {
+          "description": "عندما يستطيع وكيل البرمجة على حاسوبك متابعة دردشة سألت عنها.",
+          "title": "يمكن للوكيل المتابعة"
+        },
+        "mention": {
+          "description": "عندما يشير إليك أحد في تعليق.",
+          "title": "الإشارات"
+        },
+        "reportExportFailed": {
+          "description": "عندما يفشل تصدير تقرير بدأته.",
+          "title": "تصديرات التقارير الفاشلة"
+        },
+        "reportExportSucceeded": {
+          "description": "عندما يصبح تصدير تقرير بدأته جاهزًا.",
+          "title": "تصديرات التقارير الجاهزة"
+        },
+        "taskAssigned": {
+          "description": "عندما يسند إليك أحد مهمة.",
+          "title": "المهام المسندة"
+        }
+      },
+      "loadFailed": "تعذّر تحميل إعدادات الإشعارات.",
+      "pushNotAllowed": "الإشعارات الفورية غير مفعّلة لتطبيق stella على هذا الهاتف. اسمح بالإشعارات من الإعدادات، ثم عد إلى هنا.",
+      "pushUnsupported": "لا يمكن لهذا الإصدار من التطبيق تلقي الإشعارات الفورية.",
+      "saveFailed": "تعذّر حفظ هذا الإعداد. حاول مرة أخرى.",
+      "saveUnconfirmed": "لم يصل رد من الخادم، لذلك ربما لم يُحفظ هذا الإعداد. أعد التحميل لترى ما حُفظ."
+    },
+    "title": "الإشعارات"
   },
   "palette": {
     "noResults": "لا شيء يطابق «{query}»",

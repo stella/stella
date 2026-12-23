@@ -246,7 +246,7 @@ test("unreadable text never becomes a negative quote verdict", async () => {
 // A decision that left the corpus is not pointed back to a read that would
 // not find it.
 const HELD_TEXT_ANSWERS = {
-  not_published: {
+  not_served: {
     textState: "unavailable",
     hint: "This decision is not available from this corpus any more, so no stored text can verify this quote.",
   },

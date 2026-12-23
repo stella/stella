@@ -10,12 +10,12 @@ import {
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { chatThreads, userFiles } from "@/api/db/schema";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { prepareGeneratedVisual } from "@/api/handlers/visual-sandbox/prepare";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { storedUserFileKey } from "@/api/lib/file-key";
@@ -59,18 +59,12 @@ export const createReadUserFileVisual = (readObject = readStoredFile) =>
                 workspaceId: chatThreads.workspaceId,
               })
               .from(userFiles)
-              .innerJoin(
-                chatThreads,
-                and(
-                  eq(chatThreads.id, userFiles.threadId),
-                  eq(chatThreads.userId, userFiles.userId),
-                ),
-              )
+              .innerJoin(chatThreads, eq(chatThreads.id, userFiles.threadId))
               .where(
                 and(
                   eq(userFiles.id, fileId),
-                  // Read with its thread: by the thread's owner, who uploaded it, and
-                  // by whoever a share of the thread covers.
+                  // Read with its thread, whoever of its members uploaded it: by the
+                  // thread's owner and by whoever a share of the thread covers.
                   readableChatThreadPredicate({
                     organizationId: activeOrganizationId,
                     userId: user.id,

@@ -10,13 +10,18 @@ import {
 import { createStatuteCitationCountRepair } from "@/api/handlers/case-law/provisions/citation-count-repair";
 import { readStatuteCitationCountsHandler } from "@/api/handlers/case-law/provisions/citation-counts";
 import { listCitingDecisionsHandler } from "@/api/handlers/case-law/provisions/citing-decisions";
+import { createListCitingDecisions } from "@/api/handlers/case-law/provisions/public-citing-decisions";
+import { createHttpApp } from "@/api/http/app";
+import { routes } from "@/api/http/route";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { serveForTest } from "@/api/tests/helpers/test-server";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -234,6 +239,39 @@ test("a section lists the decisions citing only its subdivisions, once each", as
       })
     ).at(0),
   ).toEqual({ decisionId: sectionAndSubsectionId, mentionCount: 2 });
+});
+
+// The route declares a read, so the test database refuses any write it makes.
+test("the public route lists a section's citing decisions and only reads", async () => {
+  await using server = serveForTest(
+    createHttpApp({
+      routes: routes({
+        "/case/provisions/citing-decisions": {
+          POST: createListCitingDecisions({
+            caseLawDb,
+            loadCourtWeights: async () => new Map(),
+          }),
+        },
+      }),
+      middleware: [errorBoundary],
+    }),
+  );
+  const response = await server.fetch(
+    new Request("http://localhost/case/provisions/citing-decisions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jurisdiction: "CZE",
+        limit: 10,
+        anchor: "par_51-odst_3",
+        eli: WORK_ELI,
+      }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    items: [{ decisionId: letterOnlyId, mentionCount: 1 }],
+  });
 });
 
 test("a subdivision lists its own subtree and not its siblings or parent", async () => {

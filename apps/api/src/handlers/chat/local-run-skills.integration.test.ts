@@ -219,7 +219,12 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
       listed.toSorted(),
     );
     const prompt = buildGlobalPromptParts({
-      promptTarget: { type: "local_run", webSearch: "unasked", skillTools },
+      promptTarget: {
+        type: "local_run",
+        webSearch: "unasked",
+        stellaWrites: "asks",
+        skillTools,
+      },
       userContext: null,
     }).fullPrompt;
     expect(

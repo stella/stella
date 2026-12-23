@@ -1,6 +1,9 @@
 import * as v from "valibot";
 
-import { SIGNATURE_PACKAGINGS } from "@stll/api-contract/signature";
+import {
+  deliveryEvidenceSchema,
+  SIGNATURE_PACKAGINGS,
+} from "@stll/api-contract/signature";
 
 import { SIGNED_DIGEST_ALGORITHMS } from "@/api/lib/files/cms-signed-data";
 
@@ -15,6 +18,7 @@ export const SIGNATURE_WORKER_EXIT = {
 
 /** What the worker reads from one signature file, before any matter lookup. */
 export const signatureWorkerReplySchema = v.object({
+  deliveryEvidence: v.optional(deliveryEvidenceSchema),
   standard: v.picklist(["cades", "xades"]),
   packaging: v.picklist(SIGNATURE_PACKAGINGS),
   signers: v.array(

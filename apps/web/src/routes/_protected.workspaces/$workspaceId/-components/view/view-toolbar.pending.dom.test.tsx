@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import type { ConditionNode } from "@stll/conditions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -11,7 +11,9 @@ import messages from "@/i18n/langs/en.json";
 import type { WorkspaceView } from "@/lib/types";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
+const { stellaToast } = await import("@stll/ui/toast");
 const testing = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -121,7 +123,11 @@ const warmClient = () => {
 };
 
 /** `children` on a matter route under the member layout, with the app's intl. */
-const renderInApp = async (children: ReactElement, ai = true) => {
+const renderInApp = async (
+  children: ReactElement,
+  ai = true,
+  client = warmClient(),
+) => {
   const rootRoute = router.createRootRoute({ component: router.Outlet });
   const memberRoute = router.createRoute({
     getParentRoute: () => rootRoute,
@@ -143,7 +149,7 @@ const renderInApp = async (children: ReactElement, ai = true) => {
   });
   await appRouter.load();
   const rendered = testing.render(
-    <QueryClientProvider client={warmClient()}>
+    <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider
@@ -296,6 +302,201 @@ for (const { gatedTail, view } of CASES) {
   });
 }
 
+const COURT_ID = toSafeId<"property">("court");
+const FILED_ID = toSafeId<"property">("filed");
+
+const clientWithCourtAndFiled = () => {
+  const client = warmClient();
+  const shared = {
+    createdAt: "2026-01-01T00:00:00.000Z",
+    workspaceId: toSafeId<"workspace">(WORKSPACE_ID),
+    status: "fresh",
+    kinds: null,
+    tool: { version: 1, type: "manual-input" },
+  } as const;
+  client.setQueryData(propertiesQueryRoot(WORKSPACE_ID), [
+    {
+      ...shared,
+      id: COURT_ID,
+      name: "Court",
+      content: {
+        version: 1,
+        type: "single-select",
+        options: [{ value: "District", color: "blue" }],
+        fallback: null,
+      },
+    },
+    {
+      ...shared,
+      id: FILED_ID,
+      name: "Filed on",
+      content: { version: 1, type: "date" },
+    },
+  ]);
+  return client;
+};
+
+type ViewLayout = WorkspaceView["layout"];
+const sharedParts = (): Pick<
+  ViewLayout,
+  "version" | "filters" | "sorts" | "hiddenProperties" | "calculations"
+> => ({
+  version: 1,
+  filters: [],
+  sorts: [],
+  hiddenProperties: [],
+  calculations: [],
+});
+
+const groupedBoard: ViewLayout = {
+  ...sharedParts(),
+  type: "kanban",
+  groupByPropertyId: "_status",
+  subgroupByPropertyId: "_kind",
+};
+const calendar: ViewLayout = {
+  ...sharedParts(),
+  type: "calendar",
+  datePropertyId: "_created-at",
+  endDatePropertyId: "_updated-at",
+  mode: "month",
+};
+const timeline: ViewLayout = {
+  ...sharedParts(),
+  type: "timeline",
+  startDatePropertyId: "_created-at",
+  endDatePropertyId: "_updated-at",
+  zoom: "month",
+  showTable: true,
+};
+
+/** One choice in one of the toolbar's selects, and the parts it saves. */
+const PART_CHANGES: readonly {
+  title: string;
+  layout: ViewLayout;
+  /** The select's place among those shown; a board's are in its settings. */
+  select: number;
+  option: string;
+  sent: Record<string, string | null>;
+}[] = [
+  {
+    title: "a board's group",
+    layout: groupedBoard,
+    select: 0,
+    option: "Court",
+    sent: { type: "kanban", groupByPropertyId: COURT_ID },
+  },
+  {
+    title: "a board's sub-group",
+    layout: groupedBoard,
+    select: 1,
+    option: "Court",
+    sent: { type: "kanban", subgroupByPropertyId: COURT_ID },
+  },
+  {
+    title: "a board's sub-group set to none",
+    layout: groupedBoard,
+    select: 1,
+    option: messages.common.none,
+    sent: { type: "kanban", subgroupByPropertyId: null },
+  },
+  {
+    title: "a board's group set to its sub-group, which it clears,",
+    layout: groupedBoard,
+    select: 0,
+    option: messages.common.kind,
+    sent: {
+      type: "kanban",
+      groupByPropertyId: "_kind",
+      subgroupByPropertyId: null,
+    },
+  },
+  {
+    title: "a calendar's date",
+    layout: calendar,
+    select: 0,
+    option: "Filed on",
+    sent: { type: "calendar", datePropertyId: FILED_ID },
+  },
+  {
+    title: "a timeline's start",
+    layout: timeline,
+    select: 0,
+    option: "Filed on",
+    sent: { type: "timeline", startDatePropertyId: FILED_ID },
+  },
+  {
+    title: "a timeline's end",
+    layout: timeline,
+    select: 1,
+    option: "Filed on",
+    sent: { type: "timeline", endDatePropertyId: FILED_ID },
+  },
+];
+
+for (const { title, layout, select, option, sent } of PART_CHANGES) {
+  test(`changing ${title} saves no other part of the layout`, async () => {
+    const bodies: unknown[] = [];
+    const networkFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (...args: Parameters<typeof fetch>) => {
+        if (requestUrl(args[0]).endsWith("/view/view-parts")) {
+          bodies.push(await new Request(...args).json());
+          return Response.json({});
+        }
+        return Response.json(null);
+      },
+      { preconnect: networkFetch.preconnect },
+    );
+    const client = clientWithCourtAndFiled();
+    const { act, fireEvent, screen, waitFor } = testing;
+    try {
+      await renderInApp(
+        <ViewToolbar
+          paneRef={{ current: null }}
+          view={{
+            version: 1,
+            id: "view-parts",
+            name: "Shared view",
+            position: 0,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            layout,
+          }}
+          workspaceId={WORKSPACE_ID}
+        />,
+        true,
+        client,
+      );
+      if (layout.type === "kanban") {
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: messages.workspaces.views.viewSettings,
+          }),
+        );
+      }
+      const trigger = (await screen.findAllByRole("combobox")).at(select);
+      if (trigger === undefined) {
+        throw new TypeError("The select is missing");
+      }
+      await act(async () => {
+        fireEvent.mouseDown(trigger, { button: 0 });
+      });
+      const choice = await screen.findByRole("option", { name: option });
+      await act(async () => {
+        fireEvent.pointerDown(choice, { pointerType: "mouse", button: 0 });
+        fireEvent.click(choice);
+      });
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies).toEqual([{ layout: sent }]);
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+    } finally {
+      testing.cleanup();
+      globalThis.fetch = networkFetch;
+      client.clear();
+    }
+  });
+}
+
 const overview = {
   version: 1,
   id: "view-overview",
@@ -361,3 +562,45 @@ test("members without AI and entity views never show the matter-wide chat action
   expect(table.querySelector("button")).toBeNull();
   expect(table.querySelector('[data-slot="entity-actions"]')).not.toBeNull();
 });
+
+for (const [status, title] of [
+  [413, messages.settings.organization.auditLogsExportTooLarge],
+  [409, messages.workspaces.views.exportRowsChanged],
+] as const) {
+  test(`a refused table export explains how to recover from HTTP ${status}`, async () => {
+    const original = globalThis.fetch;
+    const toasts = spyOn(stellaToast, "add").mockReturnValue("notice");
+    globalThis.fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0]) =>
+        requestUrl(input).includes("/export?format=csv")
+          ? Response.json({}, { status })
+          : Response.json(null),
+      { preconnect: original.preconnect },
+    );
+    try {
+      await renderInApp(
+        <ViewToolbar
+          paneRef={{ current: null }}
+          view={tableView}
+          workspaceId={WORKSPACE_ID}
+        />,
+      );
+      const trigger = await testing.screen.findByRole("button", {
+        name: messages.workspaces.views.exportTable,
+      });
+      testing.fireEvent.click(trigger);
+      testing.fireEvent.click(
+        await testing.screen.findByRole("menuitem", {
+          name: messages.workspaces.views.exportCsv,
+        }),
+      );
+      await testing.waitFor(() =>
+        expect(toasts).toHaveBeenCalledWith(expect.objectContaining({ title })),
+      );
+      expect(trigger.getAttribute("aria-busy")).not.toBe("true");
+    } finally {
+      toasts.mockRestore();
+      globalThis.fetch = original;
+    }
+  });
+}

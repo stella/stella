@@ -122,7 +122,10 @@ describe("invoice transition integration", () => {
     expect(firstResult).toEqual({ id: invoiceId });
     expect(secondResult).toEqual({
       code: 409,
-      response: { message: "Cannot finalize invoice from its current status" },
+      response: {
+        code: "invoice_transition_unavailable",
+        message: "Cannot finalize invoice from its current status",
+      },
     });
     expect(await readInvoiceStatus(invoiceId)).toBe(INVOICE_STATUS.FINALIZED);
   });

@@ -87,7 +87,7 @@ type LibraryReaderInspectorProps = {
     primaryActEli: string | null;
   };
   edition: {
-    editionLabel: string;
+    editionLabel: string | null;
     publicationYear: number | null;
     publisher?: string | null;
     isbn?: string | null;
@@ -122,7 +122,14 @@ const BookDetailsTab = ({
     .join(". ");
 
   const metadataRows = [
-    { label: t("internalLibrary.editionLabel"), value: edition.editionLabel },
+    ...(edition.editionLabel
+      ? [
+          {
+            label: t("internalLibrary.editionLabel"),
+            value: edition.editionLabel,
+          },
+        ]
+      : []),
     ...(edition.publisher
       ? [
           {

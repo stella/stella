@@ -47,6 +47,7 @@ export const reviewGateForTask = async (
   const gates = await tx
     .select({
       runId: flowRunSteps.runId,
+      stepIndex: flowRunSteps.index,
       status: flowRunSteps.status,
       organizationId: workspaces.organizationId,
     })
@@ -164,7 +165,7 @@ export const decideGateForTask = async (
           workspaceId,
           organizationId: gate.organizationId,
           runId: gate.runId,
-          reviewTaskEntityId: taskEntityId,
+          stepIndex: gate.stepIndex,
           userId,
           decision,
           note,

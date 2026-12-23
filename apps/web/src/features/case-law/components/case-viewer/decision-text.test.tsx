@@ -182,6 +182,7 @@ const renderStorageFulltext = async (
                 statuteTitle: "Test statute",
                 versionValidFrom: "2000-01-01",
                 versionCount: 1,
+                wording: { type: "on_day", day: "2026-06-01" },
               },
             },
           },

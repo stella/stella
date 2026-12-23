@@ -27,6 +27,7 @@ import {
   type DocxEditRepresentation,
 } from "@/api/handlers/chat/chat-schema";
 import {
+  HARD_PAGE_BREAK_RULE,
   providerSafeFolioInputSchema,
   requireFolioToolDefinition,
   SUGGEST_CHANGES_TOOL_NAME,
@@ -359,6 +360,7 @@ const buildAutoApplyOptions = (
 });
 
 export const AUTO_APPLY_DESCRIPTION_SUFFIX =
+  ` ${HARD_PAGE_BREAK_RULE}` +
   " In this session the operations are applied directly and saved as a new " +
   "document version: there is no review step after your call. The " +
   "representation (tracked changes or direct rewrite) is fixed by the " +

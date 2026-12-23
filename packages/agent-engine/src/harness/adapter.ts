@@ -17,6 +17,7 @@ import type {
   HarnessSessionId,
   HarnessSessionLoss,
 } from "./events";
+import type { StellaToolsResult } from "./stella-tools";
 import type { HarnessTranscriptMessage } from "./transcript-handoff";
 
 /**
@@ -198,6 +199,11 @@ export type HarnessTurnInput = {
   policy: HarnessRunPolicy;
   /** Stella workspace access. */
   mcp: StellaSandboxMcpBinding;
+  /**
+   * The stella tools and which of them only read, for a harness whose
+   * permission request does not say so (`knownStellaTools`).
+   */
+  stellaTools: () => Promise<StellaToolsResult>;
   /**
    * The member's Chrome through the stella extension, served on this
    * computer; `null` where the holder has no browser bridge.

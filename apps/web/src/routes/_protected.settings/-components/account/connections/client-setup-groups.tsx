@@ -5,6 +5,7 @@ import {
   MCP_HTTP_PATH,
   MCP_LAW_HTTP_PATH,
 } from "@stll/api-contract";
+import { STELLA_CLI_INSTALL_COMMAND } from "@stll/api-contract/stella-cli";
 import {
   Accordion,
   AccordionItem,
@@ -24,8 +25,6 @@ import { ItemRow, RowsSection } from "@stll/ui/rows";
 
 import { useCopyControl, useCopyControlLabel } from "@/components/copy-control";
 import { detached } from "@/lib/detached";
-
-const CLI_INSTALL_COMMAND = "npm i -g @stll/cli";
 
 type SetupRow = {
   id: string;
@@ -71,7 +70,7 @@ export const ClientSetupGroups = ({ apiOrigin }: { apiOrigin: string }) => {
       id: "cli-install",
       icon: DownloadIcon,
       title: t("settings.connections.cliInstallLabel"),
-      value: CLI_INSTALL_COMMAND,
+      value: STELLA_CLI_INSTALL_COMMAND,
     },
     {
       id: "cli-login",

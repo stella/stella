@@ -210,6 +210,10 @@
     "./publisher-nalus": {
       "types": "./src/publisher-nalus.ts",
       "import": "./src/publisher-nalus.ts"
+    },
+    "./test-fixtures/unpaced-publisher-gate": {
+      "types": "./src/test-fixtures/unpaced-publisher-gate.ts",
+      "import": "./src/test-fixtures/unpaced-publisher-gate.ts"
     }
   },
   "scripts": {

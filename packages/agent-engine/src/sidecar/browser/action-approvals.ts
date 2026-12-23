@@ -173,6 +173,11 @@ export const createActionApprovals = () => {
         requestId,
         kind: "tool",
         toolCall,
+        toolNamedBy: "harness",
+        paths: [],
+        fields: [],
+        grants: [],
+        lasting: null,
         reason: approvalReason(asked),
         // Approving for the session always allows the step's website,
         // which only a page that can hold an approval offers.

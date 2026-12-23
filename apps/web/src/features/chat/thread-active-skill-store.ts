@@ -19,6 +19,10 @@ import { getChatThreadKey } from "@/lib/chat-thread-ref";
 export const PLAYBOOK_BUILDER_SKILL_NAME =
   "playbook-builder" as const satisfies BuiltInSkillId;
 
+/** The built-in skill that researches, writes and saves a skill. */
+export const SKILL_BUILDER_SKILL_NAME =
+  "skill-builder" as const satisfies BuiltInSkillId;
+
 const MAX_THREAD_ACTIVE_SKILLS = 50;
 const MAX_THREAD_KEY_LENGTH = 256;
 

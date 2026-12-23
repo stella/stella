@@ -4,7 +4,7 @@ import type {
   KeyboardEvent,
   ReactNode,
 } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { panic } from "better-result";
 import { Streamdown } from "streamdown";
@@ -15,21 +15,25 @@ import { toolReturnOf } from "@stll/api-contract/chat-approved-call";
 import {
   ASK_USER_SELECTION,
   type AskUserAnswer,
+  askUserAnswersByQuestion,
   askUserAnswerValues,
+  type AskUserPick,
   type AskUserQuestion,
+  askUserReplyOf,
   askUserSelectionOf,
 } from "@stll/api-contract/chat-ask-user";
 import {
   answersInOwnWords,
   askUserAnswerOf,
-  askUserAnswersOf,
   type AskUserDraft,
   askUserDraftOf,
-  askUserDraftsFromAnswers,
+  askUserDraftsFromOutput,
   askUserOptionsOf,
+  askUserOutputOf,
   initialAskUserDrafts,
   pickAllAskUserOptions,
   pickAskUserOption,
+  unsentAskUserWords,
 } from "@stll/api-contract/chat-ask-user-draft";
 import { rehypeChatLinks } from "@stll/chat/link-markdown";
 import { Button } from "@stll/ui/button";
@@ -41,6 +45,7 @@ import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Loader } from "@stll/ui/loader";
 import { Step, Steps } from "@stll/ui/steps";
+import { Textarea } from "@stll/ui/textarea";
 import { contentDir } from "@stll/ui/use-content-dir";
 import { cn } from "@stll/ui/utils";
 
@@ -59,6 +64,13 @@ import type {
 import { rehypeAnonSpans } from "@/components/chat/rehype-anon-spans";
 import { answerBaseRehypePlugins } from "@/components/chat/rehype-scope-answer-ids";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
+import { useKeepUnsentWords } from "@/components/chat/use-keep-unsent-words";
+import {
+  type ChatAnswerDelivery,
+  type ChatQuestionAnswer,
+  isAnswerOnItsWay,
+} from "@/features/chat/chat-question-answers";
+import { askUserCardDrafts } from "@/features/chat/chat-question-drafts";
 import {
   useFormattingLocale,
   useStepsMarkerStyle,
@@ -76,7 +88,19 @@ type AskUserCardProps = {
    * shows only its heading, live as after a reload, and offers no form.
    */
   isAwaitingUser: boolean;
-  onSubmit: (toolCallId: string, output: AskUserOutput) => void;
+  /** Where the member's answers are; see `ChatRuntimeSnapshot`. */
+  answer: ChatQuestionAnswer | undefined;
+  /** Resolves with whether the answers went out. */
+  onSubmit: (
+    toolCallId: string,
+    output: AskUserOutput,
+  ) => Promise<ChatAnswerDelivery>;
+  /**
+   * Takes the user's own words when the card closes without sending them: a
+   * later message withdrew it, the turn ended, it was answered elsewhere, or
+   * the page left the thread.
+   */
+  onUnsentWords: (words: string) => void;
   /**
    * Optional re-run callback. When provided, an answered card
    * exposes an "Edit answers" affordance: the user can change
@@ -87,7 +111,10 @@ type AskUserCardProps = {
    * this ask-user turn.
    */
   onEditAndRerun?:
-    | ((toolCallId: string, output: AskUserOutput) => void | Promise<void>)
+    | ((
+        toolCallId: string,
+        output: AskUserOutput,
+      ) => Promise<ChatAnswerDelivery>)
     | undefined;
   /**
    * Reports the card's local edit-mode lifecycle to the parent so it can
@@ -315,7 +342,7 @@ const AskUserAnswerView = ({
   answer,
   pairs,
 }: {
-  answer: AskUserAnswer | null | undefined;
+  answer: AskUserAnswer | AskUserPick | null | undefined;
   pairs: readonly ChatAnonRestoration[];
 }) => {
   const t = useTranslations();
@@ -340,10 +367,253 @@ const AskUserAnswerView = ({
   );
 };
 
+/** Whether the card shows its answers, or takes new ones over them. */
+type AskUserCardMode = "showing" | "editing";
+
+type UseAskUserEntryOptions = {
+  toolCallId: string;
+  input: AskUserInput | null;
+  answeredOutput: AskUserOutput | null;
+  answer: ChatQuestionAnswer | undefined;
+  isAwaitingUser: boolean;
+  onUnsentWords: AskUserCardProps["onUnsentWords"];
+};
+
+/** What the user enters into the card, from its defaults until it is sent. */
+const useAskUserEntry = ({
+  toolCallId,
+  input,
+  answeredOutput,
+  answer,
+  isAwaitingUser,
+  onUnsentWords,
+}: UseAskUserEntryOptions) => {
+  const [drafts, setDrafts] = useState<Record<number, AskUserDraft>>(() =>
+    input ? initialAskUserDrafts(input.questions) : {},
+  );
+  const hasInput = input !== null;
+  const [prevHasInput, setPrevHasInput] = useState(hasInput);
+  // Seed defaults once the full input arrives (after streaming).
+  // The useState initializer only runs on mount, when input may
+  // still be null. `drafts` is user-mutated interactive state set in
+  // several handlers, so this is a one-shot prop-arrival merge into
+  // existing state, not plain derived state. Guarded render-time adjustment
+  // applies the transition before children render and avoids an extra commit.
+  if (prevHasInput !== hasInput) {
+    setPrevHasInput(hasInput);
+    if (input !== null) {
+      setDrafts({ ...initialAskUserDrafts(input.questions), ...drafts });
+    }
+  }
+
+  const [mode, setMode] = useState<AskUserCardMode>("showing");
+  // The stored answers "Edit answers" opened with; the user typed none of
+  // them since. Until then the card holds the questions' defaults.
+  const [storedDrafts, setStoredDrafts] = useState<Record<
+    number,
+    AskUserDraft
+  > | null>(null);
+  // The reply to the whole card, which only an edited answer holds here, and
+  // the one "Edit answers" opened with.
+  const [reply, setReply] = useState("");
+  const [storedReply, setStoredReply] = useState("");
+  // Local "edit mode" lets the user flip an answered card back
+  // into its input form, pre-filled with the previous answers, so
+  // they can amend and re-run from this point. Cancel restores
+  // the read-only view. The card never mutates the persisted tool
+  // output itself; that's `useChatSession`'s job once submit fires.
+  const isEditing = mode === "editing";
+  const isOnItsWay = isAnswerOnItsWay(answer);
+  const isAnswered =
+    answeredOutput !== null || isOnItsWay || answer?.status === "sent";
+  const isWithdrawn = !isAnswered && !isAwaitingUser;
+
+  const openedDrafts =
+    storedDrafts ?? (input ? initialAskUserDrafts(input.questions) : {});
+  const { discard, markSent, reopen } = useKeepUnsentWords({
+    open: hasInput && !isWithdrawn && (isEditing || isOnItsWay || !isAnswered),
+    words: [
+      input ? unsentAskUserWords(input.questions, drafts, openedDrafts) : "",
+      reply === storedReply ? "" : reply.trim(),
+    ]
+      .filter((words) => words !== "")
+      .join("\n\n"),
+    onKeep: (words) => {
+      onUnsentWords(words);
+      // They moved: a card that opens again must not hold them twice.
+      setDrafts(openedDrafts);
+      setReply(storedReply);
+    },
+  });
+
+  const updateDraft = (
+    index: number,
+    next: (draft: AskUserDraft) => AskUserDraft,
+  ) =>
+    setDrafts((current) => ({
+      ...current,
+      [index]: next(askUserDraftOf(current, index)),
+    }));
+
+  const output = input ? askUserOutputOf(input.questions, drafts, reply) : null;
+
+  /** Sends the answers, once every question has one. */
+  const send = (deliver: AskUserCardProps["onSubmit"]) => {
+    if (output === null || (isAnswered && !isEditing)) {
+      return;
+    }
+    const sentFrom = mode;
+    const notTaken = markSent();
+    setMode("showing");
+    detached(
+      (async () => {
+        if ((await deliver(toolCallId, output)) !== "sent") {
+          notTaken();
+          setMode(sentFrom);
+        }
+      })(),
+      "ask-user-card.send",
+    );
+  };
+
+  const startEdit = () => {
+    if (!input || !answeredOutput) {
+      return;
+    }
+    const stored = askUserDraftsFromOutput(input.questions, answeredOutput);
+    setDrafts(stored);
+    setReply(askUserReplyOf(answeredOutput) ?? "");
+    setStoredReply(askUserReplyOf(answeredOutput) ?? "");
+    setStoredDrafts(stored);
+    reopen();
+    setMode("editing");
+  };
+
+  const cancelEdit = () => {
+    if (answeredOutput !== null) {
+      discard();
+    }
+    setDrafts(openedDrafts);
+    setReply(storedReply);
+    setMode("showing");
+  };
+
+  // A message that answers the card takes the options picked here too.
+  useExternalSyncEffect(
+    () => askUserCardDrafts.share(toolCallId, drafts),
+    [drafts, toolCallId],
+  );
+
+  // The answer as it was sent, before the thread holds it: a message from the
+  // composer answers the card with words the card never held.
+  const shownOutput =
+    answeredOutput ??
+    (isAnswered && answer?.given.type === "output"
+      ? answer.given.output
+      : null);
+  const shownReply =
+    (shownOutput === null ? null : askUserReplyOf(shownOutput)) ?? reply;
+  return {
+    /** Whether the card shows a reply: while edited, one it was sent with. */
+    holdsReply: (isEditing ? storedReply : shownReply) !== "",
+    shownReply,
+    /** Each question's answer as sent, or `null` before there are any. */
+    sentAnswers:
+      input !== null && shownOutput !== null
+        ? askUserAnswersByQuestion(input.questions, shownOutput)
+        : null,
+    canSend: output !== null,
+    cancelEdit,
+    drafts,
+    isAnswered,
+    isEditing,
+    isWithdrawn,
+    reply,
+    send,
+    setReply,
+    startEdit,
+    updateDraft,
+  };
+};
+
+/** Where the card's answers are, once they left it. */
+const AskUserAnswerStatus = ({
+  answer,
+}: {
+  /** None for answers read from the thread: the server stored them. */
+  answer: ChatQuestionAnswer | undefined;
+}) => {
+  const t = useTranslations();
+  const status = answer?.status ?? "sent";
+  switch (status) {
+    case "sent":
+      return <CheckIcon className="text-success ms-auto size-3.5 shrink-0" />;
+    case "sending":
+      return (
+        <Loader
+          className="ms-auto size-3.5 shrink-0"
+          label={t("common.loading")}
+          size="sm"
+        />
+      );
+    case "held":
+      // Another card of the turn is open, and the answers go out together.
+      return (
+        <span className="text-muted-foreground ms-auto text-xs">
+          {t("chat.askUser.waitsForOthers")}
+        </span>
+      );
+    case "closed":
+      return null;
+    default:
+      status satisfies never;
+      return panic("Unhandled answer status");
+  }
+};
+
+/** The words that answered the whole card; editable while `onChange` is set. */
+const AskUserReply = ({
+  onChange,
+  pairs,
+  reply,
+}: {
+  onChange: ((reply: string) => void) | undefined;
+  pairs: ComponentProps<typeof AskUserAnswerView>["pairs"];
+  reply: string;
+}) => {
+  const t = useTranslations();
+  const labelId = useId();
+  return (
+    <div className="border-border/50 space-y-1.5 border-t px-3 py-3">
+      <p className="text-xs font-medium" id={labelId}>
+        {t("chat.askUser.placeholder")}
+      </p>
+      {onChange === undefined ? (
+        <p
+          className="text-muted-foreground text-xs whitespace-pre-wrap"
+          dir="auto"
+        >
+          {renderAnonPills(reply, pairs)}
+        </p>
+      ) : (
+        <Textarea
+          aria-labelledby={labelId}
+          dir={contentDir(reply)}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          size="sm"
+          value={reply}
+        />
+      )}
+    </div>
+  );
+};
+
 export const AskUserCard = ({
   part,
+  answer,
   isAwaitingUser,
   onSubmit,
+  onUnsentWords,
   onEditAndRerun,
   onEditingChange,
   discardsDownstream,
@@ -379,35 +649,33 @@ export const AskUserCard = ({
   const input: AskUserInput | null =
     (part.state !== "input-streaming" ? part.input : null) ?? null;
 
-  const [drafts, setDrafts] = useState<Record<number, AskUserDraft>>(() =>
-    input ? initialAskUserDrafts(input.questions) : {},
-  );
-  const hasInput = input !== null;
-  const [prevHasInput, setPrevHasInput] = useState(hasInput);
-  // Seed defaults once the full input arrives (after streaming).
-  // The useState initializer only runs on mount, when input may
-  // still be null. `drafts` is user-mutated interactive state set in
-  // several handlers, so this is a one-shot prop-arrival merge into
-  // existing state, not plain derived state. Guarded render-time adjustment
-  // applies the transition before children render and avoids an extra commit.
-  if (prevHasInput !== hasInput) {
-    setPrevHasInput(hasInput);
-    if (input !== null) {
-      setDrafts({ ...initialAskUserDrafts(input.questions), ...drafts });
-    }
-  }
-
-  const [submitted, setSubmitted] = useState(false);
-  // Local "edit mode" lets the user flip an answered card back
-  // into its input form, pre-filled with the previous answers, so
-  // they can amend and re-run from this point. Cancel restores
-  // the read-only view. The card never mutates the persisted tool
-  // output itself; that's `useChatSession`'s job once submit fires.
-  const [isEditing, setIsEditing] = useState(false);
+  const {
+    canSend,
+    cancelEdit,
+    drafts,
+    holdsReply,
+    isAnswered,
+    isEditing,
+    isWithdrawn,
+    reply,
+    send,
+    setReply,
+    shownReply,
+    startEdit,
+    sentAnswers,
+    updateDraft,
+  } = useAskUserEntry({
+    toolCallId: part.id,
+    input,
+    answeredOutput,
+    answer,
+    isAwaitingUser,
+    onUnsentWords,
+  });
   const canRerun = onEditAndRerun !== undefined;
-  const isAnswered = answeredOutput !== null || submitted;
   const isDone = isAnswered && !isEditing;
-  const isWithdrawn = !isAnswered && !isAwaitingUser;
+  const isDelivered =
+    isDone && (answer === undefined || answer.status === "sent");
 
   // Mirror local edit-mode to the parent: a reopened answered card is a live
   // clarification again, so the parent can suppress competing affordances.
@@ -416,67 +684,17 @@ export const AskUserCard = ({
     return () => onEditingChange?.(part.id, false);
   }, [isEditing, onEditingChange, part.id]);
 
-  const updateDraft = (
-    index: number,
-    next: (draft: AskUserDraft) => AskUserDraft,
-  ) =>
-    setDrafts((current) => ({
-      ...current,
-      [index]: next(askUserDraftOf(current, index)),
-    }));
-
-  const answers = input ? askUserAnswersOf(input.questions, drafts) : null;
-  const buildOutput = (): AskUserOutput | null =>
-    answers === null ? null : { answers };
-
-  const handleSubmit = () => {
-    if (!input || submitted) {
-      return;
-    }
-    const output = buildOutput();
-    if (!output) {
-      return;
-    }
-    setSubmitted(true);
-    onSubmit(part.id, output);
-  };
-
-  const handleStartEdit = () => {
-    if (!input || !answeredOutput || !canRerun) {
-      return;
-    }
-    setDrafts(
-      askUserDraftsFromAnswers(input.questions, answeredOutput.answers),
-    );
-    setIsEditing(true);
-  };
-
-  const handleCancelEdit = () => {
-    setIsEditing(false);
-  };
-
-  const handleRerun = () => {
-    if (!input || !onEditAndRerun) {
-      return;
-    }
-    const output = buildOutput();
-    if (!output) {
-      return;
-    }
-    setIsEditing(false);
-    detached(onEditAndRerun(part.id, output), "ask-user-card.edit-and-rerun");
-  };
-
   const handleFormSubmit: NonNullable<ComponentProps<"form">["onSubmit"]> = (
     event,
   ) => {
     event.preventDefault();
-    if (isEditing) {
-      handleRerun();
+    if (!isEditing) {
+      send(onSubmit);
       return;
     }
-
-    handleSubmit();
+    if (onEditAndRerun !== undefined) {
+      send(onEditAndRerun);
+    }
   };
 
   if (!input || isWithdrawn) {
@@ -508,13 +726,12 @@ export const AskUserCard = ({
       <div className="flex items-center gap-2 px-3 py-2">
         <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">{t("chat.tool.ask-user")}</span>
-        {isDone && (
-          <CheckIcon className="text-success ms-auto size-3.5 shrink-0" />
-        )}
-        {isDone && canRerun && answeredOutput !== null && (
+        {isDone && <AskUserAnswerStatus answer={answer} />}
+        {/* Nothing the server does not hold yet can be edited. */}
+        {isDelivered && canRerun && answeredOutput !== null && (
           <Button
             aria-label={t("chat.askUser.edit")}
-            onClick={handleStartEdit}
+            onClick={startEdit}
             size="xs"
             variant="muted"
           >
@@ -552,7 +769,10 @@ export const AskUserCard = ({
                 const ownWords = answersInOwnWords(q, draft);
                 const hasOptions = (q.options?.length ?? 0) > 0;
                 const answered =
-                  answeredOutput?.answers.at(i) ?? askUserAnswerOf(q, draft);
+                  sentAnswers === null
+                    ? askUserAnswerOf(q, draft)
+                    : sentAnswers.at(i);
+                const hasAnswer = answered !== null && answered !== undefined;
                 return (
                   <Step key={q.question}>
                     <div className="space-y-1.5">
@@ -605,7 +825,7 @@ export const AskUserCard = ({
                         </div>
                       )}
 
-                      {isDone && (
+                      {isDone && (hasAnswer || !holdsReply) && (
                         <AskUserAnswerView answer={answered} pairs={pairs} />
                       )}
                     </div>
@@ -614,6 +834,14 @@ export const AskUserCard = ({
               })}
             </Steps>
           </div>
+
+          {holdsReply && (
+            <AskUserReply
+              onChange={isDone ? undefined : setReply}
+              pairs={pairs}
+              reply={isDone ? shownReply : reply}
+            />
+          )}
 
           {/* Submit */}
           {!isDone && !isLoading && (
@@ -625,7 +853,7 @@ export const AskUserCard = ({
               )}
               <div className="flex items-center gap-2">
                 <Button
-                  disabled={answers === null}
+                  disabled={!canSend}
                   disabledReason={t("chat.askUser.answerRequired")}
                   size="xs"
                   type="submit"
@@ -635,7 +863,7 @@ export const AskUserCard = ({
                     : t("chat.askUser.submit")}
                 </Button>
                 {isEditing && (
-                  <Button onClick={handleCancelEdit} size="xs" variant="muted">
+                  <Button onClick={cancelEdit} size="xs" variant="muted">
                     {t("common.cancel")}
                   </Button>
                 )}

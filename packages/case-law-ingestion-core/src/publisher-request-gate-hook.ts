@@ -1,10 +1,19 @@
 // parser-output-unchanged: The gate represents an absent cooldown with null and leaves response payloads unchanged.
 // parser-output-unchanged: adaptive pacing changes when a request is sent, never what an answer parses to.
 // parser-output-unchanged: every request waits for its slot; what an answer parses to is unchanged.
+// parser-output-unchanged: a process registers its gate explicitly; what an answer parses to is unchanged.
+// parser-output-unchanged: a gate may hold one connection within its hours; what an answer parses to is unchanged.
+// parser-output-unchanged: a registration holds for the entry that made it; what an answer parses to is unchanged.
+
+import { panic, Result, TaggedError } from "better-result";
 
 import { DAY_IN_MS } from "@stll/time";
 
-import type { PublisherGateId } from "./publisher-gates";
+import { getIngestionDiagnosticsSink } from "./ingestion-diagnostics-sink";
+import type {
+  ExclusivePublisherGateId,
+  PublisherGateId,
+} from "./publisher-gates";
 
 export type PublisherGateClient = {
   send: (command: string, args: string[]) => unknown;
@@ -171,6 +180,72 @@ export const stepPublisherPace = (
 export type PublisherRequestGateDependencies = {
   redis: () => PublisherGateClient | Promise<PublisherGateClient>;
   sleep: (durationMs: number, signal?: AbortSignal) => Promise<void>;
+  /** The wall clock request hours are read on, in epoch milliseconds. */
+  now?: () => number;
+};
+
+/**
+ * Longest one request on an exclusive gate may take, its body included. The
+ * gate admits nothing that could still be running when the hours end.
+ */
+export const EXCLUSIVE_REQUEST_DEADLINE_MS = 60_000;
+
+/**
+ * The connection lease outlives the request it covers, so a holder that died
+ * frees the publisher without a second request ever overlapping its last one.
+ */
+export const EXCLUSIVE_CONNECTION_LEASE_MS = 90_000;
+
+/**
+ * Give a connection back after its use or a failed start. A release the store
+ * did not confirm is reported and changes nothing for the caller: the
+ * connection stays closed to everyone until its lease expires.
+ */
+export const releasePublisherConnection = async (
+  gateId: ExclusivePublisherGateId,
+  release: () => Promise<unknown>,
+): Promise<void> => {
+  const released = await Result.tryPromise({
+    try: release,
+    catch: (cause) => cause,
+  });
+  if (released.isErr()) {
+    getIngestionDiagnosticsSink().warn(
+      "case_law.ingestion.publisher_connection_unreleased",
+      {
+        gateId,
+        "error.type":
+          released.error instanceof Error
+            ? released.error.name
+            : typeof released.error,
+      },
+    );
+  }
+};
+
+/**
+ * An exclusive gate sent nothing: its hours are over, or an
+ * earlier refusal still pauses it.
+ */
+export class PublisherGateClosedError extends TaggedError(
+  "PublisherGateClosedError",
+)<{
+  message: string;
+  gateId: ExclusivePublisherGateId;
+  reason: "outside-hours" | "refusal-pause";
+  opensAtEpochMs: number;
+}> {}
+
+/** The one connection an exclusive gate has open to its publisher. */
+export type PublisherConnection = {
+  /**
+   * Wait for the next send slot. Rejects with {@link PublisherGateClosedError}
+   * when the request may not leave.
+   */
+  reserve: (signal?: AbortSignal) => Promise<void>;
+  /** Pause every source of the publisher, in the shared store. */
+  pause: (durationMs: number) => Promise<void>;
+  release: () => Promise<void>;
 };
 
 export type PublisherRequestSlot = ((signal?: AbortSignal) => Promise<void>) & {
@@ -190,45 +265,118 @@ export type PublisherRequestGateImplementation = {
     dependencies?: PublisherRequestGateDependencies,
   ) => PublisherRequestSlot;
   publisherGateReserves: () => boolean;
+  /** Wait for the publisher's only connection and hold it until released. */
+  openPublisherConnection: (
+    gateId: ExclusivePublisherGateId,
+    signal?: AbortSignal,
+    dependencies?: PublisherRequestGateDependencies,
+  ) => Promise<PublisherConnection>;
 };
 
-const createPassthroughSlot = (): PublisherRequestSlot =>
-  Object.assign(
-    async (_signal?: AbortSignal): Promise<void> => {
-      await Promise.resolve(undefined);
-    },
-    {
-      tryReserve: async (_signal?: AbortSignal): Promise<boolean> =>
-        await Promise.resolve(true),
-      readCooldown: async (): Promise<number | null> =>
-        await Promise.resolve(null),
-      defer: async (
-        _durationMs: number,
-        _signal?: AbortSignal,
-      ): Promise<null> => await Promise.resolve(null),
-      observe: async (
-        _outcome: PublisherPaceOutcome,
-        _signal?: AbortSignal,
-      ): Promise<null> => await Promise.resolve(null),
-    },
-  );
+/**
+ * Proof that this process registered its gate. Only
+ * {@link registerPublisherRequestGate} makes one, so work that takes it as an
+ * argument cannot be started by a process that never registered.
+ */
+class RegisteredGate implements PublisherRequestGateImplementation {
+  readonly #implementation: PublisherRequestGateImplementation;
 
-const PASSTHROUGH_PUBLISHER_REQUEST_GATE: PublisherRequestGateImplementation = {
-  createPublisherRequestSlot: () => createPassthroughSlot(),
-  publisherGateReserves: () => false,
-};
+  constructor(implementation: PublisherRequestGateImplementation) {
+    this.#implementation = implementation;
+  }
 
-let activePublisherRequestGate: PublisherRequestGateImplementation =
-  PASSTHROUGH_PUBLISHER_REQUEST_GATE;
+  createPublisherRequestSlot(
+    config: PublisherRequestGateConfig,
+    dependencies?: PublisherRequestGateDependencies,
+  ): PublisherRequestSlot {
+    return this.#implementation.createPublisherRequestSlot(
+      config,
+      dependencies,
+    );
+  }
 
-export const registerPublisherRequestGate = (
+  publisherGateReserves(): boolean {
+    return this.#implementation.publisherGateReserves();
+  }
+
+  async openPublisherConnection(
+    gateId: ExclusivePublisherGateId,
+    signal?: AbortSignal,
+    dependencies?: PublisherRequestGateDependencies,
+  ): Promise<PublisherConnection> {
+    return await this.#implementation.openPublisherConnection(
+      gateId,
+      signal,
+      dependencies,
+    );
+  }
+
+  isFor(implementation: PublisherRequestGateImplementation): boolean {
+    return this.#implementation === implementation;
+  }
+
+  /** Whether its slots are the ones `createSlot` makes. */
+  makesSlotsWith(
+    createSlot: PublisherRequestGateImplementation["createPublisherRequestSlot"],
+  ): boolean {
+    return this.#implementation.createPublisherRequestSlot === createSlot;
+  }
+}
+
+export type RegisteredPublisherGate = RegisteredGate;
+
+/**
+ * The registration and the entry that made it. A process has one entry, except
+ * `bun test`: it runs many files in one process and moves `Bun.main` to each
+ * before evaluating it, so what one file registered never serves the next.
+ */
+let registration: { gate: RegisteredPublisherGate; entry: string } | undefined;
+
+let testFileGate: RegisteredPublisherGate | undefined;
+
+const gateInForce = (): RegisteredPublisherGate | undefined =>
+  registration?.entry === Bun.main ? registration.gate : testFileGate;
+
+/** The gate every test file starts with. Only a test preload calls this. */
+export const setTestFilePublisherGate = (
   implementation: PublisherRequestGateImplementation,
 ): void => {
-  activePublisherRequestGate = implementation;
+  testFileGate = new RegisteredGate(implementation);
 };
 
-export const getPublisherRequestGate = (): PublisherRequestGateImplementation =>
-  activePublisherRequestGate;
+/**
+ * Register the gate every publisher request of this process waits on. An entry
+ * point calls it once, before its first piece of work; importing a module
+ * never does. Registering the same implementation again returns the same gate,
+ * so its slots are kept.
+ */
+export const registerPublisherRequestGate = (
+  implementation: PublisherRequestGateImplementation,
+): RegisteredPublisherGate => {
+  const inForce = gateInForce();
+  if (inForce?.isFor(implementation) === true) {
+    return inForce;
+  }
+  const gate = new RegisteredGate(implementation);
+  registration = { gate, entry: Bun.main };
+  return gate;
+};
+
+/** The gate in force. There is no default: a request without one stops here. */
+export const getPublisherRequestGate = (): RegisteredPublisherGate =>
+  gateInForce() ??
+  panic(
+    "No publisher request gate is registered. Call registerSharedPublisherGate() (apps/api/src/lib/rate-limit/publisher-request-gate.ts) at the start of the process entry point; a test registers an explicit fake",
+  );
+
+/** Work that sends publisher requests checks its gate before it begins. */
+export const assertRegisteredPublisherGate = (
+  gate: RegisteredPublisherGate,
+): void => {
+  if (getPublisherRequestGate() !== gate) {
+    panic("The publisher request gate was replaced after it was handed over");
+  }
+};
 
 export const abortableSleep = async (
   durationMs: number,

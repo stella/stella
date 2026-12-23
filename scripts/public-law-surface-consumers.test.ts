@@ -122,6 +122,9 @@ const CONSUMERS = {
   // The calendar census compares the counts of the countries the pages serve.
   "apps/api/src/lib/observability/data-invariants/case-law-calendar.ts":
     "pages",
+  // A skill is built for a country whose law stella can search.
+  "apps/web/src/routes/knowledge/-member/skill-build/skill-build.logic.ts":
+    "search",
   "apps/web/src/lib/case-law-route.ts": "search",
   "apps/web/src/components/legal-citation-search.ts": "search",
   "apps/web/src/routes/law/index.tsx": "search",
@@ -192,6 +195,10 @@ const SQL_HELPER_CALLERS = {
   "apps/api/src/lib/legal-search/legislation-work-names.ts": "search",
   "apps/api/src/lib/legal-search/legislation-facet-refresh.ts": "search",
   "apps/api/src/mcp/legislation-tools.ts": "search",
+  // A library citation is read against a searchable act and opens its page.
+  "apps/api/src/lib/library/act-provisions.ts": "search",
+  "apps/api/src/lib/library/corpus-act-links.ts": "pages",
+  "apps/api/src/lib/library/held-laws.ts": "pages",
 } as const satisfies Record<string, "pages" | "search">;
 
 /**
@@ -202,6 +209,7 @@ const SQL_HELPER_CALLERS = {
 const SQL_HELPER_DEFINERS = [
   "apps/api/src/lib/legal-search/legislation-redistribution.ts",
   "apps/api/src/lib/legal-search/legislation-version-blocks.ts",
+  "apps/api/src/lib/legal-search/statute-expression-batch.ts",
   "apps/api/src/handlers/legislation/by-eli.ts",
   "apps/api/src/handlers/legislation/get.ts",
   "apps/api/src/handlers/legislation/work-key.ts",

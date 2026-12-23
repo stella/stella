@@ -241,6 +241,7 @@ const turnInput = (
     url: "https://mcp.example.test/mcp",
     token: MCP_TOKEN,
   },
+  stellaTools: async () => Result.ok({ all: new Set(), reads: new Set() }),
   browser: null,
   transcript,
   inputFiles: [],
@@ -398,13 +399,15 @@ describe("Claude Code adapter over stream-json stdio", () => {
       "--replay-user-messages",
       "--include-partial-messages",
       "--permission-mode=acceptEdits",
-      "--allowedTools=mcp__stella",
+      CLAUDE_SETTINGS_FLAG,
+      JSON.stringify({ permissions: { ask: ["mcp__stella"] } }),
       `--session-id=${sessionId}`,
       "--model=sonnet",
     ]);
     expect(args.join(" ")).not.toContain(MCP_TOKEN);
     expect(args.join(" ")).not.toContain(INSTRUCTIONS);
-    const [initialize, register] = received();
+    const [initialize, settings, register] = received();
+    expect(settings?.request?.subtype).toBe("get_settings");
     expect(initialize).toMatchObject({
       type: "control_request",
       request: { subtype: "initialize", appendSystemPrompt: INSTRUCTIONS },
@@ -1081,10 +1084,45 @@ describe("Claude Code adapter over stream-json stdio", () => {
         },
       },
     ]);
-    expect(toolCompletions(events).map(({ toolCall }) => toolCall)).toEqual([
-      expect.objectContaining({ id: "ask-1", name: "request_user_input" }),
+    expect(toolCompletions(events)).toEqual([
+      expect.objectContaining({
+        toolCall: expect.objectContaining({
+          id: "ask-1",
+          name: "request_user_input",
+        }),
+        // Under the question's id, whatever the harness words its result as.
+        result: expect.objectContaining({
+          content: JSON.stringify({ answers: { "0": { answers: ["Czech"] } } }),
+        }),
+      }),
     ]);
     expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("a question left unanswered is left out of the answers", async () => {
+    const { answers } = await run("question_set", {
+      onEvent: async (event, turn) => {
+        if (event.type !== "question.requested") {
+          return;
+        }
+        const answered = await turn.respond({
+          type: "answers",
+          requestId: event.request.requestId,
+          answers: { "0": ["Czech"], "1": [] },
+        });
+        expect(Result.isOk(answered)).toBe(true);
+      },
+    });
+    expect(answers()).toEqual([
+      expect.objectContaining({
+        response: {
+          behavior: "allow",
+          updatedInput: expect.objectContaining({
+            answers: { "Which law governs the lease?": "Czech" },
+          }),
+        },
+      }),
+    ]);
   });
 
   test("a prompt the harness withdraws resolves and takes no answer", async () => {
@@ -1848,6 +1886,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
         // The fake CLI is a release that keeps a network limit, on macOS.
         "network_policy",
         "network_ask",
+        "partial_answers",
       ],
       approvalModes: ["plan", "ask", "auto", "full_auto"],
       // The exhausted model-specific window does not count.
@@ -2172,15 +2211,17 @@ describe("Claude Code approval modes", () => {
   test("plan starts the CLI in plan mode, without the sandbox, and allows no stella call ahead", async () => {
     const args = await argsFor("plan");
     expect(claudeArgValue(args, "--permission-mode")).toBe("plan");
-    expect(carries(args, "--settings")).toBe(false);
+    expect(JSON.parse(claudeArgValue(args, "--settings") ?? "{}")).toEqual({
+      permissions: { ask: ["mcp__stella"] },
+    });
     // A stella write before the plan is approved is asked about.
     expect(carries(args, "--allowedTools")).toBe(false);
-    expect(claudeArgValue(await argsFor("ask"), "--allowedTools")).toMatch(
-      /^mcp__/u,
-    );
+    expect(
+      claudeArgValue(await argsFor("full_auto"), "--allowedTools"),
+    ).toMatch(/^mcp__/u);
   });
 
-  test("the browser server is allowed ahead where stella's is, and never in plan", async () => {
+  test("the browser server is allowed ahead at every level but plan", async () => {
     const browser = {
       serverName: "stella_browser",
       url: "http://127.0.0.1:9/browser/run-1",
@@ -2420,7 +2461,10 @@ describe("Claude Code approval modes", () => {
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
-  test("web search asks at Ask and runs unasked above it; fetching a page follows the permission mode", async () => {
+  test("web search asks at Ask and runs unasked above it, stella's tools only in full auto; fetching a page follows the permission mode", async () => {
+    const settingsAt = async (
+      approvals: HarnessTurnInput["policy"]["approvals"],
+    ) => claudeArgValue(await argsFor(approvals), "--settings");
     const allowedAt = async (
       approvals: HarnessTurnInput["policy"]["approvals"],
     ) => {
@@ -2429,18 +2473,26 @@ describe("Claude Code approval modes", () => {
       expect(carries(args, "--disallowed-tools")).toBe(false);
       return (claudeArgValue(args, "--allowedTools") ?? "").split(",");
     };
-    const ask = await allowedAt("ask");
-    expect(ask).toEqual(["mcp__stella"]);
-    for (const approvals of ["auto", "full_auto"] as const) {
-      const allowed = await allowedAt(approvals);
-      expect(allowed).toEqual(["mcp__stella", "WebSearch"]);
+    expect(await allowedAt("ask")).toEqual([""]);
+    expect(await allowedAt("auto")).toEqual(["WebSearch"]);
+    expect(await allowedAt("full_auto")).toEqual(["mcp__stella", "WebSearch"]);
+    // Wherever its writes ask, a rule says so ahead of any that allows them.
+    for (const approvals of ["plan", "ask", "auto"] as const) {
+      expect(JSON.parse((await settingsAt(approvals)) ?? "{}")).toEqual({
+        permissions: { ask: ["mcp__stella"] },
+      });
     }
+    expect(
+      JSON.parse((await settingsAt("full_auto")) ?? "{}"),
+    ).not.toHaveProperty("permissions");
   });
 
   test("ask accepts edits in the workspace and asks about the rest, without the sandbox", async () => {
     const args = await argsFor("ask");
     expect(claudeArgValue(args, "--permission-mode")).toBe("acceptEdits");
-    expect(carries(args, "--settings")).toBe(false);
+    expect(JSON.parse(claudeArgValue(args, "--settings") ?? "{}")).toEqual({
+      permissions: { ask: ["mcp__stella"] },
+    });
   });
 
   test("auto lets the CLI approve what it judges safe, without the sandbox, and asks when auto mode cannot check", async () => {
@@ -2451,7 +2503,9 @@ describe("Claude Code approval modes", () => {
     });
     const args = startups()[0]?.args ?? [];
     expect(claudeArgValue(args, "--permission-mode")).toBe("auto");
-    expect(carries(args, "--settings")).toBe(false);
+    expect(JSON.parse(claudeArgValue(args, "--settings") ?? "{}")).toEqual({
+      permissions: { ask: ["mcp__stella"] },
+    });
     expect(received()[0]).toMatchObject({
       type: "control_request",
       request: {
@@ -2485,7 +2539,9 @@ describe("Claude Code approval modes", () => {
   test("ask and full_auto both use acceptEdits, with autoAllowBashIfSandboxed enabled only in full_auto", async () => {
     const askOpen = await argsFor("ask");
     expect(claudeArgValue(askOpen, "--permission-mode")).toBe("acceptEdits");
-    expect(carries(askOpen, "--settings")).toBe(false);
+    expect(JSON.parse(claudeArgValue(askOpen, "--settings") ?? "{}")).toEqual({
+      permissions: { ask: ["mcp__stella"] },
+    });
 
     const { startups: askLimitedStartups } = await run("tool_calls", {
       overrides: {
@@ -2666,18 +2722,52 @@ describe("Claude Code approval modes", () => {
     );
   });
 
-  test.each(["plan", "ask", "auto"] as const)(
-    "%s without skills never asks which settings are in effect",
-    async (approvals) => {
+  test.each([
+    // Wherever a rule asks before stella's tools, whether it is in effect.
+    ["plan", 1],
+    ["ask", 1],
+    ["auto", 1],
+  ] as const)(
+    "%s without skills asks %i times which settings are in effect",
+    async (approvals, times) => {
       const { events, controlRequests } = await run("tool_calls", {
         overrides: {
           policy: { network: "open", fs: "workspace", approvals },
         },
       });
       expect(terminal(events)?.type).toBe("turn.completed");
-      expect(controlRequests("get_settings")).toEqual([]);
+      expect(controlRequests("get_settings")).toHaveLength(times);
     },
   );
+
+  test.each(["plan", "ask", "auto"] as const)(
+    "%s does not start where managed rules alone allow stella's tools ahead",
+    async (approvals) => {
+      const harness = harnessFor("managed_rules_allow_stella");
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, {
+          policy: { network: "open", fs: "workspace", approvals },
+        }),
+      );
+      expect(Result.isError(started) && started.error.message).toContain(
+        `so ${approvals} did not start`,
+      );
+      expect(harness.received().some(({ type }) => type === "user")).toBe(
+        false,
+      );
+    },
+  );
+
+  test("managed rules alone that allow no stella tool leave ask and plan to run", async () => {
+    for (const approvals of ["plan", "ask"] as const) {
+      const { events } = await run("managed_rules_only", {
+        overrides: {
+          policy: { network: "open", fs: "workspace", approvals },
+        },
+      });
+      expect(terminal(events)?.type).toBe("turn.completed");
+    }
+  });
 
   test("full auto whose sandbox the CLI did not put in effect never sends the prompt, so no tool runs", async () => {
     const harness = harnessFor("sandbox_not_in_effect");
@@ -3353,7 +3443,9 @@ describe("Claude Code skill folders", () => {
   test("a turn without skill folders has no plugin and no extra settings", async () => {
     const { args, claudeConfigDir, finished } = await startedWith([]);
     expect(carries(args, "--plugin-dir")).toBe(false);
-    expect(carries(args, "--settings")).toBe(false);
+    expect(JSON.parse(claudeArgValue(args, "--settings") ?? "{}")).toEqual({
+      permissions: { ask: ["mcp__stella"] },
+    });
     expect(existsSync(path.join(claudeConfigDir, "stella-skill-plugins"))).toBe(
       false,
     );
@@ -3415,7 +3507,9 @@ describe("Claude Code skill folders", () => {
     rmSync(vanished.path, { recursive: true });
     const { args, finished } = await startedWith([vanished]);
     expect(carries(args, "--plugin-dir")).toBe(false);
-    expect(carries(args, "--settings")).toBe(false);
+    expect(JSON.parse(claudeArgValue(args, "--settings") ?? "{}")).toEqual({
+      permissions: { ask: ["mcp__stella"] },
+    });
     await finished();
   });
 
@@ -3445,6 +3539,7 @@ describe("Claude Code skill folders", () => {
         permissions: {
           allow: [`Read(/${plugin}/**)`, `Read(/${skill.path}/**)`],
           deny: [`Edit(/${plugin}/**)`, `Edit(/${skill.path}/**)`],
+          ask: ["mcp__stella"],
         },
       });
       await finished();

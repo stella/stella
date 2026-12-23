@@ -67,6 +67,7 @@ const { toPersistedChatMessageContentV3 } =
 const { upsertChatThreadSearchDocument } =
   await import("@/api/lib/search/index-chat");
 const { createSafeId, toSafeId } = await import("@/api/lib/branded-types");
+const { readNotificationOverrides } = await import("@/api/lib/db/account-row");
 const { readSignedQuery } = await import("@/api/tests/helpers/oauth-grant");
 const { installScriptedProvider } =
   await import("@/api/tests/helpers/chat-scripted-provider");
@@ -161,6 +162,7 @@ const approveInBrowser = async (
   return {
     kind: "success",
     code: callback.searchParams.get("code") ?? "",
+    organizationName: callback.searchParams.get("organization_name"),
     state: callback.searchParams.get("state") ?? "",
   };
 };
@@ -609,6 +611,78 @@ describe("stella mobile client document", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     });
     expect(mcp.status).toBe(401);
+  });
+
+  test("the app's token sets the person's own notification preferences, which an agent's token cannot", async () => {
+    const browser = await signInWithOrganization("mobile-notify@example.test");
+    const colleague = await signInWithOrganization(
+      "mobile-notify-colleague@example.test",
+    );
+    const { access } = await mobileSignIn(browser);
+    const preferencesUrl = new URL(
+      "/v1/me/notification-preferences",
+      SERVER_URL,
+    );
+    const change = JSON.stringify({
+      kind: "mention",
+      channel: "email",
+      enabled: false,
+    });
+
+    const saved = await serveInProcess(preferencesUrl, {
+      method: "PATCH",
+      headers: {
+        ...bearer(access.token),
+        "content-type": "application/json",
+      },
+      body: change,
+    });
+    expect(saved.status).toBe(200);
+
+    const read = await serveInProcess(preferencesUrl, {
+      headers: bearer(access.token),
+    });
+    expect(read.status).toBe(200);
+    const mentionEmail = v.parse(
+      v.looseObject({
+        preferences: v.looseObject({
+          mention: v.looseObject({ email: v.boolean() }),
+        }),
+      }),
+      await read.json(),
+    ).preferences.mention.email;
+    expect(mentionEmail).toBe(false);
+    const stored = await readNotificationOverrides(rootDb, [
+      toSafeId<"user">(browser.userId),
+      toSafeId<"user">(colleague.userId),
+    ]);
+    // Only the caller's own row changed.
+    expect({
+      caller: stored.get(browser.userId),
+      colleague: stored.get(colleague.userId) ?? {},
+    }).toEqual({ caller: { mention: { email: false } }, colleague: {} });
+
+    const cli = await cliLogin(browser);
+    expect(cli.hasRefreshToken).toBe(true);
+    const credentials = await readCredentialFile(configDirs.at(-1) ?? "");
+    const agentToken = credentials.credentials.at(0)?.accessToken ?? "";
+    const refused = await serveInProcess(preferencesUrl, {
+      method: "PATCH",
+      headers: { ...bearer(agentToken), "content-type": "application/json" },
+      body: JSON.stringify({
+        kind: "mention",
+        channel: "email",
+        enabled: true,
+      }),
+    });
+    expect(refused.status).toBe(401);
+    expect(
+      (
+        await readNotificationOverrides(rootDb, [
+          toSafeId<"user">(browser.userId),
+        ])
+      ).get(browser.userId),
+    ).toEqual({ mention: { email: false } });
   });
 
   test("the app's token sends a file with a message only with the chat scope", async () => {

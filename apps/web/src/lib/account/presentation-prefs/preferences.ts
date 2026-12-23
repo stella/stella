@@ -90,6 +90,10 @@ export const corePresentationPrefsSchema = v.strictObject({
   // that paint's navigation (the Timesheets entry); route admission and every
   // request still answer to the server.
   timeBillingHint: v.fallback(v.boolean(), false),
+  // Who this browser last turned out to be, for the public pages' first paint,
+  // which the server also draws before the session is read. It picks between a
+  // visitor's offers and a member's placeholders and grants nothing.
+  audienceHint: v.fallback(v.picklist(["visitor", "member"]), "visitor"),
 });
 
 export const DECISION_LAYOUT_COOKIE = "stella-decision-layouts";

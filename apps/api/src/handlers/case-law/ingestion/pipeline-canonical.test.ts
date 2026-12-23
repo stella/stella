@@ -21,6 +21,7 @@ import {
   rehydrateMetadataUrls,
 } from "@stll/case-law-ingestion-core/metadata-urls";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
@@ -1252,6 +1253,7 @@ test("the HUDOC crawl reports the publisher hold with its persisted deadline", a
   );
   try {
     const outcome = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source, heldUntilMs),
@@ -1288,6 +1290,7 @@ describe("runIngestionPipeline — canonical corpus write failure", () => {
       );
 
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
@@ -1345,6 +1348,7 @@ describe("runIngestionPipeline — canonical corpus write failure", () => {
       );
 
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),

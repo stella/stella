@@ -62,7 +62,6 @@ export default createSafeRootHandler(
             rows: [masked],
             threadId,
             withdrawal: projection,
-            userId: user.id,
           })
         ).at(0);
         if (!projected) {

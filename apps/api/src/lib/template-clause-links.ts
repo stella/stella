@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 /** Shared template-clause link operations used by the clause and template slices. */
 import * as v from "valibot";
 
+import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { isClauseSlotName } from "@stll/template-conditions";
 
 import { anyOf } from "@/api/db/predicates";
@@ -306,6 +307,13 @@ export const linkClauseHandler = async ({
 
 // ── Unlink ──────────────────────────────────────────
 
+/** Names the link itself, so a client can tell it from a missing template. */
+const linkNotFound = () =>
+  status(404, {
+    code: "template_clause_link_not_found" satisfies ApiRefusalCode,
+    message: "Link not found",
+  });
+
 type UnlinkClauseProps = {
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
@@ -349,7 +357,7 @@ export const unlinkClauseHandler = async ({
   );
 
   if (!existing) {
-    return status(404, { message: "Link not found" });
+    return linkNotFound();
   }
 
   await scopedDb(async (tx) => {
@@ -566,7 +574,7 @@ export const updateClauseSlotHandler = async ({
   );
 
   if (!link) {
-    return status(404, { message: "Link not found" });
+    return linkNotFound();
   }
 
   // Enforce per-template slot uniqueness (matches the partial unique index).
@@ -636,7 +644,7 @@ export const updateClauseSlotHandler = async ({
   }
 
   if (!updated) {
-    return status(404, { message: "Link not found" });
+    return linkNotFound();
   }
 
   return updated;

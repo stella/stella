@@ -10,6 +10,7 @@
     "activity.delete",
     "activity.entryMatter",
     "activity.entryStart",
+    "activity.errorUpdate",
     "activity.retry",
     "activity.searchMatters",
     "activity.settings",
@@ -27,11 +28,13 @@
     "clipboard.registryRetry",
     "clipboard.registrySearching",
     "clipboard.title",
+    "clipboardSettings.errorSave",
     "dialog.accountEmail",
     "dialog.accountWindowTitle",
     "dialog.allow",
     "dialog.cancel",
     "dialog.close",
+    "dialog.handoffWindowTitle",
     "dialog.pdfSignMatter",
     "dialog.pdfSignRetry",
     "dictation.destination.cloud",
@@ -49,9 +52,12 @@
     "localLinkedFolders.notice.action_failed",
     "localLinkedFolders.notice.unreadable",
     "localLinkedFolders.state.unreadable",
+    "localMcp.errorSave",
     "localSkills.notice.action_failed",
     "localSkills.notice.unreadable",
     "localSkills.remove",
+    "notification.revisionCreatedTitle",
+    "onboarding.connectConnected",
     "onboarding.connectNotConnected",
     "onboarding.connectSignIn",
     "onboarding.dictationSetup.screens.microphone",
@@ -65,13 +71,16 @@
     "onboarding.openSettings",
     "onboarding.tryAgain",
     "settings.account",
+    "settings.accountLinked",
     "settings.notConnected",
+    "settings.notificationRevisionCreated",
     "settings.pages.activity",
     "settings.pages.clipboard",
     "settings.pages.dictation",
     "settings.permissionAllow",
     "settings.permissionMicrophone",
     "settings.permissionOpenSettings",
+    "settings.stellaDesktop",
     "settings.title",
     "settings.tryAgain",
     "shortcut.action.copy",
@@ -223,6 +232,11 @@
       "fr",
       "pt-BR"
     ],
+    "clipboard.markupText": [
+      "cs",
+      "de",
+      "sk"
+    ],
     "clipboard.registryFormat": [
       "de",
       "fr",
@@ -247,6 +261,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -275,6 +290,9 @@
     "dialog.pdfSignVersion": [
       "de",
       "fr"
+    ],
+    "dialog.webOrigin": [
+      "de"
     ],
     "dictation.cleanupPlace.cloud": [
       "cs",

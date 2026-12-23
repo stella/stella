@@ -346,11 +346,11 @@ describe("loadExternalMcpToolsForUser across connectors", () => {
       "second",
     ]);
     const names = ["mcp__first__lookup", "mcp__second__lookup"];
-    expect(Object.keys(loaded.tools)).toEqual(names);
+    expect(Object.keys(loaded.tools.toMap())).toEqual(names);
     const sourceTools = await loaded.source.tools();
     expect(sourceTools.map((tool) => tool.name)).toEqual(names);
     for (const tool of sourceTools) {
-      expect(loaded.tools[tool.name]).toBe(tool);
+      expect(loaded.tools.toMap()[tool.name]).toBe(tool);
     }
     await loaded.close();
   });

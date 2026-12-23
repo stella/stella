@@ -9,6 +9,8 @@ import { member } from "@/api/db/auth-schema";
 import type { rlsDb, rootDb } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  agentSkillDraftFiles,
+  agentSkillDrafts,
   agentSkillResources,
   agentSkillRevisions,
   agentSkills,
@@ -26,6 +28,7 @@ import {
   savedSearches,
   savedTimeNarratives,
   searchHistoryEntries,
+  skillBuilds,
   templateLookupFormatUserDefaults,
   userFiles,
   userProfessionalUseAcceptances,
@@ -37,8 +40,12 @@ import type { AccountExportReadTransaction } from "@/api/lib/account-export/owne
 import { readAccountExportAnnotationPage } from "@/api/lib/account-export/owner-read";
 import type { AccountExportProjections } from "@/api/lib/account-export/projections";
 import type { ExportedAccountTableName } from "@/api/lib/account-export/registry";
+import { draftChangesText } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
+import {
+  type ReadWithdrawnCopies,
+  readWithdrawnCopyProjection,
+} from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   listAccountMembershipPage,
   readAccountProfileForExport,
@@ -348,11 +355,54 @@ const readAgentSkillsPage = async ({
     if (resources.length > maximumResources) {
       panic("Skill resources exceed their owning limit");
     }
+    const drafts = await tx
+      .select()
+      .from(agentSkillDrafts)
+      .where(
+        and(
+          eq(agentSkillDrafts.organizationId, organizationId),
+          inArray(
+            agentSkillDrafts.skillId,
+            rows.map(({ id }) => id),
+          ),
+        ),
+      )
+      .limit(rows.length);
+    // A changed file and a deleted one each take a row, on top of the added.
+    const maximumDraftFiles = 2 * maximumResources;
+    const draftFiles =
+      drafts.length === 0
+        ? []
+        : await tx
+            .select()
+            .from(agentSkillDraftFiles)
+            .where(
+              and(
+                eq(agentSkillDraftFiles.organizationId, organizationId),
+                inArray(
+                  agentSkillDraftFiles.skillId,
+                  drafts.map(({ skillId }) => skillId),
+                ),
+              ),
+            )
+            .orderBy(asc(agentSkillDraftFiles.id))
+            .limit(maximumDraftFiles + 1);
+    if (draftFiles.length > maximumDraftFiles) {
+      panic("Skill draft files exceed their owning limit");
+    }
+    const draftOf = (skillId: SafeId<"agentSkill">) => {
+      const row = drafts.find((draft) => draft.skillId === skillId);
+      const files = draftFiles.filter((file) => file.skillId === skillId);
+      return row === undefined || (files.length === 0 && !draftChangesText(row))
+        ? null
+        : { files, row };
+    };
     return rows.map((row) => ({
       id: row.id,
       value: projections.agent_skills(
         row,
         resources.filter(({ skillId }) => skillId === row.id),
+        draftOf(row.id),
       ),
     }));
   });
@@ -416,6 +466,39 @@ const readSavedSearchesPage = async ({
           ? projections.saved_searches(row)
           : null,
     }));
+  });
+
+export const readSkillBuildsPage = async ({
+  projections,
+  narrowScopedDb,
+  organizationId,
+  userId,
+  cursor,
+  readWithdrawnCopies = readWithdrawnCopyProjection,
+}: OrganizationPageQueryOptions & {
+  readWithdrawnCopies?: ReadWithdrawnCopies | undefined;
+}) =>
+  await narrowScopedDb(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(skillBuilds)
+      .where(
+        and(
+          eq(skillBuilds.organizationId, organizationId),
+          eq(skillBuilds.userId, userId),
+          stillMember(organizationId, userId),
+          after(skillBuilds.id, cursor),
+        ),
+      )
+      .orderBy(asc(skillBuilds.id))
+      .limit(ACCOUNT_EXPORT_PAGE_SIZE);
+    const withdrawal = await readWithdrawnCopies({
+      values: rows.map(({ sources }) => sources),
+    });
+    return projectRows(
+      rows.map((row) => withdrawal.skillBuild(row)),
+      projections.skill_builds,
+    );
   });
 
 const readSearchHistoryPage = async ({
@@ -703,6 +786,8 @@ const readOrganizationPage = async ({
       return await readAgentSkillRevisionsPage(options);
     case "saved_searches":
       return await readSavedSearchesPage(options);
+    case "skill_builds":
+      return await readSkillBuildsPage(options);
     case "search_history_entries":
       return await readSearchHistoryPage(options);
     case "legal_reader_annotations":

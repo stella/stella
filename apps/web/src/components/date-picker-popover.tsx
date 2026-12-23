@@ -12,6 +12,7 @@ export const getPickerToday = () =>
 const DatePickerPopover = ({
   clearLabel,
   dialogLabel,
+  getToday = getPickerToday,
   locale,
   nextDecadeLabel,
   nextMonthLabel,
@@ -30,7 +31,7 @@ const DatePickerPopover = ({
   return (
     <UIDatePickerPopover
       {...props}
-      getToday={getPickerToday}
+      getToday={getToday}
       outOfRangeLabel={t("common.datePicker.outOfRange")}
       clearLabel={clearLabel ?? t("common.clearDate")}
       dialogLabel={dialogLabel ?? t("common.datePicker.label")}

@@ -205,6 +205,11 @@ export const NATIVE_CHAT_TOOL_DELEGATIONS = {
       "The agent's website notes have no REST create route; the shared site-notes store owns persistence and audit for chat and the stella MCP tool alike.",
   },
   save_skill_package: { type: "capability", delegatesTo: "skills.create" },
+  skill_build: {
+    type: "waiver",
+    reason:
+      "The build record's routes serve the page beside the chat and stay out of the capability catalog; the skill-builds store owns persistence and audit for both.",
+  },
   "search-chat-history": {
     type: "waiver",
     reason: "Searches authorized chat messages without modifying them.",
@@ -216,11 +221,6 @@ export const NATIVE_CHAT_TOOL_DELEGATIONS = {
   read_library_section: {
     type: "capability",
     delegatesTo: "library.editions.sections.get",
-  },
-  "search-memory": {
-    type: "waiver",
-    reason:
-      "Searches authorized memories within the chat's scope without modifying them.",
   },
   "search-past-chats": {
     type: "waiver",

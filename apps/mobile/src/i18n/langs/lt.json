@@ -122,6 +122,7 @@
       "title": "Redaguoti žinutę"
     },
     "elsewhereBrowser": "Šis žingsnis vyksta jūsų kompiuterio naršyklėje, per stella plėtinį. Norėdami jį užbaigti, atidarykite šį pokalbį ten, stella.",
+    "elsewhereComputer": "Šis veiksmas yra iš jūsų kompiuteryje vykusio paleidimo, kuris jau baigėsi, todėl į jį atsakyti nebegalima. Sustabdykite jį ir išsiųskite naują žinutę.",
     "elsewhereConnector": "Šis žingsnis prijungia programą. Saugumo sumetimais programos prijungiamos stella kompiuteryje, ne programėlėje.",
     "elsewhereReview": "Peržiūrėkite siūlomus pakeitimus dokumentų rengyklėje. Tada grįžkite čia ir atnaujinkite pokalbį.",
     "elsewhereSecret": "Šiam žingsniui reikia rakto. Saugumo sumetimais raktai pridedami stella kompiuteryje, ne programėlėje.",
@@ -175,6 +176,24 @@
     "loadMoreFailed": "Įkelti daugiau",
     "loadOlderFailed": "Įkelti ankstesnes žinutes",
     "localRun": {
+      "approvalAgentRemembers": "Ką įsiminti iš šio atsakymo, sprendžia jūsų kompiuteryje veikiantis agentas.",
+      "approvalAlsoAllows": "Leisdami taip pat leidžiate:",
+      "approvalAlsoAllowsInConversation": "Leisdami šiame pokalbyje taip pat be papildomo klausimo leidžiate:",
+      "approvalChangeAdd": "Sukurti failą",
+      "approvalChangeDelete": "Ištrinti failą",
+      "approvalChangeMove": "Perkelti failą",
+      "approvalChangeUpdate": "Redaguoti failą",
+      "approvalCommand": "Visa komanda",
+      "approvalCommandShortened": "Rodoma tik komandos pradžia.",
+      "approvalCommandShow": "Rodyti visą komandą",
+      "approvalContentShow": "Rodyti turinį",
+      "approvalGrantFolder": "Viską aplanke",
+      "approvalGrantRule": "Kiekvieną taisyklę atitinkantį veiksmą",
+      "approvalGrantTool": "Kiekvieną įrankio naudojimą",
+      "approvalLinesNotShown": "{count, plural, one {# eilutė nerodoma.} few {# eilutės nerodomos.} many {# eilutės nerodoma.} other {# eilučių nerodoma.}}",
+      "approvalMorePaths": "{count, plural, one {ir dar # failas} few {ir dar # failai} many {ir dar # failo} other {ir dar # failų}}",
+      "approvalPaths": "Failai ir aplankai",
+      "approvalScopeUnknown": "Nežinoma, kuriuos failus tai paliečia ir ką dar leidžia.",
       "browserClick": "Spustelėti „{target}“ puslapyje {url}",
       "browserPressKey": "Paspausti klavišą {key} elemente „{target}“ puslapyje {url}",
       "browserSelect": "Pasirinkti „{option}“ elemente „{target}“ puslapyje {url}",
@@ -190,6 +209,8 @@
       "limitResumeScheduled": "Automatiškai tęsis po {time}.",
       "notices": {
         "agentNotice": "Programavimo agentas jūsų kompiuteryje pranešė apie problemą ir tęsė darbą. Jei atsakymas atrodo ne taip, patikrinkite agentą tame kompiuteryje arba išsiųskite žinutę dar kartą.",
+        "approvalChanged": "Programavimo agentas jūsų kompiuteryje pakeitė veiksmą po to, kai paprašė leidimo, todėl jūsų patvirtinimas nebuvo panaudotas, o veiksmas atmestas. Jei jo vis dar norite, paprašykite dar kartą.",
+        "approvalNotShown": "Programavimo agentas jūsų kompiuteryje prašė leisti veiksmą, kurio nebuvo galima parodyti viso, todėl jis buvo atmestas. Paprašykite darbo mažesniais žingsniais.",
         "browserUnavailable": "Šiai žinutei nepavyko paleisti naršyklės, todėl agentas dirbo be jos.",
         "configWarning": "Programavimo agentas jūsų kompiuteryje įspėjo apie savo nustatymus ir tęsė darbą. Jei kas nors atrodo ne taip, patikrinkite jo nustatymus tame kompiuteryje.",
         "recovered": "Modelis vėl atsakė, kai programavimo agentas jūsų kompiuteryje pabandė dar kartą.",
@@ -275,6 +296,7 @@
     "questionDismiss": "Atmesti ir sustabdyti",
     "questionOwnWords": "Rašyti savo",
     "questionPlaceholder": "Jūsų atsakymas",
+    "questionReplyPlaceholder": "Atsakykite arba pasirinkite variantą viršuje",
     "questionSecretPlaceholder": "Jūsų atsakymas liks paslėptas",
     "questionSelectAll": "Pasirinkti visus",
     "questionShowOptions": "Rodyti parinktis",
@@ -308,6 +330,14 @@
     "reasoning": "Mąstymas",
     "refreshChat": "Atnaujinti pokalbį",
     "removeAttachment": "Pašalinti {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Jūsų atsakymas galėjo būti gautas. Prieš siųsdami dar kartą peržiūrėkite pokalbį.",
+      "notSent": "Jūsų atsakymas neišsiųstas. Bandykite dar kartą.",
+      "partialNotTaken": "Ši „stella desktop“ versija priima tik atsakymus į visus klausimus iš karto. Atnaujinkite „stella desktop“ arba atsakykite į kiekvieną kortelės klausimą.",
+      "questionClosed": "Šis klausimas nebeatviras, todėl jūsų atsakymas neišsiųstas.",
+      "secretInCard": "Kortelėje prašoma slaptos informacijos. Įveskite ją kortelėje; jūsų žinutė neišsiųsta.",
+      "tooLong": "Jūsų žinutė per ilga atsakyti į šį klausimą. Sutrumpinkite ją ir išsiųskite dar kartą."
+    },
     "resend": "Siųsti dar kartą",
     "retry": "Bandyti dar kartą",
     "runBanner": {
@@ -318,6 +348,7 @@
     "runsLoadFailed": "Nepavyko patikrinti, kurie pokalbiai laukia jūsų.",
     "scanDocument": "Nuskenuoti dokumentą",
     "search": "Ieškoti pokalbių",
+    "secretAnswer": "Atsakymas paslėptas",
     "sections": {
       "earlier": "Anksčiau",
       "needsYou": "Laukia jūsų",
@@ -406,10 +437,12 @@
       "notTaken": "Agentas šiuo metu negalėjo priimti jūsų žinutės.",
       "queuedMessageChanged": "Žinutė pasikeitė arba jos nebėra eilėje, todėl agentas jos negavo.",
       "runFull": "Agentas šiuo metu negali priimti daugiau žinučių.",
-      "turnNotRunning": "Agentas šiuo metu nedirba."
+      "turnNotRunning": "Agentas šiuo metu nedirba.",
+      "unconfirmed": "Agentas galėjo negauti jūsų žinutės. Prieš siųsdami dar kartą peržiūrėkite jo atsakymą."
     },
     "stepCount": "{count, plural, one {# žingsnis} few {# žingsniai} other {# žingsnių} many {# žingsnių}}",
     "stop": "Sustabdyti",
+    "stopFailed": "Atsakymo sustabdyti nepavyko. Bandykite dar kartą.",
     "submitAnswers": "Pateikti atsakymus",
     "takePhoto": "Nufotografuoti",
     "threadLoadFailed": "Nepavyko įkelti šio pokalbio.",
@@ -514,6 +547,7 @@
       "show_in_document": "Rodoma dokumente",
       "show_visual": "Sugeneruotas vaizdas",
       "skill-edit": "Redaguoti",
+      "skill_build": "Atnaujinamas įgūdžio kūrimas",
       "spawn_subagents": "Deleguojama subagentams",
       "suggest_changes": "Ruošiami dokumento pakeitimai",
       "suggest_template_fields": "Siūlomi šablono laukai",
@@ -996,6 +1030,59 @@
   },
   "network": {
     "offline": "Neprisijungus · pakeitimai sinchronizuojami prisijungus"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "El. paštas",
+        "inApp": "Programoje",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kai jūsų organizacija paskelbia skelbimą.",
+          "title": "Skelbimai"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kai darbo eiga laukia jūsų patvirtinimo.",
+          "title": "Patvirtinimai"
+        },
+        "flowRunCompleted": {
+          "description": "Kai jūsų paleista darbo eiga baigiasi.",
+          "title": "Baigtos darbo eigos"
+        },
+        "flowRunFailed": {
+          "description": "Kai jūsų paleista darbo eiga nepavyksta.",
+          "title": "Nepavykusios darbo eigos"
+        },
+        "localRunLimitReset": {
+          "description": "Kai programavimo agentas jūsų kompiuteryje gali tęsti pokalbį, apie kurį klausėte.",
+          "title": "Agentas gali tęsti"
+        },
+        "mention": {
+          "description": "Kai kas nors jus pamini komentare.",
+          "title": "Paminėjimai"
+        },
+        "reportExportFailed": {
+          "description": "Kai jūsų pradėtas ataskaitos eksportas nepavyksta.",
+          "title": "Nepavykę ataskaitų eksportai"
+        },
+        "reportExportSucceeded": {
+          "description": "Kai jūsų pradėtas ataskaitos eksportas paruoštas.",
+          "title": "Paruošti ataskaitų eksportai"
+        },
+        "taskAssigned": {
+          "description": "Kai kas nors jums priskiria užduotį.",
+          "title": "Priskirtos užduotys"
+        }
+      },
+      "loadFailed": "Nepavyko įkelti jūsų pranešimų nustatymų.",
+      "pushNotAllowed": "Push pranešimai šiame telefone programai stella neįjungti. Leiskite pranešimus nustatymuose ir grįžkite čia.",
+      "pushUnsupported": "Ši programos versija negali gauti push pranešimų.",
+      "saveFailed": "Šio nustatymo išsaugoti nepavyko. Bandykite dar kartą.",
+      "saveUnconfirmed": "Jūsų serveris neatsakė, todėl šis nustatymas galėjo būti neišsaugotas. Įkelkite iš naujo ir pamatysite, kas išsaugota."
+    },
+    "title": "Pranešimai"
   },
   "palette": {
     "noResults": "Niekas neatitinka „{query}“",

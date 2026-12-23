@@ -1636,7 +1636,7 @@ const rewriteTests = () => {
         const page = await readThread(fixture, person, thread);
         expect(page).toMatchObject({
           authorship: {
-            type: "shared",
+            type: "members",
             authors: expect.arrayContaining([
               expect.objectContaining({
                 messageId: question.id,

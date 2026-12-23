@@ -220,7 +220,7 @@ describe("skill package size", () => {
       >({
         ...memberContext(),
         body: {
-          expectedUpdatedAt: await skillBase(testDb, asTestRaw(skillId)),
+          expectedCopyVersion: await skillBase(testDb, asTestRaw(skillId)),
           content: "abc",
           path: "references/over.md",
         },

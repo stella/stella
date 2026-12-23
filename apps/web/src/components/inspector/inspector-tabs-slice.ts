@@ -9,11 +9,13 @@ import {
   caseDecisionTabId,
   isCaseDecisionViewPayload,
 } from "@/components/inspector/case-decision-view";
+import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import {
   getInspectorTabGroupId,
   normalizeInspectorGroupAssignments,
 } from "@/components/inspector/inspector-groups.logic";
 import {
+  BUILT_IN_SKILL_ORIGIN,
   INSPECTOR_FOCUS_INTENT,
   INSPECTOR_PANE_INTENT,
 } from "@/components/inspector/inspector-store-types";
@@ -435,6 +437,7 @@ export const createInspectorTabsSlice = (
   flashSeq: 0,
   minimized: false,
   reviveSuggestion: null,
+  attachedScopeKey: null,
 
   createGroup: ({ name, color }) => {
     const id = `custom:${createUuid()}`;
@@ -803,14 +806,17 @@ export const createInspectorTabsSlice = (
       } else if (existing?.type === "skill-resource") {
         const sourceChanged =
           existing.skillId !== source.skillId ||
-          existing.origin !== source.origin;
+          existing.origin !== source.origin ||
+          (existing.origin !== BUILT_IN_SKILL_ORIGIN &&
+            source.origin !== BUILT_IN_SKILL_ORIGIN &&
+            existing.state !== source.state);
         const updated = {
           ...fields,
           ...source,
-          updatedAt:
+          copyVersion:
             sourceChanged || refreshContent
-              ? source.updatedAt
-              : existing.updatedAt,
+              ? source.copyVersion
+              : existing.copyVersion,
           editorGeneration: sourceChanged
             ? undefined
             : existing.editorGeneration,
@@ -841,7 +847,7 @@ export const createInspectorTabsSlice = (
       };
     }),
 
-  updateSkillResourceTabContent: (tabId, content, updatedAt, replacement) =>
+  updateSkillResourceTabContent: (tabId, content, copyVersion, replacement) =>
     set((state) => {
       const index = state.tabs.findIndex((candidate) => candidate.id === tabId);
       const tab = index === -1 ? undefined : state.tabs[index];
@@ -857,7 +863,7 @@ export const createInspectorTabsSlice = (
           ? (tab.editorGeneration ?? 0) + 1
           : tab.editorGeneration,
         content,
-        updatedAt,
+        copyVersion,
       };
       return {
         tabs: state.tabs.map((candidate, candidateIndex) =>
@@ -924,6 +930,9 @@ export const createInspectorTabsSlice = (
             : state.minimized,
       };
     });
+    if (args.focus === INSPECTOR_FOCUS_INTENT.claim && !get().minimized) {
+      useInspectorCommandStore.getState().requestComposerFocus(id);
+    }
   },
 
   markChatStarted: (tabId) =>

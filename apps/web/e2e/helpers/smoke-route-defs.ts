@@ -55,6 +55,10 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/knowledge/styles"),
   staticRoute("/knowledge/templates"),
   staticRoute("/knowledge/tools"),
+  // The page names its chat in the address once it has opened it.
+  staticRoute("/knowledge/tools/skills/new", {
+    expectation: { kind: "settles" },
+  }),
   staticRoute("/knowledge/workflows"),
   staticRoute("/settings", {
     expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
@@ -303,6 +307,8 @@ export const INTENTIONALLY_NOT_SMOKED = new Set([
   // Opens one of the organization's skills; agent-skills.spec.ts creates one
   // and drives its editor there.
   "/knowledge/tools/skills/$skillId",
+  // Needs a published skill with a draft; agent-skills.spec.ts makes one.
+  "/knowledge/tools/skills/$skillId/changes",
   // Requires a served regulator guidance document; the smoke world has none.
   "/guidance/$guidanceId",
   "/workspaces/$workspaceId/invoices/$invoiceId",

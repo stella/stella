@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { calculateDocumentTotals, standardVatRateOn } from "@stll/invoicing";
@@ -342,9 +342,30 @@ export const vatOnSupplyDate = <TReason extends string>(
 };
 
 /**
+ * What the composer ended with, once the draft exists. `invoice` is the
+ * invoice read back, null when only that read failed.
+ */
+export type ComposedInvoiceOutcome<TCreated, TInvoice> =
+  | { type: "draft"; created: TCreated; invoice: TInvoice | null }
+  | { type: "issued"; created: TCreated; invoice: TInvoice | null }
+  /** The API refused to issue it and named why. */
+  | { type: "refused"; created: TCreated; error: unknown }
+  /** Read back after an unclear reply, it is still a draft. */
+  | { type: "not_issued"; created: TCreated; error: unknown }
+  /** Nobody could say whether it was issued. */
+  | { type: "unconfirmed"; created: TCreated };
+
+type FinalizeOutcome<TInvoice> =
+  | { type: "applied"; invoice: TInvoice }
+  /** Issued, but not read back yet. */
+  | { type: "applied_unread" }
+  | { type: "not_applied"; error: unknown }
+  | { type: "unconfirmed" };
+
+/**
  * Creates the draft, then issues it when asked and reads it back. Once the
- * draft exists the composer is done with it: a failed issue or read returns
- * `savedDraft` instead of failing, so the person opens the saved draft rather
+ * draft exists the composer is done with it: a failed issue or read is an
+ * outcome instead of a failure, so the person opens the saved invoice rather
  * than submitting the composer again, which would create a second invoice or
  * leave later edits unsaved.
  */
@@ -356,25 +377,42 @@ export const submitComposedInvoice = async <
   create,
   finalize,
   read,
-  savedDraft,
 }: {
   issue: boolean;
   create: () => Promise<TCreated>;
-  finalize: (id: string) => Promise<void>;
+  finalize: (id: string) => Promise<FinalizeOutcome<TInvoice>>;
   read: (id: string) => Promise<TInvoice>;
-  savedDraft: (created: TCreated, error: unknown) => TInvoice;
-}): Promise<TInvoice> => {
+}): Promise<ComposedInvoiceOutcome<TCreated, TInvoice>> => {
   const created = await create();
-  const result = await Result.tryPromise({
-    try: async () => {
-      if (issue) {
-        await finalize(created.id);
-      }
-      return await read(created.id);
-    },
+  const readBack = async () => {
+    const result = await Result.tryPromise({
+      try: async () => await read(created.id),
+      catch: (cause) => cause,
+    });
+    return Result.isError(result) ? null : result.value;
+  };
+  if (!issue) {
+    return { type: "draft", created, invoice: await readBack() };
+  }
+  const finalized = await Result.tryPromise({
+    try: async () => await finalize(created.id),
     catch: (cause) => cause,
   });
-  return Result.isError(result)
-    ? savedDraft(created, result.error)
-    : result.value;
+  if (Result.isError(finalized)) {
+    return { type: "refused", created, error: finalized.error };
+  }
+  const outcome = finalized.value;
+  switch (outcome.type) {
+    case "applied":
+      return { type: "issued", created, invoice: outcome.invoice };
+    case "applied_unread":
+      return { type: "issued", created, invoice: await readBack() };
+    case "not_applied":
+      return { type: "not_issued", created, error: outcome.error };
+    case "unconfirmed":
+      return { type: "unconfirmed", created };
+    default:
+      outcome satisfies never;
+      return panic("Unknown invoice issue outcome");
+  }
 };

@@ -25,7 +25,10 @@ import {
   DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
 } from "@stll/api-contract/chat-docx-suggestions";
-import type { ChatLocalRunWebSearch } from "@stll/api-contract/chat-run-target";
+import type {
+  ChatLocalRunStellaWrites,
+  ChatLocalRunWebSearch,
+} from "@stll/api-contract/chat-run-target";
 import {
   CHAT_THREAD_CONTEXT_MODE,
   type ChatThreadContextMode,
@@ -120,10 +123,18 @@ import {
   chatCodeModeSystemPrompt,
 } from "@/api/handlers/chat/tools/execute/chat-code-mode";
 import {
+  SCRIPT_FUNCTION_PREFIX,
+  scriptReadName,
+  scriptReadRefParam,
+} from "@/api/handlers/chat/tools/execute/script-function-name";
+import {
   READ_LIBRARY_SECTION_TOOL_NAME,
   SEARCH_LIBRARY_TOOL_NAME,
 } from "@/api/handlers/chat/tools/library-tools";
-import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
+import type {
+  RegistryReadToolName,
+  RegistryWriteToolName,
+} from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { CHAT_REFERENCE_HREF_PREFIXES } from "@/api/handlers/chat/types";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { skillBindingAllows } from "@/api/lib/agent-skills/binding";
@@ -220,6 +231,7 @@ import {
 } from "@/api/lib/prompt-safety";
 import { OBJECT_READ_TIMEOUT_MS, readS3ObjectBounded } from "@/api/lib/s3";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
+import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
 
 export type {
   ChatCacheStablePrefix,
@@ -420,6 +432,8 @@ export type ChatToolAvailability = {
    * `areTemplateAuthoringToolsRegistered` in chat-tools.ts).
    */
   templateAuthoring: boolean;
+  /** `run_document_review` is offered to this turn's member. */
+  documentReview: boolean;
   /** `web_search` + `fetch_url` are registered for this turn. */
   webResearch: boolean;
   /**
@@ -446,6 +460,7 @@ export type ChatToolAvailability = {
 const DEFAULT_CHAT_TOOL_AVAILABILITY = {
   docxEditMode: CHAT_EDIT_APPLY_MODE.manual,
   templateAuthoring: true,
+  documentReview: true,
   webResearch: true,
   folioAgentDocTools: true,
   subagents: false,
@@ -626,6 +641,8 @@ export type ChatPromptTarget =
       type: "local_run";
       /** How the agent's own web search runs at the turn's permission level. */
       webSearch: ChatLocalRunWebSearch;
+      /** How stella's write tools run at the turn's permission level. */
+      stellaWrites: ChatLocalRunStellaWrites;
       /** The skill tools its stella MCP server serves it (`local-run-skills.ts`). */
       skillTools: readonly LocalRunSkillTool[];
     };
@@ -651,8 +668,14 @@ const LOCAL_RUN_WEB_SEARCH = {
 const localRunCapabilities = (webSearch: ChatLocalRunWebSearch) =>
   `WHAT YOU CAN DO: You run with your own tools on the member's computer. You can read and change the files in your working folder and run commands. ${LOCAL_RUN_WEB_SEARCH[webSearch]} stella's own tools (matters, documents, tasks, contacts, case law and legislation) reach you from the stella MCP server; use them for anything in the member's stella workspace. Your permission setting decides what you do without asking; when you ask for approval, stella shows the request to the member.`;
 
-const LOCAL_RUN_WRITES =
-  "WRITES: Changes to stella data (matters, documents, tasks, contacts) go through the stella MCP server's write tools, and the member approves each one before it runs. Never state or imply a change was made until its tool returns success; a pending approval is not a completed action.";
+const LOCAL_RUN_STELLA_WRITES = {
+  asks: "and each one waits for the member's approval, which shows them the tool and its arguments",
+  unasked:
+    "which run without asking at the current permission setting; a step a tool refuses until a person confirms it is the member's to do, so hand it to them",
+} as const satisfies Record<ChatLocalRunStellaWrites, string>;
+
+const localRunWrites = (stellaWrites: ChatLocalRunStellaWrites) =>
+  `WRITES: Changes to stella data (matters, documents, tasks, contacts) go through the stella MCP server's write tools, ${LOCAL_RUN_STELLA_WRITES[stellaWrites]}. Never state or imply a change was made until its tool returns success; a pending approval is not a completed action.`;
 
 const LOCAL_RUN_EXTERNAL_FACT_SOURCING =
   "EXTERNAL-FACT SOURCING: Ground factual answers in a source. Use stella's case-law and legislation tools for law they hold, and the web for everything else, reading the pages when snippets are short or contradict. Answer from your own knowledge only when no source helps, and say so plainly.";
@@ -664,16 +687,20 @@ const LOCAL_RUN_EXTERNAL_FACT_SOURCING =
  * chat's web-search switch, skill loading or subagents): the agent has none
  * of them, and its own web search follows the permission level.
  */
-const buildLocalRunCoreRuleSections = (
-  webSearch: ChatLocalRunWebSearch,
-): readonly string[] => [
+const buildLocalRunCoreRuleSections = ({
+  webSearch,
+  stellaWrites,
+}: Pick<
+  Extract<ChatPromptTarget, { type: "local_run" }>,
+  "webSearch" | "stellaWrites"
+>): readonly string[] => [
   LOCAL_RUN_IDENTITY,
   localRunCapabilities(webSearch),
   SOURCE_AUTHORITY_RULE,
   TRUTHFULNESS_RULE,
   FINISHED_WORK_RULE,
   TOOL_FAILURE_RECOVERY_RULE,
-  LOCAL_RUN_WRITES,
+  localRunWrites(stellaWrites),
   FRESH_DATA_RULE,
   LOCAL_RUN_EXTERNAL_FACT_SOURCING,
   DOCX_REVIEW_TAGS_RULE,
@@ -937,7 +964,7 @@ const brandChatFullPrompt = (text: string): ChatFullPrompt =>
 
 const ANONYMIZED_MODE_SYSTEM_HINT = [
   "ANONYMIZED MODE: Names, organizations and other identifying entities the user mentions have been replaced with stable placeholders such as `[PERSON_1]`, `[ORGANIZATION_1]`, `[DATE_1]`. The same placeholder always refers to the same real entity within this conversation.",
-  'When you call a stella internal tool — `execute_typescript` and the `external_*` read functions it exposes (e.g. `external_list_matters`, `external_search_across_matters`) — pass the placeholder verbatim, including the square brackets, as if it were the real name. stella deanonymizes the placeholder back to the real value before the lookup runs and re-anonymizes the result before you see it. So `external_search_across_matters({ query: "[PERSON_1]" })` is the correct shape; the lookup will hit the real record.',
+  `When you call a stella internal tool — \`execute_typescript\` and the \`external_*\` read functions it exposes (e.g. \`${scriptReadName("list_matters")}\`, \`${scriptReadName("search_across_matters")}\`) — pass the placeholder verbatim, including the square brackets, as if it were the real name. stella deanonymizes the placeholder back to the real value before the lookup runs and re-anonymizes the result before you see it. So \`${scriptReadName("search_across_matters")}({ query: "[PERSON_1]" })\` is the correct shape; the lookup will hit the real record.`,
   'Do not try to invent the real value behind a placeholder, ask the user for it, or refuse to proceed because the placeholder "isn\'t a real name". External (non-stella) tools, by contrast, only ever receive the placeholder.',
 ].join(" ");
 
@@ -1620,7 +1647,7 @@ export const buildChatSystemPromptParts = async ({
 /**
  * Append a "matter context" instruction block based on what the
  * caller pinned. Empty list → tell the model to discover via
- * tools. Non-empty → list the matterRefs in scope and tell the
+ * tools. Non-empty → list the matter refs in scope and tell the
  * model to constrain matter-scoped function calls accordingly.
  * For workspace-scoped chats the chat's own matter is implicit;
  * we surface it alongside any extras so the AI sees the full set.
@@ -1640,6 +1667,18 @@ type BuildContextMatterScopeSectionProps =
       scope: "workspace";
       workspaceId: SafeId<"workspace">;
     };
+
+const LIST_MATTERS_READ = scriptReadName("list_matters");
+const LIST_MATTERS_REF_PARAM = scriptReadRefParam("list_matters", "matter");
+const LIST_DOCUMENTS_READ = scriptReadName("list_documents");
+/** The input every other matter-scoped tool takes its matter ref in. */
+const MATTER_REF_PARAM = scriptReadRefParam("list_documents", "matter");
+const READ_CONTENT_READ = scriptReadName("read_content_across_matters");
+const CONTENT_DOCUMENT_REF_PARAM = scriptReadRefParam(
+  "read_content_across_matters",
+  "entity",
+);
+const SEARCH_MATTERS_READ = scriptReadName("search_across_matters");
 
 export const NO_MATTER_SCOPE_SECTION =
   "MATTER SCOPE: The user has no matter yet. Library, template, contact and organization work needs none. Before any write that works inside a matter (tasks, documents, field values, time entries, running a playbook), offer to create a matter: ask with `ask-user` for its name and client, create it only once they agree, then continue in it.";
@@ -1671,7 +1710,7 @@ export const buildContextMatterScopeSection = ({
     return NO_MATTER_SCOPE_SECTION;
   }
   if (effective.length === 0) {
-    return "MATTER SCOPE: No matters are pinned to this chat. The user may ask about anything across the matters they can access. Discover relevant matters with `read.listMatters` (paginated) before answering — do NOT ask the user to name a matter unless the question is genuinely ambiguous after lookup.";
+    return `MATTER SCOPE: No matters are pinned to this chat. The user may ask about anything across the matters they can access. Discover relevant matters with \`${LIST_MATTERS_READ}\` (paginated) before answering — do NOT ask the user to name a matter unless the question is genuinely ambiguous after lookup.`;
   }
 
   const refs = effective.map((id) => refRegistry.toMatterRef(id));
@@ -1682,7 +1721,7 @@ export const buildContextMatterScopeSection = ({
       : `MATTER SCOPE: This chat is pinned to ${effective.length} matters.`;
   return [
     heading,
-    `Restrict matter-scoped function calls (\`read.list*\`, \`read.search*\`, \`read.get*\`) to \`matterRefs: [${refList}]\`. Do NOT call them with matter refs outside this set — even if the user names another matter, surface that as a clarification instead of widening scope yourself.`,
+    `Restrict every call that takes a matter to these matter refs: ${refList}. Pass one as \`${MATTER_REF_PARAM}\` (one call per matter), or pass them as \`${LIST_MATTERS_REF_PARAM}\` to \`${LIST_MATTERS_READ}\`. Do NOT call them with matter refs outside this set — even if the user names another matter, surface that as a clarification instead of widening scope yourself.`,
   ].join("\n");
 };
 
@@ -1698,7 +1737,12 @@ export const buildActiveDraftPrompt = (
 
   return [
     `ACTIVE UNSAVED DRAFT: The user is viewing and editing the generated DOCX draft "${safeName}" in the inspector. It is not yet a matter entity; do not call matter retrieval or create-document for requests about it. The current document text is in the block list below.`,
-    buildActiveDocxEditPrompt({ docxEditSnapshot: snapshot }, toolAvailability),
+    buildActiveDocxEditPrompt({
+      activeFile: { docxEditSnapshot: snapshot },
+      // An unsaved draft is in no matter, so no playbook review can name it.
+      reviewTarget: null,
+      toolAvailability,
+    }),
   ].join("\n");
 };
 
@@ -2061,8 +2105,8 @@ const buildActiveFilePrompt = ({
 
   return [
     `ACTIVE FILE: The user is viewing "${safeName}" (entity ref ${entityRef}) in the inspector sidebar.`,
-    `DEFAULT SCOPE: While an active file is set, treat it as the sole subject of any open-ended question ("what's going on", "summarize this", "what does it say", "explain", and similar). For an envelope, its attachment list is part of this scope. When the answer depends on an attachment, read its returned entity reference and cite that document for its contents. Read the active file by calling \`execute_typescript\` with \`external_read_content_across_matters({ document_id: "${entityRef}" })\`, and answer ONLY from that file.`,
-    `LONG-DOCUMENT LOOKUPS: \`external_read_content_across_matters\` returns the document as Markdown (headings, tables, and lists preserved) for DOCX files, or plain text otherwise, one truncated window at a time starting from the beginning. If the answer is not in the first window, call it again with \`cursor\` set to the previous response's \`nextCursor\` to keep reading further into the document — page through until you find it or \`nextCursor\` comes back null.`,
+    `DEFAULT SCOPE: While an active file is set, treat it as the sole subject of any open-ended question ("what's going on", "summarize this", "what does it say", "explain", and similar). For an envelope, its attachment list is part of this scope. When the answer depends on an attachment, read its returned entity reference and cite that document for its contents. Read the active file by calling \`execute_typescript\` with \`${READ_CONTENT_READ}({ ${CONTENT_DOCUMENT_REF_PARAM}: "${entityRef}" })\`, and answer ONLY from that file.`,
+    `LONG-DOCUMENT LOOKUPS: \`${READ_CONTENT_READ}\` returns the document as Markdown (headings, tables, and lists preserved) for DOCX files, or plain text otherwise, one truncated window at a time starting from the beginning. If the answer is not in the first window, call it again with \`cursor\` set to the previous response's \`nextCursor\` to keep reading further into the document — page through until you find it or \`nextCursor\` comes back null.`,
     "DIRECT FILE FALLBACK: If the latest user message includes the active file as a direct attachment, that attachment is the exact version displayed to the user and is authoritative for this turn. Inspect it directly instead of calling entity-level retrieval. Do not claim the file has no extracted text when a direct attachment is available.",
     toolAvailability.docxEditMode === AUTOMATIC_EDIT_BINDING.sessionOpen
       ? "If the user requests an edit, explain that the document is open for editing. Ask them to close it where it is open and retry, or review the change in the open editor."
@@ -2073,10 +2117,14 @@ const buildActiveFilePrompt = ({
       ? "`create-document` creates a separate new DOCX from legal-source directives. Do NOT use it to edit, rewrite, replace, save, or make a new version of the active file. Use `suggest_changes` for the open file. Never create a substitute document."
       : "`create-document` creates a separate new DOCX from legal-source directives. Do NOT use it to edit, rewrite, replace, save, or make a new version of the active file. Never create a substitute document.",
     canEditActiveDocx
-      ? buildActiveDocxEditPrompt(activeFile, toolAvailability)
+      ? buildActiveDocxEditPrompt({
+          activeFile,
+          reviewTarget: { entityRef, matterRef },
+          toolAvailability,
+        })
       : "",
-    `Do NOT call matter-wide retrieval (\`external_list_documents\`) for these open-ended questions — the user does not want answers synthesised from other files in the matter. The chat history is always available; reference earlier turns directly without re-fetching.`,
-    `Widen the scope to the rest of the matter ONLY when the user explicitly asks (e.g., "compare with the other contracts", "search across the matter", or names another document). When that happens, call \`external_list_documents\` scoped to \`workspace_id: "${matterRef}"\` to find the other files, then read each with \`external_read_content_across_matters\`. \`external_search_across_matters\` has no matter filter and searches every matter you can access — do not use it for "the rest of this matter" follow-ups; it is only appropriate if the user explicitly asks to search beyond this matter.`,
+    `Do NOT call matter-wide retrieval (\`${LIST_DOCUMENTS_READ}\`) for these open-ended questions — the user does not want answers synthesised from other files in the matter. The chat history is always available; reference earlier turns directly without re-fetching.`,
+    `Widen the scope to the rest of the matter ONLY when the user explicitly asks (e.g., "compare with the other contracts", "search across the matter", or names another document). When that happens, call \`${LIST_DOCUMENTS_READ}\` with \`${MATTER_REF_PARAM}: "${matterRef}"\` to find the other files, then read each with \`${READ_CONTENT_READ}\`. \`${SEARCH_MATTERS_READ}\` has no matter filter and searches every matter you can access — do not use it for "the rest of this matter" follow-ups; it is only appropriate if the user explicitly asks to search beyond this matter.`,
   ]
     .filter((section) => section.length > 0)
     .join("\n");
@@ -2225,11 +2273,16 @@ export const buildActiveTemplatePrompt = (
       : buildActiveTemplateEditSections({ snapshot, toolAvailability });
 
   return [
-    `ACTIVE TEMPLATE: The user is authoring the reusable document template "${safeName}" in the template studio. It is an org-level template, not a matter document — do not call matter retrieval (\`read.*\`) or \`create-document\` for requests about it; the full text is in the block list below. Plain questions about the template get a normal text answer.`,
+    `ACTIVE TEMPLATE: The user is authoring the reusable document template "${safeName}" in the template studio. It is an org-level template, not a matter document — do not call matter retrieval (\`${SCRIPT_FUNCTION_PREFIX}*\`) or \`create-document\` for requests about it; the full text is in the block list below. Plain questions about the template get a normal text answer.`,
     "TEMPLATE MARKERS: `{{field.path}}` placeholders, `{% if ... %}` / `{% for item in ... %}` ... `{% endif %}` / `{% endfor %}` blocks, and `{{ clause('...') }}` slots are template directives. Keep them intact unless the user explicitly asks to change them.",
     ...editingSections,
   ].join("\n");
 };
+
+// "Review" asks for findings as often as for mark-up, so it is never in the
+// list of verbs that make an edit call mandatory.
+const REVIEW_REQUEST_RULE =
+  'REVIEW REQUESTS: "Review" alone is not an edit request. When the user wants findings, risks or an opinion, answer in text and do not call `suggest_changes`. When they ask for the review as mark-up (redline, correct, proofread, propose changes), it is an edit request.';
 
 // FIELD SUGGESTIONS has two shapes: with template authoring the model
 // is steered to `suggest_template_fields` for the analysis pass;
@@ -2252,7 +2305,8 @@ const buildActiveTemplateEditSections = ({
   const { blocks, truncationNotice } = buildEditableBlocksPromptParts(snapshot);
 
   return [
-    "TEMPLATE EDITING: When the user asks — in any language — to change, edit, replace, rewrite, fix, correct, review, or revise the template text, you MUST call `suggest_changes` in the same turn before claiming any work. Operations are queued as in-document suggestions the user accepts or dismisses one by one; NEVER claim the document was changed (only ids in `applied` represent real changes, which this surface does not produce).",
+    "TEMPLATE EDITING: When the user asks — in any language — to change, edit, replace, rewrite, fix, correct, or revise the template text, you MUST call `suggest_changes` in the same turn before claiming any work. Operations are queued as in-document suggestions the user accepts or dismisses one by one; NEVER claim the document was changed (only ids in `applied` represent real changes, which this surface does not produce).",
+    REVIEW_REQUEST_RULE,
     `SUPPORTED OPERATIONS: ${describeSuggestChangesCapabilities(
       DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[
         DOCX_SUGGESTION_SURFACE.templateStudio
@@ -2274,10 +2328,37 @@ const buildActiveTemplateEditSections = ({
   ].filter((line): line is string => line !== null);
 };
 
-const buildActiveDocxEditPrompt = (
-  activeFile: Pick<IncomingActiveFile, "docxEditSnapshot">,
-  toolAvailability: ChatToolAvailability,
-) => {
+export const RUN_DOCUMENT_REVIEW_TOOL =
+  "run_document_review" satisfies RegistryWriteToolName;
+
+type DocumentReviewTarget = { entityRef: string; matterRef: string };
+
+const buildPlaybookReviewRule = ({
+  entityRef,
+  matterRef,
+}: DocumentReviewTarget): string => {
+  const target = {
+    matter_id: matterRef,
+    document_id: entityRef,
+  } satisfies Omit<
+    RegisteredMcpToolInput<typeof RUN_DOCUMENT_REVIEW_TOOL>,
+    "playbook_id"
+  >;
+  return `PLAYBOOK REVIEW: A review against a playbook is not an edit request either. Get the playbook id with \`${scriptReadName("list_playbooks")}\`, call \`${RUN_DOCUMENT_REVIEW_TOOL}\` with \`${JSON.stringify(target)}\` and that id as \`playbook_id\`, then read the findings with \`${scriptReadName("read_document_review")}\`.`;
+};
+
+type BuildActiveDocxEditPromptProps = {
+  activeFile: Pick<IncomingActiveFile, "docxEditSnapshot">;
+  /** The saved document a playbook review can run on; null for a draft. */
+  reviewTarget: DocumentReviewTarget | null;
+  toolAvailability: ChatToolAvailability;
+};
+
+const buildActiveDocxEditPrompt = ({
+  activeFile,
+  reviewTarget,
+  toolAvailability,
+}: BuildActiveDocxEditPromptProps) => {
   const snapshot = activeFile.docxEditSnapshot;
   if (!snapshot) {
     // Editor snapshot isn't ready yet, so we can't expose
@@ -2290,10 +2371,16 @@ const buildActiveDocxEditPrompt = (
 
   const { blocks, truncationNotice } = buildEditableBlocksPromptParts(snapshot);
 
+  const reviewRule =
+    toolAvailability.documentReview && reviewTarget !== null
+      ? `${REVIEW_REQUEST_RULE}\n${buildPlaybookReviewRule(reviewTarget)}`
+      : REVIEW_REQUEST_RULE;
+
   if (toolAvailability.docxEditMode === CHAT_EDIT_APPLY_MODE.auto) {
     return [
       "ACTIVE DOCX EDITING: The open document is available for direct in-place editing. In this session `suggest_changes` is executed on the server and saves a new document version; there is no review panel step.",
-      'TOOL CALL IS MANDATORY when the user asks — in any language — to change, edit, replace, rewrite, fix, correct, review, redline, proofread, revise, or otherwise modify this document, or confirms an earlier proposal ("yes do it", "go ahead"). You MUST call `suggest_changes` before claiming any work.',
+      'TOOL CALL IS MANDATORY when the user asks — in any language — to change, edit, replace, rewrite, fix, correct, redline, proofread, revise, or otherwise modify this document, or confirms an earlier proposal ("yes do it", "go ahead"). You MUST call `suggest_changes` before claiming any work.',
+      reviewRule,
       "FORBIDDEN: Do not claim an edit was made, saved, applied, or is ready unless `suggest_changes` returned success in this turn. A pending approval is not a completed edit. If every operation is skipped or the tool fails, say so plainly.",
       `TOOL CAPABILITY: \`suggest_changes\` operates on TEXT CONTENT inside paragraphs, headings, and list items. ${describeSuggestChangesCapabilities(
         DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS,
@@ -2324,8 +2411,9 @@ const buildActiveDocxEditPrompt = (
 
   return [
     "ACTIVE DOCX EDITING: The open document is available for in-place editing. Whether or not the editor is currently unlocked is irrelevant to your decision to call the tool — the user's accept click in the review panel handles unlocking.",
-    'TOOL CALL IS MANDATORY when the user asks — in any language — to change, edit, replace, rewrite, fix, correct, review, redline, proofread, revise, or otherwise modify this document, or confirms an earlier proposal ("yes do it", "go ahead"). You MUST call `suggest_changes` before claiming any work. Do not refuse because the document might be read-only — your job is to propose; the user applies.',
-    'FORBIDDEN: Any reply that asserts work has been done, prepared, queued, suggested, drafted, or "is ready for review" — in any phrasing — without `suggest_changes` being called in the same turn is a TRUTHFULNESS violation. Examples of forbidden lies: "I prepared N suggestions", "the changes are ready in the panel", "formatting unification is ready", "draft is queued", "review is prepared". If you cannot produce any operations (nothing to fix, or the request is outside the tool\'s capability), say so plainly and DO NOT pretend otherwise.',
+    'TOOL CALL IS MANDATORY when the user asks — in any language — to change, edit, replace, rewrite, fix, correct, redline, proofread, revise, or otherwise modify this document, or confirms an earlier proposal ("yes do it", "go ahead"). You MUST call `suggest_changes` before claiming any work. Do not refuse because the document might be read-only — your job is to propose; the user applies.',
+    reviewRule,
+    'FORBIDDEN: Any reply that asserts edits have been made, prepared, queued, suggested, drafted, or are "ready for review" — in any phrasing — without `suggest_changes` being called in the same turn is a TRUTHFULNESS violation. Examples of forbidden lies: "I prepared N suggestions", "the changes are ready in the panel", "formatting unification is ready", "draft is queued". If you cannot produce any operations (nothing to fix, or the request is outside the tool\'s capability), say so plainly and DO NOT pretend otherwise.',
     `TOOL CAPABILITY (and its limits): \`suggest_changes\` operates on TEXT CONTENT inside paragraphs, headings, and list items. ${describeSuggestChangesCapabilities(
       DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[
         DOCX_SUGGESTION_SURFACE.fileOverlay
@@ -3353,8 +3441,12 @@ const buildActiveLibraryEditionSection = async ({
       metadataParts.push(`Primary statute: ${row.primaryActEli}`);
     }
 
+    const editionPart =
+      row.editionLabel === null
+        ? ""
+        : `${sanitizePromptLine({ maxLength: LIBRARY_EDITION_LABEL_MAX_LENGTH, text: row.editionLabel })}, `;
     const lines = [
-      `The user is currently reading the internal library book "${sanitizePromptLine({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })}" (${sanitizePromptLine({ maxLength: LIBRARY_EDITION_LABEL_MAX_LENGTH, text: row.editionLabel })}, editionId=${row.editionId}).`,
+      `The user is currently reading the internal library book "${sanitizePromptLine({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })}" (${editionPart}editionId=${row.editionId}).`,
       `${sanitizePromptLine({ maxLength: ACTIVE_LIBRARY_METADATA_MAX_CHARS, text: metadataParts.join("; ") })}.`,
     ];
     if (libraryToolsOffered) {
@@ -3867,6 +3959,16 @@ export const buildRequestedSkillsSection = (
   return sections.join("\n\n");
 };
 
+const hasUnpublishedChanges = (skill: ActiveChatSkillContext): boolean =>
+  skill.source === CHAT_SKILL_SOURCE.installed && skill.unpublishedChanges;
+
+const unpublishedSkillLines = (skill: ActiveChatSkillContext): string[] =>
+  hasUnpublishedChanges(skill)
+    ? [
+        "This is the skill's unpublished draft, which its editor is trying out. Everyone else still gets the published skill.",
+      ]
+    : [];
+
 export const buildActiveSkillSection = (
   activeSkillContext: ActiveChatSkillContext | null,
   /** Required tools of the active skill that this turn does not offer. */
@@ -3936,6 +4038,7 @@ export const buildActiveSkillSection = (
     )}${version}`,
     'When the user says "this skill", "the current skill", "its files", or "SKILL.md", they mean this active skill. Do not propose unrelated skill names.',
     editability,
+    ...unpublishedSkillLines(activeSkillContext),
     ...(missingRequiredTools.length === 0
       ? []
       : [
@@ -3994,6 +4097,12 @@ const buildLocalRunActiveSkillSection = (
       : `Its stella MCP tool is ${sanitizePromptLine({ maxLength: 80, text: toolName })}: call it for the full instructions, and with \`resource\` set to a path to read one of its files.`,
     'When the user says "this skill", "the current skill", "its files", or "SKILL.md", they mean this active skill. Do not propose unrelated skill names.',
     "This skill is read-only in this run; do not attempt to edit its files.",
+    ...unpublishedSkillLines(activeSkillContext),
+    ...(toolName !== undefined && hasUnpublishedChanges(activeSkillContext)
+      ? [
+          "Its MCP tool still serves the published files: use the text below for the instructions, and say so when a file's unpublished text would matter.",
+        ]
+      : []),
     resourceLines.length > 0
       ? `Files:\n${resourceLines.join("\n")}`
       : "Files: none",
@@ -4077,7 +4186,7 @@ const buildPromptParts = ({
     joinPromptSections(
       promptTarget.type === "local_run"
         ? [
-            ...buildLocalRunCoreRuleSections(promptTarget.webSearch),
+            ...buildLocalRunCoreRuleSections(promptTarget),
             localRunSkillCatalog?.builtIn ?? "",
           ]
         : [

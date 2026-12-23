@@ -122,7 +122,6 @@ export const chatToolNamesForSkills = ({
     ...props,
     activeSkillContext: null,
     downloadSource: NEVER_EXECUTED_DOWNLOAD_SOURCE,
-    externalTools: {},
     // A skill-gated tool is offered to the turn whose skill declares it, so
     // it counts as available to every skill that may declare it.
     skillGatedTools: SKILL_GATED_TOOLS.every,

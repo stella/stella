@@ -135,6 +135,7 @@ test.each([
         currentVersionCreatedAt: hit.updatedAt,
         currentVersionReference: null,
         extractionFileFieldId: null,
+        emailFilingRefusal: null,
         fields: [
           {
             id: toSafeId<"field">(hit.fileFieldId),

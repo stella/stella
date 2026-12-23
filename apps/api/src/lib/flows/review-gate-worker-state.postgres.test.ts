@@ -539,6 +539,7 @@ if (!databaseUrl || !enabled) {
               f,
               phase,
             });
+            const openGateIndex = phase === "complete" ? 1 : 0;
             const launched: Promise<unknown>[] = [worker.running];
             const held = Promise.withResolvers<undefined>();
             const release = Promise.withResolvers<undefined>();
@@ -605,7 +606,10 @@ if (!databaseUrl || !enabled) {
                   .where(eq(flowRunSteps.id, next.id));
                 await db
                   .update(flowRuns)
-                  .set({ status: "awaiting_review", currentStepIndex: 1 })
+                  .set({
+                    status: "awaiting_review",
+                    currentStepIndex: openGateIndex,
+                  })
                   .where(eq(flowRuns.id, f.runId));
               } else {
                 await db
@@ -621,7 +625,7 @@ if (!databaseUrl || !enabled) {
                   .where(eq(flowRunSteps.runId, f.runId));
               }
               if (first === "approve") {
-                const approving = f.act(gated, "approved");
+                const approving = f.act(gated, "approved", openGateIndex);
                 launched.push(approving);
                 await Promise.race([
                   written.promise,
@@ -654,7 +658,7 @@ if (!databaseUrl || !enabled) {
                   waitingPid: workerPid,
                   holdingPid: blockerPid,
                 });
-                const approving = f.act(ordinary, "approved");
+                const approving = f.act(ordinary, "approved", openGateIndex);
                 launched.push(approving);
                 await waitForBlockedPid(observer, {
                   waitingPid: approvePid,

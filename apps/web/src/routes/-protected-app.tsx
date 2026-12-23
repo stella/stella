@@ -50,6 +50,7 @@ import { DragAndDropLiveRegion } from "@/components/drag-and-drop-live-region";
 import { resolveInspectorDockVisibility } from "@/components/inspector/inspector-dock-visibility";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { InspectorTabHeaderPending } from "@/components/inspector/inspector-tab-header-frame";
+import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
 import { getInspectorTabWorkspaceId } from "@/components/inspector/inspector-tab-workspace";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
@@ -277,7 +278,7 @@ const ProtectedAppFrameInner = ({
   const handleToggleInspectorHotkey = useCallback(() => {
     const store = useInspectorTabsStore.getState();
     if (store.tabs.length > 0) {
-      store.toggleMinimized();
+      toggleInspectorPane();
       return;
     }
     if (activeWorkspaceId) {
@@ -382,7 +383,6 @@ function ProtectedContent() {
   // "create new chat" when no tabs are open yet.
   const inspectorMinimized = useInspectorTabsStore((s) => s.minimized);
   const inspectorTabsCount = useInspectorTabsStore((s) => s.tabs.length);
-  const toggleInspector = useInspectorTabsStore((s) => s.toggleMinimized);
   const openInspectorChat = useInspectorTabsStore((s) => s.openChat);
   const openMatterInspector = useInspectorTabsStore((s) => s.openMatter);
   const handleInspectorButtonClick = () => {
@@ -398,7 +398,7 @@ function ProtectedContent() {
       });
       return;
     }
-    toggleInspector();
+    toggleInspectorPane();
   };
   const inspectorButtonTitle = (() => {
     if (inspectorTabsCount === 0) {
@@ -501,7 +501,7 @@ function ProtectedContent() {
       <UploadUnloadGuard />
       <SelfhostUpdateBanner />
       <PaymentRetryBanner />
-      <header className="border-sidebar-border flex h-12 shrink-0 items-center gap-2 overflow-hidden border-b bg-(--matter-sidebar-tint) px-4">
+      <header className="border-sidebar-border @container/top-bar flex h-12 shrink-0 items-center gap-2 overflow-hidden border-b bg-(--matter-sidebar-tint) px-4">
         {isMobile && (
           <>
             <SidebarTrigger className="-ms-1" />

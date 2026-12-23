@@ -104,6 +104,7 @@ const promptFor = async (
       toolAvailability: {
         docxEditMode: null,
         templateAuthoring: false,
+        documentReview: false,
         webResearch: false,
         folioAgentDocTools: false,
         library: options.library ?? false,
@@ -168,6 +169,7 @@ describe("the open library book in the prompt", () => {
       type: "local_run",
       skillTools: [],
       webSearch: "off",
+      stellaWrites: "asks",
     } as const;
     for (const prompt of [
       await promptFor({ editionId }),

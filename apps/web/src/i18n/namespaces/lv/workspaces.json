@@ -9,6 +9,11 @@
       "unknown": "Nav noteikts"
     },
     "backToList": "Atpakaļ uz saraksti",
+    "courtPortal": {
+      "details": "Ielīmējiet vienas piegādes datus. Tie tiks saglabāti teksta failā kopā ar atlasīto EPOK apliecinājumu un pielikumiem.",
+      "invalid": "Atsevišķās rindās norādiet vienu Identyfikator un vienu Sygnatura, kopā ne vairāk kā {limit, number} rakstzīmju.",
+      "upload": "Atlasīt un augšupielādēt failus"
+    },
     "createAddress": "Izveidot adresi",
     "dataBox": {
       "acceptedAt": "Paziņots",
@@ -55,6 +60,7 @@
     "forwardedBy": "Pārsūtīja <address>{sender}</address>",
     "forwardedByAuthenticated": "Pārsūtīja <address>{sender}</address> · autentificēts",
     "inboundNotConfigured": "Ienākošais e-pasts nav konfigurēts. Lūdziet administratoram konfigurēt ienākošā pasta domēnu.",
+    "invalidDeliveryArchive": "Izvēlieties lasāmu e-Doręczenia ZIP arhīvu ar vienu PPSA-E ziņojumu PDF formātā, līdz {size, number} MB un {entries, number} ierakstiem.",
     "markHandled": "Atzīmēt kā izskatītu",
     "markNew": "Atzīmēt kā jaunu",
     "noAddress": "Nav aktīvas e-pasta adreses.",
@@ -136,6 +142,10 @@
     "bcc": "Diskrētā kopija",
     "bodyTitle": "E-pasta pamatteksts",
     "cc": "Kopija",
+    "filingInvalid": "E-pasta ziņojums netika pievienots sarakstei, jo to nevarēja nolasīt.",
+    "filingLimit": "E-pasta ziņojums pārsniedz sarakstei atļauto lielumu vai adresātu skaitu.",
+    "filingNoSender": "E-pasta ziņojums netika pievienots sarakstei, jo nav norādīts sūtītājs.",
+    "filingUnauthorized": "E-pasta ziņojums netika pievienots sarakstei, jo neizdevās apstiprināt augšupielādētāja tiesības.",
     "from": "Sūtītājs",
     "hideQuotedHistory": "Paslēpt iepriekšējos ziņojumus",
     "hideSignature": "Paslēpt parakstu",
@@ -342,7 +352,6 @@
         "warn": "Jautāt, ja lietu var atvērt arī citi"
       },
       "description": "Dalībnieki pievieno savu Microsoft kontu un importē failus lietās. stella nolasa tikai to, ko katrs dalībnieks var atvērt pakalpojumā Microsoft 365.",
-      "disableConfirm": "Izslēgt",
       "disableDescription": "Visu dalībnieku Microsoft savienojums tiks noņemts, un viņu saglabātā pieslēgšanās dzēsta. Jau importētie dokumenti paliks savās lietās. Ja šo funkciju ieslēgsiet atkal, dalībniekiem būs jāpievienojas vēlreiz.",
       "disableInputLabel": "Ievadiet {confirmation}, lai izslēgtu",
       "disableTitle": "Izslēgt SharePoint un OneDrive?",
@@ -710,9 +719,11 @@
     "duplicateMatter": "Dublēt lietu",
     "duplicateMatterDescription": "Jūs dublēsiet lietu, tās nosaukumu, klientu, komandas dalībniekus, puses un skatus.",
     "duplicateMatterWithContentDescription": "Jūs dublēsiet lietu, tās nosaukumu, klientu, komandas dalībniekus, puses, skatus un saturu.",
+    "duplicateUnconfirmed": "Lieta, iespējams, vēl tiek kopēta. Pirms dublējat to vēlreiz, pēc dažām minūtēm pārbaudiet lietu sarakstu.",
     "duplicateWithContent": "Dublēt ar saturu",
     "duplicatingRow": "Rinda tiek dublēta…",
     "duplicatingWorkspace": "Dublē lietu",
+    "duplicatingWorkspaceDescription": "Lietai ar daudziem failiem tas var aizņemt vairākas minūtes. Varat turpināt darbu.",
     "emptyArchivedMatters": "Nav arhivētu lietu",
     "emptyDocuments": {
       "description": "Augšupielādējiet dokumentus, lai iespējotu tabulu izguvi, dokumentu kārtošanu, rediģēšanu pārlūkā un meklēšanu šajā lietā.",
@@ -980,6 +991,7 @@
       "emptyFoldersToDelete": "{count, plural, zero {# tukšu mapju, ko dzēst} one {# tukša mape, ko dzēst} other {# tukšas mapes, ko dzēst}}",
       "expandFolder": "Izvērst mapi",
       "failed": "Sakārtošana neizdevās",
+      "foldersKept": "Mapes, kas vairs nav tukšas, tika paturētas: {folders}",
       "generateAi": "Ģenerēt AI ieteikumus",
       "generating": "Ģenerē AI ieteikumus…",
       "instructionsEmpty": "Nav pielāgotu norādījumu",
@@ -1497,6 +1509,7 @@
       "exportDocxPlain": "Eksportēt DOCX (vienkārša tabula)",
       "exportDocxTemplate": "Eksportēt DOCX no veidnes…",
       "exportFailed": "Eksportēšana neizdevās",
+      "exportRowsChanged": "Eksportēšanas laikā rindas mainījās. Atsvaidziniet skatu un mēģiniet vēlreiz.",
       "exportTable": "Eksportēt tabulu",
       "exportXlsx": "Eksportēt XLSX",
       "filter": "Filtrēt",

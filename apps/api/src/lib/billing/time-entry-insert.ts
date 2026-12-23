@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { and, eq, ne } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
-import { roundToBillingIncrement } from "@stll/api-contract/billing";
+import {
+  roundToBillingIncrement,
+  TIME_ENTRY_BILLABLE_DEFAULT,
+} from "@stll/api-contract/billing";
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -152,7 +155,9 @@ export const prepareTimeEntryInsert = async function* ({
         })));
   const billable =
     body.billable ??
-    (dateWindow === "timer_completion" ? resolvedRate !== null : true);
+    (dateWindow === "timer_completion"
+      ? resolvedRate !== null
+      : TIME_ENTRY_BILLABLE_DEFAULT);
   if (billable && !resolvedRate) {
     return yield* Result.err(
       new HandlerError({

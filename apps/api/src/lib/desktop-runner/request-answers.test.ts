@@ -6,7 +6,10 @@ import type { DesktopRunnerRequestEvent } from "@stll/api-contract/chat-local-ru
 import { DESKTOP_RUNNER_DESKTOP_MESSAGE } from "@stll/api-contract/desktop-runner";
 
 import { toSafeId } from "@/api/lib/branded-types";
-import type { QueueCommandOutcome } from "@/api/lib/desktop-runner/control";
+import type {
+  QueueCommandOutcome,
+  QueuedRequestAnswer,
+} from "@/api/lib/desktop-runner/control";
 import { answerRunRequest } from "@/api/lib/desktop-runner/request-answers";
 import type { ChatRunForRequest } from "@/api/lib/desktop-runner/store";
 
@@ -27,6 +30,7 @@ const approvalAsked: ChatRunForRequest = {
   state: "running",
   outcome: null,
   chatReadSeq: 0,
+  takesPartialAnswers: false,
   askedBy: DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest,
   request: {
     type: DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest,
@@ -83,16 +87,19 @@ const control = ({
   run = approvalAsked,
   closure = null,
   queued = { type: "queued" },
-  answered = false,
+  answered = null,
   ended,
+  endedClosure = closure,
 }: {
   run?: ChatRunForRequest | null;
   closure?: DesktopRunnerRequestEvent | null;
   queued?: QueueCommandOutcome;
-  /** Whether an answer to the request is queued already. */
-  answered?: boolean;
+  /** The answer to the request that is queued already. */
+  answered?: QueuedRequestAnswer | null;
   /** The run as a read after the command finds it. */
   ended?: ChatRunForRequest;
+  /** How a read after the command finds the request closed. */
+  endedClosure?: DesktopRunnerRequestEvent | null;
 } = {}) => {
   const sent: string[] = [];
   let reads = 0;
@@ -109,10 +116,10 @@ const control = ({
           Result.ok(reads > 1 && ended !== undefined ? ended : run),
         );
       },
-      readRunRequestAnswered: async () =>
+      readRunRequestAnswer: async () =>
         await Promise.resolve(Result.ok(answered)),
       readRunRequestClosure: async () =>
-        await Promise.resolve(Result.ok(closure)),
+        await Promise.resolve(Result.ok(reads > 1 ? endedClosure : closure)),
       answerApproval: async () => await Promise.resolve(queue("approval")),
       answerQuestion: async () => await Promise.resolve(queue("question")),
       stopTurn: async () => await Promise.resolve(queue("stop")),
@@ -136,12 +143,87 @@ const answer = async (
 };
 
 describe("answering what a run on the member's computer asked", () => {
-  test("a pending approval's answer goes to the run, and a repeat replays its receipt", async () => {
+  test("a pending approval's answer goes to the run, and the same answer again replays its receipt", async () => {
     const first = control();
     expect(await answer(first)).toEqual({ type: "answered" });
     expect(first.sent).toEqual(["approval"]);
-    const repeat = control({ queued: { type: "duplicate" } });
+    const repeat = control({
+      queued: { type: "duplicate" },
+      answered: APPROVE,
+    });
     expect(await answer(repeat)).toEqual({ type: "answered" });
+  });
+
+  test("an answer that leaves a question open goes only to a harness that takes one", async () => {
+    const taken = control({
+      run: { ...questionAsked, takesPartialAnswers: true },
+    });
+    expect(
+      await answer(taken, { type: "question", answers: { scope: [] } }),
+    ).toEqual({ type: "answered" });
+    expect(taken.sent).toEqual(["question"]);
+    const refused = control({ run: questionAsked });
+    expect(
+      await answer(refused, { type: "question", answers: { scope: [] } }),
+    ).toEqual({ type: "refused", reason: "partial_answer_not_taken" });
+    expect(refused.sent).toEqual([]);
+  });
+
+  test("a different answer to a request answered already is told it is resolved", async () => {
+    const denied = control({
+      queued: { type: "duplicate" },
+      answered: { type: "approval", decision: "deny" },
+    });
+    expect(await answer(denied)).toEqual({ type: "already_resolved" });
+    const unreadable = control({
+      queued: { type: "duplicate" },
+      answered: { type: "unreadable" },
+    });
+    expect(await answer(unreadable)).toEqual({ type: "already_resolved" });
+  });
+
+  test("the answer the run took is told so again once its request closed", async () => {
+    const GIVEN = {
+      type: "question",
+      answers: { scope: ["All"] },
+    } satisfies QueuedRequestAnswer;
+    const takenThen = (
+      closure: DesktopRunnerRequestEvent,
+      answered: QueuedRequestAnswer = GIVEN,
+    ) => control({ run: questionAsked, closure, answered });
+    const resolved = { requestId: REQUEST_ID, status: "resolved" } as const;
+
+    const repeat = takenThen(resolved);
+    expect(await answer(repeat, GIVEN)).toEqual({ type: "answered" });
+    expect(repeat.sent).toEqual([]);
+    expect(
+      await answer(control({ closure: resolved, answered: APPROVE }), APPROVE),
+    ).toEqual({ type: "answered" });
+
+    // Another answer, or one that cannot be read, is not the one taken.
+    expect(await answer(takenThen(resolved), { type: "dismiss" })).toEqual({
+      type: "already_resolved",
+    });
+    expect(
+      await answer(takenThen(resolved, { type: "unreadable" }), GIVEN),
+    ).toEqual({ type: "already_resolved" });
+    // A request that ended otherwise took no answer.
+    expect(
+      await answer(
+        takenThen({ requestId: REQUEST_ID, status: "cancelled" }),
+        GIVEN,
+      ),
+    ).toEqual({ type: "cancelled" });
+    expect(
+      await answer(
+        takenThen({
+          requestId: REQUEST_ID,
+          status: "expired",
+          expiry: "withdrawn",
+        }),
+        GIVEN,
+      ),
+    ).toEqual({ type: "expired", expiry: "withdrawn" });
   });
 
   test("an answer to a request the run already resolved is told so and sends nothing", async () => {
@@ -206,10 +288,36 @@ describe("answering what a run on the member's computer asked", () => {
     ).toEqual({ type: "expired", expiry: "run_lost" });
   });
 
-  test("dismissing a question already answered keeps the answer and stops nothing", async () => {
-    const fake = control({ run: questionAsked, answered: true });
-    expect(await answer(fake, { type: "dismiss" })).toEqual({
+  test("the answer a run took as it ended, between the read and the command, is told so again", async () => {
+    const taken = {
+      type: "question",
+      answers: { scope: ["All"] },
+    } satisfies QueuedRequestAnswer;
+    const endedMeanwhile = (answered: QueuedRequestAnswer) =>
+      control({
+        run: questionAsked,
+        queued: { type: "run_ended", state: "finished" },
+        answered,
+        ended: { ...questionAsked, state: "finished", outcome: "completed" },
+        endedClosure: { requestId: REQUEST_ID, status: "resolved" },
+      });
+    expect(await answer(endedMeanwhile(taken), taken)).toEqual({
       type: "answered",
+    });
+    const other = endedMeanwhile({
+      type: "question",
+      answers: { scope: ["None"] },
+    });
+    expect(await answer(other, taken)).toEqual({ type: "already_resolved" });
+  });
+
+  test("dismissing a question already answered keeps the answer and stops nothing", async () => {
+    const fake = control({
+      run: questionAsked,
+      answered: { type: "question", answers: { scope: ["All"] } },
+    });
+    expect(await answer(fake, { type: "dismiss" })).toEqual({
+      type: "already_resolved",
     });
     expect(fake.sent).toEqual([]);
   });

@@ -23,6 +23,7 @@ import {
   BILLING_CODE_SCOPES,
   BILLING_CODE_TYPES,
   RATE_TABLE_SCOPES,
+  TIME_ENTRY_BILLABLE_DEFAULT,
 } from "@stll/api-contract/billing";
 import {
   DESKTOP_TIME_ENTRY_BATCH_STATUSES,
@@ -209,7 +210,7 @@ export const timeEntries = p.pgTable(
     narrative: p.text().notNull(),
     narrativeLanguage: p.varchar("narrative_language", { length: 64 }),
     invoiceNarrative: p.text("invoice_narrative"),
-    billable: p.boolean().notNull().default(true),
+    billable: p.boolean().notNull().default(TIME_ENTRY_BILLABLE_DEFAULT),
     noCharge: p.boolean("no_charge").notNull().default(false),
     status: p
       .text("status", { enum: TIME_ENTRY_STATUSES })
@@ -1300,6 +1301,15 @@ export const invoices = p.pgTable(
       "invoices_original_invoice_check",
       sql`(${table.documentType} = 'credit_note') = (${table.originalInvoiceId} IS NOT NULL) AND (${table.originalInvoiceId} IS NULL OR ${table.originalInvoiceId} <> ${table.id})`,
     ),
+    p
+      .index("invoices_org_issue_date_idx")
+      .on(table.organizationId, table.invoiceDate),
+    p
+      .index("invoices_org_supply_date_idx")
+      .on(
+        table.organizationId,
+        sql`coalesce(${table.taxableSupplyDate}, ${table.invoiceDate})`,
+      ),
     p.index("invoices_ws_status_idx").on(table.workspaceId, table.status),
     p
       .uniqueIndex("invoices_ws_number_uidx")
@@ -1725,6 +1735,10 @@ export const invoicePayments = p.pgTable(
     voidedBy: p.text("voided_by").$type<SafeId<"user">>(),
   },
   (table) => [
+    p
+      .index("invoice_payments_org_paid_on_idx")
+      .on(table.organizationId, table.paidOn, table.invoiceId)
+      .where(sql`${table.voidedAt} IS NULL`),
     p.index("invoice_payments_invoice_idx").on(table.invoiceId),
     p.index("invoice_payments_organization_idx").on(table.organizationId),
     p.check("invoice_payments_amount_check", sql`${table.amount} > 0`),

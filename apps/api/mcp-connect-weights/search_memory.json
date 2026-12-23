@@ -1,0 +1,9 @@
+{
+  "name": "search_memory",
+  "nameChars": 13,
+  "descriptionChars": 397,
+  "inputSchemaChars": 813,
+  "totalChars": 1223,
+  "estimatedTokens": 476,
+  "modelVisibleTokens": null
+}

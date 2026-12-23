@@ -1,9 +1,10 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { agentSkills } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
+import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import { reviewedChangesSchema } from "@/api/lib/agent-skills/file-changes";
 import { prepareSkillPackageWrite } from "@/api/lib/agent-skills/skill-package-store";
 import {
@@ -19,18 +20,16 @@ import {
 } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const config = {
   effect: "write",
   contract: "replace",
   aggregateMutation: { type: "aggregate", aggregates: ["agentSkill"] },
-  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
+  precondition: { type: "revision", fields: ["expectedCopyVersion"] },
   description:
-    "Apply one reviewed set of text file changes to a skill. Pass the updatedAt returned by skills.resources.rewrite as expectedUpdatedAt on the package and each change. On version_conflict, reload the skill and review a new preview.",
+    "Apply one reviewed set of text file changes to a skill. Pass the copyVersion returned by skills.resources.rewrite as expectedCopyVersion on the package and each change. On version_conflict, reload the skill and review a new preview.",
   permissions: { agentSkill: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: skillRealtimeUpdates,
@@ -41,7 +40,7 @@ const config = {
   },
   params: v.strictObject({ skillId: resourceIdSchema("agentSkill") }),
   body: v.strictObject({
-    expectedUpdatedAt: expectedUpdatedAtSchema,
+    expectedCopyVersion: expectedCopyVersionSchema,
     changes: reviewedChangesSchema,
   }),
 } satisfies HandlerConfig;
@@ -76,7 +75,9 @@ export default createSafeRootHandler(
         skillId,
         organizationId,
         userId: user.id,
-        expectedUpdatedAt: body.expectedUpdatedAt,
+        expectedCopyVersion: body.expectedCopyVersion,
+        originalTextOf: [],
+        state: "draft",
       }),
     );
     if (
@@ -120,41 +121,32 @@ export default createSafeRootHandler(
     });
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        const acquired = await withAggregateRowQuery({
-          aggregate: "agentSkill",
-          id: { id: skillId, organizationId: session.activeOrganizationId },
-          tx,
-          mode: "update",
-          select: (lockTx) => lockTx.select().from(agentSkills),
+        const locked = await lockSkillFolder(tx, {
+          organizationId,
+          skillId,
         });
-        const existing = acquired.rows.at(0);
-        if (!existing) {
-          return Result.err(
-            new HandlerError({
-              status: 404,
-              code: "not_found",
-              message: "Skill not found",
-            }),
-          );
+        if (Result.isError(locked)) {
+          return locked;
         }
+        const folder = locked.value;
         const conflict = enforceWritePrecondition({
-          type: "updatedAt",
-          field: "expectedUpdatedAt",
-          storedUpdatedAt: existing.updatedAt,
-          expectedUpdatedAt: body.expectedUpdatedAt,
+          type: "revision",
+          field: "expectedCopyVersion",
+          storedRevision: folder.copyVersion,
+          expectedRevision: body.expectedCopyVersion,
           resource: "Skill",
           recovery: "editor",
         });
         if (conflict) {
           return Result.err(conflict);
         }
-        return await write(tx, acquired.rows);
+        return await write(tx, folder);
       }),
     );
     const outcome = yield* result;
     if (outcome.type === "rejected") {
       return Result.err(packageRefusal(outcome.check));
     }
-    return Result.ok({ skillId, updatedAt: outcome.updatedAt });
+    return Result.ok({ skillId, copyVersion: outcome.copyVersion });
   },
 );

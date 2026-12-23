@@ -78,6 +78,7 @@ import {
   caseLawSources,
   chatRunLogs,
   chatThreads,
+  clauses,
   clauseVariants,
   contacts,
   correspondenceAllowedSenders,
@@ -101,7 +102,6 @@ import {
   organizationFileUsage,
   organizationSettings,
   pdfSigningSessions,
-  pendingUploads,
   properties,
   requestIdempotencyReceipts,
   sellerProfiles,
@@ -151,7 +151,6 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
-import { outsideRetainedMatters } from "@/api/lib/workspaces/legal-holds/retained-matters";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
 import type { AggregateIdentities } from "./aggregate-lock-entries/identities.gen";
@@ -1446,7 +1445,8 @@ type AuxiliaryRowIdentityOptions = Extract<
       | "searchHistory"
       | "agentSkill"
       | "agentSkillProposal"
-      | "savedSearch";
+      | "savedSearch"
+      | "skillBuild";
   }
 >;
 
@@ -1472,6 +1472,14 @@ const auxiliaryRowResource = (
     case "savedSearch":
       return {
         table: "saved_searches",
+        columns: ["id"],
+        values: [options.id.id],
+        scopeColumns: ["organization_id", "user_id"],
+        scopeValues: [options.id.organizationId, options.id.userId],
+      };
+    case "skillBuild":
+      return {
+        table: "skill_builds",
         columns: ["id"],
         values: [options.id.id],
         scopeColumns: ["organization_id", "user_id"],
@@ -1584,6 +1592,7 @@ const rowResource = (options: RowIdentityOptions): RowResource => {
     case "agentSkill":
     case "agentSkillProposal":
     case "savedSearch":
+    case "skillBuild":
     case "searchHistory":
       return auxiliaryRowResource(options);
     case "desktopCredential":
@@ -4952,6 +4961,8 @@ export const lockInvoiceInStatus = async (
       status: invoices.status,
       documentType: invoices.documentType,
       billingMode: invoices.billingMode,
+      buyerCountry: invoices.buyerCountry,
+      buyerVatId: invoices.buyerVatId,
       flatFeeAmount: invoices.flatFeeAmount,
       originalInvoiceId: invoices.originalInvoiceId,
       finalizedAt: invoices.finalizedAt,
@@ -5478,6 +5489,56 @@ export const lockClauseVariantForEdit = async ({
       ),
   });
 
+/**
+ * Locks the clause, then its variants in the order they are listed. The
+ * clause lock comes first, as when variants are inserted, so inserts and moves
+ * of one clause's variants take turns and the listed order holds until commit.
+ */
+export const lockClauseVariantsForMove = async ({
+  tx,
+  organizationId,
+  clauseId,
+  limit,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  clauseId: SafeId<"clause">;
+  limit: number;
+}) => {
+  await tx
+    .select({ id: clauses.id })
+    .from(clauses)
+    .where(
+      and(eq(clauses.id, clauseId), eq(clauses.organizationId, organizationId)),
+    )
+    .limit(1)
+    .for("no key update");
+  return await lockRowsForWrite({
+    table: clauseVariants,
+    mode: "no key update",
+    query: tx
+      .select({
+        id: clauseVariants.id,
+        label: clauseVariants.label,
+        body: clauseVariants.body,
+        sortOrder: clauseVariants.sortOrder,
+      })
+      .from(clauseVariants)
+      .where(
+        and(
+          eq(clauseVariants.clauseId, clauseId),
+          eq(clauseVariants.organizationId, organizationId),
+        ),
+      )
+      .orderBy(
+        clauseVariants.sortOrder,
+        clauseVariants.createdAt,
+        clauseVariants.id,
+      )
+      .limit(limit),
+  });
+};
+
 type MatterAccessRowsLockOptions = MemberAccessRowLockOptions & {
   workspaceIds: readonly SafeId<"workspace">[];
   /** Narrows the locked rows; `and(...)` may yield undefined (no filter). */
@@ -5812,6 +5873,40 @@ export const lockLibraryWorkForRemoval = async (
     .from(libraryEditions)
     .where(inWork)
     .for("update");
+};
+
+type LibraryEditionLock = {
+  organizationId: SafeId<"organization">;
+  editionId: SafeId<"libraryEdition">;
+};
+
+// The revisions before their edition, as removal and publication take them.
+export const lockLibraryEdition = async (
+  tx: Transaction,
+  { organizationId, editionId }: LibraryEditionLock,
+) => {
+  await tx
+    .select({ id: libraryRevisions.id })
+    .from(libraryRevisions)
+    .where(
+      and(
+        eq(libraryRevisions.editionId, editionId),
+        eq(libraryRevisions.organizationId, organizationId),
+      ),
+    )
+    .for("update");
+  const [edition] = await tx
+    .select({ activeRevisionId: libraryEditions.activeRevisionId })
+    .from(libraryEditions)
+    .where(
+      and(
+        eq(libraryEditions.id, editionId),
+        eq(libraryEditions.organizationId, organizationId),
+      ),
+    )
+    .limit(1)
+    .for("update");
+  return edition ?? null;
 };
 
 type LockCaseLawSourceIngestionLeaseOptions = {
@@ -7050,39 +7145,6 @@ export const lockFileChatThreadLinks = async ({
     ? links.rows
     : panic("More file chat links than unique keys they could share");
 };
-
-/** In-flight upload cancellation keeps content belonging to held matters. */
-export const lockAccountDeletionPendingUploads = async ({
-  tx,
-  currentUserId,
-  retainedWorkspaceIds,
-}: {
-  tx: Transaction;
-  currentUserId: string;
-  retainedWorkspaceIds: readonly SafeId<"workspace">[];
-}) =>
-  await tx
-    .select({
-      declaredMime: pendingUploads.declaredMime,
-      id: pendingUploads.id,
-      organizationId: pendingUploads.organizationId,
-      purpose: pendingUploads.purpose,
-      purposeData: pendingUploads.purposeData,
-      status: pendingUploads.status,
-      workspaceId: pendingUploads.workspaceId,
-    })
-    .from(pendingUploads)
-    .where(
-      and(
-        eq(pendingUploads.userId, currentUserId),
-        outsideRetainedMatters(
-          pendingUploads.workspaceId,
-          retainedWorkspaceIds,
-        ),
-        sql`${pendingUploads.status} <> 'finalized'`,
-      ),
-    )
-    .for("update");
 
 const caseLawProjectionCanonicalColumns = (
   decisions: typeof caseLawDecisions,

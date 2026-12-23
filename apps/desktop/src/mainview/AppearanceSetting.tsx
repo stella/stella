@@ -19,7 +19,6 @@ import {
 } from "../shared/desktop-appearance";
 import type { DesktopAppearance } from "../shared/desktop-appearance";
 import { useDesktopAppearance } from "../shared/use-desktop-appearance";
-import { commandErrorMessage } from "./command-error";
 
 /**
  * Light, dark or the system's appearance for every window. The native side
@@ -29,7 +28,7 @@ import { commandErrorMessage } from "./command-error";
 export const AppearanceSetting = () => {
   const t = useTranslations("settings");
   const { adopt, appearance } = useDesktopAppearance();
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const ids = settingsRowIds("desktop-appearance");
   const label = (value: DesktopAppearance) => t(`appearance.choices.${value}`);
 
@@ -38,27 +37,25 @@ export const AppearanceSetting = () => {
       invoke("set_desktop_appearance", { appearance: next }),
     );
     if (Result.isError(result)) {
-      setError(
-        commandErrorMessage(result.error.cause, t("errorUpdateAppearance")),
-      );
+      setFailed(true);
       return;
     }
     if (!isDesktopAppearance(result.value)) {
-      setError(t("errorUpdateAppearance"));
+      setFailed(true);
       return;
     }
     adopt(result.value);
-    setError(null);
+    setFailed(false);
   };
 
   return (
     <SettingsRow
       footer={
-        error === null ? null : (
+        failed ? (
           <p className="text-destructive-foreground text-xs" role="alert">
-            {error}
+            {t("errorUpdateAppearance")}
           </p>
-        )
+        ) : null
       }
       id="desktop-appearance"
       title={t("appearance.title")}

@@ -58,7 +58,7 @@
     "memos": 0,
     "reasons": ["(BuildHIR::lowerExpression) Handle Import expressions"]
   },
-  "apps/web/src/components/inspector/chat-tab-panel.tsx::ChatTabPanel": {
+  "apps/web/src/components/inspector/chat-tab-panel.tsx::LoadedChatTabPanel": {
     "memos": 3,
     "reasons": [
       "`try`/`finally` without `catch` is not supported by React Compiler"
@@ -78,12 +78,6 @@
     "memos": 0,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/components/pdf/versions-sidebar.tsx::VersionsSidebar": {
-    "memos": 0,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/components/render-storm-canary.tsx::RenderStormProfiler": {
     "memos": 0,
     "reasons": [
@@ -92,6 +86,10 @@
   },
   "apps/web/src/components/search-dialog.tsx::SearchDialog": {
     "memos": 6,
+    "reasons": ["Use of incompatible library"]
+  },
+  "apps/web/src/components/skill-changes/virtual-review-rows.tsx::ReviewRows": {
+    "memos": 0,
     "reasons": ["Use of incompatible library"]
   },
   "apps/web/src/components/templates/template-form.tsx::TemplateForm": {
@@ -181,12 +179,6 @@
     "memos": 2,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-$viewId.document.page.tsx::VersionDropZone": {
-    "memos": 0,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet-day.tsx::PersonalTimesheetDay": {
     "memos": 1,
     "reasons": [
@@ -194,7 +186,7 @@
     ]
   },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.tsx::FilesystemView": {
-    "memos": 19,
+    "memos": 18,
     "reasons": ["Use of incompatible library"]
   },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column.tsx::KanbanColumn": {

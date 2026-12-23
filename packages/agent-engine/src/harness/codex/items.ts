@@ -5,6 +5,7 @@ import {
   chatLocalRunToolResultContent,
 } from "@stll/api-contract/chat-local-run-tool";
 
+import type { GivenChange } from "../approval-fields";
 import type { HarnessToolCall, HarnessToolResult } from "../events";
 import {
   type HarnessFileDiff,
@@ -99,7 +100,7 @@ const PRESENTATION_ONLY_ITEMS: ReadonlySet<CodexItemType> = new Set([
 export const isPresentationOnlyItem = (kind: CodexItemType): boolean =>
   PRESENTATION_ONLY_ITEMS.has(kind);
 
-type CodexToolItem = Extract<
+export type CodexToolItem = Extract<
   CodexItem,
   {
     type:
@@ -130,14 +131,18 @@ const movedToOf = ({
 }: CodexFileChangeItem["changes"][number]): string | null =>
   kind.type === "update" ? (kind.move_path ?? null) : null;
 
+const fileChange = (
+  change: CodexFileChangeItem["changes"][number],
+): ChatLocalRunFileChange => {
+  const { path, kind } = change;
+  const movedTo = movedToOf(change);
+  return movedTo === null
+    ? { path, kind: kind.type }
+    : { path, kind: "move", movedTo };
+};
+
 const fileChanges = (item: CodexFileChangeItem): ChatLocalRunFileChange[] =>
-  item.changes.map((change) => {
-    const { path, kind } = change;
-    const movedTo = movedToOf(change);
-    return movedTo === null
-      ? { path, kind: kind.type }
-      : { path, kind: "move", movedTo };
-  });
+  item.changes.map(fileChange);
 
 /**
  * An update's diff without the note Codex ends a moved file's with: it names
@@ -149,6 +154,29 @@ const withoutMoveNote = (diff: string, movedTo: string): string => {
   const note = `\n\nMoved to: ${movedTo}`;
   return diff.endsWith(note) ? diff.slice(0, -note.length) : diff;
 };
+
+/** The diff of one changed file; `null` when Codex gave none. */
+const changeDiff = (
+  change: CodexFileChangeItem["changes"][number],
+): string | null => {
+  const { kind, diff } = change;
+  if (diff === null || diff === undefined) {
+    return null;
+  }
+  const movedTo = movedToOf(change);
+  if (movedTo !== null) {
+    return withoutMoveNote(diff, movedTo);
+  }
+  return kind.type === "update" ? diff : wholeFileDiff(diff, kind.type);
+};
+
+/** What a change asks to do to each file. */
+export const givenChanges = (item: CodexFileChangeItem): GivenChange[] =>
+  item.changes.map((change) => ({
+    ...fileChange(change),
+    content: changeDiff(change) ?? "",
+    drawn: [],
+  }));
 
 /**
  * What a step produced, kept on the computer: a command's output once it ran,
@@ -164,20 +192,11 @@ const localOutputOf = (
       : {};
   }
   const files = item.changes.flatMap((change): HarnessFileDiff[] => {
-    const { path, kind, diff } = change;
-    if (diff === null || diff === undefined) {
-      return [];
-    }
+    const diff = changeDiff(change);
     const movedTo = movedToOf(change);
-    if (movedTo !== null) {
-      return [{ path, movedTo, diff: withoutMoveNote(diff, movedTo) }];
-    }
-    return [
-      {
-        path,
-        diff: kind.type === "update" ? diff : wholeFileDiff(diff, kind.type),
-      },
-    ];
+    return diff === null
+      ? []
+      : [{ path: change.path, ...(movedTo === null ? {} : { movedTo }), diff }];
   });
   return files.length === 0 ? {} : { localOutput: { type: "diff", files } };
 };

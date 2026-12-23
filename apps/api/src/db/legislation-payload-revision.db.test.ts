@@ -172,6 +172,8 @@ const UNRELATED_CHANGES = {
       act: "32011L0083",
     },
   },
+  // A label read beside the text; the index holds none of it.
+  binding_status: { bindingStatus: "non-binding" },
   status: { status: "repealed" },
   projection_epoch: { projectionEpoch: 3n },
   citation_count: { citationCount: 12 },

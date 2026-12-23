@@ -15,6 +15,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-agent-skill-publication",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-billing-activity-hour-cap-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -275,6 +280,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-legislation-binding-status-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-legislation-matter-link-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -286,6 +296,11 @@
   },
   {
     "id": "constraints-library-last-editor-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-library-stated-citations-constraints",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -351,7 +366,7 @@
   },
   {
     "id": "constraints-notification-task-assigned-constraints",
-    "lifecycle": "finalized",
+    "lifecycle": "pending",
     "type": "constraints"
   },
   {
@@ -2211,6 +2226,62 @@
     ]
   },
   {
+    "id": "indexes-library-list",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "library_works_org_title_idx",
+        "tableName": "library_works",
+        "isUnique": false,
+        "definitionBody": "ON public.library_works USING btree (organization_id, title_key COLLATE \"C\", id)"
+      },
+      {
+        "name": "library_works_org_act_idx",
+        "tableName": "library_works",
+        "isUnique": false,
+        "definitionBody": "ON public.library_works USING btree (organization_id, primary_act_eli)"
+      },
+      {
+        "name": "library_editions_org_year_idx",
+        "tableName": "library_editions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_editions USING btree (organization_id, publication_year, id) WHERE (publication_year IS NOT NULL)"
+      },
+      {
+        "name": "library_editions_org_isbn_idx",
+        "tableName": "library_editions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_editions USING btree (organization_id, isbn_key) WHERE (isbn_key IS NOT NULL)"
+      },
+      {
+        "name": "library_editions_org_source_sha_idx",
+        "tableName": "library_editions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_editions USING btree (organization_id, source_sha256_hex)"
+      },
+      {
+        "name": "library_revisions_org_unfinished_idx",
+        "tableName": "library_revisions",
+        "isUnique": false,
+        "definitionBody": "ON public.library_revisions USING btree (organization_id, edition_id) WHERE ((parse_status <> 'ready'::text) OR (citation_status <> 'ready'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-library-usage-events-uncounted-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "library_usage_events_uncounted_idx",
+        "tableName": "library_usage_events",
+        "isUnique": false,
+        "definitionBody": "ON public.library_usage_events USING btree (organization_id, item_kind, item_id) WHERE (NOT all_time_counted)"
+      }
+    ]
+  },
+  {
     "id": "indexes-monitoring-session-indexes",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -2226,6 +2297,31 @@
         "tableName": "folio_collab_room_tokens",
         "isUnique": false,
         "definitionBody": "ON public.folio_collab_room_tokens USING btree (source_session_id) WHERE (source_session_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-monthly-invoice-reports",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_org_issue_date_idx",
+        "tableName": "invoices",
+        "isUnique": false,
+        "definitionBody": "ON public.invoices USING btree (organization_id, invoice_date)"
+      },
+      {
+        "name": "invoices_org_supply_date_idx",
+        "tableName": "invoices",
+        "isUnique": false,
+        "definitionBody": "ON public.invoices USING btree (organization_id, COALESCE(taxable_supply_date, invoice_date))"
+      },
+      {
+        "name": "invoice_payments_org_paid_on_idx",
+        "tableName": "invoice_payments",
+        "isUnique": false,
+        "definitionBody": "ON public.invoice_payments USING btree (organization_id, paid_on, invoice_id) WHERE (voided_at IS NULL)"
       }
     ]
   },
@@ -2813,6 +2909,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-agent-skill-publication",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-better-auth-oauth-resource-repair",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3188,6 +3289,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-legislation-binding-status-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-legislation-matter-link-constraint-validations",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3204,6 +3310,11 @@
   },
   {
     "id": "repairs-library-last-editor-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-stated-citations-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -3279,7 +3390,7 @@
   },
   {
     "id": "repairs-notification-task-assigned-constraint-validations",
-    "lifecycle": "finalized",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

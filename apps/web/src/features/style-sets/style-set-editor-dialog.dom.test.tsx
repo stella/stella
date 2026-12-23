@@ -22,7 +22,11 @@ const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { StyleSetEditorDialog } = await import("./style-set-editor-dialog");
-const { styleSetEditorOptions } = await import("./style-set-queries");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { stellaStyleEditorOptions, styleSetEditorOptions, styleSetsOptions } =
+  await import("./style-set-queries");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -32,7 +36,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const organizationId = "organization-fixture";
+const organizationId = MEMBER_SESSION.session.activeOrganizationId;
 const styleSetId = "019a0000-0000-7000-8000-000000000003";
 const editor = styleSetEditorOptions({ organizationId, styleSetId });
 // happy-dom checks numeric steps using floating-point remainder, so 6 % 0.05
@@ -90,26 +94,37 @@ const remote = {
 // Waiting on the cache alone can pass before the editor has rendered.
 const CacheObserver = () => {
   const query = useQuery(editor);
+  useQuery(styleSetsOptions(organizationId));
+  useQuery(stellaStyleEditorOptions(organizationId));
   return (
     <output>{query.isError ? "Refresh refused" : query.data?.name}</output>
   );
 };
 
-const mount = async () => {
+const mount = async (reply: "refuse" | "accept" = "refuse") => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
+  // Nothing here observes the session, so it must outlive the zero gcTime.
+  client.setQueryDefaults(sessionOptions.queryKey, { gcTime: Infinity });
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   let response = initial;
   let failed = false;
   const posts: unknown[] = [];
+  const reads: string[] = [];
 
   const refusal = Promise.withResolvers<undefined>();
   const closes: boolean[] = [];
-  const saved: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+      if (pathname.startsWith("/api/auth/")) {
+        return Response.json(MEMBER_SESSION);
+      }
+      if (request.method === "GET") {
+        reads.push(pathname);
+      }
 
       if (pathname.endsWith("/style-sets/editor/preview")) {
         return Response.json(
@@ -125,6 +140,10 @@ const mount = async () => {
         }
         if (request.method === "POST") {
           posts.push(await request.json());
+          if (reply === "accept") {
+            response = remote;
+            return Response.json({ id: styleSetId, name: remote.name });
+          }
           await refusal.promise;
           return Response.json(
             {
@@ -134,6 +153,12 @@ const mount = async () => {
             { status: 409 },
           );
         }
+      }
+      if (pathname.endsWith("/style-sets/editor/stella")) {
+        return Response.json({ settings: initial.settings });
+      }
+      if (pathname.endsWith("/style-sets") && request.method === "GET") {
+        return Response.json({ items: [], nextCursor: null });
       }
       return Response.json({ message: "Unexpected request" }, { status: 500 });
     },
@@ -161,10 +186,6 @@ const mount = async () => {
                 onOpenChange={(open) => {
                   closes.push(open);
                 }}
-                onSaved={async () => {
-                  saved.push(styleSetId);
-                  await Promise.resolve();
-                }}
               />
             </AuthenticatedUserProvider>
           </TooltipProvider>
@@ -184,7 +205,7 @@ const mount = async () => {
       selector: "output",
     });
   };
-  return { refresh, posts, closes, saved, refusal };
+  return { client, refresh, posts, reads, closes, refusal };
 };
 
 test("a clean editor follows a refreshed name and typography", async () => {
@@ -202,7 +223,7 @@ test.each([
 ])(
   "a dirty name keeps its original revision through a background $label and a refused save",
   async ({ failed }) => {
-    const { refresh, posts, closes, saved, refusal } = await mount();
+    const { refresh, posts, closes, refusal } = await mount();
     const draft = "Commercial lease";
     fireEvent.change(screen.getByDisplayValue(initial.name), {
       target: { value: draft },
@@ -242,6 +263,22 @@ test.each([
     expect(save().getAttribute("aria-disabled")).not.toBe("true");
     expect(screen.getByDisplayValue(draft)).toBeDefined();
     expect(closes).toEqual([]);
-    expect(saved).toEqual([]);
   },
 );
+
+test("a saved style is read again in the list and the editor, not the built-in one", async () => {
+  const { client, posts, reads, closes } = await mount("accept");
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  reads.length = 0;
+  fireEvent.change(screen.getByDisplayValue(initial.name), {
+    target: { value: remote.name },
+  });
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  await waitFor(() => expect(closes).toEqual([false]));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(posts).toHaveLength(1);
+  expect(reads.toSorted()).toEqual([
+    "/v1/style-sets",
+    `/v1/style-sets/${styleSetId}/editor`,
+  ]);
+});

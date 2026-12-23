@@ -1,14 +1,25 @@
 import { Result } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import { agentSkills } from "@/api/db/schema";
 import { toAgentSkillResponse } from "@/api/handlers/skills/response";
+import { skillEditAccess } from "@/api/lib/agent-skills/access";
+import { readSkillDraftSummary } from "@/api/lib/agent-skills/publish-draft";
+import {
+  readSkillCopy,
+  readSkillFolderFiles,
+  requireReadableSkill,
+  skillStateQuery,
+} from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
+import {
+  LIBRARY_EDITOR_COLUMNS,
+  libraryEditorJoins,
+  toLibraryEditor,
+} from "@/api/lib/library/last-editor";
 
 const getSkillParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -22,7 +33,8 @@ const config = {
     "version, license, compatibility, source URL, slash command, invocation " +
     "(`auto` or `manual`: whether the assistant may use it on its own), the " +
     "matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every " +
-    "resource file with its content. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every " +
+    "resource file with its content. `draft` lists the unpublished changes, " +
+    "null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every " +
     "member of the organization, a bound one only by members who reach its " +
     "matter or client; a private one only by its author.",
   permissions: { chat: ["create"] },
@@ -35,80 +47,65 @@ const config = {
     consumesServices: false,
   },
   params: getSkillParamsSchema,
+  query: v.strictObject({ state: skillStateQuery() }),
 } satisfies HandlerConfig;
 
 const getSkill = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session, user }) {
-    const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            id: agentSkills.id,
-            scope: agentSkills.scope,
-            origin: agentSkills.origin,
-            userId: agentSkills.userId,
-            slug: agentSkills.slug,
-            name: agentSkills.name,
-            description: agentSkills.description,
-            version: agentSkills.version,
-            license: agentSkills.license,
-            compatibility: agentSkills.compatibility,
-            sourceUrl: agentSkills.sourceUrl,
-            contentHash: agentSkills.contentHash,
-            enabled: agentSkills.enabled,
-            invocation: agentSkills.invocation,
-            boundWorkspaceId: agentSkills.boundWorkspaceId,
-            boundClientId: agentSkills.boundClientId,
-            body: agentSkills.body,
-            command: agentSkills.command,
-            createdAt: agentSkills.createdAt,
-            updatedAt: agentSkills.updatedAt,
-          })
-          .from(agentSkills)
-          .where(
-            and(
-              eq(agentSkills.id, params.skillId),
-              eq(agentSkills.organizationId, session.activeOrganizationId),
-            ),
-          )
-          .limit(1),
+  async function* ({ memberRole, params, query, safeDb, session, user }) {
+    const read = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await readSkillCopy(
+            tx,
+            {
+              organizationId: session.activeOrganizationId,
+              skillId: params.skillId,
+              state: query.state,
+            },
+            async (folder) => {
+              const { skill } = folder;
+              // Team skills run on behalf of every member, and members propose
+              // and comment on them, so their bodies are readable org-wide (the
+              // row policy says the same). Editing stays gated on admin/owner
+              // in skills.update.
+              const readable = requireReadableSkill(skill, user.id);
+              if (Result.isError(readable)) {
+                return readable;
+              }
+              const draft = await readSkillDraftSummary(tx, folder);
+              const files = await readSkillFolderFiles(tx, {
+                skillId: skill.id,
+                state: query.state,
+              });
+              const {
+                member: [editorMember, editorMemberCondition],
+                user: [editorUser, editorUserCondition],
+              } = libraryEditorJoins(
+                agentSkills.updatedBy,
+                session.activeOrganizationId,
+              );
+              const [editor] = await tx
+                .select(LIBRARY_EDITOR_COLUMNS)
+                .from(agentSkills)
+                .leftJoin(editorMember, editorMemberCondition)
+                .leftJoin(editorUser, editorUserCondition)
+                .where(eq(agentSkills.id, skill.id))
+                .limit(1);
+              return files.map((resources) => ({ draft, editor, resources }));
+            },
+          ),
       ),
     );
-    const skill = rows.at(0);
-    if (!skill) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Skill not found" }),
-      );
-    }
-
-    // Team skills run on behalf of every member, and members propose and
-    // comment on them, so their bodies are readable org-wide (the row policy
-    // says the same). Editing stays gated on admin/owner in skills.update.
-    if (skill.scope === "private" && skill.userId !== user.id) {
-      return Result.err(
-        new HandlerError({ status: 403, message: "Forbidden" }),
-      );
-    }
-
-    const resources = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            id: agentSkillResources.id,
-            path: agentSkillResources.path,
-            originalMediaType: agentSkillResources.originalMediaType,
-            sizeBytes: agentSkillResources.sizeBytes,
-            content: agentSkillResources.content,
-          })
-          .from(agentSkillResources)
-          .where(eq(agentSkillResources.skillId, skill.id))
-          .orderBy(asc(agentSkillResources.path))
-          .limit(LIMITS.agentSkillResourcesPerSkill),
-      ),
-    );
-
-    return Result.ok(toAgentSkillResponse(skill, resources));
+    const { contents, copyVersion, skill } = yield* read;
+    return Result.ok({
+      ...toAgentSkillResponse(skill, contents.resources),
+      copyVersion,
+      draft: contents.draft,
+      editAccess: skillEditAccess({ memberRole, skill, userId: user.id }),
+      updatedBy:
+        contents.editor === undefined ? null : toLibraryEditor(contents.editor),
+    });
   },
 );
 

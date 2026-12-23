@@ -103,6 +103,7 @@ const target = ({
       provisionLabel: cited,
       statuteTitle: "Občanský soudní řád",
       versionCount: 1,
+      wording: { type: "on_day", day: "2026-06-01" },
       versionValidFrom: null,
     },
     preview: null,
@@ -269,6 +270,76 @@ describe("a provision card's passage", () => {
       blocks: [],
       unavailable: ["par_226-odst_3", "par_226-odst_2"],
     });
+  });
+
+  test("a part the dated wording lacks is named missing, never marked cited", () => {
+    const dated = {
+      ...wording(["odst_1"]),
+      wordingOnDay: {
+        status: "dated",
+        type: "from",
+        date: "2027-04-01",
+      } as const,
+    };
+    const passage = provisionCardPassage([
+      { target: target({ part: "2" }), wording: dated },
+    ]);
+    expect(passage).toMatchObject({
+      blocks: [{ id: "odst_1" }],
+      unavailable: ["par_226-odst_2"],
+    });
+    if (passage.type !== "passage") {
+      panic(`Expected a passage, got ${passage.type}`);
+    }
+    expect([...passage.cited]).toEqual([]);
+
+    const held = provisionCardPassage([
+      {
+        target: target({ part: "1" }),
+        wording: { ...dated, citedAnchorId: "par_226-odst_1" },
+      },
+    ]);
+    if (held.type !== "passage") {
+      panic(`Expected a passage, got ${held.type}`);
+    }
+    expect(held.unavailable).toEqual([]);
+    expect([...held.cited]).toEqual(["odst_1"]);
+  });
+
+  test("wordings the day settles on none of carry their dates", () => {
+    const passage = provisionCardPassage([
+      {
+        target: target({ part: null }),
+        wording: {
+          ...wording(["old", "new"]),
+          wordingOnDay: {
+            status: "undetermined",
+            reason: "wording_date_unknown",
+            printed: [
+              {
+                anchorId: "par_226",
+                type: "until",
+                date: "2027-04-01",
+                blockId: "old",
+              },
+              {
+                anchorId: "par_226~2",
+                type: null,
+                date: null,
+                blockId: "new",
+              },
+            ],
+          },
+        },
+      },
+    ]);
+    if (passage.type !== "passage") {
+      panic(`Expected a passage, got ${passage.type}`);
+    }
+    expect([...passage.dates]).toEqual([
+      ["old", { type: "until", date: "2027-04-01" }],
+      ["new", { type: null, date: null }],
+    ]);
   });
 
   test("empty previews identify unavailable parts beside available wording", () => {

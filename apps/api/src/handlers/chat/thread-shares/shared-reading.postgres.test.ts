@@ -644,7 +644,7 @@ if (!databaseUrl || !runPostgresTests) {
         const thread = await seedThread(fixture);
         expect(await readThread(fixture, "owner", thread)).toMatchObject({
           access: { type: "owner", sharing: "private" },
-          authorship: { type: "private" },
+          authorship: { type: "owner" },
         });
 
         await SHARES.named(fixture, thread);
@@ -655,7 +655,7 @@ if (!databaseUrl || !runPostgresTests) {
           image: "https://avatars.example/olga.png",
         };
         const shared = {
-          type: "shared",
+          type: "members",
           owner,
           authors: [
             { messageId: thread.questionId, author: owner },
@@ -702,7 +702,7 @@ if (!databaseUrl || !runPostgresTests) {
         );
         expect(older).toMatchObject({
           authorship: {
-            type: "shared",
+            type: "members",
             owner,
             authors: [{ messageId: thread.questionId, author: owner }],
           },
@@ -719,7 +719,7 @@ if (!databaseUrl || !runPostgresTests) {
           );
         expect(await readThread(fixture, "colleague", thread)).toMatchObject({
           authorship: {
-            type: "shared",
+            type: "members",
             owner: { type: "former_member", id: fixture.people.owner },
           },
         });

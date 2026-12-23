@@ -53,8 +53,10 @@ export const useOpenStatuteLink = () => {
       open: async (opening) => {
         const hash = link.anchor === null ? {} : { hash: link.anchor };
         if (opening.type === "day") {
+          const dayTarget = createStatuteDayTarget(opening.work, opening.asOf);
           await navigate({
-            ...createStatuteDayTarget(opening.work, opening.asOf),
+            ...dayTarget,
+            search: { ...dayTarget.search, wordingDay: link.wordingDay },
             ...hash,
           });
           return;
@@ -74,6 +76,7 @@ export const useOpenStatuteLink = () => {
             slug: statute.slug,
             versionValidFrom: statute.versionValidFrom,
           }),
+          search: { wordingDay: link.wordingDay },
           ...hash,
         });
       },

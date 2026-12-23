@@ -108,7 +108,9 @@ const sameSkill = (
   left: SendThreadFields["activeSkill"],
   right: SendThreadFields["activeSkill"],
 ): boolean =>
-  left?.skillName === right?.skillName && left?.skillId === right?.skillId;
+  left?.skillName === right?.skillName &&
+  left?.skillId === right?.skillId &&
+  left?.state === right?.state;
 
 /** Logged once for a send whose carried context its thread does not run with. */
 export const CHAT_SEND_CONTEXT_IGNORED_EVENT = "chat.send.context_ignored";

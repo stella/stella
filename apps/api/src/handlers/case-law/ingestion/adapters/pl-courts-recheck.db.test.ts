@@ -25,6 +25,7 @@ import type {
   StoredRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { defaultConfig } from "@stll/db-load-gate/health";
 import { createReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
 import type { ReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
@@ -343,6 +344,7 @@ const runUnit = async ({
   governor,
 }: RunUnitOptions) =>
   await runReconciliationWorkUnit({
+    publisherGate: getPublisherRequestGate(),
     adapterKey: "pl-courts",
     sourceId,
     reconciliation,

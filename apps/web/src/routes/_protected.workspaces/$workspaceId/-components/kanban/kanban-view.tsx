@@ -99,13 +99,12 @@ import {
   isPlaybookVerdictProperty,
 } from "@/lib/workspaces/playbook-verdicts";
 import {
-  entitiesKeys,
   entitiesWindowOptions,
   useKanbanGroupOptions,
   visibleEntityFieldIds,
 } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
-import { mergeLayout } from "@/lib/workspaces/view-layout";
 import { moveKanbanCards } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card-moves.logic";
 import { KanbanColumn } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
 import type { KanbanCalculations } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
@@ -415,7 +414,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     onChange: (next) => {
       updateView.mutate({
         viewId: view.id,
-        layout: mergeLayout(view.layout, { calculations: next }),
+        layout: { type: view.layout.type, calculations: next },
       });
     },
   };
@@ -437,11 +436,16 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     moveCard,
     touchesTasks,
   }: SettleCardMovesOptions) => {
-    const { movedIds, failures } = await moveKanbanCards({ cards, moveCard });
+    const { failures } = await moveKanbanCards({ cards, moveCard });
+    // A failed move can still have been saved when only its reply was lost, so
+    // every attempted card is read again.
+    const cardIds = cards.map(({ entityId }) => entityId);
     await (touchesTasks
-      ? invalidateTaskQueries({ queryClient, workspaceId, taskIds: movedIds })
-      : queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+      ? invalidateTaskQueries({ queryClient, workspaceId, taskIds: cardIds })
+      : invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: cardIds,
         }));
     const firstFailure = failures.at(0);
     if (firstFailure === undefined) {
@@ -787,8 +791,10 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
       entityId,
       content,
     });
-    await queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(workspaceId),
+    await invalidateChangedEntities({
+      queryClient,
+      workspaceId,
+      entityIds: [entityId],
     });
   };
 

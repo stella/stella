@@ -21,6 +21,7 @@ test("a skill response retains its invocation and binding", () => {
       sourceUrl: null,
       contentHash: "0".repeat(64),
       enabled: true,
+      publication: "published",
       invocation: "manual",
       body: "Review the selected document.",
       command: "review-document",

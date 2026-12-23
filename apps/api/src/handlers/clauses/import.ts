@@ -4,6 +4,7 @@ import * as v from "valibot";
 import type { SafeDb } from "@/api/db/safe-db";
 import { resultTx } from "@/api/db/safe-db";
 import { clauseCategories, clauses, clauseVersions } from "@/api/db/schema";
+import { clauseAndCategoryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -114,60 +115,70 @@ export const importHandler = async function* ({
           limit: LIMITS.clauseCategoriesCount,
         });
 
-        const categoryByName = new Map(
-          allCategories.map((c) => [c.name.toLowerCase(), c]),
-        );
-
         const toProcess = parsed.clauses.slice(0, capacity.value);
         const skipped = parsed.clauses.length - toProcess.length;
-        const categoriesToInsert: {
-          id: SafeId<"clauseCategory">;
-          name: string;
+        const categoriesToInsert: ((typeof allCategories)[number] & {
           organizationId: SafeId<"organization">;
-        }[] = [];
+        })[] = [];
         const categoryAuditEvents: AuditEvent[] = [];
 
-        for (const { categoryName } of toProcess) {
-          if (!categoryName) {
-            continue;
-          }
+        const importErrors: string[] = [];
 
-          const key = categoryName.toLowerCase();
-          if (
-            categoryByName.has(key) ||
-            allCategories.length + categoriesToInsert.length >=
-              LIMITS.clauseCategoriesCount
-          ) {
-            continue;
-          }
-
-          const id = createSafeId<"clauseCategory">();
-          categoriesToInsert.push({ id, name: categoryName, organizationId });
-          categoryByName.set(key, { id, name: categoryName, parentId: null });
-          categoryAuditEvents.push({
-            action: AUDIT_ACTION.CREATE,
-            resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
-            resourceId: id,
-            changes: {
-              created: {
-                old: null,
-                new: { name: categoryName, parentId: null },
-              },
-            },
-            metadata: { source: "import" },
-          });
-        }
-
-        const variantErrors: string[] = [];
         const prepared = toProcess.map((item) => {
+          const { categoryName, categoryPath, title } = item;
+          // Older exports only identified a root by name. Never match a
+          // namesake in another branch or create a partial path at capacity.
+          const path = categoryPath ?? (categoryName ? [categoryName] : []);
+          let parentId: SafeId<"clauseCategory"> | null = null;
+          for (const [index, name] of path.entries()) {
+            const key = name.toLowerCase();
+            const branch: SafeId<"clauseCategory"> | null = parentId;
+            const matches: typeof allCategories = allCategories.filter(
+              (category) =>
+                category.parentId === branch &&
+                category.name.toLowerCase() === key,
+            );
+            if (matches.length > 1) {
+              importErrors.push(
+                `Clause "${title}": imported without a category because the path is ambiguous.`,
+              );
+              parentId = null;
+              break;
+            }
+            const existing = matches.at(0);
+            if (existing) {
+              parentId = existing.id;
+              continue;
+            }
+            if (
+              allCategories.length + path.length - index >
+              LIMITS.clauseCategoriesCount
+            ) {
+              importErrors.push(
+                `Clause "${title}": imported without a category because the category limit would be exceeded.`,
+              );
+              parentId = null;
+              break;
+            }
+            const id = createSafeId<"clauseCategory">();
+            const category = { id, name, parentId, organizationId };
+            categoriesToInsert.push(category);
+            allCategories.push(category);
+            categoryAuditEvents.push({
+              action: AUDIT_ACTION.CREATE,
+              resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
+              resourceId: id,
+              changes: { created: { old: null, new: { name, parentId } } },
+              metadata: { source: "import" },
+            });
+            parentId = id;
+          }
+          const categoryId = parentId;
           const clauseId = createSafeId<"clause">();
-          const categoryId = item.categoryName
-            ? (categoryByName.get(item.categoryName.toLowerCase())?.id ?? null)
-            : null;
           const allVariants = arrayOrEmpty(item.variants);
           const variants = allVariants.slice(0, LIMITS.clauseVariantsPerClause);
           if (allVariants.length > variants.length) {
-            variantErrors.push(
+            importErrors.push(
               `Clause "${item.title}": kept ${variants.length} of ${allVariants.length} variants (max ${LIMITS.clauseVariantsPerClause} per clause).`,
             );
           }
@@ -208,11 +219,10 @@ export const importHandler = async function* ({
               currentVersion: 1,
               createdBy: userId,
             },
-            variants: variants.map((variant, sortOrder) => ({
+            variants: variants.map((variant) => ({
               clauseId,
               label: variant.label,
               body: variant.body,
-              sortOrder,
             })),
             version: {
               id: createSafeId<"clauseVersion">(),
@@ -255,7 +265,7 @@ export const importHandler = async function* ({
         return Result.ok({
           created: prepared.length,
           skipped,
-          errors: variantErrors,
+          errors: importErrors,
           clauseWarnings,
         });
       }),
@@ -472,6 +482,7 @@ const config = {
     "reported as skipped instead of failing the import.",
   permissions: { clause: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: clauseAndCategoryRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "knowledge_library_admin",

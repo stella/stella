@@ -1,7 +1,12 @@
 import { Result } from "better-result";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import {
+  ENTITY_DELETE_MODE,
+  ENTITY_DELETE_MODES,
+  FOLDER_NOT_EMPTY_REFUSAL_CODE,
+} from "@stll/api-contract/entity-delete";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -69,6 +74,17 @@ const deleteEntitiesBodySchema = v.object({
     v.minLength(1),
     v.maxLength(LIMITS.entitiesPageSizeMax),
   ),
+  mode: v.optional(
+    v.pipe(
+      v.picklist(ENTITY_DELETE_MODES),
+      v.description(
+        "What happens to items inside the named folders: with_contents " +
+          "(default) deletes them too; only_if_empty deletes nothing and " +
+          "answers folder_not_empty while a named folder holds an item that " +
+          "is not itself named.",
+      ),
+    ),
+  ),
 });
 
 type DeleteEntitiesBodySchema = v.InferOutput<typeof deleteEntitiesBodySchema>;
@@ -100,26 +116,29 @@ export const deleteEntitiesHandler = async function* ({
         mode: "share",
       });
       await lockWorkspaceLifecycle(tx, workspaceId);
-      const deletionEntities = await tx
-        .select({ id: entities.id })
-        .from(entities)
-        .where(
-          and(
-            eq(entities.workspaceId, workspaceId),
-            sql`${entities.id} IN (
+      const named = inArray(entities.id, body.entityIds);
+      // This read precedes the row locks, so an item can still leave a folder
+      // after it. Only the named items may go in `only_if_empty` mode; what a
+      // folder holds by then is decided under the locks.
+      const selected =
+        body.mode === ENTITY_DELETE_MODE.onlyIfEmpty
+          ? named
+          : sql`${entities.id} IN (
               WITH RECURSIVE deletion_tree AS (
                 SELECT id FROM ${entities}
                 WHERE ${entities.workspaceId} = ${workspaceId}
-                  AND ${inArray(entities.id, body.entityIds)}
+                  AND ${named}
                 UNION
                 SELECT child.id FROM ${entities} child
                 INNER JOIN deletion_tree parent ON child.parent_id = parent.id
                 WHERE child.workspace_id = ${workspaceId}
               )
               SELECT id FROM deletion_tree
-            )`,
-          ),
-        );
+            )`;
+      const deletionEntities = await tx
+        .select({ id: entities.id })
+        .from(entities)
+        .where(and(eq(entities.workspaceId, workspaceId), selected));
       const deletionEntityIds = deletionEntities.map(({ id }) => id);
       const entityHolds = await requireNoHold({
         tx,
@@ -198,6 +217,33 @@ export const deleteEntitiesHandler = async function* ({
             message: "Entity not found",
           }),
         };
+      }
+      if (body.mode === ENTITY_DELETE_MODE.onlyIfEmpty) {
+        // Read after the row locks: filing an item in a folder takes a key
+        // share on the folder's row, so one that arrived first is visible here
+        // and a later one waits for this deletion.
+        const contents = await tx
+          .select({ id: entities.id })
+          .from(entities)
+          .where(
+            and(
+              eq(entities.workspaceId, workspaceId),
+              inArray(entities.parentId, body.entityIds),
+              notInArray(entities.id, body.entityIds),
+            ),
+          )
+          .limit(1);
+        if (contents.length > 0) {
+          return {
+            status: "rejected" as const,
+            error: new HandlerError({
+              status: 409,
+              code: FOLDER_NOT_EMPTY_REFUSAL_CODE,
+              message: "Folder is not empty",
+              hint: "Nothing was deleted. Leave the folder out, move its contents, or delete with mode with_contents.",
+            }),
+          };
+        }
       }
       if (lockedEntities.some(({ readOnly }) => readOnly)) {
         return {
@@ -432,7 +478,8 @@ const config = {
     "Permanently delete documents, folders, or tasks from one matter, together " +
     "with their versions, field values, and stored files. Refused while any of " +
     "them is read-only or has a document-processing run in flight; unlike " +
-    "entities.versions.delete this is a real delete, not a tombstone.",
+    "entities.versions.delete this is a real delete, not a tombstone. A folder " +
+    "takes everything inside it along; mode only_if_empty refuses instead.",
   permissions: { entity: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: entityFileRealtimeUpdates,

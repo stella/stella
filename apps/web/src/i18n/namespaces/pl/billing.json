@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Faktury zaliczkowe",
+      "changed": "Kwoty uległy zmianie. Sprawdź zaktualizowany raport przed pobraniem.",
+      "download": "Pobierz ZIP",
+      "fallback": "W razie braku daty sprzedaży stosowana jest data faktury.",
+      "large": "Raport jest za duży. Wyeksportuj każdą sprawę osobno.",
+      "noImport": "Bez importu księgowego",
+      "outstanding": "Pozostało do zapłaty za te dokumenty",
+      "received": "Otrzymane płatności",
+      "refunded": "Zwrócono",
+      "scope": "Wszystkie dostępne sprawy. Płatności i zwroty są rozliczane według własnych dat.",
+      "title": "Miesięczny eksport dla księgowości",
+      "unsupported": "Niektórych dokumentów nie można zaimportować w tym formacie. Pobierz plik bez importu księgowego."
+    },
     "addEntry": "Dodaj wpis",
     "amount": "Kwota",
     "amountMustBePositive": "Kwota musi być większa od zera",
@@ -145,6 +159,7 @@
       "issueFailed": "Szkic został zapisany, ale nie udało się wystawić faktury.",
       "issueInvoice": "Wystaw fakturę",
       "issuedTitle": "Faktura {number} wystawiona",
+      "issuedWithoutNumberTitle": "Faktura wystawiona",
       "lines": "Pozycje faktury",
       "loggedHours": "zapisano {hours} h",
       "noCharge": "Bez opłaty",
@@ -335,6 +350,7 @@
         "notDelivered": "Nie doręczono na {addresses}",
         "notOpened": "Jeszcze nie otwarto",
         "opened": "Otwarto {date}",
+        "outcomeUnknown": "Nie wiadomo, czy ta faktura została wysłana e-mailem. Zanim wyślesz ją ponownie, zapytaj odbiorców lub sprawdź historię wysyłki.",
         "recipients": "Odbiorcy",
         "recipientsHint": "Każdy adres w osobnym wierszu lub oddzielony przecinkiem, maksymalnie {max, number}.",
         "recipientsInvalid": "Sprawdź adresy e-mail.",
@@ -351,6 +367,8 @@
         "sentPartial": "Faktura wysłana, ale nie udało się jej doręczyć na adresy: {addresses}",
         "title": "Wyślij fakturę {number}"
       },
+      "statusOutOfDate": "Zmiana została zapisana, ale ta strona jest nieaktualna",
+      "statusUnconfirmed": "Nie udało się potwierdzić statusu faktury",
       "statuses": {
         "draft": "Wersja robocza",
         "finalized": "Zatwierdzona",
@@ -402,17 +420,21 @@
       "title": "Serie numeracji"
     },
     "quickEntry": {
+      "editWindowLimit": "Czas można rejestrować maksymalnie {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} wstecz (najwcześniejsza data: {date}). W sprawie wcześniejszych dat skontaktuj się z administratorem.",
       "entrySaved": "Wpis czasu zapisany",
       "expenseSaved": "Wydatek zapisany",
       "expenseTitle": "Dodaj wydatek",
       "futureDate": "Wybierz dzisiejszą lub wcześniejszą datę.",
       "invalidDate": "Wybierz prawidłową datę pracy.",
+      "lockedThroughLimit": "Czas jest zablokowany do {date} włącznie. Wybierz późniejszą datę.",
       "minimumUnit": "Czas jest zaokrąglany w górę do minimalnej jednostki rozliczeniowej.",
       "narrativeRequired": "Dodaj opis przed zapisaniem czasu.",
-      "outsideEditWindow": "Ta data wykracza poza termin edycji.",
+      "outsideEditWindow": "Ta data wykracza poza termin edycji. Poproś administratora o wprowadzenie zmiany.",
       "periodLocked": "Ten miesiąc jest zablokowany.",
       "positiveDurationRequired": "Wprowadź czas trwania większy od zera.",
       "rateReadFailed": "Przed zapisaniem spróbuj ponownie wczytać stawkę rozliczeniową.",
+      "recordedInLockedPeriod": "Ten miesiąc jest zablokowany. Poproś administratora o jego odblokowanie.",
+      "recordedOutsideWindow": "Ten wpis ma więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}, dlatego nie możesz go zmienić ani przenieść na inny dzień. Poproś o to administratora.",
       "saveAndAddExpense": "Zapisz i dodaj wydatek",
       "saveAndNew": "Zapisz i dodaj kolejny wpis",
       "viewDay": "Pokaż dzień"
@@ -448,13 +470,10 @@
       "override": "Nadpisz",
       "perHour": "/godz.",
       "rateCard": "Cennik",
-      "rateCardNoLongerAvailable": "Ten cennik jest już niedostępny. Wróć i wybierz inny cennik.",
       "rateCardSectionDescription": "Stawki dla spraw bez własnej tabeli stawek i kody rozliczeniowe dostępne w każdej sprawie.",
       "rateCards": "Cenniki",
       "rateCount": "{count, plural, one {# stawka} few {# stawki} many {# stawek} other {# stawki}}",
-      "rateEntries": "Wpisy stawek",
       "rateResolved": "Stawka ustalona",
-      "rateTableNoLongerAvailable": "Ta tabela stawek jest już niedostępna. Wróć i wybierz inną tabelę.",
       "rateTables": "Tabele stawek",
       "rates": "Stawki",
       "setAsDefault": "Ustaw jako domyślną",
@@ -464,6 +483,18 @@
         "organization": "Z cennika zespołu"
       },
       "tableNamePlaceholder": "np. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Anulować zapis zwrotu? Kwota będzie ponownie należna.",
+      "date": "Data zwrotu",
+      "empty": "Nie zarejestrowano zwrotów",
+      "record": "Zarejestruj zwrot",
+      "summary": "Zwrócono {amount}",
+      "title": "Zwroty",
+      "unavailable": "Sprawdź, czy data zwrotu nie jest wcześniejsza niż data wystawienia faktury korygującej, a kwota nie przekracza salda do zwrotu.",
+      "unconfirmed": "Sprawdź historię przed ponowną próbą. Zwrot mógł już zostać zarejestrowany.",
+      "void": "Anuluj zwrot",
+      "voidFirst": "Przed anulowaniem tej płatności anuluj powiązane zapisy zwrotów."
     },
     "revertToDraft": "Przywróć do wersji roboczej",
     "savedNarratives": {
@@ -543,9 +574,6 @@
       "privacyNote": "Widzisz je tylko Ty. Nic nie zostaje zapisane, dopóki nie zaakceptujesz sugestii.",
       "title": "Sugestie na podstawie Twojej aktywności",
       "unnamedRecord": "Wpis w sprawie"
-    },
-    "time": {
-      "selectEligibleWorkDate": "Wybierz datę pracy, dla której można dodać nowe wpisy czasu."
     },
     "timeEntry": {
       "checkRate": "Sprawdź stawkę godzinową i walutę."

@@ -64,7 +64,7 @@ import {
   LEGISLATION_WORKFLOW_REFERENCE_URI,
   legislationWorkflowToolNames,
 } from "@/api/mcp/legislation-workflow-reference";
-import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
+import { getServedMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
 import { surfaceToolVocabulary } from "@/api/mcp/surface-tool-mentions";
 import {
   buildFieldReference,
@@ -416,7 +416,10 @@ const isResourceServedInMode = ({
     if (!listed.has(name)) {
       return false;
     }
-    const tool = getStaticMcpToolDefinition(name, mode);
+    const tool = getServedMcpToolDefinition(name, {
+      mode,
+      session: context ?? {},
+    });
     return tool !== undefined && isFeatureEnabled(tool.feature);
   });
 };

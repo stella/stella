@@ -289,6 +289,8 @@ caller's. A row of exclusive options (filter tabs, view modes) is a
 **Focus ring.** Drawn outside the box with a gap by default;
 `focusRing="inside"` draws it within the box, for a target that fills
 an `overflow-hidden` container where an outside ring would be clipped.
+`focusRing="container"` draws none, for a target whose container shows
+the focus around everything it holds.
 
 ### One Name per Concept
 
@@ -361,11 +363,11 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `AlertDialogFooter`, `DialogFooter`, `SheetFooter` `variant`: `bare`, `default`
 - `AnimatedPreview`, `AnimatedPreviewMotion` `pace`: `beat`, `glance`, `read`
 - `AnimatedPreview` `playback`: `loop`, `once`
-- `Badge`, `ReviewDecisionActions`, `ReviewStatusBadge` `size`: `sm`, `xs`
+- `Badge`, `EntityActionsButton`, `ReviewDecisionActions`, `ReviewStatusBadge` `size`: `sm`, `xs`
 - `Badge` `tone`: `destructive`, `info`, `media`, `neutral`, `success`, `warning`
 - `BidiText`, `UserText` `as`: `bdi`, `div`, `p`, `span`
 - `BidiText`, `UserText` `direction`: `auto`, `ltr`, `rtl`
-- `Button` `focusRing`: `inside`, `outside`
+- `Button` `focusRing`: `container`, `inside`, `outside`
 - `Button`, `ButtonFace`, `ButtonTextRun` `layout`: `wrap`
 - `Button` `shape`: `box`, `round`
 - `Button`, `Toggle`, `ToggleGroup`, `ToggleGroupItem` `size`: `chip`, `default`, `icon`, `icon-2xs`, `icon-lg`, `icon-round`, `icon-sm`, `icon-xl`, `icon-xs`, `inline`, `inspector-row`, `lg`, `row`, `sm`, `touch`, `xl`, `xs`

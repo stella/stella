@@ -50,7 +50,7 @@ import type { readCaseLawCorpusStatusHandler } from "@/api/handlers/case-law/dec
 import {
   CITATION_POLARITY_SOURCES,
   CITATION_TREATMENTS,
-  CITED_PARTS,
+  SERVED_CITED_PARTS,
 } from "@/api/lib/case-law/citation-vocabulary";
 import {
   CENSUS_VERDICTS,
@@ -314,7 +314,7 @@ const citation = v.union([
     ...citationFields,
     evidenceIncompleteReason: v.null(),
     polarityEvidence,
-    citedPart: v.picklist(CITED_PARTS),
+    citedPart: v.picklist(SERVED_CITED_PARTS),
   }),
   v.object({
     ...citationFields,
@@ -451,6 +451,7 @@ const completenessReason = v.variant("type", [
       CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED,
       CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
       CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED,
+      CASE_LAW_COMPLETENESS_REASON.NOT_RECONCILED,
       CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT,
     ]),
   }),

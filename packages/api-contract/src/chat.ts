@@ -206,6 +206,8 @@ type ChatSendRequestBase = {
     /** Absent for a built-in skill, which has no row: `skillName` names it. */
     skillId?: SafeId<"agentSkill">;
     skillName: string;
+    /** `draft` reads the skill with its unpublished changes. */
+    state?: "draft" | "published";
   };
   activeStatute?: {
     documentId: SafeId<"legislationDocument">;

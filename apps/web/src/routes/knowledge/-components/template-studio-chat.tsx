@@ -28,6 +28,7 @@ import {
  *     registers the field in the Studio session.
  */
 import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
+import { CHAT_MEMBER_SEND_ACTION } from "@stll/api-contract/chat-send-intent";
 import type { HandlerExceptionScope } from "@stll/errors";
 import { executeFolioToolCall } from "@stll/folio-agents";
 import type {
@@ -91,10 +92,13 @@ import type {
   UnresolvedFolioAgentDocToolCallPart,
 } from "@/components/chat/chat-ui-tools";
 import { DockedChatStackProvider } from "@/components/chat/docked-chat-stack";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { isInputType } from "@/components/templates/template-field-manifest";
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "@/features/chat/chat-query-contract";
+import { THREAD_MESSAGE } from "@/features/chat/chat-question-reply";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -758,6 +762,7 @@ const TemplateStudioChatInner = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
 
   useLayoutSyncEffect(() => {
     const turn = studioTurns.get(chat) ?? { sent: null };
@@ -771,9 +776,11 @@ const TemplateStudioChatInner = ({
     messages,
     refreshAnswers,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     continuePausedTurn,
     resendLatestMessage,
+    sendDestinationOf,
     sendMessage,
     queue,
     stop,
@@ -792,6 +799,7 @@ const TemplateStudioChatInner = ({
     resolveSecretTarget,
     secretAvailabilityKey,
     handleAskUserSubmit,
+    messageAnswers,
     handleAskUserEditAndRerun,
     handleAlwaysAllow,
     handleApproveForRun,
@@ -847,7 +855,7 @@ const TemplateStudioChatInner = ({
       return;
     }
     activeScopedPresetTurnMessageIdRef.current = message.value.id;
-    await sendMessage(message.value, {
+    await sendMessage(message.value, THREAD_MESSAGE, {
       body: { toolScope: SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE },
     });
   });
@@ -891,8 +899,13 @@ const TemplateStudioChatInner = ({
     onScopedPresetSend({ text });
   };
 
+  const { placeholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    t("chat.editableFilePlaceholder", { title: fileName }),
+  );
   const editorController = useChatEditor({
-    placeholder: t("chat.editableFilePlaceholder", { title: fileName }),
+    placeholder,
     threadRef,
   });
 
@@ -1325,6 +1338,9 @@ const TemplateStudioChatInner = ({
     // so bail if the active thread moved rather than deliver the send
     // to a thread the user has already left.
     const submittingThreadId = chatThreadId;
+    // Read before the round-trip too: a question that opens meanwhile is not
+    // what the message was written for.
+    const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
     const sent = await Result.tryPromise(async () => {
       if (!(await ensureAIAvailable())) {
         return CHAT_SEND_KEPT;
@@ -1352,7 +1368,7 @@ const TemplateStudioChatInner = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      return await sendMessage(message.value);
+      return await sendMessage(message.value, destination);
     });
     if (Result.isError(sent)) {
       capturePromptSubmitError(sent.error, {
@@ -1374,7 +1390,9 @@ const TemplateStudioChatInner = ({
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -1393,7 +1411,9 @@ const TemplateStudioChatInner = ({
     }),
     [
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -1427,6 +1447,7 @@ const TemplateStudioChatInner = ({
               answerRewriteAvailability={
                 data.usedAnonymization ? "anonymized" : "available"
               }
+              threadAnonymization={threadAnonymization}
               error={error}
               isGenerating={isGenerating}
               messages={messages}

@@ -12,7 +12,13 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 import { DAY_IN_MS } from "@stll/time";
 
-import { invitation, member, organization, user } from "@/api/db/auth-schema";
+import {
+  invitation,
+  member,
+  organization,
+  organizationSsoPolicy,
+  user,
+} from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -474,6 +480,77 @@ describe("checkMemberAdmission", () => {
         expect(Result.isOk(admission)).toBe(true);
       }
       expect(await tryAddMember(tx, organizationId)).toBe("added");
+    });
+  });
+
+  test("invite-only seats apply without a usage bound, including invitations issued before a limit change", async () => {
+    await withRolledBackTx(async (tx) => {
+      const organizationId = await insertOrganization(tx, {
+        state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
+        entitlement: null,
+      });
+      const inviterId = await insertUser(tx);
+      await insertMember(tx, organizationId, inviterId);
+      await tx.insert(organizationSsoPolicy).values({
+        organizationId,
+        requirement: "optional",
+        seatLimit: 2,
+      });
+      const admit = async (kind: "invitation" | "membership") =>
+        await checkMemberAdmission(tx, { organizationId, kind });
+      expect(Result.isOk(await admit("invitation"))).toBe(true);
+      await tx.insert(invitation).values({
+        id: mintAuthProviderIdValue(),
+        organizationId,
+        email: `${Bun.randomUUIDv7()}@capacity.test`,
+        role: "member",
+        status: "pending",
+        expiresAt: PERIOD_END,
+        inviterId,
+      });
+      const extra = await admit("invitation");
+      expect(Result.isError(extra) && extra.error.code).toBe(
+        "seat_limit_reached",
+      );
+      expect(Result.isOk(await admit("membership"))).toBe(true);
+      await tx
+        .update(organizationSsoPolicy)
+        .set({ seatLimit: 1 })
+        .where(eq(organizationSsoPolicy.organizationId, organizationId));
+      const accept = await admit("membership");
+      expect(Result.isError(accept) && accept.error.code).toBe(
+        "seat_limit_reached",
+      );
+      expect(await tryAddMember(tx, organizationId)).toBe("refused");
+      await tx
+        .update(organizationSsoPolicy)
+        .set({ seatLimit: null })
+        .where(eq(organizationSsoPolicy.organizationId, organizationId));
+      expect(Result.isOk(await admit("membership"))).toBe(true);
+      expect(await tryAddMember(tx, organizationId)).toBe("added");
+    });
+  });
+
+  test("a larger seat limit leaves the tighter usage policy in force", async () => {
+    await withRolledBackTx(async (tx) => {
+      const organizationId = await insertOrganization(tx, {
+        state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
+        entitlement: { priceBasis: "flat", maxMembers: 1, seats: 1 },
+      });
+      await tx.insert(organizationSsoPolicy).values({
+        organizationId,
+        requirement: "optional",
+        seatLimit: 5,
+      });
+      await insertMember(tx, organizationId, await insertUser(tx));
+      const admission = await checkMemberAdmission(tx, {
+        organizationId,
+        kind: "membership",
+      });
+      expect(Result.isError(admission) && admission.error.code).toBe(
+        MEMBER_CAPACITY_REACHED_ERROR_CODE,
+      );
+      expect(await tryAddMember(tx, organizationId)).toBe("refused");
     });
   });
 

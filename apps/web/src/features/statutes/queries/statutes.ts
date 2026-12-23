@@ -18,10 +18,10 @@ import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
 import { DEFAULT_PUBLIC_LAW_PAGE_SIZE } from "@/components/public-law-table/public-law-pagination.logic";
 import type { PublicLawPageSize } from "@/components/public-law-table/public-law-pagination.logic";
 import type { StatuteWindowGap } from "@/features/statutes/statute-expression";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { ClientOperationError } from "@/lib/errors/client";
+import { captureQueryError } from "@/lib/errors/query-result";
 import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import {
   isPublicLawMiss,
@@ -516,7 +516,7 @@ const readStatuteVersionsFrom = async ({
   }
 
   if (pagesLeft <= 1) {
-    getAnalytics().captureError(
+    captureQueryError(
       new ClientOperationError({
         action: "statutes.versions-walk",
         message: "Statute version walk stopped at the page cap",

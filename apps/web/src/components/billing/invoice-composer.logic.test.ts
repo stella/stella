@@ -240,50 +240,99 @@ describe("VAT for the selected work", () => {
 });
 
 describe("submitComposedInvoice", () => {
+  const created = { id: "inv-1" };
+  const readFailure = new TypeError("read failed");
+  const refusal = new TypeError("refused");
+  type Finalize = Parameters<
+    typeof submitComposedInvoice<typeof created, string>
+  >[0]["finalize"];
+
   const submit = ({
-    issue,
-    readFails,
+    issue = true,
+    finalize = async () => ({ type: "applied_unread" }),
+    readFails = false,
   }: {
-    issue: boolean;
-    readFails: boolean;
+    issue?: boolean;
+    finalize?: Finalize;
+    readFails?: boolean;
   }) => {
     const calls: string[] = [];
     const result = submitComposedInvoice({
       issue,
       create: async () => {
         calls.push("create");
-        return { id: "inv-1" };
+        return created;
       },
       finalize: async (id) => {
         calls.push(`finalize:${id}`);
+        return await finalize(id);
       },
       read: async (id) => {
         calls.push(`read:${id}`);
         if (readFails) {
-          throw new Error("read failed");
+          throw readFailure;
         }
-        return `issued ${id}`;
+        return `invoice ${id}`;
       },
-      savedDraft: (created) => `draft ${created.id}`,
     });
     return { calls, result };
   };
 
   test("creates, issues and reads the invoice back", async () => {
-    const attempt = submit({ issue: true, readFails: false });
-    expect(await attempt.result).toBe("issued inv-1");
+    const attempt = submit({});
+    expect(await attempt.result).toEqual({
+      type: "issued",
+      created,
+      invoice: "invoice inv-1",
+    });
     expect(attempt.calls).toEqual(["create", "finalize:inv-1", "read:inv-1"]);
   });
 
-  test("a failed read after the draft was saved ends on that draft instead of failing", async () => {
-    const attempt = submit({ issue: true, readFails: true });
-    expect(await attempt.result).toBe("draft inv-1");
-    expect(attempt.calls).toEqual(["create", "finalize:inv-1", "read:inv-1"]);
+  test("an invoice the issue already read is not read again", async () => {
+    const attempt = submit({
+      finalize: async () => ({ type: "applied", invoice: "just read" }),
+    });
+    expect(await attempt.result).toEqual({
+      type: "issued",
+      created,
+      invoice: "just read",
+    });
+    expect(attempt.calls).toEqual(["create", "finalize:inv-1"]);
+  });
+
+  test("a failed read after a confirmed issue still ends as issued", async () => {
+    expect(await submit({ readFails: true }).result).toEqual({
+      type: "issued",
+      created,
+      invoice: null,
+    });
+  });
+
+  test("a refused, unapplied or unconfirmed issue each keeps its own outcome", async () => {
+    expect(
+      await submit({
+        finalize: async () => {
+          throw refusal;
+        },
+      }).result,
+    ).toEqual({ type: "refused", created, error: refusal });
+    expect(
+      await submit({
+        finalize: async () => ({ type: "not_applied", error: refusal }),
+      }).result,
+    ).toEqual({ type: "not_issued", created, error: refusal });
+    expect(
+      await submit({ finalize: async () => ({ type: "unconfirmed" }) }).result,
+    ).toEqual({ type: "unconfirmed", created });
   });
 
   test("saving a draft does not issue it", async () => {
-    const attempt = submit({ issue: false, readFails: false });
-    expect(await attempt.result).toBe("issued inv-1");
+    const attempt = submit({ issue: false });
+    expect(await attempt.result).toEqual({
+      type: "draft",
+      created,
+      invoice: "invoice inv-1",
+    });
     expect(attempt.calls).toEqual(["create", "read:inv-1"]);
   });
 });

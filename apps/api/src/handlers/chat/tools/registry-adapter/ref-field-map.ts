@@ -12,6 +12,7 @@ import {
   LEGAL_RESOLVE_PROJECTION,
   VERIFY_QUOTE_PROJECTION,
 } from "@/api/lib/chat/legal-verification-projections";
+import { SEARCH_MEMORY_PROJECTION } from "@/api/lib/chat/memory-result-projection";
 import type {
   ChatProjectionSchema,
   RegistryRefKind,
@@ -261,6 +262,11 @@ export const READ_TOOL_REF_FIELD_MAP = {
   // Chat reads a website's notes through its own tool beside the browser
   // tool (`browser-site-notes-tools.ts`), which carries the same name.
   read_site_notes: { chatProjectable: false },
+  search_memory: {
+    chatProjectable: true,
+    inputRefs: [],
+    projection: SEARCH_MEMORY_PROJECTION,
+  },
 
   // --- Matters / contacts / content -----------------------------------------
   list_matters: {

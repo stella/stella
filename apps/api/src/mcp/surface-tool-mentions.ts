@@ -4,7 +4,7 @@ import {
   type McpFeatureAccessContext,
 } from "@/api/mcp/feature-access";
 import {
-  listStaticMcpToolDefinitions,
+  listServedMcpToolDefinitions,
   REGISTERED_MCP_TOOL_NAMES,
 } from "@/api/mcp/static-tool-definitions";
 import {
@@ -20,7 +20,7 @@ const toVocabulary = (
 ): ToolVocabulary => ({
   registered: REGISTERED_MCP_TOOL_NAMES,
   listed: new Set(
-    listStaticMcpToolDefinitions(mode)
+    listServedMcpToolDefinitions({ mode, session: context ?? {} })
       .filter((definition) =>
         isMcpDescriptorFeatureEnabled({
           context,

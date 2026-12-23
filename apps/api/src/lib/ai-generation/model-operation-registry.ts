@@ -53,6 +53,7 @@ export const MODEL_OPERATION_MODULES = [
   "apps/api/src/lib/properties/column-prompt-suggestion.ts",
   "apps/api/src/lib/scheduler/tasks/memory-extractor.ts",
   "apps/api/src/lib/scouts/document-deadlines.ts",
+  "apps/api/src/lib/skill-blind-tests/model.ts",
   "apps/api/src/lib/structured-output-budget-probe.ts",
   "apps/api/src/lib/templates/suggest-template-fields.ts",
   "apps/api/src/lib/uploads/document-naming/document-naming.ts",

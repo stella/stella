@@ -20,6 +20,17 @@ import { fileURLToPath } from "node:url";
 
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
+import {
+  LIBRARY_PARSE_STATUSES,
+  LIBRARY_PUBLICATION_YEAR_MAX,
+  LIBRARY_PUBLICATION_YEAR_MIN,
+  LIBRARY_WORK_KINDS,
+} from "@stll/api-contract/library";
+import {
+  LIBRARY_IMPORT_MAX_FILES,
+  LIBRARY_MARKDOWN_MAX_MEGABYTES,
+} from "@stll/api-contract/library-markdown";
+import { LIBRARY_SOURCE_MIME_BY_EXTENSION } from "@stll/api-contract/library-source-files";
 import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import {
@@ -33,12 +44,14 @@ import {
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
 } from "@stll/api-contract/search";
+import { MCP_CONNECT_WEIGHT_DIRECTORY } from "@stll/scripts/src/generated-files";
 
+import { projectedDirectReadToolNames } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
 import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { ACCOUNT_ACCESS } from "@/api/lib/api-handlers";
 import { pickDefined } from "@/api/lib/pick-defined";
 import { SEARCH_STOPPED_HINT } from "@/api/lib/search/pagination-outcome-projection";
-import { connectToolWeights } from "@/api/mcp/connect-tool-weights";
+import { defaultConnectWeightShards } from "@/api/mcp/connect-tool-weights";
 import {
   MCP_ADVANCED_DISCOVERY_PATH,
   MCP_ADVANCED_HTTP_PATH,
@@ -61,6 +74,8 @@ import {
   type McpCliToolAnnotation,
   type McpToolDefinition,
 } from "@/api/mcp/tool-types";
+
+import { syncCapabilityShards } from "./lib/capability-shards";
 
 type StaticMcpToolDefinition = (typeof DEFAULT_MCP_TOOL_DEFINITIONS)[number];
 
@@ -165,15 +180,17 @@ process.stderr.write(
   `Wrote ${listings.length} tool listings to ${fileURLToPath(snapshotPath)}\n`,
 );
 
-const connectWeightPath = new URL(
-  "../mcp-connect-tool-weights.json",
-  import.meta.url,
+const connectWeightDirectory = fileURLToPath(
+  new URL(`../../../${MCP_CONNECT_WEIGHT_DIRECTORY}`, import.meta.url),
 );
-await Bun.write(
-  connectWeightPath,
-  `${JSON.stringify(connectToolWeights(listings), null, 2)}\n`,
+const connectWeightChanges = await syncCapabilityShards({
+  directory: connectWeightDirectory,
+  shards: defaultConnectWeightShards(),
+  mode: "write",
+});
+process.stderr.write(
+  `Wrote ${String(connectWeightChanges.length)} connect weight files in ${connectWeightDirectory}\n`,
 );
-process.stderr.write(`Wrote ${fileURLToPath(connectWeightPath)}\n`);
 
 const projectedChatPolicyKindEntries = new Map<
   string,
@@ -200,6 +217,10 @@ for (const tool of MODEL_VISIBLE_MCP_TOOL_DEFINITIONS) {
       ? "approve-once"
       : "grantable",
   );
+}
+// A projected read runs without asking and holds no third-party permit.
+for (const name of projectedDirectReadToolNames()) {
+  projectedChatPolicyKindEntries.set(name, "internal");
 }
 const projectedChatPolicyKinds: Record<string, "internal" | "mutation"> =
   Object.fromEntries(projectedChatPolicyKindEntries);
@@ -357,6 +378,13 @@ export const SEARCH_PAGE_REACH = ${JSON.stringify(SEARCH_PAGE_REACH, null, 2)} a
 export const SEARCH_PAGINATION_COMPLETE = ${JSON.stringify(SEARCH_PAGINATION_COMPLETE)} as const;
 export const SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE = ${JSON.stringify(SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE)} as const;
 export const SEARCH_STOPPED_HINT = ${JSON.stringify(SEARCH_STOPPED_HINT)} as const;
+export const LIBRARY_WORK_KINDS = ${JSON.stringify(LIBRARY_WORK_KINDS, null, 2)} as const;
+export const LIBRARY_PARSE_STATUSES = ${JSON.stringify(LIBRARY_PARSE_STATUSES, null, 2)} as const;
+export const LIBRARY_PUBLICATION_YEAR_MIN = ${LIBRARY_PUBLICATION_YEAR_MIN};
+export const LIBRARY_PUBLICATION_YEAR_MAX = ${LIBRARY_PUBLICATION_YEAR_MAX};
+export const LIBRARY_IMPORT_MAX_FILES = ${LIBRARY_IMPORT_MAX_FILES};
+export const LIBRARY_MARKDOWN_MAX_MEGABYTES = ${LIBRARY_MARKDOWN_MAX_MEGABYTES};
+export const LIBRARY_SOURCE_MIME_BY_EXTENSION = ${JSON.stringify(LIBRARY_SOURCE_MIME_BY_EXTENSION, null, 2)} as const;
 `,
 );
 process.stderr.write(`Wrote ${fileURLToPath(mcpContractOutputPath)}\n`);

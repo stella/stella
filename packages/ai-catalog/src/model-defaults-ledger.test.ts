@@ -132,7 +132,6 @@ const LEGACY_MODES = {
     chat: DEFAULT_OMIT,
     reasoning: {
       type: "anthropic-thinking",
-      thinking: { type: "adaptive" },
       temperaturePolicy: "omit",
     },
     pdf: DEFAULT_OMIT,
@@ -168,9 +167,9 @@ const SEED_ROLE_BY_TASK = {
 } as const satisfies Record<ModelTask, LegacyRole>;
 
 const FAST_REPLACEMENTS = {
-  anthropic: "claude-haiku-5-5",
+  anthropic: "claude-sonnet-5-6",
   bedrock: "us.anthropic.claude-haiku-5-5",
-  openrouter: "anthropic/claude-haiku-5.5",
+  openrouter: "anthropic/claude-sonnet-5.6",
 } as const;
 
 describe("roles without defaults of their own", () => {
@@ -223,6 +222,11 @@ const GENERATION_UPGRADES: Partial<
     reasoning: "gpt-6.2-sol",
     pdf: "gpt-6.2-sol",
   },
+  anthropic: {
+    chat: "claude-opus-5-6",
+    reasoning: "claude-opus-5-6",
+    pdf: "claude-opus-5-6",
+  },
   mistral: {
     chat: "mistral-large-4",
     reasoning: "mistral-large-4",
@@ -267,7 +271,7 @@ describe("task default migration", () => {
     );
   });
 
-  test("preserves the full old model and mode matrix except the three Haiku fast routes and adopted generations", () => {
+  test("preserves the full old model and mode matrix except the three Claude fast routes and adopted generations", () => {
     for (const task of MODEL_TASKS) {
       const role = SEED_ROLE_BY_TASK[task];
       for (const provider of AI_PROVIDERS) {
@@ -296,7 +300,15 @@ describe("task default migration", () => {
         ) {
           expect(entry.candidate.modelId).toBe(FAST_REPLACEMENTS[provider]);
           expect(entry.candidate.mode).toEqual(
-            provider === "openrouter" ? NONE_OMIT : DEFAULT_OMIT,
+            {
+              anthropic: {
+                type: "reasoning-effort",
+                effort: "low",
+                temperaturePolicy: "omit",
+              } as const,
+              bedrock: DEFAULT_OMIT,
+              openrouter: NONE_OMIT,
+            }[provider],
           );
           continue;
         }

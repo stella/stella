@@ -348,6 +348,11 @@ export const aggregateFences = () => {
       id: { id: createSafeId<"savedSearch">(), organizationId, userId },
       mode: "update",
     },
+    skillBuild: {
+      aggregate: "skillBuild",
+      id: { id: createSafeId<"skillBuild">(), organizationId, userId },
+      mode: "update",
+    },
   } as const satisfies FenceFixtures;
 };
 

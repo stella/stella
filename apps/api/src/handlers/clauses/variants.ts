@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -11,10 +11,18 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import { validateClauseBodyDirectives } from "@/api/lib/clauses/clause-directives";
 import { defaultVarcharSchema } from "@/api/lib/custom-schema";
-import { lockClauseVariantForEdit } from "@/api/lib/db/aggregate-lock";
+import {
+  lockClauseVariantForEdit,
+  lockClauseVariantsForMove,
+} from "@/api/lib/db/aggregate-lock";
 import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { pickDefined } from "@/api/lib/pick-defined";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
+import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 import { insertClauseVariants } from "./variant-insert";
 import { clauseVariantReadLimit } from "./variant-read";
@@ -29,6 +37,7 @@ export const createVariantBodySchema = v.object({
 export const updateVariantBodySchema = v.object({
   label: v.exactOptional(defaultVarcharSchema),
   body: v.exactOptional(clauseBodySchema),
+  /** The variant's new place among the clause's variants, counted from 0. */
   sortOrder: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(0))),
 });
 
@@ -56,6 +65,37 @@ const verifyClauseOwnership = async (
 };
 
 // ── List ────────────────────────────────────────────
+
+const CLAUSE_VARIANT_LIST_COLUMNS = {
+  id: true,
+  label: true,
+  body: true,
+  sortOrder: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+type ClauseVariantRow = typeof clauseVariants.$inferSelect;
+
+const UNPROJECTED_CLAUSE_VARIANT_COLUMNS = [
+  // The active organization and the clause in the request scope every row.
+  "organizationId",
+  "clauseId",
+] as const satisfies readonly (keyof ClauseVariantRow)[];
+
+type MissingClauseVariantColumn = UnprojectedColumns<
+  ClauseVariantRow,
+  typeof CLAUSE_VARIANT_LIST_COLUMNS,
+  (typeof UNPROJECTED_CLAUSE_VARIANT_COLUMNS)[number]
+>;
+type UnexpectedClauseVariantColumn = UnbackedProjectionKeys<
+  ClauseVariantRow,
+  typeof CLAUSE_VARIANT_LIST_COLUMNS,
+  (typeof UNPROJECTED_CLAUSE_VARIANT_COLUMNS)[number]
+>;
+
+true satisfies MissingClauseVariantColumn extends never ? true : never;
+true satisfies UnexpectedClauseVariantColumn extends never ? true : never;
 
 type ListVariantsProps = {
   safeDb: SafeDb;
@@ -96,14 +136,7 @@ export const listVariantsHandler = async function* ({
           clauseId: { eq: clauseId },
           organizationId: { eq: organizationId },
         },
-        columns: {
-          id: true,
-          label: true,
-          body: true,
-          sortOrder: true,
-          createdAt: true,
-          updatedAt: true,
-        },
+        columns: CLAUSE_VARIANT_LIST_COLUMNS,
         orderBy: { sortOrder: "asc", createdAt: "asc", id: "asc" },
         limit,
       });
@@ -159,6 +192,34 @@ export const createVariantHandler = async function* ({
 
 // ── Update ──────────────────────────────────────────
 
+type VariantPosition = Pick<
+  typeof clauseVariants.$inferSelect,
+  "id" | "sortOrder"
+>;
+
+type MoveVariantOptions = {
+  /** The clause's variants in the order they are listed. */
+  listed: readonly VariantPosition[];
+  variantId: SafeId<"clauseVariant">;
+  place: number;
+};
+
+/**
+ * Numbers a clause's variants by their place once the variant has moved, so
+ * variants that shared a position get one each. A place past the end is last.
+ */
+export const moveVariant = ({
+  listed,
+  variantId,
+  place,
+}: MoveVariantOptions) => {
+  const moved = listed.filter(({ id }) => id === variantId);
+  const others = listed.filter(({ id }) => id !== variantId);
+  return [...others.slice(0, place), ...moved, ...others.slice(place)].map(
+    ({ id, sortOrder }, index) => ({ id, old: sortOrder, new: index }),
+  );
+};
+
 type UpdateVariantProps = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
@@ -198,27 +259,72 @@ export const updateVariantHandler = async function* ({
 
   const updated = yield* Result.await(
     safeDb(async (tx) => {
-      const locked = await lockClauseVariantForEdit({
-        tx,
-        organizationId,
-        clauseId,
-        variantId,
-      });
-      const [existing] = locked.rows;
+      const { sortOrder: place } = body;
+      const locked =
+        place === undefined
+          ? await lockClauseVariantForEdit({
+              tx,
+              organizationId,
+              clauseId,
+              variantId,
+            })
+          : await lockClauseVariantsForMove({
+              tx,
+              organizationId,
+              clauseId,
+              limit: await clauseVariantReadLimit({
+                tx,
+                organizationId,
+                clauseId,
+              }),
+            });
+      const existing = locked.rows.find(({ id }) => id === variantId);
       if (!existing) {
         return null;
       }
 
+      const positions =
+        place === undefined
+          ? []
+          : moveVariant({ listed: locked.rows, variantId, place });
+      const position = positions.find(({ id }) => id === variantId);
+      const displaced = positions.filter(
+        (row) => row.id !== variantId && row.old !== row.new,
+      );
       const updates = {
-        ...pickDefined(body, ["label", "body", "sortOrder"]),
+        ...pickDefined(body, ["label", "body"]),
+        ...(position && { sortOrder: position.new }),
         updatedAt: new Date(),
       };
+      if (displaced.length > 0) {
+        await tx
+          .update(clauseVariants)
+          .set({
+            sortOrder: sqlCaseFragment({
+              branches: displaced.map(
+                (row) =>
+                  sql`when ${clauseVariants.id} = ${row.id} then ${row.new}::integer`,
+              ),
+              fallback: sql`${clauseVariants.sortOrder}`,
+            }),
+            updatedAt: updates.updatedAt,
+          })
+          .where(
+            locked.where(
+              inArray(
+                clauseVariants.id,
+                displaced.map(({ id }) => id),
+              ),
+            ),
+          );
+      }
       const [row] = await tx
         .update(clauseVariants)
         .set(updates)
         .where(
           locked.where(
             and(
+              eq(clauseVariants.id, variantId),
               eq(clauseVariants.organizationId, organizationId),
               eq(clauseVariants.clauseId, clauseId),
             ),
@@ -239,12 +345,21 @@ export const updateVariantHandler = async function* ({
       addFieldDiff(changes, "body", existing.body, updates.body);
       addFieldDiff(changes, "sortOrder", existing.sortOrder, updates.sortOrder);
 
-      await recordAuditEvent(tx, {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_VARIANT,
-        resourceId: variantId,
-        changes,
-      });
+      await recordAuditEvent(
+        tx,
+        [
+          { id: variantId, changes },
+          ...displaced.map(({ id, ...sortOrder }) => ({
+            id,
+            changes: { sortOrder },
+          })),
+        ].map((event) => ({
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_VARIANT,
+          resourceId: event.id,
+          changes: event.changes,
+        })),
+      );
 
       return row;
     }),
@@ -327,11 +442,19 @@ export const deleteVariantHandler = async function* ({
     );
     if (!parent) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Clause not found" }),
+        new HandlerError({
+          status: 404,
+          code: "clause_not_found",
+          message: "Clause not found",
+        }),
       );
     }
     return Result.err(
-      new HandlerError({ status: 404, message: "Variant not found" }),
+      new HandlerError({
+        status: 404,
+        code: "clause_variant_not_found",
+        message: "Variant not found",
+      }),
     );
   }
   return Result.ok({});

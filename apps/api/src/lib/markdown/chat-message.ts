@@ -14,7 +14,7 @@ import {
   toChatSourceScopeHref,
 } from "@stll/api-contract";
 import type { ChatSourceScope } from "@stll/api-contract";
-import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
+import { readMessageHtml } from "@stll/chat/html-to-markdown";
 import { load } from "@stll/html";
 
 import type { ChatMention, ChatMentionHref } from "@/api/lib/chat/references";
@@ -268,7 +268,7 @@ export type ChatMessageMarkdown = v.InferOutput<
 
 // Only this module mints the brand, from `normalizeChatMessageHtml`'s output.
 const chatMessageMarkdown = (markdown: string): ChatMessageMarkdown =>
-  v.parse(chatMessageMarkdownSchema, markdown.trim());
+  v.parse(chatMessageMarkdownSchema, markdown);
 
 export const normalizeChatMessageHtml = (
   html: string,
@@ -288,7 +288,7 @@ export const normalizeChatMessageHtml = (
     mentions,
     sourceScopes,
   } = replaceMentionsWithAnchors(sanitizedHtml, accessibleWorkspaceIds);
-  const text = chatMessageMarkdown(htmlToMarkdown(parsedHtml));
+  const text = chatMessageMarkdown(readMessageHtml(parsedHtml));
 
   return {
     mentions,

@@ -2,9 +2,9 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { pushEach } from "@stll/collections";
 
-import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { ClientOperationError } from "@/lib/errors/client";
+import { captureQueryError } from "@/lib/errors/query-result";
 import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import { unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
@@ -127,7 +127,7 @@ const walkProvisionHistory = async ({
     return { complete: true, items: collected };
   }
   if (pagesLeft <= 1) {
-    getAnalytics().captureError(
+    captureQueryError(
       new ClientOperationError({
         action: "statutes.provision-history-walk",
         message: "Provision history walk stopped at the page cap",

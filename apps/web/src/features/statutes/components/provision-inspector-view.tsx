@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { pickVersionAt } from "@stll/api-contract/statute-version";
 import type { AISuggestionPreset } from "@stll/folio-react";
+import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Maximize2Icon } from "@stll/ui/icons";
@@ -42,8 +43,14 @@ import type { ProvisionHistoryAnchor } from "@/features/statutes/components/prov
 import { ProvisionVersionContext } from "@/features/statutes/components/provision-version-context";
 import { ProvisionVersionMenu } from "@/features/statutes/components/provision-version-menu";
 import { ProvisionWording } from "@/features/statutes/components/provision-wording";
+import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteStatusDot } from "@/features/statutes/components/statute-validity-indicator";
 import type { ProvisionViewPayload } from "@/features/statutes/provision-inspector.logic";
+import {
+  placeInText,
+  wordingToday,
+} from "@/features/statutes/provision-reading";
+import type { StatuteTextVersion } from "@/features/statutes/provision-reading";
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import {
   statuteOptions,
@@ -63,6 +70,7 @@ import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
 import { queryView } from "@/lib/query-view.logic";
+import { provisionInText } from "@/lib/statutes/provision-link";
 import {
   formatValidityDate,
   formatValidityRange,
@@ -129,6 +137,11 @@ export const ProvisionInspectorView = ({
       documentId: next.id,
       versionCount: availableVersions.length,
       versionValidFrom: next.versionValidFrom,
+      // Another consolidation does not print the wording picked in this one.
+      wording:
+        payload.wording.type === "printed"
+          ? wordingToday(next.country)
+          : payload.wording,
     };
     updateView({ id: tab.id, label: tab.label, payload: nextPayload });
   };
@@ -227,7 +240,7 @@ export const ProvisionInspectorView = ({
                     aria-label={t("statutes.showInText")}
                     render={
                       <Link
-                        hash={payload.highlightAnchorId ?? payload.anchorId}
+                        {...provisionLocation(payload, statute)}
                         {...statuteTarget}
                       />
                     }
@@ -282,10 +295,17 @@ export const ProvisionInspectorView = ({
                 />
               )}
 
+              {/* Read off the wording's own record, so the notice stands with
+                  the text whether or not the version list has arrived. */}
+              {statute?.expressionKind === "promulgated" && (
+                <StatuteIneligibleVersionNotice version={statute} />
+              )}
+
               <ProvisionWording
                 anchorId={payload.anchorId}
                 documentId={payload.documentId}
                 highlightAnchorId={payload.highlightAnchorId}
+                wording={payload.wording}
               />
 
               <ProvisionCitingDecisions
@@ -346,6 +366,35 @@ export const ProvisionInspectorView = ({
         </FloatingZoomControls>
       </LegalReaderAIChat>
     </div>
+  );
+};
+
+/** Where the act's page opens the wording on screen. */
+const provisionLocation = (
+  { anchorId, highlightAnchorId, wording }: ProvisionViewPayload,
+  statute: (StatuteTextVersion & { documentAst: unknown }) | undefined,
+) => {
+  const ast =
+    statute === undefined ? null : parseDocumentAst(statute.documentAst);
+  return provisionInText(
+    statute === undefined || ast === null
+      ? {
+          anchorId:
+            wording.type === "printed"
+              ? wording.anchorId
+              : (highlightAnchorId ?? anchorId),
+          wordingDay: undefined,
+        }
+      : {
+          wordingDay: undefined,
+          ...placeInText({
+            anchorId,
+            highlightAnchorId,
+            blocks: ast.blocks,
+            version: statute,
+            wording,
+          }),
+        },
   );
 };
 

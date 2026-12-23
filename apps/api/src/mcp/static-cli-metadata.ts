@@ -282,6 +282,11 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       command: ["site-notes", "save"],
       scope: "knowledge_write",
     },
+    search_memory: {
+      command: ["memory", "search"],
+      excluded: true,
+      scope: "chat",
+    },
 
     search_across_matters: {
       command: ["search", "matters"],

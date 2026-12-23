@@ -39,7 +39,6 @@
       "createAuth.organizationPlugin.organizationHooks.beforeRemoveMember.removal.try#rootDb": 1,
       "createAuth.rawAuthAdapter#rootDb": 1,
       "createAuth.refuseBeyondMemberCapacity.admission#rootDb": 1,
-      "createAuth.refuseLastOwnerChange#rootDb": 1,
       "createAuth.requireAssignableMemberRole.actor#rootDb": 1,
       "createAuth.sessionLifetime.store#rootDb": 1,
       "getSessionAndMemberAuthorization.memberAuthorizationResult.authorization#rootDb": 1,

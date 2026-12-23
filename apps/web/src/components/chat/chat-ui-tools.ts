@@ -4,6 +4,7 @@ import type { ChatClientState } from "@tanstack/ai-client";
  * source of truth) and provides frontend-only helpers.
  */
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import {
@@ -12,10 +13,26 @@ import {
   isChatPastedTextPart,
   isHarnessChatToolCall,
 } from "@stll/api-contract/chat";
-import type { LocalRunQuestionPause } from "@stll/api-contract/chat-local-run-question";
+import { askUserInputSchema } from "@stll/api-contract/chat-ask-user";
+import {
+  asksForSecret,
+  CHAT_LOCAL_RUN_QUESTION_TOOL,
+  type LocalRunQuestionPause,
+  localRunQuestionSendWait,
+} from "@stll/api-contract/chat-local-run-question";
+import {
+  chatLocalRunRequestsOf,
+  openLocalRunRequestForMessage,
+} from "@stll/api-contract/chat-local-run-request";
 import type { LocalRunToolTitleKind } from "@stll/api-contract/chat-local-run-steps";
 import { isMemberAnsweredPart } from "@stll/api-contract/chat-member-wait";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_SEND_WAIT,
+  CHAT_TURN_STEERING,
+  type ChatSendWait,
+  type ChatTurnSteering,
+} from "@stll/api-contract/chat-send-intent";
 import {
   chatToolLabel,
   isKnownChatToolName,
@@ -161,6 +178,10 @@ export const SUGGEST_CHANGES_TOOL_NAME = FOLIO_AGENT_TOOL_NAMES.suggestChanges;
 // Bound to the backend's tool names, so a rename there fails here instead of
 // leaving the playbook queries silently stale after a chat save.
 const SAVE_PLAYBOOK_TOOL_NAME = "save_playbook" satisfies BuiltInChatToolName;
+
+const SKILL_BUILD_TOOL_NAME = "skill_build" satisfies BuiltInChatToolName;
+const SAVE_SKILL_PACKAGE_TOOL_NAME =
+  "save_skill_package" satisfies BuiltInChatToolName;
 
 type SuggestChangesOutput =
   ChatUITools[typeof SUGGEST_CHANGES_TOOL_NAME]["output"];
@@ -383,6 +404,7 @@ const RETIRED_REGISTRY_WRITE_SUMMARY_TOOL_NAMES = {
   "run-stella-query": false,
   save_template: true,
   "search-across-matters": false,
+  "search-memory": false,
   read_contact: false,
   read_content_across_matters: false,
 } as const satisfies Record<RetiredChatToolName, boolean>;
@@ -689,6 +711,20 @@ export const awaitsApprovalAnswer = (
       ),
   );
 
+/** Whether `messages` still wait on the member at the card of call
+ *  `toolCallId`, one of a suspended sub-agent run included. */
+export const awaitsCardAnswer = (
+  messages: readonly PersistedChatMessage[],
+  toolCallId: string,
+): boolean =>
+  findAwaitedAssistantMessage(
+    messages,
+    (part) =>
+      part.type === "tool-call" &&
+      part.id === toolCallId &&
+      isMemberAnsweredPart(part),
+  ) !== null;
+
 /** Whether `parts`, a suspended sub-agent run's included, hold a card only
  *  the member can answer (`isMemberAnsweredPart`). */
 export const hasUserAnswerablePart = (
@@ -768,6 +804,122 @@ export const openMemberWaitKeys = ({
       ? []
       : [`interrupt:${localRunQuestion.interruptId}`]),
   ];
+};
+
+/** Named, as its card finds it: a live call may not say who runs it yet. */
+const isLocalRunQuestionCall = (part: { type: string; name?: string }) =>
+  part.type === "tool-call" && part.name === CHAT_LOCAL_RUN_QUESTION_TOOL;
+
+const isAskUserInput = (input: unknown): input is AskUserInput =>
+  v.is(askUserInputSchema, input);
+
+/** The one question a typed message can answer, as the page holds it. */
+export type OpenChatQuestion =
+  | {
+      type: "ask-user";
+      toolCallId: string;
+      questions: AskUserInput["questions"];
+    }
+  | { type: "local-run"; pause: LocalRunQuestionPause };
+
+/** What a message typed now finds the turn waiting for (`ChatSendWait`). */
+export type OpenSendWait =
+  | { wait: typeof CHAT_SEND_WAIT.question; question: OpenChatQuestion }
+  | { wait: typeof CHAT_SEND_WAIT.questionSet; pause: LocalRunQuestionPause }
+  | {
+      wait: Exclude<
+        ChatSendWait,
+        typeof CHAT_SEND_WAIT.question | typeof CHAT_SEND_WAIT.questionSet
+      >;
+    };
+
+/** The question a message sent plainly now answers, if one is open: a set
+ *  of a local run only while the turn then takes the words mid-turn. */
+export const questionAnsweredBySend = (
+  waiting: OpenSendWait | null,
+  steering: ChatTurnSteering,
+): OpenChatQuestion | null => {
+  if (waiting?.wait === CHAT_SEND_WAIT.question) {
+    return waiting.question;
+  }
+  return waiting?.wait === CHAT_SEND_WAIT.questionSet &&
+    steering === CHAT_TURN_STEERING.steerable
+    ? { type: "local-run", pause: waiting.pause }
+    : null;
+};
+
+/**
+ * What the conversation waits on the member for, as the send routing reads
+ * it, or `null` when it waits on nothing: exactly when `openMemberWaitKeys`
+ * is empty. Two open cards leave no telling which one words answer, and
+ * another person's question is not the member's to answer (`actsOnTurnOf`).
+ */
+export const openSendWaitOf = ({
+  actsOnTurnOf,
+  localRunQuestion,
+  messages,
+}: {
+  /** Whether the turn a message belongs to is the member's own. */
+  actsOnTurnOf: (messageId: string) => boolean;
+  localRunQuestion: LocalRunQuestionPause | null;
+  messages: readonly PersistedChatMessage[];
+}): OpenSendWait | null => {
+  if (openMemberWaitKeys({ localRunQuestion, messages }).length === 0) {
+    return null;
+  }
+  const awaited = findAwaitedAssistantMessage(messages, isMemberAnsweredPart);
+  const waiting =
+    awaited === null
+      ? []
+      : withWaitingSubagentRunParts(awaited.parts).filter((part) =>
+          isMemberAnsweredPart(part),
+        );
+  const isOwnTurn = awaited === null || actsOnTurnOf(awaited.id);
+  const asked = openLocalRunRequestForMessage(
+    chatLocalRunRequestsOf(messages.at(-1)?.metadata),
+  )?.ask;
+  if (
+    isOwnTurn &&
+    ((localRunQuestion !== null && asksForSecret(localRunQuestion.questions)) ||
+      (asked?.kind === "question" && asksForSecret(asked.questions)))
+  ) {
+    return { wait: CHAT_SEND_WAIT.secretQuestion };
+  }
+  if (waiting.some((part) => isApprovalRequestPart(part))) {
+    return { wait: CHAT_SEND_WAIT.approval };
+  }
+  if (!isOwnTurn) {
+    return { wait: CHAT_SEND_WAIT.other };
+  }
+  // The question's own call waits beside the interrupt that carries it.
+  const cards = waiting.filter((part) => !isLocalRunQuestionCall(part));
+  if (localRunQuestion !== null) {
+    const wait = localRunQuestionSendWait(localRunQuestion.questions);
+    if (cards.length > 0) {
+      return { wait: CHAT_SEND_WAIT.other };
+    }
+    if (wait === CHAT_SEND_WAIT.question) {
+      return { wait, question: { type: "local-run", pause: localRunQuestion } };
+    }
+    return wait === CHAT_SEND_WAIT.questionSet
+      ? { wait, pause: localRunQuestion }
+      : { wait };
+  }
+  const [card] = cards;
+  return cards.length === 1 &&
+    card?.type === "tool-call" &&
+    card.name === "ask-user" &&
+    card.state === "input-complete" &&
+    isAskUserInput(card.input)
+    ? {
+        wait: CHAT_SEND_WAIT.question,
+        question: {
+          type: "ask-user",
+          toolCallId: card.id,
+          questions: card.input.questions,
+        },
+      }
+    : { wait: CHAT_SEND_WAIT.other };
 };
 
 /**
@@ -1469,6 +1621,80 @@ export const consumePlaybookSaveToolCalls = ({
   }
 
   return hasNewSaves ? { target } : null;
+};
+
+/**
+ * The skill the newest unhandled `save_skill_package` call wrote; null when no
+ * call this session has not handled wrote one. A refused save, or one whose
+ * name another skill holds, answers with another status and wrote nothing.
+ */
+export const consumeSkillSaveToolCalls = ({
+  handledToolCallIds,
+  messages,
+}: {
+  handledToolCallIds: Set<string>;
+  messages: readonly DocumentDeletionMessage[];
+}): string | null => {
+  let savedSkillId: string | null = null;
+  for (const message of messages) {
+    if (message.role !== "assistant") {
+      continue;
+    }
+    for (const part of message.parts) {
+      if (
+        !isJsonObject(part) ||
+        part["type"] !== "tool-call" ||
+        part["name"] !== SAVE_SKILL_PACKAGE_TOOL_NAME ||
+        part["state"] !== "complete" ||
+        typeof part["id"] !== "string" ||
+        handledToolCallIds.has(part["id"]) ||
+        !isJsonObject(part["output"]) ||
+        part["output"]["status"] !== "saved" ||
+        typeof part["output"]["skillId"] !== "string"
+      ) {
+        continue;
+      }
+      handledToolCallIds.add(part["id"]);
+      savedSkillId = part["output"]["skillId"];
+    }
+  }
+  return savedSkillId;
+};
+
+/**
+ * Whether a call this session has not handled changed the chat's skill build.
+ * A read or a refused write leaves the page's copy as it is.
+ */
+export const consumeSkillBuildToolCalls = ({
+  handledToolCallIds,
+  messages,
+}: {
+  handledToolCallIds: Set<string>;
+  messages: readonly DocumentDeletionMessage[];
+}): boolean => {
+  let changed = false;
+  for (const message of messages) {
+    if (message.role !== "assistant") {
+      continue;
+    }
+    for (const part of message.parts) {
+      if (
+        !isJsonObject(part) ||
+        part["type"] !== "tool-call" ||
+        part["name"] !== SKILL_BUILD_TOOL_NAME ||
+        part["state"] !== "complete" ||
+        typeof part["id"] !== "string" ||
+        handledToolCallIds.has(part["id"]) ||
+        !isJsonObject(part["output"]) ||
+        part["output"]["status"] !== "updated"
+      ) {
+        continue;
+      }
+      handledToolCallIds.add(part["id"]);
+      changed = true;
+    }
+  }
+  return changed;
 };
 
 /** The playbook a tool call saved, if it is a completed `save_playbook`

@@ -3,12 +3,14 @@ import { Result } from "better-result";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { billCreatedDraft } from "@/api/lib/billing/invoice-create-operation";
-import { resolveInvoicePrefill } from "@/api/lib/billing/invoice-prefill";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  invoiceLineVat,
+  resolveInvoicePrefill,
+} from "@/api/lib/billing/invoice-prefill";
 
 type AppendClientMatterOptions = Omit<
   Parameters<typeof billCreatedDraft>[1],
-  "auditAction" | "vat" | "flatFee" | "documentType" | "originalInvoiceId"
+  "auditAction" | "billing" | "documentType" | "originalInvoiceId"
 > & { supplyDate: string };
 
 /** All matters use the same invoice supply date, seller and client VAT decision. */
@@ -22,23 +24,14 @@ export const appendClientInvoiceMatter = async (
     sellerProfileId: options.body.sellerProfileId,
     supplyDate,
   });
-  if (prefill.vat.reason === "no_vat_rate") {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        message: "No VAT rate is in force on the invoice supply date",
-      }),
-    );
+  const vat = invoiceLineVat(prefill.vat);
+  if (vat.isErr()) {
+    return Result.err(vat.error);
   }
   return await billCreatedDraft(tx, {
     ...options,
     auditAction: AUDIT_ACTION.UPDATE,
-    flatFee: null,
-    vat: {
-      vatTreatment: prefill.vat.vatTreatment,
-      vatRateBps: prefill.vat.vatRateBps,
-      exemptionReason: null,
-    },
+    billing: { type: "work", vat: vat.value, flatFee: null },
     documentType: "invoice",
     originalInvoiceId: null,
   });

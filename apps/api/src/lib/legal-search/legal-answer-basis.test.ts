@@ -18,7 +18,12 @@ import { LEGAL_RESOLVE_PROJECTION } from "@/api/lib/chat/legal-verification-proj
 import { READ_STATUTE_PROVISIONS_PROJECTION } from "@/api/lib/chat/legislation-result-projections";
 import { legalNotFoundResponseSchema } from "@/api/lib/search/public-error-response";
 
-import { wordingBasis, wordingCheck, wordingMiss } from "./legal-answer-basis";
+import {
+  undeterminedWordingMessage,
+  wordingBasis,
+  wordingCheck,
+  wordingMiss,
+} from "./legal-answer-basis";
 import {
   PROVISION_READ_STATUSES,
   PROVISION_STATUS,
@@ -218,3 +223,41 @@ test("a fresh legal handler must state its evidence", () => {
     ).toHaveLength(1);
   }
 });
+
+const APRIL = "2027-04-01";
+test.each([
+  [
+    "a day another wording covers",
+    "before_first_wording",
+    [{ type: "from", date: APRIL }],
+    true,
+  ],
+  [
+    "an unmarked text beside a dated one",
+    "wording_date_unknown",
+    [
+      { type: null, date: null },
+      { type: "from", date: APRIL },
+    ],
+    true,
+  ],
+  [
+    "a change without its date",
+    "wording_date_unknown",
+    [
+      { type: "from", date: APRIL },
+      { type: "from", date: null },
+    ],
+    false,
+  ],
+] as const)(
+  "%s: the message suggests another day only where one can settle it",
+  (_, reason, printed, suggested) => {
+    const message = undeterminedWordingMessage({
+      day: "2027-03-31",
+      reason,
+      printed,
+    });
+    expect(message.includes("Pass as_of")).toBe(suggested);
+  },
+);

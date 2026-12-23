@@ -34,6 +34,10 @@ const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { organizationSettingsOptions } =
+  await import("@/lib/organization/settings-queries");
+const { citationCheckSettings } =
+  await import("@/__fixtures__/citation-check-settings");
 const { timeEntriesKeys, timeEntrySummaryOptions } =
   await import("@/lib/workspaces/queries/time-entries");
 const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
@@ -92,6 +96,7 @@ const draftEntry = (overrides: Partial<ClientEntry> = {}): ClientEntry =>
     workspaceName: LEASE_MATTER.name,
     workspaceReference: LEASE_MATTER.reference,
     dateWorked: MONDAY,
+    timezoneId: "UTC",
     durationMinutes: 30,
     billedMinutes: 30,
     narrative: "Review lease schedule",
@@ -552,7 +557,11 @@ const Harness = ({ initialDate }: { initialDate: string }) => {
   );
 };
 
-const mount = (initialDate = MONDAY, role: "owner" | "member" = "owner") => {
+const mount = (
+  initialDate = MONDAY,
+  role: "owner" | "member" = "owner",
+  timeLockedThroughMonth: string | null = null,
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -566,6 +575,13 @@ const mount = (initialDate = MONDAY, role: "owner" | "member" = "owner") => {
     },
   });
   client.setQueryData(roleOptions.queryKey, role);
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: ORGANIZATION_ID,
+      userId: USER_ID,
+    }).queryKey,
+    { ...citationCheckSettings("hidden"), timeLockedThroughMonth },
+  );
   const root = createRootRoute({
     component: () => <Harness initialDate={initialDate} />,
   });
@@ -670,11 +686,11 @@ const fillCreateEntry = async (dialog: HTMLElement) => {
         target: { value: "  Príprava žaloby – skúšobný spis  " },
       },
     );
-    fireEvent.click(
-      within(dialog).getByRole("checkbox", { name: messages.billing.billable }),
-    );
   });
 };
+
+const billableBox = (dialog: HTMLElement) =>
+  within(dialog).getByRole("checkbox", { name: messages.billing.billable });
 
 describe("my week", () => {
   test.each(replyCases)(
@@ -700,6 +716,7 @@ describe("my week", () => {
           within(dialog).queryByRole("button", { name: messages.common.save }),
         ).toBeNull();
         await pickCreateMatter(dialog);
+        expect(billableBox(dialog).getAttribute("aria-checked")).toBe("true");
         await fillCreateEntry(dialog);
         await act(async () => {
           submitCreateForm(dialog);
@@ -1061,6 +1078,41 @@ describe("my week", () => {
     await waitFor(async () => expect(await openedDay()).toContain("12"));
   });
 
+  test("a closed day takes no new time and says why", async () => {
+    const calls = serveWeek({
+      entries: [],
+      suggestions: [
+        { matter: SUPPLY_MATTER, date: MONDAY, items: [suggestion] },
+      ],
+    });
+    mount(MONDAY, "owner", MONDAY);
+    const accept = await screen.findByRole("button", { name: acceptLabel });
+    const logTime = screen.getByRole("button", {
+      name: messages.common.logTime,
+    });
+    const edit = screen.getByRole("button", {
+      name: `${messages.common.edit}: ${THREAD_TITLE}`,
+    });
+    for (const action of [accept, logTime, edit]) {
+      expect(action.getAttribute("aria-disabled")).toBe("true");
+      const reasonId = (action.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .at(-1);
+      expect(
+        document.querySelector(`[id="${reasonId ?? ""}"]`)?.textContent,
+      ).toStartWith("Time is locked through ");
+      await act(async () => {
+        fireEvent.click(action);
+      });
+    }
+    expect(screen.queryByRole("dialog") === null).toBe(true);
+    expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+    const dismiss = screen.getByRole("button", {
+      name: `${messages.common.dismiss}: ${THREAD_TITLE}`,
+    });
+    expect(dismiss.getAttribute("aria-disabled")).toBeNull();
+  });
+
   test.each(replyCases)(
     "accepting a suggestion logs it in its matter, removes it and updates the totals (reply %j)",
     async ({ reply }) => {
@@ -1162,12 +1214,42 @@ describe("my week", () => {
     expect(patch?.path).toMatch(
       new RegExp(`^/time-entries/${LEASE_MATTER.id}/?$`, "u"),
     );
-    // Changing only the duration keeps the narrative's stored language.
-    expect(patch?.body).toMatchObject({
+    // Only the changed field is sent, so nothing saved elsewhere is undone.
+    expect(patch?.body).toEqual({
       id: toSafeId<"timeEntry">("entry-1"),
+      timezoneId: "UTC",
       durationMinutes: 45,
-      narrativeLanguage: "cs",
     });
+  });
+
+  test("editing a non-billable entry keeps it non-billable", async () => {
+    const entries = [draftEntry({ billable: false })];
+    const calls = serveWeek({ entries, suggestions: [] });
+    mount();
+    const edit = await screen.findByRole("button", {
+      name: `${messages.common.edit}: Review lease schedule`,
+    });
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(billableBox(dialog).getAttribute("aria-checked")).toBe("false");
+    await act(async () => {
+      fireEvent.change(
+        within(dialog).getByLabelText(messages.billing.minutes),
+        { target: { value: "45" } },
+      );
+    });
+    await act(async () => {
+      submitCreateForm(dialog);
+    });
+    expect(
+      await screen.findByText(weekTotalsText("45 min", "0 min")),
+    ).toBeTruthy();
+    expect(
+      calls.find(({ method }) => method === "PATCH")?.body,
+    ).not.toHaveProperty("billable");
+    expect(entries.at(0)?.billable).toBe(false);
   });
 
   test.each(moveCases)(
@@ -1298,7 +1380,7 @@ describe("my week", () => {
     },
   );
 
-  test("saving a draft in its own matter sends no move", async () => {
+  test("saving an unchanged draft closes the dialog and sends nothing", async () => {
     const calls = serveWeek({ entries: [draftEntry()], suggestions: [] });
     mount();
 
@@ -1315,11 +1397,10 @@ describe("my week", () => {
       );
     });
 
-    await waitFor(() => {
-      expect(calls.some(({ method }) => method === "PATCH")).toBe(true);
-    });
-    const patch = calls.find(({ method }) => method === "PATCH");
-    expect(patch?.body).not.toHaveProperty("moveToWorkspaceId");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    expect(calls.some(({ method }) => method === "PATCH")).toBe(false);
   });
 
   test.each([

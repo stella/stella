@@ -1,4 +1,4 @@
-import { panic, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 /**
  * Generates `packages/ai-catalog/src/capabilities.gen.ts` — the
  * per-model document-input, image-input, reasoning-effort, temperature policy and
@@ -50,8 +50,10 @@ import type {
   ReasoningEffort,
   TemperaturePolicy,
 } from "@stll/ai-catalog";
+import { Temporal } from "@stll/time";
 
 import {
+  ISO_DATE_PATTERN,
   parseOpenRouterReasoningDefaults,
   parseUpstreamCapabilities,
   resolveTemperaturePolicy,
@@ -116,6 +118,8 @@ export type CapabilityRow = {
   efforts: readonly ReasoningEffort[] | null;
   /** The most output tokens one response may carry. */
   outputTokens: number;
+  /** The day the provider released the model, or null when unpublished. */
+  releaseDate: string | null;
   temperaturePolicy: TemperaturePolicy;
   overrideReason: string | null;
 };
@@ -127,6 +131,14 @@ export type BuildCapabilityRowsOptions = {
   /** `${modelsDevKey}:${modelId}` → upstream capability metadata. */
   upstream: ReadonlyMap<string, UpstreamCapabilities>;
 };
+
+/** Some records name only a month; without a real calendar day, no date. */
+const releaseDayOf = (releaseDate: string | null): string | null =>
+  releaseDate !== null &&
+  ISO_DATE_PATTERN.test(releaseDate) &&
+  Result.try(() => Temporal.PlainDate.from(releaseDate)).isOk()
+    ? releaseDate
+    : null;
 
 /**
  * Resolve every offered BYOK model to a capability row, in catalog
@@ -185,6 +197,7 @@ export const buildCapabilityRows = ({
           provider,
           efforts: override.reasoningEfforts,
           outputTokens: override.outputTokens,
+          releaseDate: null,
           temperaturePolicy:
             override.temperatureSupported &&
             providerAcceptsSamplingField(provider, "temperature")
@@ -295,6 +308,7 @@ export const buildCapabilityRows = ({
         provider,
         efforts,
         outputTokens: record.outputTokens,
+        releaseDate: releaseDayOf(record.releaseDate),
         temperaturePolicy: resolveTemperaturePolicy({
           modelId,
           provider,
@@ -325,6 +339,10 @@ export const renderCapabilitiesModule = (rows: CapabilityRow[]): string => {
         : `  // override: ${row.overrideReason}\n`;
     return `${comment}  "${row.modelId}": ${renderEfforts(row.efforts)},`;
   });
+  const releaseDateLines = rows.map(
+    (row) =>
+      `  "${row.modelId}": ${row.releaseDate === null ? "null" : `"${row.releaseDate}"`},`,
+  );
   const temperaturePolicyLines = rows.map(
     (row) => `  "${row.modelId}": "${row.temperaturePolicy}",`,
   );
@@ -441,6 +459,15 @@ ${temperaturePolicyLines.join("\n")}
 export const MODEL_OUTPUT_TOKEN_LIMITS = {
 ${outputTokenLines.join("\n")}
 } as const satisfies Record<OfferedBYOKModelId, number>;
+
+/**
+ * The day each offered model was released (models.dev \`release_date\`), or
+ * null when no exact day is published. Consumers must go through
+ * \`getModelReleaseDate\`.
+ */
+export const MODEL_RELEASE_DATES = {
+${releaseDateLines.join("\n")}
+} as const satisfies Record<OfferedBYOKModelId, string | null>;
 `;
 };
 

@@ -113,7 +113,7 @@ export const checkDecisionTextCompletion = (
   current: DecisionTextCompletionSnapshot | undefined,
 ): DecisionTextCompletionCheck => {
   if (current === undefined) {
-    return { type: "incomplete", reason: "not_published" };
+    return { type: "incomplete", reason: "not_served" };
   }
   if (current.textIncompleteReason !== null) {
     return { type: "incomplete", reason: current.textIncompleteReason };

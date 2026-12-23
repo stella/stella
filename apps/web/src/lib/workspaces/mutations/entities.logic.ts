@@ -11,10 +11,7 @@ import {
 import { shouldRetryAPIRequest } from "@/lib/errors/api";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
-import {
-  entitiesKeys,
-  isEntityCollectionQueryKey,
-} from "@/lib/workspaces/queries/entities.logic";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { taskKeys } from "@/lib/workspaces/queries/tasks.logic";
 
 type InvalidateDeletedEntityQueriesOptions = {
@@ -29,16 +26,7 @@ export const invalidateDeletedEntityQueries = async ({
   entityIds,
 }: InvalidateDeletedEntityQueriesOptions): Promise<void> => {
   await Promise.all([
-    queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(workspaceId),
-      predicate: ({ queryKey }) => isEntityCollectionQueryKey(queryKey),
-    }),
-    ...entityIds.map(
-      async (entityId) =>
-        await queryClient.invalidateQueries({
-          queryKey: entitiesKeys.detail(workspaceId, entityId),
-        }),
-    ),
+    invalidateChangedEntities({ queryClient, workspaceId, entityIds }),
     queryClient.invalidateQueries({
       queryKey: taskKeys.all(workspaceId),
     }),

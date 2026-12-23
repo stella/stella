@@ -28,6 +28,7 @@ const CHAT_THREAD_INSERTS = {
   "src/handlers/chat/threads/write-settings.ts#0": "before_first_message",
   "src/handlers/chat/file-thread-shared.ts#0": "before_first_message",
   "src/handlers/chat/template-thread-shared.ts#0": "before_first_message",
+  "src/lib/skill-builds/store.ts#0": "before_first_message",
   "src/handlers/chat/fork/create.ts#0": "with_history",
   "src/handlers/search/ai.ts#0": "with_history",
 } as const satisfies Record<

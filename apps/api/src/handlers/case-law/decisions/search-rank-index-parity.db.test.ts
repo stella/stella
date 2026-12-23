@@ -321,6 +321,7 @@ const scoreSequence = (seed: number) => {
 const rank = async (
   candidates: { id: string; score: number }[],
   indexed: boolean,
+  window: "capped" | "ordinary" = "capped",
 ) =>
   await rehydrateCaseLawCandidates({
     body: { country: "CZE", query: "index parity" },
@@ -328,6 +329,7 @@ const rank = async (
     caseLawDb,
     courtWeights: courtWeightMapFromSeed(),
     generation: GENERATION,
+    carryGroups: window === "capped",
     indexed: indexed ? { appliedProjections, servable: new Map() } : undefined,
   });
 
@@ -482,6 +484,88 @@ test("the servable read looks the stated instance up for a scoped court's rows o
   });
 });
 
+test("ordinary pages need no work read until two published keys coincide", async () => {
+  const db = drizzle({ client });
+  const first = ids.at(0) ?? panic("Missing short decision");
+  const second = ids.at(1) ?? panic("Missing multiple-passage decision");
+  const candidates = [first, second].map((id, index) => ({
+    id,
+    score: 1 - index / 2,
+  }));
+  const before = reads;
+  const alone = await rank(candidates, true, "ordinary");
+  expect(alone.ranked.map((hit) => hit.id)).toEqual([first, second]);
+  expect(reads - before).toBe(1);
+
+  // The passages still say unshared. A common published key takes precedence,
+  // but these are two Czech judgments of different courts.
+  const key = FIXTURES.at(0)?.group ?? panic("Missing first key");
+  const original = FIXTURES.at(1)?.group ?? panic("Missing second key");
+  await db
+    .update(caseLawDecisions)
+    .set({ languageGroupKey: key })
+    .where(eq(caseLawDecisions.id, second));
+  try {
+    const start = reads;
+    expect(
+      (await rank(candidates, true, "ordinary")).ranked.map((hit) => hit.id),
+    ).toEqual([first, second]);
+    expect(reads - start).toBe(2);
+  } finally {
+    await db
+      .update(caseLawDecisions)
+      .set({ languageGroupKey: original })
+      .where(eq(caseLawDecisions.id, second));
+  }
+});
+
+test.each(["cs", "en"])(
+  "a capped window excludes a later passage and only its actual versions (sibling language %s)",
+  async (language) => {
+    const db = drizzle({ client });
+    const recurring = ids.at(1) ?? panic("Missing multiple-passage decision");
+    const sibling = ids.at(0) ?? panic("Missing sibling");
+    const original = FIXTURES.at(0) ?? panic("Missing sibling fixture");
+    const key = FIXTURES.at(1)?.group ?? panic("Missing recurring key");
+    // The recurring copy still reports an unshared group when the sibling arrives.
+    await db
+      .update(caseLawDecisions)
+      .set({ languageGroupKey: key, language })
+      .where(eq(caseLawDecisions.id, sibling));
+    try {
+      const window = async (
+        hits: string[],
+        excludedGroups: readonly string[],
+      ) =>
+        await rehydrateCaseLawCandidates({
+          body: { country: "CZE", query: "index parity" },
+          candidates: hits.map((id, index) => ({ id, score: 1 - index / 2 })),
+          caseLawDb,
+          courtWeights: courtWeightMapFromSeed(),
+          generation: GENERATION,
+          indexed: { appliedProjections, servable: new Map() },
+          carryGroups: true,
+          excludedGroups: new Set(excludedGroups),
+        });
+      const first = await window([recurring], []);
+      expect(first.ranked.map((hit) => hit.id)).toEqual([recurring]);
+      expect(first.groups).toHaveLength(1);
+      const next = await window([sibling, recurring], first.groups);
+      expect(next.ranked.map((hit) => hit.id)).toEqual(
+        language === "cs" ? [sibling] : [],
+      );
+    } finally {
+      await db
+        .update(caseLawDecisions)
+        .set({
+          languageGroupKey: original.group,
+          language: original.language ?? "cs",
+        })
+        .where(eq(caseLawDecisions.id, sibling));
+    }
+  },
+);
+
 test("a hit without a well-formed signal set is excluded, not ranked on a guess", async () => {
   const first = ids[0] ?? panic("Fixture ids missing");
   const second = ids[1] ?? panic("Fixture ids missing");
@@ -546,6 +630,7 @@ test("an indexed ranking stands only on the copy Postgres records as applied", a
       caseLawDb,
       courtWeights: courtWeightMapFromSeed(),
       generation: GENERATION,
+      carryGroups: false,
       indexed: { appliedProjections, servable },
     });
     const database = await rank(candidates, false);
@@ -570,6 +655,7 @@ test("an indexed ranking stands only on the copy Postgres records as applied", a
       caseLawDb,
       courtWeights: courtWeightMapFromSeed(),
       generation: GENERATION,
+      carryGroups: false,
       indexed: { appliedProjections, servable },
     });
     expect(reads).toBe(readsBefore);

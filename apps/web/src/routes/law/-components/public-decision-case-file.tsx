@@ -18,9 +18,9 @@ import {
 } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { parseDecisionDate } from "@/features/case-law/citation-format";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import { useFormatter } from "@/i18n/formatting-context";
+import { parseDecisionDate } from "@/lib/decision-date";
 import {
   caseFileNextPageHref,
   isCurrentCaseFileDocument,
@@ -29,7 +29,7 @@ import {
 type CaseFileSwitcherProps = {
   caseFile: PublicCaseLawDecision["caseFile"] & {
     /** The open decision, checked in the list with its translations. */
-    current: Pick<PublicCaseLawDecision, "id" | "languageGroupKey">;
+    current: Pick<PublicCaseLawDecision, "id" | "languageAlternates">;
   };
   caseNumber: string;
 };

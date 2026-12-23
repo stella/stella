@@ -1,7 +1,7 @@
 import type { RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import type { StoreApi } from "zustand";
 
-import type { TaskStatus } from "@stll/api-contract";
+import type { SkillState, TaskStatus } from "@stll/api-contract";
 
 import type { ComposerSource } from "@/components/chat-editor-source";
 import type { PastedTextAttrs } from "@/components/chat-pasted-text-extension";
@@ -81,6 +81,8 @@ export type ChatTab = {
         skillName: string;
         /** The title a person reads (`useSkillLabel`); absent on older tabs. */
         skillDisplayName?: string | undefined;
+        /** `draft` runs the skill with its unpublished changes. */
+        state?: SkillState | undefined;
       }
     | undefined;
 };
@@ -154,7 +156,8 @@ export const parseSkillResourceSource = (
 };
 
 type SkillResourceTabFields = {
-  updatedAt?: string | undefined;
+  /** Names the copy of the skill `content` was read from. */
+  copyVersion?: string | undefined;
   type: "skill-resource";
   id: SkillResourceTabId;
   label: string;
@@ -179,6 +182,8 @@ type SkillResourceTabSource =
       skillId: string;
       /** The title a person reads, when it was known. */
       skillDisplayName?: string | undefined;
+      /** `draft` when the tab shows an editor the unpublished changes. */
+      state?: SkillState | undefined;
     };
 
 export type SkillResourceTab = SkillResourceTabFields & SkillResourceTabSource;
@@ -243,6 +248,12 @@ export type InspectorTabsState = {
   flashSeq: number;
   minimized: boolean;
   reviveSuggestion: InspectorTab | null;
+  /**
+   * Whose saved tabs this store restored and keeps saving, as
+   * `inspectorScopeKey` names them. Null while it is attached to no member:
+   * a visitor's inspector, or a member's before their saved state is in.
+   */
+  attachedScopeKey: string | null;
 };
 
 type InspectorCommandState = {
@@ -251,6 +262,9 @@ type InspectorCommandState = {
     sequence: number;
   } | null;
   pendingRenameTabId: string | null;
+  /** The chat tab whose composer takes the caret once it can: the person just
+   *  opened or selected that tab, and has not moved on since. */
+  pendingComposerFocus: { tabId: string; sequence: number } | null;
   pendingBlockScroll: {
     tabId: string;
     blockId: string;
@@ -378,7 +392,11 @@ type InspectorPaneIntent =
 /**
  * Whether an opener takes the inspector's focus. Every opener says which:
  * - `claim`: the tab is what the user asked for (a click, or a navigation
- *   whose point is this tab), so it becomes the active tab.
+ *   whose point is this tab), so it becomes the active tab, and a chat's
+ *   composer takes the caret.
+ * - `reveal`: a page puts the tab it works with in front while mounting, on a
+ *   reload too. The tab becomes the active one, but nobody asked for it just
+ *   now, so the caret stays where it is.
  * - `ifIdle`: a page opens it on its own while mounting. The tab joins the
  *   rail but becomes active only when no tab is, so it never takes the
  *   place of what the user had open; a narrow inspector has no rail to go
@@ -386,6 +404,7 @@ type InspectorPaneIntent =
  */
 export const INSPECTOR_FOCUS_INTENT = {
   claim: "claim",
+  reveal: "reveal",
   ifIdle: "if-idle",
 } as const;
 
@@ -438,7 +457,7 @@ type InspectorTabsActions = {
   updateSkillResourceTabContent: (
     tabId: SkillResourceTabId,
     content: string,
-    updatedAt?: string,
+    copyVersion?: string,
     replacement?: { skillId: string },
   ) => void;
   openChat: (args: {
@@ -514,6 +533,11 @@ type InspectorCommandActions = {
   clearDesktopOpenAttention: (sequence: number) => void;
   requestRename: (id: string) => void;
   clearRenameRequest: () => void;
+  requestComposerFocus: (tabId: string) => void;
+  clearComposerFocus: (sequence: number) => void;
+  /** Drops a composer request whose tab is no longer the one on screen, so
+   *  it cannot move the caret when that tab next comes to the front. */
+  retainComposerFocusFor: (visibleTabId: string | null) => void;
   requestDocxEdit: (tabId: string) => void;
   clearDocxEditRequest: () => void;
   requestFileChatDraft: (request: {

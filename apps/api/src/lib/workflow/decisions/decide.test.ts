@@ -23,6 +23,7 @@ import {
   noul,
 } from "@/api/lib/workflow/decisions/system-one";
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { failingDecisionGenerator } from "@/api/tests/helpers/decision-generator";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
@@ -338,6 +339,7 @@ test("the real generation runtime receives sanitized state and the canonical dec
     question: signedQuestion,
     client: null,
     generation: {
+      completion: cloudOnlyCompletionDeps(),
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -399,6 +401,7 @@ test("a generative runtime deadline stays a typed undecided result without cance
     client: null,
     abortSignal: controller.signal,
     generation: {
+      completion: cloudOnlyCompletionDeps(),
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -540,6 +543,7 @@ test("choice generation sends a closed probability schema through the real runti
     question: kindQuestion,
     client: null,
     generation: {
+      completion: cloudOnlyCompletionDeps(),
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -576,6 +580,7 @@ test("a decision model that fails to resolve ends its request failed once", asyn
     client: null,
     abortSignal: new AbortController().signal,
     generation: {
+      completion: cloudOnlyCompletionDeps(),
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -622,6 +627,7 @@ test("the generation deadline bounds a stalled resolver without aborting the cal
     client: null,
     abortSignal: controller.signal,
     generation: {
+      completion: cloudOnlyCompletionDeps(),
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -716,6 +722,7 @@ test.each(["success", "failed-middle", "stalled-middle"])(
       questions,
       client: null,
       generation: {
+        completion: cloudOnlyCompletionDeps(),
         task: "classify",
         dataClass: "customer",
         userId: null,
@@ -1330,6 +1337,7 @@ test("a question that cannot fit the provider budget fails without dispatching",
     }),
     client: null,
     generation: {
+      completion: cloudOnlyCompletionDeps(),
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -1398,6 +1406,7 @@ test("a question over the provider budget fails alone while the others are asked
     },
     client: null,
     generation: {
+      completion: cloudOnlyCompletionDeps(),
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -1428,4 +1437,35 @@ test("a question over the provider budget fails alone while the others are asked
     source: "generative",
     reason: "failed",
   });
+});
+
+test("a cloud-only decision runs only under its own backlog entry", async () => {
+  const organizationId = toSafeId<"organization">("decision-backlog");
+  const refusal = await rejectionOf(
+    decide({
+      id: "test.borrowed-entry",
+      dataClass: "customer",
+      orgAIConfig: null,
+      state,
+      question: signedQuestion,
+      client: null,
+      generation: {
+        completion: "template.condition",
+        task: "classify",
+        dataClass: "customer",
+        userId: null,
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        organizationId,
+        admission: testModelAdmission(organizationId),
+        tenantWorkspaceIds: [],
+        serviceTier: "standard",
+        caching: { enabled: false, reason: "org-disabled" },
+        prompt: "Read the contract.",
+      },
+    }),
+  );
+  expect(String(refusal)).toContain(
+    'Decision "test.borrowed-entry" runs as "template.condition"',
+  );
 });
