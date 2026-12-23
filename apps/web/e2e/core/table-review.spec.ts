@@ -84,14 +84,11 @@ test(
     await openSavedView(page, "Table", ready);
 
     await page
-      .getByRole("columnheader", { name: COLUMN_NAME })
-      .or(page.getByRole("button", { name: COLUMN_NAME }))
+      .getByRole("button", { name: COLUMN_NAME, exact: true })
       .first()
       .click(ready);
     await page
-      .getByRole("menuitem", { name: "Run column (this page)" })
-      .or(page.getByRole("button", { name: "Run column (this page)" }))
-      .first()
+      .getByRole("button", { name: "Run column (this page)", exact: true })
       .click(ready);
 
     // Interruption: leave the table while the background table job runs.
@@ -124,25 +121,12 @@ test(
 
     // Rerun the AI column; the manually corrected cell must survive.
     await page
-      .getByRole("columnheader", { name: COLUMN_NAME })
-      .or(page.getByRole("button", { name: COLUMN_NAME }))
+      .getByRole("button", { name: COLUMN_NAME, exact: true })
       .first()
       .click(ready);
     await page
-      .getByRole("menuitem", { name: "Rerun column (this page)" })
-      .or(page.getByRole("button", { name: "Rerun column (this page)" }))
-      .first()
+      .getByRole("button", { name: "Rerun column (this page)", exact: true })
       .click(ready);
-
-    const confirmDialog = page
-      .getByRole("alertdialog")
-      .or(page.getByRole("dialog"));
-    if (await confirmDialog.isVisible()) {
-      await confirmDialog
-        .getByRole("button", { name: /Rerun|Confirm|Run/iu })
-        .first()
-        .click(ready);
-    }
 
     await expect
       .poll(async () => {

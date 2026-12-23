@@ -52,9 +52,10 @@ test(
       waitUntil: "commit",
     });
     await page
-      .getByRole("tab", { name: /Proposals/u })
-      .or(page.getByRole("button", { name: /Proposals/u }))
-      .first()
+      .getByRole("button", { name: "Actions", exact: true })
+      .click(ready);
+    await page
+      .getByRole("menuitem", { name: "Proposals", exact: true })
       .click(ready);
     await page.getByText(PROPOSAL_SUMMARY, { exact: true }).click(ready);
 

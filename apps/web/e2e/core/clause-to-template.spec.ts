@@ -119,9 +119,8 @@ test(
       name: "Save as new version",
       exact: true,
     });
-    if (await saveVersion.isEnabled()) {
-      await saveVersion.click(ready);
-    }
+    await expect(saveVersion).toBeEnabled(ready);
+    await saveVersion.click(ready);
 
     await expect
       .poll(async () => {
@@ -145,7 +144,10 @@ test(
     await expect(driftTrigger).toBeHidden(ready);
 
     await page.reload({ waitUntil: "commit" });
-    await expect(driftTrigger).toHaveCount(0, ready);
+    await expect(
+      page.getByTestId("folio-editor").locator("[data-page-number]").first(),
+    ).toBeVisible(ready);
+    await expect(driftTrigger).toHaveCount(0);
     const { links } = await apiGet<
       ApiOk<"v1/templates/:templateId/clauses", "get">
     >(request, `/templates/${template.id}/clauses`);

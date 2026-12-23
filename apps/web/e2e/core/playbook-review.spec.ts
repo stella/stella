@@ -198,20 +198,15 @@ test(
       reloadedPane.getByText("Every finding here has been decided."),
     ).toBeVisible(ready);
 
-    // Interruption: open basis change, cancel back without changing, then rerun.
-    const changeBasis = reloadedPane.getByRole("button", {
-      name: "Change review basis",
-      exact: true,
-    });
-    await changeBasis.click(ready);
-    const cancelButton = reloadedPane.getByRole("button", {
-      name: "Cancel",
-      exact: true,
-    });
-    if (await cancelButton.isVisible()) {
-      await cancelButton.click(ready);
-      await changeBasis.click(ready);
-    }
+    // Interruption: start another review setup, then rerun against the same playbook.
+    await reloadedPane
+      .getByRole("button", {
+        name: "Run another review",
+        exact: true,
+      })
+      .first()
+      .click(ready);
+    await reloadedPane.getByText(PLAYBOOK_NAME, { exact: true }).click(ready);
 
     const secondRunId = await startReviewRun(reloadedPane);
     expect(secondRunId).not.toBe(firstRunId);

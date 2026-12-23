@@ -123,7 +123,12 @@ test(
         }),
       ).toBeVisible(ready);
       await colleague.reload({ waitUntil: "commit" });
-      await expect(colleague.getByText(QUESTION)).toHaveCount(0, ready);
+      await expect(
+        colleague.getByRole("status").filter({
+          hasText: "This chat is no longer shared with you.",
+        }),
+      ).toBeVisible(ready);
+      await expect(colleague.getByText(QUESTION)).toHaveCount(0);
       expect(
         await apiStatus(member.api, `/chat/threads/${threadId}/messages`),
       ).toBeGreaterThanOrEqual(400);

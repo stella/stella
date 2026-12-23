@@ -18,15 +18,13 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     try {
       await page.goto("/settings/account/memory", { waitUntil: "commit" });
-      const input = page.getByPlaceholder(
-        "Add a note for the assistant to remember…",
-      );
+      const input = page.getByRole("textbox", {
+        name: "Add a note for the assistant to remember…",
+        exact: true,
+      });
       await expect(input).toBeVisible(ready);
       await input.fill(MEMORY_NOTE);
-      await page
-        .getByRole("button", { name: /Save|Add/u })
-        .first()
-        .click(ready);
+      await page.getByRole("button", { name: "Add", exact: true }).click(ready);
       await expect(page.getByText(MEMORY_NOTE, { exact: true })).toBeVisible(
         ready,
       );
@@ -55,22 +53,25 @@ test(
 
       // Delete the memory.
       await page.goto("/settings/account/memory", { waitUntil: "commit" });
+      await expect(page.getByText(MEMORY_NOTE, { exact: true })).toBeVisible(
+        ready,
+      );
       const memoryRow = page
-        .locator("li, [role='listitem'], article")
+        .locator('[data-slot="item-row"], li, [role="listitem"]')
         .filter({ hasText: MEMORY_NOTE })
         .first();
-      await expect(memoryRow).toBeVisible(ready);
       await memoryRow
-        .getByRole("button", { name: /Delete/u })
-        .first()
+        .getByRole("button", { name: "Delete", exact: true })
         .click(ready);
-      const confirmDialog = page
-        .getByRole("alertdialog")
-        .or(page.getByRole("dialog"));
+      const confirmDialog = page.getByRole("alertdialog", {
+        name: "Delete memory?",
+      });
       await expect(confirmDialog).toBeVisible(ready);
       await confirmDialog
-        .getByRole("button", { name: /Delete/u })
-        .last()
+        .getByRole("textbox", { name: "Type Delete to confirm" })
+        .fill("Delete");
+      await confirmDialog
+        .getByRole("button", { name: "Delete", exact: true })
         .click(ready);
       await expect(page.getByText(MEMORY_NOTE, { exact: true })).toHaveCount(
         0,
@@ -78,10 +79,8 @@ test(
       );
 
       await page.reload({ waitUntil: "commit" });
-      await expect(page.getByText(MEMORY_NOTE, { exact: true })).toHaveCount(
-        0,
-        ready,
-      );
+      await expect(input).toBeVisible(ready);
+      await expect(page.getByText(MEMORY_NOTE, { exact: true })).toHaveCount(0);
       const afterDelete = await apiGet<MemoriesList>(request, "/memories");
       expect(
         afterDelete.items.some(({ content }) => content === MEMORY_NOTE),

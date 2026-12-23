@@ -55,9 +55,7 @@ test(
       waitUntil: "commit",
     });
     await page
-      .getByRole("combobox", { name: "Choose a workflow" })
-      .or(page.getByText("Choose a workflow", { exact: true }))
-      .first()
+      .getByRole("combobox", { name: "Choose a workflow", exact: true })
       .click(ready);
     await page.getByRole("option", { name: FLOW_NAME }).click(ready);
 
