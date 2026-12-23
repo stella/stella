@@ -52,13 +52,14 @@ test(
       page.getByRole("heading", { level: 1, name: TOOL_HEADING }),
     ).toBeVisible(ready);
 
-    // Verify the download affordance is rendered with a real archive link.
+    // Verify the download affordance is rendered with a real GitHub archive link.
     const downloadLink = page.getByRole("link", {
-      name: /^(Download|Download from GitHub)$/u,
+      name: "Download upstream archive",
+      exact: true,
     });
     await expect(downloadLink).toBeVisible(ready);
     const href = await downloadLink.getAttribute("href");
-    expect(href).toBeTruthy();
+    expect(href).toMatch(/^https:\/\/github\.com\//u);
 
     // Reload the tool page directly and confirm it renders the same content signed out.
     await page.reload({ waitUntil: "commit" });

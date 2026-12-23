@@ -219,9 +219,15 @@ test(
         accessToken: readOnly.accessToken,
         id: 1,
         name: "list_tasks",
-        args: { matterId: matter.id },
+        args: { matter_id: matter.id },
       });
       expect(readTasksResponse.status()).toBe(200);
+      const readTasksBody = v.parse(
+        mcpToolResultSchema,
+        await readTasksResponse.json(),
+      );
+      expect(readTasksBody.error).toBeUndefined();
+      expect(readTasksBody.result?.isError).not.toBe(true);
       const readOnlyWriteResponse = await callMcp({
         accessToken: readOnly.accessToken,
         id: 2,
@@ -298,8 +304,9 @@ test(
       await expect(confirmDialog).toBeHidden(ready);
       await expect(appRow).toHaveCount(0, ready);
 
-      // Reload connections page and independently verify revocation via API and MCP refusal.
+      // Reload connections page, wait for the list to render, and verify revocation.
       await page.reload({ waitUntil: "commit" });
+      await expect(page.getByText(readOnlyName)).toBeVisible(ready);
       await expect(page.getByText(fullClientName)).toHaveCount(0);
 
       const remaining = await apiGet<OAuthConnections>(
@@ -316,7 +323,7 @@ test(
         accessToken: fullClient.accessToken,
         id: 4,
         name: "list_tasks",
-        args: { matterId: matter.id },
+        args: { matter_id: matter.id },
       });
       expect(revokedMcpResponse.status()).toBe(401);
     } finally {

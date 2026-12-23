@@ -120,15 +120,12 @@ test(
       .getByRole("button", { name: "Comment", exact: true })
       .click(ready);
     const commentBox = page.getByRole("textbox", {
-      name: "Comment text",
+      name: "Comment",
       exact: true,
     });
     await expect(commentBox).toBeVisible(ready);
     await commentBox.fill(COMMENT_BODY);
-    await page
-      .getByRole("button", { name: /^(Save|Post|Comment)$/u })
-      .last()
-      .click(ready);
+    await page.getByRole("button", { name: "Save", exact: true }).click(ready);
     await expect(page.getByText(COMMENT_BODY)).toBeVisible(ready);
 
     // Reload and verify the annotation persisted both on screen and through the API.
@@ -158,7 +155,7 @@ test(
     await expect(columnDialog).toBeVisible(ready);
     await columnDialog.getByRole("textbox").first().fill(RESEARCH_QUESTION);
     await columnDialog
-      .getByRole("button", { name: "Create column", exact: true })
+      .getByRole("button", { name: "Add columns", exact: true })
       .click(ready);
     await expect(columnDialog).toBeHidden(ready);
 
@@ -174,13 +171,14 @@ test(
       .getByRole("button", { name: "Run column (this page)", exact: true })
       .click(ready);
     const confirmDialog = page.getByRole("alertdialog");
-    if (await confirmDialog.isVisible()) {
-      await confirmDialog
-        .getByRole("button", { name: /^(Run|Confirm)/u })
-        .click(ready);
-    }
+    await expect(confirmDialog).toBeVisible(ready);
+    await confirmDialog
+      .getByRole("button", { name: "Answer now", exact: true })
+      .click(ready);
+    await expect(confirmDialog).toBeHidden(ready);
 
-    // Wait for the background AI cell job to complete and verify via independent lookup.
+    // Wait for the background AI cell job to complete, then verify the answer on screen and after reload.
+    let answeredText = "";
     await expect
       .poll(async () => {
         const answers = await apiPost<ResearchAnswers>(
@@ -188,14 +186,23 @@ test(
           "/case/research/answers/lookup",
           { decisionIds: [decisionId] },
         );
-        return answers.items.some(
+        const match = answers.items.find(
           (answer) =>
             answer.decisionId === decisionId && answer.state === "answered",
         );
+        if (match?.answer?.type === "text" && match.answer.value.length > 0) {
+          answeredText = match.answer.value;
+          return true;
+        }
+        return false;
       }, ready)
       .toBe(true);
+    await expect(page.getByText(answeredText)).toBeVisible(ready);
+    await page.reload({ waitUntil: "commit" });
+    await expect(columnHeader).toBeVisible(ready);
+    await expect(page.getByText(answeredText)).toBeVisible(ready);
 
-    // Link the decision to the matter with an idempotent replay (simulating a lost reply).
+    // Matter links currently have no screen; exercise the write and idempotent replay via API.
     const idempotencyKey = randomUUID();
     const linkRequest = async () =>
       await request.post(
