@@ -1,5 +1,7 @@
 use crate::logging::best_effort;
-use crate::unanswered_upload::{UnansweredUpload, UploadInFlight, UploadsInFlight};
+use crate::unanswered_upload::{
+  NotKept, UnansweredUpload, UploadCopy, UploadsInFlight,
+};
 use futures_util::{StreamExt, future::join_all};
 use notify::{
   Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
@@ -122,6 +124,7 @@ struct DesktopSession {
   last_observed_file: Option<FileFingerprint>,
   changed_during_remote_save: bool,
   checkpoint_in_flight: bool,
+  upload_copy: Option<UploadCopy>,
   finalize_in_flight: bool,
   pending_remote_close: Option<(uuid::Uuid, String)>,
   local_open_seen: bool,
@@ -194,10 +197,18 @@ struct SyncCheckpointInput {
   fingerprint: FileFingerprint,
   last_local_sha: String,
   pending_finalize: bool,
-  upload: UploadInFlight,
+  upload: UnansweredUpload,
 }
 
 impl DesktopSession {
+  /// The save under the current token whose answer has not arrived, if any.
+  fn unanswered_upload(&mut self, uploads: &mut UploadsInFlight) -> UnansweredUpload {
+    self
+      .upload_copy
+      .get_or_insert_with(|| uploads.track(Path::new(&self.file_path)))
+      .under(&self.session_token)
+  }
+
   fn to_persisted(&self) -> PersistedDesktopSession {
     PersistedDesktopSession {
       editor_state: self.editor_state,
@@ -1254,6 +1265,7 @@ impl SessionManager {
         last_observed_file: None,
         changed_during_remote_save: false,
         checkpoint_in_flight: false,
+        upload_copy: None,
         finalize_in_flight: false,
         pending_remote_close: None,
         local_open_seen: false,
@@ -1411,6 +1423,7 @@ impl SessionManager {
         session.file_type = file_type;
         session.file_name = managed_file_name;
         session.file_path = file_path;
+        session.upload_copy = None;
         session.last_checkpoint_at = remote.last_checkpoint_at.clone();
         session.last_error = None;
         session.editor_state = EditorState::Unknown;
@@ -1516,6 +1529,7 @@ impl SessionManager {
       workspace_id: request.workspace_id,
       changed_during_remote_save: false,
       checkpoint_in_flight: false,
+      upload_copy: None,
       finalize_in_flight: false,
       pending_remote_close: None,
       local_open_seen: false,
@@ -1866,10 +1880,11 @@ impl SessionManager {
     probed_token: &str,
     message: &str,
   ) -> bool {
-    if let Some(session) = self.sessions.get(session_id)
+    if let Some(session) = self.sessions.get_mut(session_id)
       && (session.session_token != probed_token
         || session.checkpoint_in_flight
-        || UnansweredUpload::beside(Path::new(&session.file_path), probed_token)
+        || session
+          .unanswered_upload(&mut self.uploads_in_flight)
           .is_waiting()
           .await)
     {
@@ -2065,12 +2080,10 @@ impl SessionManager {
       && (session.last_checkpoint_sha.as_deref()
         == Some(session.last_local_sha.as_str())
         || (session.last_checkpoint_sha.is_none() && !session.pending_finalize))
-      && !UnansweredUpload::beside(
-        Path::new(&session.file_path),
-        &session.session_token,
-      )
-      .is_waiting()
-      .await
+      && !session
+        .unanswered_upload(&mut self.uploads_in_flight)
+        .is_waiting()
+        .await
     {
       return None;
     }
@@ -2088,9 +2101,7 @@ impl SessionManager {
       fingerprint,
       last_local_sha: session.last_local_sha.clone(),
       pending_finalize: session.pending_finalize,
-      upload: self
-        .uploads_in_flight
-        .begin(Path::new(&session.file_path), &session.session_token),
+      upload: session.unanswered_upload(&mut self.uploads_in_flight),
     })
   }
 
@@ -2112,7 +2123,8 @@ impl SessionManager {
     // Later edits may replace it. Only the current generation gets here, so an
     // earlier attempt never removes a newer one's copy.
     if matches!(result, CheckpointResult::Refused(_)) {
-      UnansweredUpload::beside(Path::new(&session.file_path), &session.session_token)
+      session
+        .unanswered_upload(&mut self.uploads_in_flight)
         .discard()
         .await;
     }
@@ -2156,10 +2168,7 @@ impl SessionManager {
         };
 
         // Apply rotated token from server
-        let answered = UnansweredUpload::beside(
-          Path::new(&session.file_path),
-          &session.session_token,
-        );
+        let answered = session.unanswered_upload(&mut self.uploads_in_flight);
         let token_stored = match rotated_token {
           Some(ref new_token) => {
             session.session_token = new_token.clone();
@@ -2236,14 +2245,14 @@ impl SessionManager {
     file_system: &dyn SessionFileSystem,
     input: &SyncCheckpointInput,
   ) -> CheckpointResult {
-    let resent = match input.upload.copy.read().await {
+    let resent = match input.upload.read().await {
       Ok(bytes) => bytes,
       Err(e) => {
         return CheckpointResult::Error(format!("Failed to read the last upload: {e}"));
       }
     };
     let resends = resent.is_some();
-    let file_bytes = match resent {
+    let mut file_bytes = match resent {
       Some(bytes) => bytes,
       None => match file_system.read(Path::new(&input.file_path)).await {
         Ok(bytes) => bytes,
@@ -2263,9 +2272,24 @@ impl SessionManager {
       }
       // Without the copy the save still goes ahead; only a lost reply would
       // then need the document to stay as it was sent.
-      if let Err(error) = input.upload.keep(&file_bytes).await {
-        tracing::warn!(%error, "failed to keep a copy of the upload");
-      }
+      file_bytes = match input.upload.keep(file_bytes).await {
+        Ok(bytes) => bytes,
+        Err(NotKept {
+          bytes: Some(bytes),
+          message,
+        }) => {
+          tracing::warn!(error = %message, "failed to keep a copy of the upload");
+          bytes
+        }
+        Err(NotKept {
+          bytes: None,
+          message,
+        }) => {
+          return CheckpointResult::Error(format!(
+            "Failed to keep the upload: {message}"
+          ));
+        }
+      };
     }
 
     let form = reqwest::multipart::Form::new()
@@ -2365,7 +2389,7 @@ impl SessionManager {
 
   async fn prepare_finalize(&mut self, session_id: &str) -> Option<FinalizeInput> {
     let (file_path, checkpoint_sha, unanswered) = {
-      let session = match self.sessions.get(session_id) {
+      let session = match self.sessions.get_mut(session_id) {
         Some(s)
           if !s.checkpoint_in_flight
             && !s.finalize_in_flight
@@ -2382,8 +2406,7 @@ impl SessionManager {
         return None;
       }
 
-      let unanswered =
-        UnansweredUpload::beside(Path::new(&session.file_path), &session.session_token);
+      let unanswered = session.unanswered_upload(&mut self.uploads_in_flight);
       (session.file_path.clone(), checkpoint_sha, unanswered)
     };
 
@@ -3759,6 +3782,7 @@ mod tests {
       last_observed_file: None,
       changed_during_remote_save: false,
       checkpoint_in_flight: false,
+      upload_copy: None,
       finalize_in_flight: false,
       pending_remote_close: None,
       local_open_seen: false,
@@ -4906,7 +4930,8 @@ mod tests {
             .lock()
             .unwrap()
             .push((part("sessionToken"), part("file").into_bytes()));
-          match answers.lock().unwrap().next().expect("an expected upload") {
+          let answer = answers.lock().unwrap().next();
+          match answer.expect("an expected upload") {
             Some((status, answer)) => (
               axum::http::StatusCode::from_u16(status).unwrap(),
               axum::Json(answer),
@@ -4927,15 +4952,15 @@ mod tests {
     (base_url, sent, server)
   }
 
-  fn stored_answer(rotated: &str) -> Option<(u16, serde_json::Value)> {
-    Some((
+  fn stored_answer(rotated: &str) -> (u16, serde_json::Value) {
+    (
       200,
       serde_json::json!({
         "checkpointedAt": "2026-01-01T00:00:00Z",
         "noop": true,
         "rotatedSessionToken": rotated,
       }),
-    ))
+    )
   }
 
   async fn start_lost_upload(
@@ -4960,11 +4985,18 @@ mod tests {
     input
   }
 
+  /// What an app that has just started would find.
+  async fn waits_on_disk(input: &SyncCheckpointInput) -> bool {
+    UnansweredUpload::beside(Path::new(&input.file_path), &input.session_token)
+      .is_waiting()
+      .await
+  }
+
   #[tokio::test]
   async fn an_upload_with_a_lost_reply_is_sent_again_before_newer_edits() {
     let (manager, fs, _) = idle_test_manager();
     let (base_url, sent, server) =
-      upload_server(vec![None, stored_answer("recovered")]).await;
+      upload_server(vec![None, Some(stored_answer("recovered"))]).await;
     let input = start_lost_upload(&manager, &fs, base_url).await;
     fs.put(&input.file_path, b"second edit", 3);
 
@@ -5003,7 +5035,7 @@ mod tests {
   async fn an_undone_edit_still_settles_the_unanswered_upload() {
     let (manager, fs, _) = idle_test_manager();
     let (base_url, sent, server) =
-      upload_server(vec![None, stored_answer("recovered")]).await;
+      upload_server(vec![None, Some(stored_answer("recovered"))]).await;
     let input = start_lost_upload(&manager, &fs, base_url).await;
     fs.put(&input.file_path, b"unchanged document", 3);
     let mut mgr = manager.lock().await;
@@ -5026,7 +5058,7 @@ mod tests {
     let (base_url, sent, server) = upload_server(vec![
       None,
       Some((422, serde_json::json!({"message": "refused"}))),
-      stored_answer("next"),
+      Some(stored_answer("next")),
     ])
     .await;
     let input = start_lost_upload(&manager, &fs, base_url).await;
@@ -5036,8 +5068,6 @@ mod tests {
       SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
     assert!(matches!(refused, CheckpointResult::Refused(_)));
     let mut mgr = manager.lock().await;
-    let upload =
-      UnansweredUpload::beside(Path::new(&input.file_path), &input.session_token);
     // An answer to an attempt the session has moved on from changes nothing.
     mgr
       .apply_checkpoint(
@@ -5047,7 +5077,7 @@ mod tests {
         CheckpointResult::Refused("refused".into()),
       )
       .await;
-    assert!(upload.is_waiting().await);
+    assert!(waits_on_disk(&input).await);
     mgr
       .apply_checkpoint(
         "idle-0",
@@ -5056,7 +5086,7 @@ mod tests {
         refused,
       )
       .await;
-    assert!(!upload.is_waiting().await);
+    assert!(!waits_on_disk(&input).await);
     drop(mgr);
     SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
     assert_eq!(sent.lock().unwrap().last().unwrap().1, b"second edit");
@@ -5106,9 +5136,8 @@ mod tests {
           crate::local_store::write_test_fixture(&source, bytes).unwrap();
         }
         let upload = UnansweredUpload::beside(&source, "token");
-        UploadsInFlight::default()
-          .begin(&source, "token")
-          .keep(b"sent")
+        UnansweredUpload::beside(&source, "token")
+          .keep(b"sent".to_vec())
           .await
           .unwrap();
 
@@ -5202,8 +5231,8 @@ mod tests {
 
       let client = mgr.http_client.clone();
       SessionManager::do_sync_checkpoint(&client, fs.as_ref(), &input).await;
-      assert!(input.upload.copy.is_waiting().await);
-      let copy = input.upload.copy.clone();
+      assert!(input.upload.is_waiting().await);
+      let copy = UnansweredUpload::beside(&source, &input.session_token);
       if restarts {
         mgr.uploads_in_flight = UploadsInFlight::default();
         mgr.retired_sessions = session_store::load_session_store(&mgr.store_path)
@@ -5238,7 +5267,7 @@ mod tests {
   async fn a_restart_with_the_earlier_token_settles_the_save_before_finishing() {
     let (manager, fs, _) = idle_test_manager();
     let (base_url, sent, server) =
-      upload_server(vec![None, stored_answer("recovered")]).await;
+      upload_server(vec![None, Some(stored_answer("recovered"))]).await;
     let input = start_lost_upload(&manager, &fs, base_url).await;
     let mut mgr = manager.lock().await;
     let sha = hash_bytes(b"first edit");

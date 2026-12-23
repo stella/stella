@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use sha2::{Digest, Sha256};
 
@@ -21,51 +21,158 @@ const TOKEN_HASH_BYTES: usize = 32;
 /// Marks the copy when it is set aside next to a document it differs from.
 const SET_ASIDE_PREFIX: &str = "last-upload-";
 
-/// The copy opens with the hash of the token it was sent under, so it never
-/// answers for a session that has moved on to another token.
-#[derive(Debug, Clone)]
-pub struct UnansweredUpload {
-  path: PathBuf,
-  token_hash: [u8; TOKEN_HASH_BYTES],
+/// What the copy's file holds. Only this run writes the file, so once read it is
+/// known, and asking again costs neither a read nor a buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+  Unread,
+  Nothing,
+  SentUnder([u8; TOKEN_HASH_BYTES]),
 }
 
-impl UnansweredUpload {
-  pub fn beside(document: &Path, session_token: &str) -> Self {
+/// One owner per path. The lock spans each file operation and its result.
+#[derive(Debug)]
+struct CopyFile {
+  path: PathBuf,
+  held: Mutex<Held>,
+}
+
+impl CopyFile {
+  fn at(path: PathBuf) -> Self {
     Self {
-      path: document.with_file_name(FILE_NAME),
-      token_hash: Sha256::digest(session_token).into(),
+      path,
+      held: Mutex::new(Held::Unread),
     }
   }
 
-  fn open(&self) -> std::io::Result<Option<std::fs::File>> {
-    let mut file =
-      match local_store::open_private(local_store::OpenMode::Read, &self.path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
-      };
-    let mut token_hash = [0; TOKEN_HASH_BYTES];
-    match file.read_exact(&mut token_hash) {
-      Ok(()) => Ok((token_hash == self.token_hash).then_some(file)),
-      Err(error) if error.kind() == ErrorKind::UnexpectedEof => Ok(None),
-      Err(error) => Err(error),
+  fn lock(&self) -> MutexGuard<'_, Held> {
+    self.held.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// Never waits: a file operation on its way counts as unread.
+  fn known(&self) -> Held {
+    self.held.try_lock().map_or(Held::Unread, |held| *held)
+  }
+
+  /// The file after its token hash, when it was sent under this token.
+  fn open(
+    &self,
+    token_hash: [u8; TOKEN_HASH_BYTES],
+  ) -> std::io::Result<Option<std::fs::File>> {
+    let mut held = self.lock();
+    let opened = open_copy(&self.path)?;
+    *held = opened
+      .as_ref()
+      .map_or(Held::Nothing, |(found, _)| Held::SentUnder(*found));
+    drop(held);
+    Ok(opened.and_then(|(found, file)| (found == token_hash).then_some(file)))
+  }
+
+  fn write(
+    &self,
+    token_hash: [u8; TOKEN_HASH_BYTES],
+    bytes: &[u8],
+  ) -> Result<(), String> {
+    let mut held = self.lock();
+    *held = Held::Unread;
+    local_store::write_private_atomic_parts(&self.path, &[&token_hash, bytes])?;
+    *held = Held::SentUnder(token_hash);
+    drop(held);
+    Ok(())
+  }
+
+  fn remove(&self) -> std::io::Result<()> {
+    let mut held = self.lock();
+    *held = Held::Unread;
+    remove(&self.path)?;
+    *held = Held::Nothing;
+    drop(held);
+    Ok(())
+  }
+}
+
+fn open_copy(
+  path: &Path,
+) -> std::io::Result<Option<([u8; TOKEN_HASH_BYTES], std::fs::File)>> {
+  let mut file = match local_store::open_private(local_store::OpenMode::Read, path) {
+    Ok(file) => file,
+    Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+    Err(error) => return Err(error),
+  };
+  let mut token_hash = [0; TOKEN_HASH_BYTES];
+  match file.read_exact(&mut token_hash) {
+    Ok(()) => Ok(Some((token_hash, file))),
+    Err(error) if error.kind() == ErrorKind::UnexpectedEof => Ok(None),
+    Err(error) => Err(error),
+  }
+}
+
+/// A document's copy, held by its session for as long as the session is active.
+#[derive(Debug)]
+pub struct UploadCopy(Arc<CopyFile>);
+
+impl UploadCopy {
+  pub fn under(&self, session_token: &str) -> UnansweredUpload {
+    UnansweredUpload {
+      file: Arc::clone(&self.0),
+      token_hash: Sha256::digest(session_token).into(),
     }
+  }
+}
+
+/// The copy opens with the hash of the token it was sent under, so it never
+/// answers for a session that has moved on to another token. Only this can
+/// write a copy, and it counts as in flight until its last clone is gone, a
+/// cancelled task's pending write included.
+#[derive(Debug, Clone)]
+pub struct UnansweredUpload {
+  file: Arc<CopyFile>,
+  token_hash: [u8; TOKEN_HASH_BYTES],
+}
+
+/// The copy could not be written. The bytes come back for the save itself,
+/// unless the writing task was lost with them.
+#[derive(Debug)]
+pub struct NotKept {
+  pub bytes: Option<Vec<u8>>,
+  pub message: String,
+}
+
+impl UnansweredUpload {
+  /// The copy as an app that has just started finds it.
+  #[cfg(test)]
+  pub fn beside(document: &Path, session_token: &str) -> Self {
+    UploadsInFlight::default()
+      .track(document)
+      .under(session_token)
+  }
+
+  /// Whether the file is known to hold nothing sent under this token.
+  fn known_absent(&self) -> bool {
+    let held = self.file.known();
+    held != Held::Unread && held != Held::SentUnder(self.token_hash)
   }
 
   /// Whether a save under this token still waits for its answer. A copy that
   /// cannot be read counts: nobody knows what became of that save.
   pub async fn is_waiting(&self) -> bool {
+    if self.known_absent() {
+      return false;
+    }
     let upload = self.clone();
     !matches!(
-      tokio::task::spawn_blocking(move || upload.open()).await,
+      tokio::task::spawn_blocking(move || upload.file.open(upload.token_hash)).await,
       Ok(Ok(None))
     )
   }
 
   pub async fn read(&self) -> std::io::Result<Option<Vec<u8>>> {
+    if self.known_absent() {
+      return Ok(None);
+    }
     let upload = self.clone();
     tokio::task::spawn_blocking(move || {
-      let Some(mut file) = upload.open()? else {
+      let Some(mut file) = upload.file.open(upload.token_hash)? else {
         return Ok(None);
       };
       let mut bytes = Vec::new();
@@ -76,9 +183,30 @@ impl UnansweredUpload {
     .map_err(std::io::Error::other)?
   }
 
+  /// Takes the bytes and hands them back, so a save holds them only once.
+  pub async fn keep(&self, bytes: Vec<u8>) -> Result<Vec<u8>, NotKept> {
+    let upload = self.clone();
+    tokio::task::spawn_blocking(move || {
+      match upload.file.write(upload.token_hash, &bytes) {
+        Ok(()) => Ok(bytes),
+        Err(message) => Err(NotKept {
+          bytes: Some(bytes),
+          message,
+        }),
+      }
+    })
+    .await
+    .unwrap_or_else(|error| {
+      Err(NotKept {
+        bytes: None,
+        message: error.to_string(),
+      })
+    })
+  }
+
   pub async fn discard(&self) {
-    let path = self.path.clone();
-    let removed = tokio::task::spawn_blocking(move || remove(&path))
+    let file = Arc::clone(&self.file);
+    let removed = tokio::task::spawn_blocking(move || file.remove())
       .await
       .map_err(std::io::Error::other)
       .flatten();
@@ -95,17 +223,10 @@ fn remove(path: &Path) -> std::io::Result<()> {
   }
 }
 
-/// The uploads that may still write a copy, by the copy's path.
+/// The copies that an active session or an upload on its way may still write,
+/// by path.
 #[derive(Debug, Default, Clone)]
-pub struct UploadsInFlight(HashMap<PathBuf, Weak<()>>);
-
-/// One upload on its way. Only it can write a copy, and it counts as in flight
-/// until its last clone is gone, a cancelled task's pending write included.
-#[derive(Debug, Clone)]
-pub struct UploadInFlight {
-  pub copy: UnansweredUpload,
-  held: Arc<()>,
-}
+pub struct UploadsInFlight(HashMap<PathBuf, Weak<CopyFile>>);
 
 /// Proof that no upload can write a copy beside this document any more. A new
 /// one needs an active session, which a retired document no longer has.
@@ -127,40 +248,27 @@ impl UploadRetired {
 }
 
 impl UploadsInFlight {
-  pub fn begin(&mut self, document: &Path, session_token: &str) -> UploadInFlight {
-    self.0.retain(|_, held| held.strong_count() > 0);
-    let copy = UnansweredUpload::beside(document, session_token);
-    let held = self
+  /// Shared with an earlier session's upload that is still on its way.
+  pub fn track(&mut self, document: &Path) -> UploadCopy {
+    self.0.retain(|_, copy| copy.strong_count() > 0);
+    let path = document.with_file_name(FILE_NAME);
+    let copy = self
       .0
-      .get(&copy.path)
+      .get(&path)
       .and_then(Weak::upgrade)
-      .unwrap_or_default();
-    self.0.insert(copy.path.clone(), Arc::downgrade(&held));
-    UploadInFlight { copy, held }
+      .unwrap_or_else(|| Arc::new(CopyFile::at(path.clone())));
+    self.0.insert(path, Arc::downgrade(&copy));
+    UploadCopy(copy)
   }
 
-  /// None while an upload beside this document is on its way.
+  /// None while the document's session is active or an upload is on its way.
   pub fn settled(&self, document: &Path) -> Option<SettledUploads> {
     let path = document.with_file_name(FILE_NAME);
     let in_flight = self
       .0
       .get(&path)
-      .is_some_and(|held| held.strong_count() > 0);
+      .is_some_and(|copy| copy.strong_count() > 0);
     (!in_flight).then_some(SettledUploads { path })
-  }
-}
-
-impl UploadInFlight {
-  pub async fn keep(&self, bytes: &[u8]) -> Result<(), String> {
-    let upload = self.clone();
-    let content = [upload.copy.token_hash.as_slice(), bytes].concat();
-    tokio::task::spawn_blocking(move || {
-      let kept = local_store::write_private_atomic(&upload.copy.path, &content);
-      drop(upload.held);
-      kept
-    })
-    .await
-    .map_err(|error| error.to_string())?
   }
 }
 
@@ -237,11 +345,9 @@ mod tests {
     assert!(!upload.is_waiting().await);
     assert_eq!(upload.read().await.unwrap(), None);
 
-    UploadsInFlight::default()
-      .begin(&document, "first")
-      .keep(b"sent")
-      .await
-      .unwrap();
+    let sent = upload.keep(b"sent".to_vec()).await.unwrap();
+    assert_eq!(sent, b"sent");
+    assert!(upload.is_waiting().await);
     // A restart knows only the document's path and the stored token.
     let restarted = UnansweredUpload::beside(&document, "first");
     assert!(restarted.is_waiting().await);
@@ -253,8 +359,9 @@ mod tests {
     let moved_on = UnansweredUpload::beside(&document, "second");
     assert!(!moved_on.is_waiting().await);
     assert_eq!(moved_on.read().await.unwrap(), None);
-    moved_on.discard().await;
-    assert!(!restarted.is_waiting().await);
+    upload.discard().await;
+    assert!(!upload.is_waiting().await);
+    assert_eq!(upload.read().await.unwrap(), None);
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
     std::fs::remove_dir_all(folder).unwrap();
   }
@@ -333,17 +440,18 @@ mod tests {
     local_store::create_private_dir(&folder).unwrap();
     let document = folder.join("Retainer.docx");
     let mut uploads = UploadsInFlight::default();
-    let first = uploads.begin(&document, "first");
-    let second = uploads.begin(&document, "second");
+    let session = uploads.track(&document);
+    let first = session.under("first");
+    let second = uploads.track(&document).under("second");
     assert!(uploads.settled(&document).is_none());
     assert!(
       uploads
         .settled(Path::new("/elsewhere/Retainer.docx"))
         .is_some()
     );
-    drop(first);
+    drop((session, first));
     assert!(uploads.settled(&document).is_none());
-    second.keep(b"sent").await.unwrap();
+    second.keep(b"sent".to_vec()).await.unwrap();
     drop(second);
     assert!(uploads.settled(&document).is_some());
     std::fs::remove_dir_all(folder).unwrap();

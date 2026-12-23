@@ -334,7 +334,7 @@ pub fn retire_session(
 mod tests {
   use super::*;
   use crate::types::{DesktopEditFileType, SessionStatus};
-  use crate::unanswered_upload::{UnansweredUpload, UploadInFlight};
+  use crate::unanswered_upload::UnansweredUpload;
   use std::cell::RefCell;
   use std::collections::{HashMap, HashSet};
 
@@ -455,7 +455,7 @@ mod tests {
       let mut unlanded = HashMap::<String, Vec<u8>>::new();
       let mut documents = HashMap::<String, PathBuf>::new();
       let mut uploads = UploadsInFlight::default();
-      let mut in_flight = Vec::<(String, UploadInFlight)>::new();
+      let mut in_flight = Vec::<(String, UnansweredUpload)>::new();
       let mut sent = HashMap::<String, Vec<u8>>::new();
       let mut io = Io {
         tokens: RefCell::new(HashSet::new()),
@@ -507,7 +507,7 @@ mod tests {
             if let Some(item) = active.last()
               && in_flight.iter().all(|(id, _)| *id != item.id)
             {
-              let upload = uploads.begin(Path::new(&item.file_path), "token");
+              let upload = uploads.track(Path::new(&item.file_path)).under("token");
               in_flight.push((item.id.clone(), upload));
             }
           }
@@ -515,8 +515,7 @@ mod tests {
           10 => {
             if let Some((id, upload)) = in_flight.pop() {
               let bytes = format!("sent {id} {step}").into_bytes();
-              upload.keep(&bytes).await.unwrap();
-              sent.insert(id, bytes);
+              sent.insert(id, upload.keep(bytes).await.unwrap());
             }
           }
           _ => {}
