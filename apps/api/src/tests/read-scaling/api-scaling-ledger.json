@@ -3625,6 +3625,12 @@
       }
     },
     {
+      "id": "POST /v1/invoice-reports/monthly/export",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/invoices/:workspaceId/:invoiceId/corrections",
       "reason": {
         "type": "awaits-write-harness"

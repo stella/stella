@@ -1,3 +1,8 @@
+import * as v from "valibot";
+
+import { apiDateSchema } from "@stll/api-contract/api-date";
+import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
+
 /** Inspector view kind for one provision of a consolidated statute. */
 export const PROVISION_VIEW = "statute-provision";
 
@@ -12,8 +17,10 @@ export type ProvisionViewPayload = {
   /** The work's own identifier, the key its incoming citations are filed under. */
   eli: string;
   jurisdiction: string;
-  /** The provision heading's anchor in the statute text. */
+  /** The provision's number, as its citations and history are filed. */
   anchorId: string;
+  /** Which wording is shown where the text prints the number several times. */
+  wording: ProvisionWordingChoice;
   /**
    * The subdivision to land on and flash (`par_90-odst_5`), when the opener
    * cited one; the heading itself otherwise.
@@ -40,6 +47,14 @@ export type ProvisionViewPayload = {
 
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0;
+
+const wordingChoiceSchema = v.variant("type", [
+  v.strictObject({ type: v.literal("on_day"), day: apiDateSchema }),
+  v.strictObject({
+    type: v.literal("printed"),
+    anchorId: v.pipe(v.string(), v.nonEmpty()),
+  }),
+]) satisfies v.GenericSchema<unknown, ProvisionWordingChoice>;
 
 const isProvisionDecisionContext = (
   value: unknown,
@@ -72,6 +87,8 @@ export const isProvisionViewPayload = (
     isNonEmptyString(value.jurisdiction) &&
     "anchorId" in value &&
     isNonEmptyString(value.anchorId) &&
+    "wording" in value &&
+    v.is(wordingChoiceSchema, value.wording) &&
     (!("highlightAnchorId" in value) ||
       value.highlightAnchorId === undefined ||
       isNonEmptyString(value.highlightAnchorId)) &&
@@ -89,16 +106,22 @@ export const isProvisionViewPayload = (
   );
 };
 
-type ProvisionTabKey = Pick<ProvisionViewPayload, "documentId" | "anchorId">;
+type ProvisionTabKey = Pick<
+  ProvisionViewPayload,
+  "documentId" | "anchorId" | "wording"
+>;
 
 /**
  * One tab per provision of a consolidation: opening the same provision again
- * focuses the tab that is already there.
+ * focuses the tab that is already there. A wording picked off the page under
+ * an anchor of its own is another text, so it has a tab of its own.
  */
 export const provisionTabId = ({
   anchorId,
   documentId,
-}: ProvisionTabKey): string => `${PROVISION_VIEW}:${documentId}:${anchorId}`;
+  wording,
+}: ProvisionTabKey): string =>
+  `${PROVISION_VIEW}:${documentId}:${wording.type === "printed" ? wording.anchorId : anchorId}`;
 
 /** A short tab label: the provision, then the act it sits in. */
 const provisionTabLabel = ({

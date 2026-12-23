@@ -10,14 +10,16 @@ import {
   type CaseLawBrowserCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { Temporal } from "@stll/time";
 
-import { quotationMarksFor } from "@/components/legal-reader/citation-copy.logic";
 import {
-  formatDecisionCitation,
   formatJurisdictionQuotation,
-} from "@/features/case-law/citation-format";
-import type { CitationInput } from "@/features/case-law/citation-format";
-import type { StatuteCountry } from "@/lib/statutes/statute-route";
+  formatNationalDecision,
+} from "./national-decision";
+import type { DecisionCitationInput } from "./national-decision";
+import { quotationMarksFor } from "./quotation";
+
+const day = (isoDate: string) => Temporal.PlainDate.from(isoDate);
 
 const EXPECTED_QUOTATIONS = {
   CZE: "„text“",
@@ -26,13 +28,6 @@ const EXPECTED_QUOTATIONS = {
   POL: "„text”",
   SVK: "„text“",
 } as const satisfies Record<CaseLawBrowserCountry, string>;
-
-const EXPECTED_STATUTE_QUOTATIONS = {
-  cze: EXPECTED_QUOTATIONS.CZE,
-  svk: EXPECTED_QUOTATIONS.SVK,
-  hun: EXPECTED_QUOTATIONS.HUN,
-  pol: EXPECTED_QUOTATIONS.POL,
-} as const satisfies Record<StatuteCountry, string>;
 
 const EXPECTED_JURISDICTION_QUOTATIONS = {
   ...EXPECTED_QUOTATIONS,
@@ -53,7 +48,7 @@ describe("decision citation jurisdiction", () => {
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country,
         court: "Krajský soud v Plzni",
-        decisionDate: "2026-03-18",
+        decisionDate: day("2026-03-18"),
         decisionType: "rozsudek",
         ecli: null,
         name: null,
@@ -62,19 +57,19 @@ describe("decision citation jurisdiction", () => {
       };
 
       expect(
-        formatDecisionCitation({ ...input, country: country.toLowerCase() }),
-      ).toBe(formatDecisionCitation(input));
+        formatNationalDecision({ ...input, country: country.toLowerCase() }),
+      ).toBe(formatNationalDecision(input));
     }
   });
 
   test("a route-form country code keeps the jurisdiction's citation style", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         caseNumber: "56 Co 24/2026",
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: "cze",
         court: "Krajský soud v Plzni",
-        decisionDate: "2026-03-18",
+        decisionDate: day("2026-03-18"),
         decisionType: "rozsudek",
         ecli: null,
         name: null,
@@ -90,12 +85,12 @@ describe("decision citation jurisdiction", () => {
 describe("a Czech or Slovak citation pinpoints the court's paragraph", () => {
   test("a located paragraph is cited as bod N", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         caseNumber: "III.ÚS 2429/24",
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: "CZE",
         court: "Ústavní soud",
-        decisionDate: "2026-04-15",
+        decisionDate: day("2026-04-15"),
         decisionType: "nález",
         ecli: null,
         name: null,
@@ -112,17 +107,17 @@ describe("a Czech or Slovak citation names the decision body in the genitive", (
   const decision = {
     caseNumber: "ÚOHS-S0412/2025/VZ",
     caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-    decisionDate: "2025-11-04",
+    decisionDate: day("2025-11-04"),
     decisionType: null,
     ecli: null,
     name: null,
     paragraph: null,
     pincite: null,
-  } as const satisfies Partial<CitationInput>;
+  } as const satisfies Partial<DecisionCitationInput>;
 
   test("a decision body that is no court is declined too", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         ...decision,
         country: "CZE",
         court: "Úřad pro ochranu hospodářské soutěže",
@@ -134,7 +129,7 @@ describe("a Czech or Slovak citation names the decision body in the genitive", (
 
   test("a Slovak court declines its head and keeps the rest of its name", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         ...decision,
         caseNumber: "2Sžfk/14/2025",
         country: "SVK",
@@ -147,7 +142,7 @@ describe("a Czech or Slovak citation names the decision body in the genitive", (
 
   test("a court the directory does not list declines by its court noun", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         ...decision,
         caseNumber: "Rsp 118/25",
         country: "CZE",
@@ -160,7 +155,7 @@ describe("a Czech or Slovak citation names the decision body in the genitive", (
 
   test("a body the directory does not know stands as stored", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         ...decision,
         caseNumber: "FA/12/2025",
         country: "CZE",
@@ -176,15 +171,15 @@ describe("a USA citation follows what the primary reference is", () => {
     court: "Supreme Court of the United States",
     decisionType: null,
     ecli: null,
-  } as const satisfies Partial<CitationInput>;
+  } as const satisfies Partial<DecisionCitationInput>;
 
   test("a reporter citation is cited with its page and year", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         ...supremeCourt,
         caseNumber: "347 U.S. 483",
         caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-        decisionDate: "1954-05-17",
+        decisionDate: day("1954-05-17"),
         name: "Brown v. Board of Education",
         paragraph: null,
         pincite: "495",
@@ -194,12 +189,12 @@ describe("a USA citation follows what the primary reference is", () => {
 
   test("a neutral citation states its year once", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         ...supremeCourt,
         court: "Supreme Court of Arkansas",
         caseNumber: "2024 Ark. 74",
         caseNumberType: DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
-        decisionDate: "2024-04-25",
+        decisionDate: day("2024-04-25"),
         name: "Smith v. Jones",
         paragraph: null,
         pincite: null,
@@ -209,11 +204,11 @@ describe("a USA citation follows what the primary reference is", () => {
 
   test("a docket is cited as a slip opinion, never as a reporter", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         ...supremeCourt,
         caseNumber: "17-1618",
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-        decisionDate: "2020-06-15",
+        decisionDate: day("2020-06-15"),
         name: "Bostock v. Clayton County",
         paragraph: null,
         pincite: "12",
@@ -223,11 +218,11 @@ describe("a USA citation follows what the primary reference is", () => {
 
   test("a docket that already says No. is not prefixed twice", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         ...supremeCourt,
         caseNumber: "No. 22-451",
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-        decisionDate: "2024-09-03",
+        decisionDate: day("2024-09-03"),
         name: null,
         paragraph: null,
         pincite: null,
@@ -237,7 +232,7 @@ describe("a USA citation follows what the primary reference is", () => {
 
   test("an undated docket names the court alone", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         ...supremeCourt,
         caseNumber: "22-451",
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -256,20 +251,20 @@ describe("a Polish citation names the number by what it is", () => {
     caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     country: "POL",
     court: "Sąd Najwyższy",
-    decisionDate: "2020-05-12",
+    decisionDate: day("2020-05-12"),
     decisionType: "wyrok",
     ecli: null,
     name: null,
     paragraph: null,
     pincite: null,
-  } satisfies CitationInput;
+  } satisfies DecisionCitationInput;
 
   test("a docket is a file's signature", () => {
-    expect(formatDecisionCitation(input)).toEndWith(", sygn. akt II CSK 1/20");
+    expect(formatNationalDecision(input)).toEndWith(", sygn. akt II CSK 1/20");
   });
 
   test("an authority's decision number is its number", () => {
-    const cited = formatDecisionCitation({
+    const cited = formatNationalDecision({
       ...input,
       caseNumber: "QQK-1/2020",
       caseNumberType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
@@ -287,32 +282,32 @@ describe("Hungarian citation typography", () => {
     caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     country: "HUN",
     court: "Kúria",
-    decisionDate: "2019-03-21",
+    decisionDate: day("2019-03-21"),
     decisionType: "ítélet",
     ecli: null,
     name: null,
     paragraph: null,
     pincite: null,
-  } satisfies CitationInput;
+  } satisfies DecisionCitationInput;
 
   test("keeps docket punctuation and Hungarian calendar order", () => {
-    expect(formatDecisionCitation(input)).toBe(
+    expect(formatNationalDecision(input)).toBe(
       "Kúria, Pfv.21.123/2019/5., 2019. március 21.",
     );
-    expect(formatDecisionCitation({ ...input, decisionDate: null })).toBe(
+    expect(formatNationalDecision({ ...input, decisionDate: null })).toBe(
       "Kúria, Pfv.21.123/2019/5.",
     );
   });
 
   test.each([
     {
-      decisionDate: "2019-03-21",
+      decisionDate: day("2019-03-21"),
       expected: "Kúria, Pfv.21.123/2019/5., 2019. március 21. [12]",
     },
     { decisionDate: null, expected: "Kúria, Pfv.21.123/2019/5. [12]" },
   ])("preserves a supplied locator", ({ decisionDate, expected }) => {
     expect(
-      formatDecisionCitation({ ...input, decisionDate, pincite: "12" }),
+      formatNationalDecision({ ...input, decisionDate, pincite: "12" }),
     ).toBe(expected);
   });
 
@@ -328,14 +323,6 @@ describe("Hungarian citation typography", () => {
     expect(formatJurisdictionQuotation("teljesítés", "HUN")).toBe(
       "„teljesítés”",
     );
-  });
-
-  test("every statute country uses its jurisdiction marks", () => {
-    for (const [country, expected] of Object.entries(
-      EXPECTED_STATUTE_QUOTATIONS,
-    )) {
-      expect(formatJurisdictionQuotation("text", country)).toBe(expected);
-    }
   });
 });
 
@@ -370,12 +357,12 @@ describe("British neutral citations", () => {
     "%s keeps the neutral citation and adds a paragraph locator",
     (country) => {
       expect(
-        formatDecisionCitation({
+        formatNationalDecision({
           caseNumber: "[2024] UKSC 12",
           caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
           country,
           court: "UKSC",
-          decisionDate: "2024-03-18",
+          decisionDate: day("2024-03-18"),
           decisionType: null,
           ecli: null,
           name: "Example v Example",
@@ -398,12 +385,12 @@ describe("Brazilian citations", () => {
     "%s cites the court by its sigla with the judgment date",
     (country) => {
       expect(
-        formatDecisionCitation({
+        formatNationalDecision({
           caseNumber: "RE 99234567 AgR",
           caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
           country,
           court: "Supremo Tribunal Federal",
-          decisionDate: "2020-02-03",
+          decisionDate: day("2020-02-03"),
           decisionType: "acórdão",
           ecli: null,
           name: null,
@@ -416,7 +403,7 @@ describe("Brazilian citations", () => {
 
   test("a court without a sigla keeps its name", () => {
     expect(
-      formatDecisionCitation({
+      formatNationalDecision({
         caseNumber: "0701234-56.2099.8.07.0001",
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: "BRA",

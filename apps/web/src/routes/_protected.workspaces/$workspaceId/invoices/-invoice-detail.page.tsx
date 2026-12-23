@@ -319,27 +319,7 @@ const InvoiceDetail = ({
             corrected={invoice.correctedInvoice}
             workspaceId={workspaceId}
           />
-          {(invoiceTakesPayments(invoiceStatus) ||
-            invoiceStatus === "paid") && (
-            <p className="text-muted-foreground text-sm tabular-nums">
-              {t("billing.invoices.payments.outstandingAmount", {
-                amount: formatCurrencyAmount(
-                  invoice.outstandingAmount,
-                  invoice.currency,
-                ),
-              })}
-            </p>
-          )}
-          {invoice.settlement.kind === "overpaid" && (
-            <p className="text-muted-foreground text-sm tabular-nums">
-              {t("billing.invoices.payments.refundAmount", {
-                amount: formatCurrencyAmount(
-                  invoice.settlement.refundAmount,
-                  invoice.currency,
-                ),
-              })}
-            </p>
-          )}
+          <InvoiceBalance invoice={invoice} />
           {invoice.reference && (
             <p className="text-muted-foreground text-sm">{invoice.reference}</p>
           )}
@@ -413,11 +393,16 @@ const InvoiceDetail = ({
         />
       )}
       <RecordPaymentDialog
+        kind={invoice.documentType === "credit_note" ? "refund" : "payment"}
         currency={invoice.currency}
         invoiceId={invoiceId}
         onOpenChange={setRecordPaymentOpen}
         open={recordPaymentOpen}
-        outstandingAmount={invoice.outstandingAmount}
+        outstandingAmount={
+          invoice.documentType === "credit_note"
+            ? (invoice.refundLimit ?? 0)
+            : invoice.outstandingAmount
+        }
         workspaceId={workspaceId}
       />
       <AdvanceDeductedBySection advance={invoice} workspaceId={workspaceId} />
@@ -634,6 +619,45 @@ const IssueCreditNoteAction = ({
   );
 };
 
+const InvoiceBalance = ({ invoice }: { invoice: InvoiceData }) => {
+  const t = useTranslations();
+  return (
+    <>
+      {invoice.refundedAmount > 0 && (
+        <p className="text-muted-foreground text-sm tabular-nums">
+          {t("billing.refunds.summary", {
+            amount: formatCurrencyAmount(
+              invoice.refundedAmount,
+              invoice.currency,
+            ),
+          })}
+        </p>
+      )}
+      {invoice.documentType !== "credit_note" &&
+        (invoiceTakesPayments(invoice.status) || invoice.status === "paid") && (
+          <p className="text-muted-foreground text-sm tabular-nums">
+            {t("billing.invoices.payments.outstandingAmount", {
+              amount: formatCurrencyAmount(
+                invoice.outstandingAmount,
+                invoice.currency,
+              ),
+            })}
+          </p>
+        )}
+      {invoice.settlement.kind === "overpaid" && (
+        <p className="text-muted-foreground text-sm tabular-nums">
+          {t("billing.invoices.payments.refundAmount", {
+            amount: formatCurrencyAmount(
+              invoice.settlement.refundAmount,
+              invoice.currency,
+            ),
+          })}
+        </p>
+      )}
+    </>
+  );
+};
+
 /** The original a credit note corrects, or the credit notes that correct this invoice. */
 const InvoiceCreditLinks = ({
   invoice,
@@ -690,6 +714,18 @@ const InvoiceCreditLinks = ({
           to="/workspaces/$workspaceId/invoices/$invoiceId"
         >
           {credit.invoiceNumber ?? t("billing.invoices.statuses.draft")}
+          {credit.refundedAmount > 0 && (
+            <>
+              {" "}
+              ·{" "}
+              {t("billing.refunds.summary", {
+                amount: formatCurrencyAmount(
+                  credit.refundedAmount,
+                  invoice.currency,
+                ),
+              })}
+            </>
+          )}
         </Link>
       ))}
     </p>

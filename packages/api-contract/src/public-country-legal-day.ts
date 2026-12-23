@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { todayFor } from "@stll/time";
+
 import {
   isPublicCountry,
   type PublicCountry,
@@ -41,3 +43,11 @@ export const legalDayTimeZone = (
     ? PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE[canonical]
     : panic(`Public country ${country} has no canonical spelling`);
 };
+
+/** The day a country's law reads as today, for a clock a test can set. */
+export type LegalToday = (country: string) => string;
+
+export const legalToday: LegalToday = (country) =>
+  isPublicCountry(country)
+    ? todayFor(legalDayTimeZone(country)).toString()
+    : panic(`Country ${country} has no legal day`);

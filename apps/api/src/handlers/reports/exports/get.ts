@@ -189,6 +189,7 @@ const readReportExport = createSafeHandler(
               source: {
                 type: "stored",
                 workspaceId,
+                requiredWorkspaceIds: [],
                 key: resultS3Key,
                 keyspace: "exports",
               },

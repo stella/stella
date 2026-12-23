@@ -27,6 +27,8 @@ import * as v from "valibot";
 // parser-output-unchanged: adds the opening-formula paragraph role to the vocabulary; only the Czech and Slovak readers that emit it change their output, and each carries its own parser version bump.
 // parser-output-unchanged: persisted readers and ingestion writers accept head matter after the body and report late blocks; parsers emit the same output, and writers now store such an AST instead of refusing it.
 // parser-output-unchanged: adds withUniqueBlockIdentities and re-keys repeated identities in the persisted reader. sk-us carries its parser version bump; main already gives sk-courts unique identities; every other enrolled fixture output repeats none (replay conformance asserts it).
+// parser-output-unchanged: a heading may state from or until when its wording applies; no parser writes the field yet, and reading by number resolves anchors after parsing, so stored output is unchanged.
+// parser-output-unchanged: [case-law-citations] the optional heading wording and its anchors are read from statutes only; citation extraction reads neither.
 // parser-output-unchanged: [cz-uohs] the reader supplies fulltext and every block plainText directly; its stored footnote inlines and replay fixture fields are unchanged.
 // parser-output-unchanged: [at-courts] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: [at-vfgh] registered replay fixture fields are unchanged by numeric index normalization.
@@ -56,6 +58,7 @@ import * as v from "valibot";
 import { pushEach } from "@stll/collections";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
+import type { AppliedAnchor } from "./applied-anchor.js";
 import {
   DECISION_DOCUMENT_KIND,
   DOCUMENT_ISSUER_TYPES,
@@ -123,12 +126,24 @@ export const HEADING_ROLES = [
 
 export type HeadingRole = (typeof HEADING_ROLES)[number];
 
+/**
+ * A provision a consolidation prints in wording that ends, or begins, with a
+ * change already enacted: it reads so `until` the date, or `from` it. A null
+ * date is one the publisher does not state.
+ */
+export type ProvisionWording = {
+  type: "until" | "from";
+  /** ISO day the change takes effect. */
+  date: string | null;
+};
+
 export type HeadingBlock = {
   id: string;
   anchorId: string;
   type: "heading";
   level: HeadingLevel;
   role?: HeadingRole | undefined;
+  wording?: ProvisionWording | undefined;
   inlines: Inline[];
   plainText: string;
 };
@@ -415,14 +430,16 @@ const annexNamed = <TBlock extends Block>(
   return annexes.length === 1 ? (annexes[0] ?? null) : null;
 };
 
+export type { AppliedAnchor } from "./applied-anchor.js";
+
 export const resolveDocumentAnchor = (
   statute: StatuteBlocks<Block>,
-  requestedAnchorId: string,
+  requestedAnchorId: AppliedAnchor,
 ): Block | null => resolveAnchorCandidate(statute, requestedAnchorId);
 
 export const resolveDocumentHeadingAnchor = (
   { blocks, scheme }: StatuteBlocks<Block>,
-  requestedAnchorId: string,
+  requestedAnchorId: AppliedAnchor,
 ): HeadingBlock | null =>
   resolveAnchorCandidate(
     {
@@ -866,6 +883,12 @@ const headingEntries = {
   type: v.literal("heading"),
   level: v.picklist([1, 2, 3, 4, 5, 6]),
   role: v.optional(v.picklist(HEADING_ROLES)),
+  wording: v.optional(
+    v.strictObject({
+      type: v.picklist(["until", "from"]),
+      date: v.nullable(v.pipe(v.string(), v.isoDate())),
+    }),
+  ),
   inlines: inlineArraySchema,
 };
 

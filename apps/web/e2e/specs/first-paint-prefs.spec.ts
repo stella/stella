@@ -153,6 +153,11 @@ test("profile language and collapsed sidebar render in the first HTML response",
         "data-state",
         "collapsed",
       );
+      // A press that starts on the loading sidebar's toggle is lost when the
+      // member's sidebar takes its place before the release.
+      await expect(
+        page.locator('[data-audience="member-loading"]'),
+      ).toHaveCount(0);
       // Exercise a hydrated handler so server attributes alone cannot satisfy
       // the final geometry assertion.
       await sidebarToggle(page).click();

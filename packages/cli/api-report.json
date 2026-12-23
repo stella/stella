@@ -164,6 +164,8 @@
         "./capabilities/flows.runs.review.json",
         "./capabilities/flows.runs.start.json",
         "./capabilities/flows.update.json",
+        "./capabilities/invoice-reports.monthly.export.json",
+        "./capabilities/invoice-reports.monthly.get.json",
         "./capabilities/invoices.corrections.create.json",
         "./capabilities/invoices.create.json",
         "./capabilities/invoices.delete.json",

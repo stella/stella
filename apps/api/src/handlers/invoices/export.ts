@@ -205,7 +205,13 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
             owner: {
               organizationId,
               userId: user.id,
-              source: { type: "stored", workspaceId, key, keyspace: "exports" },
+              source: {
+                type: "stored",
+                workspaceId,
+                requiredWorkspaceIds: [],
+                key,
+                keyspace: "exports",
+              },
             },
             contentType: file.contentType,
             bytes: file.body,

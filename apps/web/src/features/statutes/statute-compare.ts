@@ -4,6 +4,8 @@ import { provisionHeadingLine } from "@stll/decision-reader/reader-outline";
 import { resolveDocumentHeadingAnchor } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { provisionPreviewBlocks } from "@stll/legal-ast/provision-preview";
+import { anchorsRead } from "@stll/legal-ast/provision-wording";
+import type { AnchorOnDay } from "@stll/legal-ast/provision-wording";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import type {
   StatuteCompareGroup,
@@ -129,8 +131,8 @@ export const actCompareSide = ({
 type ProvisionCompareSideOptions = {
   /** The parsed AST's blocks, or null when it is absent or unparseable. */
   blocks: readonly Block[] | null;
-  /** The provision heading's anchor. */
-  provision: string;
+  /** The provision, in every wording the consolidation is read for. */
+  provision: AnchorOnDay;
   /** The statute publisher's anchor grammar, which its subdivisions nest in. */
   scheme: StatuteAnchorScheme;
 };
@@ -173,15 +175,19 @@ export const provisionCompareSide = ({
     return { type: "unstructured" };
   }
   const statute = { blocks, scheme };
-  const heading = resolveDocumentHeadingAnchor(statute, provision);
-  const owned = provisionPreviewBlocks(statute, {
-    provisionAnchorId: provision,
-    citedAnchorId: undefined,
-  });
-
-  if (heading === null || owned === null) {
+  const [first] = anchorsRead(provision);
+  const heading =
+    first === undefined ? null : resolveDocumentHeadingAnchor(statute, first);
+  if (heading === null) {
     return { type: "absent" };
   }
+  const owned = anchorsRead(provision).flatMap((provisionAnchorId) => {
+    const blocksOwned = provisionPreviewBlocks(statute, {
+      provisionAnchorId,
+      citedAnchorId: undefined,
+    });
+    return blocksOwned === null ? [] : [...blocksOwned];
+  });
 
   return provisionWordingSide({
     heading: {

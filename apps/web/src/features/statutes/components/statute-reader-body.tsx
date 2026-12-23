@@ -8,6 +8,10 @@ import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-poli
 import type { Block } from "@stll/legal-ast/document-ast";
 
 import { AnnotatedStatuteText } from "@/features/statutes/components/annotated-statute-text";
+import {
+  versionAnchors,
+  wordingToday,
+} from "@/features/statutes/provision-reading";
 import { statuteCitationCountsOptions } from "@/features/statutes/queries/citing-decisions";
 import type { PublicStatute } from "@/features/statutes/queries/statutes";
 import { provisionCitationCountByBlockAnchor } from "@/features/statutes/statute-reader-blocks";
@@ -61,6 +65,11 @@ export const StatuteReaderBody = ({
   const provisionCitationCounts = provisionCitationCountByBlockAnchor(
     { blocks, scheme: statuteAnchorSchemeFor(statute.country) },
     countsData?.status === "ready" ? countsData.provisions : [],
+    versionAnchors({
+      blocks,
+      version: statute,
+      wording: wordingToday(statute.country),
+    }),
   );
 
   return (

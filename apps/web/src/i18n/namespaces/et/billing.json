@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Ettemaksuarved",
+      "changed": "Summad muutusid. Kontrollige enne allalaadimist uuendatud aruannet.",
+      "download": "Laadi ZIP alla",
+      "fallback": "Tarnekuupäeva puudumisel kasutatakse arve kuupäeva.",
+      "large": "Aruanne on liiga suur. Eksportige toimikud eraldi.",
+      "noImport": "Ilma raamatupidamisimpordita",
+      "outstanding": "Nende dokumentide tasumata jääk",
+      "received": "Laekunud maksed",
+      "refunded": "Tagastatud",
+      "scope": "Kõik juurdepääsetavad toimikud. Maksete ja tagasimaksete puhul kasutatakse nende enda kuupäevi.",
+      "title": "Kuu eksport raamatupidajale",
+      "unsupported": "Mõnda dokumenti ei saa selles vormingus importida. Laadige fail alla ilma raamatupidamisimpordita."
+    },
     "addEntry": "Lisa kanne",
     "amount": "Summa",
     "amountMustBePositive": "Summa peab olema suurem kui null",
@@ -462,6 +476,18 @@
         "organization": "Meeskonna hinnakirjast"
       },
       "tableNamePlaceholder": "nt Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Kas tühistada tagasimakse kirje? Summa märgitakse taas tagastamata summaks.",
+      "date": "Tagasimakse kuupäev",
+      "empty": "Tagasimakseid pole registreeritud",
+      "record": "Registreeri tagasimakse",
+      "summary": "Tagastatud {amount}",
+      "title": "Tagasimaksed",
+      "unavailable": "Kontrollige, et tagasimakse kuupäev ei oleks kreeditarve väljastamise kuupäevast varasem ja summa ei ületaks tagastatavat jääki.",
+      "unconfirmed": "Kontrollige enne uuesti proovimist ajalugu. Tagasimakse võib juba kirjas olla.",
+      "void": "Tühista tagasimakse",
+      "voidFirst": "Enne selle makse tühistamist tühistage seotud tagasimaksete kirjed."
     },
     "revertToDraft": "Tagasta mustandiks",
     "savedNarratives": {

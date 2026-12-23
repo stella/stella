@@ -83,6 +83,7 @@
     "@stll/catalogue": "workspace:*",
     "@stll/chat": "workspace:*",
     "@stll/chat-limits": "workspace:*",
+    "@stll/citations": "workspace:*",
     "@stll/clipboard": "workspace:*",
     "@stll/collation": "workspace:*",
     "@stll/collections": "workspace:*",

@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from "react";
+import { Fragment, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { DirectionProvider } from "@base-ui/react/direction-provider";
@@ -9,8 +9,16 @@ import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-scheme
 import { DecisionIdentity } from "@stll/decision-reader/decision-identity";
 import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
 import type { TextAnchor } from "@stll/decision-reader/document-ast-text";
+import { PrintedWordingDateLine } from "@stll/decision-reader/printed-wording-date";
+import {
+  lacksCitedPart,
+  printedWordingDates,
+} from "@stll/decision-reader/printed-wording-date.logic";
 import { PublisherCredit } from "@stll/decision-reader/publisher-credit";
-import { ReaderPresentationProvider } from "@stll/decision-reader/reader-adapters";
+import {
+  ReaderPresentationProvider,
+  useReaderMessages,
+} from "@stll/decision-reader/reader-adapters";
 import { ReaderDisclosure } from "@stll/decision-reader/reader-disclosure";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { Button, ButtonTextRun } from "@stll/ui/button";
@@ -33,7 +41,11 @@ const focusReaderBack = (button: HTMLButtonElement | null) => {
   button?.focus({ preventScroll: true });
 };
 
-const anchorsFor = (document: ReaderPager, host: ReaderController) => {
+const anchorsFor = (
+  document: ReaderPager,
+  host: ReaderController,
+  onCitedPart: (words: string | null) => void,
+) => {
   const anchors = new Map<string, TextAnchor[]>();
   const add = (pieceId: string, anchor: TextAnchor) => {
     let existing = anchors.get(pieceId);
@@ -92,12 +104,18 @@ const anchorsFor = (document: ReaderPager, host: ReaderController) => {
           children
         ) : (
           <ButtonTextRun
-            onClick={() =>
+            onClick={() => {
+              const part = anchor.provision.cited_anchor;
+              onCitedPart(
+                part !== undefined && typeof children === "string"
+                  ? children
+                  : (part ?? null),
+              );
               host.bridge.detached(
                 openProvisionAnchor(anchor, linkHost),
                 "decisionReader.previewCitedProvision",
-              )
-            }
+              );
+            }}
           >
             {children}
           </ButtonTextRun>
@@ -182,16 +200,21 @@ const McpDecisionMetadata = ({
 };
 
 const McpProvisionPreview = ({
+  citedPart,
   preview,
   host,
   openInStella,
 }: {
+  /** The part cited, in the decision's words; null for a whole provision. */
+  citedPart: string | null;
   preview: ProvisionPreview;
   host: ReaderController;
   openInStella: string;
 }) => {
   const previewUrl = preview.url;
   const statuteAnchors = statuteAnchorSchemeFor(preview.country);
+  const dates = printedWordingDates(preview);
+  const { provisionPartTextUnavailable } = useReaderMessages();
   return (
     <aside className="mt-4 space-y-2" lang={preview.language} dir="ltr">
       {previewUrl !== null && (
@@ -207,22 +230,29 @@ const McpProvisionPreview = ({
           {openInStella}
         </Button>
       )}
+      {citedPart !== null && lacksCitedPart(preview) && (
+        <p className="text-muted-foreground text-xs">
+          {provisionPartTextUnavailable(citedPart)}
+        </p>
+      )}
       {preview.blocks.map((block) => (
-        <BlockRenderer
-          key={block.id}
-          block={{
-            type: "paragraph",
-            id: block.id,
-            anchorId: block.anchorId,
-            plainText: block.text,
-            inlines: [{ type: "text", text: block.text }],
-          }}
-          activeMatchIndex={-1}
-          rangesByPieceId={{}}
-          statuteAnchors={statuteAnchors}
-          variant="statute"
-          anchorPresentation="embedded"
-        />
+        <Fragment key={block.id}>
+          <PrintedWordingDateLine date={dates.get(block.id)} />
+          <BlockRenderer
+            block={{
+              type: "paragraph",
+              id: block.id,
+              anchorId: block.anchorId,
+              plainText: block.text,
+              inlines: [{ type: "text", text: block.text }],
+            }}
+            activeMatchIndex={-1}
+            rangesByPieceId={{}}
+            statuteAnchors={statuteAnchors}
+            variant="statute"
+            anchorPresentation="embedded"
+          />
+        </Fragment>
       ))}
     </aside>
   );
@@ -268,6 +298,7 @@ export const ReaderView = ({
     host.bridge.subscribe,
     host.bridge.getSnapshot,
   );
+  const [citedPart, setCitedPart] = useState<string | null>(null);
   const landing = useRef({ key: "", opening: bridgeState.result });
   const { direction, messages, formattingLocale, t } = appLocale(
     bridgeState.context.locale,
@@ -277,7 +308,9 @@ export const ReaderView = ({
     bridgeState.result.status === "ready" ? bridgeState.result.view : undefined;
   const metadata = state.document?.metadata ?? opened?.metadata;
   const anchors =
-    state.document === null ? undefined : anchorsFor(state.document, host);
+    state.document === null
+      ? undefined
+      : anchorsFor(state.document, host, setCitedPart);
   const target = host.range();
   const resolution =
     state.document === null || target === null
@@ -442,6 +475,7 @@ export const ReaderView = ({
             )}
           {preview !== null && (
             <McpProvisionPreview
+              citedPart={citedPart}
               preview={preview}
               host={host}
               openInStella={messages.openInStella}

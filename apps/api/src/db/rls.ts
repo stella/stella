@@ -687,10 +687,17 @@ const userFileScopeCheck = sql`(
   ${chatDerivedThreadWriteCheck(sql`user_files.thread_id`)}
 )`;
 
+// A chat file goes when its uploader removes it, or with its thread, which only
+// the thread's owner deletes: the owner may delete any member's file in it.
+const userFileDeleteCheck = sql`(
+  ${userFileScopeCheck} OR
+  ${chatDerivedThreadScopeCheck(sql`user_files.thread_id`)}
+)`;
+
 // A chat file is read with its thread: by the thread's owner and by whoever a
-// share of the thread covers. Only the owner uploads to a thread
-// (`user_insert` requires the writer to own it), so no clause names an
-// uploader. Every write stays the owner's.
+// share of the thread covers. The owner and co-workers upload to a thread, so
+// no clause names an uploader. Its uploader alone changes a file
+// (`userFileScopeCheck`); `userFileDeleteCheck` says who deletes it.
 const userFileReadCheck = chatDerivedThreadReadCheck(sql`user_files.thread_id`);
 
 type EntityFeaturePolicyOptions = {
@@ -1318,7 +1325,7 @@ export const userFilePolicies = () => [
   p.pgPolicy("user_delete", {
     for: "delete",
     to: stella,
-    using: userFileScopeCheck,
+    using: userFileDeleteCheck,
   }),
 ];
 

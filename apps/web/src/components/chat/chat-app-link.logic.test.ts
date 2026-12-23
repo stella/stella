@@ -137,6 +137,19 @@ describe("the tab a statute link opens", () => {
     expect(isStatuteViewPayload(tab.payload)).toBe(true);
   });
 
+  test("keeps the day its anchor is read for", () => {
+    const tab = createStatuteLinkTab(
+      statute,
+      statuteLinkAt(`${statutePath}?wordingDay=2027-04-01#par_90`),
+    );
+
+    expect(tab.payload).toMatchObject({
+      anchorId: "par_90",
+      wordingDay: "2027-04-01",
+    });
+    expect(isStatuteViewPayload(tab.payload)).toBe(true);
+  });
+
   test("carries the subdivisions the link's label names", () => {
     const tab = createStatuteLinkTab(statute, {
       ...statuteLinkAt(`${statutePath}#par_240`),

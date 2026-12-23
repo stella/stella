@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import type { ComponentProps, MouseEvent, ReactNode } from "react";
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -21,19 +21,21 @@ import {
 } from "@/components/legal-reader/reader-position";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
+import { provisionAsRead } from "@/lib/statutes/provision-link";
 import {
   provisionInVersionOptions,
   provisionPreviewOptions,
 } from "@/lib/statutes/provision-preview";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
+import { useLoadedProvisionPreview } from "@/lib/statutes/use-loaded-provision-preview";
 import { useQueryViewError, useQueryViewErrors } from "@/lib/use-query-view";
 
-const citationPreviewOptions = ({ document, payload }: CitedProvisionTarget) =>
-  provisionPreviewOptions({
-    anchor: payload.anchorId,
-    citedAnchor: payload.highlightAnchorId,
-    documentId: document.id,
-  });
+const citationPreviewKey = ({ document, payload }: CitedProvisionTarget) => ({
+  anchor: payload.anchorId,
+  citedAnchor: payload.highlightAnchorId,
+  day: payload.wording.day,
+  documentId: document.id,
+});
 
 type CitedWordingsArgs = {
   citations: readonly CitedProvisionTarget[];
@@ -53,7 +55,7 @@ const useCitedWordings = ({
 }: CitedWordingsArgs): CitedWording[] => {
   const reads = useQueries({
     queries: citations.map((target) => ({
-      ...citationPreviewOptions(target),
+      ...provisionPreviewOptions(citationPreviewKey(target)),
       enabled: enabled && target.preview === null,
     })),
   });
@@ -90,6 +92,7 @@ const useFullProvision = ({ enabled, first }: FullProvisionArgs) => {
   const read = useQuery({
     ...provisionInVersionOptions({
       anchor: first.payload.anchorId,
+      day: first.payload.wording.day,
       documentId: first.document.id,
     }),
     enabled,
@@ -193,19 +196,41 @@ export const CitedProvisionLink = ({
   </ProvisionLink>
 );
 
+type ProvisionPageLinkProps = ComponentProps<"a"> & {
+  provision: CitedProvisionTarget;
+};
+
+/** Follows the wording the card beside it shows once that is read. */
+const ProvisionPageLink = ({
+  provision,
+  // The provision settles the address; the link opens in place.
+  href: _href,
+  target: _target,
+  ...props
+}: ProvisionPageLinkProps) => {
+  const { document, payload, preview } = provision;
+  const loaded = useLoadedProvisionPreview(citationPreviewKey(provision));
+  return (
+    <Link
+      {...props}
+      {...provisionAsRead({
+        anchorId: payload.anchorId,
+        citedAnchorId: payload.highlightAnchorId,
+        day: payload.wording.day,
+        preview: preview ?? loaded,
+      })}
+      {...createStatuteLinkTarget({
+        country: document.country,
+        documentId: document.id,
+        eli: document.eli,
+        slug: document.slug,
+        versionValidFrom: document.versionValidFrom,
+      })}
+    />
+  );
+};
+
 /** The provision on its act's own page, as the reader's actions link to it. */
-export const provisionPageLink = ({
-  document,
-  payload,
-}: CitedProvisionTarget) => (
-  <Link
-    hash={payload.highlightAnchorId ?? payload.anchorId}
-    {...createStatuteLinkTarget({
-      country: document.country,
-      documentId: document.id,
-      eli: document.eli,
-      slug: document.slug,
-      versionValidFrom: document.versionValidFrom,
-    })}
-  />
+export const provisionPageLink = (provision: CitedProvisionTarget) => (
+  <ProvisionPageLink provision={provision} />
 );

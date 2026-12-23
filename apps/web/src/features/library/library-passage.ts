@@ -6,9 +6,17 @@ import type { LibrarySection } from "./library-queries";
 
 type Page = LibrarySection["pageProvenance"][number];
 
+const rangeOf = (from: string, to: string): string =>
+  from === to ? from : `${from}–${to}`;
+
+/** Pages by the number printed on them, or counted in the PDF file. */
+export type LibraryPages = { type: "pdf" | "printed"; range: string };
+
 // Ingestion stores the viewer's one-based page number. Only switch to printed
 // pagination when both ends can be expressed in that numbering system.
-export const libraryPageRange = (pages: readonly Page[]) => {
+export const libraryPageRange = (
+  pages: readonly Page[],
+): LibraryPages | null => {
   const first = pages.at(0);
   const last = pages.at(-1);
   if (!first || !last) {
@@ -16,14 +24,14 @@ export const libraryPageRange = (pages: readonly Page[]) => {
   }
   const firstLabel = first.printedPage?.trim();
   const lastLabel = last.printedPage?.trim();
-  const [from, to] =
-    firstLabel && lastLabel
-      ? [firstLabel, lastLabel]
-      : [first.pdfPageIndex, last.pdfPageIndex];
-  if (from === undefined || to === undefined) {
-    return null;
+  if (firstLabel && lastLabel) {
+    return { type: "printed", range: rangeOf(firstLabel, lastLabel) };
   }
-  return from === to ? String(from) : `${String(from)}–${String(to)}`;
+  const from = first.pdfPageIndex;
+  const to = last.pdfPageIndex;
+  return from === undefined || to === undefined
+    ? null
+    : { type: "pdf", range: rangeOf(String(from), String(to)) };
 };
 
 export const selectedLibraryPages = ({

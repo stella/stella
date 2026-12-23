@@ -1,19 +1,20 @@
 import { panic } from "better-result";
 
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
-
-import { readerSpansParagraphs } from "@/components/legal-reader/annotations/reader-annotation-target";
-import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
+import {
+  formatNationalDecision,
+  jurisdictionQuotationMarks,
+} from "@stll/citations/national-decision";
+import { formatNationalStatute } from "@stll/citations/national-statute";
 import {
   punctuateCitation,
   selectionCopyText,
-} from "@/components/selection-toolbar-copy.logic";
-import type { SelectionCopyText } from "@/components/selection-toolbar-copy.logic";
-import {
-  formatDecisionCitation,
-  jurisdictionQuotationMarks,
-} from "@/features/case-law/citation-format";
-import { formatStatuteCitation } from "@/lib/statutes/statute-format";
+} from "@stll/citations/quoted-copy";
+import type { SelectionCopyText } from "@stll/citations/quoted-copy";
+
+import { readerSpansParagraphs } from "@/components/legal-reader/annotations/reader-annotation-target";
+import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
+import { parseDecisionDate } from "@/lib/decision-date";
 
 /** Chrome that must never leak into a quotation. */
 const QUOTE_CHROME_SELECTOR = "[data-reader-chrome], .reader-note-ref";
@@ -55,12 +56,12 @@ export const readerTargetCitation = ({
 }) => {
   switch (target.type) {
     case "decision": {
-      const citation = formatDecisionCitation({
+      const citation = formatNationalDecision({
         caseNumber: target.caseNumber,
         caseNumberType: target.caseNumberType,
         country: target.country,
         court: target.court,
-        decisionDate: target.decisionDate,
+        decisionDate: parseDecisionDate(target.decisionDate),
         decisionType: target.decisionType,
         ecli: target.ecli,
         name: target.name,
@@ -71,7 +72,7 @@ export const readerTargetCitation = ({
     }
     case "statute": {
       return punctuateCitation(
-        formatStatuteCitation({
+        formatNationalStatute({
           eli: target.eli,
           provision: locator,
           title: target.title,

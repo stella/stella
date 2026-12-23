@@ -74,3 +74,10 @@ export const tearTestArgs = (targets: readonly string[]) => [
   "--runs",
   "100",
 ];
+
+/**
+ * Tear waits this long for each answer of a test's host process. The first
+ * answer includes loading the modules under test, several hosts at a time, so
+ * its default of 10 s measures the machine. A host that hangs still fails.
+ */
+export const TEAR_TEST_ENV = { TEAR_CALL_TIMEOUT_MS: "120000" } as const;

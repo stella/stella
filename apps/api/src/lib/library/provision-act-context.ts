@@ -43,6 +43,11 @@ export type ReadProvisionReference = {
   text: string;
   unit: SectionUnit;
   context: ProvisionActContext;
+  /**
+   * Where the number of its act stands when nothing but the act's noun comes
+   * between (`§ 12 odst. 1 zákona č. …`); null where a list goes on.
+   */
+  actNumberStart: number | null;
 };
 
 type ReadProvisionActContextsOptions = {
@@ -136,6 +141,8 @@ type ActNameReader = {
   knownFolded: RegExp;
   /** `zákona`, `vyhlášky`, `řádu`: the noun an act's name is built on. */
   head: RegExp;
+  /** The noun alone, or nothing, between a reference and its act's number. */
+  actNoun: RegExp;
   /** Any later head: past it another act may be meant. */
   laterHead: RegExp;
   gazette: RegExp;
@@ -268,6 +275,7 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
       String.raw`^${lead}(?:${adjective}\s+${connectors}\s+${adjective}\s+)?(?<head>${heads})${WORD_END}(?<rest>[^]*)`,
       "iu",
     ),
+    actNoun: new RegExp(String.raw`\s*(?:${heads}${WORD_END}\s*)?`, "iuy"),
     laterHead: new RegExp(`,|${WORD_START}${heads}${WORD_END}`, "iu"),
     gazette: new RegExp(gazette, "iu"),
     unknownAbbreviation: new RegExp(
@@ -710,6 +718,7 @@ const readListItems = ({
         text: printed(),
         unit,
         context: isMisread ? OTHER_ACT : context,
+        actNumberStart: null,
       });
     } else if (last !== undefined) {
       last.end = end;
@@ -734,6 +743,8 @@ export const readProvisionActContexts = ({
   const matches = [...text.matchAll(reader.reference)];
   const contexts: ProvisionActContext[] = matches.map(() => UNNAMED);
 
+  const actNumberStarts: (number | null)[] = matches.map(() => null);
+
   // Right to left: an act named after a list governs the references in it.
   for (let index = matches.length - 1; index >= 0; index -= 1) {
     const match = matches[index];
@@ -746,6 +757,11 @@ export const readProvisionActContexts = ({
     if (next !== undefined && end >= next.index) {
       contexts[index] = contexts[index + 1] ?? UNNAMED;
       continue;
+    }
+    if (!separated) {
+      reader.actNoun.lastIndex = end;
+      reader.actNoun.test(text);
+      actNumberStarts[index] = reader.actNoun.lastIndex;
     }
     const after = text.slice(
       end,
@@ -824,7 +840,14 @@ export const readProvisionActContexts = ({
       context,
     });
     return [
-      { start: match.index, end: previousEnd, text: match[0], unit, context },
+      {
+        start: match.index,
+        end: previousEnd,
+        text: match[0],
+        unit,
+        context,
+        actNumberStart: actNumberStarts[index] ?? null,
+      },
       ...items,
     ];
   });

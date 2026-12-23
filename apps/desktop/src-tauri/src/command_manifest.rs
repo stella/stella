@@ -5,6 +5,7 @@ macro_rules! with_stella_commands {
       account::account_get_display_identity => "account_get_display_identity",
       account::account_record_use => "account_record_use",
       account::account_disconnect => "account_disconnect",
+      account::account_erase_left_files => "account_erase_left_files",
       commands::get_state => "get_state",
       commands::open_recovery_folder => "open_recovery_folder",
       registry::registry_copy => "registry_copy",

@@ -8,11 +8,11 @@ import { READ_CASE_LAW_CITATIONS_PROJECTION } from "../lib/chat/case-law-citatio
 import { CASE_LAW_COURT_CATALOG_PROJECTION } from "../lib/chat/case-law-court-catalog-projection";
 import { SEARCH_CASE_LAW_PROJECTION } from "../lib/chat/case-law-result-projections";
 import {
-  blocksDecisionOutput,
   openDecisionOutput,
   provisionPreviewOutput,
 } from "../lib/chat/decision-reader-projections";
 import { READ_PROVISION_HISTORY_PROJECTION } from "../lib/chat/legislation-result-projections";
+import { blocksDecisionOutput } from "./decision-reader-contract";
 import type { DEFAULT_MCP_TOOL_DEFINITIONS } from "./static-tool-definitions";
 import type { McpToolVisibleTo } from "./tool-visibility";
 import { WEB_HANDOFF_TOOL_CONTRACT } from "./web-handoff-link-contract";

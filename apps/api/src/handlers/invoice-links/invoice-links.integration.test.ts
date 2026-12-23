@@ -786,7 +786,7 @@ const readSettlementFunction = async (tenant: Tenant, tokenHash: string) => {
           latest_paid_on: sql`latest_paid_on::text`,
           paid_amount: sql`paid_amount`.mapWith(Number),
         })
-        .from(sql`public.invoice_link_settlement(${tokenHash})`),
+        .from(sql`public.invoice_link_balance(${tokenHash})`),
   );
 };
 
@@ -3624,6 +3624,7 @@ describe("the amount a client page and email state as due", () => {
     expect(response.status).toBe(200);
     return v.parse(
       v.object({
+        refunded: v.nullable(v.string()),
         settlement: v.variant("kind", [
           v.object({ kind: v.literal("open") }),
           v.object({ kind: v.literal("paid") }),
@@ -3797,7 +3798,7 @@ describe("the amount a client page and email state as due", () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
     await addPayment(invoiceId, { amount: 60_000, paidOn: "2026-10-02" });
     const { token } = await sendTo(invoiceId, "credited-over@example.test");
-    await seedCreditNote(invoiceId, {
+    const creditId = await seedCreditNote(invoiceId, {
       amount: 100_000,
       status: INVOICE_STATUS.FINALIZED,
     });
@@ -3809,6 +3810,25 @@ describe("the amount a client page and email state as due", () => {
     expect(await memberSettlement(invoiceId)).toEqual({
       kind: "overpaid",
       refundAmount: 60_000,
+    });
+    await addPayment(creditId, { amount: 25_000, paidOn: "2026-10-04" });
+    await addPayment(creditId, {
+      amount: 5000,
+      paidOn: "2026-10-04",
+      voided: true,
+    });
+    expect(await pageOf(token)).toMatchObject({
+      settlement: { kind: "overpaid", refund: money(35_000) },
+      refunded: money(25_000),
+      outstandingAmount: 0,
+      payment: null,
+    });
+    await addPayment(creditId, { amount: 35_000, paidOn: "2026-10-05" });
+    expect(await pageOf(token)).toMatchObject({
+      settlement: { kind: "paid" },
+      refunded: money(60_000),
+      outstandingAmount: 0,
+      payment: null,
     });
   });
 });

@@ -1,8 +1,20 @@
+import { Fragment } from "react";
+import type { ReactNode } from "react";
+
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { useReaderAdapters } from "@stll/decision-reader/reader-adapters";
+import { PrintedWordingDateLine } from "@stll/decision-reader/printed-wording-date";
+import {
+  lacksCitedPart,
+  printedWordingDates,
+} from "@stll/decision-reader/printed-wording-date.logic";
+import {
+  useReaderAdapters,
+  useReaderMessages,
+} from "@stll/decision-reader/reader-adapters";
+import type { ProvisionPreviewData } from "@stll/decision-reader/reader-types";
 import { ReferencePeek } from "@stll/decision-reader/reference-peek";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 import type { StatuteAnchorNesting } from "@stll/legal-ast/statute-anchor-scheme";
@@ -17,14 +29,19 @@ import type { ProvisionGroup } from "@/features/case-law/components/case-viewer/
 import type { ResolvedCitedStatute } from "@/features/case-law/queries/provisions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { provisionAsRead } from "@/lib/statutes/provision-link";
 import { provisionPreviewOptions } from "@/lib/statutes/provision-preview";
 import { formatValidityRange } from "@/lib/statutes/statute-format";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
+import { useLoadedProvisionPreview } from "@/lib/statutes/use-loaded-provision-preview";
 
 type ProvisionDocument = Pick<
   ResolvedCitedStatute,
   "country" | "eli" | "id" | "slug" | "versionValidFrom" | "versionValidTo"
->;
+> & {
+  /** The day the reference is read for, which the consolidation covers. */
+  day: string;
+};
 
 type ProvisionReferenceChipProps = {
   target:
@@ -43,7 +60,36 @@ type ProvisionReferenceChipProps = {
 type ProvisionReferenceBodyProps = {
   document: ProvisionDocument | null;
   anchorNesting: StatuteAnchorNesting;
+  /** The cited provision as the decision names it. */
+  label: string;
   provision: ProvisionGroup;
+};
+
+const referencePreviewKey = ({
+  anchorNesting,
+  document,
+  provision,
+}: Pick<
+  ProvisionReferenceBodyProps,
+  "anchorNesting" | "document" | "provision"
+>) => ({
+  anchor: provisionHeadingAnchor(provision.anchor, anchorNesting),
+  citedAnchor: provision.anchor,
+  day: document?.day ?? "",
+  documentId: document?.id ?? "",
+});
+
+/** The preview's text, each wording under its date where none is settled. */
+const previewText = (wording: ProvisionPreviewData): ReactNode => {
+  const dates = printedWordingDates(wording);
+  return dates.size === 0
+    ? wording.blocks.map(({ text }) => text).join("\n\n")
+    : wording.blocks.map(({ id, text }) => (
+        <Fragment key={id}>
+          <PrintedWordingDateLine date={dates.get(id)} />
+          {`${text}\n\n`}
+        </Fragment>
+      ));
 };
 
 /**
@@ -54,6 +100,7 @@ type ProvisionReferenceBodyProps = {
 const ProvisionReferenceBody = ({
   document,
   anchorNesting,
+  label,
   provision,
 }: ProvisionReferenceBodyProps) => {
   const t = useTranslations();
@@ -63,13 +110,12 @@ const ProvisionReferenceBody = ({
     isPending,
     refetch,
   } = useQuery({
-    ...provisionPreviewOptions({
-      anchor: provisionHeadingAnchor(provision.anchor, anchorNesting),
-      citedAnchor: provision.anchor,
-      documentId: document?.id ?? "",
-    }),
+    ...provisionPreviewOptions(
+      referencePreviewKey({ anchorNesting, document, provision }),
+    ),
     enabled: document !== null,
   });
+  const messages = useReaderMessages();
 
   return (
     <>
@@ -98,8 +144,13 @@ const ProvisionReferenceBody = ({
           lines={6}
           render={<BidiText as="span" />}
         >
-          {wording.blocks.map(({ text }) => text).join("\n\n")}
+          {previewText(wording)}
         </TruncatedText>
+      )}
+      {wording !== undefined && wording !== null && lacksCitedPart(wording) && (
+        <span className="text-muted-foreground text-xs">
+          {messages.provisionPartTextUnavailable(label)}
+        </span>
       )}
       <span className="text-muted-foreground text-2xs">
         {t("caseLaw.viewer.citedDecisionPassage")}
@@ -128,6 +179,10 @@ export const ProvisionReferenceChip = ({
   const format = useFormatter();
   const { openProvision } = useReaderAdapters();
   const count = provision.occurrences.length;
+  // Read by the peek's body; the link beside it only follows what it shows.
+  const preview = useLoadedProvisionPreview(
+    referencePreviewKey({ anchorNesting, document, provision }),
+  );
   const anchorId = provisionHeadingAnchor(provision.anchor, anchorNesting);
 
   return (
@@ -136,6 +191,7 @@ export const ProvisionReferenceChip = ({
         <ProvisionReferenceBody
           anchorNesting={anchorNesting}
           document={document}
+          label={label}
           provision={provision}
         />
       }
@@ -165,6 +221,7 @@ export const ProvisionReferenceChip = ({
               : () =>
                   openProvision({
                     anchorId,
+                    wording: { type: "on_day", day: document.day },
                     documentId: document.id,
                     eli: document.eli,
                     highlightAnchorId: provision.anchor,
@@ -177,7 +234,12 @@ export const ProvisionReferenceChip = ({
           openInStella:
             document === null ? null : (
               <Link
-                hash={provision.anchor}
+                {...provisionAsRead({
+                  anchorId,
+                  citedAnchorId: provision.anchor,
+                  day: document.day,
+                  preview,
+                })}
                 {...createStatuteLinkTarget({
                   country: document.country,
                   documentId: document.id,
