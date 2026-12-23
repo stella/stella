@@ -6,6 +6,9 @@ import { MCP_CHAT_TOOL_POLICY_KINDS } from "@stll/api-contract/mcp-chat-tool-pol
 import { STELLA_MCP_TOOL_NAMES } from "@stll/api-contract/mcp-tool-names";
 import { assertProperty } from "@stll/property-testing";
 
+import { harnessToolCall, mergeToolCall } from "./acp/tool-calls";
+import { toolCallForUse } from "./claude-code/items";
+import { toolCallForItem } from "./codex/items";
 import {
   directOnlyServerName,
   HARNESS_TOOL_NAMES,
@@ -279,26 +282,91 @@ describe("a step a subagent took", () => {
     });
   });
 
-  test("a stella tool's input is told as the server receives it", () => {
-    const path = fc
-      .array(fc.stringMatching(/^[a-z]{1,8}$/u), { maxLength: 3 })
-      .map((parts) => ["/workspace", ...parts].join("/"));
-    assertProperty(
-      "a stella tool's input is told as the server receives it",
-      fc.property(
-        fc.dictionary(
-          fc.string({ maxLength: 8 }),
-          fc.oneof(path, fc.array(path, { maxLength: 3 }), fc.jsonValue()),
+  const CONNECTORS = ["docs", "stella_docs", "mystella"];
+
+  /** The call each adapter reports for `tool` of `server`. */
+  const reportedCalls = (
+    server: string,
+    tool: string,
+    input: Record<string, unknown>,
+  ) => {
+    const spelled = `mcp__${server}__${tool}`;
+    return [
+      toolCallForItem(
+        {
+          type: "mcpToolCall",
+          id: "call-1",
+          server,
+          tool,
+          status: "inProgress",
+          arguments: input,
+        },
+        STELLA,
+      ),
+      toolCallForUse({ id: "call-1", name: spelled, input }, STELLA, null),
+      toolCallForUse({ id: "call-1", name: spelled, input }, STELLA, "agent"),
+      ...[
+        spelled,
+        `Running ${spelled}?`,
+        `mcp_${server}_${tool}`,
+        `${server}__${tool}`,
+        `${server}/${tool}`,
+        `${tool} (${server} MCP Server)`,
+      ].map((title) =>
+        harnessToolCall(
+          mergeToolCall(null, {
+            toolCallId: "call-1",
+            title,
+            rawInput: { ...input },
+          }),
+          { stella: STELLA, others: CONNECTORS },
         ),
-        (input) => {
-          const name = mcpToolCallName({
-            server: "stella",
-            tool: "save_task",
-            stellaServer: "stella",
-          });
-          expect(
-            shownToolInput({ id: "call-1", name, input }, "/workspace"),
-          ).toEqual(input);
+      ),
+    ];
+  };
+
+  const isChatNamed = (tool: string) =>
+    mcpToolCallName({ server: STELLA, tool, stellaServer: STELLA }) === tool;
+  const chatNamed = STELLA_MCP_TOOL_NAMES.filter(isChatNamed);
+  const colliding = STELLA_MCP_TOOL_NAMES.filter((tool) => !isChatNamed(tool));
+  const registered = new Set<string>(STELLA_MCP_TOOL_NAMES);
+  const unknown = fc
+    .stringMatching(/^[a-z]{1,12}$/u)
+    .map((word) => `later_${word}`)
+    .filter((tool) => !registered.has(tool));
+
+  test("a stella tool's input is told as the server receives it, a connector's with its paths in the run's folder relative", () => {
+    expect(chatNamed).toContain("save_task");
+    expect(colliding).toContain("read_document");
+    assertProperty(
+      "a stella tool's input is told as the server receives it, a connector's with its paths in the run's folder relative",
+      fc.property(
+        fc.oneof(
+          fc.constantFrom(...chatNamed),
+          fc.constantFrom(...colliding),
+          unknown,
+        ),
+        fc.constantFrom(...CONNECTORS),
+        fc.array(fc.stringMatching(/^[a-z]{1,8}$/u), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+        fc.string({ maxLength: 8 }),
+        (tool, connector, parts, note) => {
+          const relative = parts.join("/");
+          const file = `/workspace/${relative}`;
+          const input = { file, others: [{ file }, note], note };
+          for (const call of reportedCalls(STELLA, tool, input)) {
+            expect(shownToolInput(call, "/workspace")).toEqual(input);
+          }
+          for (const call of reportedCalls(connector, tool, input)) {
+            expect(call.name).toBe(`mcp__${connector}__${tool}`);
+            expect(shownToolInput(call, "/workspace")).toEqual({
+              file: relative,
+              others: [{ file: relative }, note],
+              note,
+            });
+          }
         },
       ),
     );

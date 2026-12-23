@@ -144,7 +144,12 @@ export const mcpToolCall = ({
   tool: string;
 }): HarnessToolCall => {
   if (!isLocalBrowserServer(server)) {
-    return { id, name: mcpToolCallName({ server, tool, stellaServer }), input };
+    return {
+      id,
+      name: mcpToolCallName({ server, tool, stellaServer }),
+      input,
+      ...(server === stellaServer ? { servedBy: "stella" as const } : {}),
+    };
   }
   if (!isChatLocalRunBrowserAction(tool)) {
     return unsupportedItem(id, `${server}:${tool}`).toolCall;
@@ -322,10 +327,7 @@ export const shownToolInput = (
   call: HarnessToolCall,
   workspaceDir: string,
 ): unknown => {
-  if (
-    call.name === HARNESS_TOOL_NAMES.question ||
-    CHAT_NAMED_STELLA_TOOLS.has(call.name)
-  ) {
+  if (call.name === HARNESS_TOOL_NAMES.question || call.servedBy === "stella") {
     return call.input;
   }
   if (!isChatLocalRunToolName(call.name)) {
