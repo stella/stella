@@ -164,12 +164,38 @@ describe("pickCitedVersion", () => {
     }
   });
 
-  test("an inconsistent window opened since the last version takes none", () => {
+  test("an inconsistent window opened since the last version takes none unless superseded", () => {
     const inconsistent = (from: string | null) =>
       version(from, null, { windowDisposition: "invalid-window" });
     expect(
       pickCitedVersion([inconsistent("2015-01-01"), ...versions], "2017-04-07"),
     ).toBeNull();
+    // A newer non-withdrawn applicable-kind version opened by the date
+    // supersedes the inconsistent window, matching `resolveWorksAtDate`.
+    expect(
+      pickCitedVersion(
+        [
+          version("2016-01-01", null, { windowDisposition: "never-in-force" }),
+          inconsistent("2015-01-01"),
+          ...versions,
+        ],
+        "2017-04-07",
+      ),
+    ).toBe(last);
+    // A withdrawn tombstone, a promulgated text, or a version opening after
+    // the date does not supersede the inconsistent window.
+    for (const nonSuperseding of [
+      version("2016-01-01", null, { windowDisposition: "withdrawn" }),
+      version("2016-01-01", null, { expressionKind: "promulgated" }),
+      version("2018-01-01", null, { windowDisposition: "never-in-force" }),
+    ]) {
+      expect(
+        pickCitedVersion(
+          [nonSuperseding, inconsistent("2015-01-01"), ...versions],
+          "2017-04-07",
+        ),
+      ).toBeNull();
+    }
     // Opened after the date, before the last version, or never dated beside
     // dated versions: none of them is the latest opened by then.
     for (const from of ["2018-01-01", "2012-01-01", null]) {

@@ -80,14 +80,32 @@ export const pickCitedVersion = <TVersion extends StatuteVersionWindow>(
       last = version;
     }
   }
-  const lastOpened = last?.versionValidFrom ?? "";
-  // A version with no stated start sorts below every dated one, so it leaves
-  // the date open only where no dated version had opened.
+  // Match `isInconsistentWindowGapAt` / `resolveWorksAtDate`: an
+  // `invalid-window` version leaves the date unanswered only when it is the
+  // latest non-withdrawn version of an applicable kind that opened by `date`.
+  // A version with no stated start sorts below every dated one.
+  let latestApplicableOpened = "";
+  for (const {
+    expressionKind,
+    versionValidFrom,
+    windowDisposition,
+  } of versions) {
+    if (
+      !LEGISLATION_EXPRESSION_KIND_APPLIES[expressionKind] ||
+      windowDisposition === "withdrawn"
+    ) {
+      continue;
+    }
+    const opened = versionValidFrom ?? "";
+    if (opened <= date && opened > latestApplicableOpened) {
+      latestApplicableOpened = opened;
+    }
+  }
   const inconsistentSince = versions.some(
     ({ expressionKind, versionValidFrom, windowDisposition }) =>
       windowDisposition === "invalid-window" &&
       LEGISLATION_EXPRESSION_KIND_APPLIES[expressionKind] &&
-      (versionValidFrom ?? "") >= lastOpened &&
+      (versionValidFrom ?? "") >= latestApplicableOpened &&
       (versionValidFrom ?? "") <= date,
   );
   return inconsistentSince ? null : last;
