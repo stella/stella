@@ -39,6 +39,7 @@ apps/api/src/lib/desktop-runner/session.ts
 apps/api/src/lib/desktop-runner/states.ts
 apps/api/src/lib/desktop-runner/step-contents.ts
 apps/api/src/lib/desktop-runner/store.ts
+apps/api/src/lib/desktop-runner/tool-grants.ts
 apps/api/src/lib/document-citations/extract.ts
 apps/api/src/lib/document-citations/project.ts
 apps/api/src/lib/document-citations/resolve.ts

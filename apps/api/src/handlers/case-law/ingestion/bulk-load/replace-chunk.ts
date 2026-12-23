@@ -163,6 +163,7 @@ const planReplacement = async (
       await precheckReplaceChunkTx(tx, {
         ...comparedRecords(options),
         lock: false,
+        grant: options.grant,
       }),
   );
   if (compared.isErr()) {
@@ -174,6 +175,7 @@ const planReplacement = async (
     decisionIds: replaceable.flatMap(({ decisionId, documentDiffers }) =>
       documentDiffers ? [decisionId] : [],
     ),
+    grant: options.grant,
     ...(signal === undefined ? {} : { signal }),
   });
   if (anchors.isErr()) {
@@ -379,6 +381,7 @@ const replaceInGate =
     const inside = await precheckReplaceChunkTx(tx, {
       ...comparedRecords(options),
       lock: true,
+      grant: options.grant,
     });
     const compared = clock();
     if (inside.isErr()) {

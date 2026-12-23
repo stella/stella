@@ -203,6 +203,8 @@ export const METADATA_TEXT_DISPOSITIONS = {
   courtSuccession: INSPECTED,
   courtType: INSPECTED,
   crossReference: INSPECTED,
+  courtIndex: INSPECTED,
+  courtSentences: INSPECTED,
   czIsir: INSPECTED,
   czNsCollection: INSPECTED,
   dataPrimeiraPublicacao: INSPECTED,

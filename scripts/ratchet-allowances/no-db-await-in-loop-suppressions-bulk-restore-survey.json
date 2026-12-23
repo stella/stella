@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/bulk-load/restore-part.ts",
+  "delta": 1,
+  "reason": "The restore survey reads one chunk per governor grant, sized by the load verdict asked before it; reading chunks together would pass that verdict by."
+}

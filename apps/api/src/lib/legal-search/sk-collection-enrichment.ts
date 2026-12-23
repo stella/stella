@@ -2,6 +2,8 @@
 // parser-output-unchanged: the used bindings and local stream version retain their owners.
 export {
   SK_COLLECTION_SERIES,
+  SK_COURT_SENTENCES_METADATA_KEY,
+  type SkCollectionConnector,
   SkCollectionIssueError,
   type SkCollectionIssue,
   type SkCollectionIssueCache,
@@ -11,14 +13,25 @@ export {
   type SkCourtIndexCrossCheck,
   type SkCourtIndexDefect,
   type SkCourtIndexEntry,
+  type SkCourtIndexFacts,
   type SkCourtIndexHeldDecision,
   type SkCourtIndexJoinOutcome,
   type SkCourtIndexOtherHolder,
+  type SkCourtIndexPdfOutcome,
+  type SkCourtIndexReadEntry,
   type SkCourtIndexReadOutcome,
   type SkCourtIndexRecord,
+  type SkCourtIndexRow,
   type SkCourtIndexRun,
   skCourtIndexRunSchema,
+  skCourtSentencesSchema,
 } from "@stll/case-law-ingestion-core/sk-collection-enrichment";
+
+/**
+ * The largest PDF read from the Slovak courts' own sites, and the largest a
+ * decision's text is compared with.
+ */
+export const SK_COLLECTION_PDF_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
  * Parser version stamped on cached Slovak judicial collection records.
@@ -31,4 +44,4 @@ export const SK_COLLECTION_PARSER_VERSION = 6;
  * the records read from a page change; a run saved by another version is
  * started again.
  */
-export const SK_COURT_INDEX_VERSION = 1;
+export const SK_COURT_INDEX_VERSION = 2;

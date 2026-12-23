@@ -7,7 +7,9 @@ import type { Transaction } from "@/api/db/types";
 import {
   type BulkLoadGovernor,
   type ChunkGovernorHold,
+  type ChunkGrant,
   createChunkGovernor,
+  measuredMs,
   sleepUnlessStopped,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -145,7 +147,9 @@ export const surveySourceTwinsTx = async (
   tx: Pick<Transaction, "execute">,
   sourceId: SafeId<"caseLawSource">,
   pairs: readonly SourceTwinPair[],
+  grant: ChunkGrant,
 ): Promise<SurveyedTwin[]> => {
+  grant.assertCovers(pairs.length);
   if (pairs.length === 0) {
     return [];
   }
@@ -334,7 +338,8 @@ const UNLINKED = {
  * admitted and sized by the shared load governor, and checked by it again
  * once the lane lets the page in. The aliases are the run's
  * only state: a pair that already stands as the action leaves it is counted
- * and passed, so a stopped run resumes by running again. A dry run surveys.
+ * and passed, so a stopped run resumes by running again. A dry run surveys the
+ * same pages under the same governor and writes none.
  */
 export const runSourceTwins = async ({
   pairs,
@@ -377,6 +382,7 @@ export const runSourceTwins = async ({
       log("case_law.source_twins.governor_held", hold);
     },
   });
+  const startedAt = governor.clock();
   let nextPair = 0;
   /**
    * The size the recheck in the lane last allowed, until the run moves on: an
@@ -386,9 +392,7 @@ export const runSourceTwins = async ({
   let sizeCap = pageSize;
   while (nextPair < pairs.length) {
     signal?.throwIfAborted();
-    const admission = dryRun
-      ? { type: "run" as const, size: pageSize, sleepMs: 0 }
-      : await chunks.admit();
+    const admission = await chunks.admit();
     if (admission.type === "stopped") {
       return { type: "stopped", stop: "governor", nextPair, counts: counts() };
     }
@@ -396,10 +400,13 @@ export const runSourceTwins = async ({
       nextPair,
       nextPair + Math.min(admission.size, sizeCap),
     );
+    const readingAt = governor.clock();
     // db-await-in-loop: one survey per page, read right before the page's write
     const surveyed = await read(
-      async (tx) => await surveySourceTwinsTx(tx, sourceId, page),
+      async (tx) =>
+        await surveySourceTwinsTx(tx, sourceId, page, admission.grant),
     );
+    const readMs = measuredMs(governor.clock, readingAt);
     const twins = surveyed.flatMap(({ pair, state, stored }) =>
       state === ACTS_ON[action] && stored !== null ? [{ pair, stored }] : [],
     );
@@ -407,11 +414,19 @@ export const runSourceTwins = async ({
       for (const { pair, state } of surveyed) {
         tally(pair, state);
       }
-      if (!dryRun) {
-        chunks.refused();
-      }
+      chunks.surveyed(readMs);
       nextPair += page.length;
       sizeCap = pageSize;
+      if (dryRun) {
+        log("case_law.source_twins.survey_progress", {
+          pairs: nextPair,
+          partPairs: pairs.length,
+          elapsedMs: Math.max(0, governor.clock() - startedAt),
+        });
+      }
+      if (nextPair < pairs.length) {
+        await sleepUnlessStopped(governor.sleep, admission.sleepMs, signal);
+      }
       continue;
     }
     let admittedAt: number | undefined;
@@ -420,6 +435,7 @@ export const runSourceTwins = async ({
       // The lane may have kept the page waiting past the verdict that
       // admitted it: the page is written only on the verdict of now.
       const recheck = await chunks.recheck();
+      signal?.throwIfAborted();
       if (recheck.type !== "run" || recheck.size < page.length) {
         return { type: "deferred" as const, recheck };
       }
@@ -462,7 +478,10 @@ export const runSourceTwins = async ({
     }
     const { outcomes, sleepMs } = ran.value;
     chunks.committed(
-      governor.clock() - (admittedAt ?? panic("A written page held the graph")),
+      measuredMs(
+        governor.clock,
+        admittedAt ?? panic("A written page held the graph"),
+      ),
     );
     for (const { pair, state } of surveyed) {
       if (state !== ACTS_ON[action]) {

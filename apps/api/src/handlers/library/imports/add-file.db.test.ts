@@ -9,6 +9,7 @@ import {
   LIBRARY_EDITION_FILES_INCOMPLETE_CODE,
 } from "@stll/api-contract/library";
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -20,6 +21,8 @@ import {
   libraryWorks,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
+import markSection from "@/api/handlers/library/editions/annotations/create";
+import listSectionMarks from "@/api/handlers/library/editions/annotations/list";
 import createEdition from "@/api/handlers/library/editions/create";
 import importFiles from "@/api/handlers/library/imports/create";
 import commitUploads from "@/api/handlers/library/imports/uploads/commits/create";
@@ -166,8 +169,93 @@ const openLibrary = async (store: ReturnType<typeof startFakeS3>) => {
         ),
       );
   };
+  const activeSections = async (editionId: SafeId<"libraryEdition">) =>
+    await testDb
+      .select({
+        id: librarySections.id,
+        title: librarySections.title,
+        blocks: librarySections.blocks,
+      })
+      .from(librarySections)
+      .innerJoin(
+        libraryEditions,
+        eq(libraryEditions.activeRevisionId, librarySections.revisionId),
+      )
+      .where(eq(libraryEditions.id, editionId))
+      .orderBy(librarySections.sectionIndex);
   return {
     workId,
+    /** Puts a note on the only place of these words in the book. */
+    note: async (editionId: SafeId<"libraryEdition">, quote: string) => {
+      const [place] = (await activeSections(editionId)).flatMap((section) =>
+        section.blocks.flatMap(readerAnchorPiecesOf).flatMap((piece) => {
+          const startOffset = piece.text.indexOf(quote);
+          return startOffset === -1
+            ? []
+            : [{ sectionId: section.id, startOffset, ...piece }];
+        }),
+      );
+      const { sectionId, anchorId, startOffset } =
+        place ?? panic("The book does not hold the words");
+      const answer = await markSection.handler(
+        createTestHandlerContext<Parameters<typeof markSection.handler>[0]>({
+          ...owner("/v1/library/editions/:editionId/sections/:sectionId"),
+          params: { editionId, sectionId },
+          body: v.parse(markSection.config.body, {
+            kind: "comment",
+            body: `Poznámka: ${quote}`,
+            spans: [
+              {
+                blockAnchorId: anchorId,
+                startOffset,
+                endOffset: startOffset + quote.length,
+                quote,
+              },
+            ],
+          }),
+        }),
+      );
+      expect(answer).toMatchObject({ ids: [expect.any(String)] });
+    },
+    /** The marks a reader is shown, by the title of their section. */
+    marks: async (editionId: SafeId<"libraryEdition">) => {
+      const shown: { title: string | null; quote: string; status: string }[] =
+        [];
+      for (const { id, title } of await activeSections(editionId)) {
+        const { items } = v.parse(
+          v.object({
+            items: v.array(
+              v.object({
+                quote: v.string(),
+                placement: v.object({ status: v.string() }),
+              }),
+            ),
+          }),
+          // db-await-in-loop: a reader opens the sections one by one
+          await listSectionMarks.handler(
+            createTestHandlerContext<
+              Parameters<typeof listSectionMarks.handler>[0]
+            >({
+              ...context({
+                role: "owner",
+                method: "GET",
+                route: "/v1/library/editions/:editionId/sections/:sectionId",
+              }),
+              params: { editionId, sectionId: id },
+              query: {},
+            }),
+          ),
+        );
+        shown.push(
+          ...items.map(({ quote, placement: { status } }) => ({
+            title,
+            quote,
+            status,
+          })),
+        );
+      }
+      return shown;
+    },
     create: async (origin: (typeof ORIGINS)[number], file: File) => {
       if (origin === "import") {
         const { editionId } = v.parse(
@@ -282,6 +370,39 @@ describe("adding a file to a book", () => {
       });
     },
   );
+
+  test.each(
+    ORIGINS.flatMap((origin) =>
+      ROUTES.map((route) => [origin, route] as const),
+    ),
+  )(
+    "notes in a book from the %s form stay when files are added by the %s route",
+    async (origin, route) => {
+      await withLibrary(async ({ add, create, marks, note }) => {
+        const editionId = await create(origin, fileOf("louky", ["Louky"]));
+        await note(editionId, "Text Louky");
+        await add(route, editionId, fileOf("mraky", ["Mraky"]));
+        await note(editionId, "Text Mraky");
+        await add(route, editionId, fileOf("reky", ["Řeky"]));
+        expect(await marks(editionId)).toEqual([
+          { title: "Louky", quote: "Text Louky", status: "placed" },
+          { title: "Mraky", quote: "Text Mraky", status: "placed" },
+        ]);
+      });
+    },
+  );
+
+  test("notes stay in an edition stored without its list of files", async () => {
+    await withLibrary(async ({ add, create, forget, marks, note }) => {
+      const editionId = await create("edition", fileOf("louky", ["Louky"]));
+      await note(editionId, "Text Louky");
+      await forget(editionId);
+      await add("direct", editionId, fileOf("mraky", ["Mraky"]));
+      expect(await marks(editionId)).toEqual([
+        { title: "Louky", quote: "Text Louky", status: "placed" },
+      ]);
+    });
+  });
 
   test("an edition stored without its list of files gets the list, and its text stays", async () => {
     await withLibrary(async ({ add, create, forget, read }) => {

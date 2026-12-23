@@ -1258,7 +1258,6 @@
       "failed": "L’accesso non si è concluso. Riprova.",
       "unreachable": "Nessun server stella ha risposto a questo indirizzo."
     },
-    "headline": "Chiarezza per ogni caso.",
     "options": "Opzioni di accesso",
     "serverDescription": "L’app accede a stella. Indica un altro server solo se la tua organizzazione ne gestisce uno proprio.",
     "serverLabel": "Indirizzo del server",

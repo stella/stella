@@ -166,6 +166,10 @@ import type { withTimeout } from "@/api/lib/with-timeout";
 import type { startWorkflow } from "@/api/lib/workflow-queue";
 import type { materializePlaybookRun } from "@/api/lib/workflow/materialize-playbook-run";
 import { readAuthorizedWorkspaces } from "@/api/lib/workspaces/authorized-workspace-ids";
+import type {
+  AdmitAgentRunCall,
+  AdmittedAgentRunCall,
+} from "@/api/mcp/agent-run-calls";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type { McpCredentialType, McpSession } from "@/api/mcp/auth";
 import type { LoadCapabilityEndpoint } from "@/api/mcp/capability-endpoint-types";
@@ -400,6 +404,10 @@ export type McpRequestContext = {
   chatTurn?: McpChatTurn | null | undefined;
   /** Reads the chat of the run an agent-run credential names. */
   readRunChatScope?: ReadRunChatScope | undefined;
+  /** Whether that run may make a call its member approves (`memberApproval`). */
+  admitRunCall?: AdmitAgentRunCall | undefined;
+  /** The run such a call was admitted for, set for its handler alone. */
+  runCall?: AdmittedAgentRunCall | undefined;
   /**
    * Registry slugs this org may actually call (credential/deployment available
    * AND enabled for the org). The `lookup_business_registry` list projection narrows its
@@ -468,12 +476,13 @@ export type McpRequestResources = McpRequestContext & {
 };
 
 /**
- * Bind a confirmed MCP call to the authenticated user's approval. Transport
- * contexts carry the request needed to rebuild the recorder; chat contexts
- * already receive a recorder whose approval was resolved by the chat gate.
+ * Bind how an MCP call was approved to what it records. Transport contexts
+ * carry the request needed to rebuild the recorder; chat contexts already
+ * receive a recorder whose approval was resolved by the chat gate.
  */
-export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
+const bindMcpAuditApproval = <TContext extends McpRequestContext>(
   context: TContext,
+  approval: NonNullable<AuditExecutionContext["approval"]>,
 ): TContext => {
   if (context.request === undefined) {
     return context;
@@ -489,10 +498,7 @@ export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
     ...(currentExecution?.runId !== undefined
       ? { runId: currentExecution.runId }
       : {}),
-    approval: {
-      status: "approved",
-      userId: context.userId,
-    },
+    approval,
   };
 
   return {
@@ -508,6 +514,33 @@ export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
     }),
   };
 };
+
+/** Bind a confirmed MCP call to the authenticated user's approval. */
+export const bindApprovedMcpAuditContext = <TContext extends McpRequestContext>(
+  context: TContext,
+): TContext =>
+  bindMcpAuditApproval(context, { status: "approved", userId: context.userId });
+
+/**
+ * Let a run's call through: what it records says that the member approved it,
+ * and in which request, or that the run's level asked for no approval.
+ */
+export const bindAdmittedRunCall = <TContext extends McpRequestContext>(
+  context: TContext,
+  runCall: AdmittedAgentRunCall,
+): TContext => ({
+  ...bindMcpAuditApproval(
+    context,
+    runCall.approval.type === "approved"
+      ? {
+          status: "approved",
+          userId: context.userId,
+          requestId: runCall.approval.requestId,
+        }
+      : { status: "not_required", reason: "full_auto" },
+  ),
+  runCall,
+});
 
 type LoadAccessibleMcpWorkspacesOptions = {
   organizationId: SafeId<"organization">;
@@ -1041,6 +1074,8 @@ export const resolveMcpSessionContext = async (
             runId: session.credential.runId,
             safeDb: safeDbFromScoped(bootstrapScopedDb),
           }),
+          admitRunCall: async (call) =>
+            await getDesktopRunnerControl().control.admitRunCall(call),
           toolConfirmation: TOOL_CONFIRMATION.unavailable,
         }
       : {}),

@@ -5,6 +5,7 @@
     "@stll/api-contract/feature-enrolments",
     "@stll/api-contract/notifications",
     "@stll/api-contract/public-site",
+    "@stll/brand/claim",
     "@stll/decision-reader/sanitize-href",
     "@stll/ui/bidi-text",
     "@stll/ui/calendar-primitives",
@@ -63,7 +64,8 @@
     "@/lib/workspaces/types",
     "@/routes/knowledge/-components/skill-page-shape",
     "@/routes/knowledge/-tools/tools-page-shape",
-    "@/stores/config-store"
+    "@/stores/config-store",
+    "@/i18n/message-locale"
   ],
   "$namedImportsComment": "Single exports a pending half may import from a module that is otherwise not pending-safe. The router's URL hooks are there at every pending level, and only with `strict: false` (the rule checks the call).",
   "pendingSafeNamedImports": {

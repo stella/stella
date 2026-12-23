@@ -398,3 +398,43 @@ describe("exclusive docket registers", () => {
     }
   });
 });
+
+test("the Slovak answer names the court's own index beside the portal", () => {
+  const portal: AbsenceCoverageSource = {
+    adapterKey: "sk-courts",
+    name: "Portal",
+    decisionYearFrom: 2000,
+    decisionYearTo: 2026,
+    knownGaps: reconciled(yearsFrom(2021, 2026)),
+    courts: [{ court: "Najvyšší správny súd SR" }],
+  };
+  const index: AbsenceCoverageSource = {
+    adapterKey: "sk-nss-index",
+    name: "Court index",
+    decisionYearFrom: 2021,
+    decisionYearTo: 2026,
+    knownGaps: { type: "not_reconciled", reason: "not sliced" },
+    courts: [{ court: "Najvyšší správny súd SR" }],
+  };
+  const answerFor = (sources: readonly AbsenceCoverageSource[]) => {
+    const grammar = decisionDocketGrammarForCountry("SVK");
+    const parsed = parseDecisionQuery("7Ssk/1/2024", { grammar });
+    if (parsed.type !== "identifier") {
+      throw new Error("not a docket");
+    }
+    return JSON.stringify(
+      decisionAbsenceCoverage({
+        intent: parsed,
+        grammar,
+        namedCourts: [],
+        country: "SVK",
+        snapshot: {
+          generatedAt: "2026-12-22T00:00:00.000Z",
+          countries: [{ country: "SVK", sources }],
+        },
+      }),
+    );
+  };
+  expect(answerFor([portal])).not.toContain("sk-nss-index");
+  expect(answerFor([portal, index])).toContain("sk-nss-index");
+});

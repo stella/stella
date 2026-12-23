@@ -2,8 +2,9 @@ import { useRef, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import { AppState, StyleSheet, View } from "react-native";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
+import { BRAND_CLAIM } from "@stll/brand/claim";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
@@ -42,7 +43,7 @@ type GateState = {
 export const DeviceLockGate = () => {
   const t = useTranslations("devicePrivacy");
   const settingsT = useTranslations("settings");
-  const signInT = useTranslations("signIn");
+  const locale = useLocale();
   const { signOut, state } = useSession();
   const session =
     state.status === "signed-in" ? (state.source.session() ?? null) : null;
@@ -176,7 +177,7 @@ export const DeviceLockGate = () => {
       <View className="items-center gap-3">
         <StellaWordmarkLatin height={36} />
         <Text className="text-center" variant="caption">
-          {signInT("headline")}
+          {BRAND_CLAIM[locale]}
         </Text>
       </View>
       {status === "locked" && !unlocking ? (

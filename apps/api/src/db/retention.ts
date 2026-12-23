@@ -69,6 +69,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "MAX_APP_CALLS_PER_RUN rows per run, a few more only when calls were answered at the same moment, each within the chat app part limit, cascade-deleted when pruneEndedRuns deletes the ended run.",
   },
+  desktop_runner_tool_grants: {
+    boundedBy:
+      "One row per approval request of a run, whose stored messages DESKTOP_RUNNER_LIMITS bounds, cascade-deleted when pruneEndedRuns deletes the ended run.",
+  },
   desktop_runner_folder_restores: {
     boundedBy:
       "At most one live undo per run and one more per refused or expired attempt the member asks again, cascade-deleted when pruneEndedRuns deletes the ended run.",

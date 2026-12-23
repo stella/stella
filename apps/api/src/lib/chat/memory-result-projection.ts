@@ -13,6 +13,12 @@ export const MEMORY_SCOPE_NAMES = {
   workspace: "matter",
 } as const satisfies Record<AiMemoryScope, string>;
 
+/** remember. The chat's "saved" memory chip reads `memoryId`. */
+export const REMEMBER_PROJECTION = v.strictObject({
+  status: v.literal("saved"),
+  memoryId: passthroughId(),
+});
+
 /**
  * search_memory. Source of truth: `handleSearchMemory` (`memory-tools.ts`).
  * The chat's memory chips read `results[].memoryId`.

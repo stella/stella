@@ -179,6 +179,7 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
 
     const runId = Bun.randomUUIDv7();
     const { token } = await mintAgentRunToken({
+      kind: "desktop_chat",
       organizationId,
       runId,
       userId,

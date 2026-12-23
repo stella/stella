@@ -47,6 +47,7 @@ import { CASE_LAW_BULK_LOAD_WRITES } from "@/api/db/schema";
 import { corpusStorageMode, envBase } from "@/api/env-base";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import { governedRunExitCode } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { restoreBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/restore-part";
 import {
   type BulkLoadRunOptions,
@@ -323,5 +324,5 @@ await runScriptWithErrorOutput(async () => {
       outcome,
     }),
   );
-  process.exit(outcome.type === "stopped" ? 2 : 0);
+  process.exit(governedRunExitCode(outcome));
 });

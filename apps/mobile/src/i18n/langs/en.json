@@ -1258,7 +1258,6 @@
       "failed": "The sign-in did not finish. Try again.",
       "unreachable": "No stella server answered at this address."
     },
-    "headline": "Clarity for every case.",
     "options": "Sign-in options",
     "serverDescription": "The app signs in to stella. Name another server only if your organisation runs its own.",
     "serverLabel": "Server address",

@@ -107,6 +107,10 @@ const CURATED_WRITE_CAPABILITIES = {
     noCapabilityReason:
       "This native tool owns the agent's website notes; Settings only lists and removes them.",
   },
+  remember: {
+    noCapabilityReason:
+      "This native tool owns the memories the assistant saves; Settings creates the member's own.",
+  },
   submit_feedback: {
     noCapabilityReason:
       "This native tool submits feedback to an external service.",

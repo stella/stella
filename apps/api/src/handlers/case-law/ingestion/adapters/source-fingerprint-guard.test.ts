@@ -13,7 +13,6 @@ import { afterEach, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 
 import {
-  IMPORT_SOURCE_KEYS,
   PARSER_VERSIONS,
   SOURCE_FINGERPRINT_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -22,7 +21,7 @@ import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerpr
 import { sha256Hex as hashContent } from "@stll/sha256/node";
 
 import { listSourceRegistrations } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
-import { COURTLISTENER_PARSER_VERSION } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/map";
+import { IMPORT_PARSER_VERSIONS } from "@/api/handlers/case-law/ingestion/adapters/import-parser-versions";
 import { isRecord } from "@/api/lib/type-guards";
 import { plCourtsSearchFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import {
@@ -40,7 +39,6 @@ const BASELINE = new URL(
   import.meta.url,
 );
 const CENSUS_OUT = process.env["SOURCE_FINGERPRINT_CENSUS_OUT"];
-const COURTLISTENER_SOURCE_KEY: string = IMPORT_SOURCE_KEYS.COURTLISTENER;
 
 afterEach(() => {
   testFetchState.restore();
@@ -82,12 +80,10 @@ test("every registration's rawHash is the fingerprint of what it stores, or a li
         }
         // A listed driver's hash covers parsed fields, so the baseline also
         // records the parser version its fingerprint was taken at.
-        const parserVersion =
-          source === COURTLISTENER_SOURCE_KEY
-            ? COURTLISTENER_PARSER_VERSION
-            : Object.entries(PARSER_VERSIONS).find(
-                ([candidate]) => candidate === source,
-              )?.[1];
+        const parserVersion = Object.entries({
+          ...PARSER_VERSIONS,
+          ...IMPORT_PARSER_VERSIONS,
+        }).find(([candidate]) => candidate === source)?.[1];
         if (parserVersion === undefined) {
           panic(`No parser version configured for ${key}`);
         }

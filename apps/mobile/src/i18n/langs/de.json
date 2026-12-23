@@ -1258,7 +1258,6 @@
       "failed": "Die Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut.",
       "unreachable": "Unter dieser Adresse hat kein stella-Server geantwortet."
     },
-    "headline": "Klarheit für jeden Fall.",
     "options": "Anmeldeoptionen",
     "serverDescription": "Die App meldet sich bei stella an. Geben Sie nur dann einen anderen Server an, wenn Ihre Organisation einen eigenen betreibt.",
     "serverLabel": "Serveradresse",
