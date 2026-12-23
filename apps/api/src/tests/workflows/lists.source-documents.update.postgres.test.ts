@@ -96,14 +96,18 @@ testPostgresWriteWorkflow(
           })),
         );
       });
-      const input = (documentEntityId: typeof statement) =>
+      const input = (namedListId: typeof listId) =>
         createTestHandlerContext<
           Parameters<typeof updateSourceDocumentKind.handler>[0]
         >({
           ...createContext(),
-          body: { listId, documentEntityId, sourceKind: "testimony" },
+          body: {
+            listId: namedListId,
+            documentEntityId: statement,
+            sourceKind: "testimony",
+          },
         });
-      const unknown = createSafeId<"entity">();
+      const unknown = createSafeId<"legalList">();
 
       await verify({
         read: async () =>
@@ -144,10 +148,10 @@ testPostgresWriteWorkflow(
           code: 404,
           response: {
             code: LIST_OR_DOCUMENT_NOT_FOUND,
-            message: `No list ${listId} with a document ${unknown} in this matter.`,
+            message: `No list ${unknown} with a document ${statement} in this matter.`,
           },
         },
-        retry: input(statement),
+        retry: input(listId),
         success: {
           listId,
           documentEntityId: statement,
