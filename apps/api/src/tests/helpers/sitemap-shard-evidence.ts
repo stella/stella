@@ -339,7 +339,7 @@ const seedFixture = async (tx: DriverTransaction): Promise<void> => {
 const WHOLE_MONTH = { start: null, end: null } as const;
 
 /** The shards rendered from the fixture, by what each one shows. */
-export const SITEMAP_EVIDENCE_SHARDS = [
+const SITEMAP_EVIDENCE_SHARDS = [
   // Named in lower case, as a shard's path names its country.
   {
     name: "month",
@@ -578,7 +578,7 @@ const publishedViewStatement = (): RecordedStatement => {
   return { query, params };
 };
 
-export const sitemapShardStatementsHash = (
+const sitemapShardStatementsHash = (
   observations: readonly SitemapShardObservation[],
 ): string =>
   sha256Hex(
@@ -588,7 +588,7 @@ export const sitemapShardStatementsHash = (
     ]),
   );
 
-export const sitemapShardAnswersHash = (
+const sitemapShardAnswersHash = (
   observations: readonly SitemapShardObservation[],
 ): string =>
   sha256Hex(
