@@ -1,56 +1,44 @@
-import { describe, expect, expectTypeOf, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import { createProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
+import { isOptionalModelOverrideGroup } from "@stll/ai-catalog";
+
+import {
+  createProviderCredentialDraft,
+  isProviderRoleSupported,
+  KEY_ROW_PROVIDER_KEYS,
+  ROLE_KEYS,
+} from "@/components/ai-config-role-models.logic";
 import {
   fingerprintProviderDraft,
-  isProviderRowConfirmed,
+  isProviderDraftStarted,
   providerValidationBody,
-  servesRequiredRoles,
-  unservedOptionalRoles,
 } from "@/routes/onboarding/-components/steps/ai-step.logic";
-import type { RowState } from "@/routes/onboarding/-components/steps/ai-step.logic";
 
-describe("AI provider check", () => {
-  test("binds key fingerprints to validation states", () => {
-    const fingerprintedStates = [
-      { status: "checking", savedKey: "checking-key" },
-      { status: "valid", savedKey: "valid-key" },
-      { status: "invalid", savedKey: "invalid-key", refusal: null },
-    ] as const satisfies readonly RowState[];
-
-    // A validation result must identify the key it checked.
-    expectTypeOf<{ status: "valid" }>().not.toExtend<RowState>();
-    // Idle rows must not retain a stale validated fingerprint.
-    expectTypeOf<{
-      status: "idle";
-      savedKey: "stale";
-    }>().not.toExtend<RowState>();
-
-    expect(
-      fingerprintedStates.every((state) => state.savedKey.length > 0),
-    ).toBe(true);
-  });
-
-  test("treats a stored masked credential as confirmed", () => {
-    const google = {
-      ...createProviderCredentialDraft("google"),
-      apiKeyMasked: "••••1234",
-    };
-
-    expect(isProviderRowConfirmed(google, { status: "idle" })).toBe(true);
-  });
+test("one key is enough to start: every provider setup offers serves all a team needs", () => {
+  for (const provider of KEY_ROW_PROVIDER_KEYS) {
+    const unserved = ROLE_KEYS.filter(
+      (role) =>
+        !isOptionalModelOverrideGroup(role) &&
+        !isProviderRoleSupported(provider, role),
+    );
+    expect({ provider, unserved }).toEqual({ provider, unserved: [] });
+  }
 });
 
-describe("AI provider roles", () => {
-  test("every model group needs a provider but the optional ones", () => {
-    expect(servesRequiredRoles(["google"])).toBe(true);
-    expect(servesRequiredRoles([])).toBe(false);
-    // No Mistral model reads PDFs: PDF reading is optional, so the step
-    // continues and says it stays unavailable.
-    expect(servesRequiredRoles(["mistral"])).toBe(true);
-    expect(unservedOptionalRoles(["mistral"])).toEqual(["pdf"]);
-    expect(servesRequiredRoles(["mistral", "openai"])).toBe(true);
-  });
+test("a provider that was only picked holds nothing to save", () => {
+  for (const provider of KEY_ROW_PROVIDER_KEYS) {
+    const draft = createProviderCredentialDraft(provider);
+    expect(isProviderDraftStarted(draft)).toBe(false);
+    expect(isProviderDraftStarted({ ...draft, apiKey: "  " })).toBe(false);
+    expect(isProviderDraftStarted({ ...draft, apiKey: "key" })).toBe(true);
+  }
+  // A server may take no key: its address is something to save too.
+  expect(
+    isProviderDraftStarted({
+      ...createProviderCredentialDraft("openai_compatible"),
+      endpoint: "https://llm.internal.test/v1",
+    }),
+  ).toBe(true);
 });
 
 describe("OpenAI-compatible server check", () => {
@@ -65,45 +53,6 @@ describe("OpenAI-compatible server check", () => {
     endpoint: " https://llm.internal.test/v1 ",
     models: [QWEN],
   };
-
-  test("an own server alone finishes onboarding, with PDF reading left unserved", () => {
-    expect(servesRequiredRoles(["openai_compatible"])).toBe(true);
-    expect(unservedOptionalRoles(["openai_compatible"])).toEqual(["pdf"]);
-    expect(unservedOptionalRoles(["openai_compatible", "google"])).toEqual([]);
-  });
-
-  test("a stored keyless server is confirmed once its models are validated", () => {
-    const stored = {
-      ...ready,
-      endpoint: "https://llm.internal.test/v1",
-      savedModels: "validated",
-    } as const;
-
-    expect(stored.apiKeyMasked).toBeUndefined();
-    expect(isProviderRowConfirmed(stored, { status: "idle" })).toBe(true);
-    // A stored server whose models still need a check, or a new key typed
-    // in, is checked again first.
-    expect(
-      isProviderRowConfirmed(
-        { ...stored, savedModels: "needs-validation" },
-        { status: "idle" },
-      ),
-    ).toBe(false);
-    expect(
-      isProviderRowConfirmed(
-        { ...stored, apiKey: "new-key" },
-        { status: "idle" },
-      ),
-    ).toBe(false);
-    // A server never saved is not, until its check passes.
-    expect(isProviderRowConfirmed(ready, { status: "idle" })).toBe(false);
-    expect(
-      isProviderRowConfirmed(ready, {
-        status: "valid",
-        savedKey: fingerprintProviderDraft(ready) ?? "",
-      }),
-    ).toBe(true);
-  });
 
   test("checks the address and models with no key, and sends a typed key", () => {
     expect(providerValidationBody(ready)).toEqual({

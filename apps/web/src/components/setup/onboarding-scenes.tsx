@@ -22,6 +22,7 @@ import {
   SetupSurface,
 } from "@stll/ui/setup-stage";
 import type { SetupFocusState } from "@stll/ui/setup-stage";
+import { StellaMark } from "@stll/ui/stella-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -291,6 +292,20 @@ const Answer = ({
     </>
   );
 };
+
+/** The product goes by its name in every language. */
+const PRODUCT_NAME = "stella";
+
+/** The answer waits for whoever is to give it. */
+export const UnansweredScene = () => (
+  <SceneGroup name="unanswered">
+    <Answer
+      answered="hidden"
+      by={<StellaMark className="size-5" />}
+      from={PRODUCT_NAME}
+    />
+  </SceneGroup>
+);
 
 /** The answer comes into focus once the chosen provider has a key. */
 export const ProviderScene = ({

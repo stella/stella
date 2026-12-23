@@ -85,8 +85,8 @@ type InviteStepProps = {
   userEmail: string;
 };
 
-/** Who else works in the team. Nobody yet is an answer too, so the step
- *  needs no way around it. */
+/** Who else works in the team. With nobody to invite yet, its one way on is
+ *  Skip. */
 export const InviteStep = ({
   emails,
   isSubmitting,
@@ -149,6 +149,8 @@ export const InviteStep = ({
     e.preventDefault();
     processInput(e.clipboardData.getData("text"));
   };
+
+  const hasNobody = emails.length === 0 && input.trim() === "";
 
   /** An address typed but not yet added counts; one that is not an address
    *  keeps the step open and says so. */
@@ -247,11 +249,20 @@ export const InviteStep = ({
           onAct: onBack,
           waitingFor: isSubmitting ? t("common.sending") : undefined,
         }}
-        primary={{
-          busy: isSubmitting,
-          label: t("onboarding.continue"),
-          onAct: advance,
-        }}
+        primary={
+          hasNobody
+            ? {
+                busy: isSubmitting,
+                label: t("common.skip"),
+                onAct: advance,
+                skips: true,
+              }
+            : {
+                busy: isSubmitting,
+                label: t("onboarding.continue"),
+                onAct: advance,
+              }
+        }
       />
     </>
   );

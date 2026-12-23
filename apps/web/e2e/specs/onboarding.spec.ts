@@ -35,22 +35,25 @@ const LANGUAGES = [
   {
     caseLaw: enCore.search.kinds.caseLaw,
     locale: "en",
+    skip: enCore.common.skip,
     words: enAuth.onboarding,
   },
   {
     caseLaw: deCore.search.kinds.caseLaw,
     locale: "de",
+    skip: deCore.common.skip,
     words: deAuth.onboarding,
   },
   {
     caseLaw: arCore.search.kinds.caseLaw,
     locale: "ar",
+    skip: arCore.common.skip,
     words: arAuth.onboarding,
   },
 ] as const;
 
 /** The desktop app runs on the one and not on the other, which decides what
- *  the AI step and the last step lead with. */
+ *  the last step leads with. */
 const DEVICES = [
   {
     name: "computer",
@@ -86,7 +89,7 @@ const settingsSchema = v.object({
   ),
 });
 
-for (const { caseLaw, device, locale, words } of RUNS) {
+for (const { caseLaw, device, locale, skip, words } of RUNS) {
   test.describe(`onboarding on a ${device.name} in ${locale}`, () => {
     test.use(device.use);
 
@@ -173,17 +176,24 @@ for (const { caseLaw, device, locale, words } of RUNS) {
 
       const choice = (value: "key" | "subscription") =>
         layout.locator(`input[type="radio"][value="${value}"]`);
-      if (device.runsDesktopApp) {
-        await expectStep(words.aiTitle, "subscription");
-        await expect(choice("subscription")).toBeChecked();
-        await choice("key").check();
-      }
-      await expectStep(words.aiTitle, "provider");
-      await expect(choice("key")).toBeChecked();
       const key = layout.locator('input[type="password"]');
+      const expectForward = async (label: string) => {
+        await expect(main).toHaveText(label);
+        await expect(
+          layout.locator("[data-step-action=secondary]"),
+        ).toHaveCount(0);
+      };
+      // Nothing is chosen for the person, so nothing asks for more.
+      await expectStep(words.aiTitle, "unanswered");
+      await expect(choice("subscription")).not.toBeChecked();
+      await expect(choice("key")).not.toBeChecked();
+      await expect(key).toHaveCount(0);
+      await expectForward(skip);
+
+      await choice("key").check();
+      await expectStep(words.aiTitle, "provider");
       await expectRoomToType(key);
-      await main.click();
-      await expect(key).toBeFocused();
+      await expectForward(skip);
       const answer = picture.locator("[data-setup-focus]");
       await expect(answer).toHaveAttribute("data-setup-focus", "hidden");
       await page.route(
@@ -200,18 +210,29 @@ for (const { caseLaw, device, locale, words } of RUNS) {
       );
       await key.fill("not-a-key");
       await expect(answer).toHaveAttribute("data-setup-focus", "shown");
+      await expectForward(words.continue);
+      await expectStep(words.aiTitle, "provider");
       await main.click();
       await expect(key).toHaveAttribute("aria-invalid", "true");
       await expect(layout.getByRole("alert")).toContainText(
         "The key was refused.",
       );
       await expect(answer).toHaveAttribute("data-setup-focus", "hidden");
-      await layout.locator("[data-step-action=secondary]").click();
+      await expectForward(skip);
+      if (device.runsDesktopApp) {
+        await choice("subscription").check();
+        await expectStep(words.aiTitle, "subscription");
+        await expect(key).toHaveCount(0);
+        await expectForward(words.continue);
+      }
+      await main.click();
 
       await expectStep(words.inviteTitle, "invite");
+      await expectForward(skip);
       const colleague = `colleague-${account}@example.com`;
       await layout.getByRole("textbox").fill(colleague);
       await expectRoomToType(layout.getByRole("textbox"));
+      await expectForward(words.continue);
       await main.click();
 
       await expectStep(words.appsTitle, "desktop");

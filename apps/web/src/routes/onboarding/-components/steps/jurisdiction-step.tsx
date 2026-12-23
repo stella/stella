@@ -15,8 +15,7 @@ type JurisdictionStepProps = {
   suggestedCountryCodes: readonly CountryCode[];
 };
 
-/** Where the team practises. No country is an answer too, so the step needs
- *  no way around it. */
+/** Where the team practises. Without a country its one way on is Skip. */
 export const JurisdictionStep = ({
   onBack,
   onChange,
@@ -52,7 +51,11 @@ export const JurisdictionStep = ({
         </div>
         <SetupFooter
           back={{ label: t("common.back"), onAct: onBack }}
-          primary={{ label: t("onboarding.continue"), submits: true }}
+          primary={
+            selected.length === 0
+              ? { label: t("common.skip"), onAct: onNext, skips: true }
+              : { label: t("onboarding.continue"), submits: true }
+          }
         />
       </Form>
     </>

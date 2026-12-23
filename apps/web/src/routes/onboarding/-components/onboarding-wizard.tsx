@@ -28,6 +28,7 @@ import {
   ProviderScene,
   SubscriptionScene,
   TeamScene,
+  UnansweredScene,
 } from "@/components/setup/onboarding-scenes";
 import type { OnboardingApp } from "@/components/setup/onboarding-scenes";
 import { onboardingStepIndex } from "@/components/setup/onboarding-steps.logic";
@@ -37,7 +38,6 @@ import {
   useGuideDrawerStore,
 } from "@/features/guides/guide-drawer-store";
 import { useBrowserRegion } from "@/hooks/use-browser-region";
-import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -83,7 +83,9 @@ type WizardData = {
   orgName: string;
   practiceJurisdictions: PracticeJurisdiction[];
   emails: string[];
-  aiProviders: ProviderCredentialDraft[];
+  /** How the AI question was left; null while it has no answer. */
+  aiAnswer: AIChoice | null;
+  aiProvider: ProviderCredentialDraft;
 };
 
 /** Read before the deployment has said which registers it cannot reach: the
@@ -131,11 +133,8 @@ export const OnboardingWizard = () => {
     });
   };
   const [pointedApp, setPointedApp] = useState<OnboardingApp>("desktop");
-  // A subscription answers through the desktop app, so it leads only where
-  // there is one to install.
-  const hasDesktopApp = useHydrationSafeDesktopPlatform() !== "other";
-  const [chosenAI, setChosenAI] = useState<AIChoice | null>(null);
-  const aiChoice = chosenAI ?? (hasDesktopApp ? "subscription" : "key");
+  // Nothing is chosen for the person: a choice turns something on.
+  const [aiChoice, setAIChoice] = useState<AIChoice | null>(null);
   // The key the pictured provider turned down: until it changes, the picture
   // shows no answer.
   const [refusedKey, setRefusedKey] = useState<string | null>(null);
@@ -143,7 +142,8 @@ export const OnboardingWizard = () => {
     orgName: "",
     practiceJurisdictions: [],
     emails: [],
-    aiProviders: [createProviderCredentialDraft()],
+    aiAnswer: null,
+    aiProvider: createProviderCredentialDraft(),
   }));
   const suggestedCountryCodes = getSuggestedCountryCodes({
     email: userEmail,
@@ -277,21 +277,21 @@ export const OnboardingWizard = () => {
         }
 
         // Save the AI provider (BYOK) if the user gave one
-        if (hasUsableProviderDrafts(finalData.aiProviders)) {
+        if (hasUsableProviderDrafts([finalData.aiProvider])) {
           const saveAIProviders = resourceMutation({
             mutation: "updateOrganizationAIConfig",
             queryClient,
             scope: { type: "organization" },
-            mutationFn: async (chosen: WizardData["aiProviders"]) =>
+            mutationFn: async (chosen: ProviderCredentialDraft) =>
               unwrapApiResponse(
                 await api["organization-settings"]["ai-config"].post({
-                  providers: serializeProviderDrafts(chosen),
+                  providers: serializeProviderDrafts([chosen]),
                   overrideModels: null,
                 }),
               ),
           });
           const savedAIProviders = await Result.tryPromise({
-            try: async () => await saveAIProviders(finalData.aiProviders),
+            try: async () => await saveAIProviders(finalData.aiProvider),
             catch: (error) => error,
           });
 
@@ -381,13 +381,15 @@ export const OnboardingWizard = () => {
 
   /** Leaves the AI step with its answer. Only a confirmed key is kept for
    *  the team; a key typed before changing one's mind is dropped. */
-  const settleAI = (answer: AIChoice | "skipped") => {
-    if (answer !== "key") {
-      setData((current) => ({
-        ...current,
-        aiProviders: [createProviderCredentialDraft()],
-      }));
-    }
+  const settleAI = (aiAnswer: AIChoice | null) => {
+    setData((current) => ({
+      ...current,
+      aiAnswer,
+      aiProvider:
+        aiAnswer === "key"
+          ? current.aiProvider
+          : createProviderCredentialDraft(),
+    }));
     navigateStep("invite");
   };
 
@@ -435,14 +437,13 @@ export const OnboardingWizard = () => {
           />
         </OnboardingLayout>
       );
-    case "ai": {
-      const pictured = data.aiProviders.at(0);
+    case "ai":
       return (
         <OnboardingLayout
           picture={
             <AIScene
               choice={aiChoice}
-              pictured={pictured}
+              pictured={data.aiProvider}
               refusedKey={refusedKey}
             />
           }
@@ -450,28 +451,19 @@ export const OnboardingWizard = () => {
         >
           <AIStep
             choice={aiChoice}
-            hasDesktopApp={hasDesktopApp}
+            draft={data.aiProvider}
             onBack={() => navigateStep("jurisdiction")}
-            onChoose={setChosenAI}
-            onNext={() => settleAI(aiChoice)}
-            onProvidersChange={(aiProviders) => {
-              setData((current) => ({ ...current, aiProviders }));
+            onChoose={setAIChoice}
+            onDraftChange={(aiProvider) => {
+              setData((current) => ({ ...current, aiProvider }));
             }}
+            onNext={settleAI}
             onRefused={(draft) => {
-              if (draft.provider === pictured?.provider) {
-                setRefusedKey(fingerprintProviderDraft(draft));
-              }
+              setRefusedKey(fingerprintProviderDraft(draft));
             }}
-            onSkip={
-              chosenAI === "subscription"
-                ? undefined
-                : () => settleAI("skipped")
-            }
-            providers={data.aiProviders}
           />
         </OnboardingLayout>
       );
-    }
     case "invite":
       return (
         <OnboardingLayout
@@ -526,26 +518,34 @@ export const OnboardingWizard = () => {
 };
 
 /** The AI step's picture follows the choice: a subscription answers at once,
- *  a key once there is one the provider has not turned down. */
+ *  a key once there is one the provider has not turned down, and nothing
+ *  chosen yet answers nothing. */
 const AIScene = ({
   choice,
   pictured,
   refusedKey,
 }: {
-  choice: AIChoice;
-  pictured: ProviderCredentialDraft | undefined;
+  choice: AIChoice | null;
+  pictured: ProviderCredentialDraft;
   refusedKey: string | null;
 }) => {
-  if (choice === "subscription") {
-    return <SubscriptionScene />;
+  switch (choice) {
+    case null:
+      return <UnansweredScene />;
+    case "subscription":
+      return <SubscriptionScene />;
+    case "key":
+      return (
+        <ProviderScene
+          connected={
+            isProviderDraftReadyToCheck(pictured) &&
+            fingerprintProviderDraft(pictured) !== refusedKey
+          }
+          provider={pictured.provider}
+        />
+      );
+    default:
+      choice satisfies never;
+      return panic("Unhandled AI choice");
   }
-  return pictured === undefined ? null : (
-    <ProviderScene
-      connected={
-        isProviderDraftReadyToCheck(pictured) &&
-        fingerprintProviderDraft(pictured) !== refusedKey
-      }
-      provider={pictured.provider}
-    />
-  );
 };

@@ -278,6 +278,5 @@
   "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx#ResolvedTemplateStudioChat/rotateThread POST /v1/chat/template-thread/rotate": 1,
   "apps/web/src/routes/knowledge/-member/workflows.page.tsx#RouteComponent/handleToggleEnabled PUT /v1/flows/:": 1,
   "apps/web/src/routes/onboarding/-components/onboarding-wizard.tsx#OnboardingWizard POST /organization/invite-member": 1,
-  "apps/web/src/routes/onboarding/-components/onboarding-wizard.tsx#OnboardingWizard POST /organization/set-active": 1,
-  "apps/web/src/routes/onboarding/-components/steps/ai-step.tsx#AIStep/checkRow POST /v1/ai-config/validate-provider": 1
+  "apps/web/src/routes/onboarding/-components/onboarding-wizard.tsx#OnboardingWizard POST /organization/set-active": 1
 }

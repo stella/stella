@@ -1,9 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
-import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
-// A computer, where the person's own subscription is offered first.
 GlobalRegistrator.register({
   settings: {
     navigator: {
@@ -16,7 +18,7 @@ const originalFetch = globalThis.fetch;
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
-const { cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -42,8 +44,15 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+type OpenWizardOptions = {
+  /** What the provider says about a key. */
+  validateKey?: () => Promise<{ error: string | null; valid: boolean }>;
+};
+
 /** Opens the wizard for someone without an organization yet. */
-const openWizard = async () => {
+const openWizard = async ({
+  validateKey = async () => await Promise.resolve({ error: null, valid: true }),
+}: OpenWizardOptions = {}) => {
   const writes: { path: string; body: unknown }[] = [];
   let created = false;
   globalThis.fetch = Object.assign(
@@ -52,6 +61,12 @@ const openWizard = async () => {
       const url = new URL(request.url);
       if (request.method === "POST" || request.method === "PATCH") {
         writes.push({ path: url.pathname, body: await request.json() });
+      }
+      if (url.pathname.endsWith("/validate-provider")) {
+        return Response.json(await validateKey());
+      }
+      if (url.pathname.endsWith("/organization-settings/ai-config")) {
+        return Response.json({ success: true });
       }
       if (
         url.pathname.endsWith("/organizations") &&
@@ -144,8 +159,8 @@ const openWizard = async () => {
 
 type WizardUi = Awaited<ReturnType<typeof openWizard>>["ui"];
 
-/** Names the team, keeps the suggested countries, and stops at the AI. */
-const goToAI = async (ui: WizardUi) => {
+/** Names the team and stops at the countries. */
+const goToCountries = async (ui: WizardUi) => {
   fireEvent.change(
     await ui.findByPlaceholderText(messages.onboarding.orgNamePlaceholder),
     { target: { value: "Practice team" } },
@@ -156,35 +171,126 @@ const goToAI = async (ui: WizardUi) => {
   await ui.findByRole("heading", {
     name: messages.onboarding.jurisdictionTitle,
   });
+};
+
+/** Keeps the suggested countries and stops at the AI. */
+const goToAI = async (ui: WizardUi) => {
+  await goToCountries(ui);
   fireEvent.click(
     ui.getByRole("button", { name: messages.onboarding.continue }),
   );
   await ui.findByRole("heading", { name: messages.onboarding.aiTitle });
 };
 
-test("someone without a subscription or a key gets past the AI step unanswered", async () => {
+const forward = (ui: WizardUi) => {
+  const { common, onboarding } = messages;
+  const actions = ui.queryAllByRole("button", {
+    name: new RegExp(`^(?:${common.skip}|${onboarding.continue})$`, "u"),
+  });
+  expect(actions).toHaveLength(1);
+  return actions.at(0)?.textContent;
+};
+
+const goOn = (ui: WizardUi, label: string) => {
+  expect(forward(ui)).toBe(label);
+  fireEvent.click(ui.getByRole("button", { name: label }));
+};
+
+const chooseAI = (ui: WizardUi, title: string) => {
+  fireEvent.click(ui.getByRole("radio", { name: new RegExp(title, "u") }));
+};
+
+const typeKey = (ui: WizardUi, value: string) => {
+  fireEvent.change(ui.getByLabelText(messages.organization.aiConfig.apiKey), {
+    target: { value },
+  });
+};
+
+/** Invites nobody and waits for the last step. */
+const finish = async (ui: WizardUi) => {
+  await ui.findByRole("heading", { name: messages.onboarding.inviteTitle });
+  goOn(ui, messages.common.skip);
+  await ui.findByRole("heading", { name: messages.onboarding.appsTitle });
+};
+
+test("the AI step has one way on: Skip until there is something to save, then Continue", async () => {
+  const { common, onboarding, organization } = messages;
+  const { ui, writes } = await openWizard({
+    validateKey: async () =>
+      await Promise.resolve({ error: "Unknown key", valid: false }),
+  });
+  await goToAI(ui);
+  // Nothing is chosen for the person.
+  for (const radio of ui.getAllByRole("radio")) {
+    expect(radio).toHaveProperty("checked", false);
+  }
+  expect(forward(ui)).toBe(common.skip);
+
+  chooseAI(ui, onboarding.aiSubscription);
+  expect(forward(ui)).toBe(onboarding.continue);
+  chooseAI(ui, organization.aiConfig.apiKey);
+  expect(forward(ui)).toBe(common.skip);
+  typeKey(ui, "refused-key");
+  goOn(ui, onboarding.continue);
+  await ui.findByText("Unknown key");
+  expect(forward(ui)).toBe(common.skip);
+  // Another key is worth another check.
+  typeKey(ui, "refused-key-2");
+  expect(forward(ui)).toBe(onboarding.continue);
+  typeKey(ui, "");
+
+  goOn(ui, common.skip);
+  await finish(ui);
+  expect(writes.filter(({ path }) => path.endsWith("/ai-config"))).toEqual([]);
+});
+
+test("the countries step skips once no country is left", async () => {
+  const { ui } = await openWizard();
+  await goToCountries(ui);
+  expect(forward(ui)).toBe(messages.onboarding.continue);
+  for (const country of ui.getAllByRole("button", { pressed: true })) {
+    fireEvent.click(country);
+  }
+  goOn(ui, messages.common.skip);
+  await ui.findByRole("heading", { name: messages.onboarding.aiTitle });
+});
+
+test("a subscription left for a key saves the key", async () => {
   const { ui, writes } = await openWizard();
   await goToAI(ui);
-  const skip = () => ui.queryByRole("button", { name: messages.common.skip });
-  const choose = (title: string) => {
-    fireEvent.click(ui.getByRole("radio", { name: new RegExp(title, "u") }));
-  };
+  chooseAI(ui, messages.onboarding.aiSubscription);
+  goOn(ui, messages.onboarding.continue);
+  await ui.findByRole("heading", { name: messages.onboarding.inviteTitle });
+  fireEvent.click(ui.getByRole("button", { name: messages.common.back }));
+  await ui.findByRole("heading", { name: messages.onboarding.aiTitle });
+  chooseAI(ui, messages.organization.aiConfig.apiKey);
+  typeKey(ui, "team-key");
+  goOn(ui, messages.onboarding.continue);
+  await finish(ui);
+  expect(
+    writes.find(({ path }) => path.endsWith("/organization-settings/ai-config"))
+      ?.body,
+  ).toMatchObject({ providers: [{ apiKey: "team-key", provider: "google" }] });
+});
 
-  expect(skip()).not.toBeNull();
-  choose(messages.onboarding.aiKey);
-  expect(skip()).not.toBeNull();
-  // Taken, it asks for nothing: there is nothing left to skip.
-  choose(messages.onboarding.aiSubscription);
-  expect(skip()).toBeNull();
-  cleanup();
-
-  const again = await openWizard();
-  await goToAI(again.ui);
-  fireEvent.click(again.ui.getByRole("button", { name: messages.common.skip }));
-  await again.ui.findByRole("heading", {
-    name: messages.onboarding.inviteTitle,
+test("a check that ends after the person took their subscription does not answer for them", async () => {
+  const { promise, resolve } = Promise.withResolvers<{
+    error: string | null;
+    valid: boolean;
+  }>();
+  const { ui } = await openWizard({ validateKey: async () => await promise });
+  await goToAI(ui);
+  chooseAI(ui, messages.organization.aiConfig.apiKey);
+  typeKey(ui, "slow-key");
+  goOn(ui, messages.onboarding.continue);
+  chooseAI(ui, messages.onboarding.aiSubscription);
+  await act(async () => {
+    resolve({ error: null, valid: true });
+    await promise;
+    await drainReactScheduler();
   });
-  expect([...writes, ...again.writes]).toEqual([]);
+  ui.getByRole("heading", { name: messages.onboarding.aiTitle });
+  expect(forward(ui)).toBe(messages.onboarding.continue);
 });
 
 test("a failed post-create refresh preserves configuration submission and reaches recovery once", async () => {
@@ -192,11 +298,7 @@ test("a failed post-create refresh preserves configuration submission and reache
   const { appRouter, ui, writes } = await openWizard();
   try {
     await goToAI(ui);
-    fireEvent.click(
-      ui.getByRole("button", {
-        name: messages.common.skip,
-      }),
-    );
+    goOn(ui, messages.common.skip);
     await ui.findByRole("heading", { name: messages.onboarding.inviteTitle });
     // The picture names the person, not only "You".
     ui.getByText(MEMBER_SESSION.user.name);

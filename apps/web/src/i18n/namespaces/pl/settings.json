@@ -216,7 +216,6 @@
       "endpointDescription": "Użyj endpointu Azure OpenAI lub Azure Foundry /openai/v1. stella zapisze znormalizowany endpoint.",
       "googleApiNotEnabled": "Włącz Generative Language API w projekcie Google Cloud, do którego należy ten klucz, i spróbuj ponownie.",
       "googleKeyRestricted": "Sprawdź ograniczenia tego klucza dotyczące API, adresów IP i witryn odsyłających w Google Cloud. Zezwól na wymagane API i żądania swojego serwera, a następnie spróbuj ponownie.",
-      "keepSavedKey": "Zachowaj zapisany klucz",
       "keyFormatHint": "Ten klucz ma nietypowy format dla dostawcy {provider}. Zapisz go, aby sprawdzić go u dostawcy.",
       "keyNeed": {
         "builtIn": "Opcjonalne. Bez własnego klucza AI w tej organizacji działa na modelach udostępnianych przez aplikację stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Dla każdej kategorii AI wybierz dostawcę i jeden oferowany model multimodalny.",
       "modelsPanel": "Tryby",
       "newApiKey": "Nowy klucz API",
-      "newApiKeyDescription": "Po zapisaniu zmian zastąpi zapisany klucz.",
       "noModelResults": "Brak pasujących oferowanych modeli",
       "noProviders": "Nie dodano jeszcze kluczy dostawców.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Usuń dostawcę",
       "removeProviderConfirm": "Usunąć {provider} i zapisane dane uwierzytelniające?",
       "replaceKey": "Zastąp klucz",
-      "requireProvider": "Pozostaw co najmniej jednego skonfigurowanego dostawcę.",
       "resolveErrorsBeforeSaving": "Przed zapisaniem popraw zaznaczone błędy w ustawieniach.",
       "roleUnavailable": "{provider} nie obsługuje tej roli.",
       "roles": {

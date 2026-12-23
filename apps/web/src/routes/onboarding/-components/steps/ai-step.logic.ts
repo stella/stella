@@ -1,34 +1,23 @@
-import { isOptionalModelOverrideGroup } from "@stll/ai-catalog";
-
-import type { ProviderRowStatus } from "@/components/ai-config-providers-editor";
 import {
   isOpenAICompatibleDraftComplete,
-  isProviderRoleSupported,
-  isStoredProviderDraft,
-  ROLE_KEYS,
   serializeOpenAICompatibleModel,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
   ProviderValue,
-  RoleValue,
 } from "@/components/ai-config-role-models.logic";
 
 /** Whose AI account answers: each person's own subscription, through the
  *  desktop app, or one API key for the whole team. */
 export type AIChoice = "key" | "subscription";
 
-type FingerprintedRowStatus = Exclude<
-  ProviderRowStatus,
-  "idle" | "invalid" | "saved"
->;
-
-export type RowState =
+/** What the provider said about the key as it stands. */
+export type KeyCheck =
   | { status: "idle"; savedKey?: never }
   | {
-      status: FingerprintedRowStatus;
-      // Fingerprint of the key this validation attempt checked. Any edit
-      // resets the row to "idle", which cannot retain a stale fingerprint.
+      status: "checking" | "valid";
+      // Fingerprint of the key this check covers. Any edit resets the check
+      // to "idle", which cannot retain a stale fingerprint.
       savedKey: string;
     }
   | {
@@ -38,55 +27,13 @@ export type RowState =
       refusal: string | null;
     };
 
-export type RowStateMap = Record<ProviderValue, RowState>;
-
-/**
- * The optional roles (`isOptionalModelOverrideGroup`) none of `providers`
- * serves: the organization may continue without them, and is told which
- * features stay unavailable.
- */
-export const unservedOptionalRoles = (
-  providers: readonly ProviderValue[],
-): RoleValue[] =>
-  ROLE_KEYS.filter(
-    (role) =>
-      isOptionalModelOverrideGroup(role) &&
-      !providers.some((provider) => isProviderRoleSupported(provider, role)),
-  );
-
-/** Whether `providers` together serve every role an organization needs. */
-export const servesRequiredRoles = (
-  providers: readonly ProviderValue[],
-): boolean =>
-  ROLE_KEYS.every(
-    (role) =>
-      isOptionalModelOverrideGroup(role) ||
-      providers.some((provider) => isProviderRoleSupported(provider, role)),
-  );
-
-/**
- * Whether a row needs no check before the step continues: its check passed
- * for what it holds now, or it is a provider the organization saved with
- * nothing new typed in. A saved server counts once its models were
- * validated; the save validates the configuration again either way.
- */
-export const isProviderRowConfirmed = (
+/** Whether anything was typed that is worth keeping, or worth a check. */
+export const isProviderDraftStarted = (
   draft: ProviderCredentialDraft,
-  state: RowState,
-): boolean => {
-  if (
-    state.status === "valid" &&
-    state.savedKey === fingerprintProviderDraft(draft)
-  ) {
-    return true;
-  }
-  if (!isStoredProviderDraft(draft) || draft.apiKey.trim().length > 0) {
-    return false;
-  }
-  return (
-    draft.provider !== "openai_compatible" || draft.savedModels === "validated"
-  );
-};
+): boolean =>
+  draft.apiKey.trim() !== "" ||
+  (draft.provider === "openai_compatible" &&
+    (draft.endpoint.trim() !== "" || draft.models.length > 0));
 
 const PROVIDER_KEY_PREVIEW_LEN = 8;
 
@@ -94,9 +41,9 @@ const fingerprintKey = (key: string) =>
   `${key.length}:${key.slice(-PROVIDER_KEY_PREVIEW_LEN)}`;
 
 /**
- * What a row's check covers, so an edit to any of it asks for a new check:
- * the key, and for an OpenAI-compatible server also its address and models.
- * Null while the row is not ready to check.
+ * What a check covers, so an edit to any of it asks for a new one: the key,
+ * and for an OpenAI-compatible server also its address and models. Null while
+ * there is not enough to check.
  */
 export const fingerprintProviderDraft = (
   draft: ProviderCredentialDraft,

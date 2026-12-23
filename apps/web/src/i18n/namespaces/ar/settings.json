@@ -216,7 +216,6 @@
       "endpointDescription": "استخدم نقطة نهاية Azure OpenAI أو Azure Foundry ‏/openai/v1. تخزّن stella نقطة النهاية المُسوّاة.",
       "googleApiNotEnabled": "فعّل Generative Language API في مشروع Google Cloud الذي يتبع له هذا المفتاح، ثم حاول مرة أخرى.",
       "googleKeyRestricted": "تحقق من قيود API وعناوين IP والمواقع المُحيلة لهذا المفتاح في Google Cloud. اسمح باستخدام API المطلوب وبطلبات خادمك، ثم حاول مرة أخرى.",
-      "keepSavedKey": "الاحتفاظ بالمفتاح المحفوظ",
       "keyFormatHint": "تنسيق هذا المفتاح غير معتاد لمزود {provider}. احفظه للتحقق منه لدى المزود.",
       "keyNeed": {
         "builtIn": "اختياري. من دون مفتاح خاص بك، يعمل الذكاء الاصطناعي في هذه المؤسسة على نماذج توفرها stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "اختر مزوّدًا ونموذجًا متعدد الوسائط واحدًا معروضًا لكل فئة من فئات الذكاء الاصطناعي.",
       "modelsPanel": "الأوضاع",
       "newApiKey": "مفتاح API جديد",
-      "newApiKeyDescription": "سيحل هذا محل المفتاح المحفوظ عند حفظ التغييرات.",
       "noModelResults": "لا توجد نماذج معروضة مطابقة",
       "noProviders": "لم تُضف أي مفاتيح مزوّدين بعد.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "إزالة المزوّد",
       "removeProviderConfirm": "هل تريد إزالة {provider} وبيانات الاعتماد المحفوظة؟",
       "replaceKey": "استبدال المفتاح",
-      "requireProvider": "أبقِ مزوّد خدمة واحدًا على الأقل ضمن الإعدادات.",
       "resolveErrorsBeforeSaving": "عالج أخطاء الإعدادات المميّزة قبل الحفظ.",
       "roleUnavailable": "لا يدعم {provider} هذا الدور.",
       "roles": {
