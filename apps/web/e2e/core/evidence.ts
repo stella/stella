@@ -9,6 +9,11 @@ import type {
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import {
+  CHAT_TURN_INTENT,
+  type ChatTurnIntent,
+} from "@stll/api-contract/chat-turn-request";
+
 import type { ApiOk } from "../helpers/route-mock";
 import { accessArea } from "./areas/access";
 import { identifier, responseId } from "./areas/area";
@@ -62,8 +67,17 @@ const reads = {
 type RouteWriteKind = keyof typeof writes;
 type AskKind = keyof typeof asks;
 type RouteReadKind = keyof typeof reads;
+/** A send that rewrites stored chat history, named by what it asks for. */
+type ChatRewriteKind = `send-${ChatTurnIntent}`;
 type BrowserWriteKind =
-  RouteWriteKind | "send-second-thread" | "upload-version";
+  RouteWriteKind | ChatRewriteKind | "send-second-thread" | "upload-version";
+
+export const chatRewriteKind = (intent: ChatTurnIntent): ChatRewriteKind =>
+  `send-${intent}`;
+
+const chatRewrites = Object.values(CHAT_TURN_INTENT).map(chatRewriteKind);
+const isChatRewrite = (kind: string): kind is ChatRewriteKind =>
+  chatRewrites.some((rewrite) => rewrite === kind);
 
 const isRouteWrite = (kind: string): kind is RouteWriteKind =>
   Object.hasOwn(writes, kind);
@@ -78,11 +92,12 @@ const routeReads = Object.keys(reads).filter(isRouteRead);
 export const isBrowserWrite = (kind: string): kind is BrowserWriteKind =>
   kind === "send-second-thread" ||
   kind === "upload-version" ||
+  isChatRewrite(kind) ||
   isRouteWrite(kind);
 
 /** The kinds that share a request with a registered one, by that kind. */
 const routeWriteOf = (kind: BrowserWriteKind): RouteWriteKind => {
-  if (kind === "send-second-thread") {
+  if (kind === "send-second-thread" || isChatRewrite(kind)) {
     return "send";
   }
   return kind === "upload-version" ? "upload" : kind;
@@ -102,7 +117,10 @@ type IndependentRead =
 type PageEvent = "navigation" | "matter-list";
 // One `keyof`, so an area map without a kind adds no `never` to the union.
 type BrowserActionKind =
-  keyof (typeof writes & typeof asks) | "send-second-thread" | "upload-version";
+  | keyof (typeof writes & typeof asks)
+  | ChatRewriteKind
+  | "send-second-thread"
+  | "upload-version";
 type WorkflowEvidence = BrowserActionKind | IndependentRead | PageEvent;
 
 // Every registered sequence must end in an independent read after the last
@@ -131,6 +149,7 @@ type EvidenceOwner = {
   targets: Map<string, string>;
   uploadFields?: Set<string>;
   chatTurns: Map<string, Set<string>>;
+  chatRewriteRuns: Set<string>;
   observe: (response: BrowserResponse) => void;
 };
 
@@ -390,11 +409,40 @@ const chatSend = v.object({
   }),
 });
 
+const chatRewrite = v.object({
+  forwardedProps: v.object({
+    threadId: identifier,
+    runId: identifier,
+    turnIntent: v.picklist(Object.values(CHAT_TURN_INTENT)),
+  }),
+});
+
+// A rewrite adds no user turn: it counts under its own kind, once per run,
+// and only in the conversation the journey opened first.
+const observeRewrite = (
+  owner: EvidenceOwner,
+  {
+    forwardedProps: { runId, threadId, turnIntent },
+  }: v.InferOutput<typeof chatRewrite>,
+) => {
+  const [first] = owner.chatTurns.keys();
+  if (threadId !== first || owner.chatRewriteRuns.has(runId)) {
+    return;
+  }
+  owner.chatRewriteRuns.add(runId);
+  inOrder(owner, () => record(owner, chatRewriteKind(turnIntent)));
+};
+
 // Keep submitted message IDs per thread in insertion order. A retried
 // command isn't another user turn. Only ordinal labels leave the worker.
 const observeSend = (owner: EvidenceOwner, request: BrowserWrite) => {
   const parsed = Result.try((): unknown => request.postDataJSON?.());
   if (Result.isError(parsed)) {
+    return;
+  }
+  const rewrite = v.safeParse(chatRewrite, parsed.value);
+  if (rewrite.success) {
+    observeRewrite(owner, rewrite.output);
     return;
   }
   const sent = v.safeParse(chatSend, parsed.value);
@@ -626,6 +674,7 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
     boundary: 0,
     targets: new Map<string, string>(),
     chatTurns: new Map<string, Set<string>>(),
+    chatRewriteRuns: new Set<string>(),
     observe: (response) => {
       if (current === owner && observeBrowserResponse(owner, response)) {
         // Chromium has no network peer for a synthetic response (including
