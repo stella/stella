@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "يحتاج ملف البائع إلى عنوان كامل: الشارع والمدينة والدولة.",
       "invoiceSellerLogoUnreadable": "تتعذر قراءة شعار ملف البائع. ارفعه مرة أخرى أو أزِله من ملف البائع.",
       "invoiceSellerNameMissing": "لا يتضمن ملف البائع الاسم القانوني.",
-      "invoiceSellerProfileMissing": "أضف ملف بائع في قسم ملفات الفوترة ضمن إعدادات المؤسسة، ثم أصدر الفاتورة.",
+      "invoiceSellerProfileMissing": "اختر ملف بائع للفاتورة. إذا لم يكن لديك ملف، فأضفه في قسم ملفات الفوترة ضمن إعدادات المؤسسة.",
       "invoiceSellerRegisterEntryMissing": "لا يتضمن ملف البائع القيد في السجل ولا القيد في نقابة المحامين.",
       "invoiceSellerRegistrationIdMissing": "لا يتضمن ملف البائع رقم التسجيل (IČO).",
       "invoiceSellerTaxIdMissing": "لا يتضمن ملف البائع رقمًا ضريبيًا صالحًا (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "حقل مطلوب فارغ.",
       "validationTooLong": "طويل جدًا: استخدم {limit, number} حرفًا كحد أقصى.",
       "validationTooShort": "قصير جدًا: استخدم {limit, number} حرفًا على الأقل.",
+      "vatRateMissing": "لا يوجد معدل لضريبة القيمة المضافة سارٍ في تاريخ التوريد المذكور في الفاتورة. أضف معدلًا في قسم معدلات ضريبة القيمة المضافة ضمن إعدادات المؤسسة، ثم حاول مرة أخرى.",
       "versionConflict": "غيّر شخص آخر هذا أثناء تحريرك له. أعد التحميل للحصول على النسخة الحالية."
     },
     "failedToChangeViewType": "تعذّر تغيير نوع العرض",

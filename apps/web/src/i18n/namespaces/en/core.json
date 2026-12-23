@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "The seller profile needs a full address: street, city and country.",
       "invoiceSellerLogoUnreadable": "The seller profile's logo can't be read. Upload it again or remove it in the seller profile.",
       "invoiceSellerNameMissing": "The seller profile has no legal name.",
-      "invoiceSellerProfileMissing": "Add a seller profile under Billing profiles in organization settings, then issue the invoice.",
+      "invoiceSellerProfileMissing": "Choose a seller profile for the invoice. Add one under Billing profiles in organization settings if you have none.",
       "invoiceSellerRegisterEntryMissing": "The seller profile has no register entry or bar registration.",
       "invoiceSellerRegistrationIdMissing": "The seller profile has no registration ID (IČO).",
       "invoiceSellerTaxIdMissing": "The seller profile has no valid tax ID (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "A required field is empty.",
       "validationTooLong": "Too long: use at most {limit, number} characters.",
       "validationTooShort": "Too short: use at least {limit, number} characters.",
+      "vatRateMissing": "No VAT rate applies on the invoice's supply date. Add one under VAT rates in organization settings, then try again.",
       "versionConflict": "Someone else changed this while you were editing. Reload to get the current version."
     },
     "failedToChangeViewType": "Failed to change view type",

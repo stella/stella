@@ -609,7 +609,7 @@
       "invoiceSellerAddressMissing": "Pardavėjo profilyje reikia viso adreso: gatvės, miesto ir šalies.",
       "invoiceSellerLogoUnreadable": "Nepavyksta nuskaityti pardavėjo profilio logotipo. Įkelkite jį dar kartą arba pašalinkite pardavėjo profilyje.",
       "invoiceSellerNameMissing": "Pardavėjo profilyje nenurodytas oficialus pavadinimas.",
-      "invoiceSellerProfileMissing": "Pridėkite pardavėjo profilį organizacijos nustatymų skiltyje Atsiskaitymo profiliai, tada išrašykite sąskaitą.",
+      "invoiceSellerProfileMissing": "Pasirinkite sąskaitos pardavėjo profilį. Jei jo neturite, pridėkite organizacijos nustatymų skiltyje Atsiskaitymo profiliai.",
       "invoiceSellerRegisterEntryMissing": "Pardavėjo profilyje nenurodytas registro įrašas ar registracija advokatūroje.",
       "invoiceSellerRegistrationIdMissing": "Pardavėjo profilyje nenurodytas registracijos numeris (IČO).",
       "invoiceSellerTaxIdMissing": "Pardavėjo profilyje nenurodytas galiojantis mokesčių mokėtojo numeris (NIP).",
@@ -708,6 +708,7 @@
       "validationRequired": "Privalomas laukas tuščias.",
       "validationTooLong": "Per ilga: naudokite ne daugiau kaip {limit, number} simbolių.",
       "validationTooShort": "Per trumpa: naudokite ne mažiau kaip {limit, number} simbolių.",
+      "vatRateMissing": "Sąskaitoje nurodytą paslaugų suteikimo datą negalioja joks PVM tarifas. Pridėkite jį organizacijos nustatymų skiltyje PVM tarifai ir bandykite dar kartą.",
       "versionConflict": "Kažkas kitas tai pakeitė, kol redagavote. Įkelkite iš naujo, kad gautumėte dabartinę versiją."
     },
     "failedToChangeViewType": "Nepavyko pakeisti rodinio tipo",

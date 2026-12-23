@@ -268,6 +268,18 @@ export const invoiceLineVat = ({
       )
     : Result.ok({ vatTreatment, vatRateBps, exemptionReason: null });
 
+/**
+ * The date that decides a draft's VAT, read from what the draft stores: its
+ * supply date, or its invoice date when it states none.
+ */
+export const draftVatDate = ({
+  taxableSupplyDate,
+  invoiceDate,
+}: Pick<
+  typeof invoices.$inferSelect,
+  "taxableSupplyDate" | "invoiceDate"
+>): string => taxableSupplyDate ?? invoiceDate;
+
 type ResolveDraftLineVatOptions = {
   organizationId: SafeId<"organization">;
   draft: Pick<
@@ -282,8 +294,8 @@ type ResolveDraftLineVatOptions = {
 
 /**
  * The VAT for work added to an existing draft, decided as creation decides it
- * but from what the draft states: its seller, its buyer and its supply date
- * (the invoice date when it has none). The rates of its other lines do not
+ * but from what the draft states: its seller, its buyer and its date
+ * (`draftVatDate`). The rates of its other lines do not
  * matter, as each may have been set by hand. An archived seller still counts,
  * because the draft can still be issued under it.
  */
@@ -323,7 +335,7 @@ export const resolveDraftLineVat = async (
       buyerCountry: draft.buyerCountry,
       standardRateBps: standardVatRateOn(
         await readSellerVatRatePeriods(tx, organizationId, seller),
-        draft.taxableSupplyDate ?? draft.invoiceDate,
+        draftVatDate(draft),
       ),
     }),
   );

@@ -38,6 +38,7 @@ import {
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
 import {
+  draftVatDate,
   invoiceLineVat,
   resolveInvoicePrefill,
 } from "@/api/lib/billing/invoice-prefill";
@@ -613,15 +614,18 @@ const resolveCreationDefaults = async (
       }),
     );
   }
-  const workDate =
-    documentType === "credit_note"
-      ? body.invoiceDate
-      : await lastWorkDate(tx, { workspaceId, body });
+  const taxableSupplyDate =
+    body.taxableSupplyDate === undefined && documentType !== "credit_note"
+      ? await lastWorkDate(tx, { workspaceId, body })
+      : (body.taxableSupplyDate ?? null);
   const resolvedPrefill = await resolveInvoicePrefill(tx, {
     organizationId,
     workspaceId,
     sellerProfileId: body.sellerProfileId,
-    supplyDate: body.taxableSupplyDate ?? workDate,
+    supplyDate: draftVatDate({
+      taxableSupplyDate,
+      invoiceDate: body.invoiceDate,
+    }),
   });
   const prefill = documentType === "credit_note" ? null : resolvedPrefill;
   if (prefill?.sellerSource === "not_found") {
@@ -634,10 +638,6 @@ const resolveCreationDefaults = async (
       }),
     );
   }
-  const taxableSupplyDate =
-    body.taxableSupplyDate === undefined && prefill !== null
-      ? workDate
-      : (body.taxableSupplyDate ?? null);
   const dueDate =
     body.dueDate === undefined && prefill !== null
       ? dueDateAfter(body.invoiceDate, prefill.dueDays)

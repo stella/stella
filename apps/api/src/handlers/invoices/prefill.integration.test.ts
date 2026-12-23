@@ -885,6 +885,59 @@ describe("invoice create with expenses and billed-time changes", () => {
     });
   }
 
+  for (const { stated, taxableSupplyDate, stored, vatRateBps } of [
+    {
+      stated: "no supply date",
+      taxableSupplyDate: null,
+      stored: null,
+      vatRateBps: 2300,
+    },
+    {
+      stated: "an omitted supply date",
+      taxableSupplyDate: undefined,
+      stored: "2026-09-02",
+      vatRateBps: 2100,
+    },
+    {
+      stated: "a supply date after the rate change",
+      taxableSupplyDate: "2026-09-25",
+      stored: "2026-09-25",
+      vatRateBps: 2300,
+    },
+  ]) {
+    test(`a draft keeps one VAT rate across a rate change: ${stated}`, async () => {
+      await seedSeller("CZ12345678");
+      await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+      await seedVatRateChange();
+      const first = await seedEntry("2026-09-02");
+      const later = await seedEntry("2026-09-03");
+
+      const id = createdId(
+        await create({
+          timeEntryIds: [first],
+          invoiceDate: "2026-10-05",
+          taxableSupplyDate,
+        }),
+      );
+      expect(
+        await addEntries.handler(
+          context(
+            addEntries.handler,
+            { timeEntryIds: [later] },
+            { params: { invoiceId: id } },
+          ),
+        ),
+      ).toHaveProperty("totalAmount");
+
+      const invoice = await readInvoice(id);
+      expect(invoice.taxableSupplyDate).toBe(stored);
+      expect(invoice.lines.map((line) => line.vatRateBps)).toEqual([
+        vatRateBps,
+        vatRateBps,
+      ]);
+    });
+  }
+
   test("work is not added while the draft's VAT payer has no rate in force", async () => {
     await seedSeller("CZ12345678");
     await setClient({ taxId: "87654321", vatId: "CZ87654321" });
