@@ -11,8 +11,11 @@ const tags = {
   roleLowered: "@core-role-lowered",
   memberRemoved: "@core-member-removed",
   signUp: "@core-sign-up",
+  twoFactor: "@core-two-factor",
   legalHold: "@core-legal-hold",
 } as const;
+
+const listedDevices = v.array(v.object({ id: v.string() }));
 
 export const accessArea = {
   tags,
@@ -25,6 +28,9 @@ export const accessArea = {
         "/settings/account/profile",
         "/settings/organization/document-types",
       ],
+    },
+    [tags.twoFactor]: {
+      screens: ["/auth", "/auth/two-factor", "/settings/account/security"],
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces", "/chat"] },
@@ -83,6 +89,14 @@ export const accessArea = {
       "matter",
       "matter-list",
     ],
+    // The code that finishes setup, then the one that signs in.
+    [tags.twoFactor]: [
+      "enable-two-factor",
+      "verify-authenticator",
+      "verify-authenticator",
+      "end-device",
+      "devices",
+    ],
     // A refused deletion is no evidence; only the two that went through count.
     [tags.legalHold]: [
       "delete-file",
@@ -131,6 +145,22 @@ export const accessArea = {
       pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
       domain: null,
     },
+    "enable-two-factor": {
+      pattern: /^POST \/api\/auth\/two-factor\/enable$/u,
+      domain: null,
+    },
+    "verify-authenticator": {
+      pattern: /^POST \/api\/auth\/two-factor\/verify-totp$/u,
+      domain: null,
+    },
+    "end-device": {
+      pattern: /^POST \/api\/auth\/revoke-session-by-id$/u,
+      domain: null,
+      body: v.pipe(
+        v.object({ sessionId: identifier }),
+        v.transform(({ sessionId }) => ({ deviceId: sessionId })),
+      ),
+    },
   },
   asks: {},
   reads: {
@@ -140,6 +170,19 @@ export const accessArea = {
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
     "organization-members": {
       pattern: /^GET \/api\/auth\/organization\/list-members$/u,
+    },
+    // Counts only when the device that was signed out is no longer listed.
+    devices: {
+      pattern: /^GET \/api\/auth\/list-sessions$/u,
+      accepts: ({ value, targets }) => {
+        const devices = v.safeParse(listedDevices, value);
+        const ended = targets.get("deviceId");
+        return (
+          devices.success &&
+          ended !== undefined &&
+          !devices.output.some(({ id }) => id === ended)
+        );
+      },
     },
   },
 } as const satisfies WorkflowArea<typeof tags>;

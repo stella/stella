@@ -1,5 +1,5 @@
-import type { APIRequestContext, Browser } from "@playwright/test";
 import { expect } from "@playwright/test";
+import type { APIRequestContext, Browser } from "@playwright/test";
 
 import { devices } from "@stll/playwright-tools/devices";
 
@@ -35,6 +35,8 @@ type OpenBrowserOfOptions = {
   api: APIRequestContext | null;
   browser: Browser;
   browserErrors: BrowserErrorCollector;
+  /** Names the device in the person's list; the journeys' own when left out. */
+  userAgent?: string;
 };
 
 /** A browser of its own for one person, on the desktop the journeys' own page
@@ -43,10 +45,11 @@ export const openBrowserOf = async ({
   api,
   browser,
   browserErrors,
+  userAgent = devices["Desktop Chrome"].userAgent,
 }: OpenBrowserOfOptions) => {
   const context = await newWatchedContext(browser, {
     baseURL: e2eEnv.webOrigin,
-    userAgent: devices["Desktop Chrome"].userAgent,
+    userAgent,
     storageState:
       api === null ? { cookies: [], origins: [] } : await api.storageState(),
   });
