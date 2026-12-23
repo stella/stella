@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, count, eq, sql } from "drizzle-orm";
 
 import {
@@ -14,7 +15,7 @@ import {
   isLibraryWorkUnfinished,
 } from "./library-work-page";
 
-/** Collections of one organization that carry a count. */
+/** Collections of one organization that carry a count: the first listed. */
 const MAX_COUNTED_COLLECTIONS = 500;
 
 /** How many books the whole library, its parts and its collections hold. */
@@ -22,7 +23,7 @@ export const countLibraryWorks = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
 ) => {
-  const [totals] = await tx
+  const [totals = panic("A count returns one row")] = await tx
     .select({
       all: count(),
       commentaries:
@@ -57,8 +58,11 @@ export const countLibraryWorks = async (
       .from(
         sql`(
           WITH RECURSIVE tree AS (
-            SELECT id AS root, id FROM ${libraryCollections}
-            WHERE organization_id = ${organizationId}
+            (
+              SELECT id AS root, id FROM ${libraryCollections}
+              WHERE organization_id = ${organizationId}
+              ORDER BY name, id LIMIT ${sql.raw(String(MAX_COUNTED_COLLECTIONS))}
+            )
             UNION
             SELECT tree.root, child.id FROM ${libraryCollections} child
             JOIN tree ON child.parent_id = tree.id
@@ -79,12 +83,8 @@ export const countLibraryWorks = async (
   );
 
   return {
-    all: totals?.all ?? 0,
-    commentaries: totals?.commentaries ?? 0,
-    references: (totals?.all ?? 0) - (totals?.commentaries ?? 0),
-    processing: totals?.processing ?? 0,
-    unfiled: totals?.unfiled ?? 0,
-    jurisdictions: totals?.jurisdictions ?? [],
+    ...totals,
+    references: totals.all - totals.commentaries,
     collections,
   };
 };

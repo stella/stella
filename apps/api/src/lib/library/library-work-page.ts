@@ -34,6 +34,10 @@ import {
   libraryRevisions,
   libraryWorks,
 } from "@/api/db/schema";
+import {
+  byteOrdered,
+  libraryRevisionUnfinished,
+} from "@/api/db/schema/library-keys";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -50,7 +54,6 @@ import {
 import { brandValidatedLibraryWorkCursorId } from "@/api/lib/safe-id-boundaries";
 import { searchFold } from "@/api/lib/search/search-fold";
 
-import { byteOrdered, libraryRevisionUnfinished } from "./library-keys";
 import { libraryWorkAuthorsText } from "./library-work-authors";
 
 type WorkId = SafeId<"libraryWork">;
@@ -125,8 +128,8 @@ export const decodeLibraryWorkCursor = (
           id: brandValidatedLibraryWorkCursorId(id),
         };
       }
-      return Number.isSafeInteger(key)
-        ? { sort: asked, type: "dated", year: Number(key), editionId: id }
+      return typeof key === "number" && Number.isSafeInteger(key)
+        ? { sort: asked, type: "dated", year: key, editionId: id }
         : null;
     default:
       asked satisfies never;

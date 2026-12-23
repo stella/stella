@@ -1,14 +1,11 @@
-import {
-  infiniteQueryOptions,
-  keepPreviousData,
-  queryOptions,
-} from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import type {
   LIBRARY_UNFILED,
   LibraryWorkShelf,
   LibraryWorkSort,
 } from "@stll/api-contract/library";
+import { clampSearchQueryParam } from "@stll/api-contract/limits";
 
 import { collectAnnotationPages } from "@/components/legal-reader/annotations/reader-annotations-query";
 import type { StatedLinkFile } from "@/features/library/stated-link-file";
@@ -218,7 +215,7 @@ const worksQueryOf = ({
 }: LibraryWorksRequest) => ({
   sort,
   ...filters,
-  ...(search === "" ? {} : { query: search }),
+  ...(search === "" ? {} : { query: clampSearchQueryParam(search) }),
 });
 
 /** The books of the library, page after page. */
@@ -241,8 +238,12 @@ export const libraryWorksOptions = (
         ),
       initialPageParam: "",
       getNextPageParam: ({ nextCursor }) => nextCursor,
-      // The list stays on screen while another order or filter is read.
-      placeholderData: keepPreviousData,
+      // The list stays on screen while another order or filter is read, but
+      // never as another collection's: a book is moved out of the one shown.
+      placeholderData: (previous, previousQuery) =>
+        previousQuery?.queryKey[3].collection === request.collection
+          ? previous
+          : undefined,
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     { type: "independent" },

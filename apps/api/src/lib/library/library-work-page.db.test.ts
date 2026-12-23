@@ -86,7 +86,7 @@ type Book = {
 /** A title longer than its stored key. */
 const LONG_TITLE = "Výklad o mracích a loukách".repeat(5);
 
-/** An ISBN with its check digit, printed with hyphens. */
+/** An ISBN with its check digit. */
 const isbnOf = (index: number): string => {
   const body = `979${String(index).padStart(9, "0")}`;
   const sum = Array.from(body).reduce(
@@ -138,7 +138,7 @@ const editionRow = (
     workId,
     editionLabel: index % 25 === 1 ? "Mlžné vydání" : null,
     publicationYear: year,
-    isbn: isbnOf(index).replace(/^(.{3})(.{4})/u, "$1-$2-"),
+    isbn: isbnOf(index).replace(/^(.{3})(.{4})/u, "$1\u{a0}$2-"),
     sourceObjectKey: `${ids.orgA}/library/${id}`,
     scanState: "scanned" as const,
     sourceSha256Hex: shaOf(index),
@@ -172,6 +172,15 @@ const insertBooks = async (
     ),
   );
 };
+
+/** Takes the books a case adds out again, however the case ends. */
+const removedAtEnd = (added: readonly SafeId<"libraryWork">[]) => ({
+  [Symbol.asyncDispose]: async () => {
+    await fixture.testDb
+      .delete(libraryWorks)
+      .where(inArray(libraryWorks.id, [...added]));
+  },
+});
 
 // timeout: seeds and analyzes 10,000 books with their editions.
 beforeAll(
@@ -411,6 +420,7 @@ describe("library list", () => {
     "a book added while somebody pages by %s moves no other",
     async (sort) => {
       const added: SafeId<"libraryWork">[] = [];
+      await using _added = removedAtEnd(added);
       const read = await readPages(
         { sort, filters: { shelf: "commentaries", search: "mraky" } },
         {
@@ -433,9 +443,6 @@ describe("library list", () => {
           },
         },
       );
-      await fixture.testDb
-        .delete(libraryWorks)
-        .where(inArray(libraryWorks.id, added));
       const known = read.flat().filter((id) => !added.includes(id));
       const expected = books.filter((book) =>
         isListed(book, { shelf: "commentaries", search: "mraky" }),
@@ -458,18 +465,19 @@ describe("library list", () => {
           const { testDb } = fixture;
           const id = createSafeId<"libraryWork">();
           const [template = panic("A book")] = books;
+          await using _added = removedAtEnd([id]);
           await insertBooks([{ ...template, id, title: letters.join("") }]);
           const [row = panic("The stored book")] = await testDb
             .select({ key: libraryWorks.titleKey })
             .from(libraryWorks)
             .where(eq(libraryWorks.id, id));
-          await testDb.delete(libraryWorks).where(eq(libraryWorks.id, id));
           const place = { sort: "title", key: row.key, id } as const;
           const cursor = encodeLibraryWorkPlace(place);
           expect(v.is(paginationCursorSchema(), cursor)).toBe(true);
           expect(decodeLibraryWorkCursor(cursor, "title")).toEqual(place);
         },
       ),
+      { numRuns: 100 },
     );
   });
 
@@ -677,6 +685,7 @@ describe("library list plans over 10,000 books", () => {
       sha256Hexes: [shaOf(books.indexOf(byAct)), "f".repeat(64)],
     };
     const longWork = { ...onAct, id: createSafeId<"libraryWork">() };
+    await using _added = removedAtEnd([longWork.id]);
     await insertBooks([{ ...longWork, title: `${LONG_TITLE} první` }]);
     await fixture.testDb
       .insert(libraryEditions)

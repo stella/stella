@@ -1625,14 +1625,35 @@ const useLibraryList = ({
 };
 
 const LoadMoreWorks = ({
-  query: { fetchNextPage, hasNextPage, isFetchingNextPage },
+  query: {
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  },
+  view,
 }: {
   query: Pick<
     ReturnType<typeof useLibraryList>["worksQuery"],
-    "fetchNextPage" | "hasNextPage" | "isFetchingNextPage"
+    | "fetchNextPage"
+    | "hasNextPage"
+    | "isFetchingNextPage"
+    | "isFetchNextPageError"
   >;
+  view: ReturnType<typeof useLibraryList>["worksView"];
 }) => {
   const t = useTranslations();
+  if (view.type === "items" && view.refetchError && !isFetchingNextPage) {
+    return (
+      <div className="flex justify-center border-t p-3">
+        <QueryViewFeedback
+          message={t("common.loadFailed")}
+          onRetry={isFetchNextPageError ? fetchNextPage : undefined}
+          view={view}
+        />
+      </div>
+    );
+  }
   if (!hasNextPage) {
     return null;
   }
@@ -1757,6 +1778,9 @@ const MemberLibraryPage = () => {
     compareCodeUnit,
   );
 
+  // The count may be older than the list.
+  const isLibraryEmpty = counts?.all === 0 && works.length === 0;
+
   const selectedWork =
     selectedWorkId !== null
       ? (works.find((w) => w.id === selectedWorkId) ?? null)
@@ -1851,7 +1875,7 @@ const MemberLibraryPage = () => {
           <ScrollArea className="min-h-0 flex-1">
             <LibraryCatalogueList
               activeCollection={activeCollection}
-              isLibraryEmpty={counts?.all === 0}
+              isLibraryEmpty={isLibraryEmpty}
               canCreate={canCreate}
               canDelete={canDelete}
               collectionById={collectionById}
@@ -1880,7 +1904,7 @@ const MemberLibraryPage = () => {
               showJurisdiction={jurisdictions.length > 1}
               worksView={worksView}
             />
-            <LoadMoreWorks query={worksQuery} />
+            <LoadMoreWorks query={worksQuery} view={worksView} />
           </ScrollArea>
         </div>
 
@@ -1904,7 +1928,7 @@ const MemberLibraryPage = () => {
             ? stagedImport.files.map((f) => f.name).join(",")
             : "empty"
         }
-        isLibraryEmpty={counts?.all === 0}
+        isLibraryEmpty={isLibraryEmpty}
         organizationId={organizationId}
         onClose={() => {
           setStagedImport(null);

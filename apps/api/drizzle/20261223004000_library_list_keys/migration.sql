@@ -8,7 +8,7 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- squawk-ignore adding-field-with-default
 ALTER TABLE "library_works" ADD COLUMN "title_key" text GENERATED ALWAYS AS (left(btrim(regexp_replace(search_fold("title"), '[[:space:][:punct:]]+', '-', 'g'), '-'), 80)) STORED NOT NULL;--> statement-breakpoint
 -- squawk-ignore adding-field-with-default
-ALTER TABLE "library_editions" ADD COLUMN "isbn_key" text GENERATED ALWAYS AS (upper(regexp_replace("isbn", '[-[:space:]]', '', 'g'))) STORED;
+ALTER TABLE "library_editions" ADD COLUMN "isbn_key" text GENERATED ALWAYS AS (upper(regexp_replace("isbn", '[^0-9Xx]', '', 'g'))) STORED;
 
 -- The indexes are declared in src/db/schema/library.ts and built concurrently
 -- after deploy by src/db/online-migration-entries/indexes-library-list.ts.

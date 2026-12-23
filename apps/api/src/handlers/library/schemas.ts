@@ -24,6 +24,7 @@ import {
   paginationCursorSchema,
   paginationLimitSchema,
   resourceIdSchema,
+  searchQueryParamSchema,
   uuidSchema,
 } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
@@ -140,7 +141,7 @@ const LIBRARY_WORKS_MAX_PAGE_SIZE = 100;
 export const listLibraryWorksQuerySchema = v.strictObject({
   query: v.exactOptional(
     v.pipe(
-      v.string(),
+      searchQueryParamSchema,
       v.maxLength(LIBRARY_WORK_SEARCH_MAX_LENGTH),
       v.trim(),
       v.description(

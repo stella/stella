@@ -24,12 +24,6 @@ import type { LibraryNoteKind } from "@stll/api-contract/library";
 import type { Block, HeadingLevel } from "@stll/legal-ast/document-ast";
 
 import type { FileKey } from "@/api/lib/file-key";
-import {
-  byteOrdered,
-  libraryIsbnKey,
-  libraryRevisionUnfinished,
-  libraryTitleKey,
-} from "@/api/lib/library/library-keys";
 
 import {
   jsonb,
@@ -45,6 +39,12 @@ import {
   tsvector,
   user,
 } from "./common";
+import {
+  byteOrdered,
+  libraryIsbnKey,
+  libraryRevisionUnfinished,
+  libraryTitleKey,
+} from "./library-keys";
 
 const sqlEnumList = (values: readonly string[]) =>
   sql.join(

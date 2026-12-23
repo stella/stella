@@ -21,9 +21,9 @@ export const foldedLibraryTitle = (title: SQLWrapper): SQL<string> =>
 export const libraryTitleKey = (title: SQLWrapper): SQL<string> =>
   sql<string>`left(${foldedLibraryTitle(title)}, ${sql.raw(String(TITLE_KEY_CHARS))})`;
 
-/** An ISBN without spaces and hyphens, as `validateIsbnChecksum` gives it. */
+/** The digits of an ISBN and its `X`, as `validateIsbnChecksum` gives them. */
 export const libraryIsbnKey = (isbn: SQLWrapper): SQL<string> =>
-  sql<string>`upper(regexp_replace(${isbn}, '[-[:space:]]', '', 'g'))`;
+  sql<string>`upper(regexp_replace(${isbn}, '[^0-9Xx]', '', 'g'))`;
 
 /** A stored key in the one order and equality its index is built in. */
 export const byteOrdered = (key: SQLWrapper): SQL<string> =>

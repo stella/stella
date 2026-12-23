@@ -6,6 +6,11 @@
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { libraryEditions, libraryWorks } from "@/api/db/schema";
+import {
+  byteOrdered,
+  foldedLibraryTitle,
+  libraryTitleKey,
+} from "@/api/db/schema/library-keys";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { jsonbParameter } from "@/api/lib/db/incoming-rows";
@@ -14,11 +19,6 @@ import type {
   LibraryImportMatches,
   LibraryImportSuggestedTarget,
 } from "./derive-metadata";
-import {
-  byteOrdered,
-  foldedLibraryTitle,
-  libraryTitleKey,
-} from "./library-keys";
 
 /** A shorter title says too little to tell a book by. */
 const MIN_TITLE_KEY_CHARS = 4;
