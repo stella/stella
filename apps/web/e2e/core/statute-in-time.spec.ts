@@ -5,7 +5,10 @@ import { e2eEnv } from "../helpers/env";
 import type { ApiOk } from "../helpers/route-mock";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect, test } from "../helpers/test";
-import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import {
+  PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS,
+  PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+} from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
 
 type StatuteBySlug = ApiOk<"v1/law/statutes/by-slug/:slug", "get">;
@@ -53,7 +56,7 @@ test(
       }, ready)
       .toBe(true);
 
-    await page.goto("/law/cze/statutes", { waitUntil: "commit" });
+    await page.goto("/law/cze/statutes", { waitUntil: "load" });
     const searchBox = page.getByRole("searchbox", {
       name: "Search statutes",
       exact: true,
@@ -64,9 +67,14 @@ test(
         res.request().method() === "POST" &&
         res.url().includes("/v1/law/statutes/search") &&
         res.ok(),
+      ready,
     );
-    await searchBox.fill(SEARCH_TERM);
-    await searchBox.press("Enter");
+    const hydrated = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS };
+    await expect(async () => {
+      await searchBox.fill("");
+      await searchBox.fill(SEARCH_TERM);
+      await expect(page).toHaveURL(/[?&]q=/u, hydrated);
+    }).toPass(ready);
     await searchDone;
 
     const actLink = page.getByRole("link", {

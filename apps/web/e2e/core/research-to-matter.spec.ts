@@ -127,11 +127,13 @@ test(
     await expect(commentBox).toBeVisible(ready);
     await commentBox.fill(COMMENT_BODY);
     await page.getByRole("button", { name: "Save", exact: true }).click(ready);
-    await expect(page.getByText(COMMENT_BODY)).toBeVisible(ready);
+    await expect(commentBox).toBeHidden(ready);
+    const savedComment = page.getByRole("button", { name: COMMENT_BODY });
+    await expect(savedComment).toBeVisible(ready);
 
     // Reload and verify the annotation persisted both on screen and through the API.
     await page.reload({ waitUntil: "commit" });
-    await expect(page.getByText(COMMENT_BODY)).toBeVisible(ready);
+    await expect(savedComment).toBeVisible(ready);
     const storedAnnotations = await apiGet<ReaderAnnotations>(
       request,
       `/reader/annotations?targetType=decision&targetId=${encodeURIComponent(decisionId)}`,
@@ -152,7 +154,7 @@ test(
       .getByRole("button", { name: "New column", exact: true })
       .first()
       .click(ready);
-    const columnDialog = page.getByRole("dialog");
+    const columnDialog = page.getByRole("dialog", { name: "Add columns" });
     await expect(columnDialog).toBeVisible(ready);
     await columnDialog.getByRole("textbox").first().fill(RESEARCH_QUESTION);
     await columnDialog
@@ -171,7 +173,9 @@ test(
     await page
       .getByRole("button", { name: "Run column (this page)", exact: true })
       .click(ready);
-    const confirmDialog = page.getByRole("alertdialog");
+    const confirmDialog = page.getByRole("alertdialog", {
+      name: "Answer this page",
+    });
     await expect(confirmDialog).toBeVisible(ready);
     await confirmDialog
       .getByRole("button", { name: "Answer now", exact: true })
@@ -198,10 +202,13 @@ test(
         return false;
       }, ready)
       .toBe(true);
-    await expect(page.getByText(answeredText)).toBeVisible(ready);
+    const targetDecisionRow = page
+      .getByRole("row")
+      .filter({ hasText: TARGET_CASE_NUMBER });
+    await expect(targetDecisionRow.getByText(answeredText)).toBeVisible(ready);
     await page.reload({ waitUntil: "commit" });
     await expect(columnHeader).toBeVisible(ready);
-    await expect(page.getByText(answeredText)).toBeVisible(ready);
+    await expect(targetDecisionRow.getByText(answeredText)).toBeVisible(ready);
 
     // Matter links currently have no screen; exercise the write and idempotent replay via API.
     const idempotencyKey = randomUUID();

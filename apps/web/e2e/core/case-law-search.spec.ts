@@ -6,7 +6,10 @@ import { e2eEnv } from "../helpers/env";
 import type { ApiOk } from "../helpers/route-mock";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect, test } from "../helpers/test";
-import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import {
+  PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS,
+  PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+} from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
 
 type DecisionBySlug = ApiOk<"v1/case/decisions/by-slug/:slug", "get">;
@@ -54,7 +57,7 @@ test(
         expect.arrayContaining([TARGET_CASE_NUMBER, OTHER_COURT_CASE_NUMBER]),
       );
 
-    await page.goto("/law/cases?country=cze", { waitUntil: "commit" });
+    await page.goto("/law/cases?country=cze", { waitUntil: "load" });
     const searchBox = page.getByRole("searchbox", {
       name: "Search case law",
       exact: true,
@@ -65,9 +68,14 @@ test(
         res.request().method() === "POST" &&
         res.url().includes("/v1/case/decisions/search") &&
         res.ok(),
+      ready,
     );
-    await searchBox.fill(SEARCH_TERM);
-    await searchBox.press("Enter");
+    const hydrated = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS };
+    await expect(async () => {
+      await searchBox.fill("");
+      await searchBox.fill(SEARCH_TERM);
+      await expect(page).toHaveURL(/[?&]q=/u, hydrated);
+    }).toPass(ready);
     await searchDone;
 
     const main = page.getByRole("main");
@@ -109,12 +117,12 @@ test(
     });
     await expect(provisionsButton).toBeVisible(ready);
     await provisionsButton.click(ready);
-    await page
-      .getByRole("button", { name: /§ 51 odst\. 1/u })
-      .first()
-      .click(ready);
+    await expect(
+      page.getByRole("button", { name: "§ 51 para. 1", exact: true }),
+    ).toBeVisible(ready);
     await page
       .getByRole("link", { name: "Open in stella", exact: true })
+      .first()
       .click(ready);
     await expect(page).toHaveURL(
       /\/law\/cze\/statutes\/262-2006-sb-zakonik-prace/u,
