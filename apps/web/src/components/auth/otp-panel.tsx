@@ -560,6 +560,7 @@ export const OTPPanelContent = ({
         <AuthCodeVerification
           input={
             <InputOTP
+              aria-label={t("common.enterVerificationCode")}
               autoFocus
               containerClassName={cn(
                 "rounded-md",
