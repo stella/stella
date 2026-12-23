@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -343,14 +343,43 @@ const files = async (year: string, month: string) =>
 const itemsOf = (response: Awaited<ReturnType<typeof serve>>["response"]) =>
   "items" in response ? response.items : panic("Expected a served shard");
 
+/** The tables that take up storage: every one holding a row, and any that has. */
+const storedTables = async (): Promise<string[]> => {
+  const { rows } = await client.query<{ name: string }>(`
+    SELECT oid::regclass::text AS name FROM pg_class
+    WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+      AND pg_relation_size(oid) > 0
+  `);
+  return rows.map(({ name }) => name);
+};
+
+/** The tables `beforeAll` leaves with rows, which no test starts without. */
+const filledTables = new Set<string>();
+
+/**
+ * Empty every other table and store the fixture's source again. The one owner
+ * of a clean start: it runs before each test, so none depends on the order
+ * they run in, and none cleans up after itself. The tables are read from the
+ * database, so one a test writes for the first time is emptied too, as are
+ * those written by a trigger. A truncation logs no month as changed.
+ */
+const resetFixture = async () => {
+  const written = (await storedTables()).filter(
+    (table) => !filledTables.has(table),
+  );
+  if (written.length > 0) {
+    await client.exec(`TRUNCATE TABLE ${written.join(", ")} CASCADE`);
+  }
+  await db
+    .insert(caseLawSources)
+    .values(caseLawSourceRow({ id: sourceId, adapterKey: "sitemap-files" }));
+};
+
 // timeout: build the complete migration schema in embedded PostgreSQL once.
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
   schedulerDb = asTestRaw<SchedulerDb>(db);
-  await db
-    .insert(caseLawSources)
-    .values(caseLawSourceRow({ id: sourceId, adapterKey: "sitemap-files" }));
   await db.insert(schedulerJobs).values({
     id: JOB_ID,
     description: "Sitemap file fixture",
@@ -358,7 +387,16 @@ beforeAll(async () => {
     schedule: { type: "interval", everyMs: 60_000 },
     task: RENDER_CASE_LAW_SITEMAP_SHARD_FILES_TASK,
   });
+  for (const table of await storedTables()) {
+    // db-await-in-loop: the few tables the migrations and this hook fill
+    const { rows } = await client.query(`SELECT 1 FROM ${table} LIMIT 1`);
+    if (rows.length > 0) {
+      filledTables.add(table);
+    }
+  }
 }, DB_TEST_TIMEOUT_MS);
+// timeout: each reset truncates on an embedded Postgres.
+beforeEach(resetFixture, DB_TEST_TIMEOUT_MS);
 afterAll(async () => await client.close());
 
 /** One generated document: its language versions, day and placement. */
@@ -387,6 +425,7 @@ test(
     await assertProperty(
       "a stored file answers exactly as the live read of the same shard state",
       fc.asyncProperty(monthArbitrary, async ({ undated, documents, cuts }) => {
+        await resetFixture();
         run += 1;
         const year = undated ? "undated" : String(1900 + run);
         const month = undated ? "00" : "05";
@@ -482,15 +521,6 @@ test(
           .some((item) => item.languageAlternates.length > 0)
           ? 1
           : 0;
-        await db
-          .delete(caseLawSitemapShardFiles)
-          .where(eq(caseLawSitemapShardFiles.country, "CZE"));
-        await db
-          .delete(caseLawSitemapShards)
-          .where(eq(caseLawSitemapShards.country, "CZE"));
-        await db
-          .delete(caseLawDecisions)
-          .where(eq(caseLawDecisions.sourceId, sourceId));
       }),
       { numRuns: 12 },
     );
@@ -768,9 +798,6 @@ test(
       await invalidateCaseLawSitemapShardsTx(testTransaction(tx), "CZE");
     });
     expect(await files(MONTH.year, MONTH.month)).toEqual([]);
-    await db
-      .delete(caseLawDecisions)
-      .where(eq(caseLawDecisions.sourceId, sourceId));
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -856,71 +883,62 @@ test(
       day: 1,
       updatedAt: new Date("2026-06-01T00:00:00.000Z"),
     });
-    const ids = [listed.id, newest.id, alternate.id, unrelated.id];
     await db
       .insert(caseLawDecisions)
       .values([listed, newest, alternate, unrelated]);
-    try {
-      await refreshUntilDone();
-      await renderAll();
-      expect(await files("2024", "03")).toHaveLength(1);
-      expect(await files("2024", "04")).toEqual([]);
-      expect(await files("2024", "05")).toHaveLength(1);
-      expect((await serve(MARCH)).how).toBe("stored");
-      const listedItem = async () =>
-        itemsOf((await serve(MARCH)).response).find(
-          ({ id }) => id === listed.id,
-        ) ?? panic("The listed version is not served");
+    await refreshUntilDone();
+    await renderAll();
+    expect(await files("2024", "03")).toHaveLength(1);
+    expect(await files("2024", "04")).toEqual([]);
+    expect(await files("2024", "05")).toHaveLength(1);
+    expect((await serve(MARCH)).how).toBe("stored");
+    const listedItem = async () =>
+      itemsOf((await serve(MARCH)).response).find(
+        ({ id }) => id === listed.id,
+      ) ?? panic("The listed version is not served");
 
-      // The listed version, touched below the month's newest: the shard's
-      // last modification stays, and its file goes.
-      const below = new Date("2026-06-05T00:00:00.000Z");
-      await db
-        .update(caseLawDecisions)
-        .set({ updatedAt: below })
-        .where(eq(caseLawDecisions.id, listed.id));
-      const lastModifiedBefore = await lastModifiedIn("2024");
-      await foldAllTouches();
-      expect(await lastModifiedIn("2024")).toEqual(lastModifiedBefore);
-      expect(await files("2024", "03")).toEqual([]);
-      expect(await files("2024", "05")).toHaveLength(1);
-      const touchedLive = await serve(MARCH);
-      expect(touchedLive.how).toBe("live");
-      expect((await listedItem()).updatedAt).toBe(below.toISOString());
-      expect((await renderAll()).rendered.missing).toBe(1);
-      const touchedStored = await serve(MARCH);
-      expect(touchedStored.how).toBe("stored");
-      expect(touchedStored.response).toEqual(touchedLive.response);
+    // The listed version, touched below the month's newest: the shard's
+    // last modification stays, and its file goes.
+    const below = new Date("2026-06-05T00:00:00.000Z");
+    await db
+      .update(caseLawDecisions)
+      .set({ updatedAt: below })
+      .where(eq(caseLawDecisions.id, listed.id));
+    const lastModifiedBefore = await lastModifiedIn("2024");
+    await foldAllTouches();
+    expect(await lastModifiedIn("2024")).toEqual(lastModifiedBefore);
+    expect(await files("2024", "03")).toEqual([]);
+    expect(await files("2024", "05")).toHaveLength(1);
+    const touchedLive = await serve(MARCH);
+    expect(touchedLive.how).toBe("live");
+    expect((await listedItem()).updatedAt).toBe(below.toISOString());
+    expect((await renderAll()).rendered.missing).toBe(1);
+    const touchedStored = await serve(MARCH);
+    expect(touchedStored.how).toBe("stored");
+    expect(touchedStored.response).toEqual(touchedLive.response);
 
-      // The alternate, in April, touched: the March file listing it goes.
-      const alternateAt = new Date("2026-06-07T00:00:00.000Z");
-      await db
-        .update(caseLawDecisions)
-        .set({ updatedAt: alternateAt })
-        .where(eq(caseLawDecisions.id, alternate.id));
-      await foldAllTouches();
-      expect(await lastModifiedIn("2024")).toEqual(lastModifiedBefore);
-      expect(await files("2024", "03")).toEqual([]);
-      expect(await files("2024", "05")).toHaveLength(1);
-      const alternateLive = await serve(MARCH);
-      expect(alternateLive.how).toBe("live");
-      expect(
-        (await listedItem()).languageAlternates.find(
-          ({ id }) => id === alternate.id,
-        )?.updatedAt,
-      ).toBe(alternateAt.toISOString());
-      expect((await renderAll()).rendered.missing).toBe(1);
-      const alternateStored = await serve(MARCH);
-      expect(alternateStored.how).toBe("stored");
-      expect(alternateStored.response).toEqual(alternateLive.response);
-      expect((await serve(MAY)).how).toBe("stored");
-    } finally {
-      await db
-        .delete(caseLawDecisions)
-        .where(inArray(caseLawDecisions.id, ids));
-      await refreshUntilDone();
-      await renderAll();
-    }
+    // The alternate, in April, touched: the March file listing it goes.
+    const alternateAt = new Date("2026-06-07T00:00:00.000Z");
+    await db
+      .update(caseLawDecisions)
+      .set({ updatedAt: alternateAt })
+      .where(eq(caseLawDecisions.id, alternate.id));
+    await foldAllTouches();
+    expect(await lastModifiedIn("2024")).toEqual(lastModifiedBefore);
+    expect(await files("2024", "03")).toEqual([]);
+    expect(await files("2024", "05")).toHaveLength(1);
+    const alternateLive = await serve(MARCH);
+    expect(alternateLive.how).toBe("live");
+    expect(
+      (await listedItem()).languageAlternates.find(
+        ({ id }) => id === alternate.id,
+      )?.updatedAt,
+    ).toBe(alternateAt.toISOString());
+    expect((await renderAll()).rendered.missing).toBe(1);
+    const alternateStored = await serve(MARCH);
+    expect(alternateStored.how).toBe("stored");
+    expect(alternateStored.response).toEqual(alternateLive.response);
+    expect((await serve(MAY)).how).toBe("stored");
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -944,85 +962,66 @@ test(
       language: "en",
       languageGroupKey: group,
     });
-    const ids = [listed.id, alternate.id];
     await db.insert(caseLawDecisions).values([listed, alternate]);
-    try {
-      await refreshUntilDone();
-      const candidate =
-        (await plan()).candidates.find(
-          ({ state }) =>
-            state.year === MARCH.year && state.month === MARCH.month,
-        ) ?? panic("The month is planned");
-      // The render reads the month's decisions, then each batch of their
-      // language groups, every statement only while the run has time left:
-      // here the time ends after the decisions are read.
-      let asked = 0;
-      const stopped = await db.transaction(
-        async (tx) =>
-          await renderCaseLawSitemapShardFile(
-            asTestRaw<RenderTransaction>(tx),
-            {
-              candidate,
-              now: RENDERED_AT,
-              remainingMs: () => {
-                asked += 1;
-                return asked === 1 ? UNSPENT_RUN_MS : 0;
-              },
-            },
-          ),
-      );
-      expect(stopped).toEqual({ outcome: "stopped" });
-      expect(asked).toBe(2);
-      expect(await files(MARCH.year, MARCH.month)).toEqual([]);
+    await refreshUntilDone();
+    const candidate =
+      (await plan()).candidates.find(
+        ({ state }) => state.year === MARCH.year && state.month === MARCH.month,
+      ) ?? panic("The month is planned");
+    // The render reads the month's decisions, then each batch of their
+    // language groups, every statement only while the run has time left:
+    // here the time ends after the decisions are read.
+    let asked = 0;
+    const stopped = await db.transaction(
+      async (tx) =>
+        await renderCaseLawSitemapShardFile(asTestRaw<RenderTransaction>(tx), {
+          candidate,
+          now: RENDERED_AT,
+          remainingMs: () => {
+            asked += 1;
+            return asked === 1 ? UNSPENT_RUN_MS : 0;
+          },
+        }),
+    );
+    expect(stopped).toEqual({ outcome: "stopped" });
+    expect(asked).toBe(2);
+    expect(await files(MARCH.year, MARCH.month)).toEqual([]);
 
-      // The write is one of the statements: time that ends after the reads
-      // stops the render before it, and nothing is stored.
-      let checked = 0;
-      const unwritten = await db.transaction(
-        async (tx) =>
-          await renderCaseLawSitemapShardFile(
-            asTestRaw<RenderTransaction>(tx),
-            {
-              candidate,
-              now: RENDERED_AT,
-              remainingMs: () => {
-                checked += 1;
-                return checked <= 2 ? UNSPENT_RUN_MS : 0;
-              },
-            },
-          ),
-      );
-      expect(unwritten).toEqual({ outcome: "stopped" });
-      expect(checked).toBe(3);
-      expect(await files(MARCH.year, MARCH.month)).toEqual([]);
+    // The write is one of the statements: time that ends after the reads
+    // stops the render before it, and nothing is stored.
+    let checked = 0;
+    const unwritten = await db.transaction(
+      async (tx) =>
+        await renderCaseLawSitemapShardFile(asTestRaw<RenderTransaction>(tx), {
+          candidate,
+          now: RENDERED_AT,
+          remainingMs: () => {
+            checked += 1;
+            return checked <= 2 ? UNSPENT_RUN_MS : 0;
+          },
+        }),
+    );
+    expect(unwritten).toEqual({ outcome: "stopped" });
+    expect(checked).toBe(3);
+    expect(await files(MARCH.year, MARCH.month)).toEqual([]);
 
-      // With time left, every statement runs: the decisions, one batch and
-      // the write.
-      let ran = 0;
-      const written = await db.transaction(
-        async (tx) =>
-          await renderCaseLawSitemapShardFile(
-            asTestRaw<RenderTransaction>(tx),
-            {
-              candidate,
-              now: RENDERED_AT,
-              remainingMs: () => {
-                ran += 1;
-                return UNSPENT_RUN_MS;
-              },
-            },
-          ),
-      );
-      expect(written).toEqual({ outcome: "written" });
-      expect(ran).toBe(3);
-      expect(await files(MARCH.year, MARCH.month)).toHaveLength(1);
-    } finally {
-      await db
-        .delete(caseLawDecisions)
-        .where(inArray(caseLawDecisions.id, ids));
-      await refreshUntilDone();
-      await renderAll();
-    }
+    // With time left, every statement runs: the decisions, one batch and
+    // the write.
+    let ran = 0;
+    const written = await db.transaction(
+      async (tx) =>
+        await renderCaseLawSitemapShardFile(asTestRaw<RenderTransaction>(tx), {
+          candidate,
+          now: RENDERED_AT,
+          remainingMs: () => {
+            ran += 1;
+            return UNSPENT_RUN_MS;
+          },
+        }),
+    );
+    expect(written).toEqual({ outcome: "written" });
+    expect(ran).toBe(3);
+    expect(await files(MARCH.year, MARCH.month)).toHaveLength(1);
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -1031,13 +1030,6 @@ test(
 test(
   "a shard listed past what one file may serve gets no file, as the route refuses it",
   async () => {
-    await db
-      .delete(caseLawSitemapShardFiles)
-      .where(eq(caseLawSitemapShardFiles.country, "CZE"));
-    await db
-      .delete(caseLawSitemapShards)
-      .where(eq(caseLawSitemapShards.country, "CZE"));
-    await drainChangeLog();
     await db.insert(caseLawSitemapShards).values([
       {
         country: "CZE",
@@ -1263,16 +1255,6 @@ const runTask = async ({
 const SHARDS_NEEDING_FILES = 5;
 
 const listShardsWithoutFiles = async () => {
-  await db
-    .delete(caseLawSitemapShardFiles)
-    .where(eq(caseLawSitemapShardFiles.country, "CZE"));
-  await db
-    .delete(caseLawSitemapShards)
-    .where(eq(caseLawSitemapShards.country, "CZE"));
-  await db
-    .delete(databaseBackfillStates)
-    .where(eq(databaseBackfillStates.name, JOB_ID));
-  await drainChangeLog();
   await db.insert(caseLawSitemapShards).values(
     Array.from({ length: SHARDS_NEEDING_FILES }, (_, index) => ({
       country: "CZE",
@@ -1357,6 +1339,7 @@ test(
 
     // The audit row of a run its budget ended is written after that end:
     // its failure is the audit write's, not the budget's.
+    await resetFixture();
     await listShardsWithoutFiles();
     const audited = await runTask({
       budgetEndsAfterStep: 2,
@@ -1544,12 +1527,6 @@ test(
 test(
   "a language version in another month leaving publication stops its month's file being served",
   async () => {
-    await db
-      .delete(caseLawSitemapShardFiles)
-      .where(eq(caseLawSitemapShardFiles.country, "CZE"));
-    await db
-      .delete(caseLawSitemapShards)
-      .where(eq(caseLawSitemapShards.country, "CZE"));
     // The listed version is the group's smallest id, dated in September; its
     // English version is dated in October.
     const ids = [
@@ -1624,9 +1601,6 @@ test(
     const rerendered = await serve(september);
     expect(rerendered.how).toBe("stored");
     expect(rerendered.response).toEqual(afterRedaction.response);
-    await db
-      .delete(caseLawDecisions)
-      .where(eq(caseLawDecisions.sourceId, sourceId));
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -1635,13 +1609,6 @@ test(
 test(
   "a shard lists the language versions of its own country only",
   async () => {
-    await clearFixtureMonths();
-    await db
-      .delete(caseLawSitemapShardFiles)
-      .where(eq(caseLawSitemapShardFiles.country, "SVK"));
-    await db
-      .delete(caseLawSitemapShards)
-      .where(eq(caseLawSitemapShards.country, "SVK"));
     // A second source, in another country, states the same group key (an
     // identifier both publish) for its own version of the decision.
     const otherSourceId = createSafeId<"caseLawSource">();
@@ -1677,51 +1644,34 @@ test(
         language: "sk",
       },
     ]);
-    try {
-      await refreshUntilDone();
-      const september = {
-        year: "2025",
-        month: "09",
-        bucket: SITEMAP_ALL_BUCKET,
+    await refreshUntilDone();
+    const september = {
+      year: "2025",
+      month: "09",
+      bucket: SITEMAP_ALL_BUCKET,
+    };
+    const listed = async (country: string) => {
+      const served = await serve({ ...september, country });
+      return {
+        how: served.how,
+        items: itemsOf(served.response).map(({ id, languageAlternates }) => ({
+          id,
+          alternates: languageAlternates.map((alternate) => alternate.id),
+        })),
       };
-      const listed = async (country: string) => {
-        const served = await serve({ ...september, country });
-        return {
-          how: served.how,
-          items: itemsOf(served.response).map(({ id, languageAlternates }) => ({
-            id,
-            alternates: languageAlternates.map((alternate) => alternate.id),
-          })),
-        };
-      };
-      // The Czech shard lists its Czech and English versions, not the
-      // Slovak one; the Slovak shard lists its version with no alternates.
-      const czechShard = [{ id: czech, alternates: [czech, english] }];
-      const slovakShard = [{ id: slovak, alternates: [] }];
-      expect(await listed("cze")).toEqual({ how: "live", items: czechShard });
-      expect(await listed("svk")).toEqual({ how: "live", items: slovakShard });
-      await renderAll();
-      expect(await listed("cze")).toEqual({ how: "stored", items: czechShard });
-      expect(await listed("svk")).toEqual({
-        how: "stored",
-        items: slovakShard,
-      });
-    } finally {
-      await db
-        .delete(caseLawDecisions)
-        .where(eq(caseLawDecisions.sourceId, otherSourceId));
-      await db
-        .delete(caseLawSources)
-        .where(eq(caseLawSources.id, otherSourceId));
-      await clearFixtureMonths();
-      await db
-        .delete(caseLawSitemapShardFiles)
-        .where(eq(caseLawSitemapShardFiles.country, "SVK"));
-      await db
-        .delete(caseLawSitemapShards)
-        .where(eq(caseLawSitemapShards.country, "SVK"));
-      await drainChangeLog();
-    }
+    };
+    // The Czech shard lists its Czech and English versions, not the
+    // Slovak one; the Slovak shard lists its version with no alternates.
+    const czechShard = [{ id: czech, alternates: [czech, english] }];
+    const slovakShard = [{ id: slovak, alternates: [] }];
+    expect(await listed("cze")).toEqual({ how: "live", items: czechShard });
+    expect(await listed("svk")).toEqual({ how: "live", items: slovakShard });
+    await renderAll();
+    expect(await listed("cze")).toEqual({ how: "stored", items: czechShard });
+    expect(await listed("svk")).toEqual({
+      how: "stored",
+      items: slovakShard,
+    });
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -1730,13 +1680,6 @@ test(
 test(
   "shards without a file render newest last modification first",
   async () => {
-    await db
-      .delete(caseLawSitemapShardFiles)
-      .where(eq(caseLawSitemapShardFiles.country, "CZE"));
-    await db
-      .delete(caseLawSitemapShards)
-      .where(eq(caseLawSitemapShards.country, "CZE"));
-    await drainChangeLog();
     // February was modified last, January first.
     const modifiedOn = { "01": 1, "02": 3, "03": 2 } as const;
     await db.insert(caseLawSitemapShards).values(
@@ -1806,24 +1749,10 @@ const writeRead = async (read: {
       await writeSitemapShardFile(tx, { ...read, renderedAt: RENDERED_AT }),
   );
 
-const clearFixtureMonths = async () => {
-  await db
-    .delete(caseLawSitemapShardFiles)
-    .where(eq(caseLawSitemapShardFiles.country, "CZE"));
-  await db
-    .delete(caseLawSitemapShards)
-    .where(eq(caseLawSitemapShards.country, "CZE"));
-  await db
-    .delete(caseLawDecisions)
-    .where(eq(caseLawDecisions.sourceId, sourceId));
-  await drainChangeLog();
-};
-
 // timeout: the refresh, the fold and the renderer each run several times on an embedded Postgres.
 test(
   "a write that finds its shard moved since the plan read it stores nothing",
   async () => {
-    await clearFixtureMonths();
     const first = decisionIn(4, new Date("2026-06-01T00:00:00.000Z"));
     await db.insert(caseLawDecisions).values(first);
     await refreshUntilDone();
@@ -1867,7 +1796,6 @@ test(
     const served = await serve(ALL);
     expect(served.how).toBe("stored");
     expect(itemsOf(served.response)).toHaveLength(3);
-    await clearFixtureMonths();
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -1876,7 +1804,6 @@ test(
 test(
   "a source that stops allowing redistribution has its months' files served again only once rendered after their recount",
   async () => {
-    await clearFixtureMonths();
     const otherSourceId = createSafeId<"caseLawSource">();
     await db.insert(caseLawSources).values(
       caseLawSourceRow({
@@ -1920,12 +1847,6 @@ test(
     const rerendered = await serve(ALL);
     expect(rerendered.how).toBe("stored");
     expect(rerendered.response).toEqual(flipped.response);
-
-    await db
-      .delete(caseLawDecisions)
-      .where(eq(caseLawDecisions.sourceId, otherSourceId));
-    await db.delete(caseLawSources).where(eq(caseLawSources.id, otherSourceId));
-    await clearFixtureMonths();
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -1973,7 +1894,6 @@ const plannedReasons = async (
 
 /** One rendered month whose file an earlier build stored. */
 const listMonthOfEarlierBuild = async () => {
-  await clearFixtureMonths();
   await db
     .insert(caseLawDecisions)
     .values([
@@ -2016,7 +1936,6 @@ test(
     expect(await storedBody(AFTER_EQUAL_BUILD)).toEqual(live);
     expect(await storedBody(SITEMAP_SHARD_BUILDS)).toEqual(live);
     expect(await renderAll({ builds: AFTER_EQUAL_BUILD })).toEqual(noRenders());
-    await clearFixtureMonths();
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -2080,7 +1999,6 @@ test(
       .insert(caseLawSitemapChanges)
       .values({ country: "CZE", year: MONTH.year, month: "06" });
     expect(await storedBody(AFTER_EQUAL_BUILD)).toEqual(live);
-    await clearFixtureMonths();
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -2115,7 +2033,6 @@ test(
     expect(await plannedReasons({ builds: AFTER_EQUAL_BUILD })).toEqual([
       "stale 05",
     ]);
-    await clearFixtureMonths();
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -2181,7 +2098,6 @@ test(
       "caseLawSitemap.filesOutdated": 1,
       "caseLawSitemap.filesAged": 1,
     });
-    await clearFixtureMonths();
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -2217,7 +2133,6 @@ test(
       await drainChangeLog();
     }
     expect(await planned()).toEqual(REASONS_IN_ORDER);
-    await clearFixtureMonths();
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -2268,38 +2183,34 @@ test(
       FROM generate_series(1, 20000) AS g
     `);
     await db.execute(sql`ANALYZE case_law_sitemap_changes`);
-    try {
-      for (const builds of [SITEMAP_SHARD_BUILDS, AFTER_EQUAL_BUILD]) {
-        const explained = await withPublicLawReaderRole(
-          db,
-          async (roleTx) =>
-            await roleTx.execute(
-              sql`EXPLAIN (FORMAT JSON) ${listedShardFileQuery(
-                asTestRaw<CaseLawPublicReadTransaction>(roleTx),
-                { country: "CZE", ...ALL },
-                builds,
-              )}`,
-            ),
-        );
-        const root = explainRoot(explained);
-        // The one read of the change log is the month-key probe.
-        expect(changeLogReads(root)).toHaveLength(1);
-        const probes = indexedAccessPaths(root, "case_law_sitemap_changes", {
-          accessKind: "index-only",
-        });
-        expect(probes).toHaveLength(1);
-        for (const probe of probes) {
-          expect(probe.branches.map(({ indexName }) => indexName)).toEqual([
-            "case_law_sitemap_changes_month_xact_key",
-          ]);
-          const condition = probe.branches[0]?.indexCondition ?? "";
-          for (const column of ["country", "year", "month"]) {
-            expect(condition).toContain(`${column} =`);
-          }
+    for (const builds of [SITEMAP_SHARD_BUILDS, AFTER_EQUAL_BUILD]) {
+      const explained = await withPublicLawReaderRole(
+        db,
+        async (roleTx) =>
+          await roleTx.execute(
+            sql`EXPLAIN (FORMAT JSON) ${listedShardFileQuery(
+              asTestRaw<CaseLawPublicReadTransaction>(roleTx),
+              { country: "CZE", ...ALL },
+              builds,
+            )}`,
+          ),
+      );
+      const root = explainRoot(explained);
+      // The one read of the change log is the month-key probe.
+      expect(changeLogReads(root)).toHaveLength(1);
+      const probes = indexedAccessPaths(root, "case_law_sitemap_changes", {
+        accessKind: "index-only",
+      });
+      expect(probes).toHaveLength(1);
+      for (const probe of probes) {
+        expect(probe.branches.map(({ indexName }) => indexName)).toEqual([
+          "case_law_sitemap_changes_month_xact_key",
+        ]);
+        const condition = probe.branches[0]?.indexCondition ?? "";
+        for (const column of ["country", "year", "month"]) {
+          expect(condition).toContain(`${column} =`);
         }
       }
-    } finally {
-      await drainChangeLog();
     }
   },
   DB_TEST_TIMEOUT_MS,
