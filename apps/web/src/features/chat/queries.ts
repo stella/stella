@@ -1112,7 +1112,7 @@ const hasRememberedSharedThreadAccess = (
 const ENDED_SHARED_THREAD_ACCESS: ChatThreadAccess = {
   type: CHAT_THREAD_ACCESS_TYPE.participant,
   role: CHAT_THREAD_PARTICIPANT_ROLE.view,
-  owner: { type: "former-member" },
+  owner: { type: "former_member" },
   via: CHAT_THREAD_SHARE_TARGET.member,
 };
 
