@@ -1906,7 +1906,7 @@ function SkillInstructionsCard({
           {!filled && (
             <SkillFileCardHeader action={expand}>
               {openFile === undefined ? (
-                <SkillInstructionsTitle>
+                <SkillInstructionsTitle file={SKILL_FILE_NAME}>
                   {t("flows.steps.instructions")}
                 </SkillInstructionsTitle>
               ) : (

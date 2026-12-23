@@ -60,7 +60,9 @@ export const SkillDetailPending = () => (
                 </ButtonFace>
               }
             >
-              <SkillInstructionsTitle>
+              <SkillInstructionsTitle
+                file={<FaceLabelPending className="w-14" />}
+              >
                 <PendingText
                   barClassName="w-16"
                   id="flows.steps.instructions"

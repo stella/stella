@@ -19,9 +19,8 @@ import {
   readSkillRequiredTools,
   SKILL_REQUIRED_TOOLS_MAX,
 } from "./required-tools";
-import { SKILL_FILE_NAME } from "./skill-file-name";
 
-export { SKILL_FILE_NAME };
+export const SKILL_FILE_NAME = "SKILL.md";
 
 export const SKILL_PACKAGE_LIMITS = {
   archiveFilesMax: 1000,

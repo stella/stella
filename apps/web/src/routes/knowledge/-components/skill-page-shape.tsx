@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { SKILL_FILE_NAME } from "@stll/skills/skill-file-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { cn } from "@stll/ui/utils";
 
@@ -50,17 +49,20 @@ export const SkillPhoneHeader = ({
   </div>
 );
 
+type SkillInstructionsTitleProps = {
+  children: ReactNode;
+  /** The file's name, or the bar that holds its place. */
+  file: ReactNode;
+};
+
 /** The skill's instructions, named for people and by their file. */
 export const SkillInstructionsTitle = ({
   children,
-}: {
-  children: ReactNode;
-}) => (
+  file,
+}: SkillInstructionsTitleProps) => (
   <>
     {children}
-    <BidiText className="text-muted-foreground font-normal">
-      {SKILL_FILE_NAME}
-    </BidiText>
+    <BidiText className="text-muted-foreground font-normal">{file}</BidiText>
   </>
 );
 
