@@ -1,6 +1,6 @@
 /**
- * The verdict every search scorecard shares: a measured case against its
- * committed baseline. A scorecard names its own work and quality stages and
+ * The verdicts every search scorecard shares: a measured case against its
+ * committed baseline, and the same case at two fixture sizes. A scorecard names its own work and quality stages and
  * keeps its own cases; how a count, a page and a missing case are judged, and
  * the table that reports them, are the same for all.
  */
@@ -25,6 +25,7 @@ const RBO_PERSISTENCE = 0.9;
 export const SCORE_VERDICT = {
   ok: "ok",
   rose: "FAIL rose",
+  grew: "FAIL grows with the fixture",
   lockIn: "FAIL lower baseline",
   improved: "improved",
   noBaseline: "FAIL no baseline",
@@ -45,6 +46,7 @@ export type ScoreRow = {
 
 const FAILING: ReadonlySet<ScoreVerdict> = new Set([
   SCORE_VERDICT.rose,
+  SCORE_VERDICT.grew,
   SCORE_VERDICT.lockIn,
   SCORE_VERDICT.noBaseline,
   SCORE_VERDICT.staleBaseline,
@@ -211,6 +213,106 @@ export const judgeScore = <Work extends string, Quality extends string>({
     }
   }
   return [...quality, ...work, ...results];
+};
+
+/** One case's work on a small fixture and on one larger in a single dimension. */
+export type ScorePair<Work extends string> = {
+  shape: string;
+  /** What the larger fixture has more of, named in the row's stage. */
+  dimension: string;
+  small: Readonly<Record<Work, number>>;
+  large: Readonly<Record<Work, number>>;
+  /** The most the large count may be of the small one, per stage. */
+  maxRatio: Readonly<Record<Work, number>>;
+};
+
+/** A growth known to be over its limit: it may only shrink, and it has an owner. */
+export type ScoreGrowthOverLimit = {
+  ratio: number;
+  owner: string;
+};
+
+export const scoreGrowthKey = ({
+  shape,
+  dimension,
+  stage,
+}: {
+  shape: string;
+  dimension: string;
+  stage: string;
+}) => `${shape}#${stage}@${dimension}`;
+
+/** Two decimals: enough to see a change, coarse enough to write down. */
+const roundRatio = (ratio: number) => Math.round(ratio * 100) / 100;
+
+const growthVerdict = ({
+  ratio,
+  limit,
+  recorded,
+}: {
+  ratio: number;
+  limit: number;
+  recorded: ScoreGrowthOverLimit | undefined;
+}): ScoreVerdict => {
+  if (recorded === undefined) {
+    return ratio > limit ? SCORE_VERDICT.grew : SCORE_VERDICT.ok;
+  }
+  // Back within its limit: the record is what has to go.
+  return ratio <= limit
+    ? SCORE_VERDICT.staleBaseline
+    : stageVerdict(recorded.ratio, ratio);
+};
+
+/**
+ * How work grows between two sizes, whatever it costs at either. A count that
+ * passes its limit fails, unless it is recorded as over it; a recorded growth
+ * follows the baseline's rules: it may not rise, and a fall is written down.
+ * `smallestCount` stands in for a smaller count, so a handful of fixed reads
+ * does not read as growth.
+ */
+export const judgeScoreGrowth = <Work extends string>({
+  pairs,
+  stages,
+  overLimit,
+  smallestCount,
+}: {
+  pairs: readonly ScorePair<Work>[];
+  stages: readonly Work[];
+  overLimit: Readonly<Record<string, ScoreGrowthOverLimit>>;
+  smallestCount: number;
+}): ScoreRow[] => {
+  const rows: ScoreRow[] = [];
+  const judged = new Set<string>();
+  for (const { shape, dimension, small, large, maxRatio } of pairs) {
+    for (const stage of stages) {
+      const key = scoreGrowthKey({ shape, dimension, stage });
+      judged.add(key);
+      const ratio = roundRatio(
+        large[stage] / Math.max(small[stage], smallestCount),
+      );
+      const limit = maxRatio[stage];
+      const recorded = overLimit[key];
+      rows.push({
+        shape,
+        stage: `${stage}@${dimension}`,
+        base: recorded?.ratio ?? limit,
+        branch: ratio,
+        verdict: growthVerdict({ ratio, limit, recorded }),
+      });
+    }
+  }
+  for (const [key, { ratio }] of Object.entries(overLimit)) {
+    if (!judged.has(key)) {
+      rows.push({
+        shape: key,
+        stage: "shape",
+        base: ratio,
+        branch: null,
+        verdict: SCORE_VERDICT.staleBaseline,
+      });
+    }
+  }
+  return rows;
 };
 
 const cell = (value: number | null) => (value === null ? "" : String(value));
