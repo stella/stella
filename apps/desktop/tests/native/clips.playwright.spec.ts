@@ -29,7 +29,7 @@ test("text copied in another program is found again and copied back, also after 
       await setup.getByRole("button", { name, exact: true }).click();
     };
     const heading = (name: string) => setup.getByRole("heading", { name });
-    await press("Continue");
+    // The opening plays by itself and hands over to the first step.
     await expect(heading("Connect your stella account")).toBeVisible();
     await press("Skip");
     await expect(heading("Get back anything you copied")).toBeVisible();
