@@ -127,6 +127,7 @@ beforeEach(async () => {
   fake.requests.length = 0;
   await db.delete(corpusAddressHolds).where(sql`true`);
   await db.delete(corpusAddressHoldReports).where(sql`true`);
+  await db.delete(caseLawCorpusPackRefs).where(sql`true`);
   await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
   await db.delete(caseLawSources).where(sql`true`);
