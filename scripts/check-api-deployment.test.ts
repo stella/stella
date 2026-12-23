@@ -677,19 +677,26 @@ describe("API deployment health receipt", () => {
     if (typeof condition !== "string") {
       expect.unreachable("alerts require a send condition");
     }
-    const sends = (decision: string, failed: boolean) =>
-      evaluate(condition, {
-        values: {
-          "github.event_name": "workflow_run",
-          "steps.outage.outputs.send": decision,
-        },
-        status: { always: true, cancelled: false, failure: failed },
-      });
-    expect(sends("", true)).toBe(true);
-    expect(sends("false", true)).toBe(true);
-    expect(sends("true", false)).toBe(true);
-    expect(sends("false", false)).toBe(false);
-    expect(sends("", false)).toBe(false);
+    // Each event has one deciding step; the other is skipped and says nothing.
+    for (const [event, deciding, skipped] of [
+      ["workflow_run", "outage", "schedules"],
+      ["schedule", "schedules", "outage"],
+    ] as const) {
+      const sends = (decision: string, failed: boolean) =>
+        evaluate(condition, {
+          values: {
+            "github.event_name": event,
+            [`steps.${deciding}.outputs.send`]: decision,
+            [`steps.${skipped}.outputs.send`]: "",
+          },
+          status: { always: true, cancelled: false, failure: failed },
+        });
+      expect(sends("", true), event).toBe(true);
+      expect(sends("false", true), event).toBe(true);
+      expect(sends("true", false), event).toBe(true);
+      expect(sends("false", false), event).toBe(false);
+      expect(sends("", false), event).toBe(false);
+    }
   });
 
   test("every variable an alert step reads is bound, manual runs included", async () => {
