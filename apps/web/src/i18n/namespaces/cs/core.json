@@ -567,7 +567,7 @@
       "alreadyOrganizationMember": "Tato osoba už je členem této organizace.",
       "anonymizationTermConflict": "Některý pojem se shoduje s jinou položkou seznamu, jen má jiný zápis. Vynechte ho, nebo nejprve odeberte druhou položku.",
       "anonymizationTermLimitReached": "Seznam dosáhl limitu pojmů. Odeberte pojmy, které už nepotřebujete, nebo jich přidejte méně.",
-      "billingGuidelineRestrictedSkill": "K dovednosti s tímto souborem nemají přístup všichni, proto z něj nelze udělat pravidla pro výkazy práce. Dejte k dovednosti přístup celému týmu, nebo vyberte jiný soubor.",
+      "billingGuidelineRestrictedSkill": "K dovednosti s tímto souborem nemají přístup všichni, proto z něj nelze udělat pravidla pro výkazy práce. Dejte k dovednosti přístup celé organizaci, nebo vyberte jiný soubor.",
       "browserSiteGrantLimitReached": "Povolit lze nejvýše 100 webů. Nejdřív některý odeberte v Nastavení, v části Připojení.",
       "chatQueueSenderFull": "V tomto chatu už čeká tolik vašich zpráv, kolik může mít jeden člověk. Počkejte, až se některé odešlou.",
       "chatShareAlreadyParticipant": "Tento chat už je s touto osobou sdílený.",

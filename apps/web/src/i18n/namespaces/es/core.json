@@ -567,7 +567,7 @@
       "alreadyOrganizationMember": "Esta persona ya es miembro de esta organización.",
       "anonymizationTermConflict": "Un término coincide con otra entrada de la lista escrita de otra forma. Omítalo o quite primero la otra entrada.",
       "anonymizationTermLimitReached": "La lista ha alcanzado su límite de términos. Quite los que ya no necesite o añada menos.",
-      "billingGuidelineRestrictedSkill": "No todos tienen acceso a la habilidad de este archivo, así que no puede ser una directriz de facturación. Da acceso a la habilidad a todo el equipo o elige otro archivo.",
+      "billingGuidelineRestrictedSkill": "No todos tienen acceso a la habilidad de este archivo, así que no puede ser una directriz de facturación. Da acceso a la habilidad a toda la organización o elige otro archivo.",
       "browserSiteGrantLimitReached": "Puede permitir como máximo 100 sitios web. Quite primero uno en Configuración, Conexiones.",
       "chatQueueSenderFull": "Ya tienes en este chat tantos mensajes en espera como puede tener una persona. Espera a que se envíen algunos.",
       "chatShareAlreadyParticipant": "Este chat ya está compartido con esta persona.",

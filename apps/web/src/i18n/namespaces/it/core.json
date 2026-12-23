@@ -567,7 +567,7 @@
       "alreadyOrganizationMember": "Questa persona è già membro di questa organizzazione.",
       "anonymizationTermConflict": "Un termine corrisponde a un’altra voce della lista di esclusione, scritta in modo diverso. Omettilo oppure rimuovi prima l’altra voce.",
       "anonymizationTermLimitReached": "La lista di esclusione ha raggiunto il limite di termini. Rimuovi quelli che non ti servono più o aggiungine meno.",
-      "billingGuidelineRestrictedSkill": "Non tutti hanno accesso alla skill di questo file, che quindi non può essere una linea guida di fatturazione. Dai accesso alla skill a tutto il team oppure scegli un altro file.",
+      "billingGuidelineRestrictedSkill": "Non tutti hanno accesso alla skill di questo file, che quindi non può essere una linea guida di fatturazione. Dai accesso alla skill a tutta l’organizzazione oppure scegli un altro file.",
       "browserSiteGrantLimitReached": "Puoi autorizzare al massimo 100 siti web. Rimuovine prima uno in Impostazioni, Connessioni.",
       "chatQueueSenderFull": "Hai già in attesa in questa chat il numero massimo di messaggi consentito a una persona. Attendi che alcuni vengano inviati.",
       "chatShareAlreadyParticipant": "Questa chat è già condivisa con questa persona.",

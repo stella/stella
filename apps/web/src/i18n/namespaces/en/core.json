@@ -567,7 +567,7 @@
       "alreadyOrganizationMember": "This person is already a member of this organization.",
       "anonymizationTermConflict": "A term matches another entry on the deny list in a different spelling. Leave it out, or remove the other entry first.",
       "anonymizationTermLimitReached": "The deny list has reached its term limit. Remove terms you no longer need, or add fewer.",
-      "billingGuidelineRestrictedSkill": "Not everyone has access to the skill this file belongs to, so it can't be a billing guideline. Give the whole team access to the skill, or choose another file.",
+      "billingGuidelineRestrictedSkill": "Not everyone has access to the skill this file belongs to, so it can't be a billing guideline. Give the whole organization access to the skill, or choose another file.",
       "browserSiteGrantLimitReached": "You can allow at most 100 websites. Remove one under Settings, Connections first.",
       "chatQueueSenderFull": "You already have as many messages waiting in this chat as one person can. Wait until some are sent.",
       "chatShareAlreadyParticipant": "This chat is already shared with this person.",

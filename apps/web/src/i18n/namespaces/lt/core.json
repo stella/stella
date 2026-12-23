@@ -567,7 +567,7 @@
       "alreadyOrganizationMember": "Šis asmuo jau yra šios organizacijos narys.",
       "anonymizationTermConflict": "Vienas terminas sutampa su kitu sąrašo įrašu, tik parašytas kitaip. Praleiskite jį arba pirmiausia pašalinkite kitą įrašą.",
       "anonymizationTermLimitReached": "Sąrašas pasiekė terminų ribą. Pašalinkite nebereikalingus terminus arba pridėkite mažiau.",
-      "billingGuidelineRestrictedSkill": "Ne visi turi prieigą prie įgūdžio, kuriam priklauso šis failas, todėl jis negali būti atsiskaitymo gairės. Suteikite prieigą prie įgūdžio visai komandai arba pasirinkite kitą failą.",
+      "billingGuidelineRestrictedSkill": "Ne visi turi prieigą prie įgūdžio, kuriam priklauso šis failas, todėl jis negali būti atsiskaitymo gairės. Suteikite prieigą prie įgūdžio visai organizacijai arba pasirinkite kitą failą.",
       "browserSiteGrantLimitReached": "Galite leisti ne daugiau kaip 100 svetainių. Pirmiausia pašalinkite vieną skiltyje Nustatymai, Ryšiai.",
       "chatQueueSenderFull": "Šiame pokalbyje jau laukia tiek jūsų žinučių, kiek gali turėti vienas asmuo. Palaukite, kol kai kurios bus išsiųstos.",
       "chatShareAlreadyParticipant": "Šis pokalbis jau bendrinamas su šiuo asmeniu.",
