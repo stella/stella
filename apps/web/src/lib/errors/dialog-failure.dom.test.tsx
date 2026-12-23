@@ -90,8 +90,7 @@ const startWork = async (start: () => void) => {
   jest.useFakeTimers();
   start();
   await server.asked.promise;
-  jest.advanceTimersByTime(1);
-  restoreRealTimers();
+  restoreRealTimers({ advanceMs: 1 });
 };
 
 const refusal = async () => {
