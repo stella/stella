@@ -13,6 +13,8 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+const SENTENCE = "Whatever the app says first.";
+
 const STYLES = await Bun.file(
   new URL("brand-opening.css", import.meta.url),
 ).text();
@@ -39,16 +41,14 @@ describe("BrandOpening", () => {
     let opened = 0;
     const { container, getByRole, queryByRole } = render(
       <BrandOpening
-        claim="Clarity in every case."
+        claim={SENTENCE}
         leaving={false}
         onOpened={() => {
           opened += 1;
         }}
       />,
     );
-    expect(getByRole("heading", { level: 1 }).textContent).toBe(
-      "Clarity in every case.",
-    );
+    expect(getByRole("heading", { level: 1 }).textContent).toBe(SENTENCE);
     expect(queryByRole("button")).toBeNull();
 
     // A part of the picture settling is not the end of the opening.
@@ -60,11 +60,7 @@ describe("BrandOpening", () => {
 
   test("leaves nothing behind that could cover the first step", () => {
     const { container } = render(
-      <BrandOpening
-        claim="Clarity in every case."
-        leaving
-        onOpened={() => {}}
-      />,
+      <BrandOpening claim={SENTENCE} leaving onOpened={() => {}} />,
     );
     const opening = pane(container);
     expect(opening.hasAttribute("inert")).toBe(true);
@@ -79,11 +75,7 @@ describe("BrandOpening", () => {
   for (const stage of ["gone", "still leaving"] as const) {
     test(`plays and leaves again (the last one is ${stage})`, () => {
       const opening = (leaving: boolean) => (
-        <BrandOpening
-          claim="Clarity in every case."
-          leaving={leaving}
-          onOpened={() => {}}
-        />
+        <BrandOpening claim={SENTENCE} leaving={leaving} onOpened={() => {}} />
       );
       const { container, rerender } = render(opening(false));
       rerender(opening(true));
