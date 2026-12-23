@@ -72,6 +72,23 @@ const LIST_ITEM_LAYOUT_CLASS = {
 } as const satisfies Record<ListItemLayout, string>;
 
 /**
+ * What a row's own fill says.
+ * - `plain` (default): nothing.
+ * - `pressable`: a row whose title is a button stretched over it, so the
+ *   whole row answers the pointer as a `render`ed row does.
+ * - `current`: the row whose details are open.
+ * - `chosen`: a row picked for later, not the current one.
+ */
+type ListItemSurface = "plain" | "pressable" | "current" | "chosen";
+
+const LIST_ITEM_SURFACE_CLASS = {
+  plain: "",
+  pressable: "hover:bg-muted/50",
+  current: "bg-accent",
+  chosen: "bg-accent/20",
+} as const satisfies Record<ListItemSurface, string>;
+
+/**
  * One row. Pass `render` (a link or button element) to make the whole row the
  * target; then keep other interactive elements out of it. Rows with their own
  * trailing buttons stay a plain `li` and put the actions in `ListItemActions`.
@@ -80,15 +97,18 @@ const ListItem = ({
   className,
   layout = "inline",
   render,
+  surface = "plain",
   children,
   ...props
 }: useRender.ComponentProps<"div"> & {
   layout?: ListItemLayout | undefined;
+  surface?: ListItemSurface | undefined;
 }) => {
   const defaultProps = {
     className: cn(
       LIST_ITEM_ROW_CLASS,
       LIST_ITEM_LAYOUT_CLASS[layout],
+      LIST_ITEM_SURFACE_CLASS[surface],
       render !== undefined &&
         "hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-ring cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset",
       className,
@@ -282,4 +302,4 @@ export {
   ListItemStatus,
   ListItemTitle,
 };
-export type { ListItemLayout, StatusTone };
+export type { ListItemLayout, ListItemSurface, StatusTone };

@@ -8,6 +8,8 @@ import { LandingLayout, LandingRowIcon, LandingSection } from "./landing";
 const classesOf = (markup: string, pattern: RegExp): string[] =>
   pattern.exec(markup)?.[1]?.split(" ") ?? [];
 
+const COLUMNS_PATTERN = /data-slot="landing-columns" class="([^"]+)"/u;
+
 describe("landing layout in one column", () => {
   const markup = renderToStaticMarkup(
     <LandingLayout hero={<p>hero</p>}>
@@ -20,20 +22,28 @@ describe("landing layout in one column", () => {
   // A phone's fold leaves too little height to split between three
   // columns: each got a sliver shorter than one row under its scroll fade.
   test("splits the height between columns only side by side", () => {
-    const grid = classesOf(markup, /<div class="(grid [^"]+)"/u);
-    expect(grid).toContain("shrink-0");
-    for (const bounded of ["flex-1", "auto-rows-fr"]) {
-      expect(grid).not.toContain(bounded);
-      expect(grid).toContain(`@2xl:${bounded}`);
+    const columns = classesOf(markup, COLUMNS_PATTERN);
+    expect(columns).toContain("shrink-0");
+    for (const bounded of ["flex-1", "flex-row"]) {
+      expect(columns).not.toContain(bounded);
+      expect(columns).toContain(`@2xl:${bounded}`);
     }
   });
 
   // A hero grown by a long paste on a short window took the whole height
   // and left each column's rows a zero-height viewport.
   test("keeps the columns a usable floor side by side", () => {
-    const grid = classesOf(markup, /<div class="(grid [^"]+)"/u);
-    expect(grid).toContain("@2xl:min-h-48");
-    expect(grid).not.toContain("@2xl:min-h-0");
+    const columns = classesOf(markup, COLUMNS_PATTERN);
+    expect(columns).toContain("@2xl:min-h-48");
+    expect(columns).not.toContain("@2xl:min-h-0");
+  });
+
+  // A column with nothing in it is left out, so the rest share its width.
+  test("shares the width between the columns that are there", () => {
+    const section = classesOf(markup, /<section class="([^"]+)"/u);
+    expect(section).toEqual(
+      expect.arrayContaining(["@2xl:flex-1", "@2xl:basis-0"]),
+    );
   });
 
   test("bounds a column's rows only side by side", () => {
