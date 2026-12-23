@@ -862,11 +862,12 @@
         "title": "Projekty rozliczeń z AI"
       },
       "citationStyle": {
-        "description": "Styl, w którym kopiowane są cytowania książek.",
+        "description": "Styl, w jakim kopiowane są cytowania.",
         "example": "Przykład:",
         "styles": {
           "cz": "Styl czeski (ISO 690)",
           "eu": "Styl instytucji UE",
+          "national": "Styl krajowy",
           "oscola": "Styl brytyjski (OSCOLA)"
         },
         "title": "Styl cytowania"

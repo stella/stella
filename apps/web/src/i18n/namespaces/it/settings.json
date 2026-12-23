@@ -862,11 +862,12 @@
         "title": "Bozze di fatturazione AI"
       },
       "citationStyle": {
-        "description": "Lo stile in cui vengono copiate le citazioni dei libri.",
+        "description": "Lo stile in cui vengono copiate le citazioni.",
         "example": "Esempio:",
         "styles": {
           "cz": "Stile ceco (ISO 690)",
           "eu": "Stile delle istituzioni dell’UE",
+          "national": "Stile nazionale",
           "oscola": "Stile britannico (OSCOLA)"
         },
         "title": "Stile di citazione"

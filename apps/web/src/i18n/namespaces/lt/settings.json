@@ -862,11 +862,12 @@
         "title": "DI atsiskaitymo juodraščiai"
       },
       "citationStyle": {
-        "description": "Stilius, kuriuo kopijuojamos knygų citatos.",
+        "description": "Stilius, kuriuo kopijuojamos citatos.",
         "example": "Pavyzdys:",
         "styles": {
           "cz": "Čekiškas stilius (ISO 690)",
           "eu": "ES institucijų stilius",
+          "national": "Nacionalinis stilius",
           "oscola": "Britiškas stilius (OSCOLA)"
         },
         "title": "Citavimo stilius"

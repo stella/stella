@@ -862,11 +862,12 @@
         "title": "Borradores de facturación con IA"
       },
       "citationStyle": {
-        "description": "El estilo en que se copian las citas de libros.",
+        "description": "El estilo en el que se copian las citas.",
         "example": "Ejemplo:",
         "styles": {
           "cz": "Estilo checo (ISO 690)",
           "eu": "Estilo de las instituciones de la UE",
+          "national": "Estilo nacional",
           "oscola": "Estilo británico (OSCOLA)"
         },
         "title": "Estilo de cita"

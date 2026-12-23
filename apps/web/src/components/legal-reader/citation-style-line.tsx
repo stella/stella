@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
-import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
+import type { CitationStyleName } from "@stll/citations/citation-style";
 import { Button } from "@stll/ui/button";
 import { CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -10,11 +10,10 @@ import { cn } from "@stll/ui/utils";
 
 import { CITATION_STYLE_NAMES } from "@/lib/organization/citation-style-names";
 
-type CitationStyleLineProps = {
-  /** The style the copies above are written in. */
-  style: ReleasedCitationStyleId;
-  choices: readonly ReleasedCitationStyleId[];
-  onChoose: (style: ReleasedCitationStyleId) => void;
+type CitationStyleLineProps<TName extends CitationStyleName> = {
+  style: TName;
+  choices: readonly TName[];
+  onChoose: (style: TName) => void;
 };
 
 /**
@@ -22,12 +21,13 @@ type CitationStyleLineProps = {
  * the others in place. It never takes the focus on a press, which would drop
  * the reader's selected words.
  */
-export const CitationStyleLine = ({
+export const CitationStyleLine = <TName extends CitationStyleName>({
   choices,
   onChoose,
   style,
-}: CitationStyleLineProps) => {
+}: CitationStyleLineProps<TName>) => {
   const t = useTranslations();
+  const nameOf = (name: CitationStyleName) => t(CITATION_STYLE_NAMES[name]);
   const listId = useId();
   const lineRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -36,7 +36,7 @@ export const CitationStyleLine = ({
       <Button
         aria-controls={open ? listId : undefined}
         aria-expanded={open}
-        aria-label={`${t("settings.organization.citationStyle.title")}: ${t(CITATION_STYLE_NAMES[style])}`}
+        aria-label={`${t("settings.organization.citationStyle.title")}: ${nameOf(style)}`}
         className="block w-full"
         focusRing="inside"
         onClick={() => setOpen(!open)}
@@ -44,9 +44,7 @@ export const CitationStyleLine = ({
         variant="plain"
       >
         <span className="text-muted-foreground hover:text-foreground text-2xs flex items-center gap-1 rounded-sm px-2 py-1">
-          <TruncatedText hint={false}>
-            {t(CITATION_STYLE_NAMES[style])}
-          </TruncatedText>
+          <TruncatedText hint={false}>{nameOf(style)}</TruncatedText>
           <ChevronDownIcon
             aria-hidden="true"
             className={cn("size-3 shrink-0", open && "rotate-180")}
@@ -87,7 +85,7 @@ export const CitationStyleLine = ({
                     choice !== style && "invisible",
                   )}
                 />
-                {t(CITATION_STYLE_NAMES[choice])}
+                {nameOf(choice)}
               </span>
             </Button>
           ))}

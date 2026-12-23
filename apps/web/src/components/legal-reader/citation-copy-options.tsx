@@ -1,9 +1,11 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { READER_COPY_MODES } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
+import type { CitationRun } from "@stll/citations/citation-text";
 import type { QuotationMarks } from "@stll/citations/quotation";
 import {
   punctuateCitation,
@@ -17,7 +19,7 @@ import { previewQuotation } from "@/components/legal-reader/quotation-preview.lo
 import { detached } from "@/lib/detached";
 
 type CitedQuote = {
-  citation: string;
+  citation: string | readonly CitationRun[];
   /** The source language's quotation marks (`quotationMarksFor`). */
   marks: QuotationMarks;
   quote: string;
@@ -47,11 +49,14 @@ export const CitationCopyOptions = ({
   marks,
   onCopied,
   quote,
+  styleLine,
 }: CitedQuote & {
   /** The surface's Copy, which shows the confirmation on its trigger. */
   control: CopyControlState;
   /** After a successful copy, so the surface can close and clean up. */
   onCopied: () => void;
+  /** The style the citation is written in, at the foot of the preview. */
+  styleLine?: ReactNode;
 }) => {
   const t = useTranslations();
   const [previewMode, setPreviewMode] = useState<ReaderCopyMode>(
@@ -64,17 +69,16 @@ export const CitationCopyOptions = ({
   return (
     <MenuPreviewLayout
       preview={
-        // The submenu paints over the pane rather than in it, so its floor
-        // is the viewport's, not the pane's.
-        <PreviewPane
-          className="w-[min(18rem,calc(100vw-9rem))]"
-          overflow="scroll"
-        >
-          <p className="text-foreground text-2xs leading-snug whitespace-pre-wrap">
-            {textFor(previewMode, previewQuote)}
-          </p>
-        </PreviewPane>
+        <>
+          <PreviewPane className="w-full" overflow="scroll">
+            <p className="text-foreground text-2xs leading-snug whitespace-pre-wrap">
+              {textFor(previewMode, previewQuote)}
+            </p>
+          </PreviewPane>
+          {styleLine}
+        </>
       }
+      previewWidth="remaining"
     >
       {READER_COPY_MODES.map((mode) => (
         <Button

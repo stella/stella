@@ -97,7 +97,7 @@ import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useFindSurface } from "@/lib/find-owner";
-import { useCitationStyle } from "@/lib/organization/use-citation-style";
+import { useCitationStyles } from "@/lib/organization/use-citation-style";
 import { queryView } from "@/lib/query-view.logic";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { readStoredJson, writeStoredJson } from "@/lib/stored-json";
@@ -1198,8 +1198,8 @@ const MemberLibraryReaderPage = () => {
   const copyControl = useCopyControl({ confirmation: "toast" });
   const user = useAuthenticatedUser();
   const organizationId = user.activeOrganizationId;
-  const ownStyle = useCitationStyle();
-  const citationStyle = ownStyle?.style ?? null;
+  const ownStyles = useCitationStyles();
+  const citationStyle = ownStyles?.literature.style ?? null;
   const editionId = routeApi.useParams({
     select: (params) => params.editionId,
   });
@@ -1450,7 +1450,7 @@ const MemberLibraryReaderPage = () => {
               sectionId={activeSectionId}
               annotations={sectionAnnotations}
               onAskAi={askAiAboutSelection}
-              onChooseStyle={ownStyle?.choose}
+              onChooseStyle={ownStyles?.choose}
               onCompose={compose}
               onDismiss={dismissSelection}
               selection={selectionState}

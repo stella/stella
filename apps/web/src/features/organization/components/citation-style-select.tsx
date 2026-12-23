@@ -2,11 +2,20 @@ import { useId } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { RELEASED_CITATION_STYLE_IDS } from "@stll/api-contract/citation-styles";
 import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
 import type { BookSource } from "@stll/citations/citation-source";
-import { closedCitation } from "@stll/citations/citation-text";
+import { NATIONAL_CITATION_STYLE } from "@stll/citations/citation-style";
+import type {
+  CitationStyleName,
+  OrganizationStyleChoice,
+} from "@stll/citations/citation-style";
 import { formatCitation } from "@stll/citations/format-citation";
+import { citePrimarySource } from "@stll/citations/primary-citation";
+import type { PrimarySource } from "@stll/citations/primary-citation";
+import { punctuateCitation } from "@stll/citations/quoted-copy";
+import type { SelectionCitation } from "@stll/citations/quoted-copy";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { Temporal } from "@stll/time";
 import { Label } from "@stll/ui/label";
 import {
   Select,
@@ -33,8 +42,26 @@ const EXAMPLE = {
   language: "cs",
 } as const satisfies BookSource;
 
-/** The invented book as `style` cites it, with its title in italics. */
-const StyleExample = ({ style }: { style: ReleasedCitationStyleId }) => {
+/** An invented decision: the national form is one of decisions and acts. */
+const NATIONAL_EXAMPLE = {
+  type: "decision",
+  caseNumber: "99 Xxx 112/2024",
+  caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  country: "CZE",
+  court: "Vzorový soud",
+  decisionDate: Temporal.PlainDate.from("2024-03-21"),
+  decisionType: "rozsudek",
+  ecli: null,
+  name: null,
+  paragraph: null,
+  pincite: null,
+} as const satisfies PrimarySource;
+
+const exampleIn = (style: CitationStyleName): SelectionCitation | null => {
+  if (style === NATIONAL_CITATION_STYLE) {
+    const cited = citePrimarySource(NATIONAL_EXAMPLE, style);
+    return cited === null ? null : punctuateCitation(cited);
+  }
   const result = formatCitation({
     type: "literature",
     source: EXAMPLE,
@@ -42,33 +69,40 @@ const StyleExample = ({ style }: { style: ReleasedCitationStyleId }) => {
     form: { type: "footnote", note: { type: "first" } },
     style,
   });
-  if (result.type === "no-form") {
-    return null;
-  }
-  return (
-    <bdi dir="ltr" lang="cs">
-      {closedCitation(result.citation).runs.map(({ style: face, text }) =>
-        face === "italic" ? (
-          <em key={`italic:${text}`}>{text}</em>
-        ) : (
-          <span key={`plain:${text}`}>{text}</span>
-        ),
-      )}
-    </bdi>
-  );
+  return result.type === "no-form"
+    ? null
+    : punctuateCitation(result.citation.runs);
 };
+
+/** An invented source as `style` cites it, with a book's title in italics. */
+const StyleExample = ({ style }: { style: CitationStyleName }) => (
+  <bdi dir="ltr" lang="cs">
+    {exampleIn(style)?.sentence.map(({ emphasis, text }) =>
+      emphasis ? (
+        <em key={`italic:${text}`}>{text}</em>
+      ) : (
+        <span key={`plain:${text}`}>{text}</span>
+      ),
+    )}
+  </bdi>
+);
 
 type CitationStyleSelectProps = {
   /** The style in use: the chosen one, else that of the jurisdiction. */
-  style: ReleasedCitationStyleId;
-  /** Another style was picked; the one already shown never is. */
-  onChange: (next: ReleasedCitationStyleId) => void;
+  style: CitationStyleName;
+  choices: readonly OrganizationStyleChoice[];
+  /**
+   * What to store for another style than the one shown; null for the one the
+   * country implies.
+   */
+  onChange: (stored: ReleasedCitationStyleId | null) => void;
   disabled: boolean;
   disabledReason: string;
 };
 
-/** The organization's citation style, and an invented book cited in it. */
+/** The organization's citation style, and an invented source cited in it. */
 export const CitationStyleSelect = ({
+  choices,
   disabled,
   disabledReason,
   onChange,
@@ -77,7 +111,7 @@ export const CitationStyleSelect = ({
   const t = useTranslations();
   const id = useId();
   const exampleId = useId();
-  const items = RELEASED_CITATION_STYLE_IDS.map((value) => ({
+  const items = choices.map(({ style: value }) => ({
     value,
     label: t(CITATION_STYLE_NAMES[value]),
   }));
@@ -90,11 +124,9 @@ export const CitationStyleSelect = ({
         disabled={disabled}
         items={items}
         onValueChange={(value) => {
-          const next = RELEASED_CITATION_STYLE_IDS.find(
-            (known) => known === value,
-          );
-          if (next !== undefined && next !== style) {
-            onChange(next);
+          const next = choices.find((choice) => choice.style === value);
+          if (next !== undefined && next.style !== style) {
+            onChange(next.stored);
           }
         }}
         value={style}

@@ -862,11 +862,12 @@
         "title": "Tehisintellekti arveldusmustandid"
       },
       "citationStyle": {
-        "description": "Stiil, milles raamatuviited kopeeritakse.",
+        "description": "Stiil, milles viited kopeeritakse.",
         "example": "Näide:",
         "styles": {
           "cz": "Tšehhi stiil (ISO 690)",
           "eu": "ELi institutsioonide stiil",
+          "national": "Siseriiklik stiil",
           "oscola": "Briti stiil (OSCOLA)"
         },
         "title": "Viitamisstiil"

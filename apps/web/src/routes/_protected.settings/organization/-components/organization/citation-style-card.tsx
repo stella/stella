@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
-import { citationStyleFor } from "@stll/citations/citation-style";
+import { organizationStyleChoices } from "@stll/citations/citation-style";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
@@ -21,7 +21,7 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
-/** The style books are cited in, for everyone in the organization. */
+/** The style citations are written in, for everyone in the organization. */
 export const OrganizationCitationStyleCard = () => {
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
@@ -44,7 +44,7 @@ export const OrganizationCitationStyleCard = () => {
       mutation: "updateOrganizationSettings",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: async (citationStyle: ReleasedCitationStyleId) =>
+      mutationFn: async (citationStyle: ReleasedCitationStyleId | null) =>
         invokeCapability("organization-settings.update", async (request) =>
           unwrapApiResponse(
             await api["organization-settings"].post({ citationStyle }, request),
@@ -69,17 +69,13 @@ export const OrganizationCitationStyleCard = () => {
         onChange={(next) => {
           mutation.mutate(next);
         }}
-        // While a change saves, the select shows the style asked for.
-        style={
-          mutation.isPending
+        {...organizationStyleChoices({
+          // While a change saves, the select shows the style asked for.
+          organization: mutation.isPending
             ? mutation.variables
-            : citationStyleFor({
-                organization: view.items.citationStyle,
-                // The card shows what everyone gets, not the reader's pick.
-                personal: null,
-                practiceJurisdictions: view.items.practiceJurisdictions,
-              })
-        }
+            : view.items.citationStyle,
+          practiceJurisdictions: view.items.practiceJurisdictions,
+        })}
       />
     </OrganizationCitationStyleCardFrame>
   );

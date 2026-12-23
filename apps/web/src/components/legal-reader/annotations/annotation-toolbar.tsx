@@ -6,7 +6,6 @@ import { useTranslations } from "use-intl";
 
 import { inlineCitationText } from "@stll/citations/quoted-copy";
 import { READER_ANSWER_SELECTOR } from "@stll/decision-reader/annotation-anchors";
-import { isCitableDecisionIdentifier } from "@stll/legal-ast/decision-identifier";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -30,9 +29,9 @@ import {
 } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotations-query";
+import { ReaderCopyMenu } from "@/components/legal-reader/annotations/reader-copy-menu";
 import {
   cleanSelectionText,
-  copyTextFor,
   readerTargetCitation,
 } from "@/components/legal-reader/annotations/reader-copy-text.logic";
 import {
@@ -45,10 +44,7 @@ import type { ReaderAnnotationController } from "@/components/legal-reader/annot
 import { useReaderAnnotationShortcuts } from "@/components/legal-reader/annotations/use-reader-annotation-shortcuts";
 import { SelectionCommentAction } from "@/components/selection-comment";
 import { SelectionToolbar } from "@/components/selection-toolbar";
-import {
-  SelectionAIActions,
-  SelectionCopyMenu,
-} from "@/components/selection-toolbar-actions";
+import { SelectionAIActions } from "@/components/selection-toolbar-actions";
 import type { SelectionExplainMenu } from "@/components/selection-toolbar-actions";
 import {
   MarkColorSwatches,
@@ -704,29 +700,19 @@ export const AnnotationToolbar = ({
     const spans = selected.spans;
     content = (
       <div className="flex flex-wrap items-center gap-1">
-        <SelectionCopyMenu
-          {...(target.type === "decision" &&
-          !isCitableDecisionIdentifier(target.caseNumberType)
-            ? { modes: ["textOnly"] as const }
-            : {})}
+        <ReaderCopyMenu
           barRef={barRef}
           copy={selectionCopy}
           doc={doc}
           menuRef={copyMenuRef}
           onOpenChange={setCopyOpen}
           open={copyOpen}
-          quote={selected.cleanText}
-          textFor={(copyMode, quote) =>
-            copyTextFor({
-              mode: copyMode,
-              selected: {
-                cleanText: quote,
-                locator: selected.locator,
-                spans,
-              },
-              target,
-            })
-          }
+          selected={{
+            cleanText: selected.cleanText,
+            locator: selected.locator,
+            spans,
+          }}
+          target={target}
         />
         {/* AI actions take the document's own words only: a selection with no
             anchored text (AI notes, reader chrome) is not offered to them,

@@ -862,11 +862,12 @@
         "title": "AI számlázási vázlatok"
       },
       "citationStyle": {
-        "description": "A könyvek hivatkozásainak másolásakor használt stílus.",
+        "description": "A hivatkozások másolásakor használt stílus.",
         "example": "Példa:",
         "styles": {
           "cz": "Cseh stílus (ISO 690)",
           "eu": "Az uniós intézmények stílusa",
+          "national": "Nemzeti stílus",
           "oscola": "Brit stílus (OSCOLA)"
         },
         "title": "Hivatkozási stílus"

@@ -862,11 +862,12 @@
         "title": "Brouillons de facturation par IA"
       },
       "citationStyle": {
-        "description": "Le style dans lequel les citations de livres sont copiées.",
+        "description": "Le style dans lequel les citations sont copiées.",
         "example": "Exemple :",
         "styles": {
           "cz": "Style tchèque (ISO 690)",
           "eu": "Style des institutions de l’UE",
+          "national": "Style national",
           "oscola": "Style britannique (OSCOLA)"
         },
         "title": "Style de citation"

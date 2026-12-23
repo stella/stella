@@ -862,11 +862,12 @@
         "title": "AI norēķinu melnraksti"
       },
       "citationStyle": {
-        "description": "Stils, kādā tiek kopētas atsauces uz grāmatām.",
+        "description": "Stils, kādā tiek kopētas atsauces.",
         "example": "Piemērs:",
         "styles": {
           "cz": "Čehu stils (ISO 690)",
           "eu": "ES iestāžu stils",
+          "national": "Nacionālais stils",
           "oscola": "Britu stils (OSCOLA)"
         },
         "title": "Citēšanas stils"

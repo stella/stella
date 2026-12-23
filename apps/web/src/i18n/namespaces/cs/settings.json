@@ -862,11 +862,12 @@
         "title": "AI návrhy výkazů práce"
       },
       "citationStyle": {
-        "description": "Styl, ve kterém se kopírují citace knih.",
+        "description": "Styl, ve kterém se kopírují citace.",
         "example": "Ukázka:",
         "styles": {
           "cz": "Český styl (ISO 690)",
           "eu": "Styl institucí EU",
+          "national": "Národní styl",
           "oscola": "Britský styl (OSCOLA)"
         },
         "title": "Citační styl"

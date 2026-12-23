@@ -1,11 +1,13 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { RELEASED_CITATION_STYLE_IDS } from "@stll/api-contract/citation-styles";
 
 import {
-  citationStyleFor,
   citationStyleOfPractice,
+  citationStylesFor,
   FALLBACK_CITATION_STYLE,
+  NATIONAL_CITATION_STYLE,
+  organizationStyleChoices,
 } from "./citation-style";
 
 const practice = (...codes: string[]) =>
@@ -51,26 +53,91 @@ test("the primary jurisdiction decides, wherever it is listed", () => {
   ).toBe("oscola");
 });
 
-test.each([
-  { personal: null, organization: null, styles: ["cz", "oscola", "eu"] },
-  { personal: null, organization: "eu", styles: ["eu", "eu", "eu"] },
-  {
-    personal: "oscola",
-    organization: null,
-    styles: ["oscola", "oscola", "oscola"],
-  },
-  { personal: "cz", organization: "eu", styles: ["cz", "cz", "cz"] },
-] as const)(
-  "a person's pick ($personal) precedes the organization's ($organization) and the country",
-  ({ organization, personal, styles }) => {
-    expect(
-      ["CZ", "GB", "DE"].map((code) =>
-        citationStyleFor({
+const COUNTRY_STYLES = [
+  { code: "CZ", literature: "cz", primary: "cz" },
+  { code: "SK", literature: "cz", primary: "cz" },
+  { code: "GB", literature: "oscola", primary: "oscola" },
+  { code: "IE", literature: "oscola", primary: "oscola" },
+  { code: "DE", literature: "eu", primary: "national" },
+  { code: "FR", literature: "eu", primary: "national" },
+  { code: "PL", literature: "eu", primary: "national" },
+  { code: "US", literature: "eu", primary: "national" },
+  { code: null, literature: "eu", primary: "national" },
+] as const;
+
+describe.each(COUNTRY_STYLES)(
+  "the styles in $code",
+  ({ code, literature, primary }) => {
+    const practiceJurisdictions = code === null ? [] : practice(code);
+
+    test("follow the country until somebody picks", () => {
+      const styles = citationStylesFor({
+        organization: null,
+        personal: null,
+        practiceJurisdictions,
+      });
+      expect(styles.literature.style).toBe(literature);
+      expect(styles.primary.style).toBe(primary);
+    });
+
+    test("follow the person, then the organization, for every source", () => {
+      for (const organization of [null, ...RELEASED_CITATION_STYLE_IDS]) {
+        for (const personal of [null, ...RELEASED_CITATION_STYLE_IDS]) {
+          const picked = personal ?? organization;
+          const styles = citationStylesFor({
+            organization,
+            personal,
+            practiceJurisdictions,
+          });
+          expect(styles.literature.style).toBe(picked ?? literature);
+          expect(styles.primary.style).toBe(picked ?? primary);
+        }
+      }
+    });
+
+    test("offer the national form only where clearing a pick brings it", () => {
+      for (const organization of [null, ...RELEASED_CITATION_STYLE_IDS]) {
+        for (const personal of [null, ...RELEASED_CITATION_STYLE_IDS]) {
+          const settings = { organization, practiceJurisdictions };
+          const styles = citationStylesFor({ ...settings, personal });
+          const cleared = citationStylesFor({ ...settings, personal: null });
+          expect(styles.literature.choices).toEqual([
+            ...RELEASED_CITATION_STYLE_IDS,
+          ]);
+          expect(styles.primary.choices).toEqual([
+            ...(cleared.primary.style === NATIONAL_CITATION_STYLE
+              ? [NATIONAL_CITATION_STYLE]
+              : []),
+            ...RELEASED_CITATION_STYLE_IDS,
+          ]);
+        }
+      }
+    });
+
+    test("let an administrator pick what the country implies by clearing", () => {
+      for (const organization of [null, ...RELEASED_CITATION_STYLE_IDS]) {
+        const shown = organizationStyleChoices({
           organization,
-          personal,
-          practiceJurisdictions: practice(code),
-        }),
-      ),
-    ).toEqual([...styles]);
+          practiceJurisdictions,
+        });
+        expect(shown.style).toBe(organization ?? primary);
+        expect(shown.choices.map(({ style }) => style)).toEqual([
+          ...(primary === NATIONAL_CITATION_STYLE
+            ? [NATIONAL_CITATION_STYLE]
+            : []),
+          ...RELEASED_CITATION_STYLE_IDS,
+        ]);
+        for (const { stored, style } of shown.choices) {
+          expect(stored === null).toBe(style === primary);
+          // The pick is what the setting shows once it is stored.
+          expect(
+            organizationStyleChoices({
+              organization: stored,
+              practiceJurisdictions,
+            }).style,
+          ).toBe(style);
+        }
+      }
+    });
   },
 );

@@ -14,7 +14,7 @@ import {
 
 /**
  * The citation style a member picked for themselves in one organization. No
- * row follows the organization's own style (`citationStyleFor`).
+ * row follows the organization's own style (`citationStylesFor`).
  */
 export const citationStyleUserChoices = p.pgTable(
   "citation_style_user_choices",

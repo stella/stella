@@ -11,7 +11,7 @@ import type {
   LibraryContributor,
   LibraryContributorRole,
 } from "@stll/api-contract/library-contributors";
-import { citationStyleFor } from "@stll/citations/citation-style";
+import { organizationStyleChoices } from "@stll/citations/citation-style";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { MenuPopup } from "@stll/ui/menu";
 import { TextMark } from "@stll/ui/text-mark";
@@ -32,6 +32,8 @@ import { TitlePageDetailsCard } from "@/features/library/components/title-page-p
 import { rowsOf } from "@/features/library/contributors.logic";
 import { OrganizationCitationStyleCardFrame } from "@/features/organization/components/citation-style-card.pending";
 import { CitationStyleSelect } from "@/features/organization/components/citation-style-select";
+import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
+import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { resolveActionCapabilities } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { ActionCapabilitiesProvider } from "@/lib/organization/feature-access/capability-actions";
 
@@ -124,6 +126,28 @@ const DECISION = {
   paragraphNumberByAnchorId: new Map(),
 } satisfies ReaderAnnotationTarget;
 
+const STATUTE = {
+  type: "statute",
+  id: "00000000-0000-4000-8000-000000000116",
+  country: "CZE",
+  eli: "eli/cz/sb/2024/9999",
+  provisionByAnchorId: new Map([["quoted", "§ 112"]]),
+  title: "Zákon č. 9999/2024 Sb., o fiktivních smlouvách",
+  versionValidFrom: "2024-07-01",
+} satisfies ReaderAnnotationTarget;
+
+/** Whose settings the readers' bars read their citation style from. */
+const READER: AuthenticatedUser = {
+  activeOrganizationId: "00000000-0000-4000-8000-000000000114",
+  email: "reader@example.test",
+  id: "00000000-0000-4000-8000-000000000115",
+  image: null,
+  name: "Jana Vzorová",
+  preferredName: null,
+  timezoneId: "Europe/Prague",
+  wordEditShortcut: null,
+};
+
 const Scene = ({ children, id }: { children: ReactNode; id: string }) => (
   <div
     className="bg-background mx-auto w-full max-w-2xl p-4 sm:p-6"
@@ -199,8 +223,8 @@ const BookBar = () => {
   );
 };
 
-/** The decision reader's own bar: it opens over words selected here. */
-const DecisionBar = () => {
+/** The bar of the decision and statute readers: it opens over words selected here. */
+const ReaderBar = ({ target }: { target: ReaderAnnotationTarget }) => {
   const root = useRef<HTMLDivElement>(null);
   const t = useTranslations();
   return (
@@ -230,7 +254,7 @@ const DecisionBar = () => {
         onClearActive={() => undefined}
         onExplain={() => undefined}
         scrollContainerRef={root}
-        target={DECISION}
+        target={target}
       />
     </div>
   );
@@ -246,9 +270,9 @@ const CAPABILITIES = resolveActionCapabilities({
   settings: undefined,
 });
 
-const StyleSetting = () => {
+const StyleSetting = ({ country }: { country: string }) => {
   const t = useTranslations();
-  const [chosen, setChosen] = useState<ReleasedCitationStyleId | null>(null);
+  const [stored, setStored] = useState<ReleasedCitationStyleId | null>(null);
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-base font-semibold">
@@ -256,14 +280,13 @@ const StyleSetting = () => {
       </h2>
       <OrganizationCitationStyleCardFrame>
         <CitationStyleSelect
+          {...organizationStyleChoices({
+            organization: stored,
+            practiceJurisdictions: [{ countryCode: country, isPrimary: true }],
+          })}
           disabled={false}
           disabledReason=""
-          onChange={setChosen}
-          style={citationStyleFor({
-            organization: chosen,
-            personal: null,
-            practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }],
-          })}
+          onChange={setStored}
         />
       </OrganizationCitationStyleCardFrame>
     </section>
@@ -312,7 +335,14 @@ export const LibraryContributorsPlayground = () => (
         </ClientOnly>
       </Scene>
       <Scene id="copy-decision">
-        <DecisionBar />
+        <AuthenticatedUserProvider user={READER}>
+          <ReaderBar target={DECISION} />
+        </AuthenticatedUserProvider>
+      </Scene>
+      <Scene id="copy-statute">
+        <AuthenticatedUserProvider user={READER}>
+          <ReaderBar target={STATUTE} />
+        </AuthenticatedUserProvider>
       </Scene>
     </ActionCapabilitiesProvider>
     <Scene id="copy-book-alone">
@@ -325,7 +355,10 @@ export const LibraryContributorsPlayground = () => (
       />
     </Scene>
     <Scene id="style-setting">
-      <StyleSetting />
+      <StyleSetting country="CZ" />
+    </Scene>
+    <Scene id="style-setting-national">
+      <StyleSetting country="DE" />
     </Scene>
   </div>
 );
