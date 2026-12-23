@@ -103,6 +103,17 @@ export class S3ObjectRefusedError extends TaggedError("S3ObjectRefusedError")<{
   cause: unknown;
 }> {}
 
+/** What a failed read of a stored object is graded as. */
+export const storageFailureReason = (cause: unknown) => {
+  if (S3ObjectMissingError.is(cause)) {
+    return "storage_object_missing";
+  }
+  if (S3ObjectRefusedError.is(cause)) {
+    return "storage_access_denied";
+  }
+  return "upstream_unavailable";
+};
+
 /** The object is larger than its reader accepts; no body was handed over. */
 export class S3ObjectTooLargeError extends TaggedError(
   "S3ObjectTooLargeError",

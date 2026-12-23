@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { classifyFailure } from "@stll/errors";
+
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import type { TokenHandlerConfig } from "@/api/lib/api-handlers";
 import {
@@ -18,6 +20,7 @@ import {
 } from "@/api/lib/files/live-version-field";
 import { readVersionPdfSigningTarget } from "@/api/lib/files/pdf-signing/pdf-target";
 import { createFileKey } from "@/api/lib/files/utils";
+import { storageFailureReason } from "@/api/lib/s3-presign";
 
 import {
   pdfSigningSessionParamsSchema,
@@ -97,11 +100,14 @@ export const createPdfSigningPreviewHandler = ({
               signal: AbortSignal.timeout(PREVIEW_READ_TIMEOUT_MS),
             }),
           catch: (cause) =>
-            new HandlerError({
-              status: 500,
-              message: "Failed to read the page preview.",
-              cause,
-            }),
+            classifyFailure(
+              new HandlerError({
+                status: 500,
+                message: "Failed to read the page preview.",
+                cause,
+              }),
+              storageFailureReason(cause),
+            ),
         }),
       );
 
