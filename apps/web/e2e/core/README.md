@@ -44,6 +44,10 @@ area registers; two areas may not register the same request.
 `asks` names a browser request that saves nothing, such as a search or a public
 page, for a journey that begins with one. It covers no domain.
 
+A send that rewrites stored chat history counts as `send-<intent>`, never as
+`send`. `CHAT_REWRITE_JOURNEY` in `areas/chat.ts` names the journey of each
+intent, so a new intent does not compile without one.
+
 `watchColleague` adds a second person's browser to the evidence.
 
 A journey whose steps pass still fails when its evidence is incomplete, in
