@@ -406,7 +406,7 @@ test("a term added after a lost reply and a return to the page keeps the earlier
     expect(view.getByText(term)).toBeDefined();
   }
   expect(JSON.parse(writes.at(1) ?? "")).toEqual({
-    add: [{ canonical: "Osprey", label: "miscellaneous" }],
+    add: [{ canonical: "Osprey", label: "misc" }],
     remove: [],
   });
 });
@@ -437,7 +437,7 @@ test("an import keeps a term added while its file was being read", async () => {
   expect(JSON.parse(writes.at(1) ?? "")).toEqual({
     add: ["Falcon", "Osprey"].map((canonical) => ({
       canonical,
-      label: "miscellaneous",
+      label: "misc",
     })),
     remove: [],
   });

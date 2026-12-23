@@ -73,20 +73,15 @@ type DenyListChange = {
 
 // Entity labels come from the pipeline package so the firm-wide
 // catalog never drifts out of sync with the recogniser's known
-// kinds. The wasm matcher keys gazetteer hits on canonical text
-// only — the label is metadata for grouping/display — so we
-// prepend a generic "miscellaneous" bucket that paste-in lists
-// can land in without forcing the user to pick a category they
-// don't care about.
-const MISCELLANEOUS_LABEL = "miscellaneous" as const;
+// kinds. Place "misc" first so paste-in lists and quick additions
+// default to a generic bucket recognized by the pipeline.
+const DEFAULT_LABEL = "misc" as const;
 const LABEL_OPTIONS = [
-  MISCELLANEOUS_LABEL,
-  ...DEFAULT_CHAT_ANON_ENTITY_LABELS,
+  DEFAULT_LABEL,
+  ...DEFAULT_CHAT_ANON_ENTITY_LABELS.filter((label) => label !== DEFAULT_LABEL),
 ] as const;
 
 type LabelOption = (typeof LABEL_OPTIONS)[number];
-
-const DEFAULT_LABEL: LabelOption = MISCELLANEOUS_LABEL;
 
 // Saved values stay in their canonical English form (the
 // pipeline matches by string equality); the dropdown + sublabel
@@ -95,7 +90,6 @@ const DEFAULT_LABEL: LabelOption = MISCELLANEOUS_LABEL;
 // `satisfies TranslationKey` check fails the build if a key
 // goes stale.
 const LABEL_TRANSLATION_KEY = {
-  miscellaneous: "common.anonymizationLabels.miscellaneous",
   person: "common.anonymizationLabels.person",
   organization: "common.anonymizationLabels.organization",
   "phone number": "common.anonymizationLabels.phoneNumber",
