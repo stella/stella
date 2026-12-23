@@ -14,6 +14,7 @@ import type { BrowserErrorCollector } from "./test";
 export const nameAccount = async (api: APIRequestContext, name: string) => {
   const updated = await api.post(`${E2E_API_ORIGIN}/api/auth/update-user`, {
     data: { name },
+    headers: { origin: e2eEnv.webOrigin },
     timeout: API_REQUEST_TIMEOUT_MS,
   });
   expect(updated.ok(), await updated.text()).toBe(true);
@@ -24,6 +25,8 @@ type OpenBrowserOfOptions = {
   api: APIRequestContext | null;
   browser: Browser;
   browserErrors: BrowserErrorCollector;
+  /** Names the device in the person's list; Chromium's own when left out. */
+  userAgent?: string;
 };
 
 /** A browser of its own for one person. */
@@ -31,9 +34,11 @@ export const openBrowserOf = async ({
   api,
   browser,
   browserErrors,
+  userAgent,
 }: OpenBrowserOfOptions) => {
   const context = await newWatchedContext(browser, {
     baseURL: e2eEnv.webOrigin,
+    ...(userAgent === undefined ? {} : { userAgent }),
     storageState:
       api === null ? { cookies: [], origins: [] } : await api.storageState(),
   });

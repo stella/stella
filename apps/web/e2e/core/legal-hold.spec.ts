@@ -17,6 +17,7 @@ import {
   E2E_API_ORIGIN,
 } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
+import { e2eEnv } from "../helpers/env";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
@@ -172,11 +173,13 @@ test(
         `${E2E_API_ORIGIN}/api/auth/organization/delete`,
         {
           data: { organizationId: ownOrganization.organizationId },
+          headers: { origin: e2eEnv.webOrigin },
           timeout: API_REQUEST_TIMEOUT_MS,
         },
       );
-      expect(organizationDeletion.status()).toBe(409);
-      expect(await organizationDeletion.text()).toContain(LEGAL_HOLD_ACTIVE);
+      const organizationRefusal = await organizationDeletion.text();
+      expect(organizationDeletion.status(), organizationRefusal).toBe(409);
+      expect(organizationRefusal).toContain(LEGAL_HOLD_ACTIVE);
       expect(await disputed.stored()).toEqual(disputed.original);
 
       // Its author may leave for good; what they wrote stays.

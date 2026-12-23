@@ -262,6 +262,12 @@ test(
         .getByRole("dialog", { name: "Remove member" })
         .getByRole("button", { name: "Remove member", exact: true })
         .click(ready);
+      // The server stops answering at once, whatever their screen still does.
+      await expect.poll(memberIds, ready).not.toContain(member.userId);
+      const foundAfterRemoval = await search(member.api);
+      expect(foundAfterRemoval).toContain(RENT_REVIEW);
+      expect(foundAfterRemoval).not.toContain(hidden.name);
+      expect(foundAfterRemoval).not.toContain(OFFER);
       await expect(theirs.getByText("Matter not found").first()).toBeVisible(
         ready,
       );
