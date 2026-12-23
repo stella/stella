@@ -985,6 +985,7 @@ if (!databaseUrl || !runPostgresTests) {
           });
           pending.push(
             markRunFailed({
+              document: "lock",
               database: asTestRaw<typeof rootDb>(settler.db),
               run,
               claimToken,

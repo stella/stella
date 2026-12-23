@@ -14,6 +14,7 @@ import {
   DOCUMENT_PROCESSING_STATUSES,
   documentProcessingRuns,
   SCOPED_NATIVE_EXTRACTION_ENQUEUE,
+  SCOPED_VERSION_WORD_COUNT_ENQUEUE,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -121,7 +122,9 @@ type RejectionCase = {
 
 const offShapeCases: RejectionCase[] = [
   ...DOCUMENT_PROCESSING_KINDS.filter(
-    (kind) => kind !== SCOPED_NATIVE_EXTRACTION_ENQUEUE.kind,
+    (kind) =>
+      kind !== SCOPED_NATIVE_EXTRACTION_ENQUEUE.kind &&
+      kind !== SCOPED_VERSION_WORD_COUNT_ENQUEUE.kind,
   ).map((kind) => ({ label: `kind ${kind}`, overrides: () => ({ kind }) })),
   ...DOCUMENT_PROCESSING_REQUEST_SOURCES.filter(
     (source) => source !== SCOPED_NATIVE_EXTRACTION_ENQUEUE.requestSource,
@@ -223,6 +226,46 @@ const foreignSourceCases: RejectionCase[] = [
   },
 ];
 
+/** The word count request a new version writes, for the same document. */
+const wordCountValues = () => ({
+  ...enqueueValues(),
+  kind: SCOPED_VERSION_WORD_COUNT_ENQUEUE.kind,
+  processorVersion: SCOPED_VERSION_WORD_COUNT_ENQUEUE.processorVersion,
+});
+
+describe("document_processing_runs INSERT of a word count request", () => {
+  test("the shape a new version writes is accepted", async () => {
+    const values = wordCountValues();
+
+    expect(await insertAsScopedRole(values)).toBeNull();
+    expect(
+      await testDb.$count(
+        documentProcessingRuns,
+        eq(documentProcessingRuns.id, values.id),
+      ),
+    ).toBe(1);
+  });
+
+  for (const { label, overrides } of [
+    ...offShapeCases.filter(({ label: shape }) => !shape.startsWith("kind ")),
+    ...foreignScopeCases,
+    ...foreignSourceCases,
+    {
+      label: "another processor version",
+      overrides: () => ({
+        processorVersion:
+          SCOPED_VERSION_WORD_COUNT_ENQUEUE.processorVersion + 1,
+      }),
+    },
+  ]) {
+    test(`rejects ${label}`, async () => {
+      expectRejected(
+        await insertAsScopedRole({ ...wordCountValues(), ...overrides() }),
+      );
+    });
+  }
+});
+
 describe("document_processing_runs INSERT", () => {
   test("the upload enqueue shape is accepted", async () => {
     const values = enqueueValues();
@@ -252,6 +295,7 @@ describe("document_processing_runs INSERT", () => {
 
     expect(declared.filter((label) => !exercised.has(label))).toEqual([
       `kind ${SCOPED_NATIVE_EXTRACTION_ENQUEUE.kind}`,
+      `kind ${SCOPED_VERSION_WORD_COUNT_ENQUEUE.kind}`,
       `request source ${SCOPED_NATIVE_EXTRACTION_ENQUEUE.requestSource}`,
       `status ${SCOPED_NATIVE_EXTRACTION_ENQUEUE.status}`,
     ]);

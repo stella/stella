@@ -1415,6 +1415,10 @@ describe("copy-to-workspace", () => {
         },
       },
       $count: async () => 0,
+      // The source version owes no word count.
+      selectDistinct: () => ({
+        from: () => ({ where: () => ({ limit: async () => [] }) }),
+      }),
       select: (selection: unknown) => {
         // The cell companions a move carries: none in this source.
         if (

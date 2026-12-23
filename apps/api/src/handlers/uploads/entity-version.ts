@@ -25,7 +25,6 @@ import {
 import { withAggregateParentBatch } from "@/api/lib/db/aggregate-lock";
 import { UPLOAD_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type { WriteFileVersionResult } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -43,7 +42,6 @@ import { createFileKey } from "@/api/lib/files/utils";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
-import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import {
   processExtraction,
@@ -147,19 +145,12 @@ const versionWriteRejection = (
 const EXTRACTION_KEY = "entityVersion.processExtraction";
 const THUMBNAIL_KEY = "entityVersion.enqueueThumbnail";
 const PDF_KEY = "entityVersion.enqueuePdfDerivative";
-const DIFF_KEY = "entityVersion.computeVersionDiff";
-
-type VersionFollowUpWork = Parameters<
-  typeof enqueuePdfDerivativeOrMarkFailed
->[0] & { versionId: SafeId<"entityVersion"> };
 
 /** Work a promoted version starts after commit; none of it blocks the upload. */
-const startVersionFollowUpWork = ({
-  versionId,
-  ...file
-}: VersionFollowUpWork) => {
-  const { entityId, fieldId, mimeType, organizationId, userId, workspaceId } =
-    file;
+const startVersionFollowUpWork = (
+  file: Parameters<typeof enqueuePdfDerivativeOrMarkFailed>[0],
+) => {
+  const { entityId, fieldId, mimeType } = file;
   detached(
     async () =>
       processExtraction(entityId).catch((error: unknown) => {
@@ -187,24 +178,6 @@ const startVersionFollowUpWork = ({
       "entity-version.enqueue-image-thumbnail-or-mark-failed",
     );
   });
-  detached(
-    async () =>
-      computeVersionDiffStats({
-        versionId,
-        entityId,
-        scopedDb: createRootScopedDb({
-          organizationId,
-          userId,
-          workspaceIds: [workspaceId],
-        }),
-        workspaceId,
-        organizationId,
-      }).catch((error: unknown) => {
-        const context = { versionId };
-        captureError(error, handlerErrorContext(DIFF_KEY, context));
-      }),
-    "entity-version.compute-version-diff-stats",
-  );
 };
 
 type DetectVersionEncryptionOptions = Pick<
@@ -409,7 +382,6 @@ export const finalizeEntityVersion = async function* ({
         organizationId,
         userId,
         workspaceId,
-        versionId: entityVersionId,
       });
       broadcastWorkspaceResourceUpdated(
         workspaceId,

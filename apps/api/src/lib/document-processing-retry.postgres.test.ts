@@ -18,8 +18,10 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   createAggregateSavepointDatabase,
+  withAggregateRowQuery,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import {
@@ -34,9 +36,11 @@ import {
 } from "@/api/lib/document-processing-queue";
 import {
   claimDocumentProcessingAttempt,
+  deferDocumentProcessingAttempt,
   DOCUMENT_PROCESSING_MAX_ATTEMPTS,
   documentProcessingRetryDelayMs,
   failDocumentProcessingAttempt,
+  failExhaustedQueuedRun,
 } from "@/api/lib/document-processing-retry";
 import { processDocumentDescriptionRun } from "@/api/lib/document-understanding/description-processing";
 import type { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
@@ -51,6 +55,7 @@ import { executeStructureRun } from "@/api/lib/document-understanding/structure-
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { withContendingWriters } from "@/api/tests/helpers/contending-writers";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
@@ -128,6 +133,8 @@ const seedFixture = async (db: GatedTestDb) => {
   });
   return {
     organizationId,
+    workspaceId,
+    entityId,
     insertRun: async (
       run: Partial<typeof documentProcessingRuns.$inferInsert> = {},
     ) => {
@@ -250,6 +257,7 @@ if (!databaseUrl || !runPostgresTests) {
                 attemptCount: 1,
               });
               const failure = await failDocumentProcessingAttempt({
+                document: "out-of-reach",
                 database: createAggregateSavepointDatabase(tx),
                 runId,
                 claimToken,
@@ -433,6 +441,7 @@ if (!databaseUrl || !runPostgresTests) {
             const errorMessage = `Permanent extraction failure ${attemptCount}`;
             expect(
               await failDocumentProcessingAttempt({
+                document: "lock",
                 database,
                 runId,
                 claimToken,
@@ -910,6 +919,142 @@ if (!databaseUrl || !runPostgresTests) {
           await deleteOrganizationsForTest(db, [fixture.organizationId]);
         }
       });
+    },
+  );
+
+  type RunWriter = {
+    label: string;
+    run: Partial<typeof documentProcessingRuns.$inferInsert>;
+    settled: string;
+    write: (options: {
+      database: typeof rootDb;
+      runId: SafeId<"documentProcessingRun">;
+    }) => Promise<unknown>;
+  };
+
+  const RUN_CLAIM_TOKEN = "run-writer";
+  const claimedRun = {
+    status: "running",
+    attemptCount: 1,
+    claimedAt: new Date("2026-12-15T10:00:00Z"),
+    claimedBy: RUN_CLAIM_TOKEN,
+    startedAt: new Date("2026-12-15T10:00:00Z"),
+  } as const;
+
+  test.each([
+    {
+      label: "the claim of a description",
+      run: {
+        kind: "description",
+        processorVersion: DOCUMENT_DESCRIPTION_VERSION,
+        requestSource: "manual",
+      },
+      settled: "cancelled",
+      write: async ({ database, runId }) => {
+        await processDocumentDescriptionRun({
+          database,
+          runId,
+          executeDescription: async () =>
+            await Promise.resolve(Result.ok({ type: "no_actor" as const })),
+        });
+      },
+    },
+    {
+      label: "a failed attempt",
+      run: claimedRun,
+      settled: "failed",
+      write: async ({ database, runId }) =>
+        await failDocumentProcessingAttempt({
+          document: "lock",
+          database,
+          runId,
+          claimToken: RUN_CLAIM_TOKEN,
+          errorCode: "processing_failed",
+          errorMessage: "Lock order fixture",
+          now: new Date("2026-12-15T10:01:00Z"),
+        }),
+    },
+    {
+      label: "a deferred attempt",
+      run: claimedRun,
+      settled: "queued",
+      write: async ({ database, runId }) =>
+        await deferDocumentProcessingAttempt({
+          database,
+          runId,
+          claimToken: RUN_CLAIM_TOKEN,
+          errorCode: "text_pending",
+          now: new Date("2026-12-15T10:01:00Z"),
+          until: new Date("2026-12-15T10:06:00Z"),
+        }),
+    },
+    {
+      label: "an exhausted run",
+      run: { attemptCount: DOCUMENT_PROCESSING_MAX_ATTEMPTS },
+      settled: "failed",
+      write: async ({ database, runId }) =>
+        await failExhaustedQueuedRun({
+          database,
+          runId,
+          now: new Date("2026-12-15T10:01:00Z"),
+        }),
+    },
+  ] satisfies RunWriter[])(
+    "$label waits for a writer that holds the document",
+    async ({ run, settled, write }: RunWriter) => {
+      await withContendingWriters(
+        databaseUrl,
+        async ({ holder, waiter, observer, race }) => {
+          const fixture = await seedFixture(observer.db);
+          try {
+            const runId = await fixture.insertRun(run);
+            await race(async ({ block }) => {
+              await withAggregateTransaction(
+                asTestRaw<typeof rootDb>(holder.db),
+                async (tx) => {
+                  await withAggregateRowQuery({
+                    tx,
+                    aggregate: "entity",
+                    id: {
+                      id: fixture.entityId,
+                      workspaceId: fixture.workspaceId,
+                    },
+                    mode: "update",
+                    select: (lockTx) =>
+                      lockTx
+                        .select({
+                          id: entities.id,
+                          workspaceId: entities.workspaceId,
+                        })
+                        .from(entities),
+                  });
+                  await block(
+                    async () =>
+                      await write({
+                        database: asTestRaw<typeof rootDb>(waiter.db),
+                        runId,
+                      }),
+                  );
+                  // The holder still reaches the run, so nothing waits in a circle.
+                  await tx
+                    .update(documentProcessingRuns)
+                    .set({ updatedAt: new Date("2026-12-15T10:00:30Z") })
+                    .where(eq(documentProcessingRuns.id, runId));
+                },
+              );
+            });
+            const [stored] = await observer.db
+              .select({ status: documentProcessingRuns.status })
+              .from(documentProcessingRuns)
+              .where(eq(documentProcessingRuns.id, runId));
+            expect(stored?.status).toBe(settled);
+          } finally {
+            await deleteOrganizationsForTest(observer.db, [
+              fixture.organizationId,
+            ]);
+          }
+        },
+      );
     },
   );
 }

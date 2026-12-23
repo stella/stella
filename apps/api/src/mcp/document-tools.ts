@@ -55,6 +55,10 @@ import {
   DOCUMENT_PROCESSING_REQUIRED_STATUS,
 } from "@/api/lib/document-processing-contract";
 import { isDocumentProcessingRetryScheduled } from "@/api/lib/document-processing-queue-policy";
+import {
+  isTextReadingKind,
+  TEXT_READING_KINDS,
+} from "@/api/lib/document-understanding/text-reading";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import {
   createEntityFromBufferOnce,
@@ -779,6 +783,9 @@ const loadDocumentProcessingStates = async ({
                   sourceFieldId ??
                   panic("Processing source file requires a field"),
               },
+              // The runs that read and index the text; the other kinds say
+              // nothing about whether this content can be read or found.
+              kind: { in: [...TEXT_READING_KINDS] },
               organizationId: { eq: context.organizationId },
               sourceFileId: { eq: sourceFile.id },
               sourceSha256Hex: { eq: sourceFile.sha256Hex },
@@ -836,6 +843,7 @@ const loadDocumentProcessingStates = async ({
   // a superseded file influence current state.
   const sourceRuns = runs.filter(
     (run) =>
+      isTextReadingKind(run.kind) &&
       run.sourceFileId === sourceFile.id &&
       run.fieldId === sourceFieldId &&
       run.sourceSha256Hex === sourceFile.sha256Hex,

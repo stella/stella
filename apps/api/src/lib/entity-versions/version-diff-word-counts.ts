@@ -5,7 +5,7 @@ const COUNTED_TOKEN_RE = /[\p{L}\p{N}_]+/gu;
 const countTextTokens = (text: string): number =>
   text.match(COUNTED_TOKEN_RE)?.length ?? 0;
 
-type VersionDiffWordCounts = {
+export type VersionDiffWordCounts = {
   wordsAdded: number;
   wordsRemoved: number;
 };

@@ -64,7 +64,6 @@ import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
 } from "@/api/lib/entity-versions/cell-companions";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
 import { findDesktopEditableFileForProperty } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { CARRIED_FIELD_COLUMNS } from "@/api/lib/entity-versions/field-clone-policy";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
@@ -74,6 +73,7 @@ import {
   cloneFieldsForRevision,
   nextEntityVersionNumber,
 } from "@/api/lib/entity-versions/version-utils";
+import { requestVersionWordCount } from "@/api/lib/entity-versions/version-word-count-request";
 import { enqueuePdfDerivativeOrMarkFailed } from "@/api/lib/file-derivative-queue";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { officeFileEncryption } from "@/api/lib/files/detect-file-encryption";
@@ -901,6 +901,13 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           entityId: editSession.entityId,
           tx: auditTx,
         });
+        await requestVersionWordCount({
+          tx: auditTx,
+          entityId: editSession.entityId,
+          entityVersionId: nextVersionId,
+          organizationId: authorizedSession.value.organizationId,
+          workspaceId: authorizedSession.value.workspaceId,
+        });
 
         await recordAuditEvent(auditTx, [
           {
@@ -1064,27 +1071,6 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           "finalize-desktop-edit-session.enqueue-pdf-derivative-or-mark-failed",
         );
       });
-
-      if (result.fileType === "docx") {
-        detached(
-          async () =>
-            computeVersionDiffStats({
-              versionId: result.versionId,
-              entityId: result.entityId,
-              scopedDb: authorizedSession.value.scopedDb,
-              workspaceId: authorizedSession.value.workspaceId,
-              organizationId: authorizedSession.value.organizationId,
-            }).catch((error: unknown) => {
-              captureError(
-                error,
-                handlerErrorContext("desktopEdit.computeVersionDiff", {
-                  versionId: result.versionId,
-                }),
-              );
-            }),
-          "finalize-desktop-edit-session.compute-version-diff-stats",
-        );
-      }
     }
 
     return result;

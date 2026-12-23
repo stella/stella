@@ -3,7 +3,7 @@
  * change-summary endpoints: turn a version ID into plain text for
  * that version's DOCX file and its predecessor's, after validating
  * the version belongs to the workspace. Mirrors the lookup in
- * `compute-version-diff.ts`, but returns the extracted text instead
+ * `version-word-count-request.ts`, but returns the extracted text instead
  * of persisting stats.
  */
 

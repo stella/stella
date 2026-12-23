@@ -43,7 +43,6 @@ import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryptio
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-access";
 import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
@@ -58,7 +57,6 @@ import {
 
 beforeEach(() => {
   broadcastMock.mockClear();
-  computeVersionDiffStatsMock.mockClear();
   enqueueImageThumbnailOrMarkFailedMock.mockClear();
   enqueuePdfDerivativeOrMarkFailedMock.mockClear();
   flushEntitySearchRepairsMock.mockClear();
@@ -70,7 +68,6 @@ beforeEach(() => {
 const processExtractionMock = mock(async () => {});
 const enqueueImageThumbnailOrMarkFailedMock = mock(async () => {});
 const enqueuePdfDerivativeOrMarkFailedMock = mock(async () => {});
-const computeVersionDiffStatsMock = mock(async () => {});
 const broadcastMock = mock(() => {});
 const requestNativeExtractionRunMock = mock(async () => null);
 const flushEntitySearchRepairsMock = mock(async () => ({
@@ -97,8 +94,6 @@ const createVersionDependencies = {
   flushEntitySearchRepairs: flushEntitySearchRepairsMock,
   enqueuePdfDerivativeOrMarkFailed: enqueuePdfDerivativeOrMarkFailedMock,
   enqueueImageThumbnailOrMarkFailed: enqueueImageThumbnailOrMarkFailedMock,
-  computeVersionDiffStats: computeVersionDiffStatsMock,
-  createRootScopedDb,
   broadcast: broadcastMock,
 } satisfies CreateEntityVersionFromBufferDependencies;
 
@@ -347,6 +342,18 @@ const buildTx = ({
           },
         };
       }
+      // No stored file to compare, so no word count is requested.
+      if ("content" in selectedFields) {
+        return {
+          from: () => ({
+            innerJoin: () => ({
+              where: () => ({
+                orderBy: () => ({ limit: async () => [] }),
+              }),
+            }),
+          }),
+        };
+      }
       if ("metadata" in selectedFields) {
         return cellMetadataSelect;
       }
@@ -410,7 +417,6 @@ describe("createAutoApplySuggestChangesTools", () => {
     processExtractionMock.mockClear();
     enqueueImageThumbnailOrMarkFailedMock.mockClear();
     enqueuePdfDerivativeOrMarkFailedMock.mockClear();
-    computeVersionDiffStatsMock.mockClear();
     broadcastMock.mockClear();
     scanFileMock.mockClear();
     fileScanResult = { verdict: "pass", findings: [] };
@@ -771,7 +777,6 @@ describe("createAutoApplySuggestChangesTools", () => {
     expect(insertedTables.length).toBeGreaterThan(0);
     // The active field's object was read, never the sibling field's.
     expect(requestKeys("GET")).toEqual([activeObjectKey]);
-    expect(computeVersionDiffStatsMock).toHaveBeenCalledTimes(1);
     expect(processExtractionMock).toHaveBeenCalledWith(entityId, {
       filePropertyId: propertyId,
     });

@@ -15,10 +15,13 @@ import { DOCUMENT_SOURCE_FAILURE_CODE } from "@/api/lib/document-processing-cont
 
 const runs = documentProcessingRuns;
 
-const TEXT_READING_KINDS = [
+export const TEXT_READING_KINDS = [
   "native-extraction",
   "ocr",
 ] as const satisfies readonly DocumentProcessingKind[];
+
+export const isTextReadingKind = (kind: DocumentProcessingKind): boolean =>
+  TEXT_READING_KINDS.some((reading) => reading === kind);
 
 type RunRow = typeof documentProcessingRuns.$inferSelect;
 

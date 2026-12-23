@@ -4,7 +4,7 @@ import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { documentProcessingRuns } from "@/api/db/schema";
+import { documentProcessingRuns, entities } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -48,10 +48,51 @@ export const DOCUMENT_PROCESSING_RETRY_TRANSITIONS = defineTransitions(
   { terminal: [] },
 );
 
+type RunId = SafeId<"documentProcessingRun">;
+
+const readRunDocument = async (tx: Transaction, runId: RunId) => {
+  const [run] = await tx
+    .select({
+      entityId: documentProcessingRuns.entityId,
+      workspaceId: documentProcessingRuns.workspaceId,
+    })
+    .from(documentProcessingRuns)
+    .where(eq(documentProcessingRuns.id, runId))
+    .limit(1);
+  return run ?? null;
+};
+
+/**
+ * Lock order: a document, then its versions, then its runs. Take this lock
+ * before writing a version or a run, also when the write itself needs nothing
+ * from the document: the trigger `entity_feature_gate_write` share-locks the
+ * document inside every such write. A writer that starts with the version or
+ * the run holds it while it waits for the document, against a dispatch or a
+ * deletion that holds the document and waits for that row.
+ *
+ * Null when the run or its document is gone.
+ */
+export const lockRunDocument = async (tx: Transaction, runId: RunId) => {
+  const run = await readRunDocument(tx, runId);
+  if (run === null) {
+    return null;
+  }
+  const document = await withAggregateRowQuery({
+    tx,
+    aggregate: "entity",
+    id: { id: run.entityId, workspaceId: run.workspaceId },
+    mode: "share",
+    select: (lockTx) =>
+      lockTx
+        .select({ id: entities.id, workspaceId: entities.workspaceId })
+        .from(entities),
+  });
+  return document.status === "locked" ? run : null;
+};
+
 type FailExhaustedQueuedRunOptions = {
   database: { transaction: ScopedDb };
-  runId: SafeId<"documentProcessingRun">;
-  workspaceId: SafeId<"workspace">;
+  runId: RunId;
   now: Date;
 };
 
@@ -59,14 +100,17 @@ type FailExhaustedQueuedRunOptions = {
 export const failExhaustedQueuedRun = async ({
   database,
   runId,
-  workspaceId,
   now,
 }: FailExhaustedQueuedRunOptions) =>
   await withAggregateTransaction(database, async (tx) => {
+    const context = await lockRunDocument(tx, runId);
+    if (context === null) {
+      return null;
+    }
     const locked = await withAggregateRowQuery({
       tx,
       aggregate: "processingClaim",
-      id: { id: runId, workspaceId },
+      id: { id: runId, workspaceId: context.workspaceId },
       mode: "update",
       select: (queryTx) => queryTx.select().from(documentProcessingRuns),
       where:
@@ -118,7 +162,12 @@ export const failExhaustedQueuedRun = async ({
     }
   });
 
-/** The final dispatch fence also covers duplicate and premature queue delivery. */
+/**
+ * The final dispatch fence also covers duplicate and premature queue delivery.
+ * The caller holds the run's document already: a worker that may touch only
+ * its assigned run gets it from its dispatch function, every other caller from
+ * {@link lockRunDocument}.
+ */
 export const claimDocumentProcessingAttempt = async ({
   database,
   runId,
@@ -199,7 +248,15 @@ export const claimDocumentProcessingAttempt = async ({
   }
 };
 
+/**
+ * How a settlement treats the run's document. `lock` is the rule. A worker
+ * with rights to its assigned run only cannot read the document, so it says
+ * `out-of-reach`.
+ */
+export type RunDocumentAccess = "lock" | "out-of-reach";
+
 type FailDocumentProcessingAttemptOptions = {
+  document: RunDocumentAccess;
   database: { transaction: ScopedDb };
   runId: SafeId<"documentProcessingRun">;
   claimToken: string;
@@ -213,6 +270,7 @@ type FailDocumentProcessingAttemptOptions = {
 
 /** Exhausted failures are dead letters; search replay also recovers legacy null schedules. */
 export const failDocumentProcessingAttempt = async ({
+  document,
   database,
   runId,
   claimToken,
@@ -223,13 +281,11 @@ export const failDocumentProcessingAttempt = async ({
   staleBefore,
 }: FailDocumentProcessingAttemptOptions) =>
   await withAggregateTransaction(database, async (tx) => {
-    const contexts = await tx
-      .select({ workspaceId: documentProcessingRuns.workspaceId })
-      .from(documentProcessingRuns)
-      .where(eq(documentProcessingRuns.id, runId))
-      .limit(1);
-    const context = contexts.at(0);
-    if (!context) {
+    const context =
+      document === "lock"
+        ? await lockRunDocument(tx, runId)
+        : await readRunDocument(tx, runId);
+    if (context === null) {
       return null;
     }
     const locked = await withAggregateRowQuery({
@@ -314,13 +370,8 @@ export const deferDocumentProcessingAttempt = async ({
   until: Date;
 }): Promise<boolean> =>
   await withAggregateTransaction(database, async (tx) => {
-    const contexts = await tx
-      .select({ workspaceId: documentProcessingRuns.workspaceId })
-      .from(documentProcessingRuns)
-      .where(eq(documentProcessingRuns.id, runId))
-      .limit(1);
-    const context = contexts.at(0);
-    if (!context) {
+    const context = await lockRunDocument(tx, runId);
+    if (context === null) {
       return false;
     }
     const locked = await withAggregateRowQuery({

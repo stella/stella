@@ -18,6 +18,8 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { readVersionWordCountStates } from "@/api/lib/entity-versions/version-word-count-request";
+import type { VersionWordCountState } from "@/api/lib/entity-versions/version-word-count-request";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
@@ -177,6 +179,10 @@ export const readVersionsHandler = async function* ({
             { id: string; name: string; image: string | null }
           >(),
           versionFields: [],
+          wordCountStates: new Map<
+            SafeId<"entityVersion">,
+            VersionWordCountState | null
+          >(),
         };
       }
 
@@ -248,6 +254,11 @@ export const readVersionsHandler = async function* ({
         pageSize,
       });
 
+      const wordCountStates = await readVersionWordCountStates(tx, {
+        workspaceId,
+        versionIds: pageVersionIds,
+      });
+
       return {
         kind: "ok" as const,
         entity,
@@ -256,6 +267,7 @@ export const readVersionsHandler = async function* ({
         sessionAuthorMap,
         userMap,
         versionFields,
+        wordCountStates,
       };
     }),
   );
@@ -273,6 +285,7 @@ export const readVersionsHandler = async function* ({
     sessionAuthorMap,
     userMap,
     versionFields,
+    wordCountStates,
   } = reads;
 
   const oldest = versions.at(-1);
@@ -335,6 +348,10 @@ export const readVersionsHandler = async function* ({
       description: version.description,
       diffWordsAdded: version.diffWordsAdded,
       diffWordsRemoved: version.diffWordsRemoved,
+      diffWordsState:
+        version.diffWordsAdded === null
+          ? (wordCountStates.get(version.id) ?? null)
+          : ("counted" as const),
       sourceKind: version.source?.kind ?? null,
       importOrigin:
         version.source?.kind === "import"
@@ -372,8 +389,10 @@ const config = {
   description:
     "List one document's version history, newest first, with a before cursor " +
     "for older pages. Each version carries its number, stamp, label, " +
-    "description, the words added and removed against its predecessor, its " +
-    "author, the file attached to it, and, for a file imported from another " +
+    "description, the words added and removed against its predecessor with " +
+    "their state (counted, pending, failed when they could not be counted, " +
+    "or null when there is nothing to count or the count is not asked for yet), its author, the file attached " +
+    "to it, and, for a file imported from another " +
     "system, its importOrigin (source, id, original dates and author), and, " +
     "for a file the member's browser downloaded for a chat, its " +
     "browserDownload (the file's address, the page it came from when known, " +

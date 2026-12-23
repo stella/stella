@@ -124,6 +124,7 @@ import {
   failDocumentProcessingAttempt,
   failExhaustedQueuedRun,
 } from "@/api/lib/document-processing-retry";
+import type { RunDocumentAccess } from "@/api/lib/document-processing-retry";
 import {
   stageAssignedReading,
   takeAssignedReading,
@@ -313,7 +314,7 @@ export const storeOcrSearchablePdfDerivative = async ({
 type RootTransaction = Parameters<Parameters<typeof rootDb.transaction>[0]>[0];
 
 /** Workspace status fencing precedes every source and claim acquisition. */
-const lockRunWorkspace = async (
+export const lockRunWorkspace = async (
   tx: RootTransaction,
   {
     organizationId,
@@ -1456,7 +1457,17 @@ export const processDocumentProcessingRun = async (
         workspaceId: documentProcessingRuns.workspaceId,
       })
       .from(documentProcessingRuns)
-      .where(eq(documentProcessingRuns.id, runId))
+      .where(
+        and(
+          eq(documentProcessingRuns.id, runId),
+          // A run of another worker stays as it is: the checks below belong
+          // to the kinds this one claims.
+          inArray(
+            documentProcessingRuns.kind,
+            DOCUMENT_PROCESSING_WORKER_KINDS,
+          ),
+        ),
+      )
       .limit(1);
     const runContext = runRows.at(0);
     if (
@@ -1619,9 +1630,9 @@ export const processDocumentProcessingRun = async (
         organizationId: run.organizationId,
         workspaceId: run.workspaceId,
       });
-      if (run.kind === "description") {
+      if (run.kind === "description" || run.kind === "version-word-count") {
         // The claim takes only DOCUMENT_PROCESSING_WORKER_KINDS.
-        panic("The processing worker never claims a description run");
+        panic(`The processing worker never claims a ${run.kind} run`);
       }
       switch (run.kind) {
         case "native-extraction":
@@ -1811,6 +1822,7 @@ export const processDocumentProcessingRun = async (
         markRunFailed({
           claimToken,
           database,
+          document: leased ? "out-of-reach" : "lock",
           error: processingResult.error,
           run,
         }),
@@ -1863,23 +1875,28 @@ const reportDocumentProcessingRunFailure = ({
 export const markRunFailed = async ({
   claimToken,
   database,
+  document,
   error,
   run,
+  now = new Date(),
 }: {
   claimToken: string;
+  document: RunDocumentAccess;
   database: typeof rootDb;
   error: unknown;
   run: typeof documentProcessingRuns.$inferSelect;
+  now?: Date;
 }): Promise<"settled" | "unsettled"> => {
   const failureCode = documentProcessingFailureCode(error);
   const safeError = sanitizeErrorForOutput(error);
   const outcome = await failDocumentProcessingAttempt({
+    document,
     database,
     runId: run.id,
     claimToken,
     errorCode: failureCode,
     errorMessage: safeError instanceof Error ? safeError.message : failureCode,
-    now: new Date(),
+    now,
     retryable: (owned) =>
       isRetryableDocumentProcessingFailure({
         attemptCount: owned.attemptCount,
@@ -2784,7 +2801,8 @@ export const dispatchQueuedDocumentProcessingRuns = async ({
       and(
         eq(documentProcessingRuns.status, "queued"),
         selection.kind === "any"
-          ? undefined
+          ? // The API counts version words itself; no queue delivers them.
+            ne(documentProcessingRuns.kind, "version-word-count")
           : eq(documentProcessingRuns.kind, selection.kind),
         lt(
           documentProcessingRuns.attemptCount,
@@ -2981,7 +2999,6 @@ const recoverRetryableOcrFailures = async (
       const outcome = await failExhaustedQueuedRun({
         database: dependencies.database,
         runId: run.id,
-        workspaceId: run.workspaceId,
         now,
       });
       if (outcome === null) {
@@ -3160,6 +3177,7 @@ const recoverFailedSearchIndex = async (
       );
       const safeError = sanitizeErrorForOutput(error);
       await failDocumentProcessingAttempt({
+        document: "lock",
         database: dependencies.database,
         runId: id,
         claimToken,
@@ -3432,6 +3450,7 @@ const recoverStaleDocumentProcessingRuns = async (
         return null;
       }
       return await failDocumentProcessingAttempt({
+        document: "lock",
         database: dependencies.database,
         runId: run.id,
         claimToken: run.claimedBy,

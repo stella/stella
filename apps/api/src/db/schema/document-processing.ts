@@ -3,7 +3,10 @@ import * as p from "drizzle-orm/pg-core";
 
 import { timestamptz } from "@/api/db/columns";
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
-import { DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
+import {
+  DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+  DOCUMENT_VERSION_WORD_COUNT_PROCESSOR_VERSION,
+} from "@/api/lib/document-processing-contract";
 
 import {
   entityFeatureGateChecks,
@@ -17,6 +20,7 @@ import {
   safeUuid,
   safeWorkspaceId,
   user,
+  wsOrganizationRequestInsertPolicy,
   wsOrganizationScopedRequestPolicies,
 } from "./common";
 import { workspaces } from "./contacts";
@@ -32,6 +36,7 @@ export const DOCUMENT_PROCESSING_KINDS = [
   "ocr",
   "structure",
   "description",
+  "version-word-count",
 ] as const;
 export type DocumentProcessingKind = (typeof DOCUMENT_PROCESSING_KINDS)[number];
 
@@ -90,8 +95,9 @@ const DOCUMENT_PROCESSING_REQUEST_SOURCE_SQL_VALUES =
   DOCUMENT_PROCESSING_REQUEST_SOURCES.map((source) => sql.raw(`'${source}'`));
 
 /**
- * The one row a scoped (tenant) transaction may write to this table: a fresh,
- * unattributed native-extraction request for a file it just committed.
+ * One of the two rows a scoped (tenant) transaction may write to this table:
+ * a fresh, unattributed native-extraction request for a file it just
+ * committed. The other is {@link SCOPED_VERSION_WORD_COUNT_ENQUEUE}.
  *
  * Native extraction reads text the tenant already uploaded and costs local
  * processing only. OCR runs spend external processing budget, `manual` and
@@ -151,6 +157,22 @@ export const SCOPED_NATIVE_EXTRACTION_ENQUEUE = {
   status: DocumentProcessingStatus;
 };
 
+/**
+ * The request to count the words a new version adds and removes, written with
+ * the version. It has the same fresh shape, costs local processing only, and
+ * names a file of the version it counts; a version appended beside the
+ * current one is counted too, so the version need not be the current one.
+ */
+export const SCOPED_VERSION_WORD_COUNT_ENQUEUE = {
+  ...SCOPED_NATIVE_EXTRACTION_ENQUEUE,
+  kind: "version-word-count",
+  processorVersion: DOCUMENT_VERSION_WORD_COUNT_PROCESSOR_VERSION,
+} as const;
+
+type ScopedEnqueue =
+  | typeof SCOPED_NATIVE_EXTRACTION_ENQUEUE
+  | typeof SCOPED_VERSION_WORD_COUNT_ENQUEUE;
+
 // `processor_version` is pinned for a reason that is not obvious: it is part
 // of `document_processing_runs_source_uidx`, the conflict identity that makes
 // re-requesting the same source a no-op. Left free, a scoped inserter could
@@ -159,30 +181,32 @@ export const SCOPED_NATIVE_EXTRACTION_ENQUEUE = {
 // extract. Pinning it costs a migration whenever the processing contract's
 // version changes, which `scopedEnqueueVersionMatchesContract` turns into a
 // failing test rather than a silent insert denial in production.
-const scopedEnqueueShapeCheck = sql`(
-  kind = ${sql.raw(`'${SCOPED_NATIVE_EXTRACTION_ENQUEUE.kind}'`)}
-  AND request_source = ${sql.raw(`'${SCOPED_NATIVE_EXTRACTION_ENQUEUE.requestSource}'`)}
-  AND status = ${sql.raw(`'${SCOPED_NATIVE_EXTRACTION_ENQUEUE.status}'`)}
+const freshRequestCheck = (enqueue: ScopedEnqueue) => sql`
+  kind = ${sql.raw(`'${enqueue.kind}'`)}
+  AND request_source = ${sql.raw(`'${enqueue.requestSource}'`)}
+  AND status = ${sql.raw(`'${enqueue.status}'`)}
   AND requested_by IS NULL
-  AND attempt_count = ${sql.raw(String(SCOPED_NATIVE_EXTRACTION_ENQUEUE.attemptCount))}
-  AND processor_version = ${sql.raw(String(SCOPED_NATIVE_EXTRACTION_ENQUEUE.processorVersion))}
-  AND progress_completed = ${sql.raw(String(SCOPED_NATIVE_EXTRACTION_ENQUEUE.progressCompleted))}
+  AND attempt_count = ${sql.raw(String(enqueue.attemptCount))}
+  AND processor_version = ${sql.raw(String(enqueue.processorVersion))}
+  AND progress_completed = ${sql.raw(String(enqueue.progressCompleted))}
   AND progress_total IS NULL
   AND error_code IS NULL
   AND error_message IS NULL
   AND error_at IS NULL
   AND claimed_at IS NULL
   AND claimed_by IS NULL
-  AND deadline_scout_attempt_count = ${sql.raw(String(SCOPED_NATIVE_EXTRACTION_ENQUEUE.deadlineScoutAttemptCount))}
+  AND deadline_scout_attempt_count = ${sql.raw(String(enqueue.deadlineScoutAttemptCount))}
   AND deadline_scout_claimed_at IS NULL
   AND deadline_scout_error_code IS NULL
-  AND deadline_scout_status = ${sql.raw(`'${SCOPED_NATIVE_EXTRACTION_ENQUEUE.deadlineScoutStatus}'`)}
+  AND deadline_scout_status = ${sql.raw(`'${enqueue.deadlineScoutStatus}'`)}
   AND next_attempt_at IS NULL
   AND next_delivery_at IS NULL
   AND started_at IS NULL
   AND finished_at IS NULL
   AND created_at = CURRENT_TIMESTAMP
-  AND updated_at = CURRENT_TIMESTAMP
+  AND updated_at = CURRENT_TIMESTAMP`;
+
+const scopedEnqueueShapeCheck = sql`(${freshRequestCheck(SCOPED_NATIVE_EXTRACTION_ENQUEUE)}
   AND EXISTS (
     SELECT 1
     FROM entities scoped_enqueue_entity
@@ -196,6 +220,24 @@ const scopedEnqueueShapeCheck = sql`(
       AND scoped_enqueue_field.content->>'type' = 'file'
       AND scoped_enqueue_field.content->>'id' = document_processing_runs.source_file_id::text
       AND scoped_enqueue_field.content->>'sha256Hex' = document_processing_runs.source_sha256_hex
+  )
+)`;
+
+const versionWordCountEnqueueShapeCheck = sql`(${freshRequestCheck(SCOPED_VERSION_WORD_COUNT_ENQUEUE)}
+  AND EXISTS (
+    SELECT 1
+    FROM entity_versions word_count_version
+    INNER JOIN fields word_count_field
+      ON word_count_field.id = document_processing_runs.field_id
+      AND word_count_field.workspace_id = document_processing_runs.workspace_id
+      AND word_count_field.entity_version_id = word_count_version.id
+    WHERE word_count_version.id = document_processing_runs.entity_version_id
+      AND word_count_version.entity_id = document_processing_runs.entity_id
+      AND word_count_version.workspace_id = document_processing_runs.workspace_id
+      AND word_count_version.deleted_at IS NULL
+      AND word_count_field.content->>'type' = 'file'
+      AND word_count_field.content->>'id' = document_processing_runs.source_file_id::text
+      AND word_count_field.content->>'sha256Hex' = document_processing_runs.source_sha256_hex
   )
 )`;
 
@@ -472,6 +514,10 @@ export const documentProcessingRuns = p.pgTable(
       insertPolicyName: "document_processing_runs_native_extraction_insert",
       requestShapeCheck: scopedEnqueueShapeCheck,
       tableName: "document_processing_runs",
+    }),
+    wsOrganizationRequestInsertPolicy({
+      insertPolicyName: "document_processing_runs_version_word_count_insert",
+      requestShapeCheck: versionWordCountEnqueueShapeCheck,
     }),
   ],
 );

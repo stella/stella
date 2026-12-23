@@ -525,11 +525,6 @@ describe("delete-version chain-of-custody guard", () => {
         reason:
           "A move clears the codes it just read and locked FOR UPDATE, tombstoned versions included, because each code travels with its version; it touches verificationCode only.",
       },
-      "lib/entity-versions/compute-version-diff.ts": {
-        anchor: "diffWordsAdded",
-        reason:
-          "Derived diff-stats cache write on a freshly-finalized version; landing on a concurrently-tombstoned row is harmless because tombstoned versions are never read.",
-      },
     };
 
     const offenders: string[] = [];

@@ -33,7 +33,10 @@ import {
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import {
+  withAggregateRowQuery,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import {
   createCorrespondence,
   retireCorrespondenceSource,
@@ -760,6 +763,20 @@ const reconcileFilingNotice = async (
     const recordAuditEvent = createBackgroundAuditRecorder(
       sourceAuditOptions(scope),
     );
+    // The document before its version, as `lockRunDocument` explains.
+    const document = await withAggregateRowQuery({
+      tx,
+      aggregate: "entity",
+      id: { id: scope.entityId, workspaceId: scope.workspaceId },
+      mode: "share",
+      select: (lockTx) =>
+        lockTx
+          .select({ id: entities.id, workspaceId: entities.workspaceId })
+          .from(entities),
+    });
+    if (document.status !== "locked") {
+      return undefined;
+    }
     const [row] = await tx
       .update(entityVersions)
       .set({ emailFilingRefusal: refusal })

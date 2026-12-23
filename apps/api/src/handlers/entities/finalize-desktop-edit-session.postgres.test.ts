@@ -11,7 +11,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import {
   REALTIME_EVENT_TYPE,
@@ -45,10 +45,12 @@ import { HttpStatusResponse } from "@/api/http/status";
 import * as auditOwner from "@/api/lib/audit-log";
 import { realtimeAuthorizers } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import * as auditInsertionOwner from "@/api/lib/db/audit-recording";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import * as enqueueOwner from "@/api/lib/document-processing-enqueue";
+import { processVersionWordCount } from "@/api/lib/entity-versions/version-word-count";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
@@ -534,7 +536,12 @@ const prepareDesktopClose = async (
           native: await rootDb
             .select()
             .from(documentProcessingRuns)
-            .where(eq(documentProcessingRuns.entityId, document.entityId)),
+            .where(
+              and(
+                eq(documentProcessingRuns.entityId, document.entityId),
+                eq(documentProcessingRuns.kind, "native-extraction"),
+              ),
+            ),
           intents: await rootDb
             .select()
             .from(bufferObjectCleanupIntents)
@@ -676,6 +683,22 @@ const expectedDesktopPublications = (
 
 /** Observe real background work through its existing callable boundary. */
 const finalizeWithObservedTails = async (fixture: DesktopCloseFixture) => {
+  const countVersion = async (versionId: SafeId<"entityVersion">) => {
+    const [run] = await rootDb
+      .select({ id: documentProcessingRuns.id })
+      .from(documentProcessingRuns)
+      .where(
+        and(
+          eq(documentProcessingRuns.entityVersionId, versionId),
+          eq(documentProcessingRuns.kind, "version-word-count"),
+        ),
+      );
+    await processVersionWordCount({
+      database: rootDb,
+      runId: run?.id ?? panic("A finalized version requests its word count"),
+      signal: new AbortController().signal,
+    });
+  };
   const tails = observeFinishTails();
   try {
     const result = await fixture.finalize();
@@ -684,6 +707,7 @@ const finalizeWithObservedTails = async (fixture: DesktopCloseFixture) => {
       result.outcome === "finalized"
     ) {
       await tails.settled(1);
+      await countVersion(result.versionId);
     }
     return result;
   } finally {

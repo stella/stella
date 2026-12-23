@@ -26,7 +26,6 @@ import {
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DocumentSource } from "@/api/lib/document-source";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type {
   FileVersionWritePolicy,
@@ -47,7 +46,6 @@ import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
-import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { putS3ObjectWithSignal } from "@/api/lib/s3";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import {
@@ -112,8 +110,6 @@ export type CreateEntityVersionFromBufferDependencies = {
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
   enqueuePdfDerivativeOrMarkFailed: typeof enqueuePdfDerivativeOrMarkFailed;
   enqueueImageThumbnailOrMarkFailed: typeof enqueueImageThumbnailOrMarkFailed;
-  computeVersionDiffStats: typeof computeVersionDiffStats;
-  createRootScopedDb: typeof createRootScopedDb;
   broadcast: Parameters<typeof broadcastWorkspaceResourceUpdated>[2];
 };
 
@@ -129,8 +125,6 @@ const CREATE_ENTITY_VERSION_FROM_BUFFER_DEPENDENCIES: CreateEntityVersionFromBuf
     flushEntitySearchRepairs,
     enqueuePdfDerivativeOrMarkFailed,
     enqueueImageThumbnailOrMarkFailed,
-    computeVersionDiffStats,
-    createRootScopedDb,
     broadcast: undefined,
   };
 
@@ -528,30 +522,6 @@ export const createEntityVersionFromBuffer = async ({
       "create-entity-version-from-buffer.enqueue-image-thumbnail-or-mark-failed",
     );
   });
-  detached(
-    async () =>
-      dependencies
-        .computeVersionDiffStats({
-          versionId: entityVersionId,
-          entityId,
-          scopedDb: dependencies.createRootScopedDb({
-            organizationId,
-            userId,
-            workspaceIds: [workspaceId],
-          }),
-          workspaceId,
-          organizationId,
-        })
-        .catch((error: unknown) => {
-          captureError(
-            error,
-            handlerErrorContext("entityVersionBuffer.computeVersionDiff", {
-              versionId: entityVersionId,
-            }),
-          );
-        }),
-    "create-entity-version-from-buffer.compute-version-diff-stats",
-  );
   broadcastWorkspaceResourceUpdated(
     workspaceId,
     resourceRef({ type: RESOURCE_TYPE.ENTITY, id: entityId }),

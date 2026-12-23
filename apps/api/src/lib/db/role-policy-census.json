@@ -6902,6 +6902,16 @@
   {
     "schema": "public",
     "table": "document_processing_runs",
+    "policy": "document_processing_runs_version_word_count_insert",
+    "command": "INSERT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": null,
+    "withCheck": "(\nCASE\n    WHEN (workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n    ELSE (workspace_id IN ( SELECT aw.authorized_workspace_id\n       FROM stella_authorized_workspaces aw))\nEND AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND ((kind = 'version-word-count'::text) AND (request_source = 'upload'::text) AND (status = 'queued'::text) AND (requested_by IS NULL) AND (attempt_count = 0) AND (processor_version = 1) AND (progress_completed = 0) AND (progress_total IS NULL) AND (error_code IS NULL) AND (error_message IS NULL) AND (error_at IS NULL) AND (claimed_at IS NULL) AND (claimed_by IS NULL) AND (deadline_scout_attempt_count = 0) AND (deadline_scout_claimed_at IS NULL) AND (deadline_scout_error_code IS NULL) AND (deadline_scout_status = 'not_requested'::text) AND (next_attempt_at IS NULL) AND (next_delivery_at IS NULL) AND (started_at IS NULL) AND (finished_at IS NULL) AND (created_at = CURRENT_TIMESTAMP) AND (updated_at = CURRENT_TIMESTAMP) AND (EXISTS ( SELECT 1\n   FROM (entity_versions word_count_version\n     JOIN fields word_count_field ON (((word_count_field.id = document_processing_runs.field_id) AND (word_count_field.workspace_id = document_processing_runs.workspace_id) AND (word_count_field.entity_version_id = word_count_version.id))))\n  WHERE ((word_count_version.id = document_processing_runs.entity_version_id) AND (word_count_version.entity_id = document_processing_runs.entity_id) AND (word_count_version.workspace_id = document_processing_runs.workspace_id) AND (word_count_version.deleted_at IS NULL) AND ((word_count_field.content ->> 'type'::text) = 'file'::text) AND ((word_count_field.content ->> 'id'::text) = (document_processing_runs.source_file_id)::text) AND ((word_count_field.content ->> 'sha256Hex'::text) = (document_processing_runs.source_sha256_hex)::text))))))"
+  },
+  {
+    "schema": "public",
+    "table": "document_processing_runs",
     "policy": "document_processing_runs_workspace_select",
     "command": "SELECT",
     "roles": ["stella"],

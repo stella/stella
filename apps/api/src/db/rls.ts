@@ -922,6 +922,20 @@ export const wsOrganizationReadOnlyPolicies = (tableName: string) => [
   ...wsOrganizationImmutableWritePolicies(tableName),
 ];
 
+/** One request shape a scoped transaction may insert, and nothing else of. */
+export const wsOrganizationRequestInsertPolicy = ({
+  insertPolicyName,
+  requestShapeCheck,
+}: {
+  insertPolicyName: string;
+  requestShapeCheck: SQL;
+}) =>
+  p.pgPolicy(insertPolicyName, {
+    for: "insert",
+    to: stella,
+    withCheck: sql`(${workspaceOrganizationCheck} AND ${requestShapeCheck})`,
+  });
+
 /**
  * Root-owned table whose request row is created by the very transaction that
  * causes the work, and whose lifecycle after that insert stays root-writer
@@ -944,11 +958,7 @@ export const wsOrganizationScopedRequestPolicies = ({
   tableName: string;
 }) => [
   wsOrganizationSelectPolicy(tableName),
-  p.pgPolicy(insertPolicyName, {
-    for: "insert",
-    to: stella,
-    withCheck: sql`(${workspaceOrganizationCheck} AND ${requestShapeCheck})`,
-  }),
+  wsOrganizationRequestInsertPolicy({ insertPolicyName, requestShapeCheck }),
   ...wsOrganizationImmutableWritePolicies(tableName),
 ];
 

@@ -48,6 +48,7 @@ import {
   insertEntityBatch,
 } from "@/api/lib/entity-versions/insert-entity-batch";
 import { carryVerificationCodes } from "@/api/lib/entity-versions/insert-entity-version";
+import { carryVersionWordCounts } from "@/api/lib/entity-versions/version-word-count-request";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { copyOrganizationFilesForPublication } from "@/api/lib/files/copy-organization-files";
 import { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
@@ -1861,6 +1862,15 @@ export const copyEntities = async ({
     propertyIds,
     recordAuditEvent,
   });
+
+  if (transfer.type === "move") {
+    await carryVersionWordCounts({
+      tx,
+      organizationId,
+      targetWorkspaceId,
+      transfers: plan.versionTransfers,
+    });
+  }
 
   // Written here, inside the copy transaction: the mark commits or rolls back
   // with the copies themselves, so a lost post-commit flush costs nothing.
