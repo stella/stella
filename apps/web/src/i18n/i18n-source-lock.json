@@ -160,7 +160,6 @@
   "auth.error.title": "We couldn't sign you in",
   "auth.handoffAccount": "Continue as <account>{email}</account> in <organization>{organizationName}</organization>?",
   "auth.handoffTitle": "Continue to stella",
-  "auth.headline": "Clarity for every case.",
   "auth.invalidEmailOrPassword": "Incorrect email or password.",
   "auth.invitation.declined": "Invitation declined",
   "auth.invitation.declinedDescription": "You did not join this organization.",

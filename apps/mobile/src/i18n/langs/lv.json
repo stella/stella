@@ -1258,7 +1258,6 @@
       "failed": "Pieslēgšanās netika pabeigta. Mēģiniet vēlreiz.",
       "unreachable": "Šajā adresē neatbildēja neviens stella serveris."
     },
-    "headline": "Skaidrība ikvienā lietā.",
     "options": "Pierakstīšanās iespējas",
     "serverDescription": "Lietotne pierakstās stella. Norādiet citu serveri tikai tad, ja jūsu organizācijai ir savs.",
     "serverLabel": "Servera adrese",
