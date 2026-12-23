@@ -150,6 +150,17 @@ test("every recorded predecessor answers as this build does", () => {
   );
 });
 
+// Equal evidence copied onto an older source hash would pass the test above.
+// Whoever adds that comparison replaces this test with it.
+test("no predecessor is recorded before one is compared with main's record", () => {
+  const { predecessors } = SITEMAP_SHARD_BUILDS;
+  if (predecessors.length > 0) {
+    throw new Error(
+      `SITEMAP_SHARD_BUILDS.predecessors in ${RECORD_FILE} is not empty, but nothing checks yet that a predecessor is the entry main recorded while that build was current. Add that comparison with the merge base first, in place of this test, then record the predecessor. Until then empty the list: each shard is read live until its file is rendered again.`,
+    );
+  }
+});
+
 test("a change to the render asks its author for the case, with the values to record", () => {
   const { recorded } = SITEMAP_SHARD_BUILDS;
   const next = { ...recorded, renderSourceSha256: "a".repeat(64) };
