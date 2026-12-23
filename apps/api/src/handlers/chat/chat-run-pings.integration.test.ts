@@ -522,13 +522,16 @@ describe("chat run status pings", () => {
       })
       .where(eq(chatTurns.id, theirExecution.id));
 
-    await createReapOwnerlessChatTurnsTask(reapOwnerlessChatTurnOnTx)(
+    const reaped = await createReapOwnerlessChatTurnsTask(
+      reapOwnerlessChatTurnOnTx,
+    )(
       asTestRaw<SchedulerTaskContext>({
         db: testDb,
         logger: { info: () => undefined },
         signal: new AbortController().signal,
       }),
     );
+    expect(reaped).toEqual(Result.ok(undefined));
 
     expect(await readStatus(theirExecution.id)).toBe("interrupted");
     expect(await readStatus(myExecution.id)).toBe("running");

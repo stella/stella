@@ -36,6 +36,7 @@ import {
   recoverStuckReportExports,
   ReportExportInspectionError,
 } from "@/api/lib/report-export-recovery";
+import type { DueRowWalkContext } from "@/api/lib/scheduler/due-row-walk";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import { runJob } from "@/api/lib/scheduler/runner";
 import {
@@ -458,7 +459,14 @@ describe("queued report export reconciliation", () => {
         }
       }
 
-      const outcome = await recoverStuckReportExports({ db: testDb, queue });
+      const outcome = await recoverStuckReportExports({
+        context: asTestRaw<DueRowWalkContext>({
+          db: testDb,
+          payload: null,
+          signal: new AbortController().signal,
+        }),
+        queue,
+      });
 
       if (!Result.isError(outcome)) {
         panic("Expected partial inspection failure");
