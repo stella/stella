@@ -61,6 +61,7 @@ import {
   fakeGraphBytes,
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   connectSharepointMember,
   currentDocumentFile,
@@ -72,7 +73,6 @@ import {
   storeSharepointAccessToken,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   applicationRoleDatabase,
@@ -149,7 +149,7 @@ const runPoll = async (
   { claimedAt = due }: RunPollOptions = {},
 ) => {
   const reported: unknown[] = [];
-  await withTestFetch(fetch, async () => {
+  await withOutboundTestFetch(fetch, async () => {
     await poll(
       asTestRaw<SchedulerTaskContext>({
         db: testDb,
@@ -991,7 +991,7 @@ describe("checks that miss", () => {
       clock: () => 0,
     });
     const runFaulty = async (due: Date) => {
-      await withTestFetch(graph.fetch, async () => {
+      await withOutboundTestFetch(graph.fetch, async () => {
         await faultyPoll(
           asTestRaw<SchedulerTaskContext>({
             db: testDb,

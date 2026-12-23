@@ -1,6 +1,5 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
 import { panic, Result } from "better-result";
-import * as v from "valibot";
 
 import {
   DRIVE_ITEM_READ,
@@ -11,15 +10,15 @@ import {
   type ObservedLink,
   sameContentTag,
 } from "@/api/handlers/sharepoint/sync/link-observation";
-import { secretSchema } from "@/api/lib/secret-brands";
 import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import {
-  withTestFetch,
-  withTestFetchInterceptor,
-} from "@/api/tests/helpers/test-fetch";
+  testGraphAccess,
+  withOutboundTestFetch,
+  withOutboundTestFetchInterceptor,
+} from "@/api/tests/helpers/outbound-test-fetch";
 
 const ref = { driveId: "b!lease", itemId: "01LEASE" };
-const accessToken = v.parse(secretSchema, "graph-write-token-a1");
+const graphAccess = testGraphAccess("graph-write-token-a1");
 const operations = [
   "save",
   "remote",
@@ -79,11 +78,11 @@ const sync = host<ReturnType<typeof open>, Action, Action, Snapshot>({
       }
       case "refresh": {
         const read = (
-          await withTestFetch(
+          await withOutboundTestFetch(
             graph.fetch,
             async () =>
               await getSharepointDriveItemIfChanged({
-                accessToken,
+                graphAccess,
                 ...ref,
                 ifNoneMatch: link.remoteEtag,
               }),
@@ -110,7 +109,7 @@ const sync = host<ReturnType<typeof open>, Action, Action, Snapshot>({
       case "lose_answer": {
         graph.lock(ref.driveId, ref.itemId, op === "locked");
         let injected = false;
-        const result = await withTestFetchInterceptor(
+        const result = await withOutboundTestFetchInterceptor(
           async (input, init) => {
             const url = new URL(input instanceof Request ? input.url : input);
             if (
@@ -125,7 +124,7 @@ const sync = host<ReturnType<typeof open>, Action, Action, Snapshot>({
           },
           async () =>
             await uploadDriveItemContent({
-              accessToken,
+              graphAccess,
               ...ref,
               bytes: Buffer.from(`draft-${app.local}`),
               ifMatch: link.remoteEtag,

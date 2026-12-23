@@ -16,6 +16,7 @@ import {
   readCurrentFile,
   readDocumentLink,
 } from "@/api/handlers/sharepoint/file-links";
+import type { GraphAccess } from "@/api/handlers/sharepoint/graph-client";
 import {
   documentLinkView,
   notLinkedError,
@@ -57,7 +58,6 @@ import {
 } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
-import type { AccessToken } from "@/api/lib/secret-brands";
 
 type SharepointLinkPushResult =
   (typeof SHAREPOINT_LINK_PUSH_RESULT)[keyof typeof SHAREPOINT_LINK_PUSH_RESULT];
@@ -239,10 +239,10 @@ const pushSharepointLink = createSafeHandler(
       recordAuditEvent,
     };
     const version = { id: versionId, bytes: new Uint8Array(scanned.bytes) };
-    const push = async (accessToken: AccessToken, target: SyncedPushableLink) =>
+    const push = async (graphAccess: GraphAccess, target: SyncedPushableLink) =>
       (
         await pushLinkedDocument({
-          accessToken,
+          graphAccess,
           link: target,
           version,
           writer,
@@ -267,7 +267,7 @@ const pushSharepointLink = createSafeHandler(
      * removed, replaced, or switched to snapshot meanwhile has moved on, and
      * nothing is pulled into it.
      */
-    const pullOverRefused = async (accessToken: AccessToken) =>
+    const pullOverRefused = async (graphAccess: GraphAccess) =>
       await Result.gen(async function* () {
         const access = authorizeDocumentWriteAccess({
           authority: memberRole,
@@ -298,7 +298,7 @@ const pushSharepointLink = createSafeHandler(
         }
         const pulled = yield* Result.await(
           pullLink({
-            accessToken,
+            graphAccess,
             link: relinked,
             writer: { ...writer, authority: CALLER_AUTHORIZED },
             trigger: { type: "refused-push", versionId },
@@ -314,16 +314,16 @@ const pushSharepointLink = createSafeHandler(
      * Result type of its own, so `withSharepointGraph` infers its error
      * lane from this body rather than from the handler around it.
      */
-    const pushOrPull = async (accessToken: AccessToken) =>
+    const pushOrPull = async (graphAccess: GraphAccess) =>
       await Result.gen(async function* () {
-        const first = yield* Result.await(push(accessToken, link));
+        const first = yield* Result.await(push(graphAccess, link));
         if (
           first.type !== PUSH_OUTCOME.refused ||
           first.refusal.kind !== SHAREPOINT_WRITE_REFUSAL.remoteChanged
         ) {
           return failOnRefusal(first);
         }
-        const pulled = yield* Result.await(pullOverRefused(accessToken));
+        const pulled = yield* Result.await(pullOverRefused(graphAccess));
         // The link moved on before the pull read it or while it wrote: no
         // check pulls into a link removed, replaced or switched to snapshot.
         if (
@@ -351,7 +351,7 @@ const pushSharepointLink = createSafeHandler(
         if (relinked === null || relinked.id !== link.id) {
           return Result.ok({ type: PUSH_OUTCOME.superseded } as const);
         }
-        return failOnRefusal(yield* Result.await(push(accessToken, relinked)));
+        return failOnRefusal(yield* Result.await(push(graphAccess, relinked)));
       });
     const outcome = yield* Result.await(
       withSharepointGraph({

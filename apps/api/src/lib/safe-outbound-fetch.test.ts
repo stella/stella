@@ -490,6 +490,74 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
+  test("a 304 answers a conditional read; it is not a redirect", async () => {
+    await withHttpServer(
+      (_request, response) => {
+        response.writeHead(304, { ETag: '"known"' });
+        response.end();
+      },
+      async (port) => {
+        const options = {
+          permit: grantThirdPartyOutboundPermit(),
+          addresses: [{ address: "127.0.0.1", family: 4 }],
+          headers: { "If-None-Match": '"known"' },
+          maxBytes: 1024,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          url: new URL(`http://example.test:${port}/item`),
+        } as const;
+        const streamed = (
+          await fetchStreamWithResolvedAddress(options)
+        ).unwrap();
+        expect(streamed.status).toBe(304);
+        await streamed.body.cancel();
+        const read = (await fetchWithResolvedAddress(options)).unwrap();
+        expect(read.status).toBe(304);
+      },
+    );
+  });
+
+  test("a streamed request sends a PUT's bytes whole", async () => {
+    const sent = new Uint8Array(200_000).map((_, index) => index % 251);
+    const received: Uint8Array[] = [];
+    await withHttpServer(
+      (request, response) => {
+        request.on("data", (chunk: Uint8Array) => {
+          received.push(chunk);
+        });
+        request.on("end", () => {
+          response.writeHead(202, {
+            "x-method": request.method,
+            "x-length": request.headers["content-length"],
+            "x-range": request.headers["content-range"],
+          });
+          response.end();
+        });
+      },
+      async (port) => {
+        const answered = (
+          await fetchStreamWithResolvedAddress({
+            permit: grantThirdPartyOutboundPermit(),
+            addresses: [{ address: "127.0.0.1", family: 4 }],
+            body: sent.subarray(100, 150_100),
+            headers: { "Content-Range": "bytes 100-150099/200000" },
+            maxBytes: 1024,
+            method: "PUT",
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            url: new URL(`http://example.test:${port}/upload`),
+          })
+        ).unwrap();
+        expect(answered.status).toBe(202);
+        expect(answered.headers.get("x-method")).toBe("PUT");
+        expect(answered.headers.get("x-length")).toBe("150000");
+        expect(answered.headers.get("x-range")).toBe("bytes 100-150099/200000");
+        expect(Buffer.concat(received)).toEqual(
+          Buffer.from(sent.subarray(100, 150_100)),
+        );
+        await answered.body.cancel();
+      },
+    );
+  });
+
   test("revalidates streamed redirect targets before another connection", async () => {
     for (const location of [
       "https://127.0.0.1/private?token=secret",
@@ -1172,6 +1240,21 @@ describe("validateOutboundFetchTarget", () => {
     );
     controller.abort();
     expect(Result.isError(await pending)).toBe(true);
+  });
+
+  test("a caller may admit a longer URL; the default length stays", async () => {
+    const url = `https://8.8.8.8/v1?token=${"x".repeat(3000)}`;
+    expect(Result.isError(await validateOutboundFetchTarget(url))).toBe(true);
+    expect(
+      Result.isOk(
+        await validateOutboundFetchTarget(url, { urlMaxChars: 4096 }),
+      ),
+    ).toBe(true);
+    expect(
+      Result.isError(
+        await validateOutboundFetchTarget(url, { urlMaxChars: 3000 }),
+      ),
+    ).toBe(true);
   });
 
   test("rejects an IP-literal private host before any DNS lookup", async () => {

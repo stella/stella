@@ -62,6 +62,7 @@ import {
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -72,7 +73,6 @@ import {
   importSharepointDocument,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -218,7 +218,7 @@ const create = async (
   entityId: SafeId<"entity">,
   body = INTO_FOLDER_AS_FILE_NAME,
 ) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await createSharepointLink.handler(
