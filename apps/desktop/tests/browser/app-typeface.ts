@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import { panic } from "better-result";
+import { setTimeout as sleep } from "node:timers/promises";
 
 /** The visible letters and digits set in the product's typeface that no face
  *  the app loaded itself draws at their weight. A face installed on the
@@ -72,4 +74,84 @@ export const lettersWithoutAppFace = async (page: Page) => {
     await document.fonts.ready;
   });
   return await page.evaluate(undrawnLetters);
+};
+
+/** What goes wrong with the app's typeface files: not one can be read, or none
+ *  is ever answered. */
+export const TYPEFACE_FAULTS = ["refused", "stalled"] as const;
+
+const isTypeface = ({ pathname }: URL) => pathname.endsWith(".woff2");
+
+/** Keeps the typeface files from the page. Call before `page.goto`. */
+export const withholdTypefaces = async (
+  page: Page,
+  fault: (typeof TYPEFACE_FAULTS)[number],
+) => {
+  await page.route(isTypeface, async (route) => {
+    if (fault === "refused") {
+      await route.abort();
+    }
+  });
+};
+
+/** Several frames, and well within the time a window waits for its letters. */
+const TYPEFACE_DELAY_MS = 200;
+
+/** Brings the typeface files some frames late, so a window that draws its text
+ *  without waiting for them is seen doing it. Call before `page.goto`. */
+export const delayTypefaces = async (page: Page) => {
+  await page.route(isTypeface, async (route) => {
+    await sleep(TYPEFACE_DELAY_MS);
+    await route.continue();
+  });
+};
+
+const FRAMES_GLOBAL = "__DESKTOP_TEXT_FRAMES__";
+
+/** Looks at every frame from the page's start. Call before `page.goto`. */
+export const watchTextFrames = async (page: Page) => {
+  await page.addInitScript(`(() => {
+    const undrawnLetters = ${undrawnLetters.toString()};
+    const seen = { firstText: "", undrawn: [] };
+    window[${JSON.stringify(FRAMES_GLOBAL)}] = seen;
+    const look = () => {
+      if (document.body) {
+        const visible = [...document.body.querySelectorAll("h1, p, button")]
+          .filter((element) => element.checkVisibility({ opacityProperty: true }))
+          .map(({ textContent }) => textContent.trim())
+          .filter((text) => text !== "");
+        seen.firstText ||= visible.join("\\n");
+        seen.undrawn.push(...undrawnLetters());
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  })()`);
+};
+
+type TextFrames = { firstText: string; undrawn: string[] };
+
+const isTextFrames = (value: unknown): value is TextFrames =>
+  typeof value === "object" &&
+  value !== null &&
+  "firstText" in value &&
+  typeof value.firstText === "string" &&
+  "undrawn" in value &&
+  Array.isArray(value.undrawn);
+
+/** What the frames so far drew: the first one's text, and every letter one of
+ *  them drew before its face was there. What the page shows now is in it: the
+ *  next frame is looked at first. */
+export const textFrames = async (page: Page): Promise<TextFrames> => {
+  const frames = await page.evaluate(async (global): Promise<unknown> => {
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve();
+      });
+    });
+    return Reflect.get(window, global);
+  }, FRAMES_GLOBAL);
+  return isTextFrames(frames)
+    ? frames
+    : panic("The frames are not looked at: call watchTextFrames first.");
 };

@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import type { ActivitySettingsSnapshot } from "../../src/activity/activity-types";
@@ -237,6 +237,10 @@ const READ_ACCOUNT = "readConnectedAccount";
 
 const opened = new WeakSet<Page>();
 
+/** The language each browser context's windows speak. They keep it in storage
+ *  they share, where it wins over the one a later window asks for. */
+const contextLanguage = new WeakMap<BrowserContext, string>();
+
 /** One window per page: which of two fixtures a page would load first is up
  *  to the browser's engine. */
 const openWindow = async (
@@ -263,6 +267,14 @@ const openWindow = async (
     panic("Open each window on a page of its own.");
   }
   opened.add(page);
+  const { language } = fixture;
+  const spoken = contextLanguage.get(page.context()) ?? language;
+  if (spoken !== language) {
+    panic(
+      `This browser context already shows ${spoken}, so a window in ${language} would show ${spoken} too. Open each language in a context of its own.`,
+    );
+  }
+  contextLanguage.set(page.context(), language);
   await page.setViewportSize(size);
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: motion });
   await page.addInitScript((userAgent) => {
@@ -506,7 +518,7 @@ const openWindow = async (
   await expect(page.locator("#root > main:empty")).toHaveCount(0, {
     timeout: 30_000,
   });
-  // A language stored by another window of the same context would win.
+  // The texts a test measures are the ones it asked for.
   await expect(page.locator("html")).toHaveAttribute("lang", fixture.language);
 };
 
@@ -525,6 +537,9 @@ type OnboardingWindowOptions = WindowVariant & {
   next?: OnboardingSnapshot;
   /** The rows the native side reports; all of setup's by default. */
   permissions?: PermissionsSnapshot;
+  /** The test keeps the typeface files away, so the window never settles in
+   *  them; what it shows instead is the test's to check. */
+  typefaces?: "withheld";
 };
 
 const loadOnboardingWindow = async (
@@ -573,7 +588,9 @@ export const openOnboardingWindow = async (
 ) => {
   await loadOnboardingWindow(page, snapshot, options);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await settle(page);
+  if (options.typefaces === undefined) {
+    await settle(page);
+  }
 };
 
 /** Opens setup from its start and holds the opening at its first frame, so
@@ -783,7 +800,7 @@ const settle = async (page: Page) => {
         ),
     );
   });
-  await expect.poll(() => lettersWithoutAppFace(page)).toEqual([]);
+  await expect.poll(async () => await lettersWithoutAppFace(page)).toEqual([]);
 };
 
 /** The native calls a window made that its fixture did not expect. */

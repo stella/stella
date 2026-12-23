@@ -17,7 +17,9 @@ const nextFrame = async () =>
 
 const mountDialog = () => {
   const fonts = Promise.withResolvers<undefined>();
-  Object.defineProperty(document, "fonts", { value: { ready: fonts.promise } });
+  Object.defineProperty(document, "fonts", {
+    value: { load: async () => await fonts.promise },
+  });
   Object.defineProperty(screen, "availWidth", { value: 1280 });
   Object.defineProperty(screen, "availHeight", { value: 1024 });
   const dialog = document.createElement("div");
@@ -38,6 +40,7 @@ const mountDialog = () => {
 
   return {
     sizes,
+    typeface: () => dialog.dataset["typeface"],
     loadFonts: () => {
       height = 240;
       fonts.resolve(undefined);
@@ -49,9 +52,11 @@ const mountDialog = () => {
 test("a font change during native resize waits and measures at the returned bounds", async () => {
   const dialog = mountDialog();
   await nextFrame();
+  expect(dialog.typeface()).toBe("loading");
   dialog.loadFonts();
   await nextFrame();
   await nextFrame();
+  expect(dialog.typeface()).toBeUndefined();
   expect(dialog.sizes).toEqual([{ width: 420, height: 200 }]);
   dialog.finishResize();
   await nextFrame();

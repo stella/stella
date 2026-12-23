@@ -21,6 +21,12 @@ body {
   display: none !important;
 }
 
+/* Out of sight while `static-dialog-fit.js` waits for its letters, for a
+ * short fixed time: text drawn earlier would change shape. */
+.dialog[data-typeface="loading"] {
+  opacity: 0;
+}
+
 .window-drag-region {
   @apply fixed inset-x-0 top-0 z-1 h-7;
 }

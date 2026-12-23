@@ -17,10 +17,16 @@ const ROUTED_COMMAND_PATTERN = new RegExp(
 );
 
 /**
- * Command owners called by the shell before or outside its window branch.
- * The telemetry module is narrowed to the imported error reporter because its
- * timing reporter is reached only by the clipboard branch.
+ * The telemetry module narrowed to its error reporter: its timing reporter is
+ * reached only by the clipboard branch.
  */
+const ERROR_REPORTER = {
+  entryImport: "../telemetry/desktop-telemetry",
+  exportedBinding: "reportDesktopError",
+  sourcePath: "src/telemetry/desktop-telemetry.ts",
+} as const;
+
+/** Command owners called by the shell before or outside its window branch. */
 const SHELL_INVOKE_SOURCES = [
   {
     entryImport: "../i18n",
@@ -30,11 +36,7 @@ const SHELL_INVOKE_SOURCES = [
     entryImport: "../shared/use-desktop-appearance",
     sourcePath: "src/shared/use-desktop-appearance.tsx",
   },
-  {
-    entryImport: "../telemetry/desktop-telemetry",
-    exportedBinding: "reportDesktopError",
-    sourcePath: "src/telemetry/desktop-telemetry.ts",
-  },
+  ERROR_REPORTER,
 ] as const;
 
 /**
@@ -111,8 +113,9 @@ for (const [capability, modules] of LOCAL_ONLY_FEATURES.flatMap((feature) =>
 
 /**
  * The static prompt windows Rust opens: plain HTML with no shell behind it,
- * so their capability is exactly the commands the page invokes and nothing
- * else. Keyed by capability, as above.
+ * so their capability is exactly the commands the page invokes, and the error
+ * reporter its fitting script reaches, and nothing else. Keyed by capability,
+ * as above.
  */
 const DIALOG_WINDOWS = {
   "src-tauri/capabilities/pdf-sign-dialog.json":
@@ -122,6 +125,18 @@ const DIALOG_WINDOWS = {
   "src-tauri/capabilities/takeover-dialog.json":
     "src/mainview/takeover-dialog.html",
 } as const satisfies Record<string, string>;
+
+/** How a dialog reaches the error reporter: each file imports the next. */
+const DIALOG_REPORT_CHAIN = [
+  {
+    imports: "../shared/typefaces",
+    sourcePath: "src/mainview/static-dialog-fit.js",
+  },
+  {
+    imports: ERROR_REPORTER.entryImport,
+    sourcePath: "src/shared/typefaces.ts",
+  },
+] as const;
 
 /** Lets a page's drag strip move its window. */
 const DRAG_PERMISSION = "core:window:allow-start-dragging";
@@ -450,7 +465,15 @@ describe("window Tauri capabilities", () => {
   test.each(Object.entries(DIALOG_WINDOWS))(
     "%s grants exactly the commands its dialog invokes",
     async (capabilityPath, dialogPath) => {
-      const commands = invokedCommandsInSource(await readSource(dialogPath));
+      const page = await readSource(dialogPath);
+      expect(page).toContain('from "./static-dialog-fit.js"');
+      for (const { imports, sourcePath } of DIALOG_REPORT_CHAIN) {
+        expect(await readSource(sourcePath)).toContain(`from "${imports}"`);
+      }
+      const commands = [
+        ...invokedCommandsInSource(page),
+        ...(await invokedCommands(ERROR_REPORTER)),
+      ];
       const permissions = await grantedCommands(capabilityPath);
 
       expect(commands.length).toBeGreaterThan(0);

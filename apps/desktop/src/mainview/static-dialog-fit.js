@@ -1,6 +1,10 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { panic } from "better-result";
 
 import { createCoalescedDrain } from "@stll/concurrency/coalesced-drain";
+
+import { loadTypefaces, reportTypeface } from "../shared/typefaces";
+import { desktopTelemetryWindowFromLabel } from "../telemetry/desktop-telemetry";
 
 // Measure natural content, including the reserved title-bar inset. A change in
 // wording or certificate/status details goes through the same fit operation.
@@ -59,7 +63,18 @@ export const fitStaticDialog = (resize) => {
   };
   const observer = new ResizeObserver(schedule);
   observer.observe(dialog);
-  void document.fonts.ready.then(schedule);
+  dialog.dataset["typeface"] = "loading";
+  void loadTypefaces(dialog.textContent)
+    .catch((/** @type {unknown} */ error) => {
+      reportTypeface(
+        desktopTelemetryWindowFromLabel(getCurrentWindow().label),
+        error,
+      );
+    })
+    .finally(() => {
+      delete dialog.dataset["typeface"];
+      schedule();
+    });
   schedule();
   window.addEventListener(
     "pagehide",

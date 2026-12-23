@@ -1,9 +1,9 @@
 /* Tailwind entry for the desktop main view.
  *
  * The app owns its Tailwind build: the design system ships class names and
- * tokens, not compiled CSS. */
+ * tokens, not compiled CSS. The typefaces are not named here: `main.tsx`
+ * brings them once the page is loaded. */
 @import "tailwindcss";
-@import "@stll/brand/fonts.css";
 @import "@stll/ui/theme.css";
 
 /* The design system's components live outside this app's source tree, so
