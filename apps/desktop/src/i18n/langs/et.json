@@ -1417,17 +1417,8 @@
     "guideAllowed": "stella desktop on lubatud",
     "guideWaiting": "Lülitage ülal loendis sisse stella desktop, et lubada juurdepääsetavus.",
     "howActivity": "Tegevused",
-    "howActivityBody": "Tehke oma päevast ajakannete mustandid.",
-    "howBody": "Midagi ei salvestata ega laadita üles enne, kui funktsiooni kasutate.",
     "howClipboard": "Lõikelaud",
-    "howClipboardBody": "Vajutage {shortcut}, et kleepida ükskõik mida varem kopeeritut.",
     "howDictation": "Dikteerimine",
-    "howDictationBody": "Hoidke kiirklahvi all ja rääkige tippimise asemel.",
-    "howDocuments": "Ava dokumendirakenduses",
-    "howDocumentsBody": "Iga salvestamine loob rakenduses stella uue versiooni.",
-    "howDocumentsNamed": "Ava rakenduses {app}",
-    "howSigning": "PDF-ide allkirjastamine",
-    "howSigningBody": "Allkirjastage oma sertifikaadiga.",
     "introduceActivityBody": "Tegevused on nüüd teie kontol saadaval: vaadake, kuhu tööpäev kulus, ja tehke sellest ajakannete mustandid.",
     "introduceActivityTitle": "Uus: tegevuste ajajoon",
     "introduceDictationTitle": "Uus: dikteerimine",
@@ -1484,9 +1475,7 @@
     "tryTitle": "Kõik kopeeritu käepärast",
     "tryUnfocused": "Klõpsake kõigepealt siia. stella desktop näeb klahve ainult siis, kui see aken on ees.",
     "tryWaiting": "Ootan otseteed",
-    "tryWrongKey": "See on {pressed}. Hoidke all {modifiers} ja vajutage {key}.",
-    "welcomeBody": "Teie töö rakenduses stella, igast arvuti rakendusest.",
-    "welcomeTitle": "Tere tulemast stella desktopi"
+    "tryWrongKey": "See on {pressed}. Hoidke all {modifiers} ja vajutage {key}."
   },
   "settings": {
     "account": "Konto",

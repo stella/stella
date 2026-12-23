@@ -1417,17 +1417,8 @@
     "guideAllowed": "stella desktop est autorisé",
     "guideWaiting": "Activez stella desktop dans la liste ci-dessus pour autoriser l'Accessibilité.",
     "howActivity": "Activité",
-    "howActivityBody": "Transformez votre journée en brouillons de saisies de temps.",
-    "howBody": "Rien n'est enregistré ni envoyé tant que vous n'utilisez pas une fonction.",
     "howClipboard": "Presse-papiers",
-    "howClipboardBody": "Appuyez sur {shortcut} pour coller un élément copié plus tôt.",
     "howDictation": "Dictée",
-    "howDictationBody": "Maintenez un raccourci et parlez au lieu de taper.",
-    "howDocuments": "Ouvrir dans votre app de documents",
-    "howDocumentsBody": "Chaque enregistrement crée une nouvelle version dans stella.",
-    "howDocumentsNamed": "Ouvrir dans {app}",
-    "howSigning": "Signer des PDF",
-    "howSigningBody": "Signez avec votre propre certificat.",
     "introduceActivityBody": "L'activité est maintenant disponible pour votre compte : voyez où est passée votre journée de travail et transformez-la en brouillons de saisies de temps.",
     "introduceActivityTitle": "Nouveau : chronologie d'activité",
     "introduceDictationTitle": "Nouveau : dictée",
@@ -1484,9 +1475,7 @@
     "tryTitle": "Tout ce que vous avez copié, à portée de main",
     "tryUnfocused": "Cliquez d'abord ici. stella desktop ne voit les touches que lorsque cette fenêtre est au premier plan.",
     "tryWaiting": "En attente du raccourci",
-    "tryWrongKey": "C'est {pressed}. Maintenez {modifiers} et appuyez sur {key}.",
-    "welcomeBody": "Votre travail dans stella, depuis toute application de votre ordinateur.",
-    "welcomeTitle": "Bienvenue dans stella desktop"
+    "tryWrongKey": "C'est {pressed}. Maintenez {modifiers} et appuyez sur {key}."
   },
   "settings": {
     "account": "Compte",

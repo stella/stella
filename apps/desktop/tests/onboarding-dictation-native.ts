@@ -52,7 +52,6 @@ export const DICTATION_STEP = {
   activityPermissions: [],
   dictationAvailable: true,
   dictationPermissions: ["microphone", "accessibility"],
-  documentApp: null,
   linked: true,
   mode: { type: "tour" },
   step: "dictation",

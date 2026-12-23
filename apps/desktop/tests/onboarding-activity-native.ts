@@ -29,7 +29,6 @@ const ACTIVITY_STEP = {
   activityPermissions: ["accessibility"],
   dictationAvailable: false,
   dictationPermissions: [],
-  documentApp: null,
   linked: true,
   mode: { type: "tour" },
   step: "activity",

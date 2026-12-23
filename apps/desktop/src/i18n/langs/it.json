@@ -1417,17 +1417,8 @@
     "guideAllowed": "stella desktop è autorizzata",
     "guideWaiting": "Attiva stella desktop nell’elenco qui sopra per consentire Accessibilità.",
     "howActivity": "Attività",
-    "howActivityBody": "Trasforma la giornata in bozze di registrazioni del tempo.",
-    "howBody": "Nulla viene acquisito o caricato finché non usi una funzione.",
     "howClipboard": "Appunti",
-    "howClipboardBody": "Premi {shortcut} per incollare ciò che hai copiato prima.",
     "howDictation": "Dettatura",
-    "howDictationBody": "Tieni premuta una scorciatoia e parla invece di digitare.",
-    "howDocuments": "Apri nella tua app per documenti",
-    "howDocumentsBody": "Ogni salvataggio diventa una nuova versione in stella.",
-    "howDocumentsNamed": "Apri in {app}",
-    "howSigning": "Firma PDF",
-    "howSigningBody": "Firma con il tuo certificato.",
     "introduceActivityBody": "Attività è ora disponibile per il tuo account: scopri come hai impiegato la giornata di lavoro e trasformala in bozze di registrazioni del tempo.",
     "introduceActivityTitle": "Novità: cronologia delle attività",
     "introduceDictationTitle": "Novità: dettatura",
@@ -1484,9 +1475,7 @@
     "tryTitle": "Tutto ciò che hai copiato, a portata di mano",
     "tryUnfocused": "Clicca prima qui. stella desktop rileva i tasti solo mentre questa finestra è in primo piano.",
     "tryWaiting": "In attesa della scorciatoia",
-    "tryWrongKey": "Hai premuto {pressed}. Tieni premuto {modifiers} e premi {key}.",
-    "welcomeBody": "Il tuo lavoro in stella, da qualsiasi app del computer.",
-    "welcomeTitle": "Benvenuto in stella desktop"
+    "tryWrongKey": "Hai premuto {pressed}. Tieni premuto {modifiers} e premi {key}."
   },
   "settings": {
     "account": "Account",

@@ -1417,17 +1417,8 @@
     "guideAllowed": "stella desktop má povolenie",
     "guideWaiting": "Zapnite stella desktop v zozname vyššie a povoľte tak Prístupnosť.",
     "howActivity": "Aktivita",
-    "howActivityBody": "Premeňte svoj deň na koncepty časových záznamov.",
-    "howBody": "Nič sa nezaznamenáva ani neodosiela, kým funkciu nepoužijete.",
     "howClipboard": "Schránka",
-    "howClipboardBody": "Stlačením {shortcut} vložíte čokoľvek, čo ste predtým skopírovali.",
     "howDictation": "Diktovanie",
-    "howDictationBody": "Podržte skratku a hovorte, namiesto aby ste písali.",
-    "howDocuments": "Otvoriť v aplikácii na dokumenty",
-    "howDocumentsBody": "Z každého uloženia vznikne v aplikácii stella nová verzia.",
-    "howDocumentsNamed": "Otvoriť v aplikácii {app}",
-    "howSigning": "Podpisovanie PDF",
-    "howSigningBody": "Podpisujte vlastným certifikátom.",
     "introduceActivityBody": "Aktivita je teraz pre váš účet dostupná: uvidíte, kam sa podel váš pracovný deň, a premeníte ho na koncepty časových záznamov.",
     "introduceActivityTitle": "Novinka: prehľad aktivity",
     "introduceDictationTitle": "Novinka: diktovanie",
@@ -1484,9 +1475,7 @@
     "tryTitle": "Čo ste skopírovali, máte poruke",
     "tryUnfocused": "Najprv sem kliknite. stella desktop vidí klávesy, iba keď je toto okno vpredu.",
     "tryWaiting": "Čakám na skratku",
-    "tryWrongKey": "To je {pressed}. Podržte {modifiers} a stlačte {key}.",
-    "welcomeBody": "Vaša práca v aplikácii stella, dostupná z každej aplikácie v počítači.",
-    "welcomeTitle": "Vitajte v aplikácii stella desktop"
+    "tryWrongKey": "To je {pressed}. Podržte {modifiers} a stlačte {key}."
   },
   "settings": {
     "account": "Účet",

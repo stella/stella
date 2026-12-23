@@ -1417,17 +1417,8 @@
     "guideAllowed": "stella desktop is allowed",
     "guideWaiting": "Turn on stella desktop in the list above to allow Accessibility.",
     "howActivity": "Activity",
-    "howActivityBody": "Turn your day into draft time entries.",
-    "howBody": "Nothing is captured or uploaded until you use a feature.",
     "howClipboard": "Clipboard",
-    "howClipboardBody": "Press {shortcut} to paste anything you copied earlier.",
     "howDictation": "Dictation",
-    "howDictationBody": "Hold a shortcut and speak instead of typing.",
-    "howDocuments": "Open in your document app",
-    "howDocumentsBody": "Each save becomes a new version in stella.",
-    "howDocumentsNamed": "Open in {app}",
-    "howSigning": "Sign PDFs",
-    "howSigningBody": "Sign with your own certificate.",
     "introduceActivityBody": "Activity is now available for your account: see where your working day went and turn it into draft time entries.",
     "introduceActivityTitle": "New: activity timeline",
     "introduceDictationTitle": "New: dictation",
@@ -1484,9 +1475,7 @@
     "tryTitle": "Get back anything you copied",
     "tryUnfocused": "Click here first. stella desktop sees keys only while this window is in front.",
     "tryWaiting": "Waiting for the shortcut",
-    "tryWrongKey": "That is {pressed}. Hold {modifiers} and press {key}.",
-    "welcomeBody": "Your work in stella, from any app on your computer.",
-    "welcomeTitle": "Welcome to stella desktop"
+    "tryWrongKey": "That is {pressed}. Hold {modifiers} and press {key}."
   },
   "settings": {
     "account": "Account",

@@ -1417,17 +1417,8 @@
     "guideAllowed": "stella desktop ir atļauts",
     "guideWaiting": "Ieslēdziet stella desktop sarakstā augstāk, lai atļautu pieejamību.",
     "howActivity": "Aktivitāte",
-    "howActivityBody": "Pārvērtiet savu dienu laika ierakstu melnrakstos.",
-    "howBody": "Nekas netiek ierakstīts vai augšupielādēts, kamēr neizmantojat kādu funkciju.",
     "howClipboard": "Starpliktuve",
-    "howClipboardBody": "Nospiediet {shortcut}, lai ielīmētu jebko iepriekš nokopētu.",
     "howDictation": "Diktēšana",
-    "howDictationBody": "Turiet īsinājumtaustiņu un runājiet, nevis rakstiet.",
-    "howDocuments": "Atvērt dokumentu lietotnē",
-    "howDocumentsBody": "Katrs saglabājums kļūst par jaunu versiju lietotnē stella.",
-    "howDocumentsNamed": "Atvērt lietotnē {app}",
-    "howSigning": "PDF parakstīšana",
-    "howSigningBody": "Parakstiet ar savu sertifikātu.",
     "introduceActivityBody": "Aktivitāte tagad ir pieejama jūsu kontā: redziet, kur pagāja jūsu darba diena, un pārvērtiet to laika ierakstu melnrakstos.",
     "introduceActivityTitle": "Jaunums: aktivitāšu laika josla",
     "introduceDictationTitle": "Jaunums: diktēšana",
@@ -1484,9 +1475,7 @@
     "tryTitle": "Viss nokopētais pa rokai",
     "tryUnfocused": "Vispirms noklikšķiniet šeit. stella desktop redz taustiņus tikai tad, kad šis logs ir priekšplānā.",
     "tryWaiting": "Gaida īsinājumtaustiņu",
-    "tryWrongKey": "Tas ir {pressed}. Turiet {modifiers} un nospiediet {key}.",
-    "welcomeBody": "Darbs lietotnē stella, no jebkuras datora lietotnes.",
-    "welcomeTitle": "Laipni lūdzam stella desktop"
+    "tryWrongKey": "Tas ir {pressed}. Turiet {modifiers} un nospiediet {key}."
   },
   "settings": {
     "account": "Konts",
