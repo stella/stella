@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 import {
   AUDIT_ACTION,
@@ -6,6 +6,7 @@ import {
 } from "@stll/api-contract/audit-log";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { CORE_WORKFLOW } from "../core/workflows";
 import {
   API_REQUEST_TIMEOUT_MS,
@@ -16,6 +17,7 @@ import {
   E2E_API_ORIGIN,
 } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
+import { readOrganizationSession } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
@@ -29,7 +31,7 @@ const DISPUTED = "Millrace delivery note.docx";
 const NEIGHBOUR = "Millrace price list.docx";
 const HOLD_REASON = "Delivery dispute with the mill, keep everything";
 const RELEASE_REASON = "The delivery dispute was settled";
-const REFUSAL = "Deletion is blocked because these records must be preserved.";
+const REFUSAL = messages.errors.apiCodes.legalHoldActive;
 
 test(
   "records under a legal hold cannot be deleted until the owner releases it",
@@ -43,13 +45,15 @@ test(
     request,
   }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
+    const author = await ownOrganization.addMember("author");
+    const { user: authorAccount } = await readOrganizationSession(author);
     const matter = await createTestWorkspace(request, "Millrace delivery", {
-      memberUserIds: [member.userId],
+      memberUserIds: [member.userId, authorAccount.id],
     });
-    const upload = async (fileName: string) => {
+    const upload = async (from: APIRequestContext, fileName: string) => {
       const { entityId, path } = await createUploadedDocumentRoute({
         fileName,
-        request,
+        request: from,
         workspace: matter,
       });
       const fieldId =
@@ -58,8 +62,8 @@ test(
         await apiDownloadFileField(request, matter.id, fieldId);
       return { entityId, original: await stored(), stored };
     };
-    const disputed = await upload(DISPUTED);
-    const neighbour = await upload(NEIGHBOUR);
+    const disputed = await upload(author, DISPUTED);
+    const neighbour = await upload(request, NEIGHBOUR);
     const holds = `/workspaces/${matter.id}/legal-holds`;
     const release = async (holdId: string) =>
       await apiPost(request, `${holds}/${holdId}/release`, {
@@ -173,6 +177,16 @@ test(
       );
       expect(organizationDeletion.status()).toBe(409);
       expect(await organizationDeletion.text()).toContain(LEGAL_HOLD_ACTIVE);
+      expect(await disputed.stored()).toEqual(disputed.original);
+
+      // Its author may leave for good; what they wrote stays.
+      await ownOrganization.deleteAccount(author);
+      expect(
+        await apiStatus(
+          request,
+          `/entities/${matter.id}/entity/${disputed.entityId}`,
+        ),
+      ).toBe(200);
       expect(await disputed.stored()).toEqual(disputed.original);
 
       await release(hold.id);
