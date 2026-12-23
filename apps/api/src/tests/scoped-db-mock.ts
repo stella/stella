@@ -21,13 +21,48 @@ import type { SnapshotSafeDb } from "@/api/db/scoped";
 import { advisoryExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
-/** The double has one transaction, so a snapshot read runs on it as well. */
+const pgDialect = new PgDialect();
+
+const ISOLATION_QUERY = /current_setting\('transaction_isolation'\)/u;
+
+const statementText = (statement: SQLWrapper | string): string =>
+  typeof statement === "string"
+    ? statement
+    : pgDialect.sqlToQuery(statement.getSQL()).sql;
+
+/** The transaction with a snapshot's isolation; the double does the rest. */
+const inSnapshot = (transaction: Transaction): Transaction =>
+  new Proxy(transaction, {
+    get: (target, key) => {
+      if (key !== "execute") {
+        const value: unknown = Reflect.get(target, key);
+        return value;
+      }
+      return (statement: SQLWrapper | string): unknown =>
+        ISOLATION_QUERY.test(statementText(statement))
+          ? Promise.resolve([{ isolation: "repeatable read" }])
+          : target.execute(statement);
+    },
+  });
+
+/**
+ * The double has one transaction, so a snapshot read runs on it as well. Only
+ * that read is told it has a snapshot: a complete read opened any other way is
+ * refused here as it is in production.
+ */
 export const toSafeDbMock = (scopedDb: ScopedDb): SnapshotSafeDb => {
   const safeDb: SafeDb = async <T>(
     callback: (transaction: Transaction) => Promise<T>,
     _retry?: SafeDbRetryConfig,
   ) => await Result.tryPromise(async () => await scopedDb(callback));
-  return withSnapshotRunner(safeDb, safeDb);
+  return withSnapshotRunner(
+    safeDb,
+    async (callback, retry) =>
+      await safeDb(
+        async (transaction) => await callback(inSnapshot(transaction)),
+        retry,
+      ),
+  );
 };
 
 /**
@@ -290,8 +325,6 @@ const fixtureSelect =
     return result;
   };
 
-const pgDialect = new PgDialect();
-
 // The legal-hold organization fence (see lockLegalHoldOrganizations) takes an
 // advisory lock per organization. The double holds no locks and no holds, so
 // it answers the fence itself; every other statement reaches the test's own
@@ -308,10 +341,7 @@ const executeWithLegalHoldFence = async (
   tx: unknown,
   statement: SQLWrapper | string,
 ): Promise<unknown> => {
-  const text =
-    typeof statement === "string"
-      ? statement
-      : pgDialect.sqlToQuery(statement.getSQL()).sql;
+  const text = statementText(statement);
   if (LEGAL_HOLD_ORGANIZATION_FENCE.test(text)) {
     return [];
   }
