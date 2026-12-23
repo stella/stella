@@ -1,0 +1,30 @@
+[
+  {
+    "tag": "@core-contact-to-matter",
+    "file": "apps/api/src/handlers/contacts/delete.ts",
+    "search": "if (clientMatterCount > 0) {",
+    "replace": "if (clientMatterCount > 999) {",
+    "expect": "deleting a contact assigned as matter client must be refused with 409"
+  },
+  {
+    "tag": "@core-contacts-import",
+    "file": "apps/api/src/handlers/contacts/import-contacts.ts",
+    "search": "      idempotencyKey: body.importRequestId,",
+    "replace": "      idempotencyKey: createSafeId<\"contactImportRequest\">(),",
+    "expect": "Klára Dvořáková"
+  },
+  {
+    "tag": "@core-list-check",
+    "file": "apps/api/src/handlers/lists/verifications/claim-reviews/create.ts",
+    "search": "    case \"override\":\n    case \"note\":",
+    "replace": "    case \"override\": {\n      return { kind: \"note\", note: \"\" };\n    }\n    case \"note\":",
+    "expect": "Overridden to Contradicted"
+  },
+  {
+    "tag": "@core-library-import",
+    "file": "apps/api/src/lib/legal-search/reader-annotations/create.ts",
+    "search": "body: body.kind === \"comment\" && index === 0 ? body.body : null,",
+    "replace": "body: body.kind === \"comment\" && index === 0 ? body.body.slice(0, 1) : null,",
+    "expect": "Confirm escrow account number before signing."
+  }
+]
