@@ -31,6 +31,7 @@ import {
   desktopRunnerToolGrants,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
 import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
@@ -210,12 +211,14 @@ export const admitRunCall = async (
   if (stellaWritesOf(run) === CHAT_LOCAL_RUN_STELLA_WRITES.unasked) {
     return { type: "unasked", run: admitted };
   }
-  const candidates = await db
-    .select({ requestId: grants.requestId })
-    .from(grants)
-    .where(free)
-    .orderBy(asc(grants.approvedAt), asc(grants.requestId))
-    .limit(MAX_GRANTS_TRIED);
+  const { rows: candidates } = await readCapped(
+    db
+      .select({ requestId: grants.requestId })
+      .from(grants)
+      .where(free)
+      .orderBy(asc(grants.approvedAt), asc(grants.requestId)),
+    MAX_GRANTS_TRIED,
+  );
   const stillGoing = db.select({ runId: runs.runId }).from(runs).where(going);
   // A call made at the same moment may use a grant first: try the next one.
   for (let tried = 0; tried < MAX_GRANTS_TRIED; tried += 1) {
