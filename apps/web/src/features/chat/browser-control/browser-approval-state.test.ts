@@ -478,4 +478,28 @@ describe("the level each turn was sent with", () => {
     expect(state.turnLevel(THREAD, "turn-0")).toBeNull();
     expect(state.turnLevel(THREAD, "turn-256")).toBe("auto");
   });
+
+  test("outlives a reload of the tab, for the account that sent it", () => {
+    const entries = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        entries.set(key, value);
+      },
+      removeItem: (key: string) => {
+        entries.delete(key);
+      },
+    };
+    createBrowserApprovalState(storage).recordTurnLevel(
+      THREAD,
+      "turn-1",
+      "plan",
+    );
+    const reloaded = createBrowserApprovalState(storage);
+    expect(reloaded.turnLevel(THREAD, "turn-1")).toBe("plan");
+    // The next account's entry is another one, empty here.
+    entries.clear();
+    reloaded.restoreOwner();
+    expect(reloaded.turnLevel(THREAD, "turn-1")).toBeNull();
+  });
 });

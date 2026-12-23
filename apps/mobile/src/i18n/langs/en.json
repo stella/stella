@@ -122,6 +122,7 @@
       "title": "Edit message"
     },
     "elsewhereBrowser": "This step runs in your browser on your computer, through the stella extension. Open this conversation in stella there to finish it.",
+    "elsewhereComputer": "This step came from a run on your computer that has ended, so it can’t be answered. Stop it, then send a new message.",
     "elsewhereConnector": "This step connects an app. For safety, apps are connected in stella on your computer, not in the app.",
     "elsewhereReview": "Review the proposed changes in the document editor. Then return here and refresh the chat.",
     "elsewhereSecret": "This step needs a key. For safety, keys are added in stella on your computer, not in the app.",
@@ -441,6 +442,7 @@
     },
     "stepCount": "{count, plural, one {# step} other {# steps}}",
     "stop": "Stop",
+    "stopFailed": "The answer could not be stopped. Try again.",
     "submitAnswers": "Submit answers",
     "takePhoto": "Take a photo",
     "threadLoadFailed": "This conversation could not be loaded.",

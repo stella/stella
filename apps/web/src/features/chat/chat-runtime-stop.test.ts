@@ -20,6 +20,7 @@ import {
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { getDesktopLaunch } from "@/features/chat/desktop-launch";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import * as desktopBridge from "@/lib/desktop-bridge";
@@ -276,6 +277,7 @@ const openPage = (): Page => {
     errors,
     reloads: 0,
     runtime: createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
       activeTurnId: null,
       context: undefined,
       initialMessages: [],
@@ -708,6 +710,7 @@ describe("the composer's Stop", () => {
       errors: [],
       reloads: 0,
       runtime: createChatRuntime({
+        approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
         context: { getRunTarget: () => local },
         initialMessages: [],
@@ -756,6 +759,7 @@ describe("the composer's Stop", () => {
       errors: [],
       reloads: 0,
       runtime: createChatRuntime({
+        approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
         context: { getRunTarget: () => local },
         initialMessages: [],

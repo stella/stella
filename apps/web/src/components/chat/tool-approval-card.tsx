@@ -146,6 +146,7 @@ import {
   getBrowserApprovalDetails,
 } from "@/features/chat/browser-control/browser-approval-summary";
 import { useBrowserSiteGrants } from "@/features/chat/browser-control/browser-site-grants";
+import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
 import { revealTranscriptElement } from "@/hooks/use-stick-to-bottom";
 import type { TranslationKey } from "@/i18n/types";
@@ -532,6 +533,31 @@ const browserCardQuestion = ({
       decision satisfies never;
       return panic("Unhandled browser step decision");
   }
+};
+
+const unsubscribed = () => () => undefined;
+
+/**
+ * The permission level a browser card's step is decided at. A card that
+ * waits hears when the level changes, so one that asked before the
+ * organization's ceiling was read is decided again once it is.
+ */
+const useBrowserCardLevel = ({
+  browserGate,
+  toolCallId,
+  waits,
+}: {
+  browserGate: ChatBrowserGate | undefined;
+  toolCallId: string;
+  waits: boolean;
+}): DesktopRunnerApprovalMode => {
+  const readLevel = () =>
+    browserGate?.levelFor(toolCallId) ?? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE;
+  return useSyncExternalStore(
+    waits && browserGate !== undefined ? browserGate.subscribe : unsubscribed,
+    readLevel,
+    readLevel,
+  );
 };
 
 /**
@@ -963,10 +989,14 @@ export const ToolApprovalCard = ({
     name === BROWSER_CONTROL_TOOL_NAME
       ? parseBrowserControlCommand(getApprovalPartInput(part))
       : null;
+  const browserLevel = useBrowserCardLevel({
+    browserGate,
+    toolCallId: part.id,
+    waits: browserCommand !== null && approvalId !== null,
+  });
   const browserApproval = useBrowserCardApproval({
     browserCommand,
-    level:
-      browserGate?.levelFor(part.id) ?? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+    level: browserLevel,
     local: localBrowserQuestion(name, getApprovalPartInput(part)),
     threadId: browserGate?.threadId ?? null,
     unconfirmed: approvalId === unconfirmedGrantApprovalId,

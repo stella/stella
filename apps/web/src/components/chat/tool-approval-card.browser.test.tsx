@@ -104,7 +104,11 @@ const renderCard = (
           threadRef: testChatApprovalContextValue.threadRef,
           questionAnswers: testChatApprovalContextValue.questionAnswers,
           approvalIdsAwaitedAtOpen: new Set(),
-          browserGate: { threadId, levelFor: () => level },
+          browserGate: {
+            threadId,
+            levelFor: () => level,
+            subscribe: () => () => undefined,
+          },
           alwaysApprovedTools: grants,
           conversationApprovedTools: grants,
           confirmStoredApprovalGrant: async () =>

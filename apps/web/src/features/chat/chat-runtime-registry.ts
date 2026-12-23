@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { QueryObserver } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
@@ -967,8 +968,8 @@ export const acquireChatRuntime = ({
       "chat-queries.invalidate-chat-thread",
     );
   };
-  const { queryKey: localRunnersKey } =
-    localRunnersOptions(activeOrganizationId);
+  const localRunners = localRunnersOptions(activeOrganizationId);
+  const { queryKey: localRunnersKey } = localRunners;
   const surface = { current: context };
   const runtime = createChatRuntime({
     activeTurnId: data.activeTurnId,
@@ -1016,8 +1017,16 @@ export const acquireChatRuntime = ({
       showedAt(runtime, nextChatThreadTick());
     },
     reloadThread: refreshPersistedThread,
-    readApprovalCeiling: () =>
-      queryClient.getQueryData(localRunnersKey)?.maxApprovals,
+    approvalCeiling: {
+      read: () => {
+        const state = queryClient.getQueryState(localRunnersKey);
+        return state?.status === "success"
+          ? state.data?.maxApprovals
+          : undefined;
+      },
+      subscribe: (onChange) =>
+        new QueryObserver(queryClient, localRunners).subscribe(onChange),
+    },
     storedRunTarget: data.runTarget,
     turnsStarted,
   });

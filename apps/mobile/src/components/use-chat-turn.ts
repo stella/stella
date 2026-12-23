@@ -38,7 +38,6 @@ import { sentEntry, steeringAfterPageRead } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
 import { continuationOf } from "@/state/chat-pending-input";
 import type {
-  LocalRunTarget,
   PendingAnswer,
   PendingInput,
   RequestAnswerDelivery,
@@ -102,13 +101,11 @@ type StoredLink = {
 
 /**
  * An edit of a stored message: the message as the thread shows it while
- * the edit runs, the parts it is sent with, and the computer target of a
- * thread whose turns run on the person's computer.
+ * the edit runs, and the parts it is sent with.
  */
 type ChatEdit = {
   readonly question: ChatEntry;
   readonly parts: readonly unknown[];
-  readonly runTarget: LocalRunTarget | undefined;
 };
 
 /** What a paused turn waits for, when this phone can give it. */
@@ -302,7 +299,7 @@ export const useChatTurn = ({
             onAccepted(accepted);
           },
           runId: randomUUID(),
-          runTarget: pending.owner.runTarget,
+          runTarget: pending.runTarget,
           signal: opened.controller.signal,
         });
         // Leaving the thread ends the read without an error.
@@ -343,14 +340,6 @@ export const useChatTurn = ({
 
   const steers = turnSteerOf({ signedOut, thread, turn });
   const answerRequest = requestAnswerOf({ signedOut, thread, turn });
-
-  const declineAndSteer = declineAndSteerOf({
-    answer,
-    busy: () => connection.current !== null,
-    enqueue,
-    setSendError,
-    steerQueuedInto: steers.steerQueuedInto,
-  });
 
   const stop = () => {
     stopTurn({ signedOut, thread, turn });
@@ -395,7 +384,6 @@ export const useChatTurn = ({
     regenerate,
     send,
     sendError,
-    declineAndSteer,
     steering: turn.steering,
     steeringFromPage: turn.steeringFromPage,
     ...steers,
@@ -457,91 +445,6 @@ function regenerateOf({
       },
     );
     return true;
-  };
-}
-
-/**
- * Hands a draft to a turn that waits on its coding agent's approval, as the
- * web does: the draft is queued, the approval declined with `decline`, and
- * the resumed turn steered with the queued message at the revision queued.
- * A turn that does not take it sends it next, from the queue. `onRefused`
- * hands the draft back when it was not queued; the decline's fate goes to
- * `onAccepted` and `onDeclineRefused`, as an answer's does.
- */
-function declineAndSteerOf({
-  answer,
-  busy,
-  enqueue,
-  setSendError,
-  steerQueuedInto,
-}: {
-  answer: (
-    pending: AnswerablePendingInput,
-    reply: PendingAnswer,
-    callbacks: {
-      readonly onAccepted: (turnId: string) => void;
-      readonly onRefused: () => void;
-    },
-  ) => boolean;
-  busy: () => boolean;
-  enqueue: (queued: {
-    draft: ChatDraft;
-    messageId: string;
-    mode: DraftSendMode;
-    onRefused: ReturnDraft;
-  }) => Promise<QueuedChatItem | undefined>;
-  setSendError: (refusal: SendRefusal | undefined) => void;
-  steerQueuedInto: (turnId: string, queued: QueuedSteer) => Promise<boolean>;
-}) {
-  return (
-    pending: AnswerablePendingInput,
-    decline: PendingAnswer,
-    draft: ChatDraft,
-    {
-      onAccepted,
-      onDeclineRefused,
-      onRefused,
-    }: {
-      readonly onAccepted: () => void;
-      readonly onDeclineRefused: () => void;
-      readonly onRefused: ReturnDraft;
-    },
-  ): DraftTake => {
-    if (busy() || !steersDraft(draft)) {
-      return "failed";
-    }
-    setSendError(undefined);
-    void (async () => {
-      // The routing declines only in a thread that sends raw text, so the
-      // thread's own mode queues the draft raw, as a steer needs.
-      const queued = await enqueue({
-        draft,
-        messageId: randomUUID(),
-        mode: "as-thread",
-        onRefused,
-      });
-      if (queued === undefined) {
-        return;
-      }
-      const answering = answer(pending, decline, {
-        onAccepted: (turnId) => {
-          onAccepted();
-          void steerQueuedInto(turnId, {
-            id: queued.id,
-            revision: queued.revision,
-            text: draft.text,
-          });
-        },
-        // The message stays queued, and is sent once the thread is free.
-        onRefused: onDeclineRefused,
-      });
-      // A turn opened while the draft was queued: the decline was never
-      // sent, which the member hears as a refused one.
-      if (!answering) {
-        onDeclineRefused();
-      }
-    })();
-    return DRAFT_TAKEN;
   };
 }
 
@@ -769,16 +672,15 @@ function turnSteerOf({
    * answering now. Taken, the server removes it from the queue; `false`
    * when the turn did not take it, so the caller sends it next instead.
    */
-  const steerQueued = async (queued: QueuedSteer): Promise<boolean> => {
+  const steerQueued = async ({
+    id,
+    revision,
+    text,
+  }: QueuedSteer): Promise<boolean> => {
     const { turnId } = turn;
-    return turnId === undefined ? false : await steerQueuedInto(turnId, queued);
-  };
-
-  /** `steerQueued`, into turn `turnId`, which this render may not know yet. */
-  const steerQueuedInto = async (
-    turnId: string,
-    { id, revision, text }: QueuedSteer,
-  ): Promise<boolean> => {
+    if (turnId === undefined) {
+      return false;
+    }
     const outcome = await steerInto({
       inputId: id,
       messageSource: { type: CHAT_LOCAL_RUN_STEER_SOURCE.queued, revision },
@@ -787,7 +689,7 @@ function turnSteerOf({
     });
     return outcome.type === "steered";
   };
-  return { steer, steerQueued, steerQueuedInto };
+  return { steer, steerQueued };
 }
 
 /** A queued message read whole at `revision`, to hand to a running turn. */
@@ -825,7 +727,7 @@ function turnEdit({
   turn: ReturnType<typeof useLiveTurn>;
 }) {
   return (
-    { parts, question, runTarget }: ChatEdit,
+    { parts, question }: ChatEdit,
     {
       onAccepted,
       onRefused,
@@ -857,7 +759,6 @@ function turnEdit({
           },
           parts,
           runId: randomUUID(),
-          runTarget,
           signal: opened.controller.signal,
         }),
       onRefused,

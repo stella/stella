@@ -47,7 +47,8 @@ impl Fixture {
     fs::write(
       &script,
       format!(
-        "#!/bin/sh\nSTAND_IN_DIR=\"$2\" STAND_IN_ENDPOINT=\"$4\" exec \"{}\" --exact {STAND_IN_TEST} --ignored --test-threads=1\n",
+        "#!/bin/sh\nSTAND_IN_PARENT={} STAND_IN_DIR=\"$2\" STAND_IN_ENDPOINT=\"$4\" exec \"{}\" --exact {STAND_IN_TEST} --ignored --test-threads=1\n",
+        std::process::id(),
         exe.display()
       ),
     )
@@ -164,6 +165,15 @@ impl Fixture {
       .lines()
       .filter(|line| line.starts_with("started "))
       .count()
+  }
+
+  /// The process id of the stand-in that started first.
+  fn first_process(&self) -> Option<rustix::process::Pid> {
+    fs::read_to_string(self.log())
+      .unwrap_or_default()
+      .lines()
+      .find_map(|line| line.strip_prefix("process ")?.parse().ok())
+      .and_then(rustix::process::Pid::from_raw)
   }
 
   /// The connections the holder of `version` accepted and has not yet seen
@@ -342,8 +352,19 @@ fn seq(value: u32) -> NonZeroU32 {
 /// Wait for a condition another process makes true.
 async fn until(what: &str, condition: impl Fn() -> bool) {
   let deadline = tokio::time::Instant::now() + WAIT; // kit-allow: waits on another process
-  while !condition() {
+  poll(|| {
+    if condition() {
+      return true;
+    }
     assert!(tokio::time::Instant::now() < deadline, "timed out: {what}"); // kit-allow: waits on another process
+    false
+  })
+  .await;
+}
+
+/// Wait for a condition another process makes true, however long it takes.
+async fn poll(condition: impl Fn() -> bool) {
+  while !condition() {
     tokio::time::sleep(Duration::from_millis(20)).await; // kit-allow: polls another process
   }
 }
@@ -1730,27 +1751,74 @@ fn a_run_the_holder_cannot_take_is_refused_for_its_own_reason() {
 }
 
 /// The stand-in holder process. The other tests start it through the
-/// script in their fixture, which names its folder and socket; run without
-/// them, as in a full test run, it returns at once.
+/// script in their fixture, which names its folder, its socket and the test
+/// process; run without them, as in a full test run, it returns at once.
 #[test]
 #[ignore = "the stand-in holder process the other tests start"]
 fn stand_in_holder() {
-  let (Some(dir), Some(endpoint), Some(log)) = (
+  let (Some(dir), Some(endpoint), Some(log), Ok(parent)) = (
     std::env::var_os("STAND_IN_DIR"),
     std::env::var_os("STAND_IN_ENDPOINT"),
     std::env::var_os("FAKE_SIDECAR_LOG"),
+    std::env::var("STAND_IN_PARENT"),
   ) else {
     return;
   };
+  let log = PathBuf::from(log);
+  stand_in::append(&log, &format!("process {}", std::process::id()));
+  let root = log.parent().unwrap().to_path_buf();
+  let parent = rustix::process::Pid::from_raw(parent.parse().unwrap());
   tokio::runtime::Builder::new_current_thread()
     .enable_all()
     .build()
     .unwrap()
-    .block_on(stand_in::serve(
-      PathBuf::from(dir),
-      PathBuf::from(endpoint),
-      PathBuf::from(log),
-    ));
+    .block_on(async {
+      tokio::spawn(stand_in::serve(
+        PathBuf::from(dir),
+        PathBuf::from(endpoint),
+        log,
+      ));
+      // The test is over, however it ended, once its folder is removed or its
+      // process died and left this one to another parent. A test killed
+      // midway asks no stand-in to stop.
+      poll(|| !root.exists() || rustix::process::getppid() != parent).await;
+      std::process::exit(0);
+    });
+}
+
+#[test]
+fn a_stand_in_exits_once_its_fixture_is_gone() {
+  let fixture = Fixture::new();
+  with_children(async {
+    let sidecar = fixture.sidecar();
+    let mut outputs = sidecar.start_run(run_start("wait")).unwrap();
+    next(&mut outputs).await;
+    let process = fixture.first_process().unwrap();
+    fs::remove_dir_all(&fixture.root).unwrap();
+    until("the stand-in exited", || !is_running(process)).await;
+  });
+}
+
+#[test]
+fn a_stand_in_exits_once_the_process_that_started_it_is_gone() {
+  let fixture = Fixture::new();
+  let launcher = fixture.root.join("orphaning");
+  fs::write(&launcher, "#!/bin/sh\n\"${0%/*}/stand-in\" \"$@\" &\n").unwrap();
+  fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
+  with_children(async {
+    let sidecar = HarnessSidecar::spawn(
+      fixture.settings_for(VERSION, SidecarLaunch::program(launcher, Vec::new())),
+    );
+    let _outputs = sidecar.start_run(run_start("wait")).unwrap();
+    until("the stand-in started", || fixture.first_process().is_some()).await;
+    let process = fixture.first_process().unwrap();
+    until("the orphaned stand-in exited", || !is_running(process)).await;
+  });
+}
+
+/// Whether the process is there, as a signal that does nothing finds it.
+fn is_running(process: rustix::process::Pid) -> bool {
+  rustix::process::test_kill_process(process).is_ok()
 }
 
 /// What the stand-in does, by the started run's model:
@@ -1813,7 +1881,7 @@ mod stand_in {
 
   /// Add a line to the log in one write: holders of several versions share
   /// the log, and a line written in pieces can be split by another's.
-  fn append(log: &Path, line: &str) {
+  pub(super) fn append(log: &Path, line: &str) {
     let mut file = fs::OpenOptions::new()
       .create(true)
       .append(true)

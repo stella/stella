@@ -18,7 +18,6 @@ import {
   sendRefusal,
   sendsAnonymized,
   steersDraft,
-  waitSendRoute,
 } from "./chat-attachments";
 import type {
   ChatAttachment,
@@ -304,15 +303,5 @@ describe("a draft sent while a turn waits on the member", () => {
   test("steers the turn with text only", () => {
     expect(steersDraft(text)).toBe(true);
     expect(steersDraft(withFile)).toBe(false);
-  });
-
-  test("declines and steers with text, and sends a draft with files to the queue", () => {
-    expect(waitSendRoute({ declineOffered: true, draft: text })).toBe(
-      "decline-and-steer",
-    );
-    expect(waitSendRoute({ declineOffered: true, draft: withFile })).toBe(
-      "send",
-    );
-    expect(waitSendRoute({ declineOffered: false, draft: text })).toBe("send");
   });
 });

@@ -410,6 +410,14 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     owner: "carried",
     retention: "cleared",
   },
+  // The permission level this tab last sent each chat turn with.
+  {
+    area: "session",
+    prefix: "stella.chat.browserTurnLevels",
+    restoration: "data",
+    owner: "scoped",
+    retention: "cleared",
+  },
   // Tools approved for one conversation: a grant.
   {
     area: "session",

@@ -20,7 +20,10 @@ import {
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import { showLocalChatMessages } from "@/features/chat/chat-runtime-registry";
-import { buildWireSnapshot } from "@/features/chat/chat-test-fixtures";
+import {
+  buildWireSnapshot,
+  UNREAD_APPROVAL_CEILING,
+} from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -203,6 +206,7 @@ test("answering a card on a page opened while its turn waited shows the next car
   );
   const errors: Error[] = [];
   const runtime = createChatRuntime({
+    approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
     context: undefined,
     initialMessages: storedMessages,
@@ -302,7 +306,10 @@ const openTwoCards = async (
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
     context: { getRunTarget: () => targets?.picked },
-    readApprovalCeiling: () => targets?.ceiling,
+    approvalCeiling: {
+      read: () => targets?.ceiling,
+      subscribe: () => () => undefined,
+    },
     storedRunTarget: targets?.stored,
     initialMessages: [...earlier, ...twoCards],
     key: { scope: "global", threadId: THREAD_ID },

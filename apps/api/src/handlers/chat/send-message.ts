@@ -3277,11 +3277,19 @@ export const createSendMessage = (
       // thread runs, exactly as one that restates it.
       const body = {
         ...requestedBody,
-        runTarget: turnRunTarget({
-          requested: requestedBody.runTarget,
-          agentSandboxRequested: requestedBody.runMode === CHAT_RUN_MODE.agent,
-          thread: validationThreadState.runTarget,
-        }),
+        runTarget: yield* Result.await(
+          turnRunTarget({
+            requested: requestedBody.runTarget,
+            agentSandboxRequested:
+              requestedBody.runMode === CHAT_RUN_MODE.agent,
+            readApprovalCeiling: async () =>
+              await readLocalRunApprovalCeiling(
+                safeDb,
+                session.activeOrganizationId,
+              ),
+            thread: validationThreadState.runTarget,
+          }),
+        ),
       };
       yield* refuseComputerWhileCoworking(
         body.runTarget,

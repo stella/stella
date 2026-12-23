@@ -830,13 +830,8 @@ describe("drawing an answer from its events", () => {
 
 describe("answering the latest message again", () => {
   const PARTS = [{ type: "text", content: "Which leases end this year?" }];
-  const LOCAL = {
-    kind: "local",
-    harness: "codex",
-    model: "gpt-5-codex",
-  } as const;
 
-  test("sends the stored message back as a regeneration, on the thread's computer", () => {
+  test("sends the stored message back as a regeneration; the server knows where the thread runs", () => {
     const body = chatRegenerateBody({
       anonymized: false,
       matterId: undefined,
@@ -844,7 +839,6 @@ describe("answering the latest message again", () => {
         answerId: ANSWER_ID,
         messageId: MESSAGE_ID,
         parts: PARTS,
-        runTarget: LOCAL,
       },
       runId: "run-2",
       threadId: THREAD_ID,
@@ -853,7 +847,6 @@ describe("answering the latest message again", () => {
       threadId: THREAD_ID,
       runId: "run-2",
       sendMode: "rawOverride",
-      runTarget: LOCAL,
       message: { id: MESSAGE_ID, role: "user", parts: PARTS },
       turnIntent: "regenerate",
     });
@@ -862,7 +855,7 @@ describe("answering the latest message again", () => {
     expect(body.messages).toEqual([{ id: MESSAGE_ID, role: "user" }]);
   });
 
-  test("names no target for a thread on stella's own models", () => {
+  test("keeps a matter and anonymization", () => {
     expect(
       chatRegenerateBody({
         anonymized: true,
@@ -871,7 +864,6 @@ describe("answering the latest message again", () => {
           answerId: ANSWER_ID,
           messageId: MESSAGE_ID,
           parts: PARTS,
-          runTarget: undefined,
         },
         runId: "run-2",
         threadId: THREAD_ID,
@@ -1348,7 +1340,6 @@ describe("a send whose response is lost", () => {
         answerId: ANSWER_ID,
         messageId: MESSAGE_ID,
         parts: [],
-        runTarget: undefined,
       },
       runId: "run-2",
       signal: new AbortController().signal,

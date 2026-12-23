@@ -67,7 +67,7 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { ArrowDownIcon } from "@/icons.gen";
 import type { Load } from "@/state/api-request";
-import { steersDraft, waitSendRoute } from "@/state/chat-attachments";
+import { steersDraft } from "@/state/chat-attachments";
 import type { ChatDraft, DraftSendMode } from "@/state/chat-attachments";
 import { shownBeforeEdit } from "@/state/chat-edit";
 import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
@@ -80,7 +80,6 @@ import {
 import type { ChatEntry, ChatMessagesPage } from "@/state/chat-messages";
 import {
   askedQuestionsOf,
-  declinedForSteer,
   isSamePendingInput,
   liveQuestionOf,
   messageWaitOf,
@@ -109,7 +108,6 @@ const EMPTY_PAGE: ChatMessagesPage = {
   pendingInput: null,
   retry: null,
   runTargetKind: CHAT_RUN_TARGET_KIND.cloud,
-  localRunTarget: undefined,
   // A chat this phone just started is the person's own, shared with no one.
   access: OWN_PRIVATE_ACCESS,
   authorship: { type: "owner" },
@@ -307,6 +305,7 @@ const ThreadEnd = ({
   pending,
   self,
   source,
+  storedTurnId,
   threadId,
   turn,
 }: {
@@ -318,6 +317,7 @@ const ThreadEnd = ({
   onRefresh: () => Promise<boolean>;
   pending: PendingInput | null;
   source: AccessTokenSource;
+  storedTurnId: string | null;
   threadId: string;
   turn: ReturnType<typeof useChatTurn>;
 }) => {
@@ -352,6 +352,7 @@ const ThreadEnd = ({
           pending={pending}
           source={source}
           threadId={threadId}
+          turnId={storedTurnId}
         />
       ) : null}
     </View>
@@ -398,10 +399,8 @@ const ThreadMessages = ({
       threadId,
     });
   const [anonymized, setAnonymized] = useState(firstPage.usedAnonymization);
-  const [localRunTarget, setLocalRunTarget] = useState(
-    firstPage.localRunTarget,
-  );
   const [pending, setPending] = useState(firstPage.pendingInput);
+  const [storedTurnId, setStoredTurnId] = useState(firstPage.activeTurnId);
   const [retry, setRetry] = useState(firstPage.retry);
   const [inputNotice, setInputNotice] = useState<InputNotice>();
   const [awayFromLatest, setAwayFromLatest] = useState(false);
@@ -491,8 +490,8 @@ const ThreadMessages = ({
     }
     showLatest(latest.value);
     setAnonymized(latest.value.usedAnonymization);
-    setLocalRunTarget(latest.value.localRunTarget);
     setPending(latest.value.pendingInput);
+    setStoredTurnId(latest.value.activeTurnId);
     setRetry(latest.value.retry);
     turn.steeringFromPage(latest.value.activeTurnSteering);
     return latest.value;
@@ -578,7 +577,6 @@ const ThreadMessages = ({
   });
 
   const edits = useMessageEdit({
-    localRunTarget,
     onRefused: showStoredThread,
     setEntries,
     source,
@@ -639,6 +637,7 @@ const ThreadMessages = ({
               pending={pending}
               self={self}
               source={source}
+              storedTurnId={storedTurnId}
               threadId={threadId}
               turn={turn}
             />
@@ -900,10 +899,8 @@ const queueThreadOf = ({
 /**
  * Where a plain send goes, from whether the turn takes a message as the
  * server says (`chatSendIntent`): into the working turn (`steerOffered`), or
- * through `send`, which answers the question a waiting turn shows, or
- * declines the coding agent's approval it shows and steers the resumed turn
- * with the draft. Any other wait takes no message, and only text sent raw
- * answers or is steered.
+ * through `send`, which answers the question a waiting turn shows. Any other
+ * wait takes no message, and only text sent raw answers or is steered.
  */
 const sendRoutingOf = ({
   anonymized,
@@ -928,8 +925,6 @@ const sendRoutingOf = ({
 }) => {
   const answerable =
     pending === null || pending.type === "elsewhere" ? null : pending;
-  const decline =
-    answerable === null || anonymized ? null : declinedForSteer(answerable);
   const intent = chatSendIntent(
     sendStateOf({
       busy: turn.busy,
@@ -938,7 +933,6 @@ const sendRoutingOf = ({
         pending === null
           ? null
           : messageWaitOf({ anonymized, mayAnswer, pending }),
-      declinable: decline !== null,
     }),
     CHAT_MEMBER_SEND_ACTION.send,
   );
@@ -958,9 +952,7 @@ const sendRoutingOf = ({
     const answer = pendingAnswerOfReply(
       answerable,
       draft.text,
-      answerable.type === "steps"
-        ? compiledDocuments(answerable.documents, documentFailed)
-        : {},
+      compiledDocuments(answerable.documents, documentFailed),
     );
     if (answer === null) {
       return "reply-too-long";
@@ -978,40 +970,11 @@ const sendRoutingOf = ({
     });
     return isAnswering ? DRAFT_TAKEN : null;
   };
-  const declineOffered =
-    !turn.busy && steers && answerable !== null && decline !== null;
   const send = (
     draft: ChatDraft,
     onRefused: ReturnDraft,
     mode: DraftSendMode,
-  ): DraftTake => {
-    if (intent === CHAT_SEND_INTENT.enterInCard) {
-      return "reply-secret-in-card";
-    }
-    const replied = reply(draft, onRefused);
-    if (replied !== null) {
-      return replied;
-    }
-    // Only text declines and steers; a draft with files goes the ordinary
-    // way, which the server queues behind the wait the member still answers.
-    if (
-      answerable === null ||
-      decline === null ||
-      waitSendRoute({ declineOffered, draft }) === "send"
-    ) {
-      return turn.send(draft, onRefused, mode);
-    }
-    setInputNotice(undefined);
-    return turn.declineAndSteer(answerable, decline, draft, {
-      onAccepted: () => {
-        setPending(null);
-      },
-      onDeclineRefused: () => {
-        answerRefused(answerable);
-      },
-      onRefused,
-    });
-  };
+  ): DraftTake => reply(draft, onRefused) ?? turn.send(draft, onRefused, mode);
   const steerOffered = turn.busy && steers;
   const live = liveReplyOf(turn, anonymized);
   const answering =
@@ -1067,17 +1030,14 @@ const liveReplyOf = (
 
 /**
  * What the thread is doing when the member sends, as the send routing reads
- * it: a turn that waits takes a message only where a steer may decline what
- * it waits on.
+ * it: a turn that waits takes no message mid-turn.
  */
 const sendStateOf = ({
   busy,
-  declinable,
   steering,
   wait,
 }: {
   busy: boolean;
-  declinable: boolean;
   steering: ChatTurnSteering;
   /** What the turn waits for, or `null` when it does not. */
   wait: ChatSendWait | null;
@@ -1089,7 +1049,7 @@ const sendStateOf = ({
     return {
       type: "waiting_on_member",
       wait,
-      steering: declinable ? steering : CHAT_TURN_STEERING.notSteerable,
+      steering: CHAT_TURN_STEERING.notSteerable,
     };
   }
   return { type: "idle" };

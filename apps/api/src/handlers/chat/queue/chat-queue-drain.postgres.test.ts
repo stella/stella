@@ -6,6 +6,7 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_QUEUE_HOLD_REASON } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  type ChatLocalRunApprovalCeiling,
   type ChatLocalRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
@@ -16,6 +17,7 @@ import { rootDb } from "@/api/db/root";
 import {
   chatQueueHolds,
   chatThreads,
+  organizationSettings,
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
 } from "@/api/db/schema";
 import type { QueuedChatSend } from "@/api/handlers/chat/chat-schema";
@@ -58,7 +60,10 @@ const CODEX: ChatLocalRunTarget = {
   reasoningEffort: null,
 };
 
-const seedThread = async (runsOn: ChatLocalRunTarget | null) => {
+const seedThread = async (
+  runsOn: ChatLocalRunTarget | null,
+  ceiling: ChatLocalRunApprovalCeiling = "full_auto",
+) => {
   const organizationId = mintAuthProviderId<"organization">();
   const userId = mintAuthProviderId<"user">();
   await db.insert(organization).values({
@@ -88,6 +93,11 @@ const seedThread = async (runsOn: ChatLocalRunTarget | null) => {
     userId,
     role: "member",
     createdAt: new Date(clock.now()),
+  });
+  await db.insert(organizationSettings).values({
+    id: createSafeId<"organizationSettings">(),
+    organizationId,
+    localRunMaxApprovalMode: ceiling,
   });
   const threadId = createSafeId<"chatThread">();
   await db.insert(chatThreads).values({
@@ -200,6 +210,24 @@ if (!databaseUrl || !enabled) {
 
         expect(routed).toEqual([CODEX]);
         expect(sent).toEqual([CODEX]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a message queued without a target runs at the thread's level, held to the ceiling", async () => {
+      const fixture = await seedThread(
+        { ...CODEX, approvals: "full_auto" },
+        "ask",
+      );
+      try {
+        await enqueue(fixture, undefined);
+        const { drainer, routed, sent } = drainerWith(ROUTED);
+
+        await drainer.drain(fixture.threadId);
+
+        expect(routed).toEqual([{ ...CODEX, approvals: "ask" }]);
+        expect(sent).toEqual([{ ...CODEX, approvals: "ask" }]);
       } finally {
         await fixture.cleanUp();
       }
