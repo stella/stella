@@ -2,6 +2,11 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { Result } from "better-result";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type {
+  RecordCellState,
+  RecordProvenance,
+  RecordResult,
+} from "@stll/api-contract/record-cell";
 import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 import { cents } from "@stll/money";
 
@@ -18,6 +23,7 @@ import {
 } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import type { Filled } from "@/api/tests/helpers/filled";
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
@@ -1179,10 +1185,56 @@ describe("MCP anonymization canary corpus", () => {
   );
 
   /**
-   * One cell of every column type with all it can hold; a new type, or a new
-   * part of one, does not compile without a value here.
+   * One cell of every column type, record state and record result, with all it
+   * can hold; a new one, or a new part of one at any depth, does not compile
+   * without a value here.
    */
-  const cellsOfEveryType = (seed: () => string) => {
+  const cellsOfEveryType = (seed: () => string): FieldContent[] => {
+    const provenance = () =>
+      ({
+        url: `https://example.com/${seed()}`,
+        retrievedAt: "2026-01-01T00:00:00.000Z",
+        sha256: "0".repeat(64),
+        sourceDataAsOf: seed(),
+      }) satisfies Filled<RecordProvenance>;
+    const records = () => [{ name: seed(), count: 2 }, { name: seed() }];
+    const results = {
+      one: { kind: "one", record: { name: seed() } },
+      many: { kind: "many", records: records(), selected: 0 },
+      candidates: { kind: "candidates", records: records(), selected: 1 },
+    } satisfies {
+      [TKind in RecordResult["kind"]]: Filled<
+        Extract<RecordResult, { kind: TKind }>
+      >;
+    };
+    const states = {
+      "input-needs-review": {
+        status: "input-needs-review",
+        input: { query: seed() },
+        issues: [{ key: "query", code: "invalid", message: seed() }],
+      },
+      "not-found": {
+        status: "not-found",
+        input: { query: seed() },
+        provenance: provenance(),
+      },
+      resolved: {
+        status: "resolved",
+        input: { query: seed() },
+        provenance: provenance(),
+        result: results.one,
+      },
+    } satisfies {
+      [TStatus in RecordCellState["status"]]: Filled<
+        Extract<RecordCellState, { status: TStatus }>
+      >;
+    };
+    const recordCell = (state: RecordCellState): FieldContent => ({
+      version: 1,
+      type: "record",
+      schemaVersion: 1,
+      state,
+    });
     const byType = {
       text: { version: 1, type: "text", value: seed() },
       "single-select": { version: 1, type: "single-select", value: seed() },
@@ -1209,12 +1261,12 @@ describe("MCP anonymization canary corpus", () => {
         sizeBytes: 1,
         encrypted: false,
         sha256Hex: "0".repeat(64),
-        pdfFileId: null,
+        pdfFileId: "00000000-0000-4000-8000-0000000f0002",
         pdfDerivative: {
           status: "failed",
           conversionRefusal: { kind: "unsupported_field", fieldType: seed() },
         },
-        thumbnailFileId: null,
+        thumbnailFileId: "00000000-0000-4000-8000-0000000f0003",
         placeholder: seed(),
         thumbnailDerivative: { status: "not-required" },
         scanWarnings: [seed()],
@@ -1222,7 +1274,7 @@ describe("MCP anonymization canary corpus", () => {
       person: {
         version: 1,
         type: "person",
-        userId: null,
+        userId: "user_2",
         name: seed(),
         image: `https://example.com/${seed()}.png`,
       },
@@ -1230,43 +1282,26 @@ describe("MCP anonymization canary corpus", () => {
         version: 1,
         type: "record",
         schemaVersion: 1,
-        state: {
-          status: "resolved",
-          input: { query: seed() },
-          provenance: {
-            url: `https://example.com/${seed()}`,
-            retrievedAt: "2026-01-01T00:00:00.000Z",
-            sha256: "0".repeat(64),
-          },
-          result: {
-            kind: "many",
-            records: [{ name: seed(), count: 2 }, { name: seed() }],
-            selected: null,
-          },
-        },
+        state: states.resolved,
       },
-      date: { version: 1, type: "date", value: "2026-01-01" },
-      int: { version: 1, type: "int", value: 1, currency: null },
+      date: { version: 1, type: "date", value: seed() },
+      int: { version: 1, type: "int", value: 1, currency: "EUR" },
       money: { version: 1, type: "money", amountCents: 1, currency: "EUR" },
       error: { version: 1, type: "error" },
       pending: { version: 1, type: "pending" },
       unsupported: { version: 1, type: "unsupported" },
     } satisfies {
-      [TType in FieldContent["type"]]: Required<
+      [TType in FieldContent["type"]]: Filled<
         Extract<FieldContent, { type: TType }>
       >;
     };
-    const reviewed: FieldContent = {
-      version: 1,
-      type: "record",
-      schemaVersion: 1,
-      state: {
-        status: "input-needs-review",
-        input: { query: seed() },
-        issues: [{ key: "query", code: "invalid", message: seed() }],
-      },
-    };
-    return [...Object.values(byType), reviewed];
+    return [
+      ...Object.values(byType),
+      recordCell(states["input-needs-review"]),
+      recordCell(states["not-found"]),
+      recordCell({ status: "resolved", result: results.many }),
+      recordCell({ status: "resolved", result: results.candidates }),
+    ];
   };
 
   for (const [index, { type }] of cellsOfEveryType(() => "").entries()) {
