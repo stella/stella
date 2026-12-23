@@ -280,8 +280,11 @@ const unreadStateOf = (
   ) {
     return null;
   }
-  if (outcome.type === "unconfirmed") {
-    return { type: "unconfirmed" };
+  if (
+    outcome.type === "unconfirmed" ||
+    outcome.type === "recalculated_unread"
+  ) {
+    return { type: outcome.type };
   }
   return outcome.type === "applied_unread" &&
     "action" in outcome &&
@@ -301,7 +304,9 @@ type InvoiceRead = {
 type UnreadTransitionState =
   | { type: "unconfirmed" }
   /** The change went through, but the shown invoice does not have it yet. */
-  | { type: "applied_unread"; action: InvoiceTransitionAction };
+  | { type: "applied_unread"; action: InvoiceTransitionAction }
+  /** The VAT changed, but the shown total is still the one before it. */
+  | { type: "recalculated_unread" };
 
 type InvoiceTransitionState =
   | { type: "idle" }
@@ -347,10 +352,83 @@ const invoiceTransitionKey = (workspaceId: string, invoiceId: string) => [
   "transition",
 ];
 
-export const invoiceVatRecalculationKey = (
-  workspaceId: string,
-  invoiceId: string,
-) => [...invoiceWriteKey(workspaceId, invoiceId), "recalculate-vat"];
+type RecalculateInvoiceVatOutcome = {
+  type: "recalculated_unread" | "unconfirmed";
+  /** When the cached invoice was last read; a later read shows the total. */
+  lastReadAt: number;
+};
+
+type UseRecalculateInvoiceVatOptions = {
+  workspaceId: string;
+  invoiceId: string;
+  onRecalculated: () => void;
+};
+
+/**
+ * Recalculates a draft's VAT. The API answers without the new total, so the
+ * outcome blocks the invoice, in every view of it, until it was read again.
+ */
+export const useRecalculateInvoiceVat = ({
+  workspaceId,
+  invoiceId,
+  onRecalculated,
+}: UseRecalculateInvoiceVatOptions) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const recalculate = resourceMutation({
+    mutation: "recalculateInvoiceVat",
+    queryClient,
+    mutationFn: async (target: {
+      workspaceId: string;
+      invoiceId: string;
+    }): Promise<RecalculateInvoiceVatOutcome> => {
+      const reply = await queryResultWithExpectedRefusal({
+        run: async () =>
+          await invokeCapability("invoices.update", async (request) =>
+            unwrapApiResponse(
+              await api
+                .invoices({
+                  workspaceId: toSafeId<"workspace">(target.workspaceId),
+                })({ invoiceId: toSafeId<"invoice">(target.invoiceId) })
+                .patch({ recalculateVat: true }, request),
+            ),
+          ),
+        isExpectedRefusal: leavesStatusOpen,
+      });
+      await settleInvoiceReads(
+        queryClient,
+        target.workspaceId,
+        target.invoiceId,
+      );
+      return {
+        type: Result.isOk(reply) ? "recalculated_unread" : "unconfirmed",
+        lastReadAt: invoiceLastReadAt(
+          queryClient,
+          target.workspaceId,
+          target.invoiceId,
+        ),
+      };
+    },
+  });
+  return useMutation({
+    mutationKey: [
+      ...invoiceWriteKey(workspaceId, invoiceId),
+      "recalculate-vat",
+    ],
+    mutationFn: async () => await recalculate({ workspaceId, invoiceId }),
+    // As for a status change, the outcome blocks until the invoice is read.
+    gcTime: Infinity,
+    onSuccess: async ({ type }) => {
+      await queryClient.invalidateQueries({
+        queryKey: invoicesKeys.all(workspaceId),
+      });
+      if (type === "recalculated_unread") {
+        onRecalculated();
+      }
+    },
+    onError: (error) => notifyUserError(error, t("common.somethingWentWrong")),
+  });
+};
 
 type UseInvoiceTransitionOptions = {
   workspaceId: string;
@@ -429,7 +507,7 @@ export const useInvoiceTransition = ({
   });
   // Read from the cache, so every view of the invoice sees the last outcome.
   const lastOutcome = useObservedMutationState({
-    filters: { mutationKey },
+    filters: { mutationKey: writeKey },
     select: ({ data }) => data,
   }).at(-1);
 
