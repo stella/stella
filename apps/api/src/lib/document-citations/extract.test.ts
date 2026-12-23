@@ -335,7 +335,7 @@ describe("matter document citation occurrences", () => {
     ).toEqual([]);
   });
 
-  test("result does not depend on window size, including provision lists crossing a border", () => {
+  test("document citation extraction is invariant to window size", () => {
     const snippetArb = fc.constantFrom(
       "§ 1, § 2, § 3 a 5 zákona č. 89/2012 Sb.",
       "Podle § 10 OZ a § 52 ZP.",
@@ -383,7 +383,7 @@ describe("matter document citation occurrences", () => {
     expect(result.truncated).toBe(true);
   });
 
-  test("preserves exact stored-text offsets across NUL bytes, NFD, surrogate pairs, and window boundaries", () => {
+  test("document citations offsets match stored text across Unicode, NUL bytes, and window borders", () => {
     const snippetArb = fc.constantFrom(
       "Podle § 10 OZ",
       "§ 52 ZP",
@@ -444,7 +444,7 @@ describe("matter document citation occurrences", () => {
               prev !== null &&
               row.jurisdiction !== null
             ) {
-              expect(row.jurisdiction).toBe(prev);
+              expect(String(row.jurisdiction)).toBe(prev);
             } else {
               seenSpans.set(spanKey, row.jurisdiction);
             }

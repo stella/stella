@@ -8,6 +8,7 @@ import {
   decodeCitationCursor,
   listEntityCitationsHandler,
 } from "@/api/handlers/entities/citations/list";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -56,8 +57,9 @@ test("cursor pagination reads citations beyond 100, rejects malformed cursors, a
   }));
   await testDb.insert(documentCitations).values(rows);
 
-  const safeDb = asTestRaw<SafeDb>(async (fn) =>
-    Result.ok(await scopedQuery([ids.wsA1], ids.orgA, fn)),
+  const safeDb = asTestRaw<SafeDb>(
+    async (fn: Parameters<typeof scopedQuery>[2]) =>
+      Result.ok(await scopedQuery([ids.wsA1], ids.orgA, fn)),
   );
 
   const page1 = await Result.gen(() =>
@@ -108,8 +110,11 @@ test("cursor pagination reads citations beyond 100, rejects malformed cursors, a
   );
   expect(badCursor.isErr()).toBe(true);
   if (badCursor.isErr()) {
-    expect(badCursor.error.status).toBe(400);
-    expect(badCursor.error.code).toBe("invalid_cursor");
+    expect(HandlerError.is(badCursor.error)).toBe(true);
+    if (HandlerError.is(badCursor.error)) {
+      expect(badCursor.error.status).toBe(400);
+      expect(badCursor.error.code).toBe("invalid_cursor");
+    }
   }
 
   // Re-extraction shifts extracted_at by 1 microsecond: the previous cursor must be rejected as stale.
@@ -130,7 +135,10 @@ test("cursor pagination reads citations beyond 100, rejects malformed cursors, a
   );
   expect(staleCursor.isErr()).toBe(true);
   if (staleCursor.isErr()) {
-    expect(staleCursor.error.status).toBe(400);
-    expect(staleCursor.error.code).toBe("invalid_cursor");
+    expect(HandlerError.is(staleCursor.error)).toBe(true);
+    if (HandlerError.is(staleCursor.error)) {
+      expect(staleCursor.error.status).toBe(400);
+      expect(staleCursor.error.code).toBe("invalid_cursor");
+    }
   }
 });

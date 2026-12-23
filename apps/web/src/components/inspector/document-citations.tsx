@@ -67,9 +67,7 @@ const CitationRow = ({
   const format = useFormatter();
   const { rawText, page, resolution, readerPath } = occurrence;
   const isLinked =
-    resolution === "resolved" &&
-    readerPath !== null &&
-    readerPath.startsWith("/law/");
+    resolution === "resolved" && readerPath?.startsWith("/law/") === true;
 
   return (
     <li className="flex min-w-0 flex-wrap items-baseline justify-between gap-2 py-2 text-sm">

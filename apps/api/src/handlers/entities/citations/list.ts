@@ -49,7 +49,7 @@ export const encodeCitationCursor = ({
 
 export const decodeCitationCursor = (cursor: string): CitationCursor | null => {
   const parts = decodePaginationCursor(cursor);
-  if (parts === null || parts.length !== 3) {
+  if (parts?.length !== 3) {
     return null;
   }
   const [rawVersionId, rawExtractedAtToken, rawOrdinal] = parts;

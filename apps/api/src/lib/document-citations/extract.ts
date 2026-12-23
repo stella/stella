@@ -156,7 +156,7 @@ const standaloneDocketsIn = (
   for (const jurisdiction of preferred) {
     const patterns = STANDALONE_DOCKET_CANDIDATES[jurisdiction];
     const grammar = decisionDocketGrammarForJurisdiction(jurisdiction);
-    if (patterns === undefined || grammar === null || grammar === undefined) {
+    if (patterns === undefined || grammar === null) {
       continue;
     }
     for (const pattern of patterns) {

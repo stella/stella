@@ -230,7 +230,7 @@ test("deduplicates repeated keys, scopes by jurisdiction, refuses ambiguous hits
           start: 200,
           citation: {
             ...decision.citation,
-            citedDecisionTypeHint: "judgment",
+            citedDecisionTypeHint: "decision",
           },
         },
       ],
@@ -263,7 +263,9 @@ test("collapses three language manifestations of one judgment into a single reso
   expect(rows.length).toBeGreaterThanOrEqual(1);
   for (const row of rows) {
     expect(row.resolution).toBe("resolved");
-    expect(multilingualIds).toContain(row.decisionId ?? "");
+    expect(
+      row.decisionId !== null && multilingualIds.includes(row.decisionId),
+    ).toBe(true);
   }
 });
 
