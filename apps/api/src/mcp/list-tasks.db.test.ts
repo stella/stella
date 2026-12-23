@@ -362,9 +362,12 @@ describe("a task with more links than one read lists", () => {
       await scopedDb(
         async (tx) =>
           await fn(
-            asTestRaw<typeof tx>(
-              Object.create(tx, { $count: { value: async () => 0 } }),
-            ),
+            new Proxy(tx, {
+              get: (target, property) =>
+                property === "$count"
+                  ? async () => await Promise.resolve(0)
+                  : Reflect.get(target, property, target),
+            }),
           ),
       );
     const page = await listTasks(
