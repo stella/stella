@@ -23,7 +23,6 @@
   "apps/web/src/components/docx/use-collaboration-version-publisher.ts#useCollaborationVersionPublisher/publishCollaborationVersion POST /v1/entities/:/folio-collab-rooms/publish-version": 1,
   "apps/web/src/components/docx/use-edit-session.ts#finishSession POST /v1/desktop-edit-sessions/:/finalize": 1,
   "apps/web/src/components/docx/use-edit-session.ts#useEditSession/open POST /v1/entities/:/desktop-edit-sessions/open": 1,
-  "apps/web/src/components/docx/use-edit-session.ts#useEditSession/saveCheckpointNow POST /v1/desktop-edit-sessions/:/checkpoint": 1,
   "apps/web/src/components/docx/use-folio-collaboration-room.ts#acknowledgeFolioCollaborationSeed POST /v1/folio-collab-rooms/snapshot/seed": 1,
   "apps/web/src/components/docx/use-folio-collaboration-room.ts#joinFolioCollaborationRoom POST /v1/entities/:/folio-collab-rooms/join": 1,
   "apps/web/src/components/docx/use-folio-collaboration-room.ts#refreshFolioCollaborationToken POST /v1/folio-collab-rooms/refresh-token": 1,
