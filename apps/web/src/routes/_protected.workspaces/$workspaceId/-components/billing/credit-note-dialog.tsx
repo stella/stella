@@ -104,37 +104,32 @@ export const CreditNoteDialog = ({
   open,
   onOpenChange,
   ...props
-}: CreditNoteDialogProps) => {
-  const submit = useIdempotentSubmit(
-    creditNoteKey(props.workspaceId, props.invoice.id),
-  );
-  return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-lg">
-        {open && (
-          <CreditNoteForm
-            key={JSON.stringify([props.workspaceId, props.invoice.id])}
-            {...props}
-            submit={submit}
-            onClose={() => onOpenChange(false)}
-          />
-        )}
-      </DialogPopup>
-    </Dialog>
-  );
-};
+}: CreditNoteDialogProps) => (
+  <Dialog onOpenChange={onOpenChange} open={open}>
+    <DialogPopup className="max-w-lg">
+      {open && (
+        <CreditNoteForm
+          key={JSON.stringify([props.workspaceId, props.invoice.id])}
+          {...props}
+          onClose={() => onOpenChange(false)}
+        />
+      )}
+    </DialogPopup>
+  </Dialog>
+);
 
 const CreditNoteForm = ({
   invoice,
   workspaceId,
   onClose,
-  submit,
 }: {
   invoice: CreditNoteDialogProps["invoice"];
   workspaceId: CreditNoteDialogProps["workspaceId"];
-  submit: ReturnType<typeof useIdempotentSubmit>;
   onClose: () => void;
 }) => {
+  const creditKey = creditNoteKey(workspaceId, invoice.id);
+  const flight = useSharedFlight(creditKey);
+  const submit = useIdempotentSubmit(creditKey);
   const t = useTranslations();
   const locale = useFormattingLocale();
   const navigate = useNavigate();
@@ -197,7 +192,6 @@ const CreditNoteForm = ({
       );
     },
   });
-  const flight = useSharedFlight(creditNoteKey(workspaceId, invoice.id));
   const create = useMutation({
     mutationFn: createCreditNote,
     onSuccess: async (created) => {

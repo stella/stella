@@ -169,7 +169,6 @@ export const AdvanceInvoiceDialog = ({
   onOpenChange,
 }: AdvanceInvoiceDialogProps) => {
   const t = useTranslations();
-  const createAdvanceInvoice = useCreateAdvanceInvoice(workspaceId);
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-md">
@@ -188,7 +187,6 @@ export const AdvanceInvoiceDialog = ({
           >
             <AdvanceInvoiceForm
               key={workspaceId}
-              createAdvanceInvoice={createAdvanceInvoice}
               onClose={() => onOpenChange(false)}
               workspaceId={workspaceId}
             />
@@ -202,10 +200,8 @@ export const AdvanceInvoiceDialog = ({
 const AdvanceInvoiceForm = ({
   workspaceId,
   onClose,
-  createAdvanceInvoice,
 }: {
   workspaceId: string;
-  createAdvanceInvoice: ReturnType<typeof useCreateAdvanceInvoice>;
   onClose: () => void;
 }) => {
   const t = useTranslations();
@@ -230,6 +226,7 @@ const AdvanceInvoiceForm = ({
     amount !== null && amount.isOk() && amount.value > 0 ? amount.value : null;
   const trimmed = description.trim();
   const flight = useSharedFlight(advanceInvoiceKey(workspaceId));
+  const createAdvanceInvoice = useCreateAdvanceInvoice(workspaceId);
   const create = useMutation({
     mutationFn: createAdvanceInvoice,
     onSuccess: async (created) => {

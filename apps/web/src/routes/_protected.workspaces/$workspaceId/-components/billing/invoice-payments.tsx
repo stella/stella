@@ -337,9 +337,6 @@ export const RecordPaymentDialog = ({
   ...form
 }: RecordPaymentDialogProps) => {
   const { id, activeOrganizationId } = useAuthenticatedUser();
-  const submit = useIdempotentSubmit(
-    recordPaymentKey(form.workspaceId, form.invoiceId),
-  );
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-md">
@@ -352,7 +349,6 @@ export const RecordPaymentDialog = ({
               form.invoiceId,
             ])}
             invoice={form}
-            submit={submit}
             onClose={() => onOpenChange(false)}
           />
         )}
@@ -363,13 +359,14 @@ export const RecordPaymentDialog = ({
 
 const RecordPaymentForm = ({
   invoice: { workspaceId, invoiceId, currency, outstandingAmount, kind },
-  submit,
   onClose,
 }: {
   invoice: Omit<RecordPaymentDialogProps, "open" | "onOpenChange">;
-  submit: ReturnType<typeof useIdempotentSubmit>;
   onClose: () => void;
 }) => {
+  const paymentKey = recordPaymentKey(workspaceId, invoiceId);
+  const flight = useSharedFlight(paymentKey);
+  const submit = useIdempotentSubmit(paymentKey);
   const t = useTranslations();
   const locale = useFormattingLocale();
   const invalidate = useInvalidateInvoices();
@@ -503,7 +500,6 @@ const RecordPaymentForm = ({
     }
   };
 
-  const flight = useSharedFlight(recordPaymentKey(workspaceId, invoiceId));
   const submission = useBlockingSubmission({
     sharedFlight: flight,
     onSubmit: submitPayment,

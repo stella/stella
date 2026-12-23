@@ -446,47 +446,39 @@ const CorrectInvoiceDialog = ({
   open,
   onClose,
   workspaceId,
-}: InvoiceRemovalProps & { open: boolean; onClose: () => void }) => {
-  const submit = useIdempotentSubmit(
-    correctInvoiceKey(workspaceId, invoice.id),
-  );
-  return (
-    <Dialog
-      onOpenChange={(next) => {
-        if (!next) {
-          onClose();
-        }
-      }}
-      open={open}
-    >
-      <DialogPopup className="max-w-md">
-        {open && (
-          <CorrectInvoiceForm
-            invoice={invoice}
-            onClose={onClose}
-            submit={submit}
-            workspaceId={workspaceId}
-          />
-        )}
-      </DialogPopup>
-    </Dialog>
-  );
-};
+}: InvoiceRemovalProps & { open: boolean; onClose: () => void }) => (
+  <Dialog
+    onOpenChange={(next) => {
+      if (!next) {
+        onClose();
+      }
+    }}
+    open={open}
+  >
+    <DialogPopup className="max-w-md">
+      {open && (
+        <CorrectInvoiceForm
+          invoice={invoice}
+          onClose={onClose}
+          workspaceId={workspaceId}
+        />
+      )}
+    </DialogPopup>
+  </Dialog>
+);
 
 const CorrectInvoiceForm = ({
   invoice,
   workspaceId,
   onClose,
-  submit,
-}: InvoiceRemovalProps & {
-  onClose: () => void;
-  submit: ReturnType<typeof useIdempotentSubmit>;
-}) => {
+}: InvoiceRemovalProps & { onClose: () => void }) => {
   const t = useTranslations();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isMounted = useIsMounted();
-  const flight = useSharedFlight(correctInvoiceKey(workspaceId, invoice.id));
+  const correctKey = correctInvoiceKey(workspaceId, invoice.id);
+  const flight = useSharedFlight(correctKey);
+  const submit = useIdempotentSubmit(correctKey);
   const number = invoice.invoiceNumber ?? "";
 
   const correctInvoice = resourceMutation({
