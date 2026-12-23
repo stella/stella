@@ -636,6 +636,7 @@
     },
     "billing": {
       "addBankAccount": "Add bank account",
+      "askAdministrator": "Ask an administrator to add it to the client's contact.",
       "noBillingData": "No billing details set.",
       "otherAddressUsed": "Until a billing address is entered, invoices use this one:",
       "removeBankAccount": "Remove bank account",

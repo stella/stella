@@ -300,6 +300,8 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
+const { rootKeys } = await import("@/lib/auth-queries");
+const { BillingAddressDialog } = await import("./billing-address-dialog");
 const { InvoiceComposer } = await import("./invoice-composer");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -329,11 +331,15 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const mountComposer = async (Page: () => ReactNode) => {
+const mountComposer = async (
+  Page: () => ReactNode,
+  role: "external" | "member" = "member",
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(rootKeys.role, role);
   const root = createRootRoute({ component: Page });
   const router = createRouter({
     routeTree: root,
@@ -933,4 +939,47 @@ test("an address someone else saved meanwhile is not overwritten from the invoic
   expect(await field(billingAddressLine1)).toHaveProperty("value", "Krátká 3");
   expect(requests.filter((request) => request.startsWith("POST"))).toEqual([]);
   expect(clientAddress).toEqual(theirs);
+});
+
+test("someone who may not change contacts is told who can add the client's address", async () => {
+  await mountComposer(StoredPrefillComposer, "external");
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+
+  const reason = screen
+    .getAllByRole("listitem")
+    .find((item) =>
+      item.textContent.includes(
+        messages.errors.apiCodes.invoiceBuyerAddressMissing,
+      ),
+    );
+  expect(reason?.textContent).toContain(
+    messages.contacts.billing.askAdministrator,
+  );
+  expect(
+    screen.queryByRole("button", {
+      name: messages.contacts.communication.addAddress,
+    }) === null,
+  ).toBe(true);
+});
+
+test("the address dialog itself cannot be filled in without the right to change contacts", async () => {
+  await mountComposer(
+    () => (
+      <BillingAddressDialog
+        contactId={CLIENT_ID}
+        onOpenChange={() => undefined}
+        onSaved={async () => undefined}
+        open
+      />
+    ),
+    "external",
+  );
+  const street = await screen.findByRole("textbox", {
+    name: messages.contacts.fields.billingAddressLine1,
+  });
+  expect(street.closest("fieldset")).toHaveProperty("disabled", true);
+  requests.length = 0;
+  await click(messages.common.save);
+  expect(requests.filter((request) => request.startsWith("POST"))).toEqual([]);
 });

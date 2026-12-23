@@ -636,6 +636,7 @@
     },
     "billing": {
       "addBankAccount": "Bankkonto hinzufügen",
+      "askAdministrator": "Bitten Sie einen Administrator, dies beim Kontakt des Mandanten zu ergänzen.",
       "noBillingData": "Keine Rechnungsdaten hinterlegt.",
       "otherAddressUsed": "Solange keine Rechnungsadresse eingetragen ist, steht auf Rechnungen diese:",
       "removeBankAccount": "Bankkonto entfernen",

@@ -636,6 +636,7 @@
     },
     "billing": {
       "addBankAccount": "Pievienot bankas kontu",
+      "askAdministrator": "Lūdziet administratoram to pievienot klienta kontaktam.",
       "noBillingData": "Nav norēķinu datu.",
       "otherAddressUsed": "Kamēr nav ievadīta norēķinu adrese, rēķinos tiek izmantota šī:",
       "removeBankAccount": "Noņemt bankas kontu",

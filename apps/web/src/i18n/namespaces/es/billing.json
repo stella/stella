@@ -636,6 +636,7 @@
     },
     "billing": {
       "addBankAccount": "Añadir cuenta bancaria",
+      "askAdministrator": "Pide a un administrador que lo añada al contacto del cliente.",
       "noBillingData": "Sin datos de facturación.",
       "otherAddressUsed": "Mientras no se indique una dirección de facturación, las facturas usan esta:",
       "removeBankAccount": "Eliminar cuenta bancaria",

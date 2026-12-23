@@ -636,6 +636,7 @@
     },
     "billing": {
       "addBankAccount": "Lisa pangakonto",
+      "askAdministrator": "Paluge administraatoril see kliendi kontaktile lisada.",
       "noBillingData": "Arveldusandmed puuduvad.",
       "otherAddressUsed": "Kuni arveldusaadressi pole sisestatud, kasutatakse arvetel seda aadressi:",
       "removeBankAccount": "Eemalda pangakonto",

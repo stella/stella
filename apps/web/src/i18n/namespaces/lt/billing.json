@@ -636,6 +636,7 @@
     },
     "billing": {
       "addBankAccount": "Pridėti banko sąskaitą",
+      "askAdministrator": "Paprašykite administratoriaus tai įrašyti kliento kontakte.",
       "noBillingData": "Atsiskaitymo duomenų nėra.",
       "otherAddressUsed": "Kol neįvestas atsiskaitymo adresas, sąskaitose naudojamas šis:",
       "removeBankAccount": "Pašalinti banko sąskaitą",

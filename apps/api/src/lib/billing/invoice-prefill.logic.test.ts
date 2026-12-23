@@ -375,6 +375,21 @@ describe("buyer snapshot", () => {
     });
   });
 
+  test("an address with every part blank is passed over for a filled one", () => {
+    const blank = { type: "billing", line1: " ", isPrimary: true } as const;
+    const office = {
+      type: "office",
+      line1: "Office Street 1",
+      isPrimary: false,
+    } as const;
+    expect(
+      buyerSnapshotFromContact({ ...contact, addresses: [blank, office] }),
+    ).toMatchObject({ buyerAddressLine1: "Office Street 1" });
+    expect(
+      buyerSnapshotFromContact({ ...contact, addresses: [blank] }),
+    ).toMatchObject({ buyerAddressLine1: null });
+  });
+
   test("a billing address with a part missing is not mixed with another one", () => {
     expect(
       buyerSnapshotFromContact({

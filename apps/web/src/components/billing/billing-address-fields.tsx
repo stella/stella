@@ -16,6 +16,7 @@ import { UserText } from "@stll/ui/bidi-text";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Input } from "@stll/ui/input";
 
+import { useCanEditContact } from "@/hooks/use-can-edit-contact";
 import type { TranslationKey } from "@/i18n/types";
 import { INVOICE_ISSUE_ERROR_KEYS } from "@/lib/errors/invoice-issue";
 
@@ -129,13 +130,15 @@ export const BillingAddressFields = ({
 }: BillingAddressFieldsProps) => {
   const t = useTranslations();
   const id = useId();
+  // Decided here, so every place that shows these fields respects it.
+  const canEditContact = useCanEditContact();
   const isRequired = (field: BillingAddressField) =>
     purpose === "issuing" && REQUIRED_FIELDS.has(field);
   const incomplete =
     !isEmptyBillingAddress(draft) &&
     missingInvoiceAddressFields(draft).length > 0;
   return (
-    <div className="flex flex-col gap-3">
+    <fieldset className="flex flex-col gap-3" disabled={!canEditContact}>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {BILLING_ADDRESS_FIELDS.map((field) => (
           <Field
@@ -170,6 +173,6 @@ export const BillingAddressFields = ({
           {t(INVOICE_ISSUE_ERROR_KEYS.invoice_buyer_address_missing)}
         </p>
       )}
-    </div>
+    </fieldset>
   );
 };

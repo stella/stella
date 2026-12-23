@@ -53,6 +53,7 @@ import {
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { InvoiceTransitionButton } from "@/features/billing/invoice-transition";
+import { useCanEditContact } from "@/hooks/use-can-edit-contact";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
@@ -1508,7 +1509,15 @@ const IssueBlockerFix = ({
   onDetails,
 }: IssueBlockerFixProps) => {
   const t = useTranslations();
+  const canEditContact = useCanEditContact();
   const fix = INVOICE_ISSUE_FIXES[blocker.code];
+  if (blocker.party === "buyer" && client !== null && !canEditContact) {
+    return (
+      <span className="text-muted-foreground">
+        {t("contacts.billing.askAdministrator")}
+      </span>
+    );
+  }
   switch (fix.type) {
     case "settings":
       return (

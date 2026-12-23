@@ -636,6 +636,7 @@
     },
     "billing": {
       "addBankAccount": "Bankszámla hozzáadása",
+      "askAdministrator": "Kérje meg a rendszergazdát, hogy pótolja az ügyfél névjegyében.",
       "noBillingData": "Nincsenek számlázási adatok.",
       "otherAddressUsed": "Amíg nincs megadva számlázási cím, a számlákon ez szerepel:",
       "removeBankAccount": "Bankszámla eltávolítása",

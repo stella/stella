@@ -636,6 +636,7 @@
     },
     "billing": {
       "addBankAccount": "إضافة حساب مصرفي",
+      "askAdministrator": "اطلب من مسؤول إضافته إلى جهة اتصال العميل.",
       "noBillingData": "لم تُحدَّد أي تفاصيل فوترة.",
       "otherAddressUsed": "إلى أن يُدخَل عنوان للفوترة، تستخدم الفواتير هذا العنوان:",
       "removeBankAccount": "إزالة الحساب المصرفي",

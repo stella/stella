@@ -30,14 +30,16 @@ type ContactAddresses = {
   addresses: readonly ContactAddress[] | null;
 };
 
+const hasAnyPart = (address: ContactBillingAddress): boolean =>
+  BILLING_ADDRESS_FIELDS.some((field) => Boolean(address[field]?.trim()));
+
 /** The billing address as stored on the contact, however much of it is filled
  *  in; undefined when no part is. */
 export const billingAddressOf = ({
   billingAddress,
 }: Pick<ContactAddresses, "billingAddress">):
   ContactBillingAddress | undefined =>
-  billingAddress !== null &&
-  BILLING_ADDRESS_FIELDS.some((field) => Boolean(billingAddress[field]?.trim()))
+  billingAddress !== null && hasAnyPart(billingAddress)
     ? billingAddress
     : undefined;
 
@@ -45,10 +47,14 @@ export const billingAddressOf = ({
  *  billing-type address, else its primary address. */
 export const otherInvoiceAddressOf = ({
   addresses,
-}: Pick<ContactAddresses, "addresses">): ContactBillingAddress | undefined =>
-  addresses?.find((entry) => entry.type === "billing") ??
-  addresses?.find((entry) => entry.isPrimary) ??
-  addresses?.at(0);
+}: Pick<ContactAddresses, "addresses">): ContactBillingAddress | undefined => {
+  const filled = addresses?.filter(hasAnyPart);
+  return (
+    filled?.find((entry) => entry.type === "billing") ??
+    filled?.find((entry) => entry.isPrimary) ??
+    filled?.at(0)
+  );
+};
 
 /**
  * The address a contact's invoices are made out to. A billing address with a

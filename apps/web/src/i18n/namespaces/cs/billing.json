@@ -636,6 +636,7 @@
     },
     "billing": {
       "addBankAccount": "Přidat bankovní účet",
+      "askAdministrator": "Požádejte správce o doplnění u kontaktu klienta.",
       "noBillingData": "Žádné fakturační údaje.",
       "otherAddressUsed": "Dokud není vyplněna fakturační adresa, použije se na fakturách tato:",
       "removeBankAccount": "Odebrat bankovní účet",

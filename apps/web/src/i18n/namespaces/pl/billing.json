@@ -636,6 +636,7 @@
     },
     "billing": {
       "addBankAccount": "Dodaj konto bankowe",
+      "askAdministrator": "Poproś administratora o uzupełnienie tego w kontakcie klienta.",
       "noBillingData": "Brak danych rozliczeniowych.",
       "otherAddressUsed": "Dopóki nie wpisano adresu rozliczeniowego, na fakturach jest używany ten adres:",
       "removeBankAccount": "Usuń konto bankowe",

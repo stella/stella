@@ -29,6 +29,7 @@ import {
 } from "@/components/blocking-form";
 import { ContactReadError } from "@/components/contact-read-error";
 import { DraftConflictNotice } from "@/components/draft-conflict-notice";
+import { useCanEditContact } from "@/hooks/use-can-edit-contact";
 import { useDetailDraft } from "@/hooks/use-detail-draft";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { useUpdateContact } from "@/lib/contacts/mutations";
@@ -73,6 +74,7 @@ const BillingAddressForm = ({
   const { activeOrganizationId } = useAuthenticatedUser();
   const contact = useQuery(contactOptions(activeOrganizationId, contactId));
   const updateContact = useUpdateContact();
+  const canEditContact = useCanEditContact();
   const loaded = contact.data !== undefined;
   const address = useDetailDraft(
     billingAddressDraft(contact.data ?? { billingAddress: null }),
@@ -80,7 +82,7 @@ const BillingAddressForm = ({
   );
   const submission = useBlockingSubmission({
     // The fields say what they lack.
-    validate: () => loaded && !address.conflict,
+    validate: () => loaded && canEditContact && !address.conflict,
     onSubmit: async () => {
       const saved = await Result.tryPromise(
         async () =>
@@ -100,7 +102,9 @@ const BillingAddressForm = ({
   });
 
   let disabledReason = t("common.loading");
-  if (address.conflict) {
+  if (!canEditContact) {
+    disabledReason = t("contacts.billing.askAdministrator");
+  } else if (address.conflict) {
     disabledReason = t("errors.apiCodes.versionConflict");
   } else if (contact.isError) {
     disabledReason = t("common.somethingWentWrong");
@@ -165,7 +169,7 @@ const BillingAddressForm = ({
             {t("common.cancel")}
           </Button>
           <Button
-            disabled={!loaded || address.conflict}
+            disabled={!loaded || !canEditContact || address.conflict}
             disabledReason={disabledReason}
             loading={submission.pending}
             type="submit"

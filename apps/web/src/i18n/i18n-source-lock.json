@@ -3262,6 +3262,7 @@
   "contacts.attorneys.responsible": "Responsible person",
   "contacts.attorneys.title": "Relationship owners",
   "contacts.billing.addBankAccount": "Add bank account",
+  "contacts.billing.askAdministrator": "Ask an administrator to add it to the client's contact.",
   "contacts.billing.noBillingData": "No billing details set.",
   "contacts.billing.otherAddressUsed": "Until a billing address is entered, invoices use this one:",
   "contacts.billing.removeBankAccount": "Remove bank account",
