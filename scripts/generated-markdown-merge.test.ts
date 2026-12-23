@@ -101,6 +101,7 @@ const render = (repo: string) => {
         scope: "stella:matters_write",
         transport: { type: "json" },
         mcp: { type: "tool", name: `merge_probe_${name}` },
+        routes: [],
       }) satisfies CoverageDocEntry,
   );
   return [
