@@ -1869,6 +1869,7 @@ export const IssuedState = ({
   const needsRefresh =
     unconfirmed ||
     transition.state.type === "applied_unread" ||
+    transition.state.type === "recalculated_unread" ||
     (invoice.status === "issued" && invoice.invoiceNumber === null);
   const composedTitle = useComposedTitle(invoice);
   const title = unconfirmed
