@@ -148,6 +148,7 @@ export const createPrepareTemplate = (
                   admission: configuredModelAdmission({ modelAdmission }),
                   documentText,
                   orgAIConfig,
+                  orgAIConfigStatus,
                   managedAIResidency,
                   organizationId,
                   aiAnalytics,

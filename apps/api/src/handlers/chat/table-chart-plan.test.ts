@@ -8,6 +8,7 @@ import {
 
 import { planTableChart } from "@/api/handlers/chat/table-chart-plan";
 import type { TableChartDecisionCaller } from "@/api/handlers/chat/table-chart-plan";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type {
   Decision,
@@ -85,7 +86,11 @@ const plan = async (decide: TableChartDecisionCaller) =>
     completion: cloudOnlyCompletionDeps(),
     table,
     decide,
-    decisionOptions: { orgAIConfig: null, generation },
+    decisionOptions: {
+      orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      generation,
+    },
   });
 
 describe("table chart decisions", () => {
@@ -163,7 +168,11 @@ describe("table chart decisions", () => {
         completion: cloudOnlyCompletionDeps(),
         table: { ...table, rows: [["2024", "1,234"]] },
         decide: askWith(decisions()),
-        decisionOptions: { orgAIConfig: null, generation },
+        decisionOptions: {
+          orgAIConfig: null,
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          generation,
+        },
       }),
     ).toEqual({ status: "unavailable" });
   });
@@ -179,7 +188,11 @@ describe("table chart decisions", () => {
           ["Nízká hladina", "Výpověď"],
         ],
       },
-      decisionOptions: { orgAIConfig: null, generation },
+      decisionOptions: {
+        orgAIConfig: null,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        generation,
+      },
       decide: async () => {
         calls += 1;
         return await Promise.resolve({ decisions: {}, model: null });
@@ -207,6 +220,7 @@ describe("table chart decisions", () => {
       table,
       decisionOptions: {
         orgAIConfig: null,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
         generation,
         abortSignal: controller.signal,
       },
@@ -245,7 +259,11 @@ describe("table chart decisions", () => {
       await planTableChart({
         completion: cloudOnlyCompletionDeps(),
         table: bounded,
-        decisionOptions: { orgAIConfig: null, generation },
+        decisionOptions: {
+          orgAIConfig: null,
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          generation,
+        },
         decide: async ({ state, questions }) => {
           decided = true;
           const body = serializeSystemOneRequest({

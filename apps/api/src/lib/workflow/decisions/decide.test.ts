@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Fetcher } from "@stll/fetch";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -339,7 +340,10 @@ test("the real generation runtime receives sanitized state and the canonical dec
     question: signedQuestion,
     client: null,
     generation: {
-      completion: cloudOnlyCompletionDeps(),
+      completion: {
+        ...cloudOnlyCompletionDeps(),
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      },
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -401,7 +405,10 @@ test("a generative runtime deadline stays a typed undecided result without cance
     client: null,
     abortSignal: controller.signal,
     generation: {
-      completion: cloudOnlyCompletionDeps(),
+      completion: {
+        ...cloudOnlyCompletionDeps(),
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      },
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -543,7 +550,10 @@ test("choice generation sends a closed probability schema through the real runti
     question: kindQuestion,
     client: null,
     generation: {
-      completion: cloudOnlyCompletionDeps(),
+      completion: {
+        ...cloudOnlyCompletionDeps(),
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      },
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -580,7 +590,10 @@ test("a decision model that fails to resolve ends its request failed once", asyn
     client: null,
     abortSignal: new AbortController().signal,
     generation: {
-      completion: cloudOnlyCompletionDeps(),
+      completion: {
+        ...cloudOnlyCompletionDeps(),
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      },
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -627,7 +640,10 @@ test("the generation deadline bounds a stalled resolver without aborting the cal
     client: null,
     abortSignal: controller.signal,
     generation: {
-      completion: cloudOnlyCompletionDeps(),
+      completion: {
+        ...cloudOnlyCompletionDeps(),
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      },
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -722,7 +738,10 @@ test.each(["success", "failed-middle", "stalled-middle"])(
       questions,
       client: null,
       generation: {
-        completion: cloudOnlyCompletionDeps(),
+        completion: {
+          ...cloudOnlyCompletionDeps(),
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        },
         task: "classify",
         dataClass: "customer",
         userId: null,
@@ -1337,7 +1356,10 @@ test("a question that cannot fit the provider budget fails without dispatching",
     }),
     client: null,
     generation: {
-      completion: cloudOnlyCompletionDeps(),
+      completion: {
+        ...cloudOnlyCompletionDeps(),
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      },
       task: "classify",
       dataClass: "customer",
       userId: null,
@@ -1406,7 +1428,10 @@ test("a question over the provider budget fails alone while the others are asked
     },
     client: null,
     generation: {
-      completion: cloudOnlyCompletionDeps(),
+      completion: {
+        ...cloudOnlyCompletionDeps(),
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      },
       task: "classify",
       dataClass: "customer",
       userId: null,

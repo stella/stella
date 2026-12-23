@@ -176,6 +176,7 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
           organizationId,
           userId: user.id,
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           caching: resolveCaching({
             promptCachingEnabled,

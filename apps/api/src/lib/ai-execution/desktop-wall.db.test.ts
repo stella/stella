@@ -1784,6 +1784,7 @@ describe("one request that asks the model several times keeps one place", () => 
         task: "short-text",
         serviceTier: "standard",
         orgAIConfig: null,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
         managedAIResidency: "eu",
         organizationId: ids.orgA,
         tenantWorkspaceIds: [],

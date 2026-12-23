@@ -90,6 +90,13 @@ const config = {
   },
 } satisfies HandlerConfig;
 
+const anonymizedChat = () =>
+  new HandlerError({
+    status: 409,
+    code: SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread,
+    message: "A skill cannot be drafted from an anonymized chat yet",
+  });
+
 const generationFailed = (cause: unknown) =>
   new HandlerError({
     status: 502,
@@ -266,13 +273,7 @@ export const createDraftSkillFromChat = (
         );
       }
       if (thread.usedAnonymization) {
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            code: SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread,
-            message: "A skill cannot be drafted from an anonymized chat yet",
-          }),
-        );
+        return Result.err(anonymizedChat());
       }
 
       const window = yield* Result.await(
@@ -283,13 +284,7 @@ export const createDraftSkillFromChat = (
         }),
       );
       if (window.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            code: SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread,
-            message: "A skill cannot be drafted from an anonymized chat yet",
-          }),
-        );
+        return Result.err(anonymizedChat());
       }
       if (window.withdrawnMarker !== null) {
         return Result.err(
@@ -337,6 +332,7 @@ export const createDraftSkillFromChat = (
               task: "short-text",
               serviceTier: "flex",
               orgAIConfig,
+              orgAIConfigStatus,
               managedAIResidency,
               organizationId: session.activeOrganizationId,
               tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],

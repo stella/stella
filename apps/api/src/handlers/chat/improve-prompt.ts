@@ -144,6 +144,7 @@ export const createImprovePrompt = (
                 organizationId: session.activeOrganizationId,
                 admission: configuredModelAdmission({ modelAdmission }),
                 orgAIConfig,
+                orgAIConfigStatus,
                 managedAIResidency,
                 task: "short-text",
                 serviceTier: "standard",

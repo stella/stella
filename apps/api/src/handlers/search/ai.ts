@@ -369,6 +369,7 @@ type GenerateRefinedSearchQueryOptions = {
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   managedAIResidency: ManagedAIResidency;
   resolvedCompletionDeps: ReturnType<SearchCompletionDeps>;
 };
@@ -409,6 +410,7 @@ const generateRefinedSearchQuery = async ({
   organizationId,
   admission,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   resolvedCompletionDeps,
 }: GenerateRefinedSearchQueryOptions) =>
@@ -421,6 +423,7 @@ const generateRefinedSearchQuery = async ({
           task: "short-text",
           serviceTier: "standard",
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           organizationId,
           admission,
@@ -453,6 +456,7 @@ export const refineSearchQuery = async ({
   organizationId,
   admission,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   promptCachingEnabled,
   safeDb,
@@ -495,6 +499,7 @@ export const refineSearchQuery = async ({
       organizationId,
       admission,
       orgAIConfig,
+      orgAIConfigStatus,
       managedAIResidency,
       analytics: aiAnalytics,
       caching: resolveCaching({
@@ -576,6 +581,7 @@ export const summarizeSearchResults = async ({
   accessibleWorkspaceIds,
   grantedScopes,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   promptCachingEnabled,
   safeDb,
@@ -642,6 +648,7 @@ export const summarizeSearchResults = async ({
           task: "short-text",
           serviceTier: "standard",
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           organizationId,
           admission,

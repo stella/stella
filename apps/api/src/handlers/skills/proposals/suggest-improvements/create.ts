@@ -265,6 +265,7 @@ export const createSuggestSkillImprovements = (
               task: "short-text",
               serviceTier: "flex",
               orgAIConfig: orgAISettings.orgAIConfig,
+              orgAIConfigStatus: orgAISettings.orgAIConfigStatus,
               managedAIResidency: orgAISettings.managedAIResidency,
               organizationId: session.activeOrganizationId,
               tenantWorkspaceIds: [],

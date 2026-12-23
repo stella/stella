@@ -180,6 +180,7 @@ export const createPolishTimeEntryNarrative = (
                 finishPolicy: "require-complete",
                 organizationId,
                 orgAIConfig,
+                orgAIConfigStatus,
                 managedAIResidency,
                 task: "short-text",
                 serviceTier: "standard",

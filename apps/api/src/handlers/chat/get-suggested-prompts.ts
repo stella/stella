@@ -278,11 +278,8 @@ export const createGetSuggestedPrompts = (
       promptCachingEnabled,
     } = await getOrgAISettings();
 
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.ok<SuggestedPromptsResult>({ prompts: [] });
-    }
-
     if (
+      orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable ||
       Result.isError(
         requireTanStackAIAvailableForTask({
           dataClass: "customer",
@@ -378,6 +375,7 @@ export const createGetSuggestedPrompts = (
       metering: { actionType: "chat", modelTask: "short-text" },
       organizationId: session.activeOrganizationId,
       orgAIConfig,
+      orgAIConfigStatus,
       workspaceId: persistedWorkspaceId,
       userId: user.id,
       safeDb,
@@ -429,6 +427,7 @@ export const createGetSuggestedPrompts = (
                 userId: modelAdmission.userId,
                 dataClass: "customer",
                 orgAIConfig: checked.orgAIConfig,
+                orgAIConfigStatus: checked.orgAIConfigStatus,
                 managedAIResidency: checked.managedAIResidency,
                 organizationId: checked.organizationId,
                 admission: modelAdmission,

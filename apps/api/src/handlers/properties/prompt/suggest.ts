@@ -117,6 +117,7 @@ export const createSuggestPrompt = (
         organizationId: session.activeOrganizationId,
         userId: user.id,
         orgAIConfig,
+        orgAIConfigStatus,
         managedAIResidency,
         promptCachingEnabled,
         safeDb,

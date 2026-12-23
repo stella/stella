@@ -23,7 +23,10 @@ import { Temporal } from "@stll/time";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { envBase } from "@/api/env-base";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  ORG_AI_CONFIG_STATUS,
+  type OrgAIConfigStatus,
+} from "@/api/lib/ai-config-loader-core";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -182,6 +185,7 @@ type ProposeLegalAlternativesOptions = {
   country: PublicCaseLawCountry;
   managedAIResidency: ManagedAIResidency;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   organizationId: SafeId<"organization">;
   promptCachingEnabled: boolean;
   query: string;
@@ -202,6 +206,7 @@ const proposeLegalAlternativesWithExecution = async ({
   country,
   managedAIResidency,
   orgAIConfig,
+  orgAIConfigStatus,
   organizationId,
   promptCachingEnabled,
   query,
@@ -241,6 +246,7 @@ const proposeLegalAlternativesWithExecution = async ({
           task: "search-expand",
           serviceTier: "standard",
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           organizationId,
           tenantWorkspaceIds: [],
@@ -429,6 +435,7 @@ export const createExpandCaseLawSearch = ({
         country,
         managedAIResidency,
         orgAIConfig,
+        orgAIConfigStatus,
         organizationId,
         promptCachingEnabled,
         query: body.query,

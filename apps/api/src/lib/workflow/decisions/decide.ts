@@ -13,6 +13,7 @@ import {
 } from "@stll/errors";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import {
   type CustomerCompletionDeps,
   type CustomerObjectDeps,
@@ -207,9 +208,14 @@ type DecisionGenerationOptionsFor<TOptions> = TOptions extends unknown
         : { completion?: never })
   : never;
 
-/** The AI action owner's collaborators for an owned action's decisions. */
+/**
+ * The AI action owner's collaborators for an owned action's decisions, with
+ * the status of the organization's AI config the owner reads its cloud from.
+ */
 type DecisionCompletion = CustomerCompletionDeps &
-  Partial<Pick<CustomerObjectDeps, "generateObject">>;
+  Partial<Pick<CustomerObjectDeps, "generateObject">> & {
+    orgAIConfigStatus: OrgAIConfigStatus;
+  };
 
 export type DecisionGenerationOptions = DecisionGenerationOptionsFor<
   Parameters<typeof generateTanStackObjectForTask>[0]
@@ -690,10 +696,11 @@ const generateDecisionChunk = async ({
   ) {
     return await askCloud(chunk);
   }
-  const answered = await generateCustomerObject(chunk, {
-    generateObject: askCloud,
-    ...completion,
-  });
+  const { orgAIConfigStatus, ...deps } = completion;
+  const answered = await generateCustomerObject(
+    { ...chunk, orgAIConfig: chunk.orgAIConfig ?? null, orgAIConfigStatus },
+    { generateObject: askCloud, ...deps },
+  );
   return answered.object;
 };
 

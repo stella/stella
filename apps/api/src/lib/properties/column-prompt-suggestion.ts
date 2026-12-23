@@ -4,6 +4,7 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import type { AiExtractablePropertyContent } from "@/api/db/schema-validators";
 import { resolveCaching } from "@/api/lib/ai-config";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -325,6 +326,7 @@ type SuggestColumnPromptOptions = {
   admission: ModelDispatchAdmission;
   userId: SafeId<"user">;
   orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   safeDb: SafeDb;
@@ -341,6 +343,7 @@ export const suggestColumnPrompt = async ({
   context,
   draft,
   orgAIConfig,
+  orgAIConfigStatus,
   managedAIResidency,
   organizationId,
   admission,
@@ -391,6 +394,7 @@ export const suggestColumnPrompt = async ({
           task: "short-text",
           serviceTier: "standard",
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           organizationId,
           userId,

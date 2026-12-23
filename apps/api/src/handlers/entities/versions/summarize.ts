@@ -96,6 +96,7 @@ export const createVersionSummarize = (
           currentText: sources.currentText,
           feature: "entities.version_summary",
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           organizationId,
           safeDb,

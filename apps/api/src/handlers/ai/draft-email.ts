@@ -85,6 +85,7 @@ export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
           organizationId,
           userId: user.id,
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           caching: resolveCaching({
             promptCachingEnabled,

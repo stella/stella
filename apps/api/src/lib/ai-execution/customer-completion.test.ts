@@ -7,7 +7,6 @@ import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runn
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
-  chooseCompletionTarget,
   CompletionCancelledError,
   type CustomerObjectDeps,
   type CustomerTextDeps,
@@ -15,10 +14,9 @@ import {
   generateCustomerText,
 } from "@/api/lib/ai-execution/customer-completion";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  type DesktopRunnerRunView,
-  MAX_OPEN_COMPLETIONS_PER_MEMBER,
-  type MemberRunner,
+import type {
+  DesktopRunnerRunView,
+  MemberRunner,
 } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -61,79 +59,6 @@ const runner = (
   approvedFolderIds: [],
 });
 
-const choose = (
-  overrides: Partial<Parameters<typeof chooseCompletionTarget>[0]> = {},
-) =>
-  chooseCompletionTarget({
-    actionKind: "time-entries.polish-narrative",
-    userId: USER,
-    policy: "preferred",
-    runners: [runner("desk-1", [ready("claude-code")])],
-    openCompletions: 0,
-    ...overrides,
-  });
-
-describe("where a customer completion runs", () => {
-  test("goes to the newest connected computer's first harness that takes completions, at its default model", () => {
-    expect(
-      choose({
-        runners: [
-          runner("desk-gone", [ready("codex")], false),
-          runner("desk-new", [
-            ready("codex", ["approvals"]),
-            ready("claude-code"),
-          ]),
-          runner("desk-old", [ready("codex")]),
-        ],
-      }),
-    ).toMatchObject({
-      type: "desktop",
-      desktopId: "desk-new",
-      harness: { id: "claude-code" },
-      model: "claude-code-default",
-    });
-  });
-
-  test("stays in the cloud for each closed reason", () => {
-    expect(choose({ actionKind: "chat.send" })).toEqual({
-      type: "cloud",
-      reason: "no_desktop_path",
-    });
-    expect(choose({ userId: null })).toEqual({
-      type: "cloud",
-      reason: "no_acting_member",
-    });
-    expect(choose({ policy: "off" })).toEqual({
-      type: "cloud",
-      reason: "organization_disallows",
-    });
-    expect(choose({ runners: [] })).toEqual({
-      type: "cloud",
-      reason: "desktop_not_connected",
-    });
-    expect(
-      choose({ openCompletions: MAX_OPEN_COMPLETIONS_PER_MEMBER }),
-    ).toEqual({ type: "cloud", reason: "desktop_busy" });
-    expect(
-      choose({ runners: [runner("desk-1", [ready("codex", ["approvals"])])] }),
-    ).toEqual({ type: "cloud", reason: "harness_unavailable" });
-    expect(
-      choose({
-        runners: [
-          runner("desk-1", [
-            asTestRaw<DesktopRunnerHarnessReport>({
-              id: "codex",
-              state: "limit_until",
-              version: "1.0.0",
-              resetsAt: "2026-12-01T00:00:00.000Z",
-            }),
-          ]),
-        ],
-      }),
-    ).toEqual({ type: "cloud", reason: "harness_limited" });
-  });
-});
-
 type FakeRun = {
   view: DesktopRunnerRunView;
   messages: unknown[];
@@ -142,9 +67,11 @@ type FakeRun = {
 /** A computer that answers each completion as `answer` says, run by run. */
 const fakeDeps = ({
   policy = "preferred",
+  cloud = { type: "usable" },
   answers,
 }: {
   policy?: DesktopAIActionPolicy;
+  cloud?: ReturnType<CustomerTextDeps["readCloud"]>;
   answers: readonly (
     | { type: "text"; text: string }
     | { type: "finished"; outcome: "limit_reached" | "failed" }
@@ -260,6 +187,7 @@ const fakeDeps = ({
       }),
     },
     readPolicy: async () => await Promise.resolve(policy),
+    readCloud: () => cloud,
     generateText: async () => {
       cloudCalls.push("text");
       return await Promise.resolve("cloud text");

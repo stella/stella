@@ -205,6 +205,7 @@ export const createRewriteClause = (
                 admission: configuredModelAdmission({ modelAdmission }),
                 task: "short-text",
                 orgAIConfig,
+                orgAIConfigStatus,
                 managedAIResidency,
                 organizationId,
                 // Root-scoped handler: no workspace id is available here.

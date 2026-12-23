@@ -129,6 +129,7 @@ export const createTemplateVersionSummarize = (
           currentText: sources.currentText,
           feature: "templates.version_summary",
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           organizationId,
           safeDb,

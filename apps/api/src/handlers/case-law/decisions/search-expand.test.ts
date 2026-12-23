@@ -12,6 +12,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { env } from "@/api/env";
 import { proposeLegalAlternatives } from "@/api/handlers/case-law/decisions/search-expand";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   partitionCorpusFunctionWords,
   tokenizeCorpusFreeText,
@@ -193,6 +194,7 @@ const expand = async (orgAIConfig: OrgAIConfig) => {
     country: COUNTRY,
     managedAIResidency: "eu",
     orgAIConfig,
+    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
     organizationId,
     promptCachingEnabled: false,
     query: QUERY,

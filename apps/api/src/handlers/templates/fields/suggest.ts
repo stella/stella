@@ -127,6 +127,7 @@ export const createSuggestFields = (
               documentText: trimmed,
               instructions,
               orgAIConfig,
+              orgAIConfigStatus,
               managedAIResidency,
               organizationId,
               aiAnalytics,

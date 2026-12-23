@@ -34,6 +34,7 @@ import {
   loadManagedAIResidency,
   loadOrgAIConfig,
 } from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -599,6 +600,7 @@ const runAiStep = async ({
     admission,
     tenantWorkspaceIds: [run.workspaceId],
     orgAIConfig,
+    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
     managedAIResidency,
     analytics,
     system: FLOW_AI_SYSTEM_PROMPT,

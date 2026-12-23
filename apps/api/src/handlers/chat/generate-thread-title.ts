@@ -15,6 +15,7 @@ import {
 } from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -180,6 +181,8 @@ export const generateAdmittedThreadTitle = async ({
               task: "short-text",
               serviceTier: TITLE_SERVICE_TIER,
               orgAIConfig,
+              // The turn this names was admitted with these settings.
+              orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
               managedAIResidency,
               organizationId,
               admission: modelAdmission,

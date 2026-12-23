@@ -7,12 +7,23 @@ import type {
   AIRanOn,
   AIRanOnAcrossCalls,
 } from "@stll/api-contract/ai-execution";
-import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
-import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
 import { pushEach } from "@stll/collections";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import {
+  type ComputerGap,
+  type ComputerSide,
+  type ComputerSideDeps,
+  decideActionPlace,
+  type MemberComputer,
+  type PlaceWithoutComputer,
+  placeWithoutComputer,
+  readCloudSide,
+  readComputerSide,
+  recordedReason,
+  standingGap,
+} from "@/api/lib/ai-execution/action-place";
 import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import {
   generateArtefact,
@@ -22,19 +33,12 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
-import {
-  MAX_OPEN_COMPLETIONS_PER_MEMBER,
-  type MemberRunner,
-  type RunOwner,
-} from "@/api/lib/desktop-runner/store";
+import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import {
-  ACTION_DESKTOP_PATHS,
-  type AIExecutionRecord,
-} from "@/api/lib/rate-limit/action-desktop-paths";
+import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 import {
   generateTanStackObjectForTask,
@@ -53,11 +57,6 @@ import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
  * fallback is immediate and recorded with its reason.
  */
 
-type FallbackReason = Extract<
-  AIExecutionRecord,
-  { target: "cloud" }
->["fallbackReason"];
-
 /** How long a completion's answer is awaited once started, accepted or not. */
 const COMPLETION_ANSWER_MS = 90_000;
 const MIN_DESKTOP_REMAINING_MS = 2000;
@@ -70,89 +69,6 @@ const COMPLETION_POLL_MS = 1000;
 /** Messages of a completion's events read per page. */
 const EVENT_PAGE = 500;
 
-type ReadyHarness = Extract<DesktopRunnerHarnessReport, { state: "ready" }>;
-
-export type DesktopChoice =
-  | {
-      type: "desktop";
-      desktopId: string;
-      harness: ReadyHarness;
-      model: string;
-    }
-  | { type: "cloud"; reason: FallbackReason };
-
-const cloud = (reason: FallbackReason): DesktopChoice => ({
-  type: "cloud",
-  reason,
-});
-
-/**
- * Where an action runs, from what the member's computers report now. The
- * newest connected computer goes first, and on it the harnesses in the
- * contract's order; a harness must be ready, take completions and offer a
- * model (its default one is asked for).
- */
-export const chooseCompletionTarget = ({
-  actionKind,
-  userId,
-  policy,
-  runners,
-  openCompletions,
-}: {
-  actionKind: ActionKind;
-  userId: RunOwner["userId"] | null;
-  policy: DesktopAIActionPolicy;
-  runners: readonly MemberRunner[];
-  openCompletions: number;
-}): DesktopChoice => {
-  if (ACTION_DESKTOP_PATHS[actionKind].mode !== "completion") {
-    return cloud("no_desktop_path");
-  }
-  if (userId === null) {
-    return cloud("no_acting_member");
-  }
-  if (policy === "off") {
-    return cloud("organization_disallows");
-  }
-  const connected = runners.filter((runner) => runner.connected);
-  if (connected.length === 0) {
-    return cloud("desktop_not_connected");
-  }
-  if (openCompletions >= MAX_OPEN_COMPLETIONS_PER_MEMBER) {
-    return cloud("desktop_busy");
-  }
-  // Automatic background completions stay locked to harnesses with native
-  // structured-output enforcement (`codex` and `claude-code`).
-  const DESKTOP_COMPLETION_HARNESSES = ["codex", "claude-code"] as const;
-  let limited = false;
-  for (const runner of connected) {
-    for (const id of DESKTOP_COMPLETION_HARNESSES) {
-      const report = runner.harnesses.find((harness) => harness.id === id);
-      if (report?.state === "limit_until") {
-        limited = true;
-      }
-      if (
-        report?.state !== "ready" ||
-        !report.capabilities.includes("completion")
-      ) {
-        continue;
-      }
-      const model =
-        report.models.find(({ isDefault }) => isDefault === true) ??
-        report.models.at(0);
-      if (model !== undefined) {
-        return {
-          type: "desktop",
-          desktopId: runner.desktopId,
-          harness: report,
-          model: model.id,
-        };
-      }
-    }
-  }
-  return cloud(limited ? "harness_limited" : "harness_unavailable");
-};
-
 /** A message's content as a completion carries it: text only. */
 const isTextOnly = (message: ModelMessage) =>
   typeof message.content === "string" ||
@@ -161,11 +77,13 @@ const isTextOnly = (message: ModelMessage) =>
 
 /**
  * What one desktop completion came to: its final message's text, or why the
- * caller answers from the cloud instead.
+ * computer gave none.
  */
 type DesktopAnswer =
   | { type: "answer"; text: string; latencyMs: number; runId: string }
-  | { type: "fallback"; reason: FallbackReason };
+  | { type: "gap"; gap: ComputerGap };
+
+const gapAnswer = (gap: ComputerGap) => ({ type: "gap", gap }) as const;
 
 /** A cancel of a completion run that did not reach its computer. */
 const CANCEL_FAILED_SINK = failureSink({
@@ -225,9 +143,9 @@ export type CustomerCompletionDeps = {
     | "cancelRun"
   >;
   runBell: DesktopRunnerRunBell;
-  readPolicy: (
-    organizationId: RunOwner["organizationId"],
-  ) => Promise<DesktopAIActionPolicy>;
+  readPolicy: ComputerSideDeps["readPolicy"];
+  /** Whether a cloud model can answer the action. */
+  readCloud: typeof readCloudSide;
   now: () => number;
   answerMs: number;
   pollMs: number;
@@ -254,9 +172,12 @@ export const customerCompletionDeps = (
   return {
     control,
     runBell,
-    // An unreadable policy keeps the action in the cloud.
+    // An unreadable policy keeps the action off computers.
     readPolicy: async (organizationId: SafeId<"organization">) =>
-      (await readDesktopAIActionPolicy(safeDb, organizationId)).unwrapOr("off"),
+      (await readDesktopAIActionPolicy(safeDb, organizationId)).unwrapOr(
+        "unreadable",
+      ),
+    readCloud: readCloudSide,
     now: () => performance.now(),
     answerMs: COMPLETION_ANSWER_MS,
     pollMs: COMPLETION_POLL_MS,
@@ -285,7 +206,7 @@ export const customerObjectDeps = (safeDb: SafeDb): CustomerObjectDeps => ({
 type RunAnswerOptions = {
   deps: CustomerCompletionDeps;
   owner: RunOwner;
-  choice: Extract<DesktopChoice, { type: "desktop" }>;
+  computer: MemberComputer;
   instructions: string;
   messages: readonly ModelMessage[];
   outputSchema: Readonly<Record<string, unknown>> | null;
@@ -293,30 +214,30 @@ type RunAnswerOptions = {
   desktopDeadline: number;
 };
 
-/** Why a finished or refused run is answered from the cloud. */
-const endedReason = (
-  run: NonNullable<
-    Awaited<
-      ReturnType<CustomerCompletionDeps["control"]["readRun"]>
-    > extends Result<infer TRun, unknown>
-      ? TRun
-      : never
-  >,
-): FallbackReason | null => {
+type RunView = NonNullable<
+  Awaited<
+    ReturnType<CustomerCompletionDeps["control"]["readRun"]>
+  > extends Result<infer TRun, unknown>
+    ? TRun
+    : never
+>;
+
+/** Why a finished or refused run gave no answer; null while it may still. */
+const endedGap = (run: RunView): ComputerGap | null => {
   switch (run.state) {
     case "finished":
       switch (run.outcome) {
         case "completed":
           return null;
         case "limit_reached":
-          return "harness_limited";
+          return { type: "limited", resetsAt: null };
         case "needs_login":
-          return "harness_unavailable";
+          return { type: "needs_login" };
         case "interrupted":
         case "cancelled":
         case "failed":
         case null:
-          return "desktop_refused";
+          return { type: "failed" };
         default:
           run.outcome satisfies never;
           return panic("Unknown desktop runner run outcome");
@@ -324,18 +245,20 @@ const endedReason = (
     case "rejected":
       switch (run.rejectReason) {
         case "harness_limited":
-          return "harness_limited";
+          return { type: "limited", resetsAt: null };
         case "at_capacity":
-          return "desktop_busy";
-        case "harness_not_installed":
+          return { type: "busy" };
         case "harness_needs_login":
+          return { type: "needs_login" };
+        case "harness_not_installed":
         case "harness_unsupported":
         case "harness_unavailable":
         case "harness_version_unavailable":
         case "model_unavailable":
         case "policy_unsupported":
-          return "harness_unavailable";
+          return { type: "harness_unavailable" };
         case "run_too_large":
+          return { type: "too_large" };
         case "unknown_run":
         case "network_policy_unsupported":
         case "folder_busy":
@@ -345,13 +268,15 @@ const endedReason = (
         case "folder_protected":
         case "folder_unreadable":
         case null:
-          return "desktop_refused";
+          return { type: "failed" };
         default:
           run.rejectReason satisfies never;
           return panic("Unknown desktop runner reject reason");
       }
     case "lost":
-      return "desktop_refused";
+      return {
+        type: run.lostReason === "not_reached" ? "not_reached" : "lost",
+      };
     case "assigned":
     case "running":
     case "waiting_for_computer":
@@ -400,7 +325,7 @@ const storedMessages = async (
 const runOnDesktop = async ({
   deps,
   owner,
-  choice,
+  computer,
   instructions,
   messages,
   outputSchema,
@@ -413,32 +338,32 @@ const runOnDesktop = async ({
   const startedAt = deps.now();
   const started = await deps.control.startCompletionRun({
     owner,
-    desktopId: choice.desktopId,
-    harness: choice.harness.id,
-    harnessVersion: choice.harness.version,
-    model: choice.model,
+    desktopId: computer.desktopId,
+    harness: computer.harness.id,
+    harnessVersion: computer.harness.version,
+    model: computer.model,
     reasoningEffort: null,
     instructions,
     messages: messages.map((message) => ({ ...message })),
     ...(outputSchema === null ? {} : { outputSchema }),
   });
   if (started.isErr()) {
-    return { type: "fallback", reason: "desktop_refused" };
+    return gapAnswer({ type: "failed" });
   }
   const outcome = started.value;
   switch (outcome.type) {
     case "assigned":
       break;
     case "no_computer":
-      return { type: "fallback", reason: "desktop_not_connected" };
+      return gapAnswer({ type: "went_away" });
     case "harness_unavailable":
     case "model_unavailable":
     case "reasoning_effort_unavailable":
-      return { type: "fallback", reason: "harness_unavailable" };
+      return gapAnswer({ type: "harness_unavailable" });
     case "too_large":
-      return { type: "fallback", reason: "desktop_refused" };
+      return gapAnswer({ type: "too_large" });
     case "completion_busy":
-      return { type: "fallback", reason: "desktop_busy" };
+      return gapAnswer({ type: "busy" });
     default:
       outcome satisfies never;
       return panic("Unknown completion run start outcome");
@@ -482,26 +407,26 @@ const runOnDesktop = async ({
       }
       if (desktopDeadline <= deps.now()) {
         await cancel();
-        return { type: "fallback", reason: "desktop_refused" };
+        return gapAnswer({ type: "timed_out" });
       }
       const read = await deps.control.readRun({ owner, runId });
       const run = read.isOk() ? read.value : null;
       if (run === null) {
         await cancel();
-        return { type: "fallback", reason: "desktop_refused" };
+        return gapAnswer({ type: "failed" });
       }
-      const ended = endedReason(run);
+      const ended = endedGap(run);
       if (ended !== null) {
-        return { type: "fallback", reason: ended };
+        return gapAnswer(ended);
       }
       if (run.state === "finished") {
         const stored = await storedMessages(deps, owner, runId);
         if (stored.isErr()) {
-          return { type: "fallback", reason: "desktop_refused" };
+          return gapAnswer({ type: "failed" });
         }
         const text = finalText(stored.value).trim();
         return text.length === 0 && outputSchema === null
-          ? { type: "fallback", reason: "invalid_result" }
+          ? gapAnswer({ type: "invalid_answer" })
           : {
               type: "answer",
               text,
@@ -542,9 +467,7 @@ type OwnedOptions = {
   messages?: ModelMessage[] | undefined;
   prompt?: string | undefined;
   system?: string | undefined;
-  modelId?: string | undefined;
-  task: string;
-};
+} & Parameters<typeof readCloudSide>[0];
 
 /** The messages a completion answers, from the caller's prompt or messages. */
 const completionMessages = (options: OwnedOptions): ModelMessage[] =>
@@ -553,63 +476,26 @@ const completionMessages = (options: OwnedOptions): ModelMessage[] =>
     ? []
     : [{ role: "user", content: options.prompt }]);
 
-type Decided =
-  | { type: "desktop"; choice: Extract<DesktopChoice, { type: "desktop" }> }
-  | { type: "cloud"; reason: FallbackReason };
-
-const decide = async (
+/** Whether the member's computer takes this call, as the request's session keeps it. */
+const computerSideOf = async (
   deps: CustomerCompletionDeps,
   options: OwnedOptions,
-): Promise<Decided> => {
-  const { admission } = options;
-  const messages = completionMessages(options);
-  const owner = admission.userId;
-  if (ACTION_DESKTOP_PATHS[admission.actionKind].mode !== "completion") {
-    return { type: "cloud", reason: "no_desktop_path" };
-  }
-  if (owner === null) {
-    return { type: "cloud", reason: "no_acting_member" };
+): Promise<ComputerSide> => {
+  const { actionKind, organizationId, userId } = options.admission;
+  const standing = standingGap({ actionKind, userId });
+  if (standing !== null || userId === null) {
+    return { type: "gap", gap: standing ?? { type: "no_acting_member" } };
   }
   // Only what a completion carries goes to a computer: text messages.
+  const messages = completionMessages(options);
   if (messages.length === 0 || !messages.every(isTextOnly)) {
-    return { type: "cloud", reason: "harness_unavailable" };
+    return { type: "gap", gap: { type: "not_text" } };
   }
+  const read = async () =>
+    await readComputerSide(deps, { userId, organizationId });
   return deps.session === undefined
-    ? await choosePlace(deps, admission, owner)
-    : await deps.session.place(
-        async () => await choosePlace(deps, admission, owner),
-      );
-};
-
-/** Where a request's calls go: the member's computer, or why the cloud. */
-const choosePlace = async (
-  deps: CustomerCompletionDeps,
-  admission: OwnedOptions["admission"],
-  owner: NonNullable<OwnedOptions["admission"]["userId"]>,
-): Promise<Decided> => {
-  const runOwner = { userId: owner, organizationId: admission.organizationId };
-  const policy = await deps.readPolicy(admission.organizationId);
-  if (policy === "off") {
-    return { type: "cloud", reason: "organization_disallows" };
-  }
-  const [runners, open] = await Promise.all([
-    deps.control.readMemberRunners({ owner: runOwner }),
-    deps.control.countOpenCompletionRuns({ owner: runOwner }),
-  ]);
-  // The computers or their load cannot be read: no computer is relied on.
-  if (runners.isErr() || open.isErr()) {
-    return { type: "cloud", reason: "desktop_not_connected" };
-  }
-  const choice = chooseCompletionTarget({
-    actionKind: admission.actionKind,
-    userId: owner,
-    policy,
-    runners: runners.value,
-    openCompletions: open.value,
-  });
-  return choice.type === "desktop"
-    ? { type: "desktop", choice }
-    : { type: "cloud", reason: choice.reason };
+    ? await read()
+    : await deps.session.computer(read);
 };
 
 /** Both desktop attempts share one budget, including target selection. */
@@ -641,26 +527,32 @@ const completionBudget = (
 
 const desktopRecord = (
   actionKind: ActionKind,
-  choice: Extract<DesktopChoice, { type: "desktop" }>,
+  computer: MemberComputer,
   runId: string,
 ): AIExecutionRecord => ({
   target: "desktop",
   actionKind,
-  harness: choice.harness.id,
-  model: choice.model,
-  desktopId: choice.desktopId,
+  harness: computer.harness.id,
+  model: computer.model,
+  desktopId: computer.desktopId,
   runId,
 });
 
+/** The record of a cloud answer; the refusal when nothing can answer. */
 const cloudRecord = (
   options: OwnedOptions,
-  reason: FallbackReason,
-): AIExecutionRecord => ({
-  target: "cloud",
-  actionKind: options.admission.actionKind,
-  model: options.modelId ?? options.task,
-  fallbackReason: reason,
-});
+  place: PlaceWithoutComputer,
+): AIExecutionRecord => {
+  if (place.type === "none") {
+    throw place.refusal;
+  }
+  return {
+    target: "cloud",
+    actionKind: options.admission.actionKind,
+    model: options.modelId ?? options.task,
+    fallbackReason: recordedReason(place.gap),
+  };
+};
 
 /** The run id of the newest completion an answer came from. */
 type DesktopResult<TValue> = {
@@ -692,77 +584,77 @@ const generateCustomerTextOnce = async (
   deps: CustomerTextDeps,
 ): Promise<CustomerTextResult> => {
   const budget = completionBudget(deps, options.deadlineMs);
-  const decided = await withGenerationDeadline(
-    { deadlineMs: budget.cloudDeadline() },
-    async () => await decide(deps, options),
-  );
-  if (decided.type === "desktop") {
-    const answered = await runOnDesktopWithRecord({
-      deps,
-      options,
-      choice: decided.choice,
-      outputSchema: null,
-      budget,
-    });
-    if (answered.type === "answer") {
-      return {
-        text: answered.result.value,
-        execution: desktopRecord(
-          options.admission.actionKind,
-          decided.choice,
-          answered.result.runId,
-        ),
-      };
-    }
-    stopOnFallback(deps, answered.reason);
+  const cloud = deps.readCloud(options);
+  const withoutComputer = async (
+    place: PlaceWithoutComputer,
+  ): Promise<CustomerTextResult> => {
+    const execution = cloudRecord(options, place);
     return {
       text: await deps.generateText({
         ...options,
         deadlineMs: budget.cloudDeadline(),
       }),
-      execution: cloudRecord(options, answered.reason),
+      execution,
     };
+  };
+  const place = await decideActionPlace({
+    cloud,
+    readComputer: async () =>
+      await withGenerationDeadline(
+        { deadlineMs: budget.cloudDeadline() },
+        async () => await computerSideOf(deps, options),
+      ),
+  });
+  if (place.type !== "computer") {
+    return await withoutComputer(place);
+  }
+  const { computer } = place;
+  const answered = await runOnDesktopWithRecord({
+    deps,
+    options,
+    computer,
+    outputSchema: null,
+    budget,
+  });
+  if (answered.type === "gap") {
+    stopOnGap(deps, answered.gap);
+    return await withoutComputer(placeWithoutComputer(answered.gap, cloud));
   }
   return {
-    text: await deps.generateText({
-      ...options,
-      deadlineMs: budget.cloudDeadline(),
-    }),
-    execution: cloudRecord(options, decided.reason),
+    text: answered.result.value,
+    execution: desktopRecord(
+      options.admission.actionKind,
+      computer,
+      answered.result.runId,
+    ),
   };
 };
 
 /**
- * The fallbacks that end a computer's part in a request: it refused, its
- * harness hit its limit, or it stopped answering. A busy computer or one
+ * The recorded reasons that end a computer's part in a request: it refused,
+ * its harness hit its limit, or it stopped answering. A busy computer or one
  * answer that did not fit the schema ends only that call.
  */
-const STOPS_THE_COMPUTER: ReadonlySet<FallbackReason> = new Set([
-  "desktop_refused",
-  "harness_limited",
-  "desktop_not_connected",
-]);
+const STOPS_THE_COMPUTER: ReadonlySet<ReturnType<typeof recordedReason>> =
+  new Set(["desktop_refused", "harness_limited", "desktop_not_connected"]);
 
-const stopOnFallback = (
-  deps: CustomerCompletionDeps,
-  reason: FallbackReason,
-) => {
-  if (STOPS_THE_COMPUTER.has(reason)) {
-    deps.session?.stop(reason);
+const stopOnGap = (deps: CustomerCompletionDeps, gap: ComputerGap) => {
+  if (STOPS_THE_COMPUTER.has(recordedReason(gap))) {
+    deps.session?.stop(gap);
   }
 };
 
 /**
  * One request that asks the model several times. Its first call picks the
- * place: the member's computer (one computer and harness) or the cloud. Later
- * calls keep that place; once the computer stops serving the request, the
- * rest go to the cloud, never to a second computer.
+ * member's computer (one computer and harness) or finds that none takes it.
+ * Later calls keep that; once the computer stops serving the request, no
+ * later call goes to it, nor to a second computer.
  */
 export type CompletionSession = {
-  /** The request's place, chosen once by `choose`. */
-  place: (choose: () => Promise<Decided>) => Promise<Decided>;
+  /** Whether a computer takes the request, chosen once by `choose`. */
+  computer: (choose: () => Promise<ComputerSide>) => Promise<ComputerSide>;
   /** The computer stopped serving this request. */
-  stop: (reason: FallbackReason) => void;
+  stop: (gap: ComputerGap) => void;
   /** One call finished, with where it ran. */
   record: (execution: AIExecutionRecord) => void;
   /** Where the request's calls ran so far; null before any call. */
@@ -773,26 +665,26 @@ export type CompletionSession = {
 
 export const createCompletionSession = (): CompletionSession => {
   // Read after each await: another call of the request may stop the
-  // computer while this one waits for the place.
+  // computer while this one waits for the choice.
   const state: {
-    chosen: Promise<Decided> | null;
-    stopped: FallbackReason | null;
+    chosen: Promise<ComputerSide> | null;
+    stopped: ComputerGap | null;
   } = { chosen: null, stopped: null };
   const executions: AIExecutionRecord[] = [];
-  const stoppedPlace = (): Decided | null =>
-    state.stopped === null ? null : { type: "cloud", reason: state.stopped };
+  const stopped = (): ComputerSide | null =>
+    state.stopped === null ? null : { type: "gap", gap: state.stopped };
   return {
-    place: async (choose) => {
-      const before = stoppedPlace();
+    computer: async (choose) => {
+      const before = stopped();
       if (before !== null) {
         return before;
       }
       state.chosen ??= choose();
-      const decided = await state.chosen;
-      return stoppedPlace() ?? decided;
+      const chosen = await state.chosen;
+      return stopped() ?? chosen;
     },
-    stop: (reason) => {
-      state.stopped ??= reason;
+    stop: (gap) => {
+      state.stopped ??= gap;
     },
     record: (execution) => {
       executions.push(execution);
@@ -885,35 +777,47 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
   deps: CustomerObjectDeps,
 ): Promise<CustomerObjectResult<v.InferOutput<TSchema>>> => {
   const budget = completionBudget(deps, options.deadlineMs);
-  const decided = await withGenerationDeadline(
-    { deadlineMs: budget.cloudDeadline() },
-    async () => await decide(deps, options),
-  );
-  if (decided.type === "cloud") {
+  const cloud = deps.readCloud(options);
+  const withoutComputer = async (
+    place: PlaceWithoutComputer,
+  ): Promise<CustomerObjectResult<v.InferOutput<TSchema>>> => {
+    const execution = cloudRecord(options, place);
     return {
       object: await deps.generateObject({
         ...options,
         deadlineMs: budget.cloudDeadline(),
       }),
-      execution: cloudRecord(options, decided.reason),
+      execution,
     };
+  };
+  const place = await decideActionPlace({
+    cloud,
+    readComputer: async () =>
+      await withGenerationDeadline(
+        { deadlineMs: budget.cloudDeadline() },
+        async () => await computerSideOf(deps, options),
+      ),
+  });
+  if (place.type !== "computer") {
+    return await withoutComputer(place);
   }
+  const { computer } = place;
   const jsonSchema = toTanStackValibotSchema(options.outputSchema)[
     "~standard"
   ].jsonSchema.input({ target: "draft-07" });
   type Attempt =
     | { type: "valid"; object: v.InferOutput<TSchema>; runId: string }
     | { type: "invalid"; text: string; problem: string }
-    | { type: "fallback"; reason: FallbackReason };
+    | { type: "gap"; gap: ComputerGap };
   const attempt = async (messages: ModelMessage[]): Promise<Attempt> => {
     const answered = await runOnDesktopWithRecord({
       deps,
       options: { ...options, messages },
-      choice: decided.choice,
+      computer,
       outputSchema: jsonSchema,
       budget,
     });
-    if (answered.type === "fallback") {
+    if (answered.type === "gap") {
       return answered;
     }
     const text = answered.result.value;
@@ -956,54 +860,43 @@ const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
         object: settled.object,
         execution: desktopRecord(
           options.admission.actionKind,
-          decided.choice,
+          computer,
           settled.runId,
         ),
       };
-    case "fallback":
-      stopOnFallback(deps, settled.reason);
-      return {
-        object: await deps.generateObject({
-          ...options,
-          deadlineMs: budget.cloudDeadline(),
-        }),
-        execution: cloudRecord(options, settled.reason),
-      };
+    case "gap":
+      stopOnGap(deps, settled.gap);
+      return await withoutComputer(placeWithoutComputer(settled.gap, cloud));
     case "invalid":
-      break;
+      return await withoutComputer(
+        placeWithoutComputer({ type: "invalid_answer" }, cloud),
+      );
     default:
       settled satisfies never;
       return panic("Unknown structured completion attempt");
   }
-  return {
-    object: await deps.generateObject({
-      ...options,
-      deadlineMs: budget.cloudDeadline(),
-    }),
-    execution: cloudRecord(options, "invalid_result"),
-  };
 };
 
 type RecordedAnswer =
   | { type: "answer"; result: DesktopResult<string> }
-  | { type: "fallback"; reason: FallbackReason };
+  | { type: "gap"; gap: ComputerGap };
 
 const runOnDesktopWithRecord = async ({
   deps,
   options,
-  choice,
+  computer,
   outputSchema,
   budget,
 }: {
   deps: CustomerCompletionDeps;
   options: OwnedOptions;
-  choice: Extract<DesktopChoice, { type: "desktop" }>;
+  computer: MemberComputer;
   outputSchema: Readonly<Record<string, unknown>> | null;
   budget: ReturnType<typeof completionBudget>;
 }): Promise<RecordedAnswer> => {
   const { admission } = options;
   if (admission.userId === null) {
-    return { type: "fallback", reason: "no_acting_member" };
+    return gapAnswer({ type: "no_acting_member" });
   }
   const owner = {
     userId: admission.userId,
@@ -1016,14 +909,14 @@ const runOnDesktopWithRecord = async ({
   }
   const timeoutMs = Math.floor(budget.desktopDeadline - deps.now());
   if (timeoutMs <= 0 || !budget.canStartDesktop()) {
-    return { type: "fallback", reason: "desktop_refused" };
+    return gapAnswer({ type: "timed_out" });
   }
   const answered = await withTimeout(
     async (signal) =>
       await runOnDesktop({
         deps,
         owner,
-        choice,
+        computer,
         instructions: options.system ?? "",
         messages: completionMessages(options),
         outputSchema,
@@ -1040,23 +933,23 @@ const runOnDesktopWithRecord = async ({
       throw new CompletionCancelledError();
     }
     if (TimeoutError.is(error) && error.label === DESKTOP_DEADLINE_LABEL) {
-      return { type: "fallback", reason: "desktop_refused" };
+      return gapAnswer({ type: "timed_out" });
     }
     throw error;
   });
-  if (answered.type === "fallback") {
+  if (answered.type === "gap") {
     return answered;
   }
   options.analytics?.captureDesktopGeneration?.({
-    harness: choice.harness.id,
-    model: choice.model,
+    harness: computer.harness.id,
+    model: computer.model,
     latencyMs: answered.latencyMs,
   });
   return {
     type: "answer",
     result: {
       value: answered.text,
-      harness: choice.harness.id,
+      harness: computer.harness.id,
       runId: answered.runId,
     },
   };

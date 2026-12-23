@@ -98,6 +98,7 @@ export const createTableChart = ({
           completion: completionDeps(safeDb),
           decisionOptions: {
             orgAIConfig,
+            orgAIConfigStatus,
             abortSignal,
             usageMetering: { ...usageMetering, callId: Bun.randomUUIDv7() },
             generation: {

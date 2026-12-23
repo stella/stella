@@ -82,6 +82,7 @@ export const createSummarizeEmail = (completionDeps?: EmailCompletionDeps) =>
           organizationId,
           userId: user.id,
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           caching: resolveCaching({
             promptCachingEnabled,

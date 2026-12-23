@@ -152,6 +152,7 @@ export const createExtractLibraryTitlePage = (
                 admission,
                 task: "short-text",
                 orgAIConfig,
+                orgAIConfigStatus,
                 managedAIResidency,
                 organizationId,
                 tenantWorkspaceIds: [],

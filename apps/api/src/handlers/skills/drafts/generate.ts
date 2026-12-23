@@ -168,6 +168,7 @@ export const createGenerateSkillDraft = (
               task: "short-text",
               serviceTier: "flex",
               orgAIConfig,
+              orgAIConfigStatus,
               managedAIResidency,
               organizationId: session.activeOrganizationId,
               // Root-scoped handler: no workspace id is available here.

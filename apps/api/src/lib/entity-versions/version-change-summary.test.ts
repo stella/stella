@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import type { VersionSummaryCompletionDeps } from "@/api/lib/ai-change-summary";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { SafeId } from "@/api/lib/branded-types";
 import { summarizeVersionChange } from "@/api/lib/entity-versions/version-change-summary";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
@@ -31,6 +32,7 @@ const cloudCompletion = (
     },
     runBell: { listen: unused },
     readPolicy: async () => await Promise.resolve("off"),
+    readCloud: () => ({ type: "usable" }),
     generateObject: async () => await Promise.reject(fail()),
     now: () => 0,
     answerMs: 5000,
@@ -44,6 +46,7 @@ const summarize = async (fail: () => Error) =>
     currentText: "Term: 24 months.",
     feature: "entities.version_summary",
     orgAIConfig: null,
+    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
     managedAIResidency: "eu",
     organizationId: ORG,
     admission: asTestRaw({

@@ -121,6 +121,7 @@ export const createClauseVersionSummarize = (
           currentText: sources.currentText,
           feature: "clauses.version_summary",
           orgAIConfig,
+          orgAIConfigStatus,
           managedAIResidency,
           organizationId,
           safeDb,

@@ -257,6 +257,7 @@ export const createGetThreadRecap = (
                 messages: recapMessages,
                 organizationId: session.activeOrganizationId,
                 orgAIConfig,
+                orgAIConfigStatus,
                 managedAIResidency,
                 promptCachingEnabled,
                 threadId,

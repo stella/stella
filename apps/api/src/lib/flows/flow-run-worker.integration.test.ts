@@ -2959,6 +2959,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           },
           runBell,
           readPolicy: async () => await Promise.resolve("preferred" as const),
+          readCloud: () => ({ type: "usable" as const }),
           now: () => fixedTime.getTime(),
           answerMs: 5000,
           pollMs: 50,

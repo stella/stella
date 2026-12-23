@@ -22,7 +22,7 @@ import {
   isSpanReplacementBalanced,
   spliceSpanProposal,
 } from "@/api/handlers/chat/messages/revisions/span-proposal";
-import { resolveCaching } from "@/api/lib/ai-config";
+import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
@@ -45,6 +45,7 @@ import { resolveEffectiveChatModelSelection } from "@/api/lib/chat-model-selecti
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
+import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import {
   getTanStackTextModelInfoById,
@@ -91,12 +92,37 @@ const config = {
 type SpanGenerationOptions = Extract<
   Parameters<typeof generateTanStackObjectForTask<typeof outputSchema>>[0],
   { dataClass: "customer" }
->;
+> & { orgAIConfig: OrgAIConfig | null };
 
 type SpanEditCompletionDeps = (
   safeDb: SafeDb,
 ) => CustomerCompletionDeps &
   Partial<Pick<CustomerObjectDeps, "generateObject">>;
+
+type CloudModelInfoOptions = {
+  modelId: string | undefined;
+  orgAIConfig: OrgAIConfig | null;
+  organizationId: SafeId<"organization">;
+  modelTier: ModelDispatchAdmission["modelTier"];
+};
+
+/** The cloud model a rewrite is asked of: the thread's pick, or the chat's own. */
+const cloudModelInfo = ({
+  modelId,
+  orgAIConfig,
+  organizationId,
+  modelTier,
+}: CloudModelInfoOptions) =>
+  modelId === undefined
+    ? getTanStackTextModelInfoForTask("chat", orgAIConfig, {
+        dataClass: "customer",
+        organizationId,
+        modelTier,
+      })
+    : getTanStackTextModelInfoById(modelId, orgAIConfig, "chat", {
+        dataClass: "customer",
+        modelTier,
+      });
 
 /** The model that wrote a replacement: the member's computer's when it did. */
 const modelThatAnswered = (
@@ -191,19 +217,12 @@ export const createProposeMessageSpanEdit = ({
         orgAIConfig,
       });
       const admission = configuredModelAdmission({ modelAdmission });
-      const modelInfo =
-        selection.modelId === undefined
-          ? getTanStackTextModelInfoForTask("chat", orgAIConfig, {
-              dataClass: "customer",
-              organizationId,
-              modelTier: admission.modelTier,
-            })
-          : getTanStackTextModelInfoById(
-              selection.modelId,
-              orgAIConfig,
-              "chat",
-              { dataClass: "customer", modelTier: admission.modelTier },
-            );
+      const modelInfo = cloudModelInfo({
+        modelId: selection.modelId,
+        orgAIConfig,
+        organizationId,
+        modelTier: admission.modelTier,
+      });
       const analytics = createTanStackAIAnalyticsCallbacks({
         dataClass: "customer",
         usageMetering: {
@@ -262,14 +281,17 @@ export const createProposeMessageSpanEdit = ({
       const answered = yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            await generateCustomerObject(spanOptions, {
-              generateObject: async (cloud) =>
-                await generateObject({
-                  ...spanOptions,
-                  deadlineMs: cloud.deadlineMs,
-                }),
-              ...completionDeps(safeDb),
-            }),
+            await generateCustomerObject(
+              { ...spanOptions, orgAIConfigStatus },
+              {
+                generateObject: async (cloud) =>
+                  await generateObject({
+                    ...spanOptions,
+                    deadlineMs: cloud.deadlineMs,
+                  }),
+                ...completionDeps(safeDb),
+              },
+            ),
           catch: (cause) => {
             analytics.captureError(cause);
             return aiHandlerError(cause, {

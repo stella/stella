@@ -190,6 +190,7 @@ export const createRefineCaseLawSearch = (
                 task: "search-expand",
                 serviceTier: "standard",
                 orgAIConfig,
+                orgAIConfigStatus,
                 managedAIResidency,
                 organizationId,
                 tenantWorkspaceIds: [],

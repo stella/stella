@@ -21,6 +21,10 @@ import { isFieldPath } from "@stll/template-conditions";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import {
+  ORG_AI_CONFIG_STATUS,
+  type OrgAIConfigStatus,
+} from "@/api/lib/ai-config-loader-core";
+import {
   type CustomerCompletionDeps,
   type CustomerObjectDeps,
   generateCustomerObject,
@@ -119,6 +123,7 @@ export const suggestTemplateFields = async ({
   documentText,
   instructions,
   orgAIConfig,
+  orgAIConfigStatus = ORG_AI_CONFIG_STATUS.ok,
   managedAIResidency,
   organizationId,
   admission,
@@ -129,6 +134,8 @@ export const suggestTemplateFields = async ({
   documentText: string;
   instructions?: string | undefined;
   orgAIConfig: OrgAIConfig | null;
+  /** Omitted by a chat turn's tool: its turn was admitted with these settings. */
+  orgAIConfigStatus?: OrgAIConfigStatus | undefined;
   managedAIResidency: ManagedAIResidency;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
@@ -147,6 +154,7 @@ export const suggestTemplateFields = async ({
       dataClass: "customer",
       task: "short-text",
       orgAIConfig,
+      orgAIConfigStatus,
       managedAIResidency,
       organizationId,
       admission,

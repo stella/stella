@@ -1,0 +1,346 @@
+import { panic, Result } from "better-result";
+
+import type { ModelTask } from "@stll/ai-catalog";
+import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
+import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
+import { Temporal } from "@stll/time";
+
+import type { OrgAIConfig } from "@/api/lib/ai-config";
+import {
+  ORG_AI_CONFIG_STATUS,
+  type OrgAIConfigStatus,
+} from "@/api/lib/ai-config-loader-core";
+import type { AIDataClass } from "@/api/lib/chat/ai-data-policy";
+import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
+import {
+  MAX_OPEN_COMPLETIONS_PER_MEMBER,
+  type MemberRunner,
+  type RunOwner,
+} from "@/api/lib/desktop-runner/store";
+import type { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  ACTION_DESKTOP_PATHS,
+  type AIExecutionRecord,
+} from "@/api/lib/rate-limit/action-desktop-paths";
+import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
+import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
+
+/**
+ * What can run an AI action for this member now: their own computer, a cloud
+ * model, or nothing, with the reason. The one place that decides it: the
+ * member's computer goes first, and a cloud model stands behind it when the
+ * organization has a usable one.
+ */
+
+type FallbackReason = Extract<
+  AIExecutionRecord,
+  { target: "cloud" }
+>["fallbackReason"];
+
+type ReadyHarness = Extract<DesktopRunnerHarnessReport, { state: "ready" }>;
+
+/** The member's computer an action goes to, with the harness and model there. */
+export type MemberComputer = {
+  desktopId: string;
+  harness: ReadyHarness;
+  model: string;
+};
+
+/** Why the member's computer does not give an action its answer. */
+export type ComputerGap =
+  // The action is not one a computer runs, or not for this organization.
+  | { type: "no_desktop_path" }
+  | { type: "no_acting_member" }
+  | { type: "not_text" }
+  | { type: "organization_off" }
+  | { type: "policy_unreadable" }
+  // What the member's computers report now.
+  | { type: "computers_unreadable" }
+  | { type: "not_connected" }
+  | { type: "busy" }
+  | { type: "needs_login" }
+  | { type: "limited"; resetsAt: string | null }
+  | { type: "harness_unavailable" }
+  // How a run asked of the computer ended. What it reported may be old by
+  // then: a closed laptop reads as connected until its lease ends.
+  | { type: "went_away" }
+  | { type: "not_reached" }
+  | { type: "lost" }
+  | { type: "failed" }
+  | { type: "too_large" }
+  | { type: "timed_out" }
+  | { type: "invalid_answer" };
+
+/** The reason a cloud answer's record keeps for each gap. */
+const RECORDED_REASON = {
+  no_desktop_path: "no_desktop_path",
+  no_acting_member: "no_acting_member",
+  not_text: "harness_unavailable",
+  organization_off: "organization_disallows",
+  policy_unreadable: "organization_disallows",
+  computers_unreadable: "desktop_not_connected",
+  not_connected: "desktop_not_connected",
+  busy: "desktop_busy",
+  needs_login: "harness_unavailable",
+  limited: "harness_limited",
+  harness_unavailable: "harness_unavailable",
+  went_away: "desktop_not_connected",
+  not_reached: "desktop_refused",
+  lost: "desktop_refused",
+  failed: "desktop_refused",
+  too_large: "desktop_refused",
+  timed_out: "desktop_refused",
+  invalid_answer: "invalid_result",
+} as const satisfies Record<ComputerGap["type"], FallbackReason>;
+
+export const recordedReason = (gap: ComputerGap): FallbackReason =>
+  RECORDED_REASON[gap.type];
+
+/** Whether the member's computer takes an action, before any cloud is asked. */
+export type ComputerSide =
+  | { type: "computer"; computer: MemberComputer }
+  | { type: "gap"; gap: ComputerGap };
+
+/** Whether a cloud model can answer the action. */
+export type CloudSide =
+  | { type: "usable" }
+  /** No cloud model is usable; the member's computer may still answer. */
+  | { type: "no_model"; refusal: HandlerError }
+  /** The member may start no AI work, or the config is unreadable: nothing runs. */
+  | { type: "barred"; refusal: HandlerError };
+
+export type ActionPlace =
+  | { type: "computer"; computer: MemberComputer }
+  | { type: "cloud"; gap: ComputerGap }
+  | {
+      type: "none";
+      reason: ComputerGap | { type: "barred" };
+      refusal: HandlerError;
+    };
+
+export type PlaceWithoutComputer = Exclude<ActionPlace, { type: "computer" }>;
+
+/** Where an action goes that the member's computer does not answer. */
+export const placeWithoutComputer = (
+  gap: ComputerGap,
+  cloud: CloudSide,
+): PlaceWithoutComputer => {
+  switch (cloud.type) {
+    case "usable":
+      return { type: "cloud", gap };
+    case "no_model":
+      return { type: "none", reason: gap, refusal: cloud.refusal };
+    case "barred":
+      return {
+        type: "none",
+        reason: { type: "barred" },
+        refusal: cloud.refusal,
+      };
+    default:
+      cloud satisfies never;
+      return panic("Unknown cloud side");
+  }
+};
+
+type DecideActionPlaceOptions = {
+  cloud: CloudSide;
+  /** Read only for a member who may start AI work. */
+  readComputer: () => Promise<ComputerSide>;
+};
+
+/** The decision: the computer when it takes the action, else the cloud, else nothing. */
+export const decideActionPlace = async ({
+  cloud,
+  readComputer,
+}: DecideActionPlaceOptions): Promise<ActionPlace> => {
+  if (cloud.type === "barred") {
+    return {
+      type: "none",
+      reason: { type: "barred" },
+      refusal: cloud.refusal,
+    };
+  }
+  const computer = await readComputer();
+  return computer.type === "computer"
+    ? computer
+    : placeWithoutComputer(computer.gap, cloud);
+};
+
+type CloudSideOptions = {
+  /** Beside `orgAIConfig`: whether the organization's cloud models may answer. */
+  orgAIConfigStatus: OrgAIConfigStatus;
+  orgAIConfig: OrgAIConfig | null;
+  dataClass: AIDataClass;
+  task: ModelTask;
+  /** The model the member picked, which runs whatever the task's role is set to. */
+  modelId?: string | undefined;
+};
+
+/** The cloud side, from the one check of a usable model. */
+export const readCloudSide = ({
+  orgAIConfigStatus,
+  orgAIConfig,
+  dataClass,
+  task,
+  modelId,
+}: CloudSideOptions): CloudSide => {
+  const checked = requireTanStackAIAvailableForTask({
+    configStatus: orgAIConfigStatus,
+    orgConfig: orgAIConfig,
+    dataClass,
+    task,
+  });
+  if (Result.isOk(checked)) {
+    return { type: "usable" };
+  }
+  const refusal = checked.error;
+  switch (orgAIConfigStatus) {
+    case ORG_AI_CONFIG_STATUS.ok:
+      return orgAIConfig !== null && modelId !== undefined
+        ? { type: "usable" }
+        : { type: "no_model", refusal };
+    case ORG_AI_CONFIG_STATUS.ownKeyRequired:
+      return { type: "no_model", refusal };
+    case ORG_AI_CONFIG_STATUS.unreadable:
+    case ORG_AI_CONFIG_STATUS.memberAssignmentRequired:
+      return { type: "barred", refusal };
+    default:
+      orgAIConfigStatus satisfies never;
+      return panic("Unknown organization AI config status");
+  }
+};
+
+const gapSide = (gap: ComputerGap): ComputerSide => ({ type: "gap", gap });
+
+/**
+ * Automatic background completions stay locked to harnesses with native
+ * structured-output enforcement.
+ */
+const COMPLETION_HARNESSES = ["codex", "claude-code"] as const;
+
+const earlier = (left: string | null, right: string) =>
+  left !== null &&
+  Temporal.Instant.compare(
+    Temporal.Instant.from(left),
+    Temporal.Instant.from(right),
+  ) <= 0
+    ? left
+    : right;
+
+/** Why no computer of any member takes this action, or null when one may. */
+export const standingGap = ({
+  actionKind,
+  userId,
+}: {
+  actionKind: ActionKind;
+  userId: RunOwner["userId"] | null;
+}): ComputerGap | null => {
+  if (ACTION_DESKTOP_PATHS[actionKind].mode !== "completion") {
+    return { type: "no_desktop_path" };
+  }
+  return userId === null ? { type: "no_acting_member" } : null;
+};
+
+/**
+ * Whether the member's computers take a completion, from what they report
+ * now. The newest connected computer goes first, and on it the harnesses in
+ * the contract's order; a harness must be ready, take completions and offer a
+ * model (its default one is asked for).
+ */
+export const chooseComputer = ({
+  runners,
+  openCompletions,
+}: {
+  runners: readonly MemberRunner[];
+  openCompletions: number;
+}): ComputerSide => {
+  const connected = runners.filter((runner) => runner.connected);
+  if (connected.length === 0) {
+    return gapSide({ type: "not_connected" });
+  }
+  if (openCompletions >= MAX_OPEN_COMPLETIONS_PER_MEMBER) {
+    return gapSide({ type: "busy" });
+  }
+  let resetsAt: string | null = null;
+  let needsLogin = false;
+  for (const runner of connected) {
+    for (const id of COMPLETION_HARNESSES) {
+      const report = runner.harnesses.find((harness) => harness.id === id);
+      if (report?.state === "limit_until") {
+        resetsAt = earlier(resetsAt, report.resetsAt);
+      }
+      if (report?.state === "needs_login") {
+        needsLogin = true;
+      }
+      if (
+        report?.state !== "ready" ||
+        !report.capabilities.includes("completion")
+      ) {
+        continue;
+      }
+      const model =
+        report.models.find(({ isDefault }) => isDefault === true) ??
+        report.models.at(0);
+      if (model !== undefined) {
+        return {
+          type: "computer",
+          computer: {
+            desktopId: runner.desktopId,
+            harness: report,
+            model: model.id,
+          },
+        };
+      }
+    }
+  }
+  if (resetsAt !== null) {
+    return gapSide({ type: "limited", resetsAt });
+  }
+  return gapSide({
+    type: needsLogin ? "needs_login" : "harness_unavailable",
+  });
+};
+
+/** The organization's stored policy, or that it could not be read. */
+export type PolicyRead = DesktopAIActionPolicy | "unreadable";
+
+export type ComputerSideDeps = {
+  control: Pick<
+    DesktopRunnerControl,
+    "readMemberRunners" | "countOpenCompletionRuns"
+  >;
+  readPolicy: (
+    organizationId: RunOwner["organizationId"],
+  ) => Promise<PolicyRead>;
+};
+
+/** The computer side for one member of one organization, read now. */
+export const readComputerSide = async (
+  deps: ComputerSideDeps,
+  owner: RunOwner,
+): Promise<ComputerSide> => {
+  const policy = await deps.readPolicy(owner.organizationId);
+  switch (policy) {
+    case "unreadable":
+      return gapSide({ type: "policy_unreadable" });
+    case "off":
+      return gapSide({ type: "organization_off" });
+    case "preferred":
+      break;
+    default:
+      policy satisfies never;
+      return panic("Unknown desktop AI action policy");
+  }
+  const [runners, open] = await Promise.all([
+    deps.control.readMemberRunners({ owner }),
+    deps.control.countOpenCompletionRuns({ owner }),
+  ]);
+  // The computers or their load cannot be read: no computer is relied on.
+  if (runners.isErr() || open.isErr()) {
+    return gapSide({ type: "computers_unreadable" });
+  }
+  return chooseComputer({
+    runners: runners.value,
+    openCompletions: open.value,
+  });
+};

@@ -13,6 +13,7 @@ import type {
 } from "@stll/api-contract/table-chart";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import {
   createCompletionSession,
   type CustomerCompletionDeps,
@@ -81,6 +82,7 @@ type TableChartDecisionOptions = Pick<
   Parameters<typeof decideMany>[0],
   "orgAIConfig" | "abortSignal" | "usageMetering"
 > & {
+  orgAIConfigStatus: OrgAIConfigStatus;
   /** The org generative fallback; customer tables never leave admission. */
   generation: WithoutCompletion<
     Extract<DecisionGenerationOptions, { dataClass: "customer" }>
@@ -146,13 +148,14 @@ export const planTableChart = async ({
   };
   // One request: its chunks keep the place the first one picks.
   const session = createCompletionSession();
+  const { generation, orgAIConfigStatus, ...callOptions } = decisionOptions;
   const asked = await Result.tryPromise({
     try: async () =>
       await decide({
-        ...decisionOptions,
+        ...callOptions,
         generation: {
-          ...decisionOptions.generation,
-          completion: { ...completion, session },
+          ...generation,
+          completion: { ...completion, orgAIConfigStatus, session },
         },
         id: "chat.table-chart",
         dataClass: "customer",

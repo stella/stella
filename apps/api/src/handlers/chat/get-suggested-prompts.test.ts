@@ -298,6 +298,7 @@ const generateFrom = async (model: ResolvedTanStackTextModel) =>
       dataClass: "customer",
       managedAIResidency: "eu",
       orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       organizationId: SUGGESTIONS_ORGANIZATION,
       resolveTextModel: () => model,
       serviceTier: "standard",
