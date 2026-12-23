@@ -220,7 +220,7 @@
     "apps/web/src/routes/knowledge/-components/template-wizard.tsx": 1,
     "apps/web/src/routes/onboarding/-components/catalogue-stack-preview.tsx": 1,
     "apps/web/src/routes/onboarding/-components/clipboard-workflow-preview.tsx": 2,
-    "apps/web/src/routes/onboarding/-components/onboarding-layout.pending.tsx": 4,
+    "apps/web/src/routes/onboarding/-components/onboarding-layout.pending.tsx": 3,
     "apps/web/src/routes/onboarding/-components/sidebar-preview.tsx": 1,
     "apps/web/src/routes/tools/-components/public-tools-featured-previews.pending.tsx": 1,
     "apps/web/src/routes/tools/-components/public-tools-featured.pending.tsx": 1,

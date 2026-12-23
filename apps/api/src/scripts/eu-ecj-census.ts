@@ -111,7 +111,7 @@ const sparqlChunk = Math.min(
 const publisherGate = registerSharedPublisherGate();
 
 await runScriptWithErrorOutput(async () => {
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const { ingestionDb } = await openCaseLawReadOnlySession({ reads: "paged" });
 
   const source = (
     await ingestionDb((tx) =>

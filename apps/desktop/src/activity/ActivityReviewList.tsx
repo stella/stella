@@ -100,7 +100,34 @@ export const reviewDayLine = (
     dayEntries: session.elsewhere.dayEntries,
   });
 
-/** The day reconciled with the timesheet, on one line under the job. */
+/** The recorded day as one bar: what is entered, what is left, and what was
+ * skipped. The figures beside it say the same, so it stays decorative. */
+const DayBar = ({ line }: { line: DayLine }) => {
+  if (line.recordedMs === 0) {
+    return null;
+  }
+  const share = (durationMs: number) =>
+    `${String((durationMs / line.recordedMs) * 100)}%`;
+  return (
+    <div
+      aria-hidden="true"
+      className="bg-muted flex h-1.5 gap-px overflow-hidden rounded-full"
+      data-activity-day-bar=""
+    >
+      <span
+        className="bg-foreground"
+        style={{ width: share(line.recordedMs - line.unassignedMs) }}
+      />
+      <span
+        className="bg-(--option-blue)"
+        style={{ width: share(line.unassignedMs - line.skippedMs) }}
+      />
+    </div>
+  );
+};
+
+/** What is left of the day to enter, large; under it the day's split and
+ * what the timesheet holds. A part with nothing in it is left out. */
 const DayLineSummary = ({
   line,
   onRetry,
@@ -110,12 +137,12 @@ const DayLineSummary = ({
 }) => {
   const t = useTranslations("activity");
   const duration = useDurationLabel();
+  const { timesheet } = line;
   // A part with no time says so in minutes, never "under a minute".
   const amount = (durationMs: number) =>
     durationMs === 0
       ? t("durationMinutes", { minutes: 0 })
       : duration(durationMs);
-  const { timesheet } = line;
   const fromTimesheet = (
     minutes: (read: Extract<DayLineTimesheet, { type: "ready" }>) => number,
   ) => {
@@ -131,7 +158,7 @@ const DayLineSummary = ({
         return panic("Unknown day line timesheet");
     }
   };
-  const unassigned = amount(line.unassignedMs);
+  const leftMs = line.unassignedMs - line.skippedMs;
   const parts = [
     {
       key: "recorded",
@@ -144,54 +171,70 @@ const DayLineSummary = ({
       }),
     },
     {
-      key: "unassigned",
-      text:
-        line.skippedMs === 0
-          ? t("dayLine.unassigned", { duration: unassigned })
-          : t("dayLine.unassignedWithSkipped", {
-              duration: unassigned,
-              skipped: amount(line.skippedMs),
-            }),
-    },
-    {
-      key: "missing",
-      text: t("dayLine.missing", {
-        duration:
-          line.missingMs === null
-            ? t("dayLine.unknown")
-            : amount(line.missingMs),
-      }),
-    },
-    {
       key: "billed",
       text: t("dayLine.billed", {
         duration: fromTimesheet(({ billedMinutes }) => billedMinutes),
       }),
     },
-  ] as const;
+    ...(line.skippedMs === 0
+      ? []
+      : [
+          {
+            key: "skipped",
+            text: t("dayLine.skipped", { duration: amount(line.skippedMs) }),
+          },
+        ]),
+    ...(line.missingMs === 0
+      ? []
+      : [
+          {
+            key: "missing",
+            text: t("dayLine.missing", {
+              duration:
+                line.missingMs === null
+                  ? t("dayLine.unknown")
+                  : amount(line.missingMs),
+            }),
+          },
+        ]),
+  ];
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <ul
-        aria-busy={timesheet.type === "loading"}
-        aria-label={t("dayLine.label")}
-        className="text-muted-foreground flex flex-wrap gap-x-1.5 gap-y-0.5 text-xs tabular-nums"
-        data-activity-day-line=""
-      >
-        {parts.map(({ key, text }) => (
-          <li
-            className="not-first:before:me-1.5 not-first:before:content-['·'_/_'']"
-            data-part={key}
-            key={key}
-          >
-            {text}
-          </li>
-        ))}
-      </ul>
-      {timesheet.type === "failed" ? (
-        <Button onClick={onRetry} size="xs" variant="link">
-          {t("retry")}
-        </Button>
-      ) : null}
+    <div className="flex flex-col gap-2.5">
+      {line.recordedMs === 0 ? null : (
+        <p
+          className="flex items-baseline gap-2 tabular-nums"
+          data-activity-day-left=""
+        >
+          <span className="text-3xl font-light tracking-tight">
+            {leftMs === 0 ? t("dayLine.nothingLeft") : amount(leftMs)}
+          </span>
+          {leftMs === 0 ? null : (
+            <span className="text-muted-foreground text-sm">
+              {t("dayLine.left")}
+            </span>
+          )}
+        </p>
+      )}
+      <DayBar line={line} />
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <ul
+          aria-busy={timesheet.type === "loading"}
+          aria-label={t("dayLine.label")}
+          className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-0.5 text-xs tabular-nums"
+          data-activity-day-line=""
+        >
+          {parts.map(({ key, text }) => (
+            <li data-part={key} key={key}>
+              {text}
+            </li>
+          ))}
+        </ul>
+        {timesheet.type === "failed" ? (
+          <Button onClick={onRetry} size="xs" variant="link">
+            {t("retry")}
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 };
@@ -262,8 +305,8 @@ type ActivityReviewHeaderProps = {
 };
 
 /**
- * The window's header: whether Activity records now, the day and how to see
- * it, what the window is for, and how much of the day is left to review.
+ * The window's header: the day, whether Activity records now, how much of
+ * the day is left to enter, and how to see it.
  * It stays in view while the list scrolls.
  */
 export const ActivityReviewHeader = ({
@@ -284,34 +327,12 @@ export const ActivityReviewHeader = ({
     month: "long",
   });
   return (
-    <header className="bg-background sticky top-0 z-10 flex flex-col gap-3 pt-1 pb-3">
+    <header className="bg-background sticky top-0 z-10 flex flex-col gap-4 pt-1 pb-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="me-auto text-lg font-semibold">{t("title")}</h1>
-        <RecordingState snapshot={snapshot} />
-        {snapshot.recordingStatus === "off" &&
-        snapshot.stoppedReason === null ? (
-          <Button
-            onClick={() => onRecordingChange({ status: "recording" })}
-            size="sm"
-            variant="outline"
-          >
-            {t("welcomeStart")}
-          </Button>
-        ) : (
-          <ActivityRecordingControl
-            onChange={onRecordingChange}
-            state={snapshot}
-          />
-        )}
-        <div className="flex items-center">
-          <PrivacyButton />
-          <Button onClick={onOpenSettings} size="sm" variant="ghost">
-            {t("settings")}
-          </Button>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <nav aria-label={t("dayNavigation")} className="flex items-center">
+        <nav
+          aria-label={t("dayNavigation")}
+          className="-ms-2 me-auto flex items-center"
+        >
           <Button
             aria-label={t("previousDay")}
             disabled={
@@ -326,13 +347,13 @@ export const ActivityReviewHeader = ({
           >
             <ChevronLeftIcon aria-hidden="true" className="rtl:rotate-180" />
           </Button>
-          <h2 className="px-1 text-sm font-medium">
+          <h1 className="px-1 text-base font-semibold">
             {today
               ? t("review.todayDate", { date: dayLabel })
               : format.dateTime(calendarDate(snapshot.date), {
                   dateStyle: "full",
                 })}
-          </h2>
+          </h1>
           <Button
             aria-label={t("nextDay")}
             disabled={
@@ -359,6 +380,35 @@ export const ActivityReviewHeader = ({
             </Button>
           )}
         </nav>
+        <RecordingState snapshot={snapshot} />
+        {snapshot.recordingStatus === "off" &&
+        snapshot.stoppedReason === null ? (
+          <Button
+            onClick={() => onRecordingChange({ status: "recording" })}
+            size="sm"
+            variant="outline"
+          >
+            {t("welcomeStart")}
+          </Button>
+        ) : (
+          <ActivityRecordingControl
+            onChange={onRecordingChange}
+            state={snapshot}
+          />
+        )}
+        <div className="flex items-center">
+          <PrivacyButton />
+          <Button onClick={onOpenSettings} size="sm" variant="ghost">
+            {t("settings")}
+          </Button>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+        <div className="min-w-64 flex-1">
+          {line === null ? null : (
+            <DayLineSummary line={line.line} onRetry={line.onRetry} />
+          )}
+        </div>
         <ToggleGroup<ActivityWindowView>
           aria-label={t("review.viewLabel")}
           className="ms-auto"
@@ -377,12 +427,6 @@ export const ActivityReviewHeader = ({
             {t("review.viewCalendar")}
           </ToggleGroupItem>
         </ToggleGroup>
-      </div>
-      <div className="flex flex-col gap-0.5">
-        <p className="text-sm">{t("review.job")}</p>
-        {line === null ? null : (
-          <DayLineSummary line={line.line} onRetry={line.onRetry} />
-        )}
       </div>
     </header>
   );

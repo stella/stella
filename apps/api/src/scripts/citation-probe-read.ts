@@ -59,7 +59,9 @@ export const readCitationProbeRows = async (
   if (ids.length === 0) {
     return [];
   }
-  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const { ingestionDb } = await openCaseLawReadOnlySession({
+    reads: "interactive",
+  });
   return await ingestionDb(
     async (tx) =>
       await tx

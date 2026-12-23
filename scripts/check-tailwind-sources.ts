@@ -13,8 +13,12 @@
 // `tailwindcss` or `@stll/ui`. Every such package reachable from an app's
 // dependencies, following only through class-shipping packages, needs an
 // `@source` whose path lies inside the package.
+//
+// A stylesheet that turns detection off (`source(none)`) and names its sources
+// file by file belongs to a page drawn from exactly those files, not to the
+// app, so the app's dependencies are not its own.
 
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -117,6 +121,33 @@ export const readSourceRoots = (entryFile: string, css: string): string[] =>
       );
     });
 
+const isFile = (file: string): boolean =>
+  statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+
+/** Whether the stylesheet lists the very files its page is drawn from. */
+const namesEveryFile = (entryFile: string, css: string): boolean => {
+  const statements = css
+    .replaceAll(/\/\*[\s\S]*?\*\//gu, "")
+    .split(";")
+    .map((statement) => statement.trim());
+  const sources = statements.filter((statement) =>
+    statement.startsWith("@source"),
+  );
+  return (
+    statements.some((statement) =>
+      /^@import\s+["']tailwindcss["']\s+source\(none\)$/u.test(statement),
+    ) &&
+    sources.length > 0 &&
+    sources.every((source) => {
+      const file = /^@source\s+["']([^"']+)["']$/u.exec(source)?.[1];
+      return (
+        file !== undefined &&
+        isFile(path.resolve(path.dirname(entryFile), file))
+      );
+    })
+  );
+};
+
 /** Class-shipping packages the app renders, by name and real directory. */
 const classShippingPackages = (
   appDir: string,
@@ -148,14 +179,15 @@ export const findUnscannedClassPackages = (
   entryFile: string,
   root: string,
 ): TailwindSourceFinding[] => {
+  const css = readFileSync(entryFile, "utf-8");
+  if (namesEveryFile(entryFile, css)) {
+    return [];
+  }
   let appDir = path.dirname(entryFile);
   while (!existsSync(path.join(appDir, "package.json"))) {
     appDir = path.dirname(appDir);
   }
-  const sourceRoots = readSourceRoots(
-    entryFile,
-    readFileSync(entryFile, "utf-8"),
-  );
+  const sourceRoots = readSourceRoots(entryFile, css);
   const entry = repoRelativePath(root, entryFile);
   return [...classShippingPackages(appDir, root)]
     .filter(

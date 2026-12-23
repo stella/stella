@@ -197,7 +197,7 @@ await runScriptWithErrorOutput(async () => {
       "An index rebuild is running, so the load did not start. Run the part again once db:drain-pending-online --maintenance-unit=space-reclaim has stopped.",
     );
   }
-  const reads = await openCaseLawReadOnlySession();
+  const reads = await openCaseLawReadOnlySession({ reads: "self-governed" });
   const s3 = s3BulkPartObjects({
     bucket,
     extractPrefix,

@@ -8,13 +8,15 @@ import type { CitationRun } from "./citation-text";
 import { formatCitation } from "./format-citation";
 import { formatNationalDecision } from "./national-decision";
 import type { DecisionCitationInput } from "./national-decision";
-import { formatNationalStatute } from "./national-statute";
+import { formatNationalStatute, gazetteCountryOf } from "./national-statute";
 
 /** A decision or an act as its reader holds it, with the place quoted. */
 export type PrimarySource =
   | ({ type: "decision" } & DecisionCitationInput)
   | ({
       type: "statute";
+      /** The publisher's kind of act, in its own language. */
+      documentType: string | null;
       /** The provision a quotation sits in; null outside any provision. */
       provision: string | null;
       /** The day the consolidation quoted came into force, ISO 8601. */
@@ -71,8 +73,6 @@ const citedOf = (source: PrimarySource): Cited => {
   };
 };
 
-const CZECH_AND_SLOVAK = new Set(["CZ", "CZE", "SK", "SVK"]);
-
 /** The text of `source` in `style` itself; null where the style lacks one. */
 const styledText = (
   source: PrimarySource,
@@ -80,14 +80,17 @@ const styledText = (
   style: ReleasedCitationStyleId,
 ): PrimaryCitation | null => {
   const country = source.country.toUpperCase();
-  if (style === "cz") {
-    if (!CZECH_AND_SLOVAK.has(country)) {
+  if (gazetteCountryOf(country) !== null) {
+    if (source.type === "statute") {
+      // An act goes by its own country's form, whatever the style.
       return null;
     }
-    if (source.type === "decision") {
+    if (style === "cz") {
       // The national form of these courts is the Czech one.
       return national;
     }
+  } else if (style === "cz") {
+    return null;
   }
   if (source.type === "statute" && country === "EU") {
     // The words around an act of the Union are those of its text's language,

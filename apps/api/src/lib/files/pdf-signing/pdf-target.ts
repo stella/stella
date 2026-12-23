@@ -129,9 +129,12 @@ export const readVersionPdfSigningTarget = async ({
   propertyId,
   tx,
   workspaceId,
-}: VersionPropertyTarget): Promise<PdfSigningTarget | null> => {
+}: VersionPropertyTarget): Promise<{
+  fieldId: SafeId<"field">;
+  target: PdfSigningTarget;
+} | null> => {
   const rows = await tx
-    .select({ content: fields.content })
+    .select({ content: fields.content, fieldId: fields.id })
     .from(fields)
     .innerJoin(entityVersions, eq(entityVersions.id, fields.entityVersionId))
     .where(
@@ -145,7 +148,9 @@ export const readVersionPdfSigningTarget = async ({
     .limit(1);
 
   const row = rows.at(0);
-  return row ? asSignablePdfContent(row.content) : null;
+  return row
+    ? { fieldId: row.fieldId, target: asSignablePdfContent(row.content) }
+    : null;
 };
 
 type PdfSigningFileDescriptorOptions = {

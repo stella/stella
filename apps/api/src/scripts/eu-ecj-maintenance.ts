@@ -404,6 +404,7 @@ const readEuSource = async (ingestionDb: CaseLawScriptHandles["ingestionDb"]) =>
 
 const openReadOnlyHandles = async (signal: AbortSignal) =>
   await openCaseLawReadOnlySession({
+    reads: "self-governed",
     boundedRead: {
       signal,
       laneWaitMs: QUERY_TIMEOUT_MS,

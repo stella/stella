@@ -4880,6 +4880,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-service-management",
+ "objc2-uniform-type-identifiers",
  "objc2-user-notifications",
  "objc2-web-kit",
  "tauri",

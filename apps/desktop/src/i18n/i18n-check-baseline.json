@@ -35,7 +35,7 @@
     "dialog.cancel",
     "dialog.close",
     "dialog.handoffWindowTitle",
-    "dialog.pdfSignMatter",
+    "dialog.pdfSignDetails",
     "dialog.pdfSignRetry",
     "dictation.destination.cloud",
     "dictation.destination.local",
@@ -57,6 +57,7 @@
     "localSkills.notice.unreadable",
     "localSkills.remove",
     "notification.revisionCreatedTitle",
+    "onboarding.activitySetup.screens.details",
     "onboarding.connectConnected",
     "onboarding.connectNotConnected",
     "onboarding.connectSignIn",
@@ -271,8 +272,8 @@
     "dialog.pdfSignAppearance": [
       "fr"
     ],
-    "dialog.pdfSignDocument": [
-      "fr"
+    "dialog.pdfSignDetails": [
+      "de"
     ],
     "dialog.pdfSignInvisible": [
       "es",
@@ -378,8 +379,13 @@
       "pt-BR",
       "sk"
     ],
-    "onboarding.dictationSetup.words.examplesLabel": [
-      "es"
+    "onboarding.scenes.sidebar.chat": [
+      "cs",
+      "de",
+      "es",
+      "it",
+      "pt-BR",
+      "sk"
     ],
     "settings.account": [
       "it"

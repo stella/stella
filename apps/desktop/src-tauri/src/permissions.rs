@@ -106,6 +106,8 @@ pub fn needed_permissions(gates: &FeatureGates) -> Vec<Permission> {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionRow {
+  /// The system's own icon, as a data URL.
+  pub icon: Option<String>,
   pub permission: Permission,
   pub status: PermissionStatus,
 }
@@ -135,6 +137,7 @@ pub fn snapshot(app: &AppHandle) -> PermissionsSnapshot {
     rows: needed
       .into_iter()
       .map(|permission| PermissionRow {
+        icon: crate::permission_icons::icon(permission),
         permission,
         status: status(app, permission),
       })
@@ -476,12 +479,17 @@ mod tests {
   #[test]
   fn statuses_serialize_as_the_names_the_windows_switch_on() {
     let row = PermissionRow {
+      icon: None,
       permission: Permission::OpenAtLogin,
       status: PermissionStatus::NotDetermined,
     };
     assert_eq!(
       serde_json::to_value(row).unwrap(),
-      serde_json::json!({ "permission": "openAtLogin", "status": "notDetermined" })
+      serde_json::json!({
+        "icon": null,
+        "permission": "openAtLogin",
+        "status": "notDetermined",
+      })
     );
   }
 }

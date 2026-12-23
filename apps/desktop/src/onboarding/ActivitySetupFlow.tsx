@@ -4,10 +4,6 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-
-import { aiDraftsChoice } from "../activity/billing-draft-logic";
-import type { BillingDraftSettingsControl } from "../activity/billing-draft-settings";
 import type { Permission } from "../shared/permissions";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import {
@@ -23,7 +19,7 @@ import type {
 import { ActivitySetupScreenBody } from "./ActivitySetupScreens";
 import { moveFrom, shownScreen } from "./setup-screens";
 import { Unread } from "./SetupScreenParts";
-import type { ScreenProgress } from "./StepFooter";
+import type { ScreenProgress, StepAction } from "./StepFooter";
 import type { ActivitySetupControls } from "./use-activity-setup";
 
 /** The step's own actions, for the footer the step draws them in. */
@@ -33,16 +29,16 @@ type ActivitySetupActions = {
   backDisabledReason: string | undefined;
   /** Whether recording has started, paused or not. */
   recording: boolean;
-  primary: ReactNode;
+  /** None until the state is read. */
+  primary: StepAction | null;
   /** Where the screen on view is among the screens; none before they
    *  load. */
   screens: ScreenProgress | undefined;
-  secondary: ReactNode;
+  secondary: StepAction | null;
 };
 
 type ActivitySetupFlowProps = {
   controls: ActivitySetupControls;
-  drafts: BillingDraftSettingsControl;
   /** What leaving forward is called: Continue in the tour, Done after it. */
   finishLabel: string;
   /** Names the screens, such as "Activity". */
@@ -63,15 +59,14 @@ type ActivitySetupFlowProps = {
 
 /**
  * Activity set up one choice per screen, as Dictation is: what it records
- * and starting it, window details with the access a Mac needs for them,
- * calls, and consent to stella AI drafts. Each screen writes what Settings →
- * Activity reads the moment it changes, so leaving at any screen keeps what
- * was chosen and the rest keeps its default. The details screen continues
- * only once one of its answers is picked.
+ * and starting it, then window details with the access a Mac needs for them.
+ * Each screen writes what Settings → Activity reads the moment it changes, so
+ * leaving at any screen keeps what was chosen and the rest keeps its default.
+ * The details screen continues only once one of its answers is picked, or
+ * without one after a choice could not be saved.
  */
 export const ActivitySetupFlow = ({
   controls,
-  drafts,
   finishLabel,
   label,
   onLeaveBack,
@@ -94,7 +89,7 @@ export const ActivitySetupFlow = ({
   if (snapshot === null) {
     return (
       <>
-        <h1 className="text-xl font-semibold">{label}</h1>
+        <h1 className="text-3xl font-light tracking-tight">{label}</h1>
         {controls.unread ? (
           <div className="mt-4">
             <Unread onReload={controls.reload} />
@@ -106,20 +101,13 @@ export const ActivitySetupFlow = ({
           primary: null,
           recording: false,
           screens: undefined,
-          secondary: (
-            <Button onClick={onLeaveForward} variant="ghost">
-              {skipLabel}
-            </Button>
-          ),
+          secondary: { label: skipLabel, onAct: onLeaveForward },
         })}
       </>
     );
   }
 
-  const screens = activitySetupScreens({
-    aiDrafts: aiDraftsChoice(drafts.settings),
-    detailsAccess: snapshot.detailsAccess,
-  });
+  const screens = activitySetupScreens(snapshot.detailsAccess);
   const screen = shownScreen({
     order: ACTIVITY_SETUP_SCREENS,
     screen: requested,
@@ -184,22 +172,15 @@ export const ActivitySetupFlow = ({
 
   const secondary = (() => {
     if (!recording) {
-      return (
-        <Button
-          disabled={busy}
-          disabledReason={starting}
-          onClick={onLeaveForward}
-          variant="ghost"
-        >
-          {skipLabel}
-        </Button>
-      );
+      return { label: skipLabel, onAct: onLeaveForward, waitingFor: starting };
     }
-    return last ? null : (
-      <Button onClick={onLeaveForward} variant="ghost">
-        {t("skipRest")}
-      </Button>
-    );
+    if (!last) {
+      return { label: t("skipRest"), onAct: onLeaveForward };
+    }
+    // A choice that cannot be saved must not hold the setup up.
+    return awaitingDetails && controls.failed
+      ? { label: skipLabel, onAct: onLeaveForward }
+      : null;
   })();
 
   return (
@@ -212,7 +193,6 @@ export const ActivitySetupFlow = ({
         <ActivitySetupScreenBody
           controls={controls}
           detailsAnswer={detailsAnswer}
-          drafts={drafts}
           onDetailsAnswer={() => {
             setDetailsAnswer("answered");
           }}
@@ -244,20 +224,15 @@ export const ActivitySetupFlow = ({
             : () => {
                 go("back");
               },
-        primary: (
-          <Button
-            disabled={busy || awaitingDetails}
-            disabledReason={
-              starting ??
-              (awaitingDetails ? t("activitySetup.details.choose") : undefined)
-            }
-            onClick={() => {
-              void onContinue();
-            }}
-          >
-            {primaryLabel}
-          </Button>
-        ),
+        primary: {
+          label: primaryLabel,
+          onAct: () => {
+            void onContinue();
+          },
+          waitingFor:
+            starting ??
+            (awaitingDetails ? t("activitySetup.details.choose") : undefined),
+        },
         recording,
         screens: {
           label,

@@ -124,7 +124,7 @@ await runScriptWithErrorOutput(async () => {
 
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   const config = schedulerBackfillConfig();
-  const reads = await openCaseLawReadOnlySession();
+  const reads = await openCaseLawReadOnlySession({ reads: "self-governed" });
   const readVerdict = createDatabaseLoadVerdictReader({
     db: { transaction: async (work) => await reads.ingestionDb(work) },
     tableName: "case_law_decisions",

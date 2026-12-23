@@ -4640,19 +4640,20 @@ test("with every row skipped, the review is not caught up and its totals count w
   }
   await expect(page.getByText(review.caughtUpTitle)).toHaveCount(0);
   await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
-  await expect(
-    page.locator('[data-activity-day-line] [data-part="unassigned"]'),
-  ).toHaveText(
-    filled(enMessages.activity.dayLine.unassignedWithSkipped, {
-      duration: "45 min",
-      skipped: "45 min",
-    }),
+  await expect(dayLeft(page)).toHaveText(
+    enMessages.activity.dayLine.nothingLeft,
+  );
+  await expect(dayLinePart(page, "skipped")).toHaveText(
+    filled(enMessages.activity.dayLine.skipped, { duration: "45 min" }),
   );
 });
 
 /** One part of the header's day line. */
 const dayLinePart = (page: Page, part: string) =>
   page.locator(`[data-activity-day-line] [data-part="${part}"]`);
+
+/** The header's large figure: what is left of the day to enter. */
+const dayLeft = (page: Page) => page.locator("[data-activity-day-left]");
 
 /** A message with its arguments in place. */
 const filled = (message: string, values: Record<string, string>) => {
@@ -4698,13 +4699,16 @@ test("the day line sets recorded time against the timesheet, and the review list
   for (const [part, duration] of [
     ["recorded", "45 min"],
     ["entered", "57 min"],
-    ["unassigned", "45 min"],
-    ["missing", "0 min"],
     ["billed", "48 min"],
   ] as const) {
     await expect(dayLinePart(page, part)).toHaveText(
       filled(dayLine[part], { duration }),
     );
+  }
+  await expect(dayLeft(page)).toHaveText(`45 min${dayLine.left}`);
+  // A part with nothing in it is left out.
+  for (const part of ["missing", "skipped"]) {
+    await expect(dayLinePart(page, part)).toHaveCount(0);
   }
   const entries = page.getByRole("region", {
     name: enMessages.activity.timeEntries,
@@ -4746,7 +4750,7 @@ test("a timesheet that cannot be read leaves the day line's entered and billed t
   await expect.poll(reads).toBe(before + 1);
 });
 
-test("a matter's seconds that claim no whole minute leave nothing to review, and the day line still counts them as unassigned", async ({
+test("a matter's seconds that claim no whole minute leave nothing to review, and the header still counts them as left", async ({
   page,
 }) => {
   await installNativeBoundary({
@@ -4776,13 +4780,13 @@ test("a matter's seconds that claim no whole minute leave nothing to review, and
     .getByRole("button", { name: enMessages.onboarding.skip })
     .click();
   await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
-  // Unassigned is recorded time no entry holds: the skipped row and the
-  // seconds in no row alike.
-  await expect(dayLinePart(page, "unassigned")).toHaveText(
-    filled(enMessages.activity.dayLine.unassignedWithSkipped, {
-      duration: "30 min",
-      skipped: "30 min",
-    }),
+  // Left is recorded time no entry holds and nobody skipped, the seconds in
+  // no row included.
+  await expect(dayLeft(page)).toHaveText(
+    `${enMessages.activity.durationUnderMinute}${enMessages.activity.dayLine.left}`,
+  );
+  await expect(dayLinePart(page, "skipped")).toHaveText(
+    filled(enMessages.activity.dayLine.skipped, { duration: "30 min" }),
   );
 });
 

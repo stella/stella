@@ -62,6 +62,7 @@ import {
   CopyPlusIcon,
   DictateIcon,
   EllipsisVerticalIcon,
+  FileAudioIcon,
   FileTextIcon,
   FolderInputIcon,
   FolderPlusIcon,
@@ -80,7 +81,6 @@ import {
   TagsIcon,
   Trash2Icon,
   VideoIcon,
-  WavesIcon,
   XIcon,
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
@@ -3568,7 +3568,7 @@ const ClipboardApp = () => {
                     tooltip={tTranscribe("title")}
                     variant="ghost"
                   >
-                    <WavesIcon aria-hidden="true" className="size-4" />
+                    <FileAudioIcon aria-hidden="true" className="size-4" />
                   </Button>
                 ) : null}
                 {snapshot.captureStatus === "paused" ? (

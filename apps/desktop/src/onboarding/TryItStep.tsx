@@ -30,6 +30,7 @@ import {
 } from "../shared/use-clipboard-shortcut";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
 import { reportOnboardingFailure } from "./onboarding-telemetry";
+import { ClipboardScene } from "./SetupScenes";
 import type { StepProps } from "./step-props";
 import { StepFooter } from "./StepFooter";
 import { feedbackForKey, feedbackForModifiers } from "./try-shortcut";
@@ -44,7 +45,7 @@ const HINT_MS = 2600;
  * is in front; no keystroke permission is involved. The press itself reaches
  * the native shortcut handler, which moves setup on.
  */
-export const TryItStep = ({ onBack, onContinue, snapshot }: StepProps) => {
+export const TryItStep = ({ onBack, onContinue }: StepProps) => {
   const t = useTranslations("onboarding");
   const shortcutT = useTranslations("shortcut");
   const locale = useLocale();
@@ -62,8 +63,9 @@ export const TryItStep = ({ onBack, onContinue, snapshot }: StepProps) => {
 
   return (
     <>
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-        <h1 className="text-xl font-semibold">{t("tryTitle")}</h1>
+      {recording ? <ClipboardScene pressed={false} /> : null}
+      <div className="flex flex-1 flex-col items-start gap-3">
+        <h1 className="text-3xl font-light tracking-tight">{t("tryTitle")}</h1>
         {keys ? (
           <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
             {t("tryBody", { shortcut: label(keys) })}
@@ -103,8 +105,7 @@ export const TryItStep = ({ onBack, onContinue, snapshot }: StepProps) => {
       </div>
       <StepFooter
         onBack={onBack}
-        primary={<Button onClick={onContinue}>{t("continue")}</Button>}
-        snapshot={snapshot}
+        primary={{ label: t("continue"), onAct: onContinue }}
       />
     </>
   );
@@ -194,6 +195,7 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
 
   return (
     <>
+      <ClipboardScene pressed={held.length > 0} />
       <div
         className={cn(
           "rounded-2xl border border-dashed p-4 transition-opacity motion-reduce:transition-none",
@@ -218,7 +220,7 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
           ? feedbackMessage({ feedback, keys, layout, locale, t })
           : t("tryUnfocused")}
       </p>
-      <Button onClick={onChange} variant="ghost">
+      <Button className="-ms-3" onClick={onChange} variant="ghost">
         {t("tryChange")}
       </Button>
     </>

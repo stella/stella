@@ -33,7 +33,7 @@ await runScriptWithErrorOutput(async () => {
   // serializes with every other maintenance pass.
   const { rootDb } = command.apply
     ? await enterCaseLawMaintenanceLane()
-    : await openCaseLawReadOnlySession();
+    : await openCaseLawReadOnlySession({ reads: "interactive" });
   const advanced = await runProvisionRevisionAdvance(command, {
     db: rootDb,
     write: (line) => {
