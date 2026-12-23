@@ -164,6 +164,7 @@ const version = ({
   createdBy: null,
   source: null,
   collaborationContributorUserIds: null,
+  emailFilingRefusal: null,
   detectedLanguage: null,
   createdAt,
   deletedAt: null,

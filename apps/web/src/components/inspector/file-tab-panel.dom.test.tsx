@@ -1892,6 +1892,7 @@ function renderFileTab(
       currentVersionId: ENTITY_VERSION_ID,
       currentVersionCreatedAt: "2026-10-17T00:00:00.000Z",
       extractionFileFieldId: null,
+      emailFilingRefusal: null,
       currentVersionReference: null,
       fields: [
         {

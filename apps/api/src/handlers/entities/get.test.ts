@@ -21,11 +21,12 @@ describe("readEntityByIdHandler", () => {
         createdAt: new Date("2026-01-02T00:00:00.000Z"),
         id: "entity_version_1",
         stamp: null,
+        emailFilingRefusal: { sourceFileId: "file_1", reason: "no_sender" },
         fields: [
           {
             id: "field_1",
             propertyId: "property_1",
-            content: { type: "file" },
+            content: { type: "file", id: "file_1" },
           },
         ],
       },
@@ -50,6 +51,10 @@ describe("readEntityByIdHandler", () => {
     );
 
     expect(Result.isOk(result)).toBe(true);
+    expect(result.isOk() && result.value.emailFilingRefusal).toEqual({
+      fieldId: toSafeId<"field">("field_1"),
+      reason: "no_sender",
+    });
     expect(findFirstMock).toHaveBeenCalledWith(
       expect.objectContaining({
         with: expect.objectContaining({

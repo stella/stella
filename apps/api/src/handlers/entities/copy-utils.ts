@@ -109,6 +109,7 @@ type CarriedVersionColumns = Pick<
   | "createdBy"
   | "source"
   | "collaborationContributorUserIds"
+  | "emailFilingRefusal"
   | "detectedLanguage"
   | "createdAt"
   | "deletedAt"
@@ -131,6 +132,7 @@ const CARRIED_VERSION_COLUMNS = {
   createdBy: true,
   source: true,
   collaborationContributorUserIds: true,
+  emailFilingRefusal: true,
   detectedLanguage: true,
   createdAt: true,
   deletedAt: true,
@@ -543,11 +545,30 @@ export const remapFileIds = (
     ...entity,
     versions: entity.versions.map((version) => ({
       ...version,
+      emailFilingRefusal: remapFilingRefusal(
+        entity.id,
+        version.emailFilingRefusal,
+        idMap,
+      ),
       fields: version.fields.map((field) =>
         remapFieldFileId({ entityId: entity.id, field, idMap }),
       ),
     })),
   }));
+};
+
+const remapFilingRefusal = (
+  sourceEntityId: SafeId<"entity">,
+  refusal: EntityVersionSnapshot["emailFilingRefusal"],
+  idMap: Map<string, MintedFileId>,
+): EntityVersionSnapshot["emailFilingRefusal"] => {
+  if (!refusal) {
+    return null;
+  }
+  const sourceFileId = idMap.get(
+    fileMappingKey({ sourceEntityId, sourceFileId: refusal.sourceFileId }),
+  );
+  return sourceFileId ? { ...refusal, sourceFileId } : null;
 };
 
 type RemapFieldFileIdOptions = {
@@ -851,6 +872,7 @@ const targetVersionValues = ({
         source: version.source,
         collaborationContributorUserIds:
           version.collaborationContributorUserIds,
+        emailFilingRefusal: version.emailFilingRefusal,
         detectedLanguage: version.detectedLanguage,
         createdAt: version.createdAt,
         deletedAt: version.deletedAt,
