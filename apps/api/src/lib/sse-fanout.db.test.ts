@@ -108,6 +108,7 @@ const entity = resourceRef({
  */
 const FANOUT_CASES: { [C in RealtimeChannel]: readonly ChannelEvent[C][] } = {
   workspace: [
+    { type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED },
     resourceUpdatedRealtimeEvent(entity),
     resourceDeletedRealtimeEvent(entity),
     resourcesChangedRealtimeEvent([resourceUpdatedChange(entity)]),

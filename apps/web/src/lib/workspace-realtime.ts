@@ -55,6 +55,7 @@ import {
   billingCodesQueryRoot,
   catalogueQueryRoot,
   contactsQueryRoot,
+  correspondenceQueryRoot,
   expensesQueryRoot,
   flowRunsQueryRoot,
   invoicesQueryRoot,
@@ -1260,10 +1261,9 @@ export function useResourceMutation<
   TVariables extends { workspaceId: string } & Record<
     ChangedEntityVariable<TMutation>,
     string
-  > = { workspaceId: string } & Record<
-    ChangedEntityVariable<TMutation>,
-    string
-  >,
+  > = {
+    workspaceId: string;
+  } & Record<ChangedEntityVariable<TMutation>, string>,
   TContext = unknown,
 >(
   options: UseResourceMutationBaseOptions<
@@ -2014,6 +2014,17 @@ const getResourceEventQueryActions = (
   workspaceId: string,
 ): WorkspaceRealtimeQueryAction[] => {
   switch (event.type) {
+    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
+      return [
+        {
+          type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+          queryKey: correspondenceQueryRoot(workspaceId),
+        },
+        {
+          type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+          queryKey: workspacesKeys.overviewActivityAll(workspaceId),
+        },
+      ];
     case REALTIME_EVENT_TYPE.RESOURCE_UPDATED:
       return getResourceChangeQueryActions(
         {
@@ -2074,6 +2085,7 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resourceType);
       break;
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
+    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
     case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       break;
     default:
