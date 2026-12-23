@@ -10,6 +10,7 @@ import {
   getFirstSearchHighlightText,
   getNativeSearchDocumentPreviewTarget,
   getSearchHighlightText,
+  getSearchHitExcerpt,
   getSearchPreviewDate,
   getSearchPreviewRenderContent,
   getSearchPreviewTarget,
@@ -554,6 +555,26 @@ describe("search preview targets", () => {
       getSearchPreviewRenderContent({ type: "plain-text", content }),
     ).toEqual({
       type: "plain-text",
+      directionText: content,
+      text: content,
+    });
+  });
+
+  test("gives a hit's excerpt back as the text it was cut from", () => {
+    expect(getSearchHitExcerpt("o <mark>škod</mark>ě &amp; &lt;b&gt;")).toBe(
+      "o škodě & <b>",
+    );
+    expect(getSearchHitExcerpt(null)).toBeUndefined();
+    expect(getSearchHitExcerpt("<mark></mark>")).toBeUndefined();
+  });
+
+  test("keeps a preview that shows only a text's beginning apart from a full one", () => {
+    const content = "<b>25 Cdo 1/2024</b>";
+
+    expect(
+      getSearchPreviewRenderContent({ type: "beginning-only", content }),
+    ).toEqual({
+      type: "beginning-only",
       directionText: content,
       text: content,
     });

@@ -4,6 +4,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { CorpusMemberTombstonedError } from "@/api/lib/errors/tagged-errors";
+import { PG_ERROR } from "@/api/lib/pg-error";
 import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
 import {
   buildCaseLawDecisionPreviewQuery,
@@ -112,8 +113,8 @@ describe("search preview authorization scope", () => {
     expect(compiled.sql).toContain(
       "unaccent(arabic_normalize(preview_source.content))",
     );
-    expect(compiled.sql).toContain(
-      "ts_headline(\n            coalesce(sd.language, 'simple')::regconfig,\n            normalized_preview_source.content",
+    expect(compiled.sql.replaceAll(/\s+/gu, " ")).toContain(
+      "ts_headline( coalesce(sd.language, 'simple')::regconfig, normalized_preview_source.content",
     );
     expect(compiled.sql).toContain("'sourceContent'");
     expect(compiled.sql).toContain(
@@ -287,7 +288,11 @@ describe("case-law preview without a search projection row", () => {
   } as const;
   const decisionRow = {
     id: resultId,
-    title: "25 Cdo 1234/2024 - Nejvyšší soud",
+    case_number: "25 Cdo 1234/2024",
+    court: "Nejvyšší soud",
+    ecli: null,
+    identifiers: [],
+    language: "cs",
     fulltext: null,
     text_s3_key: "case-law/text/abc",
     content_hash: "a".repeat(64),
@@ -311,15 +316,13 @@ describe("case-law preview without a search projection row", () => {
     });
   };
 
-  test("reads the decision's stored text and opens on the query's words", async () => {
+  test("reads the decision's stored text through its admitted source", async () => {
     answering(decisionRow);
     const reads: unknown[] = [];
-    const preview = await readSearchPreview(query, scopedDb, {
+    const preview = await readSearchPreview({ ...query, query: "" }, scopedDb, {
       readCaseLawText: async (source) => {
         reads.push(source);
-        return Result.ok(
-          `${"Úvod. ".repeat(4000)}Žalobce se domáhal náhrady škody za vadné plnění.`,
-        );
+        return Result.ok("Žalobce se domáhal náhrady škody.");
       },
     });
 
@@ -337,8 +340,35 @@ describe("case-law preview without a search projection row", () => {
     const value = preview.unwrap();
     expect(value?.type).toBe("plain-text");
     const content = value?.type === "plain-text" ? value.content : "";
-    expect(content.startsWith("25 Cdo 1234/2024 - Nejvyšší soud ")).toBe(true);
+    expect(content.startsWith("25 Cdo 1234/2024 — Nejvyšší soud ")).toBe(true);
     expect(content).toContain("náhrady škody");
+  });
+
+  test("a search its deadline ends answers with the text's beginning", async () => {
+    answering(decisionRow);
+    const preview = await readSearchPreview(query, scopedDb, {
+      readCaseLawText: async () => Result.ok("Žalobce se domáhal náhrady."),
+      runStoredTextStatement: async () =>
+        await Promise.reject(
+          Object.assign(new Error("canceling statement"), {
+            code: PG_ERROR.QUERY_CANCELED,
+          }),
+        ),
+    });
+
+    const value = preview.unwrap();
+    expect(value?.type).toBe("beginning-only");
+  });
+
+  test("any other failed search is an error", async () => {
+    answering(decisionRow);
+    const preview = await readSearchPreview(query, scopedDb, {
+      readCaseLawText: async () => Result.ok("Žalobce se domáhal náhrady."),
+      runStoredTextStatement: async () =>
+        await Promise.reject(new Error("connection closed")),
+    });
+
+    expect(preview.isErr()).toBe(true);
   });
 
   test("shows the title alone when the decision has no text", async () => {
@@ -349,7 +379,7 @@ describe("case-law preview without a search projection row", () => {
 
     expect(preview.unwrap()).toEqual({
       type: "plain-text",
-      content: "25 Cdo 1234/2024 - Nejvyšší soud",
+      content: "25 Cdo 1234/2024 — Nejvyšší soud",
     });
   });
 
@@ -372,7 +402,7 @@ describe("case-law preview without a search projection row", () => {
 
       expect(preview.unwrap()).toEqual({
         type: "plain-text",
-        content: "25 Cdo 1234/2024 - Nejvyšší soud",
+        content: "25 Cdo 1234/2024 — Nejvyšší soud",
       });
     },
   );
@@ -396,7 +426,7 @@ describe("case-law preview without a search projection row", () => {
 
     expect(preview.unwrap()).toEqual({
       type: "plain-text",
-      content: "25 Cdo 1234/2024 - Nejvyšší soud",
+      content: "25 Cdo 1234/2024 — Nejvyšší soud",
     });
   });
 

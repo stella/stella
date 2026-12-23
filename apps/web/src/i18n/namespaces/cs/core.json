@@ -880,6 +880,7 @@
     "noUpcomingDeadlines": "Žádné nadcházející lhůty",
     "openMatter": "Otevřít spis <bdi>{name}</bdi>",
     "placeholder": "Hledat ve všech spisech…",
+    "previewBeginningOnly": "Začátek textu. Výskyt může být dále.",
     "previewUnavailable": "Náhled není k dispozici",
     "recentDocuments": "Nedávné dokumenty",
     "recentSearches": "Nedávná hledání",

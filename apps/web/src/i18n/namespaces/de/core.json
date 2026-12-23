@@ -880,6 +880,7 @@
     "noUpcomingDeadlines": "Keine anstehenden Fristen",
     "openMatter": "Akte <bdi>{name}</bdi> öffnen",
     "placeholder": "Suchen …",
+    "previewBeginningOnly": "Anfang des Textes. Ein Treffer kann weiter hinten stehen.",
     "previewUnavailable": "Keine Vorschau verfügbar",
     "recentDocuments": "Zuletzt verwendete Dokumente",
     "recentSearches": "Letzte Suchen",

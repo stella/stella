@@ -7,6 +7,7 @@ import { isNonNullObject } from "@stll/template-conditions/path";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { publishedCaseLawDecisions } from "@/api/db/schema";
+import { withTightenedSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import { corpusStorageMode } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -19,7 +20,14 @@ import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-r
 import { decodeRawThreadArtefactProvenance } from "@/api/lib/chat/artefact-provenance";
 import type { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
+import {
+  caseLawSearchableText,
+  caseLawSearchTitle,
+} from "@/api/lib/legal-search/case-law-searchable-text";
+import { maintainsPgFtsProjection } from "@/api/lib/legal-search/pg-fts-projection";
+import type { LegalSearchEngine } from "@/api/lib/legal-search/types";
 import { LIMITS } from "@/api/lib/limits";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
 import { normalizeSearchableChatMessageContent } from "@/api/lib/search/chat-search-text";
 import { chatThreadScopeSql } from "@/api/lib/search/chat-thread-scope-sql";
@@ -36,8 +44,11 @@ import {
 } from "@/api/lib/search/highlight";
 import { previewPassageJoin } from "@/api/lib/search/preview-passage-sql";
 import {
+  cutStoredTextPassages,
   SEARCH_PREVIEW_SOURCE_CHARACTER_LIMIT,
   SEARCH_PREVIEW_TITLE_CHARACTER_LIMIT,
+  type SearchPreviewPassage,
+  storedTextPassageJoin,
 } from "@/api/lib/search/preview-passages";
 import {
   buildSearchCandidateTsQuery,
@@ -50,6 +61,11 @@ import type { GlobalSearchResultType } from "@/api/lib/search/types";
 type SearchPreviewQuery = {
   query: string;
   resultId: string;
+  /**
+   * What the client says the search showed for this hit: untrusted, used only
+   * to find a place in the decision's text.
+   */
+  excerpt?: string | undefined;
   type: GlobalSearchResultType;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
@@ -60,6 +76,14 @@ type SearchPreview =
   | {
       messages: SearchPreviewChatMessage[];
       type: "chat-messages";
+    }
+  | {
+      /**
+       * The start of a text that continues past the part a preview searches,
+       * when that part does not hold the query's words. Plain text.
+       */
+      content: string;
+      type: "beginning-only";
     }
   | {
       content: string;
@@ -138,6 +162,13 @@ const SEARCH_PREVIEW_BODY_CHARACTER_LIMIT =
   SEARCH_PREVIEW_TITLE_CHARACTER_LIMIT -
   1;
 const SEARCH_PREVIEW_NORMALIZED_SOURCE_CHARACTER_LIMIT = 100_000;
+/** How much of a decision's stored text a preview takes into memory. */
+const SEARCH_PREVIEW_STORED_TEXT_CHARACTER_LIMIT = 1_000_000;
+/**
+ * The database time one stored-text preview may use. A search it ends is
+ * answered with the text's beginning.
+ */
+const SEARCH_PREVIEW_STORED_TEXT_TIMEOUT_MS = 300;
 
 type PreviewTextConfig = {
   normalizeSourceContent: (text: SQL) => SQL;
@@ -168,6 +199,28 @@ const normalizeCaseLawPreviewText = (text: SQL): SQL => sql`
   END
 `;
 
+type PreviewMarkedTextOptions = {
+  normalizedContent: SQL;
+  regconfig: SQL;
+  tsQuery: SQL;
+};
+
+const previewMarkedText = ({
+  normalizedContent,
+  regconfig,
+  tsQuery,
+}: PreviewMarkedTextOptions): SQL => sql`
+  left(
+    ts_headline(
+      ${regconfig},
+      ${normalizedContent},
+      ${tsQuery},
+      ${SEARCH_PREVIEW_HEADLINE_CONFIG}
+    ),
+    ${LIMITS.searchPreviewResponseCharacterLimit}
+  )
+`;
+
 // PostgreSQL finds and marks passages in index-normalized text. The original
 // bounded source travels beside it so readSearchPreview can restore the exact
 // legal text around those markers before HTML rendering.
@@ -175,15 +228,11 @@ const previewHeadline = (options: PreviewHeadlineOptions) => sql`
     (
       SELECT json_build_object(
         'content',
-        left(
-          ts_headline(
-            ${options.regconfig},
-            normalized_preview_source.content,
-            ${options.tsQuery},
-            ${SEARCH_PREVIEW_HEADLINE_CONFIG}
-          ),
-          ${LIMITS.searchPreviewResponseCharacterLimit}
-        ),
+        ${previewMarkedText({
+          normalizedContent: sql`normalized_preview_source.content`,
+          regconfig: options.regconfig,
+          tsQuery: options.tsQuery,
+        })},
         'sourceContent',
         preview_source.content,
         'normalizedSourceContent',
@@ -629,16 +678,24 @@ export const readCaseLawDecisionText = async (
 };
 
 /**
- * The published, redistributable decision a case-law hit names, for one
- * without a search projection row. Same gate as the projection read.
+ * The published, redistributable decision a case-law hit names, as `d`. Same
+ * gate as the projection read.
  */
-/** The preview query's decision row, as `d`. */
 export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
   SELECT
     d.id,
-    d.case_number || ' - ' || d.court AS title,
+    d.case_number,
+    d.court,
+    d.ecli,
+    d.language,
+    ARRAY(
+      SELECT identifier.value
+      FROM case_law_decision_identifiers identifier
+      WHERE identifier.decision_id = d.id
+      ORDER BY identifier.type, identifier.value
+    ) AS identifiers,
     -- No text is previewed while the decision's text is not shown.
-    ${whileDecisionTextShownSql(previewDecision, sql<string>`left(d.fulltext, ${SEARCH_PREVIEW_NORMALIZED_SOURCE_CHARACTER_LIMIT})`)} AS fulltext,
+    ${whileDecisionTextShownSql(previewDecision, sql<string>`left(d.fulltext, ${SEARCH_PREVIEW_STORED_TEXT_CHARACTER_LIMIT + 1})`)} AS fulltext,
     ${whileDecisionTextShownSql(previewDecision, sql<string>`d.text_s3_key`)} AS text_s3_key,
     d.content_hash,
     d.updated_at::text AS payload_generation,
@@ -650,28 +707,154 @@ export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
   LIMIT 1
 `;
 
+type StoredTextPreviewOptions = {
+  language: string | null;
+  passages: readonly SearchPreviewPassage[];
+  query: string;
+};
+
+/**
+ * The first passage that matches, marked. The words are found and marked under
+ * the decision language's own configuration, as in a projection row, so both
+ * answer alike.
+ */
+const buildStoredTextPreviewQuery = ({
+  language,
+  passages,
+  query,
+}: StoredTextPreviewOptions): SQL => {
+  const locatorTsQuery = buildSearchPreviewLocatorTsQuery(query);
+  const regconfig = sql`coalesce(clfc.regconfig, 'simple')::regconfig`;
+  const useUnaccent = sql`coalesce(clfc.use_unaccent, true)`;
+  return sql`
+    SELECT
+      preview_passage.ordinal,
+      ${previewMarkedText({
+        normalizedContent: sql`preview_passage.content`,
+        regconfig,
+        tsQuery: locatorTsQuery,
+      })} AS content,
+      preview_passage.content AS normalized_source_content,
+      ${useUnaccent} AS use_unaccent
+    FROM (VALUES (${language}::text)) AS decision(language)
+    LEFT JOIN case_law_fts_configs clfc ON clfc.language = decision.language
+    ${storedTextPassageJoin({
+      locatorTsQuery,
+      passages,
+      regconfig,
+      useUnaccent,
+    })}
+  `;
+};
+
 const nullableText = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
 
 const isNullableText = (value: unknown): value is string | null =>
   value === null || typeof value === "string";
 
+const isTextArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string");
+
 type SearchPreviewDependencies = {
   readCaseLawText?: (
     source: CaseLawDecisionTextSource,
   ) => ReturnType<typeof readCaseLawDecisionText>;
+  /** The search provider, `LEGAL_SEARCH_PROVIDER` when absent. */
+  provider?: LegalSearchEngine;
+  runStoredTextStatement?: StoredTextStatementRunner;
+};
+
+/** Runs the one statement that searches a decision's passages. */
+type StoredTextStatementRunner = (
+  statement: SQL,
+) => Promise<Record<string, unknown>[]>;
+
+/**
+ * The passages are public text, so the read-only role of the public corpus
+ * searches them, under this preview's own deadline.
+ */
+export const runStoredTextStatementReadOnly: StoredTextStatementRunner = async (
+  statement,
+) => {
+  const { caseLawPublicReadDb } =
+    await import("@/api/lib/case-law-public-read-db");
+  return await caseLawPublicReadDb(
+    async (tx) =>
+      await withTightenedSharedStatementTimeout(
+        tx,
+        SEARCH_PREVIEW_STORED_TEXT_TIMEOUT_MS,
+        async () => await tx.execute(statement, "objects"),
+      ),
+  );
+};
+
+type StoredTextMatch =
+  | { type: "matched"; preview: SearchPreviewRow }
+  | { type: "no-match" }
+  | { type: "timed-out" };
+
+const readStoredTextMatch = async (
+  options: StoredTextPreviewOptions,
+  run: StoredTextStatementRunner,
+): Promise<Result<StoredTextMatch, UnhandledException>> => {
+  const rows = await Result.tryPromise(
+    async () => await run(buildStoredTextPreviewQuery(options)),
+  );
+  if (rows.isErr()) {
+    return isPgError(rows.error, PG_ERROR.QUERY_CANCELED)
+      ? Result.ok({ type: "timed-out" })
+      : rows;
+  }
+  const row = rows.value.at(0);
+  if (row === undefined) {
+    return Result.ok({ type: "no-match" });
+  }
+  const passage = options.passages.find(
+    ({ ordinal }) => ordinal === row["ordinal"],
+  );
+  const preview = {
+    content: row["content"],
+    normalizedSourceContent: row["normalized_source_content"],
+    sourceContent: passage?.content,
+    useUnaccent: row["use_unaccent"],
+  };
+  return isSearchPreviewRow(preview)
+    ? Result.ok({ type: "matched", preview })
+    : panic("Case-law preview returned an unknown passage");
+};
+
+const renderSearchPreviewRow = (preview: SearchPreviewRow): SearchPreview => {
+  if (preview.sourceContent === null) {
+    return { type: "plain-text", content: preview.content };
+  }
+  return {
+    type: "highlighted-html",
+    content: escapeAndHighlight(
+      restoreOriginalSearchPreview({
+        headline: preview.content,
+        maxLength: LIMITS.searchPreviewResponseCharacterLimit,
+        normalizedSource: preview.normalizedSourceContent,
+        source: preview.sourceContent,
+        useUnaccent: preview.useUnaccent,
+      }),
+    ),
+  };
 };
 
 /**
- * A case-law hit comes from the corpus search engine, which also serves
- * decisions the Postgres search projection never held (canonical storage
- * writes none). Such a hit is previewed from the decision itself: its title
- * and the stretch of its text around the query's words, as plain text.
+ * Previews a case-law hit from the decision itself: its heading and, with a
+ * query, the passage of its stored text the query's words are marked in.
+ * This is the preview of every hit the corpus engine returns, and of one the
+ * Postgres projection does not hold yet.
  */
 const readCaseLawDecisionPreview = async (
   input: SearchPreviewQuery,
   scopedDb: ScopedDb,
-  readCaseLawText: NonNullable<SearchPreviewDependencies["readCaseLawText"]>,
+  {
+    readCaseLawText = readCaseLawDecisionText,
+    runStoredTextStatement = runStoredTextStatementReadOnly,
+  }: SearchPreviewDependencies,
 ): Promise<Result<SearchPreview | null, UnhandledException>> => {
   const rows = await scopedDb(
     async (tx) =>
@@ -681,14 +864,24 @@ const readCaseLawDecisionPreview = async (
       ),
   );
   const row = rows.at(0);
-  const title = nullableText(row?.["title"]);
-  const id = nullableText(row?.["id"]);
-  if (row === undefined || id === null || title === null) {
+  if (row === undefined) {
     return Result.ok(null);
   }
+  const id = row["id"];
+  const caseNumber = row["case_number"];
+  const court = row["court"];
+  const identifiers = row["identifiers"];
   const generation = row["payload_generation"];
   const redactedAt = row["redacted_at"];
   const textWithdrawnAt = row["text_withdrawn_at"];
+  if (
+    typeof id !== "string" ||
+    typeof caseNumber !== "string" ||
+    typeof court !== "string" ||
+    !isTextArray(identifiers)
+  ) {
+    return panic("Case-law preview is missing its selected identity");
+  }
   if (
     typeof generation !== "string" ||
     !isNullableText(redactedAt) ||
@@ -712,26 +905,70 @@ const readCaseLawDecisionPreview = async (
   if (text.isErr()) {
     return text;
   }
-  const heading = title.slice(0, SEARCH_PREVIEW_TITLE_CHARACTER_LIMIT);
-  const body = truncateSearchPreviewAroundCandidates({
-    candidates: getSearchPreviewLocatorCandidates(input.query),
-    maxLength: LIMITS.searchPreviewResponseCharacterLimit - heading.length - 1,
-    source: (text.value ?? "").slice(
-      0,
-      SEARCH_PREVIEW_NORMALIZED_SOURCE_CHARACTER_LIMIT,
-    ),
+  const title = caseLawSearchTitle({ caseNumber, court });
+  const storedText = text.value ?? "";
+  // Postgres text holds no NUL, which a stored object may carry.
+  const body = storedText
+    .slice(0, SEARCH_PREVIEW_STORED_TEXT_CHARACTER_LIMIT)
+    .replaceAll("\u0000", " ")
+    .toWellFormed();
+  if (body.trim().length === 0) {
+    return Result.ok({ type: "plain-text", content: title });
+  }
+  const searchableText = caseLawSearchableText({
+    caseNumber,
+    court,
+    ecli: nullableText(row["ecli"]),
+    identifiers,
+    text: body,
   });
-  return Result.ok({
-    type: "plain-text",
-    content: body.trim().length === 0 ? heading : `${heading} ${body}`,
+  const beginning = `${title} ${searchableText}`
+    .slice(0, LIMITS.searchPreviewResponseCharacterLimit)
+    .toWellFormed();
+  if (!input.query.trim()) {
+    return Result.ok({ type: "plain-text", content: beginning });
+  }
+  const { coverage, passages } = cutStoredTextPassages({
+    excerpt: input.excerpt,
+    text: searchableText,
+    title,
   });
+  const match = await readStoredTextMatch(
+    {
+      language: nullableText(row["language"]),
+      passages,
+      query: input.query,
+    },
+    runStoredTextStatement,
+  );
+  if (match.isErr()) {
+    return match;
+  }
+  switch (match.value.type) {
+    case "matched":
+      return Result.ok(renderSearchPreviewRow(match.value.preview));
+    case "timed-out":
+      return Result.ok({ type: "beginning-only", content: beginning });
+    case "no-match":
+      return Result.ok({
+        type:
+          coverage === "whole" &&
+          storedText.length <= SEARCH_PREVIEW_STORED_TEXT_CHARACTER_LIMIT
+            ? "plain-text"
+            : "beginning-only",
+        content: beginning,
+      });
+    default:
+      match.value satisfies never;
+      return panic("Unhandled stored text match");
+  }
 };
 
 /** Preview of one search hit, read on the request's scoped handle. */
 export const readSearchPreview = async (
   input: SearchPreviewQuery,
   scopedDb: ScopedDb,
-  { readCaseLawText = readCaseLawDecisionText }: SearchPreviewDependencies = {},
+  dependencies: SearchPreviewDependencies = {},
 ): Promise<
   Result<
     SearchPreview | null,
@@ -865,28 +1102,23 @@ export const readSearchPreview = async (
     });
   }
 
+  // A projection the provider does not search is not maintained either: a row
+  // left in it can lack the decision's text or hold a former one.
+  if (
+    input.type === "case-law" &&
+    !maintainsPgFtsProjection(dependencies.provider)
+  ) {
+    return await readCaseLawDecisionPreview(input, scopedDb, dependencies);
+  }
+
   const rows = await scopedDb(
     async (tx) => await tx.execute(buildSearchPreviewQuery(input), "objects"),
   );
   const preview = rows.at(0)?.["preview"];
   if (!isSearchPreviewRow(preview)) {
     return input.type === "case-law"
-      ? await readCaseLawDecisionPreview(input, scopedDb, readCaseLawText)
+      ? await readCaseLawDecisionPreview(input, scopedDb, dependencies)
       : Result.ok(null);
   }
-
-  if (preview.sourceContent === null) {
-    return Result.ok({ type: "plain-text", content: preview.content });
-  }
-  const content = restoreOriginalSearchPreview({
-    headline: preview.content,
-    maxLength: LIMITS.searchPreviewResponseCharacterLimit,
-    normalizedSource: preview.normalizedSourceContent,
-    source: preview.sourceContent,
-    useUnaccent: preview.useUnaccent,
-  });
-  return Result.ok({
-    type: "highlighted-html",
-    content: escapeAndHighlight(content),
-  });
+  return Result.ok(renderSearchPreviewRow(preview));
 };

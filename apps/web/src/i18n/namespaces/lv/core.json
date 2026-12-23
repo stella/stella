@@ -880,6 +880,7 @@
     "noUpcomingDeadlines": "Nav gaidāmu termiņu",
     "openMatter": "Atvērt lietu <bdi>{name}</bdi>",
     "placeholder": "Meklēt visās lietās…",
+    "previewBeginningOnly": "Teksta sākums. Atbilstība var būt tālāk.",
     "previewUnavailable": "Priekšskatījums nav pieejams",
     "recentDocuments": "Nesenie dokumenti",
     "recentSearches": "Nesenie meklējumi",

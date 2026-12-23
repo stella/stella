@@ -167,6 +167,7 @@ const searchKeys = {
     organizationId,
     userId,
     query,
+    excerpt,
     resultId,
     type,
     updatedAt,
@@ -176,6 +177,7 @@ const searchKeys = {
       "preview",
       {
         query: normalizeSearchQuery(query),
+        excerpt,
         resultId,
         type,
         updatedAt,
@@ -345,6 +347,7 @@ type SearchPreviewParams = {
   organizationId: string;
   userId: string;
   query: string;
+  excerpt?: string | undefined;
   resultId: string;
   type: GlobalSearchResultType;
   updatedAt: string;
@@ -363,6 +366,7 @@ export const searchPreviewOptions = ({
   organizationId,
   userId,
   query,
+  excerpt,
   resultId,
   type,
   updatedAt,
@@ -372,6 +376,7 @@ export const searchPreviewOptions = ({
       organizationId,
       userId,
       query,
+      excerpt,
       resultId,
       type,
       updatedAt,
@@ -380,6 +385,7 @@ export const searchPreviewOptions = ({
       const response = await api.search.preview.post(
         {
           query: normalizeSearchQuery(query),
+          ...(excerpt === undefined ? {} : { excerpt }),
           resultId,
           type,
         },
