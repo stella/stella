@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -16,11 +18,13 @@ import { Loader } from "@stll/ui/loader";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { toBrowserApiUrl } from "@/lib/api-origins";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { downloadApiFile } from "@/lib/files/download-api-file";
 import { logExportStart, runLogExport } from "@/lib/files/log-export";
 import type {
+  LogExportCount,
   LogExportProgress,
   LogExportSource,
 } from "@/lib/files/log-export";
@@ -57,6 +61,9 @@ export const useLogExport = ({
   handlerId,
 }: UseLogExportOptions) => {
   const [state, setState] = useState<LogExportState>({ type: "closed" });
+  // Read as a click arrives: two clicks can come before the next render.
+  const counting = useRef<AbortController>(null);
+  const downloading = useRef<AbortController>(null);
 
   const report = (error: unknown) => {
     getAnalytics().captureError(error, {
@@ -68,6 +75,8 @@ export const useLogExport = ({
 
   const count = async (source: LogExportSource) => {
     const controller = new AbortController();
+    counting.current?.abort();
+    counting.current = controller;
     const request = { source, controller };
     setState({ type: "counting", ...request });
     const counted = await Result.tryPromise({
@@ -90,6 +99,10 @@ export const useLogExport = ({
     total: number,
     from: LogExportProgress,
   ) => {
+    if (downloading.current === controller) {
+      return;
+    }
+    downloading.current = controller;
     const request = { source, controller };
     let progress = from;
     setState({ type: "running", total, progress, ...request });
@@ -110,6 +123,7 @@ export const useLogExport = ({
     if (controller.signal.aborted) {
       return;
     }
+    downloading.current = null;
     if (Result.isError(run)) {
       setState({ type: "failed", total, progress, ...request });
       report(run.error);
@@ -158,6 +172,10 @@ type LogExportDialogProps = {
   onDownload: (total: number, from: LogExportProgress) => void;
 };
 
+const focusElement = (element: HTMLElement | null) => {
+  element?.focus();
+};
+
 const LogExportDialog = ({
   title,
   failure,
@@ -181,9 +199,10 @@ const LogExportDialog = ({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <div aria-live="polite" className="text-sm">
+          <DialogDescription aria-live="polite" render={<div />}>
             <LogExportStatus failure={failure} state={state} />
-          </div>
+          </DialogDescription>
+          <LogExportFiles state={state} />
         </DialogPanel>
         <DialogFooter>
           <Button onClick={onClose} variant="outline">
@@ -216,9 +235,17 @@ const LogExportStatus = ({
         count: state.counted.rowCount,
       });
     case "done":
-      return t("billing.invoices.totalEntries", {
-        count: state.progress.rowCount,
-      });
+      return (
+        // The download button is gone by now, and the focus was on it.
+        <div className="outline-none" ref={focusElement} tabIndex={-1}>
+          <p>{t("common.done")}</p>
+          <p>
+            {t("billing.invoices.totalEntries", {
+              count: state.progress.rowCount,
+            })}
+          </p>
+        </div>
+      );
     case "running":
     case "failed": {
       const progress = t("common.stepProgress", {
@@ -238,6 +265,31 @@ const LogExportStatus = ({
       state satisfies never;
       return panic("Unknown log export state");
   }
+};
+
+/**
+ * Each file with a link of its own: a browser may hold back every automatic
+ * download after the first.
+ */
+const LogExportFiles = ({ state }: Pick<LogExportDialogProps, "state">) => {
+  if (!("progress" in state) || state.progress.files.length < 2) {
+    return null;
+  }
+  return (
+    <ul className="mt-3 flex flex-col gap-1 text-sm">
+      {state.progress.files.map(({ downloadUrl, fileName }) => (
+        <li key={fileName}>
+          <a
+            className="underline underline-offset-4"
+            href={sanitizeHref(toBrowserApiUrl(downloadUrl))}
+            rel="noopener"
+          >
+            {fileName}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
 };
 
 const LogExportAction = ({
@@ -263,7 +315,7 @@ const LogExportAction = ({
           disabled={state.type !== "ready" || state.counted.rowCount === 0}
           disabledReason={
             state.type === "ready"
-              ? t("settings.organization.auditLogsEmpty")
+              ? t("common.noResults")
               : t(
                   state.type === "running"
                     ? "settings.organization.auditLogsExporting"

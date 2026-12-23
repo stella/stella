@@ -1,16 +1,17 @@
 /** One file is read for up to 20 seconds, after waiting as long for its turn. */
 export const LOG_EXPORT_TIMEOUT_MS = 60_000;
 
+type LogExportFile = { downloadUrl: string; fileName: string };
+
 /** What the exports so far delivered, and where the next file goes on. */
 export type LogExportProgress = {
   rowCount: number;
-  /** The files delivered so far. */
-  files: number;
+  /** The files delivered so far, in the order of the export. */
+  files: readonly LogExportFile[];
   cursor: string | null;
 };
 
-type LogExportPart = {
-  downloadUrl: string;
+type LogExportPart = LogExportFile & {
   rowCount: number;
   nextCursor: string | null;
 };
@@ -30,7 +31,7 @@ export type LogExportSource = {
 
 export const logExportStart = ({
   cursor,
-}: LogExportCount): LogExportProgress => ({ rowCount: 0, files: 0, cursor });
+}: LogExportCount): LogExportProgress => ({ rowCount: 0, files: [], cursor });
 
 type RunLogExportOptions = Pick<LogExportSource, "exportPart"> & {
   /** What an earlier run delivered before it failed; those files stay. */
@@ -51,7 +52,7 @@ export const runLogExport = async ({
   while (progress.cursor !== null && !signal.aborted) {
     const part = await exportPart({
       cursor: progress.cursor,
-      part: progress.files + 1,
+      part: progress.files.length + 1,
       signal,
     });
     if (signal.aborted) {
@@ -59,7 +60,10 @@ export const runLogExport = async ({
     }
     progress = {
       rowCount: progress.rowCount + part.rowCount,
-      files: progress.files + 1,
+      files: [
+        ...progress.files,
+        { downloadUrl: part.downloadUrl, fileName: part.fileName },
+      ],
       cursor: part.nextCursor,
     };
     onPart(part, progress);

@@ -7,8 +7,18 @@ import type { LogExportProgress } from "@/lib/files/log-export";
 const START = logExportStart({ rowCount: 5, cursor: "counted" });
 
 const FILES = [
-  { downloadUrl: "/first", rowCount: 3, nextCursor: "after-first" },
-  { downloadUrl: "/second", rowCount: 2, nextCursor: null },
+  {
+    downloadUrl: "/first",
+    fileName: "log-1.csv",
+    rowCount: 3,
+    nextCursor: "after-first",
+  },
+  {
+    downloadUrl: "/second",
+    fileName: "log-2.csv",
+    rowCount: 2,
+    nextCursor: null,
+  },
 ];
 
 /** Answers with the files in turn; `failing` parts fail the first time. */
@@ -48,7 +58,14 @@ describe("running a log export", () => {
       { cursor: "counted", part: 1 },
       { cursor: "after-first", part: 2 },
     ]);
-    expect(last).toEqual({ rowCount: 5, files: 2, cursor: null });
+    expect(last).toEqual({
+      rowCount: 5,
+      files: [
+        { downloadUrl: "/first", fileName: "log-1.csv" },
+        { downloadUrl: "/second", fileName: "log-2.csv" },
+      ],
+      cursor: null,
+    });
   });
 
   test("goes on after a failure without repeating a delivered file", async () => {
@@ -68,7 +85,11 @@ describe("running a log export", () => {
 
     const failed = await Result.tryPromise(run);
     expect(failed.isErr()).toBe(true);
-    expect(last).toEqual({ rowCount: 3, files: 1, cursor: "after-first" });
+    expect(last).toEqual({
+      rowCount: 3,
+      files: [{ downloadUrl: "/first", fileName: "log-1.csv" }],
+      cursor: "after-first",
+    });
     await run();
     expect(saved).toEqual(["/first", "/second"]);
   });
