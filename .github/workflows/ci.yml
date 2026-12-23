@@ -6773,6 +6773,7 @@ jobs:
 
       - name: Test clipboard turns
         if: matrix.os == 'windows'
+        timeout-minutes: 15
         shell: bash
         run: bash scripts/ci/test-clipboard-turns.sh ${{ matrix.target }}
 
