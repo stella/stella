@@ -145,6 +145,9 @@ test(
       await page.goto(`/workspaces/${matter.id}/${calendarView.id}`, {
         waitUntil: "commit",
       });
+      await expect(
+        page.getByRole("button", { name: "Today", exact: true }),
+      ).toBeVisible(ready);
       const calendarResult = await apiPost<CalendarTasks>(
         request,
         `/tasks/${matter.id}/calendar`,

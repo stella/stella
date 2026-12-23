@@ -186,7 +186,18 @@ test(
 
       // Reload both browsers and verify completion plus preserved reassignment.
       await page.reload({ waitUntil: "commit" });
+      await expect(
+        page.getByRole("heading", { name: "Upcoming agenda", exact: true }),
+      ).toBeVisible(ready);
+      await expect(
+        upcoming.getByRole("button", { name: TASK_NAME, exact: true }),
+      ).toHaveCount(0);
+
       await colleaguePage.reload({ waitUntil: "commit" });
+      await expect(colleaguePage.getByRole("tab").first()).toBeVisible(ready);
+      await expect(
+        colleaguePage.getByText(TASK_NAME, { exact: true }),
+      ).toHaveCount(0);
 
       const finalOwner = await readTask(request);
       const finalColleague = await readTask(member.api);

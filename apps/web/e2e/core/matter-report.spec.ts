@@ -157,6 +157,7 @@ test(
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
       waitUntil: "commit",
     });
+    await expect(page.getByText(ROW_ONE).first()).toBeVisible(ready);
     const reloadedFirst = await readExport(firstExportId);
     expect(reloadedFirst.status).toBe("completed");
   },

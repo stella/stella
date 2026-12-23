@@ -20,6 +20,7 @@ type DocumentDesigns = ApiOk<
   "v1/organization-settings/document-designs",
   "get"
 >;
+type ViewList = ApiOk<"v1/views/:workspaceId", "get">;
 
 const STYLE_SET_NAME = "Chambers Serif";
 const CUSTOM_STYLE_ID = "ChambersCallout";
@@ -189,8 +190,12 @@ test(
       )
       .toBe(true);
 
-    // 2. Create a new DOCX document in the matter using both the style set and letterhead.
-    await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
+    // 2. Create a new DOCX document in the matter's Files view using both style set and letterhead.
+    const views = await apiGet<ViewList>(request, `/views/${matter.id}`);
+    const filesView =
+      views.find((view) => view.layout.type === "filesystem") ??
+      panic("Matter has no Files view");
+    await page.goto(`/workspaces/${matter.id}/${filesView.id}`, {
       waitUntil: "commit",
     });
     await page
@@ -245,8 +250,11 @@ test(
       await createdResponse.json(),
     );
 
-    // 3. Reload, read back the entity and inspect the downloaded DOCX styles and header.
+    // 3. Reload, verify on screen, read back the entity and inspect the downloaded DOCX styles and header.
     await page.reload({ waitUntil: "commit" });
+    await expect(
+      page.getByText(`${DOCUMENT_NAME}.docx`, { exact: true }).first(),
+    ).toBeVisible(ready);
     const storedEntity = await readEntity(request, matter.id, created.entityId);
     const fileField =
       findFileFieldForProperty(storedEntity, matter.filePropertyId) ??

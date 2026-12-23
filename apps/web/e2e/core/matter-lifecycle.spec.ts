@@ -172,6 +172,9 @@ test(
 
     await page.waitForURL(/\/workspaces\/?$/u, ready);
     await page.reload({ waitUntil: "commit" });
+    await expect(
+      page.getByRole("button", { name: "New matter", exact: true }),
+    ).toBeVisible(ready);
     await expect(page.getByRole("link", { name: EDITED_NAME })).toHaveCount(0);
 
     const remaining = await apiGet<WorkspaceList>(request, "/workspaces");

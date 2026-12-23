@@ -101,6 +101,7 @@ test(
     await sellerDialog
       .getByRole("textbox", { name: "VAT ID", exact: true })
       .fill("CZ27184930");
+    await sellerDialog.getByRole("switch", { name: "VAT payer" }).click(ready);
     await sellerDialog
       .getByRole("textbox", { name: "Register entry", exact: true })
       .fill("C 418203 vedena u Mestskeho soudu v Praze");
@@ -116,6 +117,9 @@ test(
     await sellerDialog
       .getByRole("textbox", { name: "Country", exact: true })
       .fill("CZ");
+    await sellerDialog
+      .getByRole("textbox", { name: "Default currency", exact: true })
+      .fill(BILLING_CURRENCY);
     await sellerDialog
       .getByRole("button", { name: "Save", exact: true })
       .click(ready);
@@ -168,6 +172,12 @@ test(
       ]);
 
       await page.reload({ waitUntil: "commit" });
+      await expect(page.getByText(DOC_TYPE_OWNER, { exact: true })).toBeVisible(
+        ready,
+      );
+      await expect(page.getByText(DOC_TYPE_ADMIN, { exact: true })).toBeVisible(
+        ready,
+      );
       await expect
         .poll(async () => {
           const types = await apiGet<DocumentTypes>(request, "/document-types");
@@ -209,6 +219,7 @@ test(
     const createdInvoice = await apiPut<
       ApiOk<"v1/invoices/:workspaceId", "put">
     >(request, `/invoices/${matter.id}`, {
+      invoiceDate: today.toString(),
       timeEntryIds: [entry.id],
       currency: BILLING_CURRENCY,
     });
@@ -220,5 +231,11 @@ test(
     expect(storedInvoice.netAmount).toBe(360_000);
     expect(storedInvoice.vatAmount).toBe(75_600);
     expect(storedInvoice.totalAmount).toBe(435_600);
+
+    await page.goto(`/workspaces/${matter.id}/invoices/${createdInvoice.id}`, {
+      waitUntil: "commit",
+    });
+    await expect(page.getByText(SELLER_LEGAL_NAME).first()).toBeVisible(ready);
+    await expect(page.getByText("4,356.00").first()).toBeVisible(ready);
   },
 );
