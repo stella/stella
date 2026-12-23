@@ -113,6 +113,7 @@ export const accessArea = {
       domain: "matters",
     },
   },
+  asks: {},
   reads: {
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
     // Counts only when the deleted matter is no longer listed.
@@ -135,4 +136,4 @@ export const accessArea = {
       pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
     },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;

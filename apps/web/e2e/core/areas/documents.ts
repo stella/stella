@@ -156,6 +156,7 @@ export const documentsArea = {
       body: v.object({ entityId: identifier }),
     },
   },
+  asks: {},
   reads: {
     versions: {
       pattern:
@@ -169,4 +170,4 @@ export const documentsArea = {
       pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/filesystem-tree$/u,
     },
   },
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;

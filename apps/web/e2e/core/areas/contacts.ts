@@ -6,5 +6,6 @@ export const contactsArea = {
   tags,
   required: {},
   writes: {},
+  asks: {},
   reads: {},
-} as const satisfies WorkflowArea;
+} as const satisfies WorkflowArea<typeof tags>;
