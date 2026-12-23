@@ -837,8 +837,23 @@ test("the client's address is typed over the invoice, which can then be issued",
   });
   type(street, "Dlouhá 14");
   type(screen.getByRole("textbox", { name: billingAddressCity }), "Brno");
-  type(screen.getByRole("textbox", { name: messages.common.country }), "  ");
   requests.length = 0;
+  await click(messages.common.save);
+  // The part still missing says so at its own field, and only there.
+  const country = screen.getByRole("textbox", {
+    name: messages.common.country,
+  });
+  await waitFor(() =>
+    expect(country.getAttribute("aria-invalid")).toBe("true"),
+  );
+  expect(
+    [...document.querySelectorAll('[data-slot="field-error"]')].map((error) =>
+      error.closest('[data-slot="field"]')?.contains(country),
+    ),
+  ).toEqual([true]);
+  expect(requests).toEqual([]);
+
+  type(country, "  ");
   await click(messages.common.save);
   expect(requests).toEqual([]);
 
