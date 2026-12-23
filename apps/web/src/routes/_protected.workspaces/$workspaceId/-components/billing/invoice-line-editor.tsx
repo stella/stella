@@ -17,7 +17,7 @@ import {
   parseLocaleMinorUnits,
 } from "@stll/money";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { Field, FieldError } from "@stll/ui/field";
+import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 
@@ -51,6 +51,8 @@ type InvoiceLineEditorProps = {
   invoiceId: string;
   currency: string;
   editable: boolean;
+  /** Issuing was refused for want of a legal basis on the lines without VAT. */
+  exemptionReasonMissing: boolean;
   onDirtyChange?: (lineId: string, dirty: boolean) => void;
 };
 
@@ -124,14 +126,30 @@ const useInvoiceLineWrites = ({
   return { update, remove };
 };
 
+/** Whether the line says something other than the work it was made from. */
+const isEdited = (line: InvoiceLine): boolean =>
+  line.recordedDescription !== null &&
+  (line.description !== line.recordedDescription ||
+    quantityText(line.quantity) !== quantityText(line.recordedQuantity) ||
+    line.unitPrice !== line.recordedUnitPrice ||
+    Math.abs(line.netAmount) !==
+      Math.abs(line.recordedNetAmount ?? line.netAmount));
+
 export const InvoiceLineEditor = ({
   line,
   workspaceId,
   invoiceId,
   currency,
   editable,
+  exemptionReasonMissing,
   onDirtyChange,
 }: InvoiceLineEditorProps) => {
+  // Only some countries want the basis from a seller outside VAT, so that line
+  // asks for it once it was missed.
+  const asksExemptionReason =
+    line.vatTreatment === "exempt" ||
+    line.exemptionReason !== null ||
+    (exemptionReasonMissing && line.vatTreatment === "not_vat_payer");
   // The flat fee keeps its snapshotted amount and cannot be removed; the
   // server refuses both, and a flat-fee invoice holds no other line.
   const isFlatFeeLine = line.billingPurpose === "flat_fee";
@@ -187,8 +205,15 @@ export const InvoiceLineEditor = ({
             return parsed.value;
           }),
         ),
+        exemptionReason: v.pipe(
+          v.string(),
+          v.trim(),
+          v.maxLength(INVOICE_LINE_INPUT_LIMITS.exemptionReasonMaxChars),
+          v.transform((reason) => (reason === "" ? null : reason)),
+        ),
       }),
       defaultValues: {
+        exemptionReason: line.exemptionReason ?? "",
         description: line.description,
         quantity: formatLocaleDecimalInput({ amount: line.quantity, locale }),
         unitPrice: formatLocaleMinorUnitsInput({
@@ -203,6 +228,9 @@ export const InvoiceLineEditor = ({
           workspaceId,
           body: {
             description: value.description,
+            ...(value.exemptionReason === line.exemptionReason
+              ? {}
+              : { exemptionReason: value.exemptionReason }),
             ...(!isFlatFeeLine &&
             quantityText(value.quantity) !== quantityText(line.quantity)
               ? { quantity: value.quantity }
@@ -217,13 +245,7 @@ export const InvoiceLineEditor = ({
       },
     }),
   );
-  const edited =
-    line.recordedDescription !== null &&
-    (line.description !== line.recordedDescription ||
-      quantityText(line.quantity) !== quantityText(line.recordedQuantity) ||
-      line.unitPrice !== line.recordedUnitPrice ||
-      Math.abs(line.netAmount) !==
-        Math.abs(line.recordedNetAmount ?? line.netAmount));
+  const edited = isEdited(line);
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
   const isDirty = useSelector(form.store, (state) => !state.isDefaultValue);
   const isBusy = isSubmitting || update.isPending || remove.isPending;
@@ -329,6 +351,23 @@ export const InvoiceLineEditor = ({
             {formatCurrencyAmount(line.grossAmount, currency)}
           </p>
         </div>
+        {asksExemptionReason && (
+          <form.Field name="exemptionReason">
+            {(field) => (
+              <Field className="mt-2" name={field.name}>
+                <FieldLabel>{t("eInvoice.exemptionReason")}</FieldLabel>
+                <Input
+                  disabled={isLocked}
+                  maxLength={INVOICE_LINE_INPUT_LIMITS.exemptionReasonMaxChars}
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                />
+                <FieldError />
+              </Field>
+            )}
+          </form.Field>
+        )}
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
           {edited && (
             <p className="text-muted-foreground me-auto text-xs" dir="auto">

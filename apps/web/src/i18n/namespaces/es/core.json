@@ -605,6 +605,7 @@
       "invoiceBuyerVatIdMissing": "Una factura con inversión del sujeto pasivo necesita el número de IVA del cliente.",
       "invoiceClientAddressChangesVat": "Con la dirección del cliente, a esta factura le corresponde otro IVA. Añada la dirección a la factura, compruebe el nuevo total y vuelva a emitirla.",
       "invoiceExemptionReasonMissing": "Cada línea exenta necesita la base legal de la exención.",
+      "invoiceExemptionReasonNotApplicable": "El motivo de exención solo se aplica cuando no se cobra IVA. Abra de nuevo el formulario de la factura para ver el IVA actual.",
       "invoiceLineVatOutdated": "El IVA de algunas líneas ya no corresponde al emisor, al cliente y a la fecha de la factura. Recalcúlelo, compruebe el nuevo total y emita la factura.",
       "invoiceNumberSeriesMissing": "Configure una serie de numeración predeterminada para facturas en Series de numeración, en la configuración de la organización, y después emita la factura.",
       "invoiceOriginalMissing": "Una nota de crédito debe hacer referencia a la factura emitida que corrige.",

@@ -144,6 +144,7 @@ const mount = (
   editable = true,
   locale = "en-GB",
   currency = CURRENCY,
+  exemptionReasonMissing = false,
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -160,6 +161,7 @@ const mount = (
           <InvoiceLineEditor
             currency={currency}
             editable={editable}
+            exemptionReasonMissing={exemptionReasonMissing}
             invoiceId={INVOICE}
             line={line}
             workspaceId={WORKSPACE}
@@ -262,6 +264,42 @@ describe("editing a draft invoice line", () => {
 
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]?.body).toEqual({ description: "Lease review updated" });
+  });
+
+  test("a line outside VAT asks for its legal basis once issuing missed it", async () => {
+    const calls = serveLines();
+    const line = draftLine({ vatTreatment: "not_vat_payer", vatRateBps: 0 });
+    const label = messages.eInvoice.exemptionReason;
+    mount(line);
+    expect(screen.queryByRole("textbox", { name: label })).toBeNull();
+    cleanup();
+
+    mount(line, true, "en-GB", CURRENCY, true);
+    await typeInto(field(label), " art. 43 ust. 1 pkt 29 ");
+    await click(messages.common.save);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toEqual({
+      description: "Lease review",
+      exemptionReason: "art. 43 ust. 1 pkt 29",
+    });
+  });
+
+  test("a stated legal basis can be cleared from its line", async () => {
+    const calls = serveLines();
+    mount(
+      draftLine({
+        vatTreatment: "exempt",
+        vatRateBps: 0,
+        exemptionReason: "§ 38",
+      }),
+    );
+    await typeInto(field(messages.eInvoice.exemptionReason), "");
+    await click(messages.common.save);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toEqual({
+      description: "Lease review",
+      exemptionReason: null,
+    });
   });
 
   test("a refused save says so and keeps the edit", async () => {
@@ -382,6 +420,7 @@ describe("editing a draft invoice line", () => {
             key={data.description}
             currency={CURRENCY}
             editable
+            exemptionReasonMissing={false}
             invoiceId={INVOICE}
             line={data}
             workspaceId={WORKSPACE}

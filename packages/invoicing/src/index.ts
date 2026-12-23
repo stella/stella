@@ -105,6 +105,7 @@ export {
   type InvoiceCountryProfile,
   type InvoiceLanguage,
   type InvoicePartyId,
+  statesExemptionReason,
 } from "./profiles/country-profiles";
 export { INVOICE_VARIABLE_SYMBOL_PROFILES } from "./profiles/country-profiles";
 export { INVOICE_PDF_LABELS } from "./profiles/pdf-labels";

@@ -1344,6 +1344,17 @@ class DraftServer extends InvoiceStatusServer {
     if (request.method === "GET") {
       return Response.json({ ...this.draft, status: this.status });
     }
+    if (request.method === "PATCH" && pathname.includes("/lines/")) {
+      const { exemptionReason } = v.parse(
+        v.object({ exemptionReason: v.string() }),
+        await request.json(),
+      );
+      this.draft = {
+        ...this.draft,
+        lines: this.draft.lines.map((line) => ({ ...line, exemptionReason })),
+      };
+      return Response.json({ id: this.draft.lines.at(0)?.id });
+    }
     if (request.method === "PATCH") {
       const body = v.parse(
         v.object({ buyerCity: v.string(), buyerCountry: v.string() }),
@@ -1356,10 +1367,12 @@ class DraftServer extends InvoiceStatusServer {
     // Only an address of its own gives a draft other VAT.
     const readsClient =
       this.refusalCode !== "invoice_client_address_changes_vat";
-    if (
-      this.draft.buyerCity === null &&
-      !(readsClient && this.clientAddress !== null)
-    ) {
+    const refused =
+      this.refusalCode === "invoice_exemption_reason_missing"
+        ? this.draft.lines.some((line) => line.exemptionReason === null)
+        : this.draft.buyerCity === null &&
+          !(readsClient && this.clientAddress !== null);
+    if (refused) {
       this.actions.push("finalize");
       return Response.json(
         { code: this.refusalCode, message: "Refused" },
@@ -1531,6 +1544,42 @@ test("a draft whose client's address calls for other VAT takes it on itself", as
         },
       },
     ]);
+  } finally {
+    page.close();
+  }
+});
+
+test("a draft refused for a missing legal basis takes it on its line and can then be issued", async () => {
+  const page = await mountDraft({ lines: [BILLED_LINE] });
+  page.server.refusalCode = "invoice_exemption_reason_missing";
+  const label = messages.eInvoice.exemptionReason;
+  try {
+    await page.view.findByRole("button", {
+      name: messages.billing.invoices.finalize,
+    });
+    expect(page.view.queryByRole("textbox", { name: label })).toBeNull();
+    await page.press(messages.billing.invoices.finalize);
+    expect(
+      await page.view.findByText(
+        messages.errors.apiCodes.invoiceExemptionReasonMissing,
+      ),
+    ).toBeDefined();
+    await page.view.findByRole("textbox", { name: label });
+    page.type(label, "art. 43 ust. 1 pkt 29");
+    await page.press(messages.common.save);
+    await waitFor(() =>
+      expect(page.server.draft.lines.at(0)?.exemptionReason).toBe(
+        "art. 43 ust. 1 pkt 29",
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        page.view.queryByRole("button", { name: messages.common.save }) ===
+          null,
+      ).toBe(true),
+    );
+    await page.press(messages.billing.invoices.finalize);
+    await waitFor(() => expect(page.server.status).toBe("finalized"));
   } finally {
     page.close();
   }

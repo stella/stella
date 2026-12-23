@@ -5,6 +5,7 @@ import { apiDateSchema } from "@stll/api-contract/api-date";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 
 import { tInvoiceDocumentType } from "@/api/lib/billing/invoice-document-type";
+import { tExemptionReason } from "@/api/lib/billing/invoice-lines";
 import {
   invoiceLanguageSchema,
   minorUnitAmountSchema,
@@ -93,6 +94,16 @@ export const createInvoiceBodySchema = v.object({
   ),
   sellerProfileId: v.optional(resourceIdSchema("sellerProfile")),
   taxableSupplyDate: v.optional(v.nullable(apiDateSchema)),
+  exemptionReason: v.optional(
+    v.pipe(
+      tExemptionReason,
+      v.description(
+        "Legal basis for charging no VAT, stored on every line this creates. " +
+          "Only for work billed as exempt or by a seller that is not a VAT payer; " +
+          "vat.vatTreatment in the prefill says which applies.",
+      ),
+    ),
+  ),
   expectedTotalAmount: v.optional(
     v.pipe(
       v.pipe(

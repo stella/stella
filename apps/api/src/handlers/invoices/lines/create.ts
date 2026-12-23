@@ -133,6 +133,7 @@ const newLineVat = async (
       )
     : invoiceLineVat(
         await decideDraftVat(tx, { organizationId, draft: invoice }),
+        null,
       );
 };
 

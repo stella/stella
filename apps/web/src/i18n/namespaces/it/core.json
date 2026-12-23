@@ -605,6 +605,7 @@
       "invoiceBuyerVatIdMissing": "Una fattura in inversione contabile richiede la partita IVA del cliente.",
       "invoiceClientAddressChangesVat": "Con l’indirizzo del cliente, a questa fattura si applica un’IVA diversa. Aggiungi l’indirizzo alla fattura, controlla il nuovo totale ed emettila di nuovo.",
       "invoiceExemptionReasonMissing": "Ogni riga esente deve indicare la base giuridica della sua esenzione.",
+      "invoiceExemptionReasonNotApplicable": "Il motivo dell’esenzione si applica solo quando non viene addebitata l’IVA. Riapri il modulo della fattura per vedere l’IVA attuale.",
       "invoiceLineVatOutdated": "L’IVA di alcune righe non corrisponde più all’emittente, al cliente e alla data della fattura. Ricalcolala, controlla il nuovo totale, poi emetti la fattura.",
       "invoiceNumberSeriesMissing": "Configura una serie di numerazione predefinita in Serie di numerazione, nelle impostazioni dell’organizzazione, poi emetti la fattura.",
       "invoiceOriginalMissing": "Una nota di credito deve fare riferimento alla fattura emessa che rettifica.",

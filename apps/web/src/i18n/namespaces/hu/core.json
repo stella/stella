@@ -605,6 +605,7 @@
       "invoiceBuyerVatIdMissing": "A fordított adózású számlához szükséges az ügyfél közösségi adószáma.",
       "invoiceClientAddressChangesVat": "Az ügyfél címe alapján erre a számlára más áfa vonatkozik. Adja hozzá a címet a számlához, ellenőrizze az új végösszeget, majd állítsa ki újra.",
       "invoiceExemptionReasonMissing": "Minden adómentes tételhez meg kell adni a mentesség jogalapját.",
+      "invoiceExemptionReasonNotApplicable": "A mentesség oka csak áfa nélküli számlán adható meg. Nyissa meg újra a számla űrlapját az aktuális áfa megtekintéséhez.",
       "invoiceLineVatOutdated": "Egyes tételek áfája már nem felel meg a számla kiállítójának, ügyfelének és dátumának. Számítsa újra, ellenőrizze az új végösszeget, majd állítsa ki a számlát.",
       "invoiceNumberSeriesMissing": "Állítson be alapértelmezett számsorozatot a számlákhoz a szervezeti beállítások Számsorozatok részében, majd állítsa ki a számlát.",
       "invoiceOriginalMissing": "A jóváírásnak hivatkoznia kell a kiállított számlára, amelyet helyesbít.",

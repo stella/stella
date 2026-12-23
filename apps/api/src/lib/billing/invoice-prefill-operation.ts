@@ -299,7 +299,7 @@ export const readMatterInvoicePrefills = async (
       buyer: issueBuyerOf(prefill.buyer),
       taxableSupplyDate: loaded.supplyDate,
       original: null,
-      // A created line carries no exemption basis.
+      // The prefill states no exemption basis; the person creating it may.
       lines: [
         {
           vatTreatment: prefill.vat.vatTreatment,

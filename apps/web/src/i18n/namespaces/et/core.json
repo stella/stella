@@ -605,6 +605,7 @@
       "invoiceBuyerVatIdMissing": "Pöördmaksustatud arve vajab kliendi käibemaksukohustuslase numbrit.",
       "invoiceClientAddressChangesVat": "Kliendi aadressi järgi kehtib sellele arvele teistsugune käibemaks. Lisage aadress arvele, kontrollige uut summat ja väljastage arve uuesti.",
       "invoiceExemptionReasonMissing": "Iga maksuvaba rida vajab maksuvabastuse õiguslikku alust.",
+      "invoiceExemptionReasonNotApplicable": "Maksuvabastuse põhjus kehtib ainult käibemaksuta arvel. Avage arve vorm uuesti, et näha praegust käibemaksu.",
       "invoiceLineVatOutdated": "Mõne rea käibemaks ei vasta enam arve väljastajale, kliendile ja kuupäevale. Arvutage see uuesti, kontrollige uut kogusummat ja seejärel väljastage arve.",
       "invoiceNumberSeriesMissing": "Seadistage organisatsiooni seadete jaotises Numbriseeriad arvete vaikimisi numbriseeria ja väljastage seejärel arve.",
       "invoiceOriginalMissing": "Kreeditarve peab viitama väljastatud arvele, mida see parandab.",

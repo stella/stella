@@ -254,6 +254,11 @@ export type InvoiceIssueBlockerCode = keyof typeof INVOICE_ISSUE_BLOCKERS;
 export const INVOICE_CLIENT_ADDRESS_CHANGES_VAT_CODE =
   "invoice_client_address_changes_vat";
 
+/** An exemption reason stated for an invoice whose new lines carry VAT, or
+ *  that has none, as a credit note. */
+export const INVOICE_EXEMPTION_REASON_NOT_APPLICABLE_CODE =
+  "invoice_exemption_reason_not_applicable";
+
 /**
  * The provisions that require an invoice particular. The citation each names
  * lives beside the country profiles in `@stll/invoicing`.
@@ -486,6 +491,7 @@ export const INVOICE_LINE_INPUT_LIMITS = {
   quantityScale: 4,
   unitMaxChars: 32,
   unitPriceMinMinor: 0,
+  exemptionReasonMaxChars: 500,
 } as const;
 
 export const INVOICE_LINE_QUANTITY_PATTERN = `^(0|[1-9][0-9]{0,${INVOICE_LINE_INPUT_LIMITS.quantityPrecision - INVOICE_LINE_INPUT_LIMITS.quantityScale - 1}})(\\.[0-9]{1,${INVOICE_LINE_INPUT_LIMITS.quantityScale}})?$`;

@@ -676,3 +676,10 @@ export const legalNotesFor = ({
   }
   return notes;
 };
+
+/** Whether any country prints a legal basis stated for this treatment. */
+export const statesExemptionReason = (treatment: VatTreatment): boolean =>
+  Object.values(INVOICE_COUNTRY_PROFILES).some(
+    (profile: InvoiceCountryProfile) =>
+      profile.exemptionReasonTreatments.includes(treatment),
+  );

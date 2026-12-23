@@ -62,6 +62,10 @@ const undatedSources = matters.map(({ workspaceId }) => ({
   workspaceId,
   entryId: createSafeId<"timeEntry">(),
 }));
+const exemptSources = matters.map(({ workspaceId }) => ({
+  workspaceId,
+  entryId: createSafeId<"timeEntry">(),
+}));
 const scopeMatterIds = [...matterIds, quotaMatterId];
 // Fresh entries on the same two matters, one set per running-entry case.
 const runningCaseSources = (["delete", "void"] as const).map((operation) => ({
@@ -143,6 +147,7 @@ afterAll(async () => {
           quotaEntryId,
           ...quotaSources.map(({ entryId }) => entryId),
           ...undatedSources.map(({ entryId }) => entryId),
+          ...exemptSources.map(({ entryId }) => entryId),
           ...runningCaseSources.flatMap(({ sources }) =>
             sources.map(({ entryId }) => entryId),
           ),
@@ -184,7 +189,9 @@ const context = <TContext extends SafeHandlerLogContext>(
     getOrgAISettings: createTestOrgAISettingsGetter(),
   });
 
-type ClientInvoiceDates = {
+type ClientInvoiceDetails = {
+  exemptionReason?: string;
+  expectedTotalAmount?: number;
   firstWorked?: string;
   laterWorked?: string;
   taxableSupplyDate?: string | null;
@@ -196,7 +203,9 @@ const create = async (
     firstWorked = "2026-09-10",
     laterWorked = "2026-09-25",
     taxableSupplyDate,
-  }: ClientInvoiceDates = {},
+    exemptionReason,
+    expectedTotalAmount = 49_200,
+  }: ClientInvoiceDetails = {},
 ) => {
   await db.insert(timeEntries).values(
     sources.map(({ entryId: id, workspaceId }, index) => ({
@@ -222,7 +231,8 @@ const create = async (
         taxableSupplyDate,
         currency: "CZK",
         sellerProfileId: sellerId,
-        expectedTotalAmount: 49_200,
+        exemptionReason,
+        expectedTotalAmount,
         matters: sources.map(({ workspaceId, entryId }) => ({
           workspaceId,
           timeEntryIds: [entryId],
@@ -452,6 +462,32 @@ describe("client invoice matter quota", () => {
   afterAll(async () => {
     await db.delete(invoices).where(eq(invoices.workspaceId, quotaMatterId));
   }, 120_000);
+
+  test("the exemption reason stated for a client invoice is on the lines of every matter", async () => {
+    await db
+      .update(sellerProfiles)
+      .set({ vatPayer: false })
+      .where(eq(sellerProfiles.id, sellerId));
+    const exemptionReason = "art. 43 ust. 1 pkt 29";
+    const invoiceId = await create(exemptSources, {
+      exemptionReason,
+      expectedTotalAmount: 40_000,
+    });
+    await db
+      .update(sellerProfiles)
+      .set({ vatPayer: true })
+      .where(eq(sellerProfiles.id, sellerId));
+    const lines = await db.query.invoiceLines.findMany({
+      where: { invoiceId: { eq: invoiceId } },
+      columns: { exemptionReason: true, vatTreatment: true },
+    });
+    expect(lines).toEqual(
+      exemptSources.map(() => ({
+        exemptionReason,
+        vatTreatment: "not_vat_payer",
+      })),
+    );
+  });
 
   // timeout: seeds a matter to its 10 000-invoice limit, and every quota read counts across all of them.
   test("a matter at its invoice limit cannot join a client invoice on any path", async () => {

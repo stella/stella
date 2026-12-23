@@ -428,6 +428,9 @@ const InvoiceDetail = ({
       {invoice.lines.length > 0 && (
         <InvoiceMatterLines
           canUpdateInvoice={canUpdateInvoice}
+          exemptionReasonMissing={
+            transition.issueRefusal?.code === "invoice_exemption_reason_missing"
+          }
           invoice={invoice}
           invoiceId={invoiceId}
           onLineDirtyChange={handleLineDirtyChange}
@@ -480,11 +483,13 @@ type InvoiceData = Awaited<
 
 const InvoiceMatterLines = ({
   canUpdateInvoice,
+  exemptionReasonMissing,
   invoice,
   invoiceId,
   onLineDirtyChange,
 }: {
   canUpdateInvoice: boolean;
+  exemptionReasonMissing: boolean;
   invoice: InvoiceData;
   invoiceId: string;
   onLineDirtyChange: (lineId: string, dirty: boolean) => void;
@@ -536,7 +541,7 @@ const InvoiceMatterLines = ({
             </div>
             {lines.map((line) => (
               <div
-                key={`${line.id}:${line.description}:${line.quantity}:${line.unitPrice}`}
+                key={`${line.id}:${line.description}:${line.quantity}:${line.unitPrice}:${line.exemptionReason ?? ""}`}
               >
                 <InvoiceLineEditor
                   line={line}
@@ -544,6 +549,7 @@ const InvoiceMatterLines = ({
                   invoiceId={invoiceId}
                   currency={invoice.currency}
                   onDirtyChange={onLineDirtyChange}
+                  exemptionReasonMissing={exemptionReasonMissing}
                   editable={
                     invoice.status === "draft" &&
                     invoice.finalizedAt === null &&

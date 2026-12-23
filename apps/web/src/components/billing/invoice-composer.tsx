@@ -6,7 +6,11 @@ import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { INVOICE_DUE_DAY_PRESETS, INVOICE_LANGUAGES } from "@stll/api-contract";
+import {
+  INVOICE_DUE_DAY_PRESETS,
+  INVOICE_LANGUAGES,
+  INVOICE_LINE_INPUT_LIMITS,
+} from "@stll/api-contract";
 import type { InvoiceLanguage } from "@stll/api-contract";
 import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
 import type { InvoiceTotals, VatTreatment } from "@stll/invoicing";
@@ -15,6 +19,7 @@ import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Field, FieldLabel } from "@stll/ui/field";
 import {
   Frame,
   FrameDescription,
@@ -299,6 +304,33 @@ type InvoiceComposerProps = {
   pendingApprovalCount: number;
 };
 
+const needsExemptionReason = ({ code }: InvoiceIssueBlocker) =>
+  code === "invoice_exemption_reason_missing";
+
+/** The legal basis typed for an invoice that needs one, and what still keeps it
+ *  from being issued. */
+const useExemptionReason = (blockers: InvoicePrefill["issueBlockers"]) => {
+  const [draft, setExemptionReason] = useState("");
+  if (!blockers.some(needsExemptionReason)) {
+    return {
+      exemptionReason: null,
+      issueBlockers: blockers,
+      setExemptionReason,
+      statedExemption: {},
+    };
+  }
+  const stated = draft.trim();
+  return {
+    exemptionReason: draft,
+    issueBlockers:
+      stated === ""
+        ? blockers
+        : blockers.filter((blocker) => !needsExemptionReason(blocker)),
+    setExemptionReason,
+    statedExemption: stated === "" ? {} : { exemptionReason: stated },
+  };
+};
+
 /**
  * Three steps from a matter's unbilled work to an issued invoice: choose and
  * adjust the items, check the prefilled details, then issue. Nothing is
@@ -335,6 +367,12 @@ export const InvoiceComposer = ({
   const [issued, setIssued] = useState<ComposedInvoice | null>(null);
   const [addressOpen, setAddressOpen] = useState(false);
   const { clientId } = prefill;
+  const {
+    exemptionReason,
+    issueBlockers,
+    setExemptionReason,
+    statedExemption,
+  } = useExemptionReason(prefill.issueBlockers);
   const buyerClient =
     clientId === null
       ? null
@@ -460,6 +498,7 @@ export const InvoiceComposer = ({
         invoiceDate,
         dueDate,
         taxableSupplyDate: supplyDate,
+        ...statedExemption,
         ...(totals === null
           ? {}
           : { expectedTotalAmount: totals.grossAmountMinor }),
@@ -494,7 +533,7 @@ export const InvoiceComposer = ({
         <ComposerFooter
           currency={currency}
           canSave={hasItems && vat.reason !== "no_vat_rate"}
-          issueBlocker={prefill.issueBlockers.at(0)}
+          issueBlocker={issueBlockers.at(0)}
           hasItems={hasItems}
           onSave={send}
           onStep={setStep}
@@ -568,18 +607,20 @@ export const InvoiceComposer = ({
           currency={currency}
           dueDate={dueDate}
           dueDays={dueDays}
+          exemptionReason={exemptionReason}
           invoiceDate={invoiceDate}
           language={language}
           onDueDays={setDueDays}
+          onExemptionReason={setExemptionReason}
           onInvoiceDate={setInvoiceDate}
           onLanguage={setLanguage}
-          prefill={prefill}
+          prefill={{ ...prefill, issueBlockers }}
           supplyDate={supplyDate}
         />
       )}
       {step === "issue" && (
         <IssueStep
-          blockers={prefill.issueBlockers}
+          blockers={issueBlockers}
           client={buyerClient}
           onDetails={() => setStep("details")}
           buyerName={prefill.buyer.buyerName}
@@ -1248,6 +1289,9 @@ const ExpensesTable = ({
 };
 
 type DetailsStepProps = {
+  /** Null when the invoice needs none. */
+  exemptionReason: string | null;
+  onExemptionReason: (reason: string) => void;
   client: BuyerClient | null;
   prefill: InvoicePrefill;
   vat: ComposerVatDecision<InvoicePrefill["vat"]["reason"]>;
@@ -1263,6 +1307,8 @@ type DetailsStepProps = {
 };
 
 const DetailsStep = ({
+  exemptionReason,
+  onExemptionReason,
   client,
   prefill,
   vat,
@@ -1468,16 +1514,25 @@ const DetailsStep = ({
                 </span>
                 <SourceHint>{t(VAT_REASON_LABELS[vat.reason])}</SourceHint>
                 <IssueBlockerNotes
-                  blockers={prefill.issueBlockers.filter(
-                    (blocker) =>
-                      blocker.code === "invoice_exemption_reason_missing",
-                  )}
+                  blockers={prefill.issueBlockers.filter(needsExemptionReason)}
                   client={client}
                 />
               </span>
             </DetailsItem>
             <DetailsItem label={t("common.currency")}>{currency}</DetailsItem>
           </DetailsGrid>
+          {exemptionReason !== null && (
+            <Field className="mt-4">
+              <FieldLabel>{t("eInvoice.exemptionReason")}</FieldLabel>
+              <Input
+                maxLength={INVOICE_LINE_INPUT_LIMITS.exemptionReasonMaxChars}
+                onChange={(event) =>
+                  onExemptionReason(event.currentTarget.value)
+                }
+                value={exemptionReason}
+              />
+            </Field>
+          )}
         </FramePanel>
       </Frame>
     </div>

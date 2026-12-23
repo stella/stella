@@ -462,6 +462,7 @@ export type StructuralApiRefusalCode =
   | "invoice_correction_required"
   | "invoice_e_invoice_unavailable"
   | "invoice_email_failed"
+  | "invoice_exemption_reason_not_applicable"
   | "invoice_email_limit"
   | "invoice_export_advance_deduction_unsupported"
   | "invoice_export_empty"

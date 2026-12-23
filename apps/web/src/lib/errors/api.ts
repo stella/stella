@@ -14,6 +14,7 @@ import {
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
 } from "@stll/api-contract/agent-skills";
+import { INVOICE_EXEMPTION_REASON_NOT_APPLICABLE_CODE } from "@stll/api-contract/billing";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
@@ -626,6 +627,8 @@ const CODE_ERROR_KEYS = {
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   access_denied: "errors.apiCodes.accessDenied",
+  [INVOICE_EXEMPTION_REASON_NOT_APPLICABLE_CODE]:
+    "errors.apiCodes.invoiceExemptionReasonNotApplicable",
   vat_rate_missing: "errors.apiCodes.vatRateMissing",
   advance_deducted: "billing.invoices.deduction.advanceDeducted",
   advance_deduction_refused: "billing.invoices.deduction.refused",

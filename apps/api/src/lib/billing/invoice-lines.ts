@@ -97,7 +97,12 @@ export const tVatTreatment = v.picklist([
  * whitespace-only value cannot stand in for the basis finalize requires.
  */
 export const tExemptionReason = v.nullable(
-  v.pipe(v.string(), v.minLength(1), v.maxLength(500), v.regex(/\S/u)),
+  v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(INVOICE_LINE_INPUT_LIMITS.exemptionReasonMaxChars),
+    v.regex(/\S/u),
+  ),
 );
 
 true satisfies [VatTreatment] extends [v.InferOutput<typeof tVatTreatment>]

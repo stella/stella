@@ -723,6 +723,62 @@ describe("invoice prefill issue readiness", () => {
     expect(await readInvoice(refused)).toEqual(issued);
   });
 
+  test("a seller outside VAT states why when the invoice is created, and can then issue it", async () => {
+    const sellerId = await seedSeller(null);
+    await db
+      .update(sellerProfiles)
+      .set({ country: "PL", taxId: "3607739190" })
+      .where(eq(sellerProfiles.id, sellerId));
+    await setClient({ taxId: "7250018513", country: "PL" });
+    const seriesId = createSafeId<"numberSeries">();
+    seriesIds.push(seriesId);
+    await db.insert(numberSeries).values({
+      id: seriesId,
+      organizationId: ids.orgA,
+      documentType: "invoice",
+      name: "Invoices",
+      pattern: "EX-{SEQ}",
+      padding: 3,
+      isDefault: true,
+    });
+    const without = await seedEntry("2026-09-10");
+    const stated = await seedEntry("2026-09-11");
+    expect(await readBlockers()).toEqual(["invoice_exemption_reason_missing"]);
+
+    const refused = createdId(await create({ timeEntryIds: [without] }));
+    expect(await finalize(refused)).toMatchObject({
+      code: 409,
+      response: { code: "invoice_exemption_reason_missing" },
+    });
+    const exemptionReason = "art. 43 ust. 1 pkt 29";
+    const id = createdId(
+      await create({ timeEntryIds: [stated], exemptionReason }),
+    );
+    expect(await finalize(id)).toEqual({ id });
+    expect(await readInvoice(id)).toMatchObject({
+      status: "finalized",
+      invoiceNumber: "EX-001",
+      lines: [{ vatTreatment: "not_vat_payer", exemptionReason }],
+    });
+  });
+
+  test("an exemption reason is refused for work that carries VAT, and nothing is written", async () => {
+    await seedSeller("CZ12345678");
+    await seedVatRates();
+    await setClient({ taxId: "87654321", vatId: "CZ87654321" });
+    const entry = await seedEntry("2026-09-15");
+
+    expect(
+      await create({ timeEntryIds: [entry], exemptionReason: "§ 51" }),
+    ).toMatchObject({
+      code: 409,
+      response: { code: "invoice_exemption_reason_not_applicable" },
+    });
+    expect(
+      await db.query.timeEntries.findFirst({ where: { id: { eq: entry } } }),
+    ).toMatchObject({ status: "approved", invoiceId: null });
+  });
+
   const seedIssuing = async (pattern: string) => {
     await seedSeller("CZ12345678");
     await seedVatRates();

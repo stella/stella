@@ -22,7 +22,7 @@ export const appendClientInvoiceMatter = async (
     sellerProfileId: options.body.sellerProfileId,
     supplyDate,
   });
-  const vat = invoiceLineVat(prefill.vat);
+  const vat = invoiceLineVat(prefill.vat, options.body.exemptionReason ?? null);
   if (vat.isErr()) {
     return Result.err(vat.error);
   }

@@ -73,6 +73,11 @@ const BUYER_ADDRESS_MISSING = {
   ...INVOICE_ISSUE_BLOCKERS.invoice_buyer_address_missing,
   rule: "cz_vat_act_s29",
 } as const satisfies InvoiceIssueBlocker;
+const EXEMPTION_REASON_MISSING = {
+  code: "invoice_exemption_reason_missing",
+  ...INVOICE_ISSUE_BLOCKERS.invoice_exemption_reason_missing,
+  rule: "pl_vat_act_art106e",
+} as const satisfies InvoiceIssueBlocker;
 const BUYER_VAT_ID_MISSING = {
   code: "invoice_buyer_vat_id_missing",
   ...INVOICE_ISSUE_BLOCKERS.invoice_buyer_vat_id_missing,
@@ -151,6 +156,7 @@ let holdDraft: Promise<void> | undefined;
 /** The client's billing address as the server stores it. */
 let clientAddress: ContactBillingAddress | null = null;
 let refuseAddress = false;
+let createdWith: unknown = null;
 const requests: string[] = [];
 
 /** The API answers every failure it cannot name this way: see
@@ -176,6 +182,7 @@ globalThis.fetch = Object.assign(
       path.endsWith(`/invoices/${WORKSPACE_ID}`)
     ) {
       await holdDraft;
+      createdWith = await request.json();
       return Response.json({ id: INVOICE_ID, totalAmount: 20_000 });
     }
     if (
@@ -982,4 +989,45 @@ test("the address dialog itself cannot be filled in without the right to change 
   requests.length = 0;
   await click(messages.common.save);
   expect(requests.filter((request) => request.startsWith("POST"))).toEqual([]);
+});
+
+test("a missing exemption reason is typed where the reason says so, and the invoice can then be issued", async () => {
+  await mountAtIssueStep([EXEMPTION_REASON_MISSING]);
+  expect(
+    screen.getByText(messages.billing.invoiceComposer.notReadyTitle),
+  ).toBeDefined();
+
+  // The step above and the reason's own link both lead there.
+  const link = screen
+    .getAllByRole("button", { name: messages.common.details })
+    .find((element) => element.closest("li") !== null);
+  await act(async () => {
+    link?.click();
+  });
+  const reason = screen.getByRole("textbox", {
+    name: messages.eInvoice.exemptionReason,
+  });
+  await act(async () => {
+    fireEvent.change(reason, { target: { value: "art. 43 ust. 1 pkt 29" } });
+  });
+  expect(
+    screen.queryByText(messages.errors.apiCodes.invoiceExemptionReasonMissing),
+  ).toBeNull();
+
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  expect(
+    screen.getByText(messages.billing.invoiceComposer.readyTitle),
+  ).toBeDefined();
+  await click(messages.billing.invoiceComposer.issueInvoice);
+  await screen.findByText(ISSUED_TITLE);
+  expect(createdWith).toMatchObject({
+    exemptionReason: "art. 43 ust. 1 pkt 29",
+  });
+});
+
+test("an invoice that needs no exemption reason does not ask for one", async () => {
+  await mountAtDetailsStep([SELLER_VAT_ID_MISSING]);
+  expect(
+    screen.queryByRole("textbox", { name: messages.eInvoice.exemptionReason }),
+  ).toBeNull();
 });

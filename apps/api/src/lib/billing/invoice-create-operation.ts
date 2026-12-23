@@ -29,6 +29,7 @@ import {
 } from "@/api/lib/billing/invoice-document-type";
 import {
   draftVatDate,
+  exemptionReasonNotApplicable,
   invoiceLineVat,
 } from "@/api/lib/billing/invoice-line-vat";
 import {
@@ -45,6 +46,7 @@ import { resolveInvoicePrefill } from "@/api/lib/billing/invoice-prefill";
 import {
   buyerSnapshotOf,
   type InvoiceBuyerSnapshot,
+  type InvoiceVatDecision,
   latestDate,
 } from "@/api/lib/billing/invoice-prefill.logic";
 import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
@@ -900,6 +902,32 @@ type DraftBilling =
   /** A credit note's lines for the original's lines, by matter. */
   | { type: "credit"; groups: readonly CreditLineGroup[] };
 
+type DraftBillingOptions = {
+  /** Null for a credit note, whose lines keep the VAT of those they credit. */
+  vat: InvoiceVatDecision | null;
+  exemptionReason: string | null;
+  creditLines: readonly CreditLineGroup[];
+  flatFee: CentsAmount | null;
+};
+
+const draftBillingOf = ({
+  vat,
+  exemptionReason,
+  creditLines,
+  flatFee,
+}: DraftBillingOptions): Result<DraftBilling, HandlerError> => {
+  if (vat !== null) {
+    return invoiceLineVat(vat, exemptionReason).map((lineVat) => ({
+      type: "work",
+      vat: lineVat,
+      flatFee,
+    }));
+  }
+  return exemptionReason === null
+    ? Result.ok({ type: "credit", groups: creditLines })
+    : Result.err(exemptionReasonNotApplicable());
+};
+
 type BillCreatedDraftOptions = {
   actorUserId: SafeId<"user">;
   auditAction?: typeof AUDIT_ACTION.CREATE | typeof AUDIT_ACTION.UPDATE;
@@ -1152,14 +1180,12 @@ export const createDraftInvoice = async (
     return Result.err(defaults.error);
   }
   const { prefill, taxableSupplyDate, dueDate, language } = defaults.value;
-  const billing: Result<DraftBilling, HandlerError> =
-    prefill === null
-      ? Result.ok({ type: "credit", groups: creditLines })
-      : invoiceLineVat(prefill.vat).map((vat) => ({
-          type: "work",
-          vat,
-          flatFee,
-        }));
+  const billing = draftBillingOf({
+    vat: prefill === null ? null : prefill.vat,
+    exemptionReason: body.exemptionReason ?? null,
+    creditLines,
+    flatFee,
+  });
   if (billing.isErr()) {
     return Result.err(billing.error);
   }

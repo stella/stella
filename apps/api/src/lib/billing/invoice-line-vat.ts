@@ -1,10 +1,12 @@
 import { panic, Result } from "better-result";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
+import { INVOICE_EXEMPTION_REASON_NOT_APPLICABLE_CODE } from "@stll/api-contract/billing";
 import type { InvoiceLineVatBasis } from "@stll/api-contract/billing";
 import {
   invoiceCountryOf,
   standardVatRateOn,
+  statesExemptionReason,
   vatRatePeriodsForCountry,
 } from "@stll/invoicing";
 import type { VatRatePeriod, VatTreatment } from "@stll/invoicing";
@@ -64,30 +66,45 @@ export const readSellerVatRatePeriods = async (
   ).map(({ validFrom, validTo, rateBps }) => ({ validFrom, validTo, rateBps }));
 };
 
+/** The lines this creates carry VAT, or keep the basis of those they credit. */
+export const exemptionReasonNotApplicable = () =>
+  new HandlerError({
+    status: 409,
+    code: INVOICE_EXEMPTION_REASON_NOT_APPLICABLE_CODE,
+    message:
+      "An exemption reason applies only to new work billed without charging VAT",
+    hint: "Read the VAT treatment again with invoices.prefill, then create the invoice without exemptionReason.",
+  });
+
 /**
  * The VAT a line billing new work carries, from the decision for its invoice.
- * Refuses when a VAT payer's organization has no rate for the supply date.
+ * Refuses when a VAT payer's organization has no rate for the supply date, or
+ * when an exemption is stated for work that carries VAT after all.
  */
-export const invoiceLineVat = ({
-  reason,
-  vatRateBps,
-  vatTreatment,
-}: InvoiceVatDecision): Result<LineVat, HandlerError> =>
-  reason === "no_vat_rate"
-    ? Result.err(
-        new HandlerError({
-          status: 409,
-          code: "vat_rate_missing",
-          message: "No VAT rate is in force on the invoice's supply date",
-          hint: "Add a VAT rate covering the supply date (vat-rates.create), then try again.",
-        }),
-      )
-    : Result.ok({
-        vatTreatment,
-        vatRateBps,
-        vatBasis: "decided",
-        exemptionReason: null,
-      });
+export const invoiceLineVat = (
+  { reason, vatRateBps, vatTreatment }: InvoiceVatDecision,
+  exemptionReason: string | null,
+): Result<LineVat, HandlerError> => {
+  if (reason === "no_vat_rate") {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "vat_rate_missing",
+        message: "No VAT rate is in force on the invoice's supply date",
+        hint: "Add a VAT rate covering the supply date (vat-rates.create), then try again.",
+      }),
+    );
+  }
+  if (exemptionReason !== null && !statesExemptionReason(vatTreatment)) {
+    return Result.err(exemptionReasonNotApplicable());
+  }
+  return Result.ok({
+    vatTreatment,
+    vatRateBps,
+    vatBasis: "decided",
+    exemptionReason,
+  });
+};
 
 /**
  * The date that decides a draft's VAT, read from what the draft stores: its
@@ -208,7 +225,7 @@ export const resolveDraftLineVat = async (
           hint: "Set sellerProfileId with invoices.update, then add the entries again; or add each one with invoices.lines.create and state its VAT.",
         }),
       )
-    : invoiceLineVat(await decideDraftVat(tx, options));
+    : invoiceLineVat(await decideDraftVat(tx, options), null);
 
 type LineRate = { vatTreatment: VatTreatment; vatRateBps: number };
 
@@ -291,7 +308,7 @@ export const redecideDraftLineVat = async (
   if (outdated.length === 0) {
     return Result.ok("unchanged");
   }
-  const vat = invoiceLineVat(decision);
+  const vat = invoiceLineVat(decision, null);
   if (vat.isErr()) {
     return Result.err(vat.error);
   }

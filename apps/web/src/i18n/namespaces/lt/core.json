@@ -605,6 +605,7 @@
       "invoiceBuyerVatIdMissing": "Sąskaitai su atvirkštiniu apmokestinimu reikia kliento PVM mokėtojo kodo.",
       "invoiceClientAddressChangesVat": "Pagal kliento adresą šiai sąskaitai taikomas kitoks PVM. Įrašykite adresą sąskaitoje, patikrinkite naują sumą ir išrašykite ją dar kartą.",
       "invoiceExemptionReasonMissing": "Kiekvienai neapmokestinamai eilutei reikia atleidimo nuo mokesčio teisinio pagrindo.",
+      "invoiceExemptionReasonNotApplicable": "Atleidimo priežastis taikoma tik sąskaitai be PVM. Dar kartą atidarykite sąskaitos formą, kad pamatytumėte dabartinį PVM.",
       "invoiceLineVatOutdated": "Kai kurių eilučių PVM nebeatitinka sąskaitos pardavėjo, kliento ir datos. Perskaičiuokite jį, patikrinkite naują bendrą sumą, tada išrašykite sąskaitą.",
       "invoiceNumberSeriesMissing": "Nustatykite numatytąją sąskaitų numerių seriją organizacijos nustatymų skiltyje Numerių serijos, tada išrašykite sąskaitą.",
       "invoiceOriginalMissing": "Kreditinė sąskaita turi nurodyti išrašytą sąskaitą, kurią ji koreguoja.",
