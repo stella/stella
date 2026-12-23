@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 
 import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
@@ -26,6 +26,39 @@ type FileTreeRootDropProps = {
   onMove: (ids: string[], folderId: null) => void;
 };
 
+type RootDropDragState =
+  { status: "idle" } | { status: "dragging"; over: boolean };
+
+const IDLE_DRAG: RootDropDragState = { status: "idle" };
+
+const createRootDropStore = () => {
+  let state: RootDropDragState = IDLE_DRAG;
+  const listeners = new Set<() => void>();
+  const set = (next: RootDropDragState) => {
+    if (
+      state.status === next.status &&
+      (state.status !== "dragging" ||
+        (next.status === "dragging" && state.over === next.over))
+    ) {
+      return;
+    }
+    state = next;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+  return {
+    getSnapshot: () => state,
+    set,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+};
+
 /**
  * The place to drop a row that should leave its folder: takes over an existing
  * always-visible row (such as the Files footer or a skill's file heading) only
@@ -43,29 +76,36 @@ export const FileTreeRootDrop = ({
 }: FileTreeRootDropProps) => {
   const t = useTranslations();
   const rootBarRef = useRef<HTMLDivElement>(null);
-  const [isRootDropTarget, setIsRootDropTarget] = useState(false);
-  const [isDragActive, setIsDragActive] = useState(false);
+  const [store] = useState(createRootDropStore);
+  const drag = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    () => IDLE_DRAG,
+  );
   const name = t("workspaces.copyToMatter.rootFolder");
   const move = useLatestCallback(onMove);
-  const showDrop = enabled && isDragActive;
-  const showTarget = enabled && isRootDropTarget;
+  const showDrop = enabled && drag.status === "dragging";
+  const showTarget = enabled && drag.status === "dragging" && drag.over;
   useExternalSyncEffect(() => {
     if (!enabled) {
+      store.set(IDLE_DRAG);
       return undefined;
     }
     const element = rootBarRef.current;
     if (!element) {
+      store.set(IDLE_DRAG);
       return undefined;
     }
-    return combine(
+    const stop = combine(
       monitorForElements({
         canMonitor: ({ source }) => source.data["type"] === dragType,
         onDragStart: ({ source }) =>
-          setIsDragActive(canMoveToRoot(source.data)),
-        onDrop: () => {
-          setIsDragActive(false);
-          setIsRootDropTarget(false);
-        },
+          store.set(
+            canMoveToRoot(source.data)
+              ? { status: "dragging", over: false }
+              : IDLE_DRAG,
+          ),
+        onDrop: () => store.set(IDLE_DRAG),
       }),
       dropTargetForElements({
         element,
@@ -73,10 +113,20 @@ export const FileTreeRootDrop = ({
           source.data["type"] === dragType && canMoveToRoot(source.data),
         getData: () =>
           withDropAnnouncementData({}, { type: "container", name }),
-        onDragEnter: () => setIsRootDropTarget(true),
-        onDragLeave: () => setIsRootDropTarget(false),
+        onDragEnter: () =>
+          store.set(
+            store.getSnapshot().status === "dragging"
+              ? { status: "dragging", over: true }
+              : IDLE_DRAG,
+          ),
+        onDragLeave: () =>
+          store.set(
+            store.getSnapshot().status === "dragging"
+              ? { status: "dragging", over: false }
+              : IDLE_DRAG,
+          ),
         onDrop: ({ source }) => {
-          setIsRootDropTarget(false);
+          store.set(IDLE_DRAG);
           const ids = fileTreeDragIds(source.data);
           if (ids) {
             move(ids, null);
@@ -84,31 +134,38 @@ export const FileTreeRootDrop = ({
         },
       }),
     );
-  }, [dragType, enabled, move, name]);
+    return () => {
+      stop();
+      store.set(IDLE_DRAG);
+    };
+  }, [dragType, enabled, move, name, store]);
 
   return (
     <div className={cn("relative", className)} ref={rootBarRef}>
-      <div
-        aria-hidden={showDrop || undefined}
-        className={cn(
-          contentClassName,
-          showDrop && "pointer-events-none invisible",
-        )}
-      >
+      <div className={contentClassName} inert={showDrop}>
         {children}
       </div>
       {showDrop && (
         <div
           className={cn(
-            "text-muted-foreground absolute inset-0 flex items-center gap-2 rounded-sm border border-dashed px-3 text-xs",
+            "bg-background text-muted-foreground absolute inset-0 flex items-center gap-2 rounded-sm border border-dashed px-3 text-xs",
             showTarget
-              ? "border-primary bg-primary/10 text-foreground"
-              : "border-muted-foreground/30 bg-background",
+              ? "border-primary text-foreground"
+              : "border-muted-foreground/30",
           )}
           data-slot="file-tree-root-drop"
         >
-          <EntityKindIcon className="size-3.5 shrink-0" kind="folder" />
-          <TruncatedText hint={false}>
+          {showTarget && (
+            <span
+              aria-hidden="true"
+              className="bg-primary/10 pointer-events-none absolute inset-0 rounded-[inherit]"
+            />
+          )}
+          <EntityKindIcon
+            className="relative size-3.5 shrink-0"
+            kind="folder"
+          />
+          <TruncatedText className="relative" hint={false}>
             {t("workspaces.filesystem.moveToRoot")}
           </TruncatedText>
         </div>

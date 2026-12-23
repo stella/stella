@@ -111,6 +111,7 @@ import {
   FILESYSTEM_CONTENT_CLASS,
   FILESYSTEM_EXTRA_CELL_CLASS,
   FILESYSTEM_FOOTER_CLASS,
+  FILESYSTEM_FOOTER_ROW_HEIGHT_CLASS,
   FILESYSTEM_ROW_GRID_CLASS,
   FILESYSTEM_ROWS_CLASS,
   FILESYSTEM_SCROLL_CLASS,
@@ -832,6 +833,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
         </div>
         <div className={FILESYSTEM_FOOTER_CLASS}>
           <FileTreeRootDrop
+            className={FILESYSTEM_FOOTER_ROW_HEIGHT_CLASS}
             dragType={ENTITY_DRAG_TYPE}
             onMove={handleMoveEntitiesToRoot}
           >

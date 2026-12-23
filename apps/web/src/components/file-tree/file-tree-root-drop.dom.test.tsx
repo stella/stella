@@ -1,0 +1,177 @@
+import { type ReactNode, useRef } from "react";
+
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { IntlProvider } from "use-intl";
+
+import { useExternalSyncEffect } from "@stll/ui/effects";
+
+import { FileTreeRootDrop } from "@/components/file-tree/file-tree-root-drop";
+import { createFlatMessages } from "@/i18n/messages";
+import commonEn from "@/i18n/namespaces/en/common.json";
+import workspacesEn from "@/i18n/namespaces/en/workspaces.json";
+import { draggable } from "@/lib/drag-and-drop/element-registration";
+import { FILESYSTEM_FOOTER_ROW_HEIGHT_CLASS } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.pending";
+
+const messages = createFlatMessages({
+  common: commonEn,
+  workspaces: workspacesEn,
+});
+
+const DRAG_TYPE = "test-tree-row";
+const NESTED_LABEL = "nested.md";
+const ADD_LABEL = "+ Add";
+
+const NestedRow = () => {
+  const ref = useRef<HTMLDivElement>(null);
+  useExternalSyncEffect(() => {
+    const element = ref.current;
+    if (!element) {
+      return undefined;
+    }
+    return draggable({
+      element,
+      getInitialData: () => ({
+        type: DRAG_TYPE,
+        id: "child-1",
+        ids: ["child-1"],
+        parentId: "folder-1",
+      }),
+    });
+  }, []);
+  return (
+    <div data-testid="nested-row" ref={ref}>
+      {NESTED_LABEL}
+    </div>
+  );
+};
+
+const dispatchDrag = (type: string, element: Element) => {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    dataTransfer: {
+      value: {
+        types: [],
+        items: [],
+        files: [],
+        getData: () => "",
+        setData: () => undefined,
+        setDragImage: () => undefined,
+        dropEffect: "none",
+        effectAllowed: "all",
+      },
+    },
+    clientX: { value: 1 },
+    clientY: { value: 1 },
+  });
+  act(() => {
+    element.dispatchEvent(event);
+  });
+};
+
+const Harness = ({
+  children,
+  className,
+  enabled = true,
+  onMove,
+}: {
+  children: ReactNode;
+  className?: string | undefined;
+  enabled?: boolean | undefined;
+  onMove: (ids: string[], folderId: null) => void;
+}) => (
+  <IntlProvider locale="en" messages={messages} timeZone="UTC">
+    <NestedRow />
+    <FileTreeRootDrop
+      className={className}
+      dragType={DRAG_TYPE}
+      enabled={enabled}
+      onMove={onMove}
+    >
+      {children}
+    </FileTreeRootDrop>
+  </IntlProvider>
+);
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("FileTreeRootDrop", () => {
+  test("resets its overlay when disabled during a drag and marks underlying controls inert", () => {
+    const onMove = mock(() => undefined);
+    const { container, rerender } = render(
+      <Harness enabled onMove={onMove}>
+        <button type="button">{ADD_LABEL}</button>
+      </Harness>,
+    );
+
+    const source = screen.getByTestId("nested-row");
+    const addButton = screen.getByRole("button", { name: ADD_LABEL });
+    expect(
+      container.querySelector('[data-slot="file-tree-root-drop"]'),
+    ).toBeNull();
+    expect(addButton.closest("[inert]")).toBeNull();
+
+    dispatchDrag("dragstart", source);
+    expect(
+      container.querySelector('[data-slot="file-tree-root-drop"]'),
+    ).not.toBeNull();
+    expect(addButton.closest("[inert]")).not.toBeNull();
+
+    // Tree turns read-only before dragend fires, then becomes editable again.
+    rerender(
+      <Harness enabled={false} onMove={onMove}>
+        <button type="button">{ADD_LABEL}</button>
+      </Harness>,
+    );
+    expect(
+      container.querySelector('[data-slot="file-tree-root-drop"]'),
+    ).toBeNull();
+    expect(addButton.closest("[inert]")).toBeNull();
+
+    rerender(
+      <Harness enabled onMove={onMove}>
+        <button type="button">{ADD_LABEL}</button>
+      </Harness>,
+    );
+    expect(
+      container.querySelector('[data-slot="file-tree-root-drop"]'),
+    ).toBeNull();
+    expect(addButton.closest("[inert]")).toBeNull();
+
+    dispatchDrag("dragend", source);
+  });
+
+  test("keeps the row's own height and accepts root drops when the footer has no button", () => {
+    const onMove = mock(() => undefined);
+    const { container } = render(
+      <Harness className={FILESYSTEM_FOOTER_ROW_HEIGHT_CLASS} onMove={onMove}>
+        {null}
+      </Harness>,
+    );
+
+    const source = screen.getByTestId("nested-row");
+    dispatchDrag("dragstart", source);
+
+    const overlay = container.querySelector(
+      '[data-slot="file-tree-root-drop"]',
+    );
+    expect(overlay).not.toBeNull();
+    const host = overlay?.parentElement;
+    expect(host?.className).toContain("min-h-7");
+    expect(host?.className).toContain("sm:min-h-6");
+
+    if (host) {
+      dispatchDrag("dragenter", host);
+      dispatchDrag("dragover", host);
+      dispatchDrag("drop", host);
+    }
+    dispatchDrag("dragend", source);
+
+    expect(onMove).toHaveBeenCalledWith(["child-1"], null);
+    expect(
+      container.querySelector('[data-slot="file-tree-root-drop"]'),
+    ).toBeNull();
+  });
+});

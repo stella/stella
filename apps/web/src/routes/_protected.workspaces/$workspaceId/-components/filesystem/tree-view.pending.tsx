@@ -49,7 +49,8 @@ export const FILESYSTEM_ROW_GRID_CLASS =
   "hover:bg-muted grid h-full w-full items-center gap-x-4 rounded-sm px-2 text-start text-sm";
 export const FILESYSTEM_EXTRA_CELL_CLASS =
   "text-muted-foreground flex h-full min-w-0 items-center justify-end overflow-hidden text-end text-xs whitespace-nowrap";
-export const FILESYSTEM_FOOTER_CLASS = "mt-2 shrink-0 px-2";
+export const FILESYSTEM_FOOTER_ROW_HEIGHT_CLASS = "min-h-7 sm:min-h-6";
+export const FILESYSTEM_FOOTER_CLASS = "mt-2 min-h-7 shrink-0 px-2 sm:min-h-6";
 
 /** Rows the tree stands in while its entities load: about a screen. */
 const PENDING_TREE_ROWS = 12;
