@@ -55,10 +55,10 @@ test(
       },
     });
 
-    // Interruption: base instructions change while the proposal is in review.
+    // Interruption: base instructions change and publish while the proposal is in review.
     const beforePatch = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
       request,
-      `/skills/${created.id}`,
+      `/skills/${created.id}?state=draft`,
     );
     await apiWrite(request, {
       method: "patch",
@@ -68,6 +68,16 @@ test(
         body: BASE_EDIT_BODY,
         expectedCopyVersion: beforePatch.copyVersion,
       },
+    });
+    const patchedDraft = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
+      request,
+      `/skills/${created.id}?state=draft`,
+    );
+    await apiWrite(request, {
+      method: "post",
+      path: "v1/skills/:skillId/publish",
+      params: { skillId: created.id },
+      body: { expectedCopyVersion: patchedDraft.copyVersion },
     });
 
     await page.goto(`/knowledge/tools/skills/${created.id}`, {

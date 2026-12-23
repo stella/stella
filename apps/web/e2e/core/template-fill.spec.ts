@@ -8,6 +8,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import {
   apiDownloadFileField,
   apiPost,
+  apiUploadDocx,
   apiUploadTemplate,
   apiWrite,
 } from "../helpers/api";
@@ -61,6 +62,19 @@ test(
       params: { workspaceId: matter.id },
       body: { clientId: client.id },
     });
+
+    const existing = await apiUploadDocx(
+      request,
+      matter.id,
+      matter.filePropertyId,
+      {
+        name: "Intake Notes.docx",
+        mimeType: DOCX_MIME_TYPE,
+        buffer: await readFile(
+          path.resolve(import.meta.dirname, "../fixtures/simple.docx"),
+        ),
+      },
+    );
 
     const templateBuffer = await buildTemplateBuffer(
       'Client: {{ clientName | contact("displayName") }}. Governing law: {{ governingLaw | required | label("Governing law") }}.',
@@ -119,7 +133,7 @@ test(
           {},
         )
       ).items,
-    ).toHaveLength(0);
+    ).toHaveLength(1);
 
     // Retry with the required value filled.
     await governingLawInput.fill(GOVERNING_LAW);
@@ -131,9 +145,10 @@ test(
       `/entities/${matter.id}/filesystem-tree`,
       {},
     );
-    expect(tree.items).toHaveLength(1);
+    expect(tree.items).toHaveLength(2);
     const created =
-      tree.items.at(0) ?? panic("Filled template document is missing");
+      tree.items.find(({ entityId }) => entityId !== existing.entityId) ??
+      panic("Filled template document is missing");
 
     const entity = await readEntity(request, matter.id, created.entityId);
     const fileField =

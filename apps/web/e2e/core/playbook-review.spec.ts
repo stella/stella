@@ -221,7 +221,13 @@ test(
     await page.reload({ waitUntil: "commit" });
     const reloadedPane = await openReviewTab();
     await expect(
-      reloadedPane.getByText("Every finding here has been decided."),
+      reloadedPane.getByText("2 of 2 positions flagged · 2 decided"),
+    ).toBeVisible(ready);
+    await expect(
+      reloadedPane.getByRole("button", { name: /^Governing law Accepted\b/u }),
+    ).toBeVisible(ready);
+    await expect(
+      reloadedPane.getByRole("button", { name: /^Liability cap Dismissed\b/u }),
     ).toBeVisible(ready);
 
     // Interruption: start another review setup, then rerun against the same playbook.

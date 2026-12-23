@@ -125,9 +125,12 @@ test(
     const firstRow = page
       .getByRole("row")
       .filter({ hasText: "Master Supply Agreement.docx" });
-    const cell = firstRow.getByText(GENERATED_ANSWER, { exact: true });
+    const cell = firstRow.getByRole("button", {
+      name: GENERATED_ANSWER,
+      exact: true,
+    });
     await expect(cell).toBeVisible(ready);
-    await cell.dblclick(ready);
+    await cell.click(ready);
     const editor = firstRow.getByRole("textbox").first();
     await expect(editor).toBeVisible(ready);
     await editor.fill(CORRECTED_ANSWER);
