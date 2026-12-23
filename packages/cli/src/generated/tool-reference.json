@@ -3650,6 +3650,27 @@
   },
   {
     "access": "read",
+    "command": ["capability", "skills", "access-list"],
+    "description": "List who has access to a team skill. Pass skillId for its own grants and those on all team skills, which have a null skillId. Organization owners and admins can instead pass groupId for the grants of one knowhow group. Each grant names one recipient by granteeType and its ID, and a tier: view reads and uses the skill, edit also changes and publishes it, admin also deletes it and changes who has access. Owners and admins of the organization administer every team skill without a grant. canAdmin tells whether you may change these grants with skills.access.update and skills.access.remove. Continue with nextCursor as cursor until null.",
+    "name": "capability:skills.access.list",
+    "title": "skills.access.list"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "skills", "access-remove"],
+    "description": "Take one grant on a team skill away. Pass skillId, granteeType, granteeGroupId and granteeUserId as skills.access.list returned them. Other grants can still give the same person access. Refused with 409 for a member who would remove the last admin grant of a skill, and for the organization's grant on a skill that holds a billing guideline.",
+    "name": "capability:skills.access.remove",
+    "title": "skills.access.remove"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "skills", "access-update"],
+    "description": "Give a person, a knowhow group or the whole organization a tier on a team skill you administer, or change the tier they have. Take the target from skills.access.list, or set the ID matching granteeType and use null for the unused IDs; for organization both are null. Only organization owners and admins may pass a null skillId, which covers all team skills. A member cannot lower the last admin grant of a skill.",
+    "name": "capability:skills.access.update",
+    "title": "skills.access.update"
+  },
+  {
+    "access": "read",
     "command": ["capability", "skills", "commands-list"],
     "description": "List the enabled skills that carry a slash command, shaped for the chat composer's command menu: id, scope, name, description, command, and the full instruction body to insert on pick. Capped at 250 rows and not paginated; use skills.list for the whole catalogue.",
     "name": "capability:skills.commands.list",
@@ -3693,7 +3714,7 @@
   {
     "access": "destructive",
     "command": ["capability", "skills", "delete"],
-    "description": "Permanently delete an agent skill from the organization, with every resource file attached to it. Team skills may only be deleted by an admin or owner and private skills only by their author; bundled skills, which cannot be edited, can still be deleted here.",
+    "description": "Permanently delete an agent skill from the organization, with every resource file attached to it. A team skill may only be deleted by somebody who administers it and a private one only by its author; bundled skills, which cannot be edited, can still be deleted here.",
     "name": "capability:skills.delete",
     "title": "skills.delete"
   },
