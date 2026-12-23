@@ -6,9 +6,8 @@
 // them is reached, while each run looks complete. A bounded read of rows that
 // a passed time makes due therefore does one of these:
 //
-//   - runs in a file that goes through its rows with `walkDueRows`
-//     (lib/scheduler/due-row-walk.ts), which starts each run where the last
-//     one stopped;
+//   - is the page `walkDueRows` (lib/scheduler/due-row-walk.ts) reads, which
+//     starts each run where the last one stopped;
 //   - compares a time the job moves on for a row it could not finish
 //     (`nextAttemptAt`, `checkedAt`, `reconcileAfter`, ...);
 //   - says directly above the read why no row stays:
@@ -20,10 +19,12 @@
 // Allowed:
 //   db.select().from(jobs).where(lte(jobs.nextAttemptAt, now)).limit(50)
 //
-// Detection is single-file: `lt` and `lte` on a column named `...At`,
-// `...Until` or `...After`, in the read itself or in a constant or function
-// the read names. A comparison written as raw SQL goes unreported, and so
-// does a limit of one row.
+// Detection is single-file: a column named `...At`, `...Until` or `...After`
+// on the earlier side of `lt`, `lte`, `gt`, `gte`, of `<` or `>` in a `sql`
+// template, or of a function of the file that compares its argument so. The
+// comparison stands in the read or in a constant or function the read reaches
+// by name. One built in another file goes unreported, and so does a limit of
+// one row.
 
 import type { Plugin } from "@oxlint/plugins";
 
@@ -34,36 +35,96 @@ import {
   getPropertyName,
   isAstNode,
   isIdentifier,
+  isSpecificReason,
   unwrapExpression,
 } from "./utils.ts";
 import type { AstNode } from "./utils.ts";
 
 const RULE_NAME = "due-rows-in-laps";
 const WALKER = "walkDueRows";
+const PAGE_READER = "readPage";
 const REASON_PREFIX = "due-rows:";
-const MIN_REASON_WORDS = 3;
 const TIME_COLUMN = /(?:At|Until|After)$/u;
 const MOVED_ON_COLUMN = /attempt|check|reconcile|retry/iu;
+/** The argument of each comparison that a passed time is above. */
+const COMPARED_ARGUMENT: ReadonlyMap<string, number> = new Map([
+  ["lt", 0],
+  ["lte", 0],
+  ["gt", 1],
+  ["gte", 1],
+]);
 /** Readers that take their row limit as an option, not as `.limit(...)`. */
 const LIMITED_READERS: ReadonlySet<string> = new Set([
   "readCursorPage",
   "withSkipLockedBatch",
 ]);
 
-/** The names of the time columns the nodes compare with `lt` or `lte`. */
-const comparedTimes = (nodes: readonly AstNode[]): string[] =>
-  nodes.flatMap((node) => {
-    if (
-      node.type !== "CallExpression" ||
-      !(isIdentifier(node.callee, "lt") || isIdentifier(node.callee, "lte")) ||
-      !Array.isArray(node.arguments)
-    ) {
-      return [];
-    }
-    const column = unwrapExpression(node.arguments.at(0));
+/** `${column} <= ...` and `... >= ${column}` in a `sql` template. */
+const COMPARED_AFTER = /^\s*<=?(?!>)/u;
+const COMPARED_BEFORE = /(?:^|[^-<>])>=?\s*$/u;
+
+const textOf = (quasi: unknown): string => {
+  const value = isAstNode(quasi) ? quasi.value : null;
+  return typeof value === "object" &&
+    value !== null &&
+    "raw" in value &&
+    typeof value.raw === "string"
+    ? value.raw
+    : "";
+};
+
+const templateOperands = (template: unknown): unknown[] => {
+  if (
+    !isAstNode(template) ||
+    template.type !== "TemplateLiteral" ||
+    !Array.isArray(template.expressions) ||
+    !Array.isArray(template.quasis)
+  ) {
+    return [];
+  }
+  const texts = template.quasis.map(textOf);
+  return template.expressions.filter(
+    (_, index) =>
+      COMPARED_AFTER.test(texts.at(index + 1) ?? "") ||
+      COMPARED_BEFORE.test(texts.at(index) ?? ""),
+  );
+};
+
+/** Which argument of a function of the file it compares with a passed time. */
+type Helpers = ReadonlyMap<string, number>;
+
+/** The values the nodes require to have passed. */
+const passedOperands = (
+  nodes: readonly AstNode[],
+  helpers: Helpers,
+): AstNode[] =>
+  nodes
+    .flatMap((node): unknown[] => {
+      if (node.type === "TaggedTemplateExpression") {
+        return isIdentifier(node.tag, "sql")
+          ? templateOperands(node.quasi)
+          : [];
+      }
+      if (
+        node.type !== "CallExpression" ||
+        !isIdentifier(node.callee) ||
+        !Array.isArray(node.arguments)
+      ) {
+        return [];
+      }
+      const index =
+        COMPARED_ARGUMENT.get(node.callee.name) ??
+        helpers.get(node.callee.name);
+      return index === undefined ? [] : [node.arguments.at(index)];
+    })
+    .flatMap((operand) => unwrapExpression(operand) ?? []);
+
+/** The names of the time columns the nodes require to have passed. */
+const comparedTimes = (nodes: readonly AstNode[], helpers: Helpers): string[] =>
+  passedOperands(nodes, helpers).flatMap((operand) => {
     const name =
-      column?.type === "MemberExpression"
-        ? getPropertyName(column.property)
+      operand.type === "MemberExpression"
+        ? getPropertyName(operand.property)
         : null;
     return name !== null && TIME_COLUMN.test(name) ? [name] : [];
   });
@@ -87,27 +148,98 @@ const isLimitedRead = (node: AstNode): boolean => {
   return limit !== null && !(limit.type === "Literal" && limit.value === 1);
 };
 
-const isWalk = (node: AstNode): boolean =>
-  node.type === "CallExpression" && isIdentifier(node.callee, WALKER);
+/** What a file declares: each constant's value and each function, by name. */
+type Declarations = ReadonlyMap<string, AstNode>;
 
-/** What each constant and function of the file compares, by its name. */
-const comparedTimesByName = (
-  nodes: readonly AstNode[],
-): ReadonlyMap<string, string[]> => {
-  const times = new Map<string, string[]>();
+const declarationsIn = (nodes: readonly AstNode[]): Declarations => {
+  const declarations = new Map<string, AstNode>();
   for (const node of nodes) {
-    if (node.type === "VariableDeclarator" && isIdentifier(node.id)) {
-      times.set(node.id.name, comparedTimes(everyNode(node.init)));
+    if (!isIdentifier(node.id)) {
+      continue;
+    }
+    if (node.type === "FunctionDeclaration") {
+      declarations.set(node.id.name, node);
+    } else if (node.type === "VariableDeclarator" && isAstNode(node.init)) {
+      declarations.set(node.id.name, node.init);
     }
   }
-  return times;
+  return declarations;
 };
 
-const isReason = (comment: string): boolean =>
-  comment
-    .slice(REASON_PREFIX.length)
-    .split(/\s/u)
-    .filter((word) => word !== "").length >= MIN_REASON_WORDS;
+const helpersIn = (declarations: Declarations): Helpers => {
+  const helpers = new Map<string, number>();
+  for (const [name, declared] of declarations) {
+    if (!Array.isArray(declared.params)) {
+      continue;
+    }
+    const operands = passedOperands(everyNode(declared.body), new Map());
+    const index = declared.params.findIndex(
+      (parameter) =>
+        isIdentifier(parameter) &&
+        operands.some((operand) => isIdentifier(operand, parameter.name)),
+    );
+    if (index !== -1) {
+      helpers.set(name, index);
+    }
+  }
+  return helpers;
+};
+
+/** The nodes, and those of every declaration they reach by name. */
+const withDeclarations = (
+  root: AstNode,
+  declarations: Declarations,
+): AstNode[] => {
+  const reached: AstNode[] = [];
+  const followed = new Set<string>();
+  const pending = [root];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const nodes = everyNode(next);
+    const labels = new Set(
+      nodes.flatMap((node) => {
+        if (node.type === "MemberExpression" && node.computed !== true) {
+          return [node.property];
+        }
+        return node.type === "Property" && node.shorthand !== true
+          ? [node.key]
+          : [];
+      }),
+    );
+    for (const node of nodes) {
+      reached.push(node);
+      if (!isIdentifier(node) || labels.has(node) || followed.has(node.name)) {
+        continue;
+      }
+      followed.add(node.name);
+      const declared = declarations.get(node.name);
+      if (declared !== undefined) {
+        pending.push(declared);
+      }
+    }
+  }
+  return reached;
+};
+
+/** Every node of the reads a `walkDueRows` call takes its pages from. */
+const walkedNodes = (
+  nodes: readonly AstNode[],
+  declarations: Declarations,
+): ReadonlySet<AstNode> =>
+  new Set(
+    nodes
+      .filter(
+        (node) =>
+          node.type === "CallExpression" && isIdentifier(node.callee, WALKER),
+      )
+      .flatMap((walk) => everyNode(walk.arguments))
+      .flatMap((node) =>
+        node.type === "Property" &&
+        getPropertyName(node.key) === PAGE_READER &&
+        isAstNode(node.value)
+          ? withDeclarations(node.value, declarations)
+          : [],
+      ),
+  );
 
 /** The plugin; a test passes the lines a change touched. */
 export const createDueRowsPlugin = (enforcesLine = guardEnforcesLine) =>
@@ -134,10 +266,13 @@ export const createDueRowsPlugin = (enforcesLine = guardEnforcesLine) =>
                 return;
               }
               const nodes = everyNode(program);
-              if (nodes.some(isWalk)) {
+              const reads = nodes.filter(isLimitedRead);
+              if (reads.length === 0) {
                 return;
               }
-              const timesByName = comparedTimesByName(nodes);
+              const declarations = declarationsIn(nodes);
+              const helpers = helpersIn(declarations);
+              const walked = walkedNodes(nodes, declarations);
               const { sourceCode } = context;
               const lineOf = (offset: number) =>
                 sourceCode.getLocFromIndex(offset).line;
@@ -152,7 +287,9 @@ export const createDueRowsPlugin = (enforcesLine = guardEnforcesLine) =>
                     return false;
                   }
                   if (comment.startsWith(REASON_PREFIX)) {
-                    return isReason(comment);
+                    return isSpecificReason(
+                      comment.slice(REASON_PREFIX.length).trim(),
+                    );
                   }
                 }
               };
@@ -168,19 +305,14 @@ export const createDueRowsPlugin = (enforcesLine = guardEnforcesLine) =>
                 return false;
               };
 
-              for (const node of nodes) {
-                if (!isLimitedRead(node)) {
+              for (const node of reads) {
+                if (walked.has(node)) {
                   continue;
                 }
-                const read = everyNode(node);
-                const times = [
-                  ...comparedTimes(read),
-                  ...read.flatMap((part) =>
-                    isIdentifier(part)
-                      ? (timesByName.get(part.name) ?? [])
-                      : [],
-                  ),
-                ];
+                const times = comparedTimes(
+                  withDeclarations(node, declarations),
+                  helpers,
+                );
                 const first = lineOf(node.range[0]);
                 if (
                   times.length > 0 &&

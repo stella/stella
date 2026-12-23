@@ -13,6 +13,7 @@ import * as v from "valibot";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { cents } from "@stll/money";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 import { dbClock } from "@stll/test-kit/db";
 
@@ -875,7 +876,6 @@ describe("data export maintenance", () => {
         );
     };
     try {
-      expect(await run()).toHaveLength(2);
       // Two more due exports in front, as failed moves would leave them.
       const inFront = [await insertDue(-10), await insertDue(-9)];
       exportIds.push(...inFront);
@@ -883,6 +883,28 @@ describe("data export maintenance", () => {
         inFront.toSorted(),
       );
       expect(await run()).toEqual([]);
+
+      // The step after this one throws: the lap still moved on.
+      const front = [await insertDue(0), await insertDue(1)];
+      const behind = [await insertDue(2000), await insertDue(3000)];
+      exportIds.push(...front, ...behind);
+      await testDb.execute(
+        sql`ALTER TABLE organization_data_exports RENAME COLUMN heartbeat_at TO heartbeat_at_away`,
+      );
+      try {
+        expect(await rejectionOf(run())).toBeInstanceOf(Error);
+      } finally {
+        await testDb.execute(
+          sql`ALTER TABLE organization_data_exports RENAME COLUMN heartbeat_at_away TO heartbeat_at`,
+        );
+      }
+      const [stopped] = await testDb
+        .select({ payload: schedulerJobs.payload })
+        .from(schedulerJobs)
+        .where(eq(schedulerJobs.id, jobId));
+      expect(stopped?.payload?.["expiryCursor"]).toBeString();
+      const left = (await run()).map(({ id }) => id);
+      expect(left.filter((id) => behind.includes(id))).toEqual([]);
     } finally {
       await testDb.delete(schedulerJobs).where(eq(schedulerJobs.id, jobId));
     }

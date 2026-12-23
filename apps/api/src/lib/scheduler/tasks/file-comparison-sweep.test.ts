@@ -92,7 +92,7 @@ const runOnce = async (
       logger,
       payload: job.payload,
       runId,
-      scheduleContinuation: (nextRunAt) => {
+      scheduleContinuation: (nextRunAt: Date) => {
         continuations.push(nextRunAt);
       },
       signal: new AbortController().signal,

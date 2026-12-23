@@ -890,6 +890,7 @@ const reconcileStaleBufferIntentBatch = async ({
           AND ${pendingUploads.workspaceId} = ${scope.workspaceId}
           AND ${pendingUploads.purpose} = ${scope.purpose}`;
   const claimedResult = await safeDb(async (tx) => {
+    // due-rows: the same transaction sets a fresh claim time on every row
     const staleRows = await tx
       .select({
         declaredMime: pendingUploads.declaredMime,
