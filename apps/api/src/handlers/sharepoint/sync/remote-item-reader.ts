@@ -13,11 +13,11 @@ import {
 import {
   DRIVE_ITEM_READ,
   getSharepointDriveItemIfChanged,
+  type GraphAccess,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { AccessToken } from "@/api/lib/secret-brands";
 
 /** One linked item to check, with the ETag the link last saw it carry. */
 type WatchedItem = {
@@ -86,7 +86,7 @@ type RemoteReadBatch = {
 };
 
 type ReadRemoteItemsOptions = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   items: readonly WatchedItem[];
   signal: AbortSignal;
 };
@@ -110,7 +110,7 @@ const isSharepointGraphRefusal = (
 
 /** One conditional read per item; stops at the first throttling answer. */
 export const readRemoteItemsOneByOne: RemoteItemReader = async ({
-  accessToken,
+  graphAccess,
   items,
   signal,
 }) => {
@@ -120,7 +120,7 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
       return Result.ok({ reads, end: { type: REMOTE_READ_END.aborted } });
     }
     const read = await getSharepointDriveItemIfChanged({
-      accessToken,
+      graphAccess,
       driveId,
       itemId,
       ifNoneMatch: knownEtag,

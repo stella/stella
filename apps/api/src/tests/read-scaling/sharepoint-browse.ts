@@ -18,7 +18,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /** Graph answers the same fixed page whatever stella stores. */
@@ -143,7 +143,7 @@ const measureBrowse = async (
     },
   ) => Promise<unknown>,
 ) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     graphPage,
     async () =>
       await runWithMeasuredQueryCounter(async (counter) => {

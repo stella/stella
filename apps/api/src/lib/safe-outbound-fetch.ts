@@ -1,7 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { lookup, Resolver } from "node:dns/promises";
 import { request as requestHttp } from "node:http";
-import type { ClientRequest, IncomingMessage, RequestOptions } from "node:http";
+import type { ClientRequest, RequestOptions } from "node:http";
 import { request as requestHttps } from "node:https";
 import { isIP } from "node:net";
 import type { LookupFunction, TcpSocketConnectOpts } from "node:net";
@@ -148,6 +148,14 @@ const toOutboundFailure = (cause: unknown): SafeOutboundFetchError =>
     : new SafeOutboundFetchError({ message: "Outbound request failed", cause });
 
 type SafeOutboundRedirectMode = "error" | "manual";
+
+/** The statuses `fetch` treats as a redirect; a 304 answers a conditional read. */
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
+  301, 302, 303, 307, 308,
+]);
+
+export const isRedirectStatus = (status: number): boolean =>
+  REDIRECT_STATUSES.has(status);
 
 // The caller vetted this whole set together. Keep it pinned while allowing
 // Happy Eyeballs to select a reachable family without another DNS lookup.
@@ -320,7 +328,7 @@ const executeResolvedAddressRequest = async (
               reject(cause);
             });
 
-            if (status >= 300 && status < 400 && redirect === "error") {
+            if (isRedirectStatus(status) && redirect === "error") {
               response.destroy(
                 new SafeOutboundFetchError({
                   message: "Redirects are not allowed",
@@ -437,7 +445,7 @@ const executeResolvedAddressStreamRequest = async ({
             const status = response.statusCode ?? 0;
             const responseHeaders = headersFromIncoming(response.headers);
 
-            if (status >= 300 && status < 400 && redirect === "error") {
+            if (isRedirectStatus(status) && redirect === "error") {
               reject(
                 new SafeOutboundFetchError({
                   message: "Redirects are not allowed",
@@ -530,7 +538,7 @@ const concatChunks = (
 
 // The parts of the response and its request that the body stream reads, so a
 // test can drive the stream with a stand-in response.
-type ResponseBodySource = Pick<IncomingMessage, typeof Symbol.asyncIterator> & {
+type ResponseBodySource = AsyncIterable<Uint8Array> & {
   destroy: (error?: Error) => unknown;
 };
 
@@ -634,9 +642,10 @@ type OutboundProtocolPolicy =
 const parseOutboundUrl = (
   rawUrl: string,
   protocolPolicy: OutboundProtocolPolicy,
+  urlMaxChars = MAX_OUTBOUND_URL_LENGTH,
 ): Result<URL, SafeOutboundFetchError> => {
   const trimmed = rawUrl.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_OUTBOUND_URL_LENGTH) {
+  if (trimmed.length === 0 || trimmed.length > urlMaxChars) {
     return Result.err(
       new SafeOutboundFetchError({ message: "URL is invalid" }),
     );
@@ -813,18 +822,21 @@ export const validateOutboundFetchTarget = async (
     resolveAddresses = resolveOutboundAddresses,
     signal,
     timeoutMs = 0,
+    urlMaxChars,
   }: {
     network?: OutboundNetworkPolicy | undefined;
     protocolPolicy?: OutboundProtocolPolicy;
     resolveAddresses?: ResolveOutboundAddresses;
     signal?: AbortSignal | undefined;
     timeoutMs?: number;
+    /** For a service whose signed links run past the default URL length. */
+    urlMaxChars?: number | undefined;
   } = {},
 ): Promise<Result<OutboundFetchTarget, SafeOutboundFetchError>> => {
   const operatorOrigin = parseOperatorOriginUrl(rawUrl.toString(), network);
   const parsed =
     operatorOrigin === undefined
-      ? parseOutboundUrl(rawUrl.toString(), protocolPolicy)
+      ? parseOutboundUrl(rawUrl.toString(), protocolPolicy, urlMaxChars)
       : Result.ok(operatorOrigin);
   if (Result.isError(parsed)) {
     return Result.err(parsed.error);
@@ -952,6 +964,8 @@ type OutboundStreamRequestOptions = {
   redirect?: SafeOutboundRedirectMode | undefined;
   signal?: AbortSignal | undefined;
   url: string | URL;
+  /** For a service whose signed links run past the default URL length. */
+  urlMaxChars?: number | undefined;
 } & (
   | { timeoutMs: number; timeout?: never }
   | { timeout: { type: "headers"; ms: number }; timeoutMs?: never }
@@ -968,6 +982,7 @@ const executeOutboundStreamRequest = async ({
   timeout,
   timeoutMs: legacyTimeoutMs,
   url,
+  urlMaxChars,
 }: OutboundStreamRequestOptions): Promise<
   Result<SafeOutboundFetchStreamResponse, SafeOutboundFetchError>
 > => {
@@ -977,6 +992,7 @@ const executeOutboundStreamRequest = async ({
     network,
     signal,
     timeoutMs,
+    urlMaxChars,
   });
   if (Result.isError(target)) {
     return Result.err(target.error);

@@ -4,7 +4,6 @@ import { serveTests } from "@anomaly/tear/host";
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
 import { panic } from "better-result";
 import { eq } from "drizzle-orm";
-import * as v from "valibot";
 
 import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -25,13 +24,15 @@ import {
 } from "@/api/handlers/sharepoint/sync/push-link";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { secretSchema } from "@/api/lib/secret-brands";
 import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import {
+  testGraphAccess,
+  withOutboundTestFetch,
+} from "@/api/tests/helpers/outbound-test-fetch";
 
 import { replayDelayedRefusal } from "./delayed-refusal";
 import { seedSharepointMatter } from "./postgres-matter";
@@ -42,7 +43,7 @@ const writtenTags = (write: number) => [
   `"c:{${ref.itemId}},write-${write}"`,
 ];
 const original = { eTag: '"{F7},1"', cTag: '"c:{F7},1"' };
-const accessToken = v.parse(secretSchema, "graph-access-token");
+const graphAccess = testGraphAccess("graph-access-token");
 const now = new Date("2026-11-30T08:00:00Z");
 const actionTypes = [
   "save",
@@ -139,7 +140,7 @@ const createApp = async (db: GatedTestDb) => {
     const id = versions.at(-1) ?? panic("The counterclaim needs a draft");
     return (
       await pushLinkedDocument({
-        accessToken,
+        graphAccess,
         link,
         version: {
           id,
@@ -301,7 +302,7 @@ const application = host<
         op satisfies never;
         return panic("Unknown SharePoint settlement action");
     }
-    const outcome = await withTestFetch(app.graph.fetch, app.push);
+    const outcome = await withOutboundTestFetch(app.graph.fetch, app.push);
     return [outcome.type];
   },
   observe: async ({ app }) => await app.observe(),

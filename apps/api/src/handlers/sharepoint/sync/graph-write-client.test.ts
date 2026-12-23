@@ -1,7 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, setSystemTime, test } from "bun:test";
 import fc from "fast-check";
-import * as v from "valibot";
 
 import {
   SHAREPOINT_REFUSAL_CODE,
@@ -24,20 +23,22 @@ import {
   writeRefusalError,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
 import type { HandlerErrorCode } from "@/api/lib/errors/tagged-errors";
-import { secretSchema } from "@/api/lib/secret-brands";
 import {
   createFakeGraph,
   FAKE_GRAPH_REQUEST,
   type FakeFragmentFault,
   type FakeGraph,
 } from "@/api/tests/helpers/fake-graph";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import {
+  testGraphAccess,
+  withOutboundTestFetch,
+} from "@/api/tests/helpers/outbound-test-fetch";
 
 const DRIVE_ID = "b!lease-library";
 const ITEM_ID = "01LEASE";
 const ORIGINAL = { eTag: '"{01LEASE},1"', cTag: '"c:{01LEASE},1"' };
 const EDITED_ELSEWHERE = { eTag: '"{01LEASE},2"', cTag: '"c:{01LEASE},2"' };
-const accessToken = v.parse(secretSchema, "graph-write-token-a1");
+const graphAccess = testGraphAccess("graph-write-token-a1");
 
 /** A file of `length` bytes whose every fragment differs from the others. */
 const fileOf = (length: number) =>
@@ -57,9 +58,9 @@ const write = async (
   bytes: Uint8Array,
   fetch: typeof globalThis.fetch = graph.fetch,
 ) =>
-  await withTestFetch(fetch, async () =>
+  await withOutboundTestFetch(fetch, async () =>
     uploadDriveItemContent({
-      accessToken,
+      graphAccess,
       driveId: DRIVE_ID,
       itemId: ITEM_ID,
       bytes,
@@ -586,9 +587,9 @@ const create = async (
     fetch = graph.fetch,
   }: { parentItemId?: string; fetch?: typeof globalThis.fetch } = {},
 ) =>
-  await withTestFetch(fetch, async () =>
+  await withOutboundTestFetch(fetch, async () =>
     createDriveItemWithContent({
-      accessToken,
+      graphAccess,
       driveId: DRIVE_ID,
       parentItemId,
       fileName: FILE_NAME,

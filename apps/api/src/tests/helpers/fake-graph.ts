@@ -3,7 +3,7 @@
  * on `If-None-Match`, the item's content, a content write through an upload
  * session guarded by `If-Match`, and in a folder a read of a child by name
  * and a new file through an upload session that fails on a taken name.
- * Install its `fetch` with `withTestFetch`. Anything else it is sent fails
+ * Install its `fetch` with `withOutboundTestFetch`. Anything else it is sent fails
  * the test.
  */
 import { panic } from "better-result";

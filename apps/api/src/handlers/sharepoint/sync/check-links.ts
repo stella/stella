@@ -423,9 +423,9 @@ export const checkMemberLinks = async ({
       execution,
     }),
     signal,
-    call: async (accessToken) =>
+    call: async (graphAccess) =>
       await readRemoteItemsOneByOne({
-        accessToken,
+        graphAccess,
         items: read.links.map((link) => ({
           linkId: link.id,
           driveId: link.driveId,
@@ -688,9 +688,9 @@ const pullAheadLinks = async ({
         // db-await-in-loop: one download at a time bounds memory to one file and stops at the first throttling answer
         await withSharepointGraph({
           ...session,
-          call: async (accessToken) =>
+          call: async (graphAccess) =>
             await pullLink({
-              accessToken,
+              graphAccess,
               link,
               writer,
               trigger: { type: "refresh" },
