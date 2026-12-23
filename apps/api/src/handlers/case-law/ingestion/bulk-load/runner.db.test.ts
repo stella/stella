@@ -944,7 +944,7 @@ test("a dry run stopped while it asks reads no chunk", async () => {
   const reason = new DOMException("The task was stopped", "AbortError");
   const quiet = runOptions({ dryRun: true, signal: stop.signal });
   let reads = 0;
-  let readsAtStop: number | null = null;
+  const readsWhenAsked: number[] = [];
   const stopping = runBulkLoadPart({
     ...quiet,
     read: async (work) => {
@@ -954,15 +954,14 @@ test("a dry run stopped while it asks reads no chunk", async () => {
     governor: {
       ...quiet.governor,
       readVerdict: async () => {
-        readsAtStop = reads;
+        readsWhenAsked.push(reads);
         stop.abort(reason);
         return await Promise.resolve(NORMAL);
       },
     },
   });
   expect(await rejectionOf(stopping)).toBe(reason);
-  expect(readsAtStop).not.toBeNull();
-  expect(reads).toBe(readsAtStop ?? expect.unreachable());
+  expect(readsWhenAsked).toEqual([reads]);
 });
 
 test("a stopped task ends the governor's hold instead of waiting it out", async () => {

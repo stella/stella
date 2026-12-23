@@ -114,14 +114,17 @@ test("a grant covers as many decisions as were admitted, no more", async () => {
 test("a grant ends with its chunk, and with the governor's next answer", async () => {
   const { chunks } = governorOver(() => "normal");
   const ends = [
-    () => {
+    async () => {
       chunks.surveyed(1);
+      await Promise.resolve();
     },
-    () => {
+    async () => {
       chunks.committed(1);
+      await Promise.resolve();
     },
-    () => {
+    async () => {
       chunks.refused();
+      await Promise.resolve();
     },
     async () => {
       await chunks.recheck();

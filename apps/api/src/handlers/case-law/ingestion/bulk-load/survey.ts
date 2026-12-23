@@ -216,7 +216,7 @@ const surveyReplaceChunk = async (
     scopedDb: read,
     decisionIds: untold.map(({ plan }) => plan.decisionId),
     grant,
-    signal,
+    ...(signal === undefined ? {} : { signal }),
   });
   if (texts.isErr()) {
     return Result.err(texts.error);
