@@ -58,7 +58,7 @@ type NewSourceFile = Omit<
 
 export type AddedRevisionPart = RevisionPart & { source: NewSourceFile };
 
-type RecordLibraryRevisionOptions = EditionScope & {
+type RecordLibraryRevisionOptions = AuditedEditionScope & {
   revisionId: SafeId<"libraryRevision">;
   /** Files of the revision this one replaces, in reading order. */
   keptParts: readonly RevisionPart[];
@@ -74,6 +74,7 @@ export const recordLibraryRevision = async ({
   revisionId,
   keptParts,
   addedParts,
+  recordAuditEvent,
 }: RecordLibraryRevisionOptions) => {
   // Two revisions recorded at once take turns for their number.
   await lockLibraryEdition(tx, { organizationId, editionId });
@@ -87,7 +88,6 @@ export const recordLibraryRevision = async ({
       ),
     );
 
-  // audit: skip - every caller records the import in this transaction
   await tx.insert(librarySourceFiles).values(
     addedParts.map(({ source, sourceFileId }) => ({
       ...source,
@@ -95,7 +95,6 @@ export const recordLibraryRevision = async ({
       organizationId,
     })),
   );
-  // audit: skip - every caller records the import in this transaction
   const [revision] = await tx
     .insert(libraryRevisions)
     .values({
@@ -109,7 +108,6 @@ export const recordLibraryRevision = async ({
       toc: [],
     })
     .returning();
-  // audit: skip - every caller records the import in this transaction
   await tx.insert(libraryRevisionParts).values(
     [...keptParts, ...addedParts].map(
       ({ sourceFileId, logicalPartId, partLabel, volumeLabel }, ordinal) => ({
@@ -125,7 +123,6 @@ export const recordLibraryRevision = async ({
       }),
     ),
   );
-  // audit: skip - every caller records the import in this transaction
   const [job] = await tx
     .insert(libraryIngestionJobs)
     .values({
@@ -140,6 +137,21 @@ export const recordLibraryRevision = async ({
   if (!revision || !job) {
     return panic("A library revision insert returned no row");
   }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_EDITION,
+    resourceId: editionId,
+    changes: {
+      revisionRecorded: {
+        old: null,
+        new: {
+          revisionId,
+          keptFileIds: keptParts.map(({ sourceFileId }) => sourceFileId),
+          addedFileIds: addedParts.map(({ sourceFileId }) => sourceFileId),
+        },
+      },
+    },
+  });
   return { revision, job };
 };
 

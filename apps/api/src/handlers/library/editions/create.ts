@@ -190,6 +190,7 @@ const uploadLibraryEdition = createSafeRootHandler(
         organizationId,
         editionId,
         revisionId,
+        recordAuditEvent,
         keptParts: [],
         addedParts: [
           {

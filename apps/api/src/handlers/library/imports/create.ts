@@ -815,6 +815,7 @@ const persistLibraryImportRows = async ({
       organizationId,
       editionId: targetEditionId,
       revisionId,
+      recordAuditEvent,
       keptParts: existingParts,
       addedParts: preparedParts.map((part) => ({
         sourceFileId: part.sourceFileId,
