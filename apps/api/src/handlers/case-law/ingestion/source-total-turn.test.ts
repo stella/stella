@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { defaultConfig } from "@stll/db-load-gate/health";
 
 import { databaseRelations } from "@/api/db/database-relations";
@@ -245,6 +246,7 @@ test("an ingestion cycle neither counts its source nor records a stored-total ou
       });
     try {
       await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
         checkPublisherProceedings: undefined,
         scopedDb,
         source: lease.source,

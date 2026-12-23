@@ -73,6 +73,10 @@ import {
   orderedDocumentHoldState,
   publisherPartHoldKey,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { loadOnce } from "@stll/concurrency/load-once";
 import type {
@@ -494,6 +498,8 @@ export const reconciliationLoadGovernorInputs = (db: IngestionScopedDb) => {
 export type ReconciliationWorkUnitOptions = {
   adapterKey: string;
   sourceId: SafeId<"caseLawSource">;
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   reconciliation: SourceReconciliation;
   /**
    * The adapter's replay of a stored payload. A listed supplement is placed
@@ -2571,6 +2577,7 @@ const ingestListedWithinRequestDay = async ({
 };
 
 type WalkSliceOptions = {
+  publisherGate: RegisteredPublisherGate;
   publisherScope: ReturnType<typeof censusScope>;
   adapterKey: string;
   fetchDelayMs: number;
@@ -2779,6 +2786,7 @@ const listSliceForReconciliation = async ({
   adapterKey,
   lease,
   now,
+  publisherGate,
   reconciliation,
   scopedDb,
   slice,
@@ -2793,6 +2801,7 @@ const listSliceForReconciliation = async ({
   | "adapterKey"
   | "lease"
   | "now"
+  | "publisherGate"
   | "reconciliation"
   | "scopedDb"
   | "slice"
@@ -2829,6 +2838,7 @@ const listSliceForReconciliation = async ({
         await listReconciliationSlice({
           adapterKey,
           proof: SLICE_LISTING_PROOF.IDENTITIES,
+          publisherGate,
           checkpoint: continuation.checkpoint,
           pageLimit: declaredListingPageLimit(reconciliation, slice),
           useVerifiedPayload:
@@ -3745,7 +3755,7 @@ const recheckTextlessHeldRows = async ({
 
 type RetryParkedOptions = Pick<
   ReconciliationWorkUnitOptions,
-  "admitOwedBatch" | "listingAdmission"
+  "admitOwedBatch" | "listingAdmission" | "publisherGate"
 > & {
   adapterKey: string;
   fetchDelayMs: number;
@@ -3777,6 +3787,7 @@ type VerifyParkedSliceOptions = Pick<
   | "holdOnRefusal"
   | "lease"
   | "now"
+  | "publisherGate"
   | "reconciliation"
   | "scopedDb"
   | "signal"
@@ -3796,6 +3807,7 @@ const verifyParkedSlice = async ({
   holdOnRefusal,
   lease,
   now,
+  publisherGate,
   reconciliation,
   scopedDb,
   signal,
@@ -3814,6 +3826,7 @@ const verifyParkedSlice = async ({
         await listReconciliationSlice({
           adapterKey,
           proof: SLICE_LISTING_PROOF.IDENTITIES,
+          publisherGate,
           checkpoint: continuation.checkpoint,
           pageLimit: declaredListingPageLimit(reconciliation, slice),
           useVerifiedPayload: true,
@@ -4112,6 +4125,7 @@ const runParkedRetryBatch = async ({
           holdOnRefusal,
           lease,
           now,
+          publisherGate: options.publisherGate,
           reconciliation,
           scopedDb,
           slice: cached.slice,
@@ -4375,6 +4389,7 @@ type ExecuteReconciliationUnitOptions = Pick<
   | "listingAdmission"
   | "owedBatchLimits"
   | "adapterKey"
+  | "publisherGate"
   | "fetchDelayMs"
   | "now"
   | "reparseStoredRaw"
@@ -5663,6 +5678,7 @@ export { createReconciliationTurnHealth } from "./reconciliation-turn";
 export const runReconciliationWorkUnit = async (
   options: ReconciliationWorkUnitOptions,
 ): Promise<ReconciliationUnitOutcome> => {
+  assertRegisteredPublisherGate(options.publisherGate);
   const startedAt = options.now();
   const databaseWindowMs =
     options.databaseWindowMs ?? SOURCE_LEASE_RENEWAL_TIMEOUT_MS;

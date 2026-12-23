@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner-stored";
+import {
+  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
+  turnTakesMessage,
+} from "@stll/api-contract/desktop-runner-answers";
+import { readMessageHtml } from "@stll/chat/html-to-markdown";
 
 import { steerTextOf } from "@/api/handlers/chat/turns/steer-text";
 
@@ -48,5 +52,27 @@ describe("the words a running turn is handed", () => {
     // past the turn's once read.
     const stars = "*".repeat(DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH / 2 + 1);
     expect(refusal(`<p>${stars}</p>`)).toBe(422);
+  });
+
+  test("the clients measure a message as the API does", () => {
+    const max = DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH;
+    const half = max / 2;
+    for (const [html, taken] of [
+      [`<p>${"a".repeat(max - 7)}</p>`, true],
+      ["*".repeat(half), true],
+      ["*".repeat(half + 1), false],
+      [`<p>${"*".repeat(half)}</p>`, true],
+      [`<p>${"*".repeat(half + 1)}</p>`, false],
+      [`<ul><li><p>${"_".repeat(half - 1)}</p></li></ul>`, true],
+      [`<ul><li><p>${"_".repeat(half)}</p></li></ul>`, false],
+      [`<p>A &lt; B${"[".repeat(half)}</p>`, false],
+    ] as const) {
+      const measured = turnTakesMessage({
+        sent: html,
+        read: readMessageHtml(html),
+      });
+      expect(measured).toBe(taken);
+      expect(steerTextOf(html, []).isOk()).toBe(taken);
+    }
   });
 });

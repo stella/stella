@@ -81,6 +81,8 @@ export const ACTION_DESKTOP_PATHS = {
   "documents.describe": COMPLETION,
   "documents.scan-deadlines": COMPLETION,
   "documents.suggest-name": COMPLETION,
+  "skill-blind-tests.start": COMPLETION,
+  "skill-blind-tests.background": COMPLETION,
   "document-reviews.parties": COMPLETION,
   "document-reviews.propose-positions": COMPLETION,
   "document-reviews.start": COMPLETION,

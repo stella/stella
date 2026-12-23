@@ -2,8 +2,16 @@ import { useRef, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { panic, Result } from "better-result";
+import { useTranslations } from "use-intl";
 
+import {
+  AntigravityLogoIcon,
+  ClaudeLogoIcon,
+  OpenAILogoIcon,
+} from "@stll/ui/brand-icons";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import { ListItemMedia } from "@stll/ui/list";
+import { SettingsRow } from "@stll/ui/settings";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { isAntigravityStatus } from "./antigravity-status";
@@ -43,48 +51,14 @@ export type AgentSettingsFocus = "agents" | ManagedHarness;
 const FOCUS_HIGHLIGHT_MS = 2000;
 const HIGHLIGHT_ATTRIBUTE = "data-highlighted";
 
-/**
- * AI subscriptions the local agents can use. It renders nothing unless the
- * local agents feature is on: the status commands refuse otherwise. A
- * requested `focus` (from a `stella://settings/agents` link) is scrolled to
- * and marked briefly once its card shows, the agent's sign-in starts when it
- * needs one, and `onFocusShown` clears the request.
- */
-export const AgentSubscriptionsSection = ({
-  focus,
-  onFocusShown,
-  renderGroup,
-}: {
-  focus: AgentSettingsFocus | null;
-  onFocusShown: () => void;
-  renderGroup: (content: React.JSX.Element) => React.JSX.Element;
-}) => {
-  const [chatGpt, refreshChatGpt, chatGptFresh] =
-    useNativeStatus<ChatGptStatus>({
-      read: readChatGptStatus,
-      event: CHATGPT_AUTH_CHANGED_EVENT,
-      isStatus: isChatGptStatus,
-    });
-  const [claudeCode, refreshClaudeCode, claudeCodeFresh] =
-    useNativeStatus<ClaudeCodeStatus>({
-      read: readClaudeCodeStatus,
-      event: CLAUDE_CODE_AUTH_CHANGED_EVENT,
-      isStatus: isClaudeCodeStatus,
-    });
-  const [harnesses, refreshHarnesses] = useNativeStatus<
-    readonly HarnessStatus[]
-  >({
-    read: readHarnessStatus,
-    event: HARNESS_INSTALL_CHANGED_EVENT,
-    isStatus: isHarnessStatusList,
-  });
-  const [notice, setNotice] = useState<ChatGptNotice | null>(null);
+/** Antigravity's sign-in as its CLI last answered, and asking it again. */
+const useAntigravityStatus = () => {
   const [antigravity, setAntigravity] = useState<AntigravityStatus | null>(
     null,
   );
+  const [antigravityUnread, setAntigravityUnread] = useState(true);
   const [antigravityCheck, setAntigravityCheck] =
     useState<AntigravityCheck>("idle");
-  const [claudeCodeFailed, setClaudeCodeFailed] = useState(false);
 
   const antigravityRequestSeq = useRef(0);
   const antigravityMounted = useRef(true);
@@ -97,11 +71,13 @@ export const AgentSubscriptionsSection = ({
       invoke<unknown>("antigravity_get_status", { refresh: false }),
     ).then((result) => {
       if (
-        antigravityMounted.current &&
-        antigravityRequestSeq.current === seq &&
-        Result.isOk(result) &&
-        isAntigravityStatus(result.value)
+        !antigravityMounted.current ||
+        antigravityRequestSeq.current !== seq
       ) {
+        return undefined;
+      }
+      setAntigravityUnread(false);
+      if (Result.isOk(result) && isAntigravityStatus(result.value)) {
         setAntigravity(result.value);
       }
       return undefined;
@@ -136,6 +112,61 @@ export const AgentSubscriptionsSection = ({
       return undefined;
     });
   };
+
+  return {
+    antigravity,
+    antigravityCheck,
+    antigravityUnread,
+    refreshAntigravity,
+  };
+};
+
+/**
+ * AI subscriptions the local agents can use. Every row is there from the
+ * start, greyed out until its status is read. It renders nothing once the
+ * status commands refuse (the local agents feature is off). A
+ * requested `focus` (from a `stella://settings/agents` link) is scrolled to
+ * and marked briefly once its card shows, the agent's sign-in starts when it
+ * needs one, and `onFocusShown` clears the request.
+ */
+export const AgentSubscriptionsSection = ({
+  focus,
+  onFocusShown,
+  renderGroup,
+}: {
+  focus: AgentSettingsFocus | null;
+  onFocusShown: () => void;
+  renderGroup: (content: React.JSX.Element) => React.JSX.Element;
+}) => {
+  const t = useTranslations("agentSubscriptions");
+  const [chatGpt, refreshChatGpt, chatGptFresh, chatGptUnread] =
+    useNativeStatus<ChatGptStatus>({
+      read: readChatGptStatus,
+      event: CHATGPT_AUTH_CHANGED_EVENT,
+      isStatus: isChatGptStatus,
+    });
+  const [claudeCode, refreshClaudeCode, claudeCodeFresh, claudeCodeUnread] =
+    useNativeStatus<ClaudeCodeStatus>({
+      read: readClaudeCodeStatus,
+      event: CLAUDE_CODE_AUTH_CHANGED_EVENT,
+      isStatus: isClaudeCodeStatus,
+    });
+  const [harnesses, refreshHarnesses, , harnessesUnread] = useNativeStatus<
+    readonly HarnessStatus[]
+  >({
+    read: readHarnessStatus,
+    event: HARNESS_INSTALL_CHANGED_EVENT,
+    isStatus: isHarnessStatusList,
+  });
+  const [notice, setNotice] = useState<ChatGptNotice | null>(null);
+  const {
+    antigravity,
+    antigravityCheck,
+    antigravityUnread,
+    refreshAntigravity,
+  } = useAntigravityStatus();
+  const [claudeCodeFailed, setClaudeCodeFailed] = useState(false);
+
   // Set before a start command is sent, so a second click in the same
   // frame cannot send another.
   const starting = useRef(false);
@@ -237,19 +268,27 @@ export const AgentSubscriptionsSection = ({
     },
   });
 
-  if (chatGpt === null && claudeCode === null && antigravity === null) {
+  if (
+    chatGpt === null &&
+    claudeCode === null &&
+    antigravity === null &&
+    !chatGptUnread &&
+    !claudeCodeUnread &&
+    !antigravityUnread
+  ) {
     return null;
   }
 
   /** The CLI's install line; a refused command shows the card's notice. */
-  const installLine = (
-    harness: ManagedHarness,
-    name: string,
-    onFailed: () => void,
-  ) => {
+  const installLine = ({ harness, name, onFailed, unread }: InstallLineOf) => {
     const state = harnessInstallState(harnesses, harness);
     if (state === null) {
-      return null;
+      // Holds the line's place, so its answer moves no row.
+      return harnessesUnread ? (
+        <p aria-hidden="true" className="text-xs">
+          &nbsp;
+        </p>
+      ) : null;
     }
     const send = (command: () => Promise<unknown>) => {
       void Result.tryPromise(command).then((result) => {
@@ -263,6 +302,7 @@ export const AgentSubscriptionsSection = ({
     };
     return (
       <HarnessInstallLine
+        disabledReason={unread ? t("antigravity.checking") : undefined}
         name={name}
         onCancel={(operationId) => {
           send(async () =>
@@ -277,13 +317,35 @@ export const AgentSubscriptionsSection = ({
     );
   };
 
+  const chatGptInstall = installLine({
+    harness: "codex",
+    name: "Codex",
+    onFailed: () => {
+      setNotice("actionFailed");
+    },
+    unread: chatGpt === null,
+  });
+  const claudeCodeInstall = installLine({
+    harness: "claude-code",
+    name: "Claude Code",
+    onFailed: () => {
+      setClaudeCodeFailed(true);
+    },
+    unread: claudeCode === null,
+  });
+
   const chatGptCard =
-    chatGpt === null ? null : (
+    chatGpt === null ? (
+      <UnreadSubscription
+        install={chatGptInstall}
+        logo={<OpenAILogoIcon />}
+        title={t("chatGpt")}
+        unread={chatGptUnread}
+      />
+    ) : (
       <ChatGptCard
         target={settingsTarget("codex")}
-        install={installLine("codex", "Codex", () => {
-          setNotice("actionFailed");
-        })}
+        install={chatGptInstall}
         notice={notice}
         onCancel={() => {
           void run(async () => invoke("chatgpt_auth_cancel"));
@@ -327,13 +389,18 @@ export const AgentSubscriptionsSection = ({
     );
 
   const claudeCodeCard =
-    claudeCode === null ? null : (
+    claudeCode === null ? (
+      <UnreadSubscription
+        install={claudeCodeInstall}
+        logo={<ClaudeLogoIcon />}
+        title={t("claudeCode.title")}
+        unread={claudeCodeUnread}
+      />
+    ) : (
       <ClaudeCodeCard
         actionFailed={claudeCodeFailed}
         target={settingsTarget("claude-code")}
-        install={installLine("claude-code", "Claude Code", () => {
-          setClaudeCodeFailed(true);
-        })}
+        install={claudeCodeInstall}
         onCancel={() => {
           void runClaudeCode(async () => invoke("claude_code_auth_cancel"));
         }}
@@ -352,7 +419,14 @@ export const AgentSubscriptionsSection = ({
     );
 
   const antigravityCard =
-    antigravity === null ? null : (
+    antigravity === null ? (
+      <UnreadSubscription
+        install={null}
+        logo={<AntigravityLogoIcon />}
+        title={t("antigravity.title")}
+        unread={antigravityUnread}
+      />
+    ) : (
       <AntigravityCard
         check={antigravityCheck}
         onCheckAgain={refreshAntigravity}
@@ -374,6 +448,45 @@ export const AgentSubscriptionsSection = ({
         {antigravityCard}
       </ul>
     </div>,
+  );
+};
+
+type InstallLineOf = {
+  harness: ManagedHarness;
+  /** The CLI's product name, never translated. */
+  name: string;
+  onFailed: () => void;
+  /** Its row is still greyed out, so nothing can be installed from it. */
+  unread: boolean;
+};
+
+/**
+ * A subscription whose status has not been read yet: its row, greyed out, in
+ * the place its card takes. Nothing once the read was refused.
+ */
+const UnreadSubscription = ({
+  install,
+  logo,
+  title,
+  unread,
+}: {
+  install: React.JSX.Element | null;
+  logo: React.JSX.Element;
+  title: string;
+  unread: boolean;
+}) => {
+  const t = useTranslations("agentSubscriptions");
+  if (!unread) {
+    return null;
+  }
+  return (
+    <SettingsRow
+      description={t("antigravity.checking")}
+      disabled
+      footer={install}
+      media={<ListItemMedia>{logo}</ListItemMedia>}
+      title={title}
+    />
   );
 };
 
@@ -447,6 +560,8 @@ const readHarnessStatus = async () => invoke<unknown>("harness_get_status");
  * `NativeStatusMemoryProvider` it starts from the last answer the provider
  * remembers, until this mount's first read answers; `fresh` says that read
  * has answered, so an action never starts from a remembered status.
+ * `unread` says no read has ever answered, here or remembered, so `null`
+ * does not mean refused.
  */
 export const useNativeStatus = <T,>({
   read,
@@ -463,6 +578,7 @@ export const useNativeStatus = <T,>({
     return last !== undefined && isStatus(last) ? last : null;
   });
   const [fresh, setFresh] = useState(false);
+  const [unread, setUnread] = useState(() => memory?.has(read) !== true);
   // The mounted effect's ordered read; a no-op outside it.
   const refreshLive = useRef<() => void>(() => undefined);
   useExternalSyncEffect(() => {
@@ -471,6 +587,7 @@ export const useNativeStatus = <T,>({
       memory?.set(read, next);
       setStatusShown(next);
       setFresh(true);
+      setUnread(false);
     };
     let latest = 0;
     const refresh = async () => {
@@ -511,5 +628,5 @@ export const useNativeStatus = <T,>({
   const refresh = () => {
     refreshLive.current();
   };
-  return [status, refresh, fresh] as const;
+  return [status, refresh, fresh, unread] as const;
 };

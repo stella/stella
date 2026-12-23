@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { ValiError } from "valibot";
 
 import { createChatDrafts, type DraftStorage } from "./chat-drafts";
+import { DRAFT_TAKEN, type ReturnDraft } from "./composer-drafts";
 import { decodeDraftContent, encodeDraftContent } from "./draft-content";
 
 const session = {
@@ -202,18 +203,18 @@ test("a fresh conversation moves the next draft to its named thread only on acce
   const drafts = createChatDrafts(storage);
   const editor = await mount(drafts, { ...target, fresh: true });
   editor.drafts.setText("first");
-  const refusal = Promise.withResolvers<() => void>();
+  const refusal = Promise.withResolvers<ReturnDraft>();
   editor.drafts.submit(
     editor.drafts.read().active,
     (_draft, reject) => {
       refusal.resolve(reject);
-      return true;
+      return DRAFT_TAKEN;
     },
     "as-thread",
   );
   editor.drafts.setText("second");
   const reject = await refusal.promise;
-  reject();
+  reject("failed");
   await drafts.settled();
   const scratch = { ...target, threadId: undefined };
   const restored = await mount(createChatDrafts(storage), scratch);
@@ -224,7 +225,11 @@ test("a fresh conversation moves the next draft to its named thread only on acce
   editor.drafts.edit(
     editor.drafts.read().pending.at(0) ?? panic("Missing returned message"),
   );
-  editor.drafts.submit(editor.drafts.read().active, () => true, "as-thread");
+  editor.drafts.submit(
+    editor.drafts.read().active,
+    () => DRAFT_TAKEN,
+    "as-thread",
+  );
   editor.accepted();
   editor.close();
   await drafts.settled();

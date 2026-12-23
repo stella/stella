@@ -325,6 +325,14 @@ const NON_DRAFT_OWNERS = new Map<
   { type: "autosaved" | "search" | "parent-owned"; reason: string }
 >([
   [
+    "features/library/components/staging-parts-section.tsx#StagedPartRow",
+    {
+      type: "parent-owned",
+      reason:
+        "Name, order and removal go to the registered import draft; the row holds only its drag state.",
+    },
+  ],
+  [
     "components/matter-target-picker.tsx#MatterTargetPicker",
     {
       type: "search",

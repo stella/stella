@@ -14,6 +14,7 @@
 // parser-output-unchanged: the Companies House gate adds a pacing entry for a separate publisher; existing adapters still use their own entries.
 // parser-output-unchanged: the GLEIF and FDIC gates add pacing entries for separate publishers; existing adapters still use their own entries.
 // parser-output-unchanged: the EUREKA gate interval changes request timing only; other adapters still use their own entries, and parsed output is unchanged.
+// parser-output-unchanged: a lookup from a URL to its gate for the capture script; adapters read their own entries as before, so parsed output is unchanged.
 // parser-output-unchanged: the RIS gate gains request hours and a single connection; request timing only, parsed output is unchanged.
 import { DAY_IN_MS } from "@stll/time";
 
@@ -42,6 +43,11 @@ type PublisherGate = {
    * `publisher-target.ts`.
    */
   readonly hosts: readonly string[];
+  /**
+   * Domains whose every host is this publisher's, for one that redirects to
+   * delivery hosts it names as it likes.
+   */
+  readonly domains?: readonly string[];
   /**
    * Opts the gate into adaptive pacing: `intervalMs` becomes a floor the gate
    * widens, up to this limit, while the publisher stops answering. Only a
@@ -351,6 +357,7 @@ export const PUBLISHER_GATES = {
     publisher: "Hugging Face",
     intervalMs: POLITE_INTERVAL_MS,
     hosts: ["huggingface.co"],
+    domains: ["huggingface.co", "hf.co"],
   },
   /**
    * orzeczenia.uodo.gov.pl. Politeness, not a publisher statement: the portal
@@ -402,11 +409,11 @@ export const PUBLISHER_GATES = {
     intervalMs: 3000,
     hosts: ["hudoc.echr.coe.int"],
   },
-  /** publications.europa.eu, both the SPARQL endpoint and Cellar. */
+  /** The SPARQL endpoint and Cellar, and the portal that serves their pages. */
   "cellar-eu": {
     publisher: "EU Publications Office",
     intervalMs: 1000,
-    hosts: ["publications.europa.eu"],
+    hosts: ["publications.europa.eu", "eur-lex.europa.eu"],
   },
 } as const satisfies Record<string, PublisherGate>;
 
@@ -447,3 +454,20 @@ export const publisherGatePaceLimit = (
   const gate: PublisherGate = PUBLISHER_GATES[gateId];
   return gate.adaptivePace;
 };
+
+const isPublisherGateId = (value: string): value is PublisherGateId =>
+  Object.hasOwn(PUBLISHER_GATES, value);
+
+/** The gate of the publisher that serves a URL; undefined for any other host. */
+export const publisherGateForUrl = ({
+  host,
+}: URL): PublisherGateId | undefined =>
+  Object.keys(PUBLISHER_GATES)
+    .filter(isPublisherGateId)
+    .find((gateId) => {
+      const { domains = [], hosts }: PublisherGate = PUBLISHER_GATES[gateId];
+      return (
+        hosts.includes(host) ||
+        domains.some((domain) => host === domain || host.endsWith(`.${domain}`))
+      );
+    });

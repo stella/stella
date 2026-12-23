@@ -196,6 +196,7 @@
       "deny": "Denegar",
       "externalMcpDescription": "Solo se enviará la información necesaria para esta llamada a la herramienta.",
       "externalMcpQuestion": "¿Puede stella enviar esta solicitud a {provider}?",
+      "externalMcpToolQuestion": "¿Puede stella ejecutar «{tool}» en {provider}?",
       "searchAllPastChatsDescription": "También se buscará en tus chats sobre otros asuntos.",
       "searchAllPastChatsQuestion": "¿Buscar en todos tus chats?",
       "uploadedDocumentPlaceholder": "(documento subido)"
@@ -209,6 +210,7 @@
       "noAnswer": "Sin respuesta",
       "noOptionsSelected": "No hay opciones seleccionadas que se puedan desmarcar.",
       "placeholder": "Su respuesta",
+      "replyPlaceholder": "Responda o elija una opción arriba",
       "rerun": "Reejecutar desde aquí",
       "submit": "Enviar respuestas",
       "waitsForOthers": "A la espera de tus otras respuestas"
@@ -508,6 +510,23 @@
       "sendKeepFiles": "Enviar y conservar archivos"
     },
     "localRun": {
+      "approvalAgentRemembers": "El agente de su ordenador decide qué recuerda de esta respuesta.",
+      "approvalAlsoAllows": "Al permitirlo también permites:",
+      "approvalAlsoAllowsInConversation": "Al permitirlo en la conversación también permites, sin volver a preguntar:",
+      "approvalChangeAdd": "Crear archivo",
+      "approvalChangeMove": "Mover archivo",
+      "approvalChangeUpdate": "Editar archivo",
+      "approvalCommand": "Comando completo",
+      "approvalCommandShortened": "Solo se muestra el principio del comando.",
+      "approvalCommandShow": "Mostrar el comando completo",
+      "approvalContentShow": "Mostrar contenido",
+      "approvalGrantFolder": "Todo lo que hay en la carpeta",
+      "approvalGrantRule": "Toda acción que cumpla la regla",
+      "approvalGrantTool": "Todo uso de la herramienta",
+      "approvalLinesNotShown": "{count, plural, one {No se muestra # línea.} many {No se muestran # líneas.} other {No se muestran # líneas.}}",
+      "approvalMorePaths": "{count, plural, one {y # archivo más} many {y # archivos más} other {y # archivos más}}",
+      "approvalPaths": "Archivos y carpetas",
+      "approvalScopeUnknown": "No se sabe a qué archivos afecta ni qué más permite.",
       "backgroundTasks": "{count, plural, one {# tarea en segundo plano en curso} other {# tareas en segundo plano en curso} many {# tareas en segundo plano en curso}}",
       "desktopSettingsSteps": "En stella desktop, en tu ordenador, abre Configuración › General › Suscripciones de IA.",
       "errorActionsUnchecked": "El agente de programación de tu ordenador no pudo comprobar algunas de sus acciones, así que no se ejecutaron. Elige otra opción en Permisos para que te pregunte por ellas y vuelve a enviarlo.",
@@ -540,6 +559,8 @@
       "limitResumeScheduled": "Continuará automáticamente a partir del {time}.",
       "notices": {
         "agentNotice": "El agente de programación de tu ordenador avisó de un problema y siguió trabajando. Si la respuesta no te cuadra, revisa el agente en ese ordenador o vuelve a enviar tu mensaje.",
+        "approvalChanged": "El agente de programación de tu ordenador cambió una acción después de pedirte permiso, así que tu aprobación no se usó y la acción se rechazó. Vuelve a pedirla si todavía la quieres.",
+        "approvalNotShown": "El agente de programación de tu ordenador pidió hacer algo que no se podía mostrar por completo, así que se rechazó. Pide el trabajo en pasos más pequeños.",
         "browserUnavailable": "No se pudo iniciar el navegador para este mensaje, así que el agente trabajó sin él.",
         "configWarning": "El agente de programación de tu ordenador avisó de un problema en su propia configuración y siguió trabajando. Si algo no te cuadra, revisa su configuración en ese ordenador.",
         "recovered": "El modelo volvió a responder después de que el agente de programación de tu ordenador lo intentara de nuevo.",
@@ -769,6 +790,16 @@
     "removeSuggestion": "(eliminar)",
     "renameThread": "Cambiar el nombre de la conversación",
     "renameUnavailableEmptyThread": "Envía un mensaje primero; después podrás cambiar el nombre de la conversación.",
+    "replyKept": {
+      "answerUnconfirmed": "Es posible que tu respuesta haya llegado. Revisa la conversación antes de volver a enviarla.",
+      "messageRefused": "Se enviaron tus opciones, pero no tu mensaje",
+      "messageUnconfirmed": "Es posible que el agente no haya recibido tu mensaje. Revisa su respuesta antes de volver a enviarlo.",
+      "notSent": "Tu respuesta no se envió. Inténtalo de nuevo.",
+      "partialNotTaken": "Esta versión de stella desktop solo acepta respuestas a todas las preguntas a la vez. Actualiza stella desktop o responde a cada pregunta de la tarjeta.",
+      "questionClosed": "Esta pregunta ya no está abierta, así que tu respuesta no se envió.",
+      "secretInCard": "Una tarjeta pide un dato secreto. Introdúcelo en la tarjeta; tu mensaje no se envió.",
+      "tooLong": "Tu mensaje es demasiado largo para responder a esta pregunta. Acórtalo y vuelve a enviarlo."
+    },
     "requestSecret": {
       "checkingTarget": "Comprobando los datos del conector…",
       "confirmReceiptOnly": "Confirme que el conector solo debe recibir un comprobante.",

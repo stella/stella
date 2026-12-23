@@ -87,10 +87,13 @@ import {
   LIBRARY_TOOLBAR_SLOT,
   LibraryTabLabel,
 } from "@/features/knowledge/views/intelligence-library.pending";
+import { authorsOfLines } from "@/features/library/book-authors";
 import {
   ACCEPTED_BOOK_TYPES,
   splitBookFiles,
 } from "@/features/library/book-files";
+import { BookAuthorsField } from "@/features/library/components/book-authors-field";
+import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
 import {
   collectSubtreeIds,
   LIBRARY_WORK_DRAG_MIME_TYPE,
@@ -106,6 +109,7 @@ import {
   type LibraryInspectorWork,
   LibraryWorkInspector,
 } from "@/features/library/components/library-work-inspector";
+import { importFailureMessage } from "@/features/library/import-failure";
 import {
   collectionColorTokens,
   LibraryCollectionFolderIcon,
@@ -119,6 +123,7 @@ import {
   libraryCollectionsOptions,
   libraryKeys,
   libraryWorksOptions,
+  statedLinkFiles,
 } from "@/features/library/library-queries";
 import {
   type EditionUploadInput,
@@ -168,7 +173,7 @@ const CreateWorkDialog = ({
 }) => {
   const t = useTranslations();
   const [title, setTitle] = useState("");
-  const [authorsInput, setAuthorsInput] = useState("");
+  const [authorLines, setAuthorLines] = useState<readonly string[]>([]);
   const [jurisdiction, setJurisdiction] = useState("CZE");
   const [primaryActEli, setPrimaryActEli] = useState("");
 
@@ -230,7 +235,7 @@ const CreateWorkDialog = ({
     onSuccess: async (createdTitle) => {
       onOpenChange(false);
       setTitle("");
-      setAuthorsInput("");
+      setAuthorLines([]);
       setPrimaryActEli("");
       await onCreated();
       stellaToast.success(createdTitle);
@@ -241,13 +246,13 @@ const CreateWorkDialog = ({
   });
 
   const titleInputId = useId();
-  const authorsInputId = useId();
   const jurisdictionInputId = useId();
   const eliInputId = useId();
 
+  const authors = authorsOfLines(authorLines);
   const dirty =
     title.trim().length > 0 ||
-    authorsInput.trim().length > 0 ||
+    authors.length > 0 ||
     primaryActEli.trim().length > 0;
 
   const submit = async () => {
@@ -255,10 +260,6 @@ const CreateWorkDialog = ({
     if (trimmedTitle.length === 0 || createWorkMutation.isPending) {
       return;
     }
-    const authors = authorsInput
-      .split(",")
-      .map((author) => author.trim())
-      .filter((author) => author.length > 0);
     await createWorkMutation.mutateAsync({
       trimmedTitle,
       authors,
@@ -298,14 +299,9 @@ const CreateWorkDialog = ({
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor={authorsInputId}>
-                  {t("internalLibrary.authorsLabel")}
-                </Label>
-                <Input
-                  id={authorsInputId}
-                  onChange={(event) => setAuthorsInput(event.target.value)}
-                  placeholder={t("internalLibrary.authorsPlaceholder")}
-                  value={authorsInput}
+                <BookAuthorsField
+                  lines={authorLines}
+                  onLinesChange={setAuthorLines}
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -396,7 +392,7 @@ const UploadEditionDialog = ({
       stellaToast.success(uploadedLabel);
     },
     onError: (error) => {
-      notifyUserError(error, t("common.unexpectedError"));
+      notifyUserError(error, t(importFailureMessage(error)));
     },
   });
 
@@ -456,6 +452,7 @@ const UploadEditionDialog = ({
                   onFileChange={(file) => upload.edit({ sourceFile: file })}
                 />
               </div>
+              <ConvertSourceRow />
             </div>
           </DialogPanel>
           <DialogFooter>
@@ -821,6 +818,7 @@ const LibraryCatalogueList = ({
             </Button>
           </div>
         ) : null}
+        {canCreate ? <ConvertSourceRow /> : null}
       </div>
     );
   }
@@ -1448,7 +1446,12 @@ const useLibraryCatalogMutations = ({
             ),
           ),
       );
-      return { files: books, skippedNames, plan: result.plan };
+      return {
+        files: books,
+        skippedNames,
+        statedLinks: statedLinkFiles(result.files),
+        plan: result.plan,
+      };
     },
     onSuccess: (preview) => {
       if (!preview) {
@@ -1844,6 +1847,7 @@ const MemberLibraryPage = () => {
             : "empty"
         }
         existingWorks={allWorks}
+        organizationId={organizationId}
         onClose={() => {
           setStagedImport(null);
           setDropTargetCollectionId(null);

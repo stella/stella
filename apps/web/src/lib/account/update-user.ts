@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
+import { signalSessionChange } from "@/lib/account/session-signal";
 import { authClient } from "@/lib/auth-client";
 import { authClientData } from "@/lib/auth-queries";
 import { APIError } from "@/lib/errors/api";
@@ -34,7 +35,12 @@ export const createUserUpdateMutation = <TVariables = void>({
     },
     mutationFn: async (variables: TVariables) => {
       const response = await authClient.updateUser(input(variables));
-      return await authClientData(response);
+      const saved = await authClientData(response);
+      // The session carries these fields, and the browser's other tabs hold
+      // their own copy of it. The response renewed the cookie they share, so
+      // their next read answers with what was saved.
+      signalSessionChange();
+      return saved;
     },
   });
 

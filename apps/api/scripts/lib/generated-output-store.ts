@@ -124,7 +124,8 @@ export const publishGeneratedOutput = ({
   removeAbandonedTemporaries(storeDir);
 };
 
-const removeAbandonedTemporaries = (storeDir: string) => {
+/** Removes what a process that died mid-write left; a live write stays. */
+export const removeAbandonedTemporaries = (storeDir: string) => {
   const cutoff = Date.now() - ABANDONED_TEMPORARY_MS;
   for (const name of readdirSync(storeDir)) {
     const temporary = path.join(storeDir, name);

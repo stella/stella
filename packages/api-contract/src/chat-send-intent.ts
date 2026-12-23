@@ -37,6 +37,30 @@ export type ChatTurnSteeringEvent = v.InferOutput<
 >;
 
 /**
+ * What a turn that waits on the member waits for, as far as it decides where
+ * a typed message goes:
+ * - `question`: one open question card whose answer the member's own words
+ *   can be. A card with several questions is one only where its answer has a
+ *   place for a reply to the whole card.
+ * - `question_set`: several questions whose answers are keyed by question, so
+ *   the words could only be given to one of them by guessing; they go to the
+ *   run as a message after the options picked.
+ * - `options_only`: a question that takes nothing but its options.
+ * - `secret_question`: a question that asks for a secret among others or alone.
+ * - `approval`: a request for permission.
+ * - `other`: any other card, or several waits at once.
+ */
+export const CHAT_SEND_WAIT = {
+  question: "question",
+  questionSet: "question_set",
+  optionsOnly: "options_only",
+  secretQuestion: "secret_question",
+  approval: "approval",
+  other: "other",
+} as const;
+export type ChatSendWait = (typeof CHAT_SEND_WAIT)[keyof typeof CHAT_SEND_WAIT];
+
+/**
  * What a chat thread is doing when the member sends, with whether its turn
  * takes a message mid-turn (`ChatTurnSteering`):
  * - `idle`: no turn runs.
@@ -47,7 +71,11 @@ export type ChatTurnSteeringEvent = v.InferOutput<
 export type ChatThreadSendState =
   | { type: "idle" }
   | { type: "working"; steering: ChatTurnSteering }
-  | { type: "waiting_on_member"; steering: ChatTurnSteering };
+  | {
+      type: "waiting_on_member";
+      steering: ChatTurnSteering;
+      wait: ChatSendWait;
+    };
 
 /**
  * What the member did: `send` is the composer's plain send (Enter, the send
@@ -63,13 +91,20 @@ export type ChatMemberSendAction =
 
 /**
  * Where the message goes: `start` a new turn, `queue` it behind the turn,
- * or `steer` the turn with it. A steer into a turn that waits on the member
- * first declines the approval it shows, so the turn goes on with the message.
+ * `answer_question` the turn waits on, so it goes on at once,
+ * `answer_then_steer`: answer its questions with the options picked and steer
+ * the turn with the message once they are taken, or `steer` the turn with it.
+ * A steer into a turn that waits on the member first declines the approval it
+ * shows, so the turn goes on with the message. `enter_in_card` sends nothing:
+ * the message box keeps the words, and says that the card takes the secret.
  */
 export const CHAT_SEND_INTENT = {
   start: "start",
   queue: "queue",
   steer: "steer",
+  answerQuestion: "answer_question",
+  answerThenSteer: "answer_then_steer",
+  enterInCard: "enter_in_card",
 } as const;
 export type ChatSendIntent =
   (typeof CHAT_SEND_INTENT)[keyof typeof CHAT_SEND_INTENT];
@@ -85,17 +120,46 @@ const PLAIN_SEND_WHILE_WORKING = {
 } as const satisfies Record<ChatTurnSteering, ChatSendIntent>;
 
 /**
- * What a plain send does while a turn waits on the member: a turn that takes
- * a message mid-turn has the shown approval declined and goes on with the
- * message (a client never dismisses a question for it, since that stops the
- * turn; the message then waits behind the question); any other turn keeps
- * what it asked, and the message waits until the member answers and the
- * turn ends, so nothing is declined for a message the turn could not take.
+ * What a plain send does while a turn waits on something a message does not
+ * answer: a turn that takes a message mid-turn has the shown approval
+ * declined and goes on with the message (a client never dismisses a question
+ * for it, since that stops the turn; the message then waits behind the
+ * question); any other turn keeps what it asked, and the message waits until
+ * the member answers and the turn ends, so nothing is declined for a message
+ * the turn could not take.
  */
 const PLAIN_SEND_WHILE_WAITING = {
   steerable: CHAT_SEND_INTENT.steer,
   not_steerable: CHAT_SEND_INTENT.queue,
 } as const satisfies Record<ChatTurnSteering, ChatSendIntent>;
+
+/**
+ * What a plain send does by what the turn waits on. Words typed into the
+ * composer are never consent to a permission request. While a card asks for a
+ * secret they may be that secret, which a queue or a steer would show in the
+ * conversation, so they stay where they are. A set of questions is answered only where
+ * the turn then takes the words mid-turn; elsewhere they wait behind it.
+ */
+const PLAIN_SEND_WHILE_WAITING_ON = {
+  question: {
+    steerable: CHAT_SEND_INTENT.answerQuestion,
+    not_steerable: CHAT_SEND_INTENT.answerQuestion,
+  },
+  question_set: {
+    steerable: CHAT_SEND_INTENT.answerThenSteer,
+    not_steerable: CHAT_SEND_INTENT.queue,
+  },
+  options_only: PLAIN_SEND_WHILE_WAITING,
+  secret_question: {
+    steerable: CHAT_SEND_INTENT.enterInCard,
+    not_steerable: CHAT_SEND_INTENT.enterInCard,
+  },
+  approval: PLAIN_SEND_WHILE_WAITING,
+  other: PLAIN_SEND_WHILE_WAITING,
+} as const satisfies Record<
+  ChatSendWait,
+  Record<ChatTurnSteering, ChatSendIntent>
+>;
 
 const plainSendIntent = (state: ChatThreadSendState): ChatSendIntent => {
   switch (state.type) {
@@ -104,7 +168,7 @@ const plainSendIntent = (state: ChatThreadSendState): ChatSendIntent => {
     case "working":
       return PLAIN_SEND_WHILE_WORKING[state.steering];
     case "waiting_on_member":
-      return PLAIN_SEND_WHILE_WAITING[state.steering];
+      return PLAIN_SEND_WHILE_WAITING_ON[state.wait][state.steering];
     default:
       state satisfies never;
       return panic("Unhandled thread send state");
@@ -117,7 +181,8 @@ const plainSendIntent = (state: ChatThreadSendState): ChatSendIntent => {
  *
  * On an idle thread every message starts a turn; nothing runs to queue
  * behind. Otherwise the queue action always queues, and a plain send goes
- * where `PLAIN_SEND_WHILE_WORKING` and `PLAIN_SEND_WHILE_WAITING` say.
+ * where `PLAIN_SEND_WHILE_WORKING` and `PLAIN_SEND_WHILE_WAITING_ON` say.
+ * Only a message of words alone answers a question; one with files, or sent anonymized, waits behind it.
  */
 export const chatSendIntent = (
   state: ChatThreadSendState,

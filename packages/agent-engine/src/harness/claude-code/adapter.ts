@@ -168,6 +168,8 @@ const CLAUDE_CODE_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   // The proxy asks about each host it was not given, and the turn puts the
   // request to the member; same releases and platforms as `network_policy`.
   network_ask: true,
+  // The answers are keyed by question; one left out was not answered.
+  partial_answers: true,
 };
 
 /** Claude reads images and PDFs as model input. */
@@ -1027,6 +1029,7 @@ const turnSession = (
   skills: SkillPlugin | null,
 ) => {
   const session = new ClaudeCodeTurnSession({
+    workspaceDir: input.workspaceDir,
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: input.mcp.serverName,
@@ -1730,6 +1733,7 @@ const startCompletion = async (
     sessionId,
   });
   const session = new ClaudeCodeTurnSession({
+    workspaceDir: input.workspaceDir,
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: NO_TOOL_SERVER,

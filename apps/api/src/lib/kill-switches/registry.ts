@@ -237,6 +237,8 @@ export const ACTION_KIND_KILL_SWITCH = {
   "skills.draft-from-chat": "skills",
   "skills.propose-from-comments": "skills",
   "skills.suggest-improvements": "skills",
+  "skill-blind-tests.start": "skills",
+  "skill-blind-tests.background": "skills",
   "time-entries.polish-narrative": "time-narratives",
   "billing.activity-drafts": "billing-drafts",
   "entities.suggest-placements": "placement-suggestions",

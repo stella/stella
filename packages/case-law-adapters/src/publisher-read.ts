@@ -8,6 +8,7 @@
 // parser-output-unchanged: the byte ceiling moved to its own module; a decoded body over it maps to the existing too-large outcome.
 // parser-output-unchanged: readGatedResponse export removed; its implementation and internal calls are unchanged.
 // parser-output-unchanged: Typed gate refusals retain their scope and retry metadata; successful response bodies and decision parsing are unchanged.
+// parser-output-unchanged: a process without a registered gate stops before the read; an answer is read as before.
 /**
  * The typed way a case-law adapter reads its publisher.
  *
@@ -59,6 +60,7 @@ import {
   readPublisherTextPage,
   settleCheckedPublisherPage,
 } from "@stll/case-law-ingestion-core/publisher-page";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import {
   type GatedReadOptions,
   readGatedResponse,
@@ -319,8 +321,11 @@ const sharedGateRead = (
 export const readPublisher = async (
   url: string | URL,
   init: PublisherReadInit,
-): Promise<ReadOutcome<Response>> =>
-  await readGatedResponse(sharedGateRead(url, init));
+): Promise<ReadOutcome<Response>> => {
+  // Before the read: a process without a gate is not an unavailable publisher.
+  getPublisherRequestGate();
+  return await readGatedResponse(sharedGateRead(url, init));
+};
 
 /** {@link readGatedResponse} whose body is text; see {@link readBodyText}. */
 export const readGatedResponseText = async (

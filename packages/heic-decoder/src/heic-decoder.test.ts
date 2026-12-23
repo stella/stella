@@ -166,6 +166,8 @@ describe("createHeicDecoder", () => {
     ).toEqual({ type: "too-large" });
   });
 
+  // timeout: decoding every tile is seconds of CPU work, and CI builds and
+  // tests the Rust packages on the same cores. This checks pixels, not speed.
   test("previews a 48 MP phone photo tile by tile", () => {
     // 8064 x 6048 in 9 x 6 tiles: 195 MB as whole RGBA.
     const expected = reference("grid-48mp-reference.json");
@@ -185,7 +187,7 @@ describe("createHeicDecoder", () => {
     ).entries()) {
       expect(Math.abs(value - (expected.means[index] ?? 0))).toBeLessThan(2);
     }
-  });
+  }, 30_000);
 
   test("refuses bytes that are not HEIF", () => {
     for (const bytes of [

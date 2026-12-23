@@ -137,7 +137,7 @@ const isSplitLazyPendingComponent = (
  * own `pendingComponent`, or, for a route that only redirects, its target's.
  * A layout's delegation to its leaf never counts.
  */
-const leafPendingView = (
+export const leafPendingView = (
   routesById: object,
   matches: readonly { routeId: string }[],
 ): RouteComponent | undefined => {

@@ -10,7 +10,7 @@ import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
 import { queryView } from "@/lib/query-view.logic";
 
 /** The note the leaf route asks the sign-in frame to show, if any. */
-export const useAuthFrameNote = () =>
+const useAuthFrameNote = () =>
   useRouterState({
     select: ({ matches }) => matches.at(-1)?.staticData.authFrameNote,
   });

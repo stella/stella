@@ -1,4 +1,6 @@
 import "bun:test";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+
 import { getEuCompletionFixtureRunner } from "@/api/scripts/eu-completion-tick";
 
 type EuCompletionFixtureOptions = Parameters<
@@ -8,4 +10,8 @@ type EuCompletionFixtureOptions = Parameters<
 export const runEuCompletionTickFixture = async (
   signal: AbortSignal,
   fixture: EuCompletionFixtureOptions = {},
-) => await getEuCompletionFixtureRunner()(signal, fixture);
+) =>
+  await getEuCompletionFixtureRunner(getPublisherRequestGate())(
+    signal,
+    fixture,
+  );

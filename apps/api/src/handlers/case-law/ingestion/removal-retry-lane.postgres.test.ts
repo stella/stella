@@ -7,6 +7,8 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import { and, eq, getTableName, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -146,6 +148,7 @@ if (!databaseUrl || !runPostgresTests) {
       remove?: Parameters<typeof reconcilePublisherRemovals>[0]["remove"];
     }) =>
       await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId,
         signal: AbortSignal.timeout(10_000),
@@ -301,6 +304,7 @@ if (!databaseUrl || !runPostgresTests) {
           expect(
             (
               await run({
+                publisherGate: getPublisherRequestGate(),
                 scopedDb,
                 sourceId,
                 signal: AbortSignal.timeout(10_000),
@@ -328,6 +332,7 @@ if (!databaseUrl || !runPostgresTests) {
             throw new Error("Missing erasure retry job");
           }
           const task = createReconcileClaimedErasuresTask({
+            publisherGate: getPublisherRequestGate(),
             scopedDb,
             reconcile: run,
             createRuntime: (options) =>
@@ -428,6 +433,7 @@ if (!databaseUrl || !runPostgresTests) {
           }),
       );
       const pending = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId,
         mode: "claimed-erasures",
@@ -463,6 +469,7 @@ if (!databaseUrl || !runPostgresTests) {
       ).toEqual([{ id: sourceId }]);
       let erasures = 0;
       const outcome = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId,
         mode: "claimed-erasures",
@@ -1022,6 +1029,7 @@ if (!databaseUrl || !runPostgresTests) {
         },
       );
       const paused = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId,
         signal: new AbortController().signal,
@@ -1319,6 +1327,7 @@ if (!databaseUrl || !runPostgresTests) {
         });
 
       const failed = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb: failCheckpointUpdate,
         sourceId,
         signal: AbortSignal.timeout(10_000),
@@ -1352,6 +1361,7 @@ if (!databaseUrl || !runPostgresTests) {
       ).toEqual({ status: "running", cursor: null, ceiling: decisionId });
 
       const replay = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId,
         signal: AbortSignal.timeout(10_000),

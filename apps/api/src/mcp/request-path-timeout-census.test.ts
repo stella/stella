@@ -485,7 +485,12 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/mcp/capability-tools.ts#entry.requestTimeoutMs",
     path: "off-request",
-    why: "The caller's capability catalog carries the CLI's client transport deadline; the server does not wait on it.",
+    why: "The caller's capability catalog carries the deadline a capability declares; the CLI waits that long and the executor runs the call within it.",
+  },
+  {
+    site: "apps/api/src/mcp/capability-tools.ts#requestTimeoutMs",
+    path: "off-request",
+    why: "Opens the request latency scope itself, with the capability's own declared deadline.",
   },
   {
     site: "apps/api/src/mcp/tool-freshness.ts#this.#reprojectionDeadlineMs",

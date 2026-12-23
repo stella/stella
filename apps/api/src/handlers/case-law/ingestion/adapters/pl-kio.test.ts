@@ -51,7 +51,12 @@ import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
-import { resetPublisherGateFixtures } from "./publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  resetPublisherGateFixtures,
+} from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 const assemblePlKioDecision = guardParser(uncheckedAssemblePlKioDecision);
 const testFetchState = createTestFetch();

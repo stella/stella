@@ -12,6 +12,10 @@ import {
 } from "@stll/api-contract";
 import { chatToolExecutor } from "@stll/api-contract/chat";
 import { CHAT_TOOL_DECLINED_ERROR } from "@stll/api-contract/chat-declined-call";
+import {
+  type ChatLocalRunRequestEnd,
+  closedLocalRunRequest,
+} from "@stll/api-contract/chat-local-run-request";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import type { SupersededToolResultsOptions } from "@stll/api-contract/chat-tool-result-retention";
 import {
@@ -401,6 +405,42 @@ export type ChatAttachmentInput = {
   url: string;
 };
 
+/** How a turn's outcome ends a request its run still waited on. */
+const requestEndOf = (
+  outcome: NonNullable<ChatMessageMetadata["turnOutcome"]>,
+): ChatLocalRunRequestEnd | null => {
+  switch (outcome.type) {
+    case "awaiting-user":
+      return null;
+    case "cancelled":
+      return { status: "cancelled" };
+    case "completed":
+    case "failed":
+    case "interrupted":
+    case "paused":
+      return { status: "expired", expiry: "run_lost" };
+    default:
+      outcome satisfies never;
+      return panic("Unknown chat turn outcome");
+  }
+};
+
+/** `metadata` with every request its run still waited on closed by `end`. */
+export const closeLocalRunRequests = (
+  { localRunRequests, ...metadata }: ChatMessageMetadata,
+  end: ChatLocalRunRequestEnd,
+): ChatMessageMetadata =>
+  localRunRequests === undefined
+    ? metadata
+    : {
+        ...metadata,
+        localRunRequests: localRunRequests.map((request) =>
+          request.status === "pending"
+            ? closedLocalRunRequest(request, end)
+            : request,
+        ),
+      };
+
 export const attachTerminalTurnOutcome = ({
   message,
   turnOutcome,
@@ -408,7 +448,10 @@ export const attachTerminalTurnOutcome = ({
   message: PersistableChatMessage;
   turnOutcome: NonNullable<ChatMessageMetadata["turnOutcome"]>;
 }): PersistableTerminalAssistantMessage => {
-  const { resumeSnapshot, ...metadata } = message.metadata ?? {};
+  const { resumeSnapshot, ...kept } = message.metadata ?? {};
+  const requestEnd = requestEndOf(turnOutcome);
+  const metadata =
+    requestEnd === null ? kept : closeLocalRunRequests(kept, requestEnd);
   const terminalMessage = toPersistableChatMessage({
     ...message,
     metadata: {
@@ -2436,30 +2479,10 @@ export const mergeAnonRestorations = (
   return { conflicts, restorations: { pairs } };
 };
 
-const isChatMessageMetadataEmpty = (metadata: ChatMessageMetadata): boolean =>
-  metadata.activeDraftContext === undefined &&
-  metadata.anonRestorations === undefined &&
-  metadata.answerQuotes === undefined &&
-  metadata.skillLawNotices === undefined &&
-  metadata.pendingLawSkillIds === undefined &&
-  metadata.contextNotice === undefined &&
-  metadata.localFilesUndone === undefined &&
-  metadata.localRunContext === undefined &&
-  metadata.localRunModel === undefined &&
-  metadata.localRunFilesNotShared === undefined &&
-  metadata.localRunRequests === undefined &&
-  metadata.localRunNotices === undefined &&
-  metadata.mentions === undefined &&
-  metadata.refContext === undefined &&
-  metadata.refEncoding === undefined &&
-  metadata.resumeSnapshot === undefined &&
-  metadata.serverProvenance === undefined &&
-  metadata.sourceDocuments === undefined &&
-  metadata.turnOutcome === undefined &&
-  metadata.turnSpend === undefined &&
-  metadata.turnTiming === undefined &&
-  metadata.turnModel === undefined &&
-  metadata.usage === undefined;
+/** Whether `metadata` says nothing: a message is then kept without any. */
+export const isChatMessageMetadataEmpty = (
+  metadata: ChatMessageMetadata,
+): boolean => Object.values(metadata).every((value) => value === undefined);
 
 const stringifyToolPayload = (value: unknown): unknown => JSON.stringify(value);
 

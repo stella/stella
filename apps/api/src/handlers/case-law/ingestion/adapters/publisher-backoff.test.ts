@@ -13,9 +13,12 @@ import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-re
 import {
   createPublisherRequestSlot,
   publisherGateKeys,
+  registerSharedPublisherGate,
   resetPublisherGateFixtures,
   withPublisherGateFixture,
 } from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 // Redis Cluster uses CRC16/XMODEM over the first nonempty hash tag, or the full key.
 const redisKeySlot = (key: string) => {
@@ -127,6 +130,23 @@ describe("default publisher gate fixture isolation", () => {
       }
     },
   );
+
+  test("every slot of one publisher waits on one interval", async () => {
+    const [first, second, other] = ["cz-us", "cz-us", "cz-ns"].map((key) =>
+      createPublisherRequestSlot({
+        intervalMs: 18_000,
+        key,
+        publisherCode: "usoud-cz",
+        publisher: key,
+      }),
+    );
+    expect(await first?.tryReserve()).toBe(true);
+    expect(await second?.tryReserve()).toBe(false);
+    expect(await other?.tryReserve()).toBe(true);
+    const deadline = await first?.defer(DAY_IN_MS);
+    expect(await second?.readCooldown()).toBe(deadline);
+    expect(await other?.readCooldown()).toBeNull();
+  });
 
   test("resets preserve explicitly injected and scoped publisher state", async () => {
     const clock = createGateClock();

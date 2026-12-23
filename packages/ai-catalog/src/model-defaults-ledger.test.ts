@@ -167,9 +167,9 @@ const SEED_ROLE_BY_TASK = {
 } as const satisfies Record<ModelTask, LegacyRole>;
 
 const FAST_REPLACEMENTS = {
-  anthropic: "claude-haiku-5-5",
+  anthropic: "claude-sonnet-5-6",
   bedrock: "us.anthropic.claude-haiku-5-5",
-  openrouter: "anthropic/claude-haiku-5.5",
+  openrouter: "anthropic/claude-sonnet-5.6",
 } as const;
 
 describe("roles without defaults of their own", () => {
@@ -271,7 +271,7 @@ describe("task default migration", () => {
     );
   });
 
-  test("preserves the full old model and mode matrix except the three Haiku fast routes and adopted generations", () => {
+  test("preserves the full old model and mode matrix except the three Claude fast routes and adopted generations", () => {
     for (const task of MODEL_TASKS) {
       const role = SEED_ROLE_BY_TASK[task];
       for (const provider of AI_PROVIDERS) {
@@ -300,7 +300,15 @@ describe("task default migration", () => {
         ) {
           expect(entry.candidate.modelId).toBe(FAST_REPLACEMENTS[provider]);
           expect(entry.candidate.mode).toEqual(
-            provider === "openrouter" ? NONE_OMIT : DEFAULT_OMIT,
+            {
+              anthropic: {
+                type: "reasoning-effort",
+                effort: "low",
+                temperaturePolicy: "omit",
+              } as const,
+              bedrock: DEFAULT_OMIT,
+              openrouter: NONE_OMIT,
+            }[provider],
           );
           continue;
         }

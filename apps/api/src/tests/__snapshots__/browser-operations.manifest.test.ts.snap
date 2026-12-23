@@ -1,0 +1,135 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`browser transport manifest tracks the bound operations 1`] = `
+{
+  "routes": [
+    {
+      "enrollment": "pilot",
+      "key": "GET /v1/chat/threads/:threadId/turns/:turnId/join",
+      "params": [
+        "threadId",
+        "turnId",
+      ],
+      "query": [
+        "lastEventId",
+        "runId",
+        "workspaceId",
+      ],
+      "responses": [
+        {
+          "media": [
+            "application/json",
+            "text/event-stream",
+          ],
+          "query": "",
+          "status": 200,
+        },
+      ],
+    },
+    {
+      "enrollment": "pilot",
+      "key": "GET /v1/chat/threads/:threadId/turns/:turnId/resume",
+      "params": [
+        "threadId",
+        "turnId",
+      ],
+      "query": [
+        "lastEventId",
+        "runId",
+        "workspaceId",
+      ],
+      "responses": [
+        {
+          "media": [
+            "application/json",
+          ],
+          "query": "",
+          "status": 200,
+        },
+      ],
+    },
+    {
+      "enrollment": "pilot",
+      "key": "GET /v1/chat/tool-grants/coverage",
+      "params": [],
+      "query": [
+        "threadId",
+        "toolName",
+      ],
+      "responses": [
+        {
+          "media": [
+            "application/json",
+          ],
+          "query": "",
+          "status": 200,
+        },
+      ],
+    },
+    {
+      "enrollment": "live",
+      "key": "GET /v1/contacts/:contactId",
+      "params": [
+        "contactId",
+      ],
+      "query": [],
+      "responses": [
+        {
+          "media": [
+            "application/json",
+          ],
+          "query": "",
+          "status": 200,
+        },
+      ],
+    },
+    {
+      "enrollment": "pilot",
+      "key": "GET /v1/contacts/export",
+      "params": [],
+      "query": [
+        "format",
+      ],
+      "responses": [
+        {
+          "media": [
+            "text/csv; charset=utf-8",
+          ],
+          "query": "",
+          "status": 200,
+        },
+        {
+          "media": [
+            "text/csv; charset=utf-8",
+          ],
+          "query": "format=csv",
+          "status": 200,
+        },
+        {
+          "media": [
+            "application/json",
+          ],
+          "query": "format=json",
+          "status": 200,
+        },
+      ],
+    },
+  ],
+  "shared": [
+    400,
+    401,
+    402,
+    403,
+    404,
+    409,
+    413,
+    422,
+    426,
+    428,
+    429,
+    500,
+    502,
+    503,
+  ],
+}
+`;

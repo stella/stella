@@ -418,6 +418,67 @@ test("creation checks a named ID and the entire response against persisted state
   );
 });
 
+test("an answer of whole rows is completed only with their stored columns", async () => {
+  const id = Bun.randomUUIDv7();
+  const jobId = Bun.randomUUIDv7();
+  const answer = { book: { id, label: "Created" }, job: { id: jobId } };
+  const storedJob = { job: { id: jobId } };
+  const exercise = async (
+    result: unknown,
+    stored: Record<string, Record<string, unknown>> = storedJob,
+  ) => {
+    const rows: string[] = [];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          rows.push(id);
+          return result;
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => rows,
+          before: [],
+          seededIds: [],
+          created: (returned) => [returned],
+          createdResponse: {
+            idKey: "book",
+            expected: (returned) => ({
+              book: { id: returned, label: "Created" },
+              job: {},
+            }),
+            readStoredRows: async (returned) => {
+              deepStrictEqual(returned, id);
+              return stored;
+            },
+          },
+        }),
+    );
+  };
+  await exercise(answer);
+  await rejects(exercise({ ...answer, book: {} }), /generated UUID/u);
+  await rejects(
+    exercise({ ...answer, job: { id: Bun.randomUUIDv7() } }),
+    /unexpected creation response/u,
+  );
+  await rejects(
+    exercise({ ...answer, book: { id, label: "Another" } }),
+    /unexpected creation response/u,
+  );
+  await rejects(
+    exercise(answer, { book: { label: "Created" } }),
+    /omit the generated columns/u,
+  );
+  await rejects(exercise(answer, { page: {} }), /no row page/u);
+  await rejects(exercise(answer, {}), /columns of a returned row/u);
+});
+
 test("a document creation receipt must name its persisted file field", async () => {
   const entityId = Bun.randomUUIDv7();
   const fieldId = Bun.randomUUIDv7();

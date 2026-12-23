@@ -17,6 +17,7 @@ import { eq, inArray } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import {
   decodeSourceRawEnvelopeObjects,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -305,6 +306,7 @@ const fetchSeeded = async ({
   signal = new AbortController().signal,
 }: FetchSeededOptions) =>
   await fetchDecisionDocument({
+    publisherGate: getPublisherRequestGate(),
     checkRetention: () => undefined,
     rawStorage,
     onDocumentObservation: observe,
@@ -611,6 +613,7 @@ describe("a stale claim", () => {
       expect(buffered.caseNumber).not.toBe(metadata.caseNumber);
       const urls: string[] = [];
       const outcome = await fetchDecisionDocument({
+        publisherGate: getPublisherRequestGate(),
         checkRetention: () => undefined,
         rawStorage: memorySkDocumentRawStorage().storage,
         decisionId: buffered.id,

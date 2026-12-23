@@ -8,6 +8,7 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -303,24 +304,27 @@ describe("EU quarantine resume journal", () => {
         priorText,
         resultsPath,
         apply: async () =>
-          await runEuEcjMaintenance([
-            "quarantine-replay",
-            "--celex",
-            celex,
-            "--plan",
-            planPath,
-            "--apply",
-            "--resume-journal",
-            priorPath,
-            "--results-out",
-            resultsPath,
-            "--max-variants",
-            "1",
-            "--max-requests",
-            "0",
-            "--deadline-seconds",
-            "30",
-          ]),
+          await runEuEcjMaintenance(
+            [
+              "quarantine-replay",
+              "--celex",
+              celex,
+              "--plan",
+              planPath,
+              "--apply",
+              "--resume-journal",
+              priorPath,
+              "--results-out",
+              resultsPath,
+              "--max-variants",
+              "1",
+              "--max-requests",
+              "0",
+              "--deadline-seconds",
+              "30",
+            ],
+            getPublisherRequestGate(),
+          ),
       });
     } finally {
       await rm(directory, { recursive: true, force: true });
@@ -355,17 +359,20 @@ describe("EU quarantine resume journal", () => {
           }
           const beforeRecovery = await Bun.file(priorPath).bytes();
           expect(
-            await runEuEcjMaintenance([
-              "journal-recover",
-              "--journal",
-              priorPath,
-              "--max-variants",
-              "1",
-              "--max-requests",
-              "0",
-              "--deadline-seconds",
-              "30",
-            ]),
+            await runEuEcjMaintenance(
+              [
+                "journal-recover",
+                "--journal",
+                priorPath,
+                "--max-variants",
+                "1",
+                "--max-requests",
+                "0",
+                "--deadline-seconds",
+                "30",
+              ],
+              getPublisherRequestGate(),
+            ),
           ).toBe(1);
           expect(await Bun.file(priorPath).bytes()).toEqual(beforeRecovery);
         },

@@ -147,6 +147,8 @@ const isLoopbackCallback = (
 
 type AuthorizationCode = {
   readonly code: string;
+  /** Null for a pasted code. */
+  readonly organizationName: string | null;
   readonly redirectUri: string;
   /**
    * Tells the browser that delivered the code how sign-in ended. Only the
@@ -179,6 +181,7 @@ const awaitManualCode = async (
   return Result.ok({
     answerBrowser: noBrowserWaiting,
     code: parsed.value.code,
+    organizationName: null,
     redirectUri,
   });
 };
@@ -271,6 +274,7 @@ const awaitAuthorizationCode = async ({
   return Result.ok({
     answerBrowser: listener.finish,
     code: result.code,
+    organizationName: result.organizationName,
     redirectUri,
   });
 };
@@ -315,6 +319,9 @@ const redeemForCredential = async (input: {
       ? decodeIdTokenClaims(token.id_token)
       : undefined;
 
+    // `--org` finds a credential by its label, so what the person typed stays.
+    const orgLabel = input.orgHint ?? input.authorization.organizationName;
+
     const now = Temporal.Now.instant().epochMilliseconds;
     const credential: StoredCredential = {
       accessToken: token.access_token,
@@ -324,7 +331,7 @@ const redeemForCredential = async (input: {
       expiresAt: now + token.expires_in * 1000,
       ...(identity?.name ? { name: identity.name } : {}),
       orgId: claims.org_id,
-      ...(input.orgHint ? { orgLabel: input.orgHint } : {}),
+      ...(orgLabel ? { orgLabel } : {}),
       refreshToken: token.refresh_token,
       scope: token.scope ?? input.scopes.join(" "),
       serverUrl,

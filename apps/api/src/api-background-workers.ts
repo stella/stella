@@ -22,6 +22,7 @@ import { initListVerificationRunWorker } from "@/api/lib/lists/verification/run-
 import { initPushDeliveryWorker } from "@/api/lib/push/push-delivery-worker";
 import { initTimerActivityWorker } from "@/api/lib/push/timer-activity-worker";
 import { initRecordingTranscriptionRunWorker } from "@/api/lib/recording-transcription/run-queue";
+import { initSkillBlindTestWorker } from "@/api/lib/skill-blind-tests/run-queue";
 import { initStyleSetPackageCleanupWorker } from "@/api/lib/style-set-package-cleanup-queue";
 import { initDocumentNamingWorker } from "@/api/lib/uploads/document-naming/worker";
 import { initWorkflowWorkers } from "@/api/lib/workflow-queue";
@@ -53,6 +54,7 @@ export const initApiBackgroundWorkers = async (mode: BullMqWorkerHostMode) => {
     initPushDeliveryWorker,
     initRecordingTranscriptionRunWorker,
     initReportExportWorker,
+    initSkillBlindTestWorker,
     initStyleSetPackageCleanupWorker,
     initTimerActivityWorker,
     initUploadedMailCorrespondenceWorker,

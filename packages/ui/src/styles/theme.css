@@ -721,6 +721,10 @@
   --option-fuchsia: var(--color-fuchsia-500);
   --option-gray: var(--color-gray-400);
   --option-empty: var(--color-slate-400);
+
+  /* The border of the chosen card in a choice of one. It is what tells the
+     choice, so it keeps 3:1 against the surfaces of every palette. */
+  --choice-border: var(--option-blue);
 }
 
 /* ---- Swatches: Flexoki light (400 series) ---- */
@@ -784,6 +788,14 @@
   --option-fuchsia: color-mix(in oklch, #b48ead, #bf616a);
   --option-gray: color-mix(in oklch, #4c566a, #d8dee9);
   --option-empty: color-mix(in oklch, #4c566a 60%, #d8dee9);
+
+  /* Nord's swatch blue is 2.2:1 on its light surfaces; the deeper frost blue
+     holds there. */
+  --choice-border: var(--option-indigo);
+}
+
+.palette-nord.dark {
+  --choice-border: var(--option-blue);
 }
 
 /* ---- Topic swatches ----

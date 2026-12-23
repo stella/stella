@@ -252,6 +252,12 @@ describe("sending a refused draft as written", () => {
       "file-refused": false,
       "file-not-anonymizable": false,
       "local-run-not-anonymizable": true,
+      "reply-too-long": false,
+      "reply-partial-not-taken": false,
+      "reply-not-sent": false,
+      "reply-unconfirmed": false,
+      "reply-question-closed": false,
+      "reply-secret-in-card": false,
     } as const satisfies Record<Exclude<SendRefusal, object>, boolean>;
     const isRefusal = (key: string): key is keyof typeof refusals =>
       key in refusals;

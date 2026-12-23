@@ -428,6 +428,7 @@
         "@stll/agent-input": "workspace:*",
         "@stll/api-contract": "workspace:*",
         "@stll/brand": "workspace:*",
+        "@stll/chat": "workspace:*",
         "@stll/chat-limits": "workspace:*",
         "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",

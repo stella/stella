@@ -3,6 +3,7 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
 import { Temporal } from "@stll/time";
 
@@ -143,6 +144,7 @@ if (!databaseUrl || !enabled) {
       const finish = barrier();
       let remoteEffects = 0;
       const first = fetchDecisionDocument({
+        publisherGate: getPublisherRequestGate(),
         checkRetention: () => undefined,
         rawStorage: memorySkDocumentRawStorage().storage,
         decisionId,
@@ -159,6 +161,7 @@ if (!databaseUrl || !enabled) {
       try {
         expect(
           await fetchDecisionDocument({
+            publisherGate: getPublisherRequestGate(),
             checkRetention: () => undefined,
             rawStorage: memorySkDocumentRawStorage().storage,
             decisionId,
@@ -185,6 +188,7 @@ if (!databaseUrl || !enabled) {
       let asked = 0;
       const fetchOnce = async () =>
         await fetchDecisionDocument({
+          publisherGate: getPublisherRequestGate(),
           checkRetention: () => undefined,
           rawStorage: memorySkDocumentRawStorage().storage,
           decisionId,
@@ -237,6 +241,7 @@ if (!databaseUrl || !enabled) {
       try {
         expect(
           await fetchDecisionDocument({
+            publisherGate: getPublisherRequestGate(),
             checkRetention: () => undefined,
             rawStorage: memorySkDocumentRawStorage().storage,
             decisionId,
@@ -269,6 +274,7 @@ if (!databaseUrl || !enabled) {
           .where(eq(caseLawSources.id, sourceId));
         expect(
           await fetchDecisionDocument({
+            publisherGate: getPublisherRequestGate(),
             checkRetention: () => undefined,
             rawStorage: memorySkDocumentRawStorage().storage,
             decisionId,
@@ -292,6 +298,7 @@ if (!databaseUrl || !enabled) {
       } = { lease: null };
       try {
         const outcome = await fetchDecisionDocument({
+          publisherGate: getPublisherRequestGate(),
           checkRetention: () => undefined,
           rawStorage: memorySkDocumentRawStorage().storage,
           decisionId,

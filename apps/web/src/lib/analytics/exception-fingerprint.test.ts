@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { ApiProtocolFailure } from "@stll/api-client";
 import { declareFingerprintFields } from "@stll/errors";
 import { MAX_EXCEPTION_CAUSE_DEPTH } from "@stll/errors/exception-cause-chain";
 import { assertProperty } from "@stll/property-testing";
@@ -513,6 +514,17 @@ test("fresh hostile prototype chains cannot consume unbounded browser identity w
 });
 
 describe("captured API error identity", () => {
+  test("a response that breaks its declared schema keeps its status", () => {
+    const mismatch = new ApiProtocolFailure({
+      reason: "schema",
+      method: "GET",
+      httpStatus: 422,
+      routeTemplate: "/v1/contacts/:contactId",
+      message: "API response does not match the declared schema",
+    });
+    expect(capturedApiErrorIdentity(mismatch)).toEqual({ status: 422 });
+  });
+
   test("reads the status of an auth client error", () => {
     const error = toAuthClientError({
       code: "YOU_ARE_NOT_A_MEMBER_OF_THIS_ORGANIZATION",

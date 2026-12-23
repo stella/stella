@@ -659,6 +659,20 @@ const safeChainCode = (node: EvidenceNode): string | undefined => {
   return kept && CODE_TOKEN.test(code) ? code : OTHER_CODE;
 };
 
+/**
+ * What names a failure without repeating anything it says: its class, and its
+ * code where the origin of that code is known.
+ */
+export const failureLabel = ({
+  nodes,
+}: FailureEvidence): { type: string; code: string | undefined } => {
+  const root = nodes.at(0);
+  return {
+    type: root?.tag ?? UNKNOWN_ERROR_CLASS,
+    code: root === undefined ? undefined : safeChainCode(root),
+  };
+};
+
 const isHttpStatus = (value: number | undefined): value is number =>
   value !== undefined &&
   Number.isInteger(value) &&

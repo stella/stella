@@ -27,6 +27,7 @@ import type {
   StoredRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -1286,6 +1287,7 @@ test("the crawl places a page's reasons after its decisions, from the payload it
     );
   try {
     const run = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       checkPublisherProceedings: undefined,
       source,
       sourceLease,

@@ -1019,6 +1019,31 @@ export const FAKE_SCENARIOS = {
     item("completed", agentMessage("m-3", "Using Czech law.")),
     completed(),
   ],
+  question_set: [
+    ...freshTurn(),
+    {
+      request: "item/tool/requestUserInput",
+      params: {
+        threadId: FAKE_THREAD_ID,
+        turnId: FAKE_TURN_ID,
+        itemId: "ask-1",
+        isBlocking: true,
+        autoResolutionMs: null,
+        questions: ["law", "term"].map((id) => ({
+          id,
+          header: id,
+          question: `Which ${id}?`,
+          isOther: false,
+          isSecret: false,
+          options: [
+            { label: "First", description: "" },
+            { label: "Second", description: "" },
+          ],
+        })),
+      },
+    },
+    completed(),
+  ],
   /**
    * Two questions outstanding at once under the ids `7` and `"7"`; the first
    * asks for a secret.

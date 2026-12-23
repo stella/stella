@@ -48,6 +48,7 @@ const document = {
   mimeType:
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   sizeBytes: 24_000,
+  uploadedAt: "2026-03-01T09:00:00.000Z",
 } satisfies WorkspaceFile;
 const clients: InstanceType<typeof QueryClient>[] = [];
 const mountDocuments = (

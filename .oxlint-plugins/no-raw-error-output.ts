@@ -38,6 +38,7 @@ const API_PG_FORMATTERS = new Set([
 const API_FAILURE_FORMATTERS = new Set([
   "errorFields",
   "failureFields",
+  "failureLabel",
   "identityFields",
   "pgIdentityFields",
   "shadowGradeFields",

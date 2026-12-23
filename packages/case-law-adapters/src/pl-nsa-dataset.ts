@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-nsa] the accepted domains are bound to the publisher's gate entry by type; the same hosts are accepted.
 // parser-output-unchanged: Range validation preserves the bytes passed to the Parquet parser and its row projection.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -40,6 +41,7 @@ import {
   PUBLISHER_REQUEST,
   type PublisherRequest,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
@@ -761,12 +763,16 @@ export const localFileShardSource = (path: string): PlNsaShardSource => ({
 /**
  * The repository answers a file request with a redirect to its CDN. Both
  * hosts belong to the publisher; anything else is refused before a request
- * leaves (rule 21).
+ * leaves (rule 21). The domains are the ones its gate paces: a difference
+ * between the two does not compile.
  */
 const HUGGING_FACE_HOST_POLICY = {
   type: "https-host-suffix",
   suffixes: ["huggingface.co", "hf.co"],
-} as const;
+} as const satisfies {
+  type: "https-host-suffix";
+  suffixes: (typeof PUBLISHER_GATES)["huggingface-datasets"]["domains"];
+};
 
 /**
  * Bytes asked for per request. Large enough that a shard is about a dozen

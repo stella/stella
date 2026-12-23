@@ -115,6 +115,8 @@ export const ChatMessage = ({
             );
           case "subagent":
             return <AnswerSubagent block={block} key={block.key} />;
+          case "asked":
+            return <AnsweredQuestions block={block} key={block.key} />;
           case "steered":
             return <SteeredMessage key={block.key} text={block.text} />;
           default:
@@ -235,6 +237,33 @@ const SteeredMessage = ({ text }: { text: string }) => {
     <View className="bg-secondary gap-1 rounded-lg px-2.5 py-2">
       <Text variant="caption">{t("localRun.steered")}</Text>
       <Text>{text}</Text>
+    </View>
+  );
+};
+
+/**
+ * Questions the person answered, where the answer asked them: each with the
+ * options or words they gave it, then their words to all of them together.
+ */
+const AnsweredQuestions = ({
+  block,
+}: {
+  block: Extract<ChatEntry["blocks"][number], { type: "asked" }>;
+}) => {
+  const t = useTranslations("chat");
+  return (
+    <View className="bg-secondary gap-2 rounded-lg px-2.5 py-2">
+      {block.questions.map(({ answers, key, question, secret }) => (
+        <View className="gap-1" key={key}>
+          <Text variant="caption">{question}</Text>
+          {secret === true && answers.length > 0 ? (
+            <Text>{t("secretAnswer")}</Text>
+          ) : (
+            answers.map((answer) => <Text key={answer}>{answer}</Text>)
+          )}
+        </View>
+      ))}
+      {block.reply === null ? null : <Text>{block.reply}</Text>}
     </View>
   );
 };

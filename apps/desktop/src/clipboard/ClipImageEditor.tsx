@@ -462,7 +462,7 @@ export const ClipImageEditor = ({
         shown={frame ?? item}
         tool={tool}
       />
-      <div className="bg-muted/60 ring-border relative min-h-0 flex-1 rounded-3xl p-4 ring-1 ring-inset">
+      <div className="bg-muted/60 ring-border relative min-h-56 flex-1 rounded-3xl p-4 ring-1 ring-inset">
         <div className="grid size-full place-items-center" ref={setStage}>
           {frame === null ? (
             <ClipboardImagePreview

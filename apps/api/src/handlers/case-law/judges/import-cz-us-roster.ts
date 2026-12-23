@@ -14,13 +14,10 @@
  * implementations pull their connections in on first use: importing this
  * module opens nothing.
  */
-// The court-site slot below binds the gate when this module loads, so the
-// installer must load first.
-import "@/api/lib/rate-limit/publisher-request-gate";
 import { panic, Result, TaggedError } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import { createPublisherGateSlot } from "@stll/case-law-adapters/publisher-policy";
+import { reservePublisherGateSlot } from "@stll/case-law-adapters/publisher-policy";
 import { limitPublisherResponse } from "@stll/case-law-adapters/publisher-response-limit";
 import { parseCeDate } from "@stll/case-law-adapters/utils";
 import { CZ_ECLI_COURTS } from "@stll/case-law-ingestion-core/ecli-court-codes";
@@ -29,6 +26,10 @@ import type {
   PortraitSource,
 } from "@stll/case-law-ingestion-core/judges-consts";
 import { PORTRAIT_SOURCE } from "@stll/case-law-ingestion-core/judges-consts";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
 import { sanitizeErrorForOutput } from "@stll/errors";
@@ -64,9 +65,6 @@ const COURT_SITE_POLICY = {
   type: "exact-origin",
   origins: [COURT_SITE_ORIGIN],
 } as const;
-
-/** The court site's share of this slice's request budget, reserved per call. */
-const reserveCourtSiteSlot = createPublisherGateSlot("usoud-cz");
 
 /** The two listings the court publishes, sitting justices first. */
 export const CZ_US_ROSTER_LISTINGS = [
@@ -434,6 +432,8 @@ export type CzUsRosterImportResult = {
 };
 
 export type CzUsRosterImportOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   store: CzUsRosterStore;
   fetch: RosterFetch;
   s3: RosterPortraitStore;
@@ -742,6 +742,7 @@ const storePortrait = async ({
  * the stored rendition is an older one.
  */
 export const importCzUsRoster = async ({
+  publisherGate,
   store,
   fetch: fetchImpl,
   s3,
@@ -750,6 +751,7 @@ export const importCzUsRoster = async ({
 }: CzUsRosterImportOptions): Promise<
   Result<CzUsRosterImportResult, CzUsRosterFetchError | CzUsRosterListingError>
 > => {
+  assertRegisteredPublisherGate(publisherGate);
   const startedAt = now();
   const paced: RosterFetch = async (url, init) => {
     if (intervalMs > 0) {
@@ -951,7 +953,7 @@ export const courtSiteFetch: RosterFetch = async (url, init) => {
   if (target === null) {
     return panic(`roster request escaped the court's site: ${url}`);
   }
-  await reserveCourtSiteSlot(init.signal);
+  await reservePublisherGateSlot("usoud-cz", init.signal);
   return limitPublisherResponse(
     await fetchWithTimeout(target, {
       headers: init.headers,

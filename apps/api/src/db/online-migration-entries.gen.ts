@@ -57,6 +57,7 @@ export { default as constraints_legislation_binding_status_constraints } from ".
 export { default as constraints_legislation_matter_link_constraints } from "./online-migration-entries/constraints-legislation-matter-link-constraints";
 export { default as constraints_legislation_wording_publication_constraints } from "./online-migration-entries/constraints-legislation-wording-publication-constraints";
 export { default as constraints_library_last_editor_constraints } from "./online-migration-entries/constraints-library-last-editor-constraints";
+export { default as constraints_library_stated_citations_constraints } from "./online-migration-entries/constraints-library-stated-citations-constraints";
 export { default as constraints_library_usage_organization_keys } from "./online-migration-entries/constraints-library-usage-organization-keys";
 export { default as constraints_lifecycle_shape_constraints } from "./online-migration-entries/constraints-lifecycle-shape-constraints";
 export { default as constraints_list_claim_asserted_on_constraints } from "./online-migration-entries/constraints-list-claim-asserted-on-constraints";
@@ -335,6 +336,7 @@ export { default as repairs_legislation_matter_link_constraint_validations } fro
 export { default as repairs_legislation_wording_publication_constraint_validation } from "./online-migration-entries/repairs-legislation-wording-publication-constraint-validation";
 export { default as repairs_library_last_editor_backfills } from "./online-migration-entries/repairs-library-last-editor-backfills";
 export { default as repairs_library_last_editor_constraint_validations } from "./online-migration-entries/repairs-library-last-editor-constraint-validations";
+export { default as repairs_library_stated_citations_constraint_validation } from "./online-migration-entries/repairs-library-stated-citations-constraint-validation";
 export { default as repairs_library_usage_all_time_carry } from "./online-migration-entries/repairs-library-usage-all-time-carry";
 export { default as repairs_library_usage_organization_keys } from "./online-migration-entries/repairs-library-usage-organization-keys";
 export { default as repairs_lifecycle_shape_constraint_validations } from "./online-migration-entries/repairs-lifecycle-shape-constraint-validations";
