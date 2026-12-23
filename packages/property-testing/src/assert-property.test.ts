@@ -70,6 +70,65 @@ test("replays pins before examples and generation for sync and async properties"
   }
 });
 
+test("a pinned shrunk path runs no more values than the property's own count", async () => {
+  neutralEnv();
+  for (const asyncMode of [false, true]) {
+    let failing = true;
+    let values: string[] = [];
+    let hooks = 0;
+    const predicate = (value: string): boolean => {
+      values.push(value);
+      return !(failing && value.length > 3);
+    };
+    const countHook = () => {
+      hooks += 1;
+    };
+    const arbitrary = fc.string({ maxLength: 200, minLength: 100 });
+    const property = asyncMode
+      ? fc
+          .asyncProperty(arbitrary, async (value) => predicate(value))
+          .beforeEach(countHook)
+          .afterEach(countHook)
+      : fc
+          .property(arbitrary, predicate)
+          .beforeEach(countHook)
+          .afterEach(countHook);
+    const found = await fc.check(
+      property,
+      propertyConfig({ numRuns: 1, seed: 123 }),
+    );
+    const recorded = found.counterexample?.at(0) ?? "";
+    const pin = { ...PIN, path: found.counterexamplePath ?? "" };
+    expect(pin.path).toContain(":");
+    const options = {
+      file: FILE,
+      id: "bounded replay",
+      property,
+      params: { numRuns: 2 },
+      pinned: [{ ...pin, path: "0:0" }],
+    };
+
+    failing = false;
+    values = [];
+    hooks = 0;
+    await runProperty(options);
+    // Two replayed values, then the generated two.
+    expect(values).toHaveLength(4);
+    expect(hooks).toBe(8);
+
+    // A value that fails again is reported from the recorded path.
+    failing = true;
+    values = [];
+    const failure = await rejectionOf(
+      (async () => {
+        await runProperty({ ...options, pinned: [pin] });
+      })(),
+    );
+    expect(String(failure)).toContain(`PROPERTY_TEST_PATH='${pin.path}`);
+    expect(values.at(0)).toBe(recorded);
+  }
+});
+
 test("a failing pin stops generation and carries a reproducible report", () => {
   neutralEnv();
   let calls = 0;
