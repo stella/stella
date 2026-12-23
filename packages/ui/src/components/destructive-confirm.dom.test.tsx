@@ -345,6 +345,38 @@ describe("a dialog whose part of the page goes away", () => {
     expect(isOpen()).toBe(true);
   });
 
+  test("reports closing once when the answer takes that part away", async () => {
+    const onOpenChange = mock(() => undefined);
+    const Item = () => {
+      const [state, setState] = useState<"idle" | "asking" | "gone">("idle");
+      return state === "gone" ? null : (
+        <>
+          <Button onClick={() => setState("asking")}>Open</Button>
+          <DestructiveConfirm
+            cancelLabel="Cancel"
+            confirmLabel="Delete all"
+            description="This cannot be undone."
+            describeFailure={() => "Not deleted. Try again."}
+            onConfirm={async () => "done"}
+            onOpenChange={() => {
+              onOpenChange();
+              setState("gone");
+            }}
+            open={state === "asking"}
+            title="Delete everything?"
+          />
+        </>
+      );
+    };
+    render(<Item />);
+    fireEvent.click(button("Open"));
+    await act(async () => {
+      fireEvent.click(button("Delete all"));
+    });
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+  });
+
   test("leaves the caller's state alone when that state took it away", () => {
     const Steps = () => {
       const [step, setStep] = useState<"ask" | "next" | null>("ask");

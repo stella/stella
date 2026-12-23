@@ -112,6 +112,13 @@ type ClipboardSettingsControl =
   | `group:${string}`
   | `exclusion:${string}`;
 
+/** Moving a group and creating, changing or deleting one write the same list
+ *  of groups; every other control writes a setting of its own. */
+const clipboardQueueOf = (control: ClipboardSettingsControl) =>
+  control.startsWith("group:") || control.startsWith("dialog:")
+    ? "groups"
+    : control;
+
 /**
  * The clipboard's settings in the Settings window: how history is kept and
  * the groups the Clips window shows. Both windows change the same settings
@@ -157,7 +164,7 @@ const ClipboardSettingsShown = ({
   const { act, change, clearFailure, failed, values } = useSettingChanges<
     ClipboardSettingsSnapshot,
     ClipboardSettingsControl
-  >(stored);
+  >(stored, { queueOf: clipboardQueueOf });
   // Each opened dialog is its own session: a save that finishes after its
   // dialog closed never closes the one opened since.
   const [dialog, setDialog] = useState<{

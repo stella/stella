@@ -64,7 +64,10 @@ export const DictationLearnedFixes = ({
     change,
     failed,
     values: all,
-  } = useSettingChanges<LearnedFix[], `fix:${string}` | "delete">(storedFixes);
+  } = useSettingChanges<LearnedFix[], `fix:${string}` | "delete">(storedFixes, {
+    // Each switch and the deletion of them all write the same list.
+    queueOf: () => "fixes",
+  });
 
   const read = async () => {
     setStored(await readLearned());

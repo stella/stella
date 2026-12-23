@@ -153,3 +153,58 @@ test("a choice that could not be saved says so", async () => {
 
   await findByText(messages.errorSave);
 });
+
+test.each(["taken", "refused"] as const)(
+  "two quick switches are written one after the other, the first one %s",
+  async (first) => {
+    const sent: KeepAwakeSettings[] = [];
+    let stored: KeepAwakeSettings = { enabled: true, onBattery: false };
+    const answer = Promise.withResolvers<undefined>();
+    mockIPC(
+      async (command, args) => {
+        if (command !== "keep_awake_set_settings") {
+          return stored;
+        }
+        const settings = sentSettings(args);
+        sent.push(settings);
+        if (sent.length === 1) {
+          await answer.promise;
+          if (first === "refused") {
+            return refuse("unsaved");
+          }
+        }
+        stored = settings;
+        return settings;
+      },
+      { shouldMockEvents: true },
+    );
+    const view = render(
+      <DesktopIntlProvider language="en" messages={defaultMessages}>
+        <KeepAwakeSection />
+      </DesktopIntlProvider>,
+    );
+    const onBattery = await view.findByRole("switch", {
+      name: messages.onBattery,
+    });
+    const enabled = view.getByRole("switch", { name: messages.enabled });
+    await act(async () => {
+      fireEvent.click(onBattery);
+    });
+    await act(async () => {
+      fireEvent.click(enabled);
+    });
+    expect(sent).toEqual([{ enabled: true, onBattery: true }]);
+
+    await act(async () => {
+      answer.resolve(undefined);
+      await answer.promise;
+    });
+    // The second write carries the first choice only when it was taken.
+    const last = { enabled: false, onBattery: first === "taken" };
+    await waitFor(() => expect(sent.at(1)).toEqual(last));
+    expect(sent).toHaveLength(2);
+    expect(stored).toEqual(last);
+    await waitFor(() => expect(isChecked(enabled)).toBe(false));
+    expect(isChecked(onBattery)).toBe(last.onBattery);
+  },
+);

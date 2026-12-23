@@ -109,7 +109,7 @@ test("a confirmed shorter period is the last write while earlier choices still s
   const sent: unknown[] = [];
   const answers: PromiseWithResolvers<ClipboardSettingsSnapshot>[] = [];
   mockIPC(
-    (command, args) => {
+    async (command, args) => {
       switch (command) {
         case "clipboard_get_settings":
           return { ...STORED, retention: "week" };
@@ -117,7 +117,7 @@ test("a confirmed shorter period is the last write while earlier choices still s
           sent.push(args);
           const answer = Promise.withResolvers<ClipboardSettingsSnapshot>();
           answers.push(answer);
-          return answer.promise;
+          return await answer.promise;
         }
         default:
           return null;
@@ -174,5 +174,57 @@ test("a confirmed shorter period is the last write while earlier choices still s
     { retention: "year" },
     { retention: "week" },
   ]);
+  expect(period.textContent).toContain(clipboard.retentionWeek);
+});
+
+test("a shorter period is confirmed while an unrelated setting never answers", async () => {
+  mockIPC(
+    async (command) => {
+      switch (command) {
+        case "clipboard_get_settings":
+          return STORED;
+        case "clipboard_set_capture_status":
+          return await Promise.withResolvers<ClipboardSettingsSnapshot>()
+            .promise;
+        case "clipboard_set_retention":
+          return { ...STORED, retention: "week", revision: 5 };
+        default:
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <ClipboardSettingsSections />
+    </DesktopIntlProvider>,
+  );
+  const capture = await view.findByRole("switch", {
+    // The row's whole text is the label, its description included.
+    name: (name) => name.startsWith(clipboardSettings.capture),
+  });
+  await act(async () => {
+    fireEvent.click(capture);
+  });
+  const period = view.getByRole("combobox", { name: clipboard.retention });
+  await act(async () => {
+    fireEvent.click(period);
+  });
+  const week = await view.findByRole("option", {
+    name: clipboard.retentionWeek,
+  });
+  await act(async () => {
+    fireEvent.pointerDown(week);
+    fireEvent.click(week);
+  });
+  const dialog = await view.findByRole("alertdialog");
+  await act(async () => {
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: clipboard.deleteOlderClips }),
+    );
+  });
+  await waitFor(() =>
+    expect(view.queryByRole("alertdialog") === null).toBe(true),
+  );
   expect(period.textContent).toContain(clipboard.retentionWeek);
 });

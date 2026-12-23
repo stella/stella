@@ -87,7 +87,7 @@ export type AnalysisMarginItem = AnalysisMarginItemBase &
  * Whether the surface can bring a deleted comment back. Where it cannot, the
  * comment's Delete button asks first.
  */
-export type CommentDeletion =
+type CommentDeletion =
   | { type: "undoable"; run: () => void }
   | { type: "permanent"; run: () => Promise<unknown> };
 

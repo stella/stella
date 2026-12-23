@@ -247,14 +247,14 @@ test("an action pressed again while it runs is ignored", async () => {
 });
 
 const confirmRetention = (hook: Hook, saves: Saves, retention: string) => {
-  let answer: Promise<boolean> | undefined;
+  const confirmed: { answer?: Promise<boolean> } = {};
   act(() => {
-    answer = hook.result.current.act(
+    confirmed.answer = hook.result.current.act(
       "retention",
       async () => await saves.save(`confirmed ${retention}`)(STORED),
     );
   });
-  return answer;
+  return confirmed;
 };
 
 test("a confirmed choice is written after the changes made before it, and stays", async () => {
@@ -271,7 +271,7 @@ test("a confirmed choice is written after the changes made before it, and stays"
   expect(saves.labels()).toEqual(["confirmed week"]);
   hook.rerender({ settings: { ...STORED, retention: "week" } });
   await saves.answer(true);
-  expect(await confirmed).toBe(true);
+  expect(await confirmed.answer).toBe(true);
   expect(saves.calls).toHaveLength(0);
   expect(hook.result.current.values.retention).toBe("week");
   expect(hook.result.current.failed).toBeNull();
@@ -284,7 +284,7 @@ test("a refused confirmed choice leaves the last change that was taken", async (
   const confirmed = confirmRetention(hook, saves, "week");
   await saves.answer(true);
   await saves.answer(false);
-  expect(await confirmed).toBe(false);
+  expect(await confirmed.answer).toBe(false);
   expect(hook.result.current.values.retention).toBe("year");
   expect(hook.result.current.failed).toBe("retention");
 });
@@ -296,23 +296,47 @@ test("a change made after a confirmed choice waits for it", async () => {
   setRetention(hook, saves, "year");
   expect(saves.labels()).toEqual(["confirmed week"]);
   await saves.answer(true);
-  expect(await confirmed).toBe(true);
+  expect(await confirmed.answer).toBe(true);
   expect(saves.labels()).toEqual(["year"]);
   expect(hook.result.current.values.retention).toBe("year");
   await saves.answer(true);
   expect(hook.result.current.values.retention).toBe("year");
 });
 
-test("an action comes after waiting changes to other controls", async () => {
+test("an action never waits for a save of an unrelated control", async () => {
   const saves = heldSaves();
   const hook = render(STORED);
   setCapture(hook, saves, false);
-  setCapture(hook, saves, true);
+  const capture = saves.calls.shift();
   const confirmed = confirmRetention(hook, saves, "week");
-  await saves.answer(true);
-  expect(saves.labels()).toEqual(["capture true"]);
-  await saves.answer(true);
   expect(saves.labels()).toEqual(["confirmed week"]);
   await saves.answer(true);
-  expect(await confirmed).toBe(true);
+  expect(await confirmed.answer).toBe(true);
+  expect(hook.result.current.saving("capture")).toBe(true);
+  expect(hook.result.current.saving("retention")).toBe(false);
+  capture?.resolve(true);
+});
+
+test("controls that name one queue keep their order, and fail on their own", async () => {
+  const saves = heldSaves();
+  const hook = renderHook(() =>
+    useSettingChanges<Settings, keyof Settings>(STORED, {
+      queueOf: () => "both",
+    }),
+  );
+  setCapture(hook, saves, false);
+  setCapture(hook, saves, true);
+  const confirmed = confirmRetention(hook, saves, "week");
+  setCapture(hook, saves, false);
+  expect(hook.result.current.saving("retention")).toBe(true);
+  await saves.answer(true);
+  // The second capture change was overtaken before it was sent.
+  expect(saves.labels()).toEqual(["confirmed week"]);
+  await saves.answer(false);
+  expect(await confirmed.answer).toBe(false);
+  expect(hook.result.current.failed).toBe("retention");
+  expect(hook.result.current.saving("retention")).toBe(false);
+  expect(saves.labels()).toEqual(["capture false"]);
+  await saves.answer(true);
+  expect(hook.result.current.values.capture).toBe(false);
 });

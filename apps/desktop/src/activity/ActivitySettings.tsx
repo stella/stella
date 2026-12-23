@@ -530,7 +530,7 @@ const CaptureModeList = ({
         effectiveCaptureMode(settings, identifier),
       ]),
     ),
-    settings,
+    { version: settings },
   );
   const keep = (app: ActivityAppExclusion) =>
     setKept((previous) =>

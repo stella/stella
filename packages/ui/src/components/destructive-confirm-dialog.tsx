@@ -84,8 +84,17 @@ const useConfirmRun = ({
   // state has changed already and may name another dialog.
   const [mountedOpen] = React.useState(isOpen);
   const caller = useLatest({ isOpen, onOpenChange });
+  const closed = React.useRef<typeof setPhase | null>(null);
+  const changeOpen = (nextOpen: boolean) => {
+    closed.current = nextOpen ? null : setPhase;
+    onOpenChange(nextOpen);
+  };
   useMountEffect(() => () => {
-    if (!mountedOpen && caller.current.isOpen) {
+    if (
+      !mountedOpen &&
+      caller.current.isOpen &&
+      closed.current !== opening.current
+    ) {
       caller.current.onOpenChange(false);
     }
   });
@@ -129,7 +138,7 @@ const useConfirmRun = ({
         setPhase(IDLE);
         return;
       case "done":
-        onOpenChange(false);
+        changeOpen(false);
         return;
       default:
         setPhase(outcome);
@@ -139,7 +148,7 @@ const useConfirmRun = ({
   return {
     changeOpen: (nextOpen: boolean) => {
       if (!isRunning()) {
-        onOpenChange(nextOpen);
+        changeOpen(nextOpen);
       }
     },
     phase,

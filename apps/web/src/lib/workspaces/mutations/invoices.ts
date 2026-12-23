@@ -307,7 +307,7 @@ type InvoiceTransitionState =
   | { type: "running"; action: InvoiceTransitionAction | null }
   | UnreadTransitionState;
 
-export type InvoiceTransitionResult =
+type InvoiceTransitionResult =
   | InvoiceTransitionOutcome
   /** The API named why it refused. */
   | { type: "refused"; error: unknown }
