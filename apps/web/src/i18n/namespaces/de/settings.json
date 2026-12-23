@@ -865,8 +865,8 @@
         "description": "Der Stil, in dem Buchzitate kopiert werden.",
         "example": "Beispiel:",
         "styles": {
-          "cz": "Tschechischer Stil",
-          "eu": "EU-Stil",
+          "cz": "Tschechischer Stil (ISO 690)",
+          "eu": "Stil der EU-Institutionen",
           "oscola": "Britischer Stil (OSCOLA)"
         },
         "title": "Zitierstil"

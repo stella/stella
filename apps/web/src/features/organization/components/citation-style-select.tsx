@@ -39,7 +39,8 @@ const EXAMPLE = {
   language: "cs",
 } as const satisfies BookSource;
 
-const exampleRuns = (style: ReleasedCitationStyleId) => {
+/** The invented book as `style` cites it, with its title in italics. */
+const StyleExample = ({ style }: { style: ReleasedCitationStyleId }) => {
   const result = formatCitation({
     type: "literature",
     source: EXAMPLE,
@@ -47,7 +48,20 @@ const exampleRuns = (style: ReleasedCitationStyleId) => {
     form: { type: "footnote", note: { type: "first" } },
     style,
   });
-  return result.type === "no-form" ? [] : closedCitation(result.citation).runs;
+  if (result.type === "no-form") {
+    return null;
+  }
+  return (
+    <bdi dir="ltr" lang="cs">
+      {closedCitation(result.citation).runs.map(({ style: face, text }) =>
+        face === "italic" ? (
+          <em key={`italic:${text}`}>{text}</em>
+        ) : (
+          <span key={`plain:${text}`}>{text}</span>
+        ),
+      )}
+    </bdi>
+  );
 };
 
 type CitationStyleSelectProps = {
@@ -97,27 +111,27 @@ export const CitationStyleSelect = ({
           id={id}
           title={disabled ? disabledReason : undefined}
         >
-          <SelectValue />
+          {/* The name alone: the example of the style in use stands below. */}
+          <SelectValue>{t(STYLE_NAMES[style])}</SelectValue>
         </SelectTrigger>
         <SelectPopup>
           {items.map(({ label, value }) => (
-            <SelectItem key={value} value={value}>
-              {label}
+            <SelectItem key={value} label={label} value={value}>
+              <span className="flex min-w-0 flex-col py-0.5">
+                <span>{label}</span>
+                <span className="text-muted-foreground text-xs text-pretty">
+                  <StyleExample style={value} />
+                </span>
+              </span>
             </SelectItem>
           ))}
         </SelectPopup>
       </Select>
       <p className="text-muted-foreground text-sm text-pretty" id={exampleId}>
         {t("settings.organization.citationStyle.example")}{" "}
-        <bdi className="text-foreground" dir="ltr" lang="cs">
-          {exampleRuns(style).map(({ style: face, text }) =>
-            face === "italic" ? (
-              <em key={`italic:${text}`}>{text}</em>
-            ) : (
-              <span key={`plain:${text}`}>{text}</span>
-            ),
-          )}
-        </bdi>
+        <span className="text-foreground">
+          <StyleExample style={style} />
+        </span>
       </p>
     </>
   );

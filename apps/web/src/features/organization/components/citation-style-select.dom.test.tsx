@@ -34,17 +34,19 @@ const show = (style: ReleasedCitationStyleId) => {
 
 test("the select offers the released styles and nothing else", async () => {
   show("oscola");
-  await screen.findByRole("option", { name: texts.styles.cz });
+  await screen.findByRole("option", {
+    name: (name) => name.includes(texts.styles.cz),
+  });
   expect(screen.getAllByRole("option")).toHaveLength(
     RELEASED_CITATION_STYLE_IDS.length,
   );
   for (const style of RELEASED_CITATION_STYLE_IDS) {
-    // The one in use also says that it is the selected one.
+    // Under each name, an invented book cited in that style.
     expect(
       screen.getByRole("option", {
-        name: (name) => name.endsWith(texts.styles[style]),
-      }),
-    ).toBeTruthy();
+        name: (name) => name.includes(texts.styles[style]),
+      }).textContent,
+    ).toContain("Fiktivní smlouva");
   }
 });
 
@@ -52,7 +54,7 @@ test("picking the style already shown stores nothing", async () => {
   const picked = show("cz");
   fireEvent.click(
     await screen.findByRole("option", {
-      name: (name) => name.endsWith(texts.styles.cz),
+      name: (name) => name.includes(texts.styles.cz),
     }),
   );
   expect(picked).toEqual([]);

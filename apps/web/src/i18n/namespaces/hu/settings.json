@@ -865,8 +865,8 @@
         "description": "A könyvek hivatkozásainak másolásakor használt stílus.",
         "example": "Példa:",
         "styles": {
-          "cz": "Cseh stílus",
-          "eu": "EU-stílus",
+          "cz": "Cseh stílus (ISO 690)",
+          "eu": "Az uniós intézmények stílusa",
           "oscola": "Brit stílus (OSCOLA)"
         },
         "title": "Hivatkozási stílus"

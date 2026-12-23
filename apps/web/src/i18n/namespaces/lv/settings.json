@@ -865,8 +865,8 @@
         "description": "Stils, kādā tiek kopētas atsauces uz grāmatām.",
         "example": "Piemērs:",
         "styles": {
-          "cz": "Čehu stils",
-          "eu": "ES stils",
+          "cz": "Čehu stils (ISO 690)",
+          "eu": "ES iestāžu stils",
           "oscola": "Britu stils (OSCOLA)"
         },
         "title": "Citēšanas stils"

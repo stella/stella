@@ -1716,11 +1716,11 @@
     },
     "copyFormats": "Možnosti kopírovania",
     "copyMenu": {
-      "blockQuoteWithCitation": "Blokový citát s citáciou",
-      "citationOnly": "Iba citácia",
-      "citationWithQuote": "Citácia s citátom",
-      "quoteWithCitation": "Citát s citáciou",
-      "textOnly": "Iba text"
+      "blockQuoteWithCitation": "Text v odseku a zdroj",
+      "citationOnly": "Len zdroj",
+      "citationWithQuote": "Zdroj a text",
+      "quoteWithCitation": "Text a zdroj",
+      "textOnly": "Len text"
     }
   },
   "publicTools": {

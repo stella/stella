@@ -865,8 +865,8 @@
         "description": "Stiil, milles raamatuviited kopeeritakse.",
         "example": "Näide:",
         "styles": {
-          "cz": "Tšehhi stiil",
-          "eu": "ELi stiil",
+          "cz": "Tšehhi stiil (ISO 690)",
+          "eu": "ELi institutsioonide stiil",
           "oscola": "Briti stiil (OSCOLA)"
         },
         "title": "Viitamisstiil"

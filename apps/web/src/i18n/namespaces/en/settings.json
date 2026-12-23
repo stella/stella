@@ -865,8 +865,8 @@
         "description": "The style in which book citations are copied.",
         "example": "Example:",
         "styles": {
-          "cz": "Czech style",
-          "eu": "EU style",
+          "cz": "Czech style (ISO 690)",
+          "eu": "EU institutions style",
           "oscola": "British style (OSCOLA)"
         },
         "title": "Citation style"
