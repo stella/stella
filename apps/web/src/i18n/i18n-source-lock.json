@@ -6243,6 +6243,7 @@
   "search.noUpcomingDeadlines": "No upcoming deadlines",
   "search.openMatter": "Open matter <bdi>{name}</bdi>",
   "search.placeholder": "Search across all matters…",
+  "search.previewBeginningOnly": "Beginning of the text. A match may be further on.",
   "search.previewUnavailable": "Preview unavailable",
   "search.recentDocuments": "Recent documents",
   "search.recentSearches": "Recent searches",
