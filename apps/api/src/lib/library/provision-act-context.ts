@@ -48,6 +48,8 @@ export type ReadProvisionReference = {
    * between (`§ 12 odst. 1 zákona č. …`); null where a list goes on.
    */
   actNumberStart: number | null;
+  /** Whether an act named before it may govern it (`OZ § 12`). */
+  followsAct: boolean;
 };
 
 type ReadProvisionActContextsOptions = {
@@ -719,6 +721,7 @@ const readListItems = ({
         unit,
         context: isMisread ? OTHER_ACT : context,
         actNumberStart: null,
+        followsAct: false,
       });
     } else if (last !== undefined) {
       last.end = end;
@@ -788,6 +791,7 @@ export const readProvisionActContexts = ({
   let previousEnd = 0;
   let previous: ProvisionActContext = UNNAMED;
   let previousIsNamed = false;
+  let previousHasOwnName = false;
   return matches.flatMap((match, index) => {
     const between = text.slice(
       Math.max(previousEnd, match.index - NAME_WINDOW),
@@ -813,9 +817,14 @@ export const readProvisionActContexts = ({
       reader.afterListConnector.test(between);
     const named = contexts[index] ?? UNNAMED;
     let context: ProvisionActContext = named;
+    const preceding = contextBefore({ ...options, reader, before });
     if (context.type === "unnamed") {
-      context = contextBefore({ ...options, reader, before });
+      context = preceding;
     }
+    // In `§ 5 OZ, § 12` the name before closes the reference before.
+    const followsAct =
+      preceding.type !== "unnamed" &&
+      !(previousHasOwnName && clauseStart === undefined);
     if (
       context.type === "unnamed" &&
       previous.type === "other_act" &&
@@ -827,6 +836,7 @@ export const readProvisionActContexts = ({
     previousEnd = match.index + match[0].length;
     previous = context;
     previousIsNamed = named.type === "other_act";
+    previousHasOwnName = named.type !== "unnamed";
     const unit =
       reader.sectionTerms.get((match.groups?.["term"] ?? "").toLowerCase()) ??
       "section";
@@ -847,6 +857,7 @@ export const readProvisionActContexts = ({
         unit,
         context,
         actNumberStart: actNumberStarts[index] ?? null,
+        followsAct,
       },
       ...items,
     ];

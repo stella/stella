@@ -117,6 +117,21 @@ export type LocatedGazetteCitation = {
   start: number;
 };
 
+/** One provision of a list, where it is printed: `5` of `§ 3 a 5`. */
+export type LocatedListedProvision = {
+  start: number;
+  end: number;
+  anchor: string;
+  reference: ProvisionReference;
+};
+
+/** A list of provisions and the act whose gazette number closes it. */
+export type LocatedNumberedProvisions = {
+  act: LocatedGazetteCitation;
+  /** In printed order; a range is its two printed ends. */
+  provisions: readonly LocatedListedProvision[];
+};
+
 type GazetteWork = {
   number: string;
   year: string;
@@ -216,8 +231,21 @@ type ProvisionCitationGrammarSpec<TJurisdiction extends CaseLawJurisdiction> = {
    * the last provision and is recorded, never anchored.
    */
   sentence?: SentenceSpec;
+  /**
+   * What a list closed by a gazette number is printed with (`§ 3 a 5 zákona
+   * č. 1/2000 Sb.`). A grammar without it reads no such lists.
+   */
+  numberedList?: NumberedListSpec;
   unit: ProvisionUnit;
 };
+
+type NumberedListSpec = Pick<
+  JurisdictionProfile,
+  | "actLeadIns"
+  | "andFollowingMarkers"
+  | "enumerationConnectors"
+  | "rangeConnectors"
+>;
 
 type SentenceSpec = {
   terms: readonly string[];
@@ -237,6 +265,12 @@ export type SupportedProvisionCitationGrammar<
   jurisdiction: TJurisdiction;
   locateAbbreviatedProvisions: (text: string) => LocatedProvisionCitation[];
   locateGazetteCitations: (text: string) => LocatedGazetteCitation[];
+  /**
+   * Every list of provisions directly before an act's gazette number, each
+   * provision with its own place: `§ 3 odst. 2 a 3 zákona č. 1/2000 Sb.`
+   * names subsections 2 and 3 of § 3. A single provision is a list of one.
+   */
+  locateNumberedProvisions: (text: string) => LocatedNumberedProvisions[];
   parseReference: (raw: string) => ProvisionReference | null;
   /**
    * The provisions a citation's own words name, from its first designator,
@@ -553,6 +587,55 @@ type ChainSpan = {
   depth: number;
 };
 
+type NumberedListMatchers = {
+  /** What joins two provisions; the `range` group says it is a range. */
+  joint: RegExp;
+  /** `a násl.` after the last provision. */
+  andFollowing: RegExp;
+  /** The noun that introduces the act's number, if one is printed. */
+  actLeadIn: RegExp;
+  gazette: RegExp;
+};
+
+const compileNumberedList = (
+  {
+    actLeadIns,
+    andFollowingMarkers,
+    enumerationConnectors,
+    rangeConnectors,
+  }: NumberedListSpec,
+  gazetteSource: string,
+): NumberedListMatchers => {
+  const wordEnd = String.raw`(?![\p{L}\p{N}])`;
+  const anyWord = (words: readonly string[]) =>
+    words.length === 0
+      ? "(?!)"
+      : words
+          .toSorted((left, right) => right.length - left.length)
+          .map((word) => `${spacedSpellingSource(word)}${wordEnd}`)
+          .join("|");
+  return {
+    joint: sticky(
+      `\\s*(?:(?<range>[${DASHES}]|${anyWord(rangeConnectors)})|,|${anyWord(enumerationConnectors)})\\s*`,
+    ),
+    andFollowing: sticky(`\\s+(?:${anyWord(andFollowingMarkers)})`),
+    actLeadIn: sticky(`\\s+(?:(?:${anyWord(actLeadIns)})\\s*)?`),
+    gazette: sticky(gazetteSource),
+  };
+};
+
+/** Whether a range runs down (`§ 312 do 15`), so its end is no provision. */
+const isDescending = (
+  from: ChainElement,
+  to: ChainElement,
+  level: number,
+): boolean => {
+  const [start, end] = [from.values[level], to.values[level]].map((value) =>
+    Number.parseInt(value ?? "", 10),
+  );
+  return start !== undefined && end !== undefined && end < start;
+};
+
 const deepestNamed = (values: readonly (string | null)[]): number => {
   for (let index = values.length - 1; index >= 0; index -= 1) {
     if (values[index] !== null) {
@@ -580,6 +663,7 @@ export const createProvisionCitationGrammar = <
   gazette,
   jurisdiction,
   levels,
+  numberedList,
   sentence,
   unit,
 }: ProvisionCitationGrammarSpec<TJurisdiction>): SupportedProvisionCitationGrammar<TJurisdiction> & {
@@ -1095,6 +1179,10 @@ export const createProvisionCitationGrammar = <
   const gazettePattern = new RegExp(gazette.source, "giu");
   const sentenceAfter =
     sentence === undefined ? null : compileSentence(sentence);
+  const numberedListMatchers =
+    numberedList === undefined
+      ? null
+      : compileNumberedList(numberedList, gazette.source);
 
   const resolveAbbreviation = (printed: string): StatuteAbbreviation | null => {
     const normalized = normalizeUnicode(printed, "NFC");
@@ -1519,6 +1607,128 @@ export const createProvisionCitationGrammar = <
     return null;
   };
 
+  const gazetteCitationOf = (
+    match: RegExpExecArray,
+  ): LocatedGazetteCitation | null => {
+    const number = match.groups?.["number"];
+    const year = match.groups?.["year"];
+    return number === undefined || year === undefined
+      ? null
+      : {
+          eli: gazette.eli({
+            number,
+            year,
+            collection: match.groups?.["collection"],
+          }),
+          end: match.index + match[0].length,
+          jurisdiction,
+          start: match.index,
+        };
+  };
+
+  /**
+   * The elements of a list as an act's number closes it: also joined by
+   * `nebo` or as a range, past a sentence (`§ 3 odst. 1 věta první a § 5`).
+   */
+  const readListedElements = (
+    text: string,
+    index: number,
+    joint: RegExp,
+  ): ChainElement[] => {
+    const [first] = parseElement(text, index, 0, []) ?? [];
+    if (first === undefined) {
+      return [];
+    }
+    const elements = [first];
+    let previous = first;
+    for (;;) {
+      const named = sentenceAfter?.(text, previous.end) ?? null;
+      const joined = matchAt(joint, text, named?.end ?? previous.end);
+      if (joined === null) {
+        return elements;
+      }
+      const start = joined.index + joined[0].length;
+      const next = parseNext(text, start, previous);
+      const [element] = next?.elements ?? [];
+      if (next === null || element === undefined) {
+        return elements;
+      }
+      const isRange = joined.groups?.["range"] !== undefined;
+      const marker = compiledLevels[next.from]?.marker;
+      const isBare =
+        marker === undefined || matchAt(marker, text, start) === null;
+      if (
+        (isRange && isDescending(previous, element, next.from)) ||
+        // After `věta 2` a bare number may count sentences.
+        (named !== null && isBare)
+      ) {
+        return elements;
+      }
+      // `§ 6 odst. 1, písm. b)` is one provision: the comma leads deeper.
+      const isDeeper =
+        joined[0].trim() === "," &&
+        named === null &&
+        next.from > deepestNamed(previous.values);
+      if (isDeeper) {
+        elements.pop();
+      }
+      previous = isDeeper ? { ...element, start: previous.start } : element;
+      elements.push(previous);
+    }
+  };
+
+  type NumberedListReading = {
+    list: LocatedNumberedProvisions | null;
+    /** Past what was read; a list read from inside it closes the same way. */
+    end: number;
+  };
+
+  const readNumberedList = (
+    text: string,
+    index: number,
+    { joint, andFollowing, actLeadIn, gazette: number }: NumberedListMatchers,
+  ): NumberedListReading | null => {
+    const elements = readListedElements(text, index, joint);
+    const last = elements.at(-1);
+    if (last === undefined) {
+      return null;
+    }
+    const named = sentenceAfter?.(text, last.end) ?? null;
+    const following = matchAt(andFollowing, text, named?.end ?? last.end);
+    const end =
+      following === null
+        ? (named?.end ?? last.end)
+        : following.index + following[0].length;
+    const leadIn = matchAt(actLeadIn, text, end);
+    const printed =
+      leadIn === null
+        ? null
+        : matchAt(number, text, leadIn.index + leadIn[0].length);
+    const act = printed === null ? null : gazetteCitationOf(printed);
+    if (act === null) {
+      return { list: null, end };
+    }
+    const provisions: LocatedListedProvision[] = [];
+    for (const element of elements) {
+      const path = referenceOf(compiledLevels, element.values, unit);
+      if (path === null) {
+        return { list: null, end };
+      }
+      const reference = {
+        ...path,
+        sentence: sentenceAfter?.(text, element.end)?.sentence ?? null,
+        openEnded: element === last && following !== null,
+      };
+      provisions.push({
+        start: element.start,
+        end: element.end,
+        anchor: anchor(reference),
+        reference,
+      });
+    }
+    return { list: { act, provisions }, end: act.end };
+  };
+
   const gazetteInput = new RegExp(`^(?:${gazette.source})$`, "iu");
   return {
     normalizeReference: (reference) => {
@@ -1658,23 +1868,34 @@ export const createProvisionCitationGrammar = <
     locateGazetteCitations: (text) => {
       const citations: LocatedGazetteCitation[] = [];
       for (const match of text.matchAll(gazettePattern)) {
-        const number = match.groups?.["number"];
-        const year = match.groups?.["year"];
-        if (number === undefined || year === undefined) {
-          continue;
+        const citation = gazetteCitationOf(match);
+        if (citation !== null) {
+          citations.push(citation);
         }
-        citations.push({
-          eli: gazette.eli({
-            number,
-            year,
-            collection: match.groups?.["collection"],
-          }),
-          end: match.index + match[0].length,
-          jurisdiction,
-          start: match.index,
-        });
       }
       return citations;
+    },
+    locateNumberedProvisions: (text) => {
+      if (numberedListMatchers === null) {
+        return [];
+      }
+      const lists: LocatedNumberedProvisions[] = [];
+      head.lastIndex = 0;
+      for (
+        let opener = head.exec(text);
+        opener !== null;
+        opener = head.exec(text)
+      ) {
+        const read = readNumberedList(text, opener.index, numberedListMatchers);
+        if (read === null) {
+          continue;
+        }
+        head.lastIndex = read.end;
+        if (read.list !== null) {
+          lists.push(read.list);
+        }
+      }
+      return lists;
     },
     status: "supported",
     target: "hosted",
@@ -1833,6 +2054,7 @@ export const PROVISION_CITATION_GRAMMARS = {
         value: String.raw`\d+`,
       },
     ],
+    numberedList: CZ_PROFILE,
     sentence: profileSentence(CZ_PROFILE),
     unit: "section",
   }),
@@ -1851,6 +2073,7 @@ export const PROVISION_CITATION_GRAMMARS = {
     readLabelProvisions: (text: string) =>
       locateEuProvisionCitations(text).map(({ reference }) => reference),
     locateGazetteCitations: () => [],
+    locateNumberedProvisions: () => [],
     gazette: {
       parse: (raw: string) => {
         const work = parseEuWorkIdentifier(raw);
@@ -1928,6 +2151,7 @@ export const PROVISION_CITATION_GRAMMARS = {
         value: String.raw`\d+`,
       },
     ],
+    numberedList: SK_PROFILE,
     sentence: profileSentence(SK_PROFILE),
     unit: "section",
   }),
@@ -1950,6 +2174,7 @@ export const PROVISION_CITATION_GRAMMARS = {
     // work-level reading would only repeat the provision: the provision
     // carries the work's ELI.
     locateGazetteCitations: () => [],
+    locateNumberedProvisions: () => [],
     gazette: {
       parse: (raw: string) => {
         if (raw.startsWith("[")) {
@@ -2007,6 +2232,14 @@ export const locateGazetteCitations = (
   text: string,
 ): LocatedGazetteCitation[] =>
   SUPPORTED_GRAMMARS.flatMap((grammar) => grammar.locateGazetteCitations(text));
+
+/** The provisions printed directly before a gazette number, in any grammar. */
+export const locateNumberedProvisions = (
+  text: string,
+): LocatedNumberedProvisions[] =>
+  SUPPORTED_GRAMMARS.flatMap((grammar) =>
+    grammar.locateNumberedProvisions(text),
+  );
 
 /**
  * How a jurisdiction's provision references read back to a lawyer: the

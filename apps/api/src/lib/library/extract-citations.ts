@@ -31,7 +31,14 @@ import {
   parseEuProvisionReference,
   parseEuWorkIdentifier,
 } from "@stll/legal-atlas/eu-provision-citations";
-import { locateGazetteCitations } from "@stll/legal-atlas/provision-citation-grammars";
+import {
+  locateGazetteCitations,
+  locateNumberedProvisions,
+} from "@stll/legal-atlas/provision-citation-grammars";
+import type {
+  LocatedListedProvision,
+  LocatedNumberedProvisions,
+} from "@stll/legal-atlas/provision-citation-grammars";
 import type { AdmittedProvisionJurisdiction } from "@stll/legal-atlas/provision-citation-profile";
 import {
   ADMITTED_PROVISION_PROFILES,
@@ -69,7 +76,7 @@ import {
   type WordedLink,
 } from "./stated-citations";
 
-export const LIBRARY_CITATION_EXTRACTOR_VERSION = 6;
+export const LIBRARY_CITATION_EXTRACTOR_VERSION = 7;
 
 export type LibraryCitationSectionInput = {
   id: SafeId<"librarySection">;
@@ -516,6 +523,48 @@ const gazetteTargetOf = ({
   };
 };
 
+type ListedOccurrencesOptions = Pick<GazetteTargetOptions, "contextsIn"> & {
+  list: LocatedNumberedProvisions;
+};
+
+/** The provisions a list gives its act, each where it is printed. */
+const listedOccurrences = ({
+  list: { act, provisions },
+  contextsIn,
+}: ListedOccurrencesOptions) => {
+  const jurisdiction =
+    admittedJurisdictionOf(act.jurisdiction) ??
+    panic("A list was read in a jurisdiction without a profile");
+  const references = contextsIn(ADMITTED_PROVISION_PROFILES[jurisdiction]);
+  const referenceAt = (at: number) =>
+    references.find(({ start }) => start === at);
+  const labelOf = ({ start, end }: LocatedListedProvision) => {
+    const reference = referenceAt(start);
+    return reference?.end === end ? reference.text : undefined;
+  };
+  const [first] = provisions;
+  // An act named before the list may be the one its items belong to; only the
+  // provision printed at the number is certain then.
+  const isGoverned =
+    first !== undefined && referenceAt(first.start)?.followsAct === true;
+  const last = provisions.at(-1);
+  return provisions
+    .filter((provision) => !isGoverned || provision === last)
+    .map((provision) => {
+      const { start, anchor } = provision;
+      const target = {
+        type: "national_provision",
+        jurisdiction,
+        corpusEli: act.eli,
+        anchor,
+      } as const satisfies StatuteTarget;
+      const label = labelOf(provision);
+      return provision === last || label === undefined
+        ? { start, end: provision === last ? act.end : provision.end, target }
+        : { start, end: provision.end, target, label };
+    });
+};
+
 type OwnTargetOptions = {
   reference: Pick<ProvisionActReference, "text" | "unit" | "context">;
   act: NationalAct;
@@ -680,8 +729,19 @@ const extractStatuteOccurrencesFromPiece = ({
     contextsByProfile.set(profile, contexts);
     return contexts;
   };
+  const listsByActStart = new Map(
+    locateNumberedProvisions(piece.text).map((list) => [list.act.start, list]),
+  );
   const gazetteMatches = locateGazetteCitations(piece.text);
   for (const match of gazetteMatches) {
+    const list = listsByActStart.get(match.start);
+    if (list !== undefined) {
+      for (const listed of listedOccurrences({ list, contextsIn })) {
+        explicitSpans.push({ start: listed.start, end: listed.end });
+        addProvision({ ...listed, basis: "explicit" });
+      }
+      continue;
+    }
     const { target, start: spanStart } = gazetteTargetOf({
       match,
       text: piece.text,
