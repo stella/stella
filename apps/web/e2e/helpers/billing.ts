@@ -38,14 +38,6 @@ export const createBilledMatter = async (
   return { id, name };
 };
 
-/** A matter with time or invoices is kept for its records, so it is archived. */
-export const archiveMatter = async (
-  request: APIRequestContext,
-  workspaceId: string,
-) => {
-  await apiPost(request, `/workspaces/${workspaceId}/archive`, {});
-};
-
 /** A Czech seller without its register entry, which issuing requires. */
 export const createIncompleteSeller = async (request: APIRequestContext) => {
   const legalName = "Hartvich a partneři, advokátní kancelář, s.r.o.";

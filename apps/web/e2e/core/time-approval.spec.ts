@@ -3,13 +3,14 @@ import { panic } from "better-result";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiPost, apiPut } from "../helpers/api";
 import {
-  archiveMatter,
   BILLING_CURRENCY,
   createBilledMatter,
   HOURLY_RATE,
+  setUpBilling,
 } from "../helpers/billing";
 import { e2eEnv } from "../helpers/env";
-import { readOrganizationSession, test } from "../helpers/member-test";
+import { readOrganizationSession } from "../helpers/member-test";
+import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
@@ -23,9 +24,11 @@ const NARRATIVE = "Reviewed the lease and drafted comments";
 test(
   "a colleague's logged time is submitted and approved by a second person",
   { tag: CORE_WORKFLOW.timeApproval },
-  async ({ browser, browserErrors, member, page, request }) => {
+  async ({ browser, browserErrors, colleague: member, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const approver = await readOrganizationSession(request);
+    expect(member.userId).not.toBe(approver.user.id);
+    await setUpBilling(request);
     await apiPut(
       member.api,
       "/organization-settings/feature-enrolments/time-billing",
@@ -86,7 +89,6 @@ test(
         status: "draft",
       });
 
-      // The matter name is unique to this run; the week may hold other time.
       const entryRow = colleague
         .getByRole("listitem")
         .filter({ hasText: matter.name });
@@ -148,7 +150,6 @@ test(
       stopWatching();
       detachErrors();
       await colleagueContext.close();
-      await archiveMatter(request, matter.id);
     }
   },
 );
