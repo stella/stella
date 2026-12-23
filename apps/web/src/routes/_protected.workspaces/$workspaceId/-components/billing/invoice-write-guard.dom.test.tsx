@@ -113,6 +113,7 @@ const openDialog = (
                 }}
               >
                 <RecordPaymentDialog
+                  kind="payment"
                   {...props}
                   invoiceId={invoiceId}
                   currency={CURRENCY}

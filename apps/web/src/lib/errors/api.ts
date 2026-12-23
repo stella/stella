@@ -627,6 +627,8 @@ const CODE_ERROR_KEYS = {
   access_denied: "errors.apiCodes.accessDenied",
   advance_deducted: "billing.invoices.deduction.advanceDeducted",
   advance_deduction_refused: "billing.invoices.deduction.refused",
+  invoice_refund_unavailable: "billing.refunds.unavailable",
+  invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:
     "billing.invoices.deduction.exportUnsupported",
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",

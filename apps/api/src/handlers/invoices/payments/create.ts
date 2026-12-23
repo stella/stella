@@ -57,7 +57,7 @@ const recordInvoicePaymentHandler = createSafeHandler(
     description:
       "Record a payment on a finalized or sent invoice: amount in minor units of the " +
       "invoice currency, paidOn no later than today. Reaching the total marks " +
-      "it paid; more than the outstanding amount is refused.",
+      "it paid; more than the outstanding amount is refused. On a credit note this records money refunded, limited to its refundLimit and dated on or after issue.",
     permissions: withBillingRead({ invoice: ["update"] }),
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },

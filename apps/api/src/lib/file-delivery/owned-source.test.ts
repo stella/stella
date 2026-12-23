@@ -76,6 +76,34 @@ test("reads only the caller's live delivery directly from scoped storage", async
       accessibleWorkspaceIds: new Set(),
     });
     expect(revoked.isErr()).toBe(true);
+    const report = (
+      await deliverFile({
+        bytes,
+        contentType: "application/zip",
+        fileName: "invoices.zip",
+        downloadUrl: "https://storage.example.test/report",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        owner: {
+          organizationId,
+          userId,
+          source: {
+            type: "stored",
+            workspaceId: null,
+            requiredWorkspaceIds: [
+              workspaceId,
+              "00000000-0000-4000-8000-000000000003",
+            ],
+            key: `exports/${organizationId}/invoice-reports/month.zip`,
+            keyspace: "exports",
+          },
+        },
+      })
+    ).unwrap();
+    const partial = await readOwnedFileDelivery({
+      ...options,
+      url: report.downloadUrl,
+    });
+    expect(partial.isErr()).toBe(true);
     const oversized = await readOwnedFileDelivery({ ...options, maxBytes: 2 });
     expect(
       oversized.isErr() && FileDeliverySourceTooLarge.is(oversized.error),

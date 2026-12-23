@@ -1326,7 +1326,19 @@ export const installPgliteInvoiceLinks = async (
   if (statements.length !== INVOICE_LINK_STATEMENT_PREFIXES.length) {
     panic("Invoice link migration statements are missing");
   }
-  for (const statement of statements) {
+  const balance = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261222214001_invoice_link_refunds",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    executableSql(statement).includes('"invoice_link_balance"'),
+  );
+  if (balance.length !== 3) {
+    panic("Invoice link refund projection or its grants are missing");
+  }
+  for (const statement of [...statements, ...balance]) {
     await db.execute(sql.raw(statement));
   }
 };

@@ -32,6 +32,7 @@ describe("checkPaymentAmount", () => {
         currency: "EUR",
         locale: "sk-SK",
         outstandingAmount: 200_000,
+        unconfirmedAmount: 0,
       }),
     ).toEqual({ type: "ok", amount: 123_456 });
     expect(
@@ -40,6 +41,7 @@ describe("checkPaymentAmount", () => {
         currency: "EUR",
         locale: "sk-SK",
         outstandingAmount: 200_000,
+        unconfirmedAmount: 0,
       }),
     ).toEqual({ type: "invalid_format" });
   });
@@ -50,6 +52,7 @@ describe("checkPaymentAmount", () => {
         currency: "USD",
         locale: "en-US",
         outstandingAmount: 6000,
+        unconfirmedAmount: 0,
       }),
     ).toEqual({ type: "ok", amount: 6000 });
     expect(
@@ -58,6 +61,7 @@ describe("checkPaymentAmount", () => {
         currency: "EUR",
         locale: "en-US",
         outstandingAmount: 6000,
+        unconfirmedAmount: 0,
       }),
     ).toEqual({ type: "ok", amount: 1250 });
     // A zero-decimal currency counts whole units.
@@ -67,8 +71,23 @@ describe("checkPaymentAmount", () => {
         currency: "JPY",
         locale: "en-US",
         outstandingAmount: 100,
+        unconfirmedAmount: 0,
       }),
     ).toEqual({ type: "ok", amount: 100 });
+  });
+
+  test("lets only the unconfirmed amount past a limit that already counts it", () => {
+    const check = (input: string) =>
+      checkPaymentAmount({
+        input,
+        currency: "GBP",
+        locale: "en-US",
+        outstandingAmount: 1000,
+        unconfirmedAmount: 4000,
+      });
+    expect(check("40")).toEqual({ type: "ok", amount: 4000 });
+    expect(check("39.99")).toEqual({ type: "more_than_outstanding" });
+    expect(check("40.01")).toEqual({ type: "more_than_outstanding" });
   });
 
   test("refuses one minor unit above the outstanding amount", () => {
@@ -78,6 +97,7 @@ describe("checkPaymentAmount", () => {
         currency: "USD",
         locale: "en-US",
         outstandingAmount: 6000,
+        unconfirmedAmount: 0,
       }),
     ).toEqual({ type: "more_than_outstanding" });
     expect(
@@ -86,6 +106,7 @@ describe("checkPaymentAmount", () => {
         currency: "JPY",
         locale: "en-US",
         outstandingAmount: 100,
+        unconfirmedAmount: 0,
       }),
     ).toEqual({ type: "more_than_outstanding" });
   });
@@ -98,6 +119,7 @@ describe("checkPaymentAmount", () => {
           currency: "USD",
           locale: "en-US",
           outstandingAmount: 6000,
+          unconfirmedAmount: 0,
         }),
       ).toEqual({ type: "not_positive" });
     }
@@ -111,6 +133,7 @@ describe("checkPaymentAmount", () => {
           currency: "USD",
           locale: "en-US",
           outstandingAmount: 6000,
+          unconfirmedAmount: 0,
         }),
       ).toEqual({ type: "invalid_format" });
     }

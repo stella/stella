@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Avansa rēķini",
+      "changed": "Summas ir mainījušās. Pirms lejupielādes pārbaudiet atjaunināto pārskatu.",
+      "download": "Lejupielādēt ZIP",
+      "fallback": "Ja piegādes datums nav norādīts, izmanto rēķina datumu.",
+      "large": "Pārskats ir pārāk liels. Eksportējiet katru lietu atsevišķi.",
+      "noImport": "Bez grāmatvedības importa",
+      "outstanding": "Atlikums par šiem dokumentiem",
+      "received": "Saņemtie maksājumi",
+      "refunded": "Atmaksāts",
+      "scope": "Visas pieejamās lietas. Maksājumiem un atmaksām izmanto to veikšanas datumu.",
+      "title": "Mēneša eksports grāmatvedībai",
+      "unsupported": "Dažus dokumentus nevar importēt šajā formātā. Lejupielādējiet failu bez grāmatvedības importa."
+    },
     "addEntry": "Pievienot ierakstu",
     "amount": "Summa",
     "amountMustBePositive": "Summai jābūt lielākai par nulli",
@@ -462,6 +476,18 @@
         "organization": "No komandas likmju saraksta"
       },
       "tableNamePlaceholder": "piem. Standarta 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Anulēt atmaksas ierakstu? Summa atkal tiks uzskaitīta kā neatmaksāta.",
+      "date": "Atmaksas datums",
+      "empty": "Nav reģistrētu atmaksu",
+      "record": "Reģistrēt atmaksu",
+      "summary": "Atmaksāts {amount}",
+      "title": "Atmaksas",
+      "unavailable": "Pārbaudiet, vai atmaksas datums nav agrāks par kredītrēķina izrakstīšanas datumu un summa nepārsniedz atmaksājamo atlikumu.",
+      "unconfirmed": "Pirms atkārtota mēģinājuma pārbaudiet vēsturi. Atmaksa, iespējams, jau reģistrēta.",
+      "void": "Anulēt atmaksu",
+      "voidFirst": "Pirms šī maksājuma anulēšanas anulējiet saistītos atmaksas ierakstus."
     },
     "revertToDraft": "Atgriezt kā melnrakstu",
     "savedNarratives": {
