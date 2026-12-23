@@ -17,6 +17,7 @@ import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { resetAuthTransition } from "@/lib/session-cache-guard";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { matchedAppFrameScope } from "@/routes/-app-frame-scope";
 import {
   frameVisitor,
@@ -171,7 +172,12 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   // Passive cache subscription: unmount the member frame as soon as the live
   // session ends or loses its active organization (e.g. organization deletion),
   // before still-mounted shell observers can refetch against the ended session.
-  const liveSession = useQuery({ ...sessionOptions, enabled: false });
+  const liveSession = useQuery(
+    resourceQueryOptions(
+      { ...sessionOptions, enabled: false },
+      { type: "independent" },
+    ),
+  );
   const memberUser = resolveLiveMemberUser(routeMemberUser, liveSession);
 
   // When the page moves on to another visitor (sign-out, another

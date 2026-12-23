@@ -1,5 +1,6 @@
 import { hashKey } from "@tanstack/react-query";
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
+import { Result } from "better-result";
 
 import { rootKeys } from "@/lib/account/auth-query-keys.logic";
 import { detached } from "@/lib/detached";
@@ -146,18 +147,20 @@ export const watchEndedMatters = (
   const queryHash = hashKey(queryKey);
   const listedIds = () =>
     queryClient.getQueryData(queryKey)?.workspaces.map(({ id }) => id);
-  let known = listedIds() ?? [];
+  // Undefined until the list was read once: nothing can have left it before.
+  let known = listedIds();
   const dropIfEnded = async (workspaceId: string) => {
-    try {
-      await queryClient.query({
-        ...workspaceOptions(workspaceId),
-        retry: false,
-        staleTime: 0,
-      });
-    } catch (error) {
-      if (APIError.is(error) && error.status === 404) {
-        dropEndedMatterAnswers(queryClient, workspaceId);
-      }
+    const read = await Result.tryPromise({
+      try: async () =>
+        await queryClient.query({
+          ...workspaceOptions(workspaceId),
+          retry: false,
+          staleTime: 0,
+        }),
+      catch: (error) => error,
+    });
+    if (read.isErr() && APIError.is(read.error) && read.error.status === 404) {
+      dropEndedMatterAnswers(queryClient, workspaceId);
     }
   };
   return queryClient.getQueryCache().subscribe((event) => {
@@ -168,10 +171,13 @@ export const watchEndedMatters = (
     ) {
       return;
     }
-    const listed = listedIds() ?? [];
-    const left = known.filter((id) => !listed.includes(id));
+    const before = known;
+    const listed = listedIds();
     known = listed;
-    for (const workspaceId of left) {
+    if (before === undefined || listed === undefined) {
+      return;
+    }
+    for (const workspaceId of before.filter((id) => !listed.includes(id))) {
       detached(dropIfEnded(workspaceId), "ended-matters.drop-answers");
     }
   });

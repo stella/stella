@@ -12,7 +12,9 @@ import { useMatterAccess } from "@/lib/workspaces/use-matter-access";
 export const useCloseEndedMatterTabs = (scope: InspectorBroadcastScope) => {
   const workspaceIds = useInspectorTabsStore(
     useShallow(({ tabs }) => [
-      ...new Set(tabs.flatMap((tab) => inspectorTabMatterId(tab) ?? [])),
+      ...new Set(
+        tabs.map(inspectorTabMatterId).filter((matterId) => matterId !== null),
+      ),
     ]),
   );
   useMatterAccess({
