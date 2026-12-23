@@ -313,6 +313,7 @@
         "voidTitle": "Void the payment of {amount}?",
         "voided": "Voided"
       },
+      "recalculateVat": "Recalculate VAT",
       "removal": {
         "acknowledgeRequired": "Confirm that the client already received it",
         "correctConfirm": "Create credit note and new draft",

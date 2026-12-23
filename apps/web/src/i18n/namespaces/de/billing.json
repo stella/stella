@@ -313,6 +313,7 @@
         "voidTitle": "Zahlung über {amount} stornieren?",
         "voided": "Storniert"
       },
+      "recalculateVat": "USt. neu berechnen",
       "removal": {
         "acknowledgeRequired": "Bestätigen Sie, dass der Mandant sie bereits erhalten hat",
         "correctConfirm": "Gutschrift und neuen Entwurf erstellen",

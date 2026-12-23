@@ -29,12 +29,16 @@ import {
 } from "@/api/lib/billing/invoice-advance-deductions";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
 import {
+  invoiceContentMutationRefusal,
   invoiceHasCreditedLines,
   tInvoiceDocumentType,
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
 import { redecideDraftLineVat } from "@/api/lib/billing/invoice-line-vat";
-import { recalculateInvoiceTotals } from "@/api/lib/billing/invoice-lines";
+import {
+  lockDraftInvoiceForLines,
+  recalculateInvoiceTotals,
+} from "@/api/lib/billing/invoice-lines";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -83,6 +87,7 @@ const updateInvoiceBodySchema = v.object({
     v.nullable(v.pipe(v.string(), v.maxLength(128))),
   ),
   advanceDeductions: v.exactOptional(advanceDeductionsInputSchema),
+  recalculateVat: v.exactOptional(v.literal(true)),
 });
 
 const BUYER_FIELDS = [
@@ -368,6 +373,33 @@ const sellerProfileIsAvailable = async (
   return profile !== undefined;
 };
 
+type SettleLineVatOptions = {
+  scope: Omit<Parameters<typeof lockDraftInvoiceForLines>[1], "matterLocks">;
+  draft: Parameters<typeof redecideDraftLineVat>[1]["draft"];
+  now: Date;
+  recordAuditEvent: AuditRecorder;
+};
+
+/** Attached entries still without a line get theirs first, so none is missed. */
+const settleLineVat = async (
+  tx: Transaction,
+  { scope, draft, now, recordAuditEvent }: SettleLineVatOptions,
+) => {
+  const lines = await lockDraftInvoiceForLines(
+    tx,
+    { ...scope, matterLocks: { type: "acquire" } },
+    recordAuditEvent,
+  );
+  return lines.isErr()
+    ? Result.err(lines.error)
+    : await redecideDraftLineVat(tx, {
+        invoiceId: scope.invoiceId,
+        organizationId: scope.organizationId,
+        draft,
+        now,
+      });
+};
+
 type SettleDraftAmountsOptions = {
   scope: { invoiceId: SafeId<"invoice">; workspaceId: SafeId<"workspace"> };
   /** The draft before the update, with the document type after it. */
@@ -375,6 +407,7 @@ type SettleDraftAmountsOptions = {
   vatChanges: Partial<
     Pick<typeof invoices.$inferSelect, (typeof VAT_FIELDS)[number]>
   >;
+  recalculateVat: boolean;
   deductionChange: Parameters<typeof applyAdvanceDeductionChange>[1];
   signChanged: boolean;
   organizationId: SafeId<"organization">;
@@ -392,6 +425,7 @@ const settleDraftAmounts = async (
     scope,
     existing,
     vatChanges,
+    recalculateVat,
     deductionChange,
     signChanged,
     organizationId,
@@ -408,13 +442,14 @@ const settleDraftAmounts = async (
     return Result.err(written.error);
   }
   const lineVat =
-    existing.finalizedAt !== null || Object.keys(vatChanges).length === 0
+    existing.finalizedAt !== null ||
+    (!recalculateVat && Object.keys(vatChanges).length === 0)
       ? Result.ok("unchanged" as const)
-      : await redecideDraftLineVat(tx, {
-          invoiceId: scope.invoiceId,
-          organizationId,
+      : await settleLineVat(tx, {
+          scope: { ...scope, organizationId },
           draft: { ...existing, ...vatChanges },
           now,
+          recordAuditEvent,
         });
   if (lineVat.isErr()) {
     return Result.err(lineVat.error);
@@ -454,8 +489,9 @@ const updateInvoice = createSafeHandler(
       "Only a draft that was never finalized can set or clear them: a reverted " +
       "invoice keeps the deductions it was issued with. " +
       "Sending the seller, buyer VAT ID, buyer country, invoice date or taxable " +
-      "supply date, also unchanged, decides the VAT of the lines again; a line " +
-      "whose VAT was set to something else keeps it. " +
+      "supply date decides the VAT of the lines again, and so does recalculateVat: " +
+      "true alone, for when the seller's VAT status or a VAT rate changed; a line " +
+      "whose VAT was stated for it keeps it. " +
       "invoices.get lists the eligible ones as deductibleAdvances. The deduction is " +
       "split across the advance's VAT rates and takes the VAT it stated, and the " +
       "invoice's totals and amount due are its lines minus the deductions; refusals " +
@@ -535,8 +571,12 @@ const updateInvoice = createSafeHandler(
                 : changedFields.sellerProfileId,
             invoiceNumber: changedFields.invoiceNumber,
           });
-          if (issued !== null) {
-            return Result.err(issued);
+          const locked =
+            issued ??
+            (body.recalculateVat === true &&
+              invoiceContentMutationRefusal(existing));
+          if (locked) {
+            return Result.err(locked);
           }
           const pinned = await creditedLinesPinDocument(tx, existing, {
             documentType,
@@ -619,6 +659,7 @@ const updateInvoice = createSafeHandler(
             scope,
             existing: { ...existing, documentType },
             vatChanges: pickDefined(body, VAT_FIELDS),
+            recalculateVat: body.recalculateVat === true,
             deductionChange: deductionChange.value,
             signChanged,
             organizationId: session.activeOrganizationId,
@@ -638,7 +679,10 @@ const updateInvoice = createSafeHandler(
             resourceId: row.id,
             changes: buildInvoiceUpdateAuditChanges(existing, changedFields),
             // Buyer details are personal data: record which changed, not values.
-            metadata: { changedBuyerFields: Object.keys(changedBuyerFields) },
+            metadata: {
+              changedBuyerFields: Object.keys(changedBuyerFields),
+              recalculatedVat: body.recalculateVat === true,
+            },
           });
           return Result.ok({ status: "updated", id: row.id });
         },

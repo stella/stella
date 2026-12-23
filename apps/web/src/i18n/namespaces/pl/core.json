@@ -608,7 +608,7 @@
       "invoiceBuyerNameMissing": "Brakuje nazwy klienta.",
       "invoiceBuyerVatIdMissing": "Faktura z odwrotnym obciążeniem wymaga numeru VAT klienta.",
       "invoiceExemptionReasonMissing": "Każda pozycja zwolniona z podatku wymaga podstawy prawnej zwolnienia.",
-      "invoiceLineVatOutdated": "VAT niektórych pozycji nie odpowiada sprzedawcy, klientowi i dacie faktury. Sprawdź stawkę VAT każdej pozycji, a następnie wystaw fakturę.",
+      "invoiceLineVatOutdated": "VAT niektórych pozycji nie odpowiada już sprzedawcy, klientowi i dacie faktury. Przelicz go, sprawdź nową kwotę łączną, a następnie wystaw fakturę.",
       "invoiceNumberSeriesMissing": "Skonfiguruj domyślną serię numeracji faktur w ustawieniach organizacji w sekcji Serie numeracji, a następnie wystaw fakturę.",
       "invoiceOriginalMissing": "Faktura korygująca musi wskazywać wystawioną fakturę, którą koryguje.",
       "invoiceSellerAddressMissing": "Profil sprzedawcy wymaga pełnego adresu: ulicy, miasta i kraju.",

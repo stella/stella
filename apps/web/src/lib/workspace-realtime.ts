@@ -234,6 +234,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   deductInvoiceAdvances: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  // The VAT of a draft's lines, decided again from its seller, client and date.
+  recalculateInvoiceVat: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   transitionInvoice: {
     resources: [RESOURCE_TYPE.INVOICE],
   },

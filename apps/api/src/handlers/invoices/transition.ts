@@ -45,8 +45,9 @@ import {
   invoiceHasCreditedLines,
 } from "@/api/lib/billing/invoice-document-type";
 import {
+  clearInvoiceForIssue,
+  type InvoiceIssueClearance,
   invoiceIssueRefusal,
-  readInvoiceIssueBlockers,
 } from "@/api/lib/billing/invoice-issue-readiness";
 import {
   lockDraftInvoiceForLines,
@@ -667,25 +668,75 @@ const settleOriginalOfCredit = async (
         workspaceId: options.workspaceId,
       });
 
-type PrepareFirstIssueOptions = {
-  existing: Pick<
-    NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>,
-    "id" | "sellerProfileId"
-  >;
+type IssuableInvoice = NonNullable<
+  Awaited<ReturnType<typeof lockInvoiceInStatus>>
+>;
+
+/** What an issue records on the invoice; only a cleared invoice has it. */
+const issueRecord = (
+  clearance: InvoiceIssueClearance,
+  existing: Pick<IssuableInvoice, "finalizedAt" | "issuedSellerVatPayer">,
+  now: Date,
+) => ({
+  // Every issue records the seller's VAT status it was checked under. A
+  // revert can withdraw an issue that already reached the client (a send
+  // in transport), so a later issue adds to the record, never clears it.
+  issuedSellerVatPayer: sellerVatPayerAfterIssue({
+    firstIssue: existing.finalizedAt === null,
+    recorded: existing.issuedSellerVatPayer,
+    current: clearance.sellerVatPayer,
+  }),
+  finalizedAt: existing.finalizedAt ?? now,
+});
+
+type InvoiceFields = Partial<
+  Omit<typeof invoices.$inferInsert, "id" | "status">
+>;
+
+type PrepareIssueOptions = {
+  existing: IssuableInvoice;
   matterLocks: InvoiceMatterLocks;
   options: ApplyTransitionOptions;
-  set: Partial<typeof invoices.$inferInsert>;
 };
 
 /**
- * The content an invoice is first issued with: the official VAT rate resolved
- * before the write, and totals recomputed from its lines.
+ * What finalizing writes with the new status. A first issue completes its
+ * lines and totals, and only then is the invoice checked, so every line it is
+ * issued with was. Re-finalizing changes status, never the issued content.
  */
-const prepareFirstIssue = async (
+const prepareIssue = async (
   tx: Transaction,
-  { existing, matterLocks, options, set }: PrepareFirstIssueOptions,
-) => {
-  if (options.resolvedVatRate !== null) {
+  { existing, matterLocks, options }: PrepareIssueOptions,
+): Promise<Result<InvoiceFields, HandlerError>> => {
+  const firstIssue = existing.finalizedAt === null;
+  if (firstIssue) {
+    const amounts = await refreshDraftInvoiceAmounts(tx, {
+      scope: {
+        invoiceId: existing.id,
+        workspaceId: options.workspaceId,
+        organizationId: options.organizationId,
+        matterLocks,
+      },
+      now: options.now,
+      recordAuditEvent: options.recordAuditEvent,
+    });
+    if (amounts.isErr()) {
+      return Result.err(amounts.error);
+    }
+  }
+  const clearance = await clearInvoiceForIssue(tx, existing, {
+    organizationId: options.organizationId,
+    workspaceId: options.workspaceId,
+  });
+  if (clearance.isErr()) {
+    return Result.err(clearance.error);
+  }
+  const set: InvoiceFields = issueRecord(
+    clearance.value,
+    existing,
+    options.now,
+  );
+  if (firstIssue && options.resolvedVatRate !== null) {
     const changedError = await storeResolvedVatRate(
       tx,
       existing.id,
@@ -696,16 +747,32 @@ const prepareFirstIssue = async (
       return Result.err(changedError);
     }
   }
-  return await refreshDraftInvoiceAmounts(tx, {
-    scope: {
-      invoiceId: existing.id,
-      workspaceId: options.workspaceId,
+  // The same predicate as the preflight: any VAT-bearing line, so buckets
+  // whose VAT offsets to a zero total still need the rate. An issued
+  // invoice keeps the rate it was first issued with.
+  if (
+    options.resolvedVatRate === null &&
+    existing.vatExchangeRate === null &&
+    (await invoiceStatesVat(tx, existing.id))
+  ) {
+    const unconverted = await unconvertedVatError(tx, {
+      issued: !firstIssue,
+      sellerProfileId: existing.sellerProfileId,
       organizationId: options.organizationId,
-      matterLocks,
-    },
-    now: options.now,
-    recordAuditEvent: options.recordAuditEvent,
-  });
+      currency: existing.currency,
+    });
+    if (unconverted !== null) {
+      return Result.err(unconverted);
+    }
+  }
+  if (existing.invoiceNumber === null) {
+    const number = await allocateDefaultInvoiceNumber(tx, existing);
+    if (number.isErr()) {
+      return Result.err(number.error);
+    }
+    set.invoiceNumber = number.value.number;
+  }
+  return Result.ok(set);
 };
 
 /**
@@ -805,7 +872,7 @@ const applyTransition = async (
       return Result.err(linked);
     }
   }
-  const set: Partial<Omit<typeof invoices.$inferInsert, "id" | "status">> = {
+  const set: InvoiceFields = {
     updatedAt: options.now,
   };
   if (options.action === "send") {
@@ -819,63 +886,15 @@ const applyTransition = async (
     // so finalizing it again restores the same document.
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
+  let issued: InvoiceFields = {};
   if (options.action === "finalize") {
-    const issue = await readInvoiceIssueBlockers(tx, existing, {
-      organizationId: options.organizationId,
-      workspaceId: options.workspaceId,
-    });
-    const [blocker, ...blockers] = issue.blockers;
-    if (blocker !== undefined) {
-      return Result.err(invoiceIssueRefusal([blocker, ...blockers]));
+    const issue = await prepareIssue(tx, { existing, matterLocks, options });
+    if (issue.isErr()) {
+      return Result.err(issue.error);
     }
-    // Every issue records the seller's VAT status it was checked under. A
-    // revert can withdraw an issue that already reached the client (a send
-    // in transport), so a later issue adds to the record, never clears it.
-    set.issuedSellerVatPayer = sellerVatPayerAfterIssue({
-      firstIssue: existing.finalizedAt === null,
-      recorded: existing.issuedSellerVatPayer,
-      current: issue.sellerVatPayer,
-    });
-    // Re-finalizing changes status, never the previously issued content.
-    if (existing.finalizedAt === null) {
-      const prepared = await prepareFirstIssue(tx, {
-        existing,
-        matterLocks,
-        options,
-        set,
-      });
-      if (prepared.isErr()) {
-        return Result.err(prepared.error);
-      }
-    }
-    // The same predicate as the preflight: any VAT-bearing line, so buckets
-    // whose VAT offsets to a zero total still need the rate. An issued
-    // invoice keeps the rate it was first issued with.
-    if (
-      options.resolvedVatRate === null &&
-      existing.vatExchangeRate === null &&
-      (await invoiceStatesVat(tx, existing.id))
-    ) {
-      const unconverted = await unconvertedVatError(tx, {
-        issued: existing.finalizedAt !== null,
-        sellerProfileId: existing.sellerProfileId,
-        organizationId: options.organizationId,
-        currency: existing.currency,
-      });
-      if (unconverted !== null) {
-        return Result.err(unconverted);
-      }
-    }
-    set.finalizedAt = existing.finalizedAt ?? options.now;
-    if (existing.invoiceNumber === null) {
-      const number = await allocateDefaultInvoiceNumber(tx, existing);
-      if (number.isErr()) {
-        return Result.err(number.error);
-      }
-      set.invoiceNumber = number.value.number;
-    }
+    issued = issue.value;
   }
-  const move = { ...options.transition, set };
+  const move = { ...options.transition, set: { ...set, ...issued } };
   const updated = await transitionStatus({
     tx,
     spec: DATABASE_TRANSITIONS.invoices,

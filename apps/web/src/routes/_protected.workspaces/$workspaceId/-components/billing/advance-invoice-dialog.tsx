@@ -58,7 +58,7 @@ type CreateLineBody = Parameters<
 type AdvanceInvoiceVars = {
   workspaceId: string;
   /** What the matter's next invoice would start from, as the form showed it. */
-  prefill: Pick<InvoicePrefill, "invoiceDate" | "vat">;
+  prefill: Pick<InvoicePrefill, "invoiceDate">;
   currency: string;
   description: string;
   amountMinor: number;
@@ -116,8 +116,6 @@ const useCreateAdvanceInvoice = () => {
                 quantity: "1",
                 unitPriceMinor: variables.amountMinor,
               },
-              vatRateBps: variables.prefill.vat.vatRateBps,
-              vatTreatment: variables.prefill.vat.vatTreatment,
             } satisfies CreateLineBody,
             send: async (payload, replay) =>
               await invokeCapability("invoices.lines.create", async (request) =>

@@ -476,6 +476,7 @@ export type StructuralApiRefusalCode =
   | "invoice_link_limited"
   | "invoice_link_unavailable"
   | "invoice_line_not_creditable"
+  | "invoice_line_vat_incomplete"
   | "invoice_link_withdrawn"
   | "invoice_not_renderable"
   | "invoice_not_sendable"

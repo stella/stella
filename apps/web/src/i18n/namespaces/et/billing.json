@@ -313,6 +313,7 @@
         "voidTitle": "Kas tühistada makse summas {amount}?",
         "voided": "Tühistatud"
       },
+      "recalculateVat": "Arvuta käibemaks uuesti",
       "removal": {
         "acknowledgeRequired": "Kinnitage, et klient on selle juba kätte saanud",
         "correctConfirm": "Loo kreeditarve ja uus mustand",

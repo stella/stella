@@ -217,7 +217,8 @@ const isSameRate = (left: LineRate, right: LineRate) =>
   left.vatRateBps === right.vatRateBps;
 
 /**
- * Where a stored line's VAT comes from. A line written before this was
+ * Where a stored line's VAT comes from: `decided` follows the invoice's
+ * seller, buyer and date, `stated` was given for the line and stays. A line written before this was
  * recorded counts as decided at the 0 % an invoice without a seller gives,
  * and as stated otherwise.
  */
@@ -231,27 +232,6 @@ export const lineVatBasis = (
     ? "decided"
     : "stated";
 };
-
-type StatedLineVatBasisOptions = {
-  organizationId: SafeId<"organization">;
-  draft: VatDraft & Pick<typeof invoices.$inferSelect, "documentType">;
-  rate: LineRate;
-};
-
-/**
- * The basis of VAT given for one line. VAT equal to the draft's own decision
- * keeps following it, so a line added before the seller is known takes the
- * seller's VAT once it is; any other VAT is the person's and stays. A credit
- * note repeats its original's VAT, whatever would be decided today.
- */
-export const statedLineVatBasis = async (
-  tx: Transaction,
-  { organizationId, draft, rate }: StatedLineVatBasisOptions,
-): Promise<InvoiceLineVatBasis> =>
-  draft.documentType !== "credit_note" &&
-  isSameRate(rate, await decideDraftVat(tx, { organizationId, draft }))
-    ? "decided"
-    : "stated";
 
 /**
  * Whether a line's VAT still is what the invoice's seller, buyer and date
@@ -270,7 +250,7 @@ type RedecideDraftLineVatOptions = {
   invoiceId: SafeId<"invoice">;
   organizationId: SafeId<"organization">;
   /** The draft as the calling update leaves it. */
-  draft: StatedLineVatBasisOptions["draft"];
+  draft: VatDraft & Pick<typeof invoices.$inferSelect, "documentType">;
   now: Date;
 };
 

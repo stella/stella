@@ -313,6 +313,7 @@
         "voidTitle": "Zrušiť platbu {amount}?",
         "voided": "Zrušená"
       },
+      "recalculateVat": "Prepočítať DPH",
       "removal": {
         "acknowledgeRequired": "Potvrďte, že klient faktúru už dostal",
         "correctConfirm": "Vytvoriť dobropis a nový koncept",
