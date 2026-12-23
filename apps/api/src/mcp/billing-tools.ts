@@ -1919,10 +1919,9 @@ const BILLING_TOOL_DEFINITIONS = [
     description:
       "List invoices in a matter (pass matter_id). number is null before " +
       "numbering; totals are integer minor units. " +
-      'detail "full" adds the invoice\'s lines with ' +
-      "their recorded source values, totals with the VAT breakdown, taxable " +
-      "supply date, seller profile id, buyer, and attached time entries and " +
-      "expenses, and the contentRevision that finalize takes; " +
+      'detail "full" adds lines with recorded source values, totals per VAT ' +
+      "rate, taxable supply date, seller profile id, buyer, attached time " +
+      "entries and expenses, and contentRevision for finalize; " +
       "a client invoice needs access to every matter it bills.",
     inputSchema: listInvoicesArgsSchema,
     inputAbsence: {
