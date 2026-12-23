@@ -711,10 +711,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
             )}
           </div>
         </div>
-        <FileTreeRootDrop
-          dragType={ENTITY_DRAG_TYPE}
-          onMove={handleMoveEntitiesToRoot}
-        />
         <div className={FILESYSTEM_SCROLL_CLASS} ref={rowsViewportRef}>
           <div className={FILESYSTEM_CONTENT_CLASS}>
             <div
@@ -828,6 +824,10 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                 );
               })}
             </div>
+            <FileTreeRootDrop
+              dragType={ENTITY_DRAG_TYPE}
+              onMove={handleMoveEntitiesToRoot}
+            />
           </div>
         </div>
         <div className={FILESYSTEM_FOOTER_CLASS}>

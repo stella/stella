@@ -16,7 +16,8 @@ export const SKILL_EDITOR_WIDTH_CLASS = "max-w-4xl px-6";
 export const SKILL_EDITOR_COLUMN_CLASS = `${SKILL_EDITOR_WIDTH_CLASS} gap-5 py-5`;
 
 /** One card of the page. */
-export const SKILL_EDITOR_CARD_CLASS = "overflow-hidden rounded-xl border";
+/** Clipped without becoming a scroll box, so content can stick to the page. */
+export const SKILL_EDITOR_CARD_CLASS = "overflow-clip rounded-xl border";
 
 /**
  * The inset the instructions' card gives its description and its text. Under

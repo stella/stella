@@ -342,12 +342,6 @@ export const FileTree = ({
       : null;
   return (
     <div className={cn("flex flex-col", className)}>
-      {interaction.type === "select" && interaction.editable && (
-        <FileTreeRootDrop
-          dragType={interaction.dragType}
-          onMove={interaction.onMove}
-        />
-      )}
       {rows.map(({ node, depth }): ReactNode => {
         const isFolder = node.kind === "folder";
         const expanded = isFolder && expandedIds.has(node.id);
@@ -461,6 +455,12 @@ export const FileTree = ({
           );
         return renderRow ? renderRow(node, row) : row;
       })}
+      {interaction.type === "select" && interaction.editable && (
+        <FileTreeRootDrop
+          dragType={interaction.dragType}
+          onMove={interaction.onMove}
+        />
+      )}
     </div>
   );
 };

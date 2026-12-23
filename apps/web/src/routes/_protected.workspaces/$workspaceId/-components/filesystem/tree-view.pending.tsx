@@ -32,9 +32,11 @@ export const FILESYSTEM_BREADCRUMB_ROW_CLASS = "mb-2 px-2";
 export const FILESYSTEM_SCROLL_CLASS = "mt-1 min-h-0 flex-1 overflow-auto";
 /**
  * The tree's width: the view's, so the columns yield to it, and never less
- * than the columns at their narrowest, past which it scrolls sideways.
+ * than the columns at their narrowest, past which it scrolls sideways. It
+ * fills the view's height, so what stands at its end is at the bottom edge.
  */
-export const FILESYSTEM_CONTENT_CLASS = "w-full min-w-min";
+export const FILESYSTEM_CONTENT_CLASS =
+  "flex min-h-full w-full min-w-min flex-col";
 export const FILESYSTEM_COLUMN_HEADER_CLASS =
   "text-muted-foreground bg-background sticky top-0 z-10 grid w-full items-center gap-x-4 border-b px-2 pb-1 text-xs font-medium";
 /** One column's head inside the header row. */
@@ -43,7 +45,7 @@ export const FILESYSTEM_COLUMN_HEAD_CLASS =
 /** The line a head's label sits on. */
 export const FILESYSTEM_COLUMN_LABEL_CLASS =
   "hover:text-foreground flex min-w-0 items-center gap-1 rounded-sm py-0.5";
-export const FILESYSTEM_ROWS_CLASS = "relative mt-1";
+export const FILESYSTEM_ROWS_CLASS = "relative mt-1 shrink-0";
 /** A row's grid, in the header's template. */
 export const FILESYSTEM_ROW_GRID_CLASS =
   "hover:bg-muted grid h-full w-full items-center gap-x-4 rounded-sm px-2 text-start text-sm";
