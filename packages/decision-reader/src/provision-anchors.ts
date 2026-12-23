@@ -74,15 +74,32 @@ export type ProvisionAnchorSpan<T = unknown> = {
 };
 
 /**
+ * Where the rendered text may print whitespace the stored sentence lacks.
+ *
+ * - `between-words`: between words and after a period ("1.Žalobce" against
+ *   "1. Žalobce").
+ * - `inside-words`: inside a word too, since rows stored while letter-spacing
+ *   repair welded one-letter words read "av" for the printed "a v". Digits
+ *   stay together, so "11" is never "1 1".
+ */
+type SentenceWhitespace = "between-words" | "inside-words";
+
+/**
  * The stored sentence has no reliable offsets into rendered text. Match its
  * complete context with publisher whitespace differences before locating the
  * reference; an eight-word prefix cannot distinguish repeated openings.
  */
-const sentencePattern = (sentenceText: string): RegExp | null => {
-  // A period may or may not be followed by a space in either text
-  // ("1.Žalobce" against "1. Žalobce"), so it tolerates one.
+const sentencePattern = (
+  sentenceText: string,
+  whitespace: SentenceWhitespace,
+): RegExp | null => {
   const tokenSource = (token: string): string =>
-    escapeRegExp(token).replaceAll("\\.", "\\.\\s*");
+    whitespace === "between-words"
+      ? escapeRegExp(token).replaceAll("\\.", "\\.\\s*")
+      : token
+          .split(/(?<!\p{N})(?!\p{M})|(?!\p{N}|\p{M})/u)
+          .map(escapeRegExp)
+          .join("\\s*");
   const lines = sentenceText
     .trim()
     .split(/\n/u)
@@ -560,32 +577,52 @@ const sentenceLocator = ({
         );
       }),
     );
+  const matchesOf = (
+    sentenceText: string,
+    whitespace: SentenceWhitespace,
+  ): readonly RegExpExecArray[] | null => {
+    const pattern = sentencePattern(sentenceText, whitespace);
+    return pattern === null
+      ? null
+      : byOrdinals(
+          [...joined.matchAll(new RegExp(pattern.source, "dgu"))],
+          sentenceOrdinals(sentenceText),
+        );
+  };
   const matchesBySentence = new Map<
     string,
-    readonly RegExpExecArray[] | null
+    {
+      matches: readonly RegExpExecArray[] | null;
+      whitespace: SentenceWhitespace;
+    }
   >();
   return (
     sentenceText: string,
     printing: ProvisionOccurrenceContext["printing"],
   ):
-    | { type: "located"; sentence: RegExpExecArray }
+    | {
+        type: "located";
+        sentence: RegExpExecArray;
+        whitespace: SentenceWhitespace;
+      }
     | {
         type: "failed";
         reason: "sentence-unlocatable" | "ambiguous-placement";
       } => {
-    let sentences = matchesBySentence.get(sentenceText);
-    if (sentences === undefined) {
-      const pattern = sentencePattern(sentenceText);
-      if (pattern === null) {
-        matchesBySentence.set(sentenceText, null);
-        return { type: "failed", reason: "sentence-unlocatable" };
+    let cached = matchesBySentence.get(sentenceText);
+    if (cached === undefined) {
+      let whitespace: SentenceWhitespace = "between-words";
+      let matches = matchesOf(sentenceText, whitespace);
+      // Only a sentence printed nowhere as stored: the wider match could add
+      // a second paragraph and leave a sure placement ambiguous.
+      if (matches?.length === 0) {
+        whitespace = "inside-words";
+        matches = matchesOf(sentenceText, whitespace);
       }
-      sentences = byOrdinals(
-        [...joined.matchAll(new RegExp(pattern.source, "dgu"))],
-        sentenceOrdinals(sentenceText),
-      );
-      matchesBySentence.set(sentenceText, sentences);
+      cached = { matches, whitespace };
+      matchesBySentence.set(sentenceText, cached);
     }
+    const { matches: sentences, whitespace } = cached;
     if (sentences === null) {
       return { type: "failed", reason: "sentence-unlocatable" };
     }
@@ -607,7 +644,7 @@ const sentenceLocator = ({
               ? "sentence-unlocatable"
               : "ambiguous-placement",
         }
-      : { type: "located", sentence };
+      : { type: "located", sentence, whitespace };
   };
 };
 
@@ -1020,6 +1057,83 @@ const placeAtPosition = <T>({
   };
 };
 
+type RepairedSentence = {
+  /** Rendered start offset within its piece. */
+  start: number;
+  /** Rendered end offset within its piece. */
+  end: number;
+  /**
+   * Offset shift before `start` (`startGap`) and after `end` (`endGap`), or
+   * null when the sentence's stored start cannot be derived (it still blocks
+   * witnesses across it without voting).
+   */
+  shift: { startGap: number; endGap: number } | null;
+};
+
+/**
+ * Computes the before-start and after-end offset shifts of a whitespace-repaired
+ * sentence from one pinned row's stored position, or null when the sentence's
+ * stored boundaries cannot be mapped.
+ */
+const repairedSentenceShift = ({
+  pieceStart,
+  position,
+  sentence,
+  sentenceText,
+  spanStart,
+}: {
+  pieceStart: number;
+  position: number | null;
+  sentence: RegExpExecArray;
+  sentenceText: string;
+  spanStart: number;
+}): { startGap: number; endGap: number } | null => {
+  if (position === null) {
+    return null;
+  }
+  const storedSentenceStart = spanStart - position;
+  let firstStored: number | null = null;
+  let firstPrinted: number | null = null;
+  for (let index = 0; index < sentenceText.length; index += 1) {
+    const mapped = renderedIndex(sentenceText, sentence, index);
+    if (mapped !== null) {
+      firstStored = index;
+      firstPrinted = mapped;
+      break;
+    }
+  }
+  let lastStored: number | null = null;
+  let lastPrinted: number | null = null;
+  for (let index = sentenceText.length - 1; index >= 0; index -= 1) {
+    const mapped = renderedIndex(sentenceText, sentence, index);
+    if (mapped !== null) {
+      lastStored = index;
+      lastPrinted = mapped;
+      break;
+    }
+  }
+  if (
+    firstStored === null ||
+    firstPrinted === null ||
+    lastStored === null ||
+    lastPrinted === null
+  ) {
+    return null;
+  }
+  return {
+    startGap:
+      sentence.index +
+      firstPrinted -
+      pieceStart -
+      (storedSentenceStart + firstStored),
+    endGap:
+      sentence.index +
+      lastPrinted -
+      pieceStart -
+      (storedSentenceStart + lastStored),
+  };
+};
+
 /**
  * A row whose sentence leaves its start open (one stored offset, its section
  * printed at two terms) may still be pinned by its paragraph: stored offsets
@@ -1032,6 +1146,11 @@ const placeAtPosition = <T>({
  * word of the sentence is not one. A piece with no such row leaves the start
  * to the stored end: the one possible start left, or none. Rows placed here
  * never pin others.
+ *
+ * A sentence found only by inside-word whitespace repair changes offsets only
+ * inside itself: it speaks for rows before it with its start gap and for rows
+ * after it with its end gap, and partitions witnesses across itself (a repaired
+ * sentence whose stored start cannot be derived blocks without voting).
  */
 const placeByParagraph = <T>({
   failures,
@@ -1040,6 +1159,7 @@ const placeByParagraph = <T>({
   open,
   pinned,
   provisions,
+  repairedByPiece,
   texts,
   unlocated,
 }: {
@@ -1049,6 +1169,7 @@ const placeByParagraph = <T>({
   open: readonly OpenRow<T>[];
   pinned: ReadonlySet<ProvisionAnchorSource<T>>;
   provisions: readonly ProvisionAnchorSource<T>[];
+  repairedByPiece: ReadonlyMap<string, readonly RepairedSentence[]>;
   texts: readonly PieceText[];
   unlocated: UnlocatedRow<T>[];
 }) => {
@@ -1057,7 +1178,18 @@ const placeByParagraph = <T>({
       pieceId,
       dropOverlappingSpans(spans)
         .filter(({ source }) => pinned.has(source))
-        .map(({ source, start }) => start - source.spanStart),
+        .map(({ source, start }) => ({
+          gap: start - source.spanStart,
+          start,
+        })),
+    ]),
+  );
+  const sortedRepairedByPiece = new Map(
+    [...repairedByPiece].map(([pieceId, sentences]) => [
+      pieceId,
+      sentences.toSorted(
+        (left, right) => left.start - right.start || left.end - right.end,
+      ),
     ]),
   );
   const rowsAtOffset = Map.groupBy(provisions, printedOccurrenceKey);
@@ -1098,16 +1230,52 @@ const placeByParagraph = <T>({
       if (piece === undefined) {
         return [];
       }
-      // Each pinned row of the piece gives the gap between rendered and
-      // stored positions; all of them must agree. With none, the stored end
-      // alone admits the start, if no other start survives it.
-      const gaps = new Set(neighbours.get(piece.pieceId));
+      const candidateOffset = global - piece.start;
+      const repaired = sortedRepairedByPiece.get(piece.pieceId) ?? [];
+      if (
+        repaired.some(
+          (barrier) =>
+            barrier.start <= candidateOffset && candidateOffset < barrier.end,
+        )
+      ) {
+        return stored !== undefined && admitted.length === 1 ? [candidate] : [];
+      }
+      let leftBarrier: RepairedSentence | undefined;
+      let rightBarrier: RepairedSentence | undefined;
+      for (const barrier of repaired) {
+        if (barrier.end <= candidateOffset) {
+          leftBarrier = barrier;
+        } else if (
+          rightBarrier === undefined &&
+          barrier.start > candidateOffset
+        ) {
+          rightBarrier = barrier;
+        }
+      }
+      // Every witness in the same repaired-sentence segment gives the gap
+      // between rendered and stored positions; all of them must agree. With
+      // none, the stored end alone admits the start, if no other start
+      // survives it.
+      const gaps = new Set<number>();
+      for (const witness of neighbours.get(piece.pieceId) ?? []) {
+        if (
+          (leftBarrier === undefined || witness.start >= leftBarrier.end) &&
+          (rightBarrier === undefined || witness.start < rightBarrier.start)
+        ) {
+          gaps.add(witness.gap);
+        }
+      }
+      if (leftBarrier !== undefined && leftBarrier.shift !== null) {
+        gaps.add(leftBarrier.shift.endGap);
+      }
+      if (rightBarrier !== undefined && rightBarrier.shift !== null) {
+        gaps.add(rightBarrier.shift.startGap);
+      }
       const [gap, ...others] = gaps;
       if (gap === undefined) {
         return stored !== undefined && admitted.length === 1 ? [candidate] : [];
       }
-      return others.length === 0 &&
-        global - piece.start === source.spanStart + gap
+      return others.length === 0 && candidateOffset === source.spanStart + gap
         ? [candidate]
         : [];
     });
@@ -1174,6 +1342,48 @@ export const locateProvisionAnchors = <T>({
   // Rows whose sentence has no unique start, and rows placed by one.
   const open: OpenRow<T>[] = [];
   const pinned = new Set<ProvisionAnchorSource<T>>();
+  const repairedByPiece = new Map<string, Map<string, RepairedSentence>>();
+  const recordRepairedSentence = ({
+    position,
+    sentence,
+    source,
+  }: {
+    position: number | null;
+    sentence: RegExpExecArray;
+    source: ProvisionAnchorSource<T>;
+  }) => {
+    const endOffset = sentence.index + sentence[0].length;
+    const candidatePiece = findTextPieceByOffset(texts, sentence.index);
+    if (candidatePiece === undefined || endOffset > candidatePiece.end) {
+      return;
+    }
+    const start = sentence.index - candidatePiece.start;
+    const end = endOffset - candidatePiece.start;
+    const shift = repairedSentenceShift({
+      pieceStart: candidatePiece.start,
+      position,
+      sentence,
+      sentenceText: source.sentenceText,
+      spanStart: source.spanStart,
+    });
+    const key = `${String(start)}:${String(end)}`;
+    let bySpan = repairedByPiece.get(candidatePiece.pieceId);
+    if (bySpan === undefined) {
+      bySpan = new Map();
+      repairedByPiece.set(candidatePiece.pieceId, bySpan);
+    }
+    const existing = bySpan.get(key);
+    if (existing === undefined) {
+      bySpan.set(key, { start, end, shift });
+    } else if (
+      existing.shift !== null &&
+      (shift === null ||
+        existing.shift.startGap !== shift.startGap ||
+        existing.shift.endGap !== shift.endGap)
+    ) {
+      existing.shift = null;
+    }
+  };
   // Where each placed row's stored citation ends (see `placeAtPosition`).
   const listEnds = new Map<
     ProvisionAnchorSource<T>,
@@ -1208,6 +1418,13 @@ export const locateProvisionAnchors = <T>({
         continue;
       }
       const { sentence } = located;
+      if (located.whitespace === "inside-words") {
+        recordRepairedSentence({
+          position: occurrence.position,
+          sentence,
+          source,
+        });
+      }
       // Without a start pinned by its own sentence, the row waits for the
       // paragraph pass below.
       if (occurrence.position === null) {
@@ -1229,7 +1446,11 @@ export const locateProvisionAnchors = <T>({
         }
         continue;
       }
-      pinned.add(source);
+      // A sentence found only by inside-word whitespace repair has drifted
+      // offsets and must not feed paragraph offset inference for neighbours.
+      if (located.whitespace === "between-words") {
+        pinned.add(source);
+      }
       listEnds.set(source, placed.listEnd);
       ({ pieceId, start, end } = placed);
     }
@@ -1241,6 +1462,12 @@ export const locateProvisionAnchors = <T>({
     open,
     pinned,
     provisions,
+    repairedByPiece: new Map(
+      [...repairedByPiece].map(([pieceId, bySpan]) => [
+        pieceId,
+        [...bySpan.values()],
+      ]),
+    ),
     texts,
     unlocated,
     failures,
