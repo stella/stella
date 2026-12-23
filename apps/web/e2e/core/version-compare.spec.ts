@@ -103,11 +103,17 @@ test(
         "the stored version appears after the lost reply",
       ).toBeVisible(ready);
       expect(replyLost).toBe(true);
-      await expect(page.getByText("Version upload failed")).toHaveCount(0);
+      // Live updates can show the version before the page has asked again.
+      await expect
+        .poll(() => sent.length, {
+          ...ready,
+          message: "the page asks about the stored upload once more",
+        })
+        .toBe(3);
       const [reserved, ...finalized] = sent;
       expect(reserved).toBe("presign");
-      expect(finalized).toHaveLength(2);
       expect(new Set(finalized).size).toBe(1);
+      await expect(page.getByText("Version upload failed")).toHaveCount(0);
 
       // The words are counted after the upload has been answered.
       await expect

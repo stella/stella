@@ -7,6 +7,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { apiPost, apiUploadDocx } from "../helpers/api";
 import { readEntity } from "../helpers/docx";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
+import { searchTitles } from "../helpers/global-search";
 import { dropNativeFiles } from "../helpers/native-file-drop";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -28,14 +29,8 @@ const FIRST_NAME = "Site survey";
 const NEW_NAME = "North boundary survey";
 const SHARED = "Panel schedule.docx";
 
-const findWord = async (request: APIRequestContext) => {
-  const { hits } = await apiPost<ApiOk<"v1/search", "post">>(
-    request,
-    "/search",
-    { query: RARE_WORD },
-  );
-  return hits.map(({ title }) => title).toSorted();
-};
+const findWord = async (request: APIRequestContext) =>
+  await searchTitles(request, RARE_WORD);
 
 const openSearch = async (page: Page) => {
   await page.keyboard.press("ControlOrMeta+k");

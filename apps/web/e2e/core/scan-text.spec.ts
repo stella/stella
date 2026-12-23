@@ -3,8 +3,9 @@ import { readFile } from "node:fs/promises";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { apiDownloadFileField, apiPost, apiUploadDocx } from "../helpers/api";
+import { apiDownloadFileField, apiUploadDocx } from "../helpers/api";
 import { readDocumentHistory } from "../helpers/docx";
+import { searchTitles } from "../helpers/global-search";
 import { test } from "../helpers/own-organization-test";
 import { imagePdf, readPdfPages } from "../helpers/pdf";
 import type { ApiOk } from "../helpers/route-mock";
@@ -114,17 +115,10 @@ test(
     );
 
     await expect
-      .poll(
-        async () => {
-          const { hits } = await apiPost<ApiOk<"v1/search", "post">>(
-            request,
-            "/search",
-            { query: RARE_WORD },
-          );
-          return hits.map((hit) => hit.title);
-        },
-        { ...recognized, message: "the scan is found by a word on its page" },
-      )
+      .poll(async () => await searchTitles(request, RARE_WORD), {
+        ...recognized,
+        message: "the scan is found by a word on its page",
+      })
       .toEqual([FILE_NAME]);
 
     await page.reload({ waitUntil: "domcontentloaded" });

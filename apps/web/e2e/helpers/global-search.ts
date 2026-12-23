@@ -1,7 +1,29 @@
-import { expect, type Page } from "@playwright/test";
+import { type APIRequestContext, expect, type Page } from "@playwright/test";
+
+import { apiWrite } from "./api";
 
 const INTERACTION_TIMEOUT_MS = 1000;
 const HYDRATION_TIMEOUT_MS = 30_000;
+
+/** The names of everything this person finds by `query`, in every matter. */
+export const searchTitles = async (
+  request: APIRequestContext,
+  query: string,
+) => {
+  const { hits } = await apiWrite(request, {
+    method: "post",
+    path: "v1/search",
+    body: {
+      query,
+      workspaceIds: [],
+      types: [],
+      kinds: [],
+      editedByUserIds: [],
+      mimeTypes: [],
+    },
+  });
+  return hits.map(({ title }) => title).toSorted();
+};
 
 /** Opens the global search from the keyboard and returns its input. */
 export const openGlobalSearch = async (page: Page) => {
