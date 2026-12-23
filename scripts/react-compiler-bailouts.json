@@ -127,7 +127,7 @@
     "reasons": ["Support non-trivial for..of inits"]
   },
   "apps/web/src/features/chat/hooks/use-chat-session.ts::useChatSession": {
-    "memos": 64,
+    "memos": 63,
     "reasons": [
       "(BuildHIR::lowerExpression) Handle Import expressions",
       "Cannot access refs during render"
