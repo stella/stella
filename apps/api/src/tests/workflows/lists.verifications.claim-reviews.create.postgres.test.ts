@@ -78,7 +78,8 @@ testPostgresWriteWorkflow(
             message: "Only a set-aside (not verifiable) claim can be reopened.",
           },
         },
-        retry: input(cleared),
+        retry: () => input(cleared),
+        replay: "stored-response",
         success: {
           claimId,
           review: {
