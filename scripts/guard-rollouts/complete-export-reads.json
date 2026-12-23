@@ -1,0 +1,5 @@
+{
+  "id": "complete-export-reads",
+  "type": "full",
+  "check": ["bun", "scripts/transfer-read-guard.ts"]
+}

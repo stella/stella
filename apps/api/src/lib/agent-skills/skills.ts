@@ -413,31 +413,42 @@ export const listAvailableChatSkillMetadata = async ({
   safeDb,
   userId,
 }: ChatSkillContext): Promise<Result<AvailableChatSkill[], SafeDbError>> => {
-  const rows = await safeDb((tx) =>
-    tx
-      .select({
-        id: agentSkills.id,
-        scope: agentSkills.scope,
-        name: agentSkills.name,
-        slug: agentSkills.slug,
-        description: agentSkills.description,
-        invocation: agentSkills.invocation,
-        version: agentSkills.version,
-        license: agentSkills.license,
-        compatibility: agentSkills.compatibility,
-        metadata: agentSkills.metadata,
-      })
-      .from(agentSkills)
-      .where(
-        and(
-          eq(agentSkills.organizationId, organizationId),
-          eq(agentSkills.enabled, true),
-          or(eq(agentSkills.scope, "team"), eq(agentSkills.userId, userId)),
-          skillBindingCondition(bindingScope),
-        ),
-      )
-      .orderBy(agentSkills.scope, agentSkills.slug, agentSkills.id)
-      .limit(LIMITS.agentSkillsChatMetadataMax),
+  const rows = await safeDb(
+    async (tx) =>
+      await boundedAll({
+        invariant:
+          "LIMITS.agentSkillsPerUser and LIMITS.agentSkillsTeamPerOrganization (lib/skills/install.ts, lib/agent-skills/default-skills.ts)",
+        max: LIMITS.agentSkillsChatMetadataMax,
+        table: "agent_skills",
+        query: (limit) =>
+          tx
+            .select({
+              id: agentSkills.id,
+              scope: agentSkills.scope,
+              name: agentSkills.name,
+              slug: agentSkills.slug,
+              description: agentSkills.description,
+              invocation: agentSkills.invocation,
+              version: agentSkills.version,
+              license: agentSkills.license,
+              compatibility: agentSkills.compatibility,
+              metadata: agentSkills.metadata,
+            })
+            .from(agentSkills)
+            .where(
+              and(
+                eq(agentSkills.organizationId, organizationId),
+                eq(agentSkills.enabled, true),
+                or(
+                  eq(agentSkills.scope, "team"),
+                  eq(agentSkills.userId, userId),
+                ),
+                skillBindingCondition(bindingScope),
+              ),
+            )
+            .orderBy(agentSkills.scope, agentSkills.slug, agentSkills.id)
+            .limit(limit),
+      }),
   );
 
   if (Result.isError(rows)) {

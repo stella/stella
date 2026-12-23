@@ -22,6 +22,7 @@ export type NormalizeBaseEntriesOptions = {
 type RelocateLedgerEntriesOptions = NormalizeBaseEntriesOptions & {
   repoRoot: string;
   pathIndex?: number;
+  movesSince?: LedgerGit["movesSince"];
 };
 
 const FILE_MOVE = { rename: "rename", copy: "copy" } as const;
@@ -31,13 +32,14 @@ type FileMove = {
   to: string;
 };
 
-export const relocateLedgerEntries = ({
-  entries,
+type FileMoves = ReadonlyMap<string, FileMove>;
+
+type ReadFileMovesOptions = { baseCommit: string; repoRoot: string };
+
+const readFileMoves = ({
   baseCommit,
-  current,
   repoRoot,
-  pathIndex = 0,
-}: RelocateLedgerEntriesOptions): string[] => {
+}: ReadFileMovesOptions): FileMoves => {
   const diff = Bun.spawnSync(
     [
       "git",
@@ -70,6 +72,59 @@ export const relocateLedgerEntries = ({
       moves.set(from, { type, to });
     }
   }
+  return moves;
+};
+
+/** What the comparison reads from Git; one instance reads each answer once. */
+export type LedgerGit = {
+  commitOf: (ref: string) => string | undefined;
+  mergeBaseWith: (commit: string) => string;
+  movesSince: (commit: string) => FileMoves;
+};
+
+const once = <T>(read: (key: string) => T) => {
+  const answers = new Map<string, { answer: T }>();
+  return (key: string): T => {
+    const known = answers.get(key) ?? { answer: read(key) };
+    answers.set(key, known);
+    return known.answer;
+  };
+};
+
+/** For the ledgers of one run: the checkout must not change while it is used. */
+export const createLedgerGit = (repoRoot: string): LedgerGit => ({
+  commitOf: once((ref) => {
+    const resolved = Bun.spawnSync(
+      [
+        "git",
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        `${ref}^{commit}`,
+      ],
+      { cwd: repoRoot, env: ledgerGitEnv(), stderr: "pipe" },
+    );
+    return resolved.exitCode === 0
+      ? resolved.stdout.toString().trim()
+      : undefined;
+  }),
+  mergeBaseWith: once((commit) =>
+    ledgerMergeBase({ repoRoot, baseRef: commit }),
+  ),
+  movesSince: once((baseCommit) => readFileMoves({ baseCommit, repoRoot })),
+});
+
+export const relocateLedgerEntries = ({
+  entries,
+  baseCommit,
+  current,
+  repoRoot,
+  pathIndex = 0,
+  movesSince,
+}: RelocateLedgerEntriesOptions): string[] => {
+  const moves =
+    movesSince?.(baseCommit) ?? readFileMoves({ baseCommit, repoRoot });
   const listed = new Set(current);
   // A move keeps every other field and cannot add a site. A copy is an
   // extraction only when the source entry is gone; a source that keeps its
@@ -152,6 +207,7 @@ type ReadBaseLedgerOptions = {
 
 type CompareLedgerMembershipOptions = ReadBaseLedgerOptions & {
   current: readonly string[];
+  git: LedgerGit;
 };
 
 type CompareLedgerMembershipResult =
@@ -160,35 +216,23 @@ type CompareLedgerMembershipResult =
 const compareLedgerMembership = ({
   baseRef,
   current,
+  git,
   ledgerRel,
   repoRoot,
   parseLedger,
   normalizeBaseEntries,
 }: CompareLedgerMembershipOptions): CompareLedgerMembershipResult => {
-  const resolved = Bun.spawnSync(
-    [
-      "git",
-      "rev-parse",
-      "--verify",
-      "--quiet",
-      "--end-of-options",
-      `${baseRef}^{commit}`,
-    ],
-    { cwd: repoRoot, env: ledgerGitEnv(), stderr: "pipe" },
-  );
-  if (resolved.exitCode !== 0) {
+  const tip = git.commitOf(baseRef);
+  if (tip === undefined) {
     return { type: "unresolved-base" };
   }
-  const tip = resolved.stdout.toString().trim();
   // A branch answers only for what it adds on top of its fork point: an entry
   // the base removed after the fork is the base's shrink, not growth here; the
   // merge group contains the base, so it checks the merged ledger against the
   // tip. The tip still counts, so an entry the base itself added since is
   // never reported against the branch. A commit the base contains is its own
   // fork point, so only edits on top of it count. Unrelated history panics.
-  const commits = [
-    ...new Set([ledgerMergeBase({ repoRoot, baseRef: tip }), tip]),
-  ];
+  const commits = [...new Set([git.mergeBaseWith(tip), tip])];
   const known = commits.flatMap((commit) => {
     const entries = readBaseLedger({
       baseRef: commit,
@@ -293,6 +337,8 @@ type RunLedgerMembershipGuardOptions = {
   args?: readonly string[];
   log?: (message: string) => void;
   error?: (message: string) => void;
+  /** Shared by the ledgers of one run. */
+  git?: LedgerGit;
   reviewedEntryAdmission?:
     | {
         type: "reasoned";
@@ -317,6 +363,7 @@ export const runLedgerMembershipGuard = ({
   args = process.argv.slice(2),
   log = console.log,
   error = console.error,
+  git = createLedgerGit(repoRoot),
   reviewedEntryAdmission,
 }: RunLedgerMembershipGuardOptions): number => {
   if (args[0] === "--self-test") {
@@ -336,12 +383,18 @@ export const runLedgerMembershipGuard = ({
   const comparison = compareLedgerMembership({
     baseRef,
     current,
+    git,
     ledgerRel,
     repoRoot,
     parseLedger,
     normalizeBaseEntries:
       normalizeBaseEntries ??
-      ((options) => relocateLedgerEntries({ ...options, repoRoot })),
+      ((options) =>
+        relocateLedgerEntries({
+          ...options,
+          repoRoot,
+          movesSince: git.movesSince,
+        })),
   });
   if (comparison.type === "unresolved-base") {
     error(

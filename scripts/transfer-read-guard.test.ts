@@ -851,31 +851,20 @@ test("an unjudged read can be judged or removed, never added", () => {
   ).toHaveLength(1);
 });
 
-test("a listed read's class, reason and file must agree", () => {
-  const errors = (row: object, source = "") =>
-    classificationErrors({
-      entries: parseTransferBaseline(
-        JSON.stringify([{ ...listed, ...row }]),
-        "fixture",
-      ),
-      sourceOf: () => source,
-    });
+test("a listed read's class and reason must agree", () => {
+  const errors = (row: object) =>
+    classificationErrors(
+      parseTransferBaseline(JSON.stringify([{ ...listed, ...row }]), "fixture"),
+    );
   const safe = { class: "safe-by-cap", reason: "Capped in create.ts:12." };
   const partial = { class: "partial-shown", reason: "The heading says so." };
-  const download = 'const config = { contentDelivery: { type: "audited" } };';
 
   expect(errors(safe)).toEqual([]);
-  expect(errors(safe, download)).toEqual([]);
   expect(errors(partial)).toEqual([]);
   expect(errors({ class: "unjudged", reason: STOCK_REASON })).toEqual([]);
 
   expect(errors({ ...safe, reason: STOCK_REASON })).not.toEqual([]);
   expect(errors({ ...safe, reason: "It is small." })).not.toEqual([]);
-  expect(errors(partial, download)).not.toEqual([]);
-  expect(
-    errors({ class: "unjudged", reason: STOCK_REASON }, download),
-  ).not.toEqual([]);
-  expect(errors({ reason: STOCK_REASON }, download)).not.toEqual([]);
   expect(errors({ ...safe, kind: "numeric-timeout" })).not.toEqual([]);
   expect(() => errors({ class: "wrong", reason: "It drops rows." })).toThrow(
     "must contain reasoned",
@@ -892,13 +881,12 @@ test("a read that may leave rows out is listed with what becomes of the rest", (
     ).toEqual(["partial-read"]);
   }
   const errors = (row: object) =>
-    classificationErrors({
-      entries: parseTransferBaseline(
+    classificationErrors(
+      parseTransferBaseline(
         JSON.stringify([{ ...listed, kind: "partial-read", ...row }]),
         "fixture",
       ),
-      sourceOf: () => "",
-    });
+    );
   expect(
     errors({ class: "leading", reason: "The newest three are shown." }),
   ).toEqual([]);
@@ -914,8 +902,15 @@ test("a read that may leave rows out is listed with what becomes of the rest", (
 const LEDES_ROUTE = "apps/api/src/handlers/time-entries/ledes/export.ts";
 const LEDES_QUERY = "apps/api/src/handlers/time-entries/export-query.ts";
 
+const COMPLETE_READ_IMPORTS = `import { boundedAll } from "@/api/lib/db/bounded-all";
+       import { readAllPages } from "@/api/lib/db/read-all-pages";`;
+
 /** An export whose handler reads through a helper of another file. */
-const exportReadsOf = (readBody: string, config = "{}") => {
+const exportReadsOf = (
+  readBody: string,
+  imports = COMPLETE_READ_IMPORTS,
+  config = "{}",
+) => {
   const sources = new Map([
     [
       LEDES_ROUTE,
@@ -925,7 +920,8 @@ const exportReadsOf = (readBody: string, config = "{}") => {
     ],
     [
       LEDES_QUERY,
-      `const unrelated = (tx) => tx.select().from(other).limit(CAP);
+      `${imports}
+       const unrelated = (tx) => tx.select().from(other).limit(CAP);
        export const readEntries = async (tx) => ${readBody};`,
     ],
   ]);
@@ -967,10 +963,157 @@ test("an export is followed into the reads its file is made of", () => {
     `await readAllPages({ tx, pageAfter: () => ${selected} })`,
     `await boundedAll({ max: CAP, query: (limit) => ${selected}.limit(limit) })`,
     `await ${selected}.limit(1)`,
-    `await ${selected}.limit(ids.length)`,
+    `await ${selected}.where(inArray(timeEntries.id, ids)).limit(ids.length)`,
+    `await ${selected}.where(inArray(timeEntries.id, [...ids])).limit(ids.size + 1)`,
+    `await tx.query.timeEntries.findMany({ where: { id: { in: ids } }, limit: ids.length })`,
+    "await tx.execute(sql`SELECT 1 FROM time_entries LIMIT 1`)",
   ]) {
     expect(exportReadsOf(complete)).toEqual([]);
   }
+});
+
+test("a limit is followed under any name and in any form", () => {
+  const selected = "tx.select().from(timeEntries).orderBy(timeEntries.id)";
+  expect(
+    exportReadsOf(
+      `await loadRows(${selected}, CAP)`,
+      'import { readCapped as loadRows } from "@/api/lib/db/read-bounded";',
+    ).map(({ read }) => read),
+  ).toEqual(["readCapped"]);
+  // A namesake proves nothing.
+  expect(
+    exportReadsOf(
+      `await boundedAll({ query: () => ${selected}.limit(CAP) })`,
+      "const boundedAll = async ({ query }) => await query();",
+    ),
+  ).toHaveLength(1);
+
+  for (const partial of [
+    // The owner's limit is handed over and not used.
+    `await boundedAll({ max: 1000, query: (limit) => ${selected}.limit(100) })`,
+    // As many rows as some other list has.
+    `await ${selected}.limit(others.length)`,
+    `await ${selected}.limit(1 + 1 + 1)`,
+    "await tx.query.timeEntries.findMany(options)",
+    "await tx.execute(sql`SELECT 1 FROM time_entries LIMIT 500`)",
+    `await tx.execute(sql\`SELECT 1 FROM time_entries LIMIT \${CAP}\`)`,
+    "await tx.execute(sql`SELECT 1 FROM time_entries FETCH FIRST 500 ROWS ONLY`)",
+  ]) {
+    expect(exportReadsOf(partial)).toHaveLength(1);
+  }
+});
+
+test("an export is followed through every way a helper can be imported", () => {
+  const read = "tx.select().from(timeEntries).limit(CAP)";
+  const helper = "apps/api/src/lib/rows.ts";
+  const readsWith = (
+    imported: string,
+    call: string,
+    files: Record<string, string>,
+  ) => {
+    const sources = new Map([
+      [
+        LEDES_ROUTE,
+        `${imported}
+         export default createSafeHandler({}, async ({ tx }) => render(await ${call}));`,
+      ],
+      ...Object.entries(files),
+    ]);
+    return findExportReads({
+      files: [...sources.keys()],
+      read: (path) => sources.get(path),
+    });
+  };
+  const direct = `export const readRows = (tx) => ${read};`;
+  const named = 'import { readRows } from "@/api/lib/rows";';
+  for (const [imported, call, files] of [
+    [
+      'import * as rows from "@/api/lib/rows";',
+      "rows.readRows(tx)",
+      { [helper]: direct },
+    ],
+    [
+      'import { readRows } from "@/api/lib/rows.ts";',
+      "readRows(tx)",
+      { [helper]: direct },
+    ],
+    [
+      named,
+      "readRows(tx)",
+      {
+        [helper]: `const local = (tx) => ${read}; export { local as readRows };`,
+      },
+    ],
+    [
+      named,
+      "readRows(tx)",
+      {
+        [helper]: 'export { inner as readRows } from "./inner";',
+        "apps/api/src/lib/inner.ts": `export const inner = (tx) => ${read};`,
+      },
+    ],
+    [
+      named,
+      "readRows(tx)",
+      {
+        [helper]: 'export * from "./inner";',
+        "apps/api/src/lib/inner.ts": direct,
+      },
+    ],
+    [named, "readRows(tx)", { "apps/api/src/lib/rows/index.ts": direct }],
+    [
+      'import { Rows } from "@/api/lib/rows";',
+      "new Rows(tx).all()",
+      { [helper]: `export class Rows { all() { return ${read}; } }` },
+    ],
+  ] as const) {
+    expect(readsWith(imported, call, files)).toHaveLength(1);
+  }
+});
+
+test("a property or type that shares a helper's name is not a call to it", () => {
+  const sources = new Map([
+    [
+      LEDES_ROUTE,
+      `const rows = (tx) => tx.select().from(timeEntries).limit(CAP);
+       export const other = 1;`,
+    ],
+    [
+      "apps/api/src/handlers/documents/open.ts",
+      `import { limited } from "@/api/lib/rows";
+       const config = { contentDelivery: { reason: "", type: "audited" } };
+       export default createSafeHandler(config, async ({ tx }) => ({ limited: tx.limited }));`,
+    ],
+    [
+      "apps/api/src/lib/rows.ts",
+      "export const limited = (tx) => tx.select().from(timeEntries).limit(CAP);",
+    ],
+  ]);
+  expect(
+    findExportReads({
+      files: [...sources.keys()],
+      read: (path) => sources.get(path),
+    }),
+  ).toEqual([]);
+});
+
+test("only reads seen since the scope grew wait for their lines to change", () => {
+  const widened = (path: string, body: string) =>
+    findTransferReads(path, `const list = async () => await ${body};`).map(
+      (found) => found.widened,
+    );
+  const limited = "tx.select().from(rows).limit(CAP)";
+  expect(widened("apps/api/src/lib/rows.ts", limited)).toEqual([false]);
+  expect(widened("apps/api/src/mcp/rows.ts", limited)).toEqual([true]);
+  expect(
+    widened(
+      "apps/api/src/lib/rows.ts",
+      "tx.query.rows.findMany({ limit: CAP })",
+    ),
+  ).toEqual([true]);
+  expect(widened("apps/api/src/lib/rows.ts", "readCapped(query, CAP)")).toEqual(
+    [true],
+  );
 });
 
 test("an export's limited read needs a waiver, and a waiver needs its read", () => {
@@ -988,12 +1131,13 @@ test("an export's limited read needs a waiver, and a waiver needs its read", () 
 });
 
 test("only the complete reads prove a set complete", () => {
-  const source = "if (isCompleteWithin(rows, CAP)) { return rows; }";
+  const source = "if (isCompleteWithin(rows, CAP)) { rows; }";
   expect(
     completeRowsProofErrors(
       new Map([
         ["apps/api/src/lib/db/bounded-all.ts", source],
         [LEDES_ROUTE, source],
+        [LEDES_QUERY, "/** See isCompleteWithin. */ export const rows = [];"],
       ]),
     ),
   ).toHaveLength(1);
