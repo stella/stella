@@ -141,7 +141,10 @@ const sendMessage = createSendMessage({
   localRunRuntime: { control, runBell: createLocalRunBell() },
   // What the run's own MCP session lists is covered by
   // local-run-skills.integration.test.ts; here the run is a stub.
-  loadLocalRunSkillTools: async () => await Promise.resolve(Result.ok([])),
+  loadLocalRunMcpTools: async () =>
+    await Promise.resolve(
+      Result.ok({ skillTools: [], stellaTools: new Set<string>() }),
+    ),
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
   streamResponse: streamChatMock,
   uploadMessageFiles: uploadMessageFilesWithRollback,

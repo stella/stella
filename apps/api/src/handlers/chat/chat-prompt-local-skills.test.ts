@@ -30,6 +30,7 @@ const localTarget = (
   webSearch: "unasked",
   stellaWrites: "asks",
   skillTools,
+  stellaTools: new Set(),
 });
 
 const builtInTool: LocalRunSkillTool = {

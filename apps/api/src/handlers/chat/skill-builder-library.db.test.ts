@@ -164,18 +164,21 @@ const builderTurn = async ({ organizationId, userId, workspaceId }: Author) => {
       safeDb,
       skillBindingScope: NO_SKILL_BINDING_SCOPE,
       threadId,
-      toolAvailability: {
-        documentReview: false,
-        docxEditMode: null,
-        folioAgentDocTools: false,
-        library: libraryToolsOffered({
-          libraryReadable,
-          memberRole,
-          toolScope: undefined,
-        }),
-        subagents: true,
-        templateAuthoring: false,
-        webResearch: false,
+      promptTarget: {
+        type: "cloud",
+        tools: {
+          documentReview: false,
+          docxEditMode: null,
+          folioAgentDocTools: false,
+          library: libraryToolsOffered({
+            libraryReadable,
+            memberRole,
+            toolScope: undefined,
+          }),
+          subagents: true,
+          templateAuthoring: false,
+          webResearch: false,
+        },
       },
       userContext: undefined,
       userId,

@@ -61,10 +61,7 @@ import {
 } from "@/api/handlers/chat/answer-again";
 import type { AnswerAgain } from "@/api/handlers/chat/answer-again";
 import { createTurnAnswerQuoteChecker } from "@/api/handlers/chat/answer-quote-checks";
-import {
-  bindActiveFile,
-  docxEditPromptMode,
-} from "@/api/handlers/chat/bind-active-file";
+import { bindActiveFile } from "@/api/handlers/chat/bind-active-file";
 import type { TurnBrowserExtension } from "@/api/handlers/chat/browser-extension-capability";
 import { loadBrowserSiteGrants } from "@/api/handlers/chat/browser-site-grants/load";
 import {
@@ -99,10 +96,8 @@ import {
   buildChatPromptCacheKey,
   buildChatSystemPromptParts,
   chatVolatilePromptSection,
-  CLOUD_PROMPT_TARGET,
   extendChatUntrustedPromptSuffix,
   extractTitle,
-  RUN_DOCUMENT_REVIEW_TOOL,
 } from "@/api/handlers/chat/chat-prompt";
 import type {
   ChatPromptTarget,
@@ -201,10 +196,7 @@ import {
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
 } from "@/api/handlers/chat/local-run-plan";
-import {
-  loadLocalRunSkillTools,
-  type LocalRunSkillTool,
-} from "@/api/handlers/chat/local-run-skills";
+import { loadLocalRunMcpTools } from "@/api/handlers/chat/local-run-skills";
 import { isExternalMcpToolPart } from "@/api/handlers/chat/mcp-tool-parts";
 import {
   attachMentionedEntityContext,
@@ -279,9 +271,6 @@ import {
   type StoredChatToolGrant,
 } from "@/api/handlers/chat/tools/chat-tool-grants";
 import {
-  areSubagentToolsRegistered,
-  areTemplateAuthoringToolsRegistered,
-  areWebResearchToolsRegistered,
   getChatTools,
   getChatValidationTools,
   resolveRegisteredDocxEditMode,
@@ -297,10 +286,7 @@ import type {
   LoadedExternalMcpConnector,
   LoadedExternalMcpTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
-import {
-  libraryToolsOffered,
-  readableOpenLibraryEdition,
-} from "@/api/handlers/chat/tools/library-tools";
+import { readableOpenLibraryEdition } from "@/api/handlers/chat/tools/library-tools";
 import {
   PAST_CHAT_SCOPE_TYPE,
   resolvePastChatScope,
@@ -319,12 +305,7 @@ import {
   chatToolNamesForSkills,
 } from "@/api/handlers/chat/tools/skill-tool-availability";
 import { scopedExternalConnectors } from "@/api/handlers/chat/tools/source-scope";
-import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/spawn-subagents-tool";
-import {
-  type ChatToolScope,
-  restrictChatToolsToScope,
-  scopeAllowsTool,
-} from "@/api/handlers/chat/tools/tool-scope";
+import { restrictChatToolsToScope } from "@/api/handlers/chat/tools/tool-scope";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
 import {
@@ -332,6 +313,7 @@ import {
   decideChatTurnPlace,
 } from "@/api/handlers/chat/turn-place";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
+import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availability";
 import {
   chatConsultParticipants,
   chatStreamPlaceOf,
@@ -492,30 +474,6 @@ const assertDevModelOverride = (
           message: "Dev model overrides are only available locally.",
         }),
       );
-
-type SubagentToolsAvailableForTurnOptions = {
-  /** The turn's active skill, resolved from the same request the streaming
-   *  tool set is built from, so the prompt flag and the tool agree. */
-  activeSkillContext: ActiveChatSkillContext | null;
-  toolScope: ChatToolScope | undefined;
-};
-
-/**
- * Whether the delegation tool is offered on this turn: only at the top level,
- * only when the turn's scope (if any) allows `spawn_subagents`, and only when
- * the active skill (if any) does not exclude it. Kept as a top-level helper so
- * the streaming handler stays within its cognitive-complexity budget.
- */
-export const areSubagentToolsAvailableForTurn = ({
-  activeSkillContext,
-  toolScope,
-}: SubagentToolsAvailableForTurnOptions): boolean =>
-  areSubagentToolsRegistered({
-    delegationDepth: 0,
-    excludedChatTools: activeSkillContext?.excludedChatTools,
-  }) &&
-  (toolScope === undefined ||
-    scopeAllowsTool(toolScope, SPAWN_SUBAGENTS_TOOL_NAME));
 
 const normalizeOptionalArray = <T>(value: T[] | undefined): T[] => {
   if (value === undefined) {
@@ -2715,8 +2673,8 @@ export type SendMessageDependencies = {
    * to this process's own.
    */
   localRunRuntime?: ResolveChatLocalRunOptions["runtime"];
-  /** The skill tools a run on the member's computer is served over MCP. */
-  loadLocalRunSkillTools?: typeof loadLocalRunSkillTools;
+  /** The tools a run on the member's computer is served over MCP. */
+  loadLocalRunMcpTools?: typeof loadLocalRunMcpTools;
   /**
    * Rebuilds live authority when a delayed registry tool runs. Defaults to
    * fresh credential-boundary membership, matter, and database scopes.
@@ -2784,51 +2742,50 @@ const currentExecutionContextReader = (dependencies: SendMessageDependencies) =>
   dependencies.resolveCurrentExecutionContext ??
   resolveCredentialMemberExecutionContext;
 
-/**
- * A coding agent on the member's computer answers with its own tools, so its
- * prompt names none of stella's cloud tools or settings, and says how its web
- * search and stella's write tools run at the turn's permission level. A turn
- * bound for a computer runs there or is refused, so the run target alone decides.
- */
-const turnPromptTarget = (
-  runTarget: ChatRunTarget | undefined,
-  skillTools: readonly LocalRunSkillTool[],
-): ChatPromptTarget =>
-  runTarget === undefined || runTarget.kind === CHAT_RUN_TARGET_KIND.cloud
-    ? CLOUD_PROMPT_TARGET
-    : {
-        type: "local_run",
-        webSearch:
-          CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS[runTarget.harness][
-            runTarget.approvals
-          ],
-        stellaWrites:
-          CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS[runTarget.harness][
-            runTarget.approvals
-          ],
-        skillTools,
-      };
+type LoadTurnPromptTargetOptions = Parameters<
+  typeof loadLocalRunMcpTools
+>[0] & {
+  /** The chat tools a turn on stella's models registers. */
+  cloudTools: () => ChatToolAvailability;
+  loadMcpTools: typeof loadLocalRunMcpTools;
+  runTarget: ChatRunTarget | undefined;
+};
 
 /**
- * The turn's prompt target. A run on the member's computer lists the skill
- * tools its own MCP session will be served, read the way that session reads
- * them.
+ * Where the turn runs and the tools that place has. A coding agent on the
+ * member's computer answers with its own tools and the ones its own MCP
+ * session will be served, read the way that session reads them, so its prompt
+ * names none of stella's cloud tools or settings, and says how its web search
+ * and stella's write tools run at the turn's permission level. A turn bound
+ * for a computer runs there or is refused, so the run target alone decides.
  */
 const loadTurnPromptTarget = async ({
-  loadSkillTools,
-  localRun,
+  cloudTools,
+  loadMcpTools,
   runTarget,
   ...run
-}: Parameters<typeof loadLocalRunSkillTools>[0] & {
-  loadSkillTools: typeof loadLocalRunSkillTools;
-  localRun: LocalChatRun | undefined;
-  runTarget: ChatRunTarget | undefined;
-}): Promise<Result<ChatPromptTarget, HandlerError<500>>> => {
-  if (localRun === undefined) {
-    return Result.ok(turnPromptTarget(runTarget, []));
+}: LoadTurnPromptTargetOptions): Promise<
+  Result<ChatPromptTarget, HandlerError<500>>
+> => {
+  if (
+    runTarget === undefined ||
+    runTarget.kind === CHAT_RUN_TARGET_KIND.cloud
+  ) {
+    return Result.ok({ type: "cloud", tools: cloudTools() });
   }
-  const skillTools = await loadSkillTools(run);
-  return skillTools.map((tools) => turnPromptTarget(runTarget, tools));
+  const served = await loadMcpTools(run);
+  return served.map((tools) => ({
+    type: "local_run",
+    ...tools,
+    webSearch:
+      CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS[runTarget.harness][
+        runTarget.approvals
+      ],
+    stellaWrites:
+      CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS[runTarget.harness][
+        runTarget.approvals
+      ],
+  }));
 };
 
 /** A turn on the computer gets its files, unless a raw copy would defeat anonymization. */
@@ -3713,16 +3670,6 @@ export const createSendMessage = (
           );
         }
 
-        const registeredDocxEditMode = resolveRegisteredDocxEditMode({
-          activeFile: boundActiveFile,
-          editApplyMode,
-          hasActiveDocxEditClient,
-          memberRole,
-          recordAuditEventAvailable: true,
-          requestWorkspaceId: workspaceId,
-          toolWorkspaceIds,
-          workspaceStatusById,
-        });
         // A turn the server started (from the member's queue, or after a
         // usage limit reset) says so on every event its tools record.
         const chatAuditSource = chatTurnAuditSource(session.serverStartedTurn);
@@ -3866,20 +3813,26 @@ export const createSendMessage = (
           });
           return skillToolNames;
         };
-        const promptTarget = await loadTurnPromptTarget({
-          loadSkillTools:
-            dependencies.loadLocalRunSkillTools ?? loadLocalRunSkillTools,
-          localRun,
+        const promptTargetResult = await loadTurnPromptTarget({
+          cloudTools: () =>
+            cloudToolAvailability({
+              activeSkillContext: validationActiveSkillContext,
+              context: { ...chatToolContext, toolScope: body.toolScope },
+              offeredToolNames: offeredToolNamesForSkills,
+            }),
+          loadMcpTools:
+            dependencies.loadLocalRunMcpTools ?? loadLocalRunMcpTools,
           organizationId: session.activeOrganizationId,
           runId: body.runId,
           runTarget: body.runTarget,
           userId: user.id,
           workspaceIds: toolWorkspaceIds,
         });
-        if (Result.isError(promptTarget)) {
+        if (Result.isError(promptTargetResult)) {
           await lifecycle.failCurrentTurn("internal", true);
-          return Result.err(promptTarget.error);
+          return Result.err(promptTargetResult.error);
         }
+        const promptTarget = promptTargetResult.value;
         const chatContextResult = await prepareChatContext({
           caseLawDb: dependencies.caseLawDb,
           legislationDb: dependencies.legislationDb,
@@ -3887,13 +3840,16 @@ export const createSendMessage = (
           readsLocalConsultAttachments:
             hasLocalConsultTargets(body.consult) &&
             body.sendMode !== CHAT_SEND_MODE.anonymized,
-          promptTarget: promptTarget.value,
+          promptTarget,
           recordAuditEvent,
           featureAccessSnapshot,
           activeDecision: body.activeDecision,
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
-          activeFile: boundActiveFile,
+          // The binding of an automatic edit is the cloud chat's: a run on the
+          // computer cannot edit the open file, so it reads the file as sent.
+          activeFile:
+            promptTarget.type === "local_run" ? activeFile : boundActiveFile,
           activeLibraryEdition: readableOpenLibraryEdition({
             activeLibraryEdition: body.activeLibraryEdition,
             memberRole,
@@ -3907,7 +3863,10 @@ export const createSendMessage = (
           hasReachableMatter: toolWorkspaceIds.length > 0,
           messageWindow: messagesForContext.messages,
           organizationId: session.activeOrganizationId,
-          offeredToolNamesForSkills,
+          offeredToolNamesForSkills: () =>
+            promptTarget.type === "local_run"
+              ? promptTarget.stellaTools
+              : offeredToolNamesForSkills(),
           safeDb,
           sendMode: body.sendMode,
           sentMessageId:
@@ -3916,34 +3875,6 @@ export const createSendMessage = (
               ? parsedMessage.message.id
               : undefined,
           threadId: thread.data.id,
-          toolAvailability: {
-            docxEditMode: docxEditPromptMode(
-              boundActiveFile,
-              registeredDocxEditMode,
-            ),
-            templateAuthoring: areTemplateAuthoringToolsRegistered(memberRole),
-            // Only an open editable DOCX has prompt text that names the tool,
-            // and the MCP surface a local run gets does not serve it.
-            documentReview:
-              promptTarget.value.type === "cloud" &&
-              boundActiveFile?.supportsDocxEdits === true &&
-              offeredToolNamesForSkills().has(RUN_DOCUMENT_REVIEW_TOOL),
-            webResearch: areWebResearchToolsRegistered({
-              webSearchEnabled: thread.data.webSearchEnabled,
-              webSearchProviders,
-              disabledNativeToolSlugs,
-            }),
-            folioAgentDocTools: hasActiveDocxFileClient,
-            subagents: areSubagentToolsAvailableForTurn({
-              activeSkillContext: validationActiveSkillContext,
-              toolScope: body.toolScope,
-            }),
-            library: libraryToolsOffered({
-              libraryReadable,
-              memberRole,
-              toolScope: body.toolScope,
-            }),
-          },
           browserExtension: turnBrowserExtension,
           userContext: body.userContext,
           userId: user.id,
@@ -4116,7 +4047,7 @@ export const createSendMessage = (
             load: async () =>
               loadRequestedSkillsPrompt({
                 activeSkillContext: chatContext.activeSkillContext,
-                promptTarget: promptTarget.value,
+                promptTarget,
                 bindingScope: chatContext.skillBindingScope,
                 catalog: chatContext.skillMetadata,
                 messages: chatContext.hydratedMessages,
@@ -4603,7 +4534,6 @@ type PrepareChatContextProps = {
   sendMode: ChatSendMode;
   sentMessageId: string | undefined;
   threadId: SafeId<"chatThread">;
-  toolAvailability: ChatToolAvailability;
   browserExtension: TurnBrowserExtension;
   userContext: IncomingUserContext | undefined;
   userId: SafeId<"user">;
@@ -4713,7 +4643,6 @@ const prepareChatContext = async ({
   sendMode,
   sentMessageId,
   threadId,
-  toolAvailability,
   browserExtension,
   userContext,
   userId,
@@ -4763,7 +4692,6 @@ const prepareChatContext = async ({
         requestedSkillNames: requestedSkillNames(messageWindow),
         skillBindingScope,
         threadId,
-        toolAvailability,
         promptTarget,
         browserExtension,
         userContext,

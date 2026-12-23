@@ -178,14 +178,17 @@ describe("browser extension line in the chat prompt", () => {
         threadId: toSafeId<"chatThread">(
           "00000000-0000-4000-8000-000000000b02",
         ),
-        toolAvailability: {
-          docxEditMode: null,
-          templateAuthoring: false,
-          documentReview: false,
-          webResearch: false,
-          folioAgentDocTools: false,
-          library: false,
-          subagents: false,
+        promptTarget: {
+          type: "cloud",
+          tools: {
+            docxEditMode: null,
+            templateAuthoring: false,
+            documentReview: false,
+            webResearch: false,
+            folioAgentDocTools: false,
+            library: false,
+            subagents: false,
+          },
         },
         userContext: undefined,
         workspaceId: null,
@@ -1085,7 +1088,7 @@ describe("chat prompt builders", () => {
       subagents: false,
     } as const;
     const cloud = buildGlobalPromptParts({
-      toolAvailability,
+      promptTarget: { type: "cloud", tools: toolAvailability },
       userContext: null,
     }).fullPrompt;
     const local = buildGlobalPromptParts({
@@ -1094,8 +1097,8 @@ describe("chat prompt builders", () => {
         webSearch: "unasked",
         stellaWrites: "asks",
         skillTools: [],
+        stellaTools: new Set(),
       },
-      toolAvailability,
       userContext: null,
     }).fullPrompt;
 
@@ -1121,7 +1124,7 @@ describe("chat prompt builders", () => {
       subagents: true,
     } as const;
     const cloud = buildGlobalPromptParts({
-      toolAvailability: noWeb,
+      promptTarget: { type: "cloud", tools: noWeb },
       userContext: null,
     }).fullPrompt;
     const local = buildGlobalPromptParts({
@@ -1130,8 +1133,8 @@ describe("chat prompt builders", () => {
         webSearch: "unasked",
         stellaWrites: "asks",
         skillTools: [],
+        stellaTools: new Set(),
       },
-      toolAvailability: noWeb,
       userContext: null,
     }).fullPrompt;
     // The cloud turn is told about the chat's switch and its own tools.
@@ -1176,6 +1179,7 @@ describe("chat prompt builders", () => {
           webSearch,
           stellaWrites: "unasked",
           skillTools: [],
+          stellaTools: new Set(),
         },
         userContext: null,
       }).fullPrompt;
@@ -1208,6 +1212,7 @@ describe("chat prompt builders", () => {
           webSearch: "unasked",
           stellaWrites,
           skillTools: [],
+          stellaTools: new Set(),
         },
         userContext: null,
       }).fullPrompt;
@@ -1226,6 +1231,7 @@ describe("chat prompt builders", () => {
       webSearch: "asks",
       stellaWrites: "asks",
       skillTools: [],
+      stellaTools: new Set<string>(),
     } as const;
     const refRegistry = createChatRefRegistry();
     const workspace = {
@@ -1795,10 +1801,13 @@ describe("chat prompt builders", () => {
       },
       entityExists: true,
       refRegistry,
-      toolAvailability: {
-        ...FULL_TOOL_AVAILABILITY,
-        folioAgentDocTools: false,
-        library: false,
+      promptTarget: {
+        type: "cloud",
+        tools: {
+          ...FULL_TOOL_AVAILABILITY,
+          folioAgentDocTools: false,
+          library: false,
+        },
       },
       workspaceId: WORKSPACE_ID,
     });
@@ -1807,11 +1816,8 @@ describe("chat prompt builders", () => {
     // combined `hasActiveDocxEditClient` flag, not this narrower one.
     expect(prompt).toContain("suggest_changes");
     expect(prompt).not.toContain("`read_document`");
-    // `describeSuggestChangesCapabilities`'s operation summaries mention
-    // `find_text` unconditionally as part of the `replaceRange` /
-    // `commentOnRange` descriptions, so only the folioAgentDocTools-gated
-    // "LIVE DOCUMENT LOOKUPS" section (which points the model AT the
-    // `find_text` tool) is actually absent here.
+    // Nor the operations that need a range `find_text` returns.
+    expect(prompt).not.toContain("find_text");
     expect(prompt).not.toContain("LIVE DOCUMENT LOOKUPS");
   });
 
@@ -1827,9 +1833,12 @@ describe("chat prompt builders", () => {
       },
       entityExists: true,
       refRegistry: createChatRefRegistry(),
-      toolAvailability: {
-        ...FULL_TOOL_AVAILABILITY,
-        docxEditMode: "auto",
+      promptTarget: {
+        type: "cloud",
+        tools: {
+          ...FULL_TOOL_AVAILABILITY,
+          docxEditMode: "auto",
+        },
       },
       workspaceId: WORKSPACE_ID,
     });
@@ -1850,9 +1859,12 @@ describe("chat prompt builders", () => {
       },
       entityExists: true,
       refRegistry: createChatRefRegistry(),
-      toolAvailability: {
-        ...FULL_TOOL_AVAILABILITY,
-        docxEditMode: "edit-session-open",
+      promptTarget: {
+        type: "cloud",
+        tools: {
+          ...FULL_TOOL_AVAILABILITY,
+          docxEditMode: "edit-session-open",
+        },
       },
       workspaceId: WORKSPACE_ID,
     });
@@ -1873,9 +1885,12 @@ describe("chat prompt builders", () => {
       },
       entityExists: true,
       refRegistry: createChatRefRegistry(),
-      toolAvailability: {
-        ...FULL_TOOL_AVAILABILITY,
-        docxEditMode: null,
+      promptTarget: {
+        type: "cloud",
+        tools: {
+          ...FULL_TOOL_AVAILABILITY,
+          docxEditMode: null,
+        },
       },
       workspaceId: WORKSPACE_ID,
     });
@@ -1890,7 +1905,7 @@ describe("chat prompt builders", () => {
         templateId: toSafeId<"template">("tpl_test"),
         fileName: "Plna moc.docx",
       },
-      FULL_TOOL_AVAILABILITY,
+      { type: "cloud", tools: FULL_TOOL_AVAILABILITY },
     );
 
     expect(prompt).toContain("ACTIVE TEMPLATE");
@@ -1912,7 +1927,7 @@ describe("chat prompt builders", () => {
           ],
         },
       },
-      FULL_TOOL_AVAILABILITY,
+      { type: "cloud", tools: FULL_TOOL_AVAILABILITY },
     );
 
     expect(prompt).toContain("ACTIVE UNSAVED DRAFT");
@@ -1979,7 +1994,7 @@ describe("chat prompt builders", () => {
           ],
         },
       },
-      FULL_TOOL_AVAILABILITY,
+      { type: "cloud", tools: FULL_TOOL_AVAILABILITY },
     );
 
     expect(prompt).toContain("suggest_changes");
@@ -2011,13 +2026,12 @@ describe("chat prompt builders", () => {
         },
       },
       {
-        docxEditMode: "manual",
-        templateAuthoring: false,
-        documentReview: false,
-        webResearch: true,
-        folioAgentDocTools: true,
-        library: false,
-        subagents: false,
+        type: "cloud",
+        tools: {
+          ...FULL_TOOL_AVAILABILITY,
+          documentReview: false,
+          templateAuthoring: false,
+        },
       },
     );
 
@@ -2108,24 +2122,24 @@ describe("system prompt tool-reference guard", () => {
           blocks: [{ id: "b-1", kind: "paragraph", text: "Guard block" }],
         },
       },
-      toolAvailability,
+      { type: "cloud", tools: toolAvailability },
     );
     return [
       buildGlobalPrompt({
         skillMetadata: SKILL_METADATA,
-        toolAvailability,
+        promptTarget: { type: "cloud", tools: toolAvailability },
         userContext: null,
       }),
       buildGlobalPrompt({
         skillMetadata: [],
-        toolAvailability,
+        promptTarget: { type: "cloud", tools: toolAvailability },
         userContext: null,
       }),
       `${buildWorkspacePromptText({
         entityCount: 3,
         refRegistry,
         skillMetadata: SKILL_METADATA,
-        toolAvailability,
+        promptTarget: { type: "cloud", tools: toolAvailability },
         userContext: null,
         workspaceId: WORKSPACE_ID,
         workspaceName: "Matter Alpha",
@@ -2237,7 +2251,10 @@ describe("system prompt tool-reference guard", () => {
           activeFile: DOCX_FILE,
           entityExists: true,
           refRegistry,
-          toolAvailability: { ...FULL_TOOL_AVAILABILITY, docxEditMode },
+          promptTarget: {
+            type: "cloud",
+            tools: { ...FULL_TOOL_AVAILABILITY, docxEditMode },
+          },
           workspaceId: WORKSPACE_ID,
         }),
       ),
@@ -2303,7 +2320,7 @@ describe("system prompt tool-reference guard", () => {
       activeFile: DOCX_FILE,
       entityExists: true,
       refRegistry: createChatRefRegistry(),
-      toolAvailability: FULL_TOOL_AVAILABILITY,
+      promptTarget: { type: "cloud", tools: FULL_TOOL_AVAILABILITY },
       workspaceId: WORKSPACE_ID,
     });
     const forbidden = section
@@ -2359,7 +2376,10 @@ describe("system prompt tool-reference guard", () => {
           activeFile: DOCX_FILE,
           entityExists: true,
           refRegistry,
-          toolAvailability: { ...FULL_TOOL_AVAILABILITY, docxEditMode },
+          promptTarget: {
+            type: "cloud",
+            tools: { ...FULL_TOOL_AVAILABILITY, docxEditMode },
+          },
           workspaceId: WORKSPACE_ID,
         }),
       ),
@@ -2369,7 +2389,7 @@ describe("system prompt tool-reference guard", () => {
           fileName: "Guard template.docx",
           docxEditSnapshot: DOCX_FILE.docxEditSnapshot,
         },
-        FULL_TOOL_AVAILABILITY,
+        { type: "cloud", tools: FULL_TOOL_AVAILABILITY },
       ),
     ];
     for (const section of sections) {
@@ -2391,7 +2411,7 @@ describe("system prompt tool-reference guard", () => {
         activeFile: DOCX_FILE,
         entityExists: true,
         refRegistry,
-        toolAvailability,
+        promptTarget: { type: "cloud", tools: toolAvailability },
         workspaceId: WORKSPACE_ID,
       });
     for (const docxEditMode of ["manual", "auto"] as const) {
@@ -2410,7 +2430,7 @@ describe("system prompt tool-reference guard", () => {
           fileName: "Draft.docx",
           docxEditSnapshot: DOCX_FILE.docxEditSnapshot,
         },
-        FULL_TOOL_AVAILABILITY,
+        { type: "cloud", tools: FULL_TOOL_AVAILABILITY },
       ),
     ).not.toContain(RUN_DOCUMENT_REVIEW_TOOL);
   });

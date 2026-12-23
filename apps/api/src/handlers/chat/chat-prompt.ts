@@ -29,6 +29,10 @@ import {
   SKILL_REF_HREF_PREFIX,
   toChatDecisionPassageHref,
 } from "@stll/api-contract";
+import {
+  READ_SITE_NOTES_TOOL_NAME,
+  SAVE_SITE_NOTES_TOOL_NAME,
+} from "@stll/api-contract/browser-site-notes";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import {
   DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS,
@@ -127,7 +131,18 @@ import {
   NO_DECISION_PASSAGE_NUMBERS,
 } from "@/api/handlers/chat/decision-passage-numbers";
 import type { DecisionPassageNumbers } from "@/api/handlers/chat/decision-passage-numbers";
-import type { LocalRunSkillTool } from "@/api/handlers/chat/local-run-skills";
+import {
+  buildLocalRunActiveDraftPrompt,
+  buildLocalRunActiveFilePrompt,
+  buildLocalRunActiveTemplatePrompt,
+  buildLocalRunMatterScopeSection,
+  buildLocalRunWorkspaceSections,
+  LOCAL_RUN_MATTER_MENTIONS_RULE,
+} from "@/api/handlers/chat/local-run-prompt";
+import type {
+  LocalRunMcpTools,
+  LocalRunSkillTool,
+} from "@/api/handlers/chat/local-run-skills";
 import { buildMemoryPromptParts } from "@/api/handlers/chat/memory-context";
 import {
   CHAT_CODE_MODE_SYSTEM_PROMPT,
@@ -246,7 +261,6 @@ import {
 import { OBJECT_READ_TIMEOUT_MS, readS3ObjectBounded } from "@/api/lib/s3";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
 import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
-import type { McpToolName } from "@/api/mcp/static-tool-names";
 
 export type {
   ChatCacheStablePrefix,
@@ -646,24 +660,32 @@ const buildCoreRuleSections = ({
 ];
 
 /**
- * Where the turn's model runs: stella's cloud models with stella's own tools,
- * or a coding agent on the member's computer (Codex, Claude Code) with its
- * own tools and stella's tools over MCP.
+ * Where the turn's model runs, with the tools that place has: stella's cloud
+ * models with stella's own chat tools, or a coding agent on the member's
+ * computer (Codex, Claude Code) with its own tools and stella's tools over
+ * MCP. Each place carries its own tool set, so a section written for one can
+ * never be handed the other's.
  */
-export type ChatPromptTarget =
-  | { type: "cloud" }
-  | {
-      type: "local_run";
-      /** How the agent's own web search runs at the turn's permission level. */
-      webSearch: ChatLocalRunWebSearch;
-      /** How stella's write tools run at the turn's permission level. */
-      stellaWrites: ChatLocalRunStellaWrites;
-      /** The skill tools its stella MCP server serves it (`local-run-skills.ts`). */
-      skillTools: readonly LocalRunSkillTool[];
-    };
+export type ChatPromptTarget = CloudPromptTarget | LocalRunPromptTarget;
+
+type CloudPromptTarget = {
+  type: "cloud";
+  /** The chat tools the turn registers beside the ones every turn has. */
+  tools: ChatToolAvailability;
+};
+
+/** `LocalRunMcpTools`: what the run's stella MCP server serves it. */
+type LocalRunPromptTarget = LocalRunMcpTools & {
+  type: "local_run";
+  /** How the agent's own web search runs at the turn's permission level. */
+  webSearch: ChatLocalRunWebSearch;
+  /** How stella's write tools run at the turn's permission level. */
+  stellaWrites: ChatLocalRunStellaWrites;
+};
 
 export const CLOUD_PROMPT_TARGET = {
   type: "cloud",
+  tools: DEFAULT_CHAT_TOOL_AVAILABILITY,
 } as const satisfies ChatPromptTarget;
 
 const LOCAL_RUN_IDENTITY =
@@ -706,7 +728,7 @@ const buildLocalRunCoreRuleSections = ({
   webSearch,
   stellaWrites,
 }: Pick<
-  Extract<ChatPromptTarget, { type: "local_run" }>,
+  LocalRunPromptTarget,
   "webSearch" | "stellaWrites"
 >): readonly string[] => [
   LOCAL_RUN_IDENTITY,
@@ -720,7 +742,7 @@ const buildLocalRunCoreRuleSections = ({
   LOCAL_RUN_EXTERNAL_FACT_SOURCING,
   DOCX_REVIEW_TAGS_RULE,
   CITATIONS_RULE,
-  MATTER_MENTIONS_RULE,
+  LOCAL_RUN_MATTER_MENTIONS_RULE,
   DECISION_CITATIONS_RULE,
   PEOPLE_MENTIONS_RULE,
   LEGAL_REFERENCE_RULE,
@@ -1076,13 +1098,10 @@ type BuildChatSystemPromptProps = {
   skillBindingScope: SkillBindingScope;
   threadId: SafeId<"chatThread">;
   /**
-   * The conditionally-registered tools handed to the model this turn.
-   * Prompt text is gated on these flags so it never names a tool that
-   * is absent from the registered `ChatToolMap`.
+   * Where the turn runs and the tools that place has. Prompt text is gated on
+   * them, so it never names a tool the turn's model does not have.
    */
-  toolAvailability: ChatToolAvailability;
-  /** Cloud unless a coding agent on the member's computer answers the turn. */
-  promptTarget?: ChatPromptTarget | undefined;
+  promptTarget: ChatPromptTarget;
   userContext: IncomingUserContext | undefined;
   workspaceId: SafeId<"workspace"> | null;
   organizationId?: SafeId<"organization"> | undefined;
@@ -1272,11 +1291,11 @@ const resolveActiveFilePromptContext = async ({
 const buildOwnedActiveTemplateSection = async ({
   activeTemplate,
   organizationId,
+  promptTarget,
   safeDb,
-  toolAvailability,
 }: Pick<
   BuildChatSystemPromptProps,
-  "activeTemplate" | "organizationId" | "safeDb" | "toolAvailability"
+  "activeTemplate" | "organizationId" | "promptTarget" | "safeDb"
 >): Promise<Result<string, SafeDbError>> => {
   if (!activeTemplate || organizationId === undefined) {
     return Result.ok("");
@@ -1291,7 +1310,7 @@ const buildOwnedActiveTemplateSection = async ({
     }),
   );
   return template.map((owned) =>
-    owned ? buildActiveTemplatePrompt(activeTemplate, toolAvailability) : "",
+    owned ? buildActiveTemplatePrompt(activeTemplate, promptTarget) : "",
   );
 };
 
@@ -1357,17 +1376,17 @@ const buildActiveCorpusSections = async ({
 const buildStoredActiveFileSection = async ({
   activeFile,
   organizationId,
+  promptTarget,
   refRegistry,
   safeDb,
-  toolAvailability,
   workspaceId,
 }: Pick<
   BuildChatSystemPromptProps,
   | "activeFile"
   | "organizationId"
+  | "promptTarget"
   | "refRegistry"
   | "safeDb"
-  | "toolAvailability"
   | "workspaceId"
 >): Promise<Result<string, SafeDbError>> => {
   if (workspaceId === null || !activeFile) {
@@ -1387,8 +1406,8 @@ const buildStoredActiveFileSection = async ({
       ? buildActiveFileSection({
           activeFile: activeFilePromptContext.value,
           entityExists: true,
+          promptTarget,
           refRegistry,
-          toolAvailability,
           workspaceId,
         })
       : "",
@@ -1416,8 +1435,10 @@ const buildSiteNotesSection = async (
   },
 ): Promise<Result<string, SafeDbError>> => {
   const browses =
-    promptTarget.type === "local_run" ||
-    browserExtensionPolicy(browserExtension).toolOffered;
+    promptTarget.type === "local_run"
+      ? promptTarget.stellaTools.has(READ_SITE_NOTES_TOOL_NAME) &&
+        promptTarget.stellaTools.has(SAVE_SITE_NOTES_TOOL_NAME)
+      : browserExtensionPolicy(browserExtension).toolOffered;
   if (
     !browses ||
     !personalContextAllowed(contextMode, "browserSiteNotes") ||
@@ -1459,8 +1480,7 @@ export const buildChatSystemPromptParts = async ({
   requestedSkillNames,
   skillBindingScope,
   threadId,
-  toolAvailability,
-  promptTarget = CLOUD_PROMPT_TARGET,
+  promptTarget,
   userContext,
   userId,
   workspaceId,
@@ -1507,7 +1527,6 @@ export const buildChatSystemPromptParts = async ({
       organizationAIInstructions,
       practiceJurisdictions,
       skillMetadata: promptSkillMetadata,
-      toolAvailability,
       userContext: userContext ?? null,
     };
     const safeParts =
@@ -1533,7 +1552,7 @@ export const buildChatSystemPromptParts = async ({
           legislationDb,
           // An agent on the member's computer has stella's MCP tools instead.
           libraryToolsOffered:
-            toolAvailability.library && promptTarget.type === "cloud",
+            promptTarget.type === "cloud" && promptTarget.tools.library,
           organizationId,
           safeDb,
           userId,
@@ -1550,11 +1569,13 @@ export const buildChatSystemPromptParts = async ({
         ? buildContextMatterScopeSection({
             contextMatterIds,
             hasReachableMatter,
+            promptTarget,
             refRegistry,
             scope: "global",
           })
         : buildContextMatterScopeSection({
             contextMatterIds,
+            promptTarget,
             refRegistry,
             scope: "workspace",
             workspaceId,
@@ -1564,9 +1585,9 @@ export const buildChatSystemPromptParts = async ({
       buildStoredActiveFileSection({
         activeFile,
         organizationId,
+        promptTarget,
         refRegistry,
         safeDb,
-        toolAvailability,
         workspaceId,
       }),
     );
@@ -1574,14 +1595,14 @@ export const buildChatSystemPromptParts = async ({
     const activeDraftSection =
       activeDraft === undefined
         ? ""
-        : buildActiveDraftPrompt(activeDraft, toolAvailability);
+        : buildActiveDraftPrompt(activeDraft, promptTarget);
 
     const activeTemplateSection = yield* Result.await(
       buildOwnedActiveTemplateSection({
         activeTemplate,
         organizationId,
+        promptTarget,
         safeDb,
-        toolAvailability,
       }),
     );
 
@@ -1667,21 +1688,22 @@ export const buildChatSystemPromptParts = async ({
  * For workspace-scoped chats the chat's own matter is implicit;
  * we surface it alongside any extras so the AI sees the full set.
  */
-type BuildContextMatterScopeSectionProps =
+type BuildContextMatterScopeSectionProps = {
+  contextMatterIds: SafeId<"workspace">[];
+  promptTarget?: ChatPromptTarget | undefined;
+  refRegistry: ChatRefRegistry;
+} & (
   | {
-      contextMatterIds: SafeId<"workspace">[];
       hasReachableMatter: boolean;
-      refRegistry: ChatRefRegistry;
       scope: "global";
       workspaceId?: never;
     }
   | {
-      contextMatterIds: SafeId<"workspace">[];
       hasReachableMatter?: never;
-      refRegistry: ChatRefRegistry;
       scope: "workspace";
       workspaceId: SafeId<"workspace">;
-    };
+    }
+);
 
 const LIST_MATTERS_READ = scriptReadName("list_matters");
 const LIST_MATTERS_REF_PARAM = scriptReadRefParam("list_matters", "matter");
@@ -1701,6 +1723,7 @@ export const NO_MATTER_SCOPE_SECTION =
 export const buildContextMatterScopeSection = ({
   contextMatterIds,
   hasReachableMatter,
+  promptTarget = CLOUD_PROMPT_TARGET,
   refRegistry,
   scope,
   workspaceId,
@@ -1722,7 +1745,20 @@ export const buildContextMatterScopeSection = ({
       : contextMatterIds;
 
   if (scope === "global" && !hasReachableMatter) {
-    return NO_MATTER_SCOPE_SECTION;
+    return promptTarget.type === "local_run"
+      ? buildLocalRunMatterScopeSection(
+          { type: "no_matter" },
+          promptTarget.stellaTools,
+        )
+      : NO_MATTER_SCOPE_SECTION;
+  }
+  if (promptTarget.type === "local_run") {
+    return buildLocalRunMatterScopeSection(
+      effective.length === 0
+        ? { type: "unpinned" }
+        : { type: "pinned", matterIds: effective },
+      promptTarget.stellaTools,
+    );
   }
   if (effective.length === 0) {
     return `MATTER SCOPE: No matters are pinned to this chat. The user may ask about anything across the matters they can access. Discover relevant matters with \`${LIST_MATTERS_READ}\` (paginated) before answering — do NOT ask the user to name a matter unless the question is genuinely ambiguous after lookup.`;
@@ -1742,8 +1778,14 @@ export const buildContextMatterScopeSection = ({
 
 export const buildActiveDraftPrompt = (
   activeDraft: IncomingActiveDraft,
-  toolAvailability: ChatToolAvailability,
+  promptTarget: ChatPromptTarget,
 ) => {
+  if (promptTarget.type === "local_run") {
+    return buildLocalRunActiveDraftPrompt({
+      fileName: activeDraft.fileName,
+      openText: localRunOpenText(activeDraft.docxEditSnapshot),
+    });
+  }
   const quotedName = quotedPromptName({
     maxLength: 200,
     text: activeDraft.fileName,
@@ -1756,7 +1798,7 @@ export const buildActiveDraftPrompt = (
       activeFile: { docxEditSnapshot: snapshot },
       // An unsaved draft is in no matter, so no playbook review can name it.
       reviewTarget: null,
-      toolAvailability,
+      toolAvailability: promptTarget.tools,
     }),
   ].join("\n");
 };
@@ -1793,7 +1835,6 @@ type BuildGlobalPromptProps = {
   organizationAIInstructions?: string | undefined;
   practiceJurisdictions?: readonly PracticeJurisdiction[];
   skillMetadata?: readonly PromptSkillMetadata[] | undefined;
-  toolAvailability?: ChatToolAvailability | undefined;
   userContext: UserContext | null;
 };
 
@@ -1810,7 +1851,6 @@ export const buildGlobalPromptParts = ({
   organizationAIInstructions = "",
   practiceJurisdictions = [],
   skillMetadata = [],
-  toolAvailability = DEFAULT_CHAT_TOOL_AVAILABILITY,
   userContext,
 }: BuildGlobalPromptProps): ChatPromptParts =>
   buildPromptParts({
@@ -1821,7 +1861,6 @@ export const buildGlobalPromptParts = ({
     practiceJurisdictions,
     requestContextSections: [],
     skillMetadata,
-    toolAvailability,
     userContext,
   });
 
@@ -1870,14 +1909,13 @@ export const estimateChatContextPromptTokens = ({
 
 type BuildWorkspacePromptProps = {
   featureAccessContext?: McpFeatureAccessContext | undefined;
-  promptTarget?: ChatPromptTarget | undefined;
+  promptTarget: ChatPromptTarget;
   documentedChatReads: readonly RegistryReadToolName[];
   organizationAIInstructions?: string | undefined;
   practiceJurisdictions?: readonly PracticeJurisdiction[];
   refRegistry: ChatRefRegistry;
   safeDb: SafeDb;
   skillMetadata?: readonly PromptSkillMetadata[] | undefined;
-  toolAvailability: ChatToolAvailability;
   userContext: UserContext | null;
   workspaceId: SafeId<"workspace">;
 };
@@ -1891,7 +1929,6 @@ export const buildWorkspacePromptPartsFromDb = async ({
   refRegistry,
   safeDb,
   skillMetadata = [],
-  toolAvailability,
   userContext,
   workspaceId,
 }: BuildWorkspacePromptProps): Promise<Result<ChatPromptParts, SafeDbError>> =>
@@ -1915,7 +1952,6 @@ export const buildWorkspacePromptPartsFromDb = async ({
         practiceJurisdictions,
         refRegistry,
         skillMetadata,
-        toolAvailability,
         userContext,
         workspaceId,
         workspaceName: workspacePromptData.workspaceName,
@@ -1941,14 +1977,7 @@ type ExtractedPropertySummary = {
  */
 const PROMPT_EXTRACTED_PROPERTY_LIMIT = 40;
 
-/** The read that lists every property, by the name each target calls it. */
-const LIST_PROPERTIES_BY_TARGET = {
-  cloud: scriptReadName("list_properties"),
-  local_run: "list_properties",
-} as const satisfies { cloud: string; local_run: McpToolName };
-
-const unlistedPropertiesNote = (target: ChatPromptTarget): string =>
-  ` These are the first ${String(PROMPT_EXTRACTED_PROPERTY_LIMIT)}; the matter has more. Before you conclude that no property covers a question, list them all with ${LIST_PROPERTIES_BY_TARGET[target.type]}.`;
+const UNLISTED_PROPERTIES_NOTE = ` These are the first ${String(PROMPT_EXTRACTED_PROPERTY_LIMIT)}; the matter has more. Before you conclude that no property covers a question, list them all with ${scriptReadName("list_properties")}.`;
 
 type WorkspacePromptData = {
   entityCount: number;
@@ -2013,7 +2042,6 @@ type BuildWorkspaceContextSectionsProps = {
   entityCount: number;
   extractedProperties: readonly ExtractedPropertySummary[];
   moreExtractedProperties: boolean;
-  promptTarget: ChatPromptTarget;
   refRegistry: ChatRefRegistry;
   workspaceId: SafeId<"workspace">;
   workspaceName: string;
@@ -2023,7 +2051,6 @@ const buildWorkspaceContextSections = ({
   entityCount,
   extractedProperties,
   moreExtractedProperties,
-  promptTarget,
   refRegistry,
   workspaceId,
   workspaceName,
@@ -2046,7 +2073,7 @@ const buildWorkspaceContextSections = ({
       )
       .join(", ");
     sections.push(
-      `Extracted properties on this matter (its tabular-review columns): ${propertyList}.${moreExtractedProperties ? unlistedPropertiesNote(promptTarget) : ""} EXTRACTED DATA FIRST: when the question is answerable from an extracted property (clause presence, parties, dates, amounts, statuses), read those field values across the matter's documents — read tools return fields keyed by propertyRef — instead of searching document content; the extracted values are the human-reviewed source of truth. Use content search only when no extracted property covers the question. CITE THE CELL: when you state an extracted value, link it to its review cell as [Document name · Property name](${CHAT_CELL_CITATION_REF_PREFIX}ent_N:prop_N), with the document's entityRef and the property's propertyRef copied verbatim from the tool output.`,
+      `Extracted properties on this matter (its tabular-review columns): ${propertyList}.${moreExtractedProperties ? UNLISTED_PROPERTIES_NOTE : ""} EXTRACTED DATA FIRST: when the question is answerable from an extracted property (clause presence, parties, dates, amounts, statuses), read those field values across the matter's documents — read tools return fields keyed by propertyRef — instead of searching document content; the extracted values are the human-reviewed source of truth. Use content search only when no extracted property covers the question. CITE THE CELL: when you state an extracted value, link it to its review cell as [Document name · Property name](${CHAT_CELL_CITATION_REF_PREFIX}ent_N:prop_N), with the document's entityRef and the property's propertyRef copied verbatim from the tool output.`,
     );
   }
   return sections;
@@ -2064,7 +2091,6 @@ type BuildWorkspacePromptTextProps = {
   practiceJurisdictions?: readonly PracticeJurisdiction[];
   refRegistry: ChatRefRegistry;
   skillMetadata?: readonly PromptSkillMetadata[] | undefined;
-  toolAvailability?: ChatToolAvailability | undefined;
   userContext: UserContext | null;
   workspaceId: SafeId<"workspace">;
   workspaceName: string;
@@ -2086,7 +2112,6 @@ export const buildWorkspacePromptParts = ({
   practiceJurisdictions = [],
   refRegistry,
   skillMetadata = [],
-  toolAvailability = DEFAULT_CHAT_TOOL_AVAILABILITY,
   userContext,
   workspaceId,
   workspaceName,
@@ -2097,17 +2122,25 @@ export const buildWorkspacePromptParts = ({
     documentedChatReads,
     organizationAIInstructions,
     practiceJurisdictions,
-    requestContextSections: buildWorkspaceContextSections({
-      entityCount,
-      extractedProperties,
-      moreExtractedProperties,
-      promptTarget,
-      refRegistry,
-      workspaceId,
-      workspaceName,
-    }),
+    requestContextSections:
+      promptTarget.type === "local_run"
+        ? buildLocalRunWorkspaceSections({
+            entityCount,
+            extractedProperties,
+            moreExtractedProperties,
+            tools: promptTarget.stellaTools,
+            workspaceId,
+            workspaceName,
+          })
+        : buildWorkspaceContextSections({
+            entityCount,
+            extractedProperties,
+            moreExtractedProperties,
+            refRegistry,
+            workspaceId,
+            workspaceName,
+          }),
     skillMetadata,
-    toolAvailability,
     userContext,
   });
 
@@ -2284,7 +2317,23 @@ const buildEditableBlocksPromptParts = (snapshot: ActiveDocxEditSnapshot) => {
       ? `NOTE: This document is large; only the first ${String(ACTIVE_DOCX_EDIT_BLOCKS_MAX_COUNT)} blocks (of ${String(contentBlocks.length)}) are listed below. Operations targeting blocks past that cutoff cannot be referenced by id and will be skipped.`
       : null;
 
-  return { blocks, truncationNotice };
+  return {
+    blocks,
+    contentBlockCount: contentBlocks.length,
+    truncationNotice,
+  };
+};
+
+/** The open document's text for a run on the member's computer, which has no
+ *  edit operation to pin a block's hash, style or label to. */
+const localRunOpenText = (snapshot: ActiveDocxEditSnapshot) => {
+  const { blocks, contentBlockCount } =
+    buildEditableBlocksPromptParts(snapshot);
+  return {
+    blocks: blocks.map(({ blockId, kind, text }) => ({ blockId, kind, text })),
+    blockCount: contentBlockCount,
+    blockTextMaxChars: ACTIVE_DOCX_EDIT_BLOCK_TEXT_MAX_CHARS,
+  };
 };
 
 /**
@@ -2295,8 +2344,17 @@ const buildEditableBlocksPromptParts = (snapshot: ActiveDocxEditSnapshot) => {
  */
 export const buildActiveTemplatePrompt = (
   activeTemplate: IncomingActiveTemplate,
-  toolAvailability: ChatToolAvailability,
+  promptTarget: ChatPromptTarget,
 ) => {
+  if (promptTarget.type === "local_run") {
+    return buildLocalRunActiveTemplatePrompt({
+      fileName: activeTemplate.fileName,
+      openText:
+        activeTemplate.docxEditSnapshot === undefined
+          ? null
+          : localRunOpenText(activeTemplate.docxEditSnapshot),
+    });
+  }
   const quotedName = quotedPromptName({
     maxLength: 200,
     text: activeTemplate.fileName,
@@ -2305,7 +2363,10 @@ export const buildActiveTemplatePrompt = (
   const editingSections =
     snapshot === undefined
       ? []
-      : buildActiveTemplateEditSections({ snapshot, toolAvailability });
+      : buildActiveTemplateEditSections({
+          snapshot,
+          toolAvailability: promptTarget.tools,
+        });
 
   return [
     `ACTIVE TEMPLATE: The user is authoring the reusable document template ${quotedName} in the template studio. It is an org-level template, not a matter document — do not call matter retrieval (\`${SCRIPT_FUNCTION_PREFIX}*\`) or \`create-document\` for requests about it; the full text is in the block list below. Plain questions about the template get a normal text answer.`,
@@ -2386,6 +2447,32 @@ type BuildActiveDocxEditPromptProps = {
   toolAvailability: ChatToolAvailability;
 };
 
+/** They take a text range only the open file's `find_text` tool returns. */
+const TEXT_RANGE_OPERATION_TYPES: ReadonlySet<string> = new Set([
+  "replaceRange",
+  "commentOnRange",
+]);
+
+/** What `suggest_changes` queues, less the operations this turn cannot aim. */
+const describeQueuedDocxOperations = ({
+  folioAgentDocTools,
+}: Pick<ChatToolAvailability, "folioAgentDocTools">): string => {
+  const options =
+    DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[
+      DOCX_SUGGESTION_SURFACE.fileOverlay
+    ];
+  return describeSuggestChangesCapabilities(
+    folioAgentDocTools
+      ? options
+      : {
+          ...options,
+          operationTypes: options.operationTypes.filter(
+            (type) => !TEXT_RANGE_OPERATION_TYPES.has(type),
+          ),
+        },
+  );
+};
+
 const buildActiveDocxEditPrompt = ({
   activeFile,
   reviewTarget,
@@ -2446,10 +2533,8 @@ const buildActiveDocxEditPrompt = ({
     'TOOL CALL IS MANDATORY when the user asks — in any language — to change, edit, replace, rewrite, fix, correct, redline, proofread, revise, or otherwise modify this document, or confirms an earlier proposal ("yes do it", "go ahead"). You MUST call `suggest_changes` before claiming any work. Do not refuse because the document might be read-only — your job is to propose; the user applies.',
     reviewRule,
     'FORBIDDEN: Any reply that asserts edits have been made, prepared, queued, suggested, drafted, or are "ready for review" — in any phrasing — without `suggest_changes` being called in the same turn is a TRUTHFULNESS violation. Examples of forbidden lies: "I prepared N suggestions", "the changes are ready in the panel", "formatting unification is ready", "draft is queued". If you cannot produce any operations (nothing to fix, or the request is outside the tool\'s capability), say so plainly and DO NOT pretend otherwise.',
-    `TOOL CAPABILITY (and its limits): \`suggest_changes\` operates on TEXT CONTENT inside paragraphs, headings, and list items. ${describeSuggestChangesCapabilities(
-      DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[
-        DOCX_SUGGESTION_SURFACE.fileOverlay
-      ],
+    `TOOL CAPABILITY (and its limits): \`suggest_changes\` operates on TEXT CONTENT inside paragraphs, headings, and list items. ${describeQueuedDocxOperations(
+      toolAvailability,
     )} If the user asks for run-formatting changes ("make headings bigger", "bold the parties", "change the font"), tell them honestly that the AI tool only edits text and the structural elements listed above; suggest they use the document's own formatting controls. Do NOT pretend you queued formatting changes that have no operation.`,
     'FIELD CODES: A block whose text shows odd gaps — e.g. "Section .", "Schedule No. .", "Page of", "Date: ." — has a Word field code (cross-reference, page number, date, sequence number) the user must edit IN WORD. The rendered number/text is generated from the field; it is not literal block text and `replaceInBlock` cannot fill it in. Skip those blocks: tell the user honestly that AI cannot edit cross-reference / field codes (they should refresh fields in Word with Ctrl+A then F9), and propose only the edits that target real block text. NEVER queue an op whose `find` contains a gap that\'s really a field code.',
     "Do not call `execute_typescript` (or its `external_*` read functions) or `create-document` to satisfy active DOCX edit requests; `suggest_changes` is the only tool that can propose changes to the open document.",
@@ -4205,46 +4290,67 @@ const buildLocalRunActiveSkillSection = (
 export const buildActiveFileSection = ({
   activeFile,
   entityExists,
+  promptTarget = CLOUD_PROMPT_TARGET,
   refRegistry,
-  toolAvailability = DEFAULT_CHAT_TOOL_AVAILABILITY,
   workspaceId,
 }: {
   activeFile: ActiveFilePromptContext;
   entityExists: boolean;
+  promptTarget?: ChatPromptTarget | undefined;
   refRegistry: ChatRefRegistry;
-  toolAvailability?: ChatToolAvailability | undefined;
   workspaceId: SafeId<"workspace">;
-}): string =>
-  entityExists
-    ? buildActiveFilePrompt({
+}): string => {
+  if (!entityExists) {
+    return "";
+  }
+  switch (promptTarget.type) {
+    case "cloud":
+      return buildActiveFilePrompt({
         activeFile,
         refRegistry,
-        toolAvailability,
+        toolAvailability: promptTarget.tools,
         workspaceId,
-      })
-    : "";
+      });
+    case "local_run":
+      return buildLocalRunActiveFilePrompt({
+        citationSections: [
+          buildActiveEmailCitationPrompt(activeFile),
+          buildActiveOfficeCitationPrompt(activeFile),
+        ],
+        entityId: activeFile.entityId,
+        fileName: activeFile.fileName,
+        openText:
+          activeFile.docxEditSnapshot === undefined
+            ? null
+            : localRunOpenText(activeFile.docxEditSnapshot),
+        tools: promptTarget.stellaTools,
+        workspaceId,
+      });
+    default:
+      promptTarget satisfies never;
+      return panic("Unhandled chat prompt target");
+  }
+};
 
 type BuildPromptProps = {
   featureAccessContext?: McpFeatureAccessContext | undefined;
-  promptTarget?: ChatPromptTarget | undefined;
+  promptTarget: ChatPromptTarget;
   documentedChatReads: readonly RegistryReadToolName[];
   organizationAIInstructions?: string | undefined;
   practiceJurisdictions: readonly PracticeJurisdiction[];
   requestContextSections: string[];
   skillMetadata: readonly PromptSkillMetadata[];
-  toolAvailability: ChatToolAvailability;
   userContext: UserContext | null;
 };
 
 const buildPromptParts = ({
   featureAccessContext,
-  promptTarget = CLOUD_PROMPT_TARGET,
+  promptTarget,
   documentedChatReads,
   organizationAIInstructions,
   practiceJurisdictions,
   requestContextSections,
   skillMetadata,
-  toolAvailability,
   userContext,
 }: BuildPromptProps): ChatPromptParts => {
   // Built-in skills ship with stella, so their names and descriptions are
@@ -4278,7 +4384,7 @@ const buildPromptParts = ({
             ...buildCoreRuleSections({
               skillCatalogStatus:
                 skillMetadata.length > 0 ? "available" : "empty",
-              toolAvailability,
+              toolAvailability: promptTarget.tools,
             }),
             buildSkillCatalogSection(builtInSkillMetadata),
             chatCodeModeSystemPrompt(documentedChatReads, featureAccessContext),
