@@ -763,15 +763,20 @@ const WORKSPACE_RECORD_ID_NAMES: ReadonlySet<string> = new Set([
  * - a name the inputs replaced (`entityId` for `document_id`);
  * - a name neither list holds;
  * - a workspace record's name on a tool that reads only public law.
+ *
+ * `isEchoedInput` says which paths are another call's input: their ids keep
+ * the names that call takes, which `echoedSubtreeGaps` holds them to.
  */
 export const misnamedOutputIds = ({
   outputs,
   idInputNames,
+  isEchoedInput,
   outputOnlyIdNames,
   publicReadTools,
 }: {
   outputs: readonly SchemaProperty[];
   idInputNames: Readonly<Record<string, unknown>>;
+  isEchoedInput: (path: string) => boolean;
   outputOnlyIdNames: Readonly<Record<string, unknown>>;
   publicReadTools: ReadonlySet<string>;
 }): string[] =>
@@ -779,7 +784,11 @@ export const misnamedOutputIds = ({
     outputs
       .filter(({ name, path }) => {
         // A snake_case key is the casing rule's to refuse or admit.
-        if (!OUTPUT_ID_NAME.test(name) || name.includes("_")) {
+        if (
+          !OUTPUT_ID_NAME.test(name) ||
+          name.includes("_") ||
+          isEchoedInput(path)
+        ) {
           return false;
         }
         const asInput = snakeCaseOf(name);

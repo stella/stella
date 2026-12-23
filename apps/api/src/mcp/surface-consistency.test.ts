@@ -842,6 +842,7 @@ describe("MCP surface vocabulary", () => {
           vocabulary,
           table: "idInputNames",
         }),
+        isEchoedInput: isInsideEchoedInput,
         outputOnlyIdNames: vocabulary.outputIdNames,
         publicReadTools: new Set(),
       });
@@ -1243,6 +1244,7 @@ describe("MCP surface consistency", () => {
           vocabulary: SURFACE_VOCABULARY,
           table: "idInputNames",
         }),
+        isEchoedInput: isInsideEchoedInput,
         outputOnlyIdNames: SURFACE_VOCABULARY.outputIdNames,
         publicReadTools,
       }),

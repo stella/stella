@@ -341,6 +341,7 @@ describe("output id names", () => {
     misnamedOutputIds({
       outputs: outputsOf(tool),
       idInputNames,
+      isEchoedInput: (path) => path.startsWith("read_thing.next."),
       outputOnlyIdNames: { anchorId: "a place inside a law" },
       publicReadTools: new Set(publicReadTools),
     });
@@ -381,6 +382,17 @@ describe("output id names", () => {
       "list_things.items.engagementIds",
       "list_things.items.workspaceId",
     ]);
+  });
+
+  test("an id inside an echoed input keeps the name that input gives it", () => {
+    const tool: SurfaceTool = {
+      name: "read_thing",
+      outputSchema: object({
+        entityId: text,
+        next: object({ entityId: text }),
+      }),
+    };
+    expect(misnamed(tool)).toEqual(["read_thing.entityId"]);
   });
 
   test("a workspace record's name on a public read is found", () => {
