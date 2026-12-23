@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useLocale, useTranslations } from "use-intl";
@@ -113,32 +113,28 @@ export const DoneStep = ({
       {/* Scrolls above the footer where a language or a scale needs more
           room than the window has. */}
       <ScreenContent>
-        <div className="bg-card overflow-hidden rounded-xl border">
-          <ul className="divide-y">
-            {features.map(({ caps, id, title }) => {
-              const Icon = FEATURE_ICONS[id];
-              return (
-                <li key={id}>
-                  <IconRow
-                    actions={caps}
-                    className="hover:bg-accent transition-colors"
-                    media={
-                      <ListItemMedia>
-                        <Icon />
-                      </ListItemMedia>
-                    }
-                    onPointerEnter={() => setPointed(id)}
-                    title={title}
-                  >
-                    <ListItemDescription>
-                      {t(`ready.${id}`)}
-                    </ListItemDescription>
-                  </IconRow>
-                </li>
-              );
-            })}
-          </ul>
-          {features.length > 0 ? <Separator /> : null}
+        <div className="bg-card overflow-hidden rounded-xl border empty:hidden">
+          {features.map(({ caps, id, title }) => {
+            const Icon = FEATURE_ICONS[id];
+            return (
+              <Fragment key={id}>
+                <IconRow
+                  actions={caps}
+                  className="hover:bg-accent"
+                  media={
+                    <ListItemMedia>
+                      <Icon />
+                    </ListItemMedia>
+                  }
+                  onPointerEnter={() => setPointed(id)}
+                  title={title}
+                >
+                  <ListItemDescription>{t(`ready.${id}`)}</ListItemDescription>
+                </IconRow>
+                <Separator className="last:hidden" />
+              </Fragment>
+            );
+          })}
           <PermissionsSection
             descriptions={{
               notifications: t("ready.notifications"),

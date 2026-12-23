@@ -48,7 +48,7 @@ export const ScreenHeader = ({
  * and still show whole.
  */
 export const ScreenContent = ({ children }: { children: ReactNode }) => (
-  <ScrollArea axis="vertical" className="-mx-1 mt-3">
+  <ScrollArea axis="vertical" className="-mx-1 mt-3 w-auto">
     <div className="flex flex-col gap-3 p-1">{children}</div>
   </ScrollArea>
 );

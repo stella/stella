@@ -132,8 +132,8 @@ const looseParts = async (page: Page) =>
     return loose;
   });
 
-/** How each row with an icon tile is drawn: its tile and the size of its
- *  lines. Rows on one screen are drawn one way. */
+/** How each row with an icon tile is drawn: its tile, its edge and the size
+ *  of its title. Rows on one screen are drawn one way. */
 const rowLooks = async (page: Page) =>
   await page.evaluate(() => {
     const isTile = (element: Element) => {
@@ -156,20 +156,43 @@ const rowLooks = async (page: Page) =>
     return [
       ...new Set(
         tiles.map((tile) => {
-          const lines = [
+          // The row's title is the first text beside its tile.
+          const title = [
             ...(tile.nextElementSibling?.querySelectorAll("*") ?? []),
-          ]
-            .filter(
-              ({ children, textContent }) =>
-                children.length === 0 && textContent.trim() !== "",
-            )
-            .slice(0, 2)
-            .map((line) => getComputedStyle(line).fontSize);
+          ].find(
+            ({ children, textContent }) =>
+              children.length === 0 && textContent.trim() !== "",
+          );
+          const size = title ? getComputedStyle(title).fontSize : "no text";
           const { left, width } = tile.getBoundingClientRect();
-          return `tile ${Math.round(width)} at ${Math.round(left)}, text ${lines.join(" and ")}`;
+          const kind = tile.matches("img") ? "picture" : "tile";
+          return `${kind} ${Math.round(width)} at ${Math.round(left)}, title ${size}`;
         }),
       ),
     ];
+  });
+
+/** Cards that stop short of the main action's edge, or run past it. */
+const cardsOffTheEdge = async (page: Page) =>
+  await page.evaluate(() => {
+    const action = document.querySelector("[data-step-action=primary]");
+    const title = document.querySelector("h1");
+    if (!action || !title) {
+      return ["no title or main action"];
+    }
+    const start = title.getBoundingClientRect().left;
+    const end = action.getBoundingClientRect().right;
+    return [...document.querySelectorAll("main *")].flatMap((element) => {
+      const { left, right, width } = element.getBoundingClientRect();
+      const { borderLeftWidth, borderRightWidth } = getComputedStyle(element);
+      const isCard =
+        width > (end - start) / 2 &&
+        Number.parseFloat(borderLeftWidth) > 0 &&
+        Number.parseFloat(borderRightWidth) > 0;
+      return isCard && Math.abs(left - start) < 2 && Math.abs(right - end) >= 1
+        ? [`a card ends at ${right}, the main action at ${end}`]
+        : [];
+    });
   });
 
 /** Text on a see-through panel that has only the glass behind it. */
@@ -234,6 +257,7 @@ for (const [platform, language] of [
         await expect(page.locator("[data-setup-scene]")).toHaveCount(1);
         expect.soft(await looseParts(page), name).toEqual([]);
         expect.soft(await seeThroughText(page), name).toEqual([]);
+        expect.soft(await cardsOffTheEdge(page), name).toEqual([]);
         const looks = await rowLooks(page);
         expect.soft(looks, looks.join("; ")).toHaveLength(looks.length && 1);
         const screen = await measure(page);

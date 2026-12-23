@@ -4,7 +4,8 @@ import { ListItemActions, ListItemContent, ListItemTitle } from "@stll/ui/list";
 import { cn } from "@stll/ui/utils";
 
 type IconRowProps = Omit<ComponentProps<"div">, "title"> & {
-  /** What stands at the row's end: a control, or the keys that start it. */
+  /** What stands at the row's end: a control, the keys that start it, or
+   *  nothing. */
   actions: ReactNode;
   /** The lines under the title. */
   children: ReactNode;
@@ -40,6 +41,8 @@ export const IconRow = ({
       </ListItemTitle>
       {children}
     </ListItemContent>
-    <ListItemActions className="ms-auto">{actions}</ListItemActions>
+    {actions === null ? null : (
+      <ListItemActions className="ms-auto">{actions}</ListItemActions>
+    )}
   </div>
 );

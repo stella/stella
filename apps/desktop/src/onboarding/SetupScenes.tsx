@@ -213,8 +213,8 @@ const DocumentSheet = ({
         <span>{t("clauseTerm")}</span>
         <span
           className={cn(
-            "relative -mx-3 rounded-lg px-3 py-2 transition-colors duration-300 motion-reduce:transition-none",
-            clause === "shown" && "bg-(--option-blue)/12",
+            "relative -mx-3 rounded-lg px-3 py-2 before:absolute before:inset-0 before:rounded-lg before:bg-(--option-blue)/12 before:opacity-0 before:transition-opacity before:duration-300 motion-reduce:before:transition-none",
+            clause === "shown" && "before:opacity-100",
           )}
         >
           {clause === "shown" ? null : (
@@ -411,7 +411,7 @@ const Clip = ({
 }) => (
   <div
     className={cn(
-      "bg-background flex w-44 shrink-0 flex-col overflow-hidden rounded-2xl shadow-xl ring-2 transition-[translate,box-shadow] duration-300 ease-out motion-reduce:transition-none",
+      "bg-background flex w-44 shrink-0 flex-col overflow-hidden rounded-2xl shadow-xl ring-2 transition-[translate] duration-300 ease-out motion-reduce:transition-none",
       chosen ? "-translate-y-3 ring-(--option-blue)" : "ring-border/64",
     )}
   >

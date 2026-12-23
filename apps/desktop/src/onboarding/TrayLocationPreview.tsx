@@ -273,7 +273,7 @@ const TrayMenu = ({
         {group.map(({ feature, label, submenu }) => (
           <span
             className={cn(
-              "flex items-center gap-2 rounded-md px-2.5 py-1 transition-colors duration-150",
+              "flex items-center gap-2 rounded-md px-2.5 py-1",
               feature !== null &&
                 feature === highlighted &&
                 "text-primary-foreground dark:text-foreground bg-(--option-blue)",
