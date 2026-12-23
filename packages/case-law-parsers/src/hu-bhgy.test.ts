@@ -534,14 +534,10 @@ describe("a place and date the decision mentions", () => {
         : [],
     );
     expect(roles).not.toContain("closing");
-    const reasons = parsed.documentAst.blocks.find(
-      (block) =>
-        block.type === "paragraph" &&
-        block.plainText.startsWith("[1] A bíróság"),
+    const reasons = parsed.documentAst.blocks.flatMap((block) =>
+      block.type === "paragraph" && block.number === 1 ? [block.role] : [],
     );
-    expect(reasons?.type === "paragraph" ? reasons.role : undefined).not.toBe(
-      "signature",
-    );
+    expect(reasons).toEqual(["argumentation"]);
   });
 
   test("a closing line in the docket's own year still dates the decision", () => {
