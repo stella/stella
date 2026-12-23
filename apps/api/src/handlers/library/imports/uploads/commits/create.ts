@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { LIBRARY_IMPORT_MAX_FILES } from "@stll/api-contract/library-markdown";
+
 import {
   executeCommitLibraryImport,
   importCommitManifestSchema,
@@ -16,14 +18,12 @@ import {
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 
-const MAX_IMPORT_BATCH_FILES = 100;
-
 const bodySchema = v.strictObject({
   manifest: importCommitManifestSchema,
   uploads: v.pipe(
     v.array(libraryImportUploadRefSchema),
     v.minLength(1),
-    v.maxLength(MAX_IMPORT_BATCH_FILES),
+    v.maxLength(LIBRARY_IMPORT_MAX_FILES),
   ),
 });
 
@@ -32,6 +32,8 @@ const config = {
   contract: "patch",
   description:
     "Commit 1 to 100 presigned library import uploads into a new work, a new edition, or additional parts assembled into an existing edition.",
+  // Scans, stores and parses up to 100 files in one request.
+  requestTimeoutMs: 300_000,
   permissions: { libraryWork: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {

@@ -236,6 +236,7 @@ import type {
   ClipboardSourceAppVisual,
   ClipboardWindowSession,
 } from "./clipboard-types";
+import { CLIPBOARD_WINDOW_CLASS } from "./clipboard-window-class";
 import { ClipboardCardPreview } from "./ClipboardCardPreview";
 import {
   ClipboardGroupDialogBody,
@@ -318,11 +319,6 @@ const SEARCH_OPTION_LABELS = {
 const PRIMARY_MODIFIER_LABEL = navigator.userAgent.includes("Mac")
   ? "⌘"
   : "Ctrl+";
-// Only macOS gives the window a native material; elsewhere the page paints the
-// surface its rounded corners clip.
-const CLIPBOARD_WINDOW_CLASS = navigator.userAgent.includes("Mac")
-  ? "clipboard-window"
-  : "clipboard-window clipboard-window-painted";
 const IMAGE_CLIPBOARD_CAPTURE_SUPPORTED =
   !navigator.userAgent.includes("Linux");
 

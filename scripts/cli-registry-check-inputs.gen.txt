@@ -89,6 +89,7 @@ apps/api/src/lib/load/work-pools.ts
 apps/api/src/lib/markdown/ai-tool.ts
 apps/api/src/lib/markdown/chat-message.ts
 apps/api/src/lib/markdown/sanitize-html.ts
+apps/api/src/lib/mcp-connectors/app-origins.ts
 apps/api/src/lib/mcp-connectors/app-urls.ts
 apps/api/src/lib/mcp-connectors/catalog-metadata.ts
 apps/api/src/lib/mcp-connectors/local-client-support.ts

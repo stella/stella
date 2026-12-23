@@ -198,6 +198,7 @@ const SQL_HELPER_CALLERS = {
   // A library citation is read against a searchable act and opens its page.
   "apps/api/src/lib/library/act-provisions.ts": "search",
   "apps/api/src/lib/library/corpus-act-links.ts": "pages",
+  "apps/api/src/lib/library/held-laws.ts": "pages",
 } as const satisfies Record<string, "pages" | "search">;
 
 /**

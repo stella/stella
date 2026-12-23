@@ -616,7 +616,9 @@ export const ENUM_COLUMNS = {
   library_citation_occurrences: [
     "act_context_basis",
     "evidence",
+    "origin",
     "relation",
+    "resolution_reason",
     "target_kind",
     "temporal_basis",
   ],
