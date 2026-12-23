@@ -20,12 +20,13 @@ import {
 } from "@/__fixtures__/ai-availability";
 import englishMessages from "@/i18n/langs/en.json";
 import type { SkillBlindTestSummary } from "@/lib/knowledge/skill-blind-test-queries";
+import type { WorkspaceNavigationItem } from "@/lib/memory-api";
 
 import { documentsBesideOutcome } from "./skill-blind-tests.logic";
 import type { BlindTestActions } from "./use-blind-test-actions";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/knowledge" });
-const { cleanup, fireEvent, render, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { QueryClient, QueryClientProvider, useMutation } =
@@ -35,6 +36,8 @@ const { MatterDocumentPicker } =
   await import("@/components/workspaces/matter-document-picker");
 const { workspaceFilesOptions } =
   await import("@/lib/workspaces/queries/entities");
+const { workspacesWithArchivedOptions } =
+  await import("@/lib/workspaces/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
@@ -43,7 +46,20 @@ const { skillBlindTestsOptions } =
   await import("@/lib/knowledge/skill-blind-test-queries");
 const { SkillBlindTests, TestRow } = await import("./skill-blind-tests");
 
-afterEach(cleanup);
+// What a test does not seed keeps loading.
+const previousFetch = globalThis.fetch;
+const answerEveryRequest = (answer: () => Promise<Response>) => {
+  globalThis.fetch = Object.assign(answer, { preconnect: () => undefined });
+};
+beforeEach(() => {
+  answerEveryRequest(
+    async () => await Promise.withResolvers<Response>().promise,
+  );
+});
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = previousFetch;
+});
 afterAll(unregisterDomEnvironment);
 
 const TEXTS = englishMessages.knowledge.agentSkills.blindTests;
@@ -69,6 +85,22 @@ const FILES = [
 
 const LIST_KEY = skillBlindTestsOptions("org", "user", "skill").queryKey;
 
+const MATTERS_KEY = workspacesWithArchivedOptions({
+  organizationId: "org",
+  userId: "user",
+}).queryKey;
+const MATTER = {
+  client: null,
+  clientId: null,
+  color: null,
+  defaultViewId: null,
+  id: toSafeId<"workspace">(MATTER_ID),
+  lastActivityAt: new Date("2026-03-14T09:00:00.000Z"),
+  name: "Machine delivery",
+  reference: "M-1",
+  status: "active",
+} satisfies WorkspaceNavigationItem;
+
 const NO_TESTS: { tests: SkillBlindTestSummary[]; truncated: boolean } = {
   tests: [],
   truncated: false,
@@ -77,7 +109,8 @@ const NO_TESTS: { tests: SkillBlindTestSummary[]; truncated: boolean } = {
 type Seeded = {
   /** Null while it is still being read. */
   availability?: OrganizationAIAvailability | null;
-  listed?: typeof NO_TESTS;
+  /** Null while it is still being read. */
+  listed?: typeof NO_TESTS | null;
 };
 
 const renderWithFiles = (
@@ -85,17 +118,24 @@ const renderWithFiles = (
   { availability = aiAvailableResponse(), listed = NO_TESTS }: Seeded = {},
 ) => {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
   });
   queryClient.setQueryData(workspaceFilesOptions(MATTER_ID).queryKey, FILES);
-  queryClient.setQueryData(LIST_KEY, listed);
+  queryClient.setQueryData(MATTERS_KEY, {
+    workspaces: [MATTER],
+  });
+  if (listed !== null) {
+    queryClient.setQueryData(LIST_KEY, listed);
+  }
   if (availability !== null) {
     queryClient.setQueryData(
       aiAvailabilityOptions({ organizationId: "org" }).queryKey,
       availability,
     );
   }
-  return render(
+  render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
@@ -104,6 +144,7 @@ const renderWithFiles = (
       </IntlProvider>
     </QueryClientProvider>,
   );
+  return queryClient;
 };
 
 describe("the documents the skill gets", () => {
@@ -312,31 +353,108 @@ describe("the list of tests", () => {
   test.each([true, false])("older tests left out: %p", (truncated) => {
     renderWithFiles(
       <SkillBlindTests organizationId="org" skillId="skill" userId="user" />,
-      { listed: { tests: [LISTED_TEST], truncated } },
+      {
+        listed: { tests: [LISTED_TEST], truncated },
+      },
     );
     expect(screen.queryAllByText(NOTE)).toHaveLength(truncated ? 1 : 0);
   });
 });
 
-describe("where a test runs", () => {
-  // The matter picker of the form keeps loading.
-  const previousFetch = globalThis.fetch;
-  beforeEach(() => {
-    globalThis.fetch = Object.assign(
-      async () => await Promise.withResolvers<Response>().promise,
-      { preconnect: () => undefined },
-    );
-  });
-  afterEach(() => {
-    globalThis.fetch = previousFetch;
+describe("a skill without a test", () => {
+  const view = (
+    <SkillBlindTests organizationId="org" skillId="skill" userId="user" />
+  );
+  const button = (name: string) => screen.queryAllByRole("button", { name });
+  const startButtons = () => button(TEXTS.start);
+
+  test("opens on the form, with nothing to go back to", () => {
+    renderWithFiles(view);
+    expect(startButtons()).toHaveLength(1);
+    expect(screen.queryAllByText(TEXTS.intro)).toHaveLength(1);
+    expect(button(TEXTS.newTest)).toHaveLength(0);
+    expect(button(englishMessages.common.cancel)).toHaveLength(0);
   });
 
+  test("shows every step before a matter is chosen, and why it cannot start", () => {
+    renderWithFiles(view);
+    const isDisabled = (label: string) =>
+      screen.getByLabelText(label).matches(":disabled");
+    expect(isDisabled(englishMessages.common.matter)).toBe(false);
+    expect(isDisabled(TEXTS.outcome)).toBe(true);
+    expect(isDisabled(TEXTS.documents)).toBe(true);
+    expect(screen.queryAllByRole("listitem")).toHaveLength(3);
+    const start = screen.getByRole("button", {
+      description: TEXTS.startNeeds,
+      name: TEXTS.start,
+    });
+    expect(start.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("while the list is read there is no form yet", () => {
+    renderWithFiles(view, { listed: null });
+    expect(screen.queryAllByRole("status")).toHaveLength(1);
+    expect(startButtons()).toHaveLength(0);
+    expect(button(TEXTS.newTest)).toHaveLength(0);
+  });
+
+  test("a failed read says so and shows no form", async () => {
+    answerEveryRequest(
+      async () => await Promise.resolve(new Response("", { status: 500 })),
+    );
+    renderWithFiles(view, { listed: null });
+    await waitFor(() => {
+      expect(screen.queryAllByRole("alert").length).toBe(1);
+    });
+    expect(startButtons()).toHaveLength(0);
+    expect(button(TEXTS.newTest)).toHaveLength(0);
+  });
+
+  test("a form begun stays when the list turns out to hold a test", async () => {
+    const queryClient = renderWithFiles(view);
+    const matterField = screen.getByLabelText(englishMessages.common.matter);
+    act(() => {
+      matterField.focus();
+      fireEvent.keyDown(matterField, { key: "ArrowDown" });
+    });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Machine delivery/u }),
+    );
+    act(() => {
+      queryClient.setQueryData(LIST_KEY, {
+        tests: [LISTED_TEST],
+        truncated: false,
+      });
+    });
+    await waitFor(() => {
+      expect(button(englishMessages.common.cancel).length).toBe(1);
+    });
+    expect(startButtons()).toHaveLength(1);
+    expect(screen.getByLabelText(TEXTS.outcome).matches(":disabled")).toBe(
+      false,
+    );
+  });
+
+  test("with a test the list stands under its heading, beside New test", () => {
+    renderWithFiles(view, {
+      listed: { tests: [LISTED_TEST], truncated: false },
+    });
+    const heading = screen.getByRole("heading", { name: TEXTS.title });
+    expect(heading.parentElement?.textContent).toBe(
+      `${TEXTS.title}${TEXTS.newTest}`,
+    );
+    expect(startButtons()).toHaveLength(0);
+  });
+});
+
+describe("where a test runs", () => {
   const openStartForm = (availability: OrganizationAIAvailability | null) => {
     renderWithFiles(
       <SkillBlindTests organizationId="org" skillId="skill" userId="user" />,
-      { availability },
+      {
+        availability,
+      },
     );
-    fireEvent.click(screen.getByRole("button", { name: TEXTS.newTest }));
   };
 
   test.each([

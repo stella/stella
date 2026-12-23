@@ -891,6 +891,7 @@
         "documentTrackedChanges": "Jame yra sekamų pakeitimų. Pirmiausia juos priimkite arba atmeskite.",
         "documentUnreadable": "Šio failo nepavyko atidaryti. Pasirinkite kitą arba įkelkite jį iš naujo.",
         "documents": "Ką gauna įgūdis",
+        "documentsHint": "Įgūdis atsako remdamasis tik šiais dokumentais. Pasirinkite ne daugiau kaip {count, number}.",
         "documentsTooLong": "Šie dokumentai kartu per ilgi. Pašalinkite kelis.",
         "extras": "Tik atsakyme su įgūdžiu",
         "failedAnswer": "stella nebaigė atsakymo. Paleiskite testą dar kartą.",

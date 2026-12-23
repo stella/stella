@@ -4898,6 +4898,7 @@
   "knowledge.agentSkills.blindTests.documentTrackedChanges": "It has tracked changes. Accept or reject them first.",
   "knowledge.agentSkills.blindTests.documentUnreadable": "This file could not be opened. Choose another one, or upload it again.",
   "knowledge.agentSkills.blindTests.documents": "What the skill gets",
+  "knowledge.agentSkills.blindTests.documentsHint": "The skill answers only from these documents. Choose up to {count, number}.",
   "knowledge.agentSkills.blindTests.documentsTooLong": "These documents are too long together. Take some of them out.",
   "knowledge.agentSkills.blindTests.extras": "Only in the answer with the skill",
   "knowledge.agentSkills.blindTests.failedAnswer": "stella did not finish an answer. Run the test again.",

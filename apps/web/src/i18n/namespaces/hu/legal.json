@@ -891,6 +891,7 @@
         "documentTrackedChanges": "Követett módosításokat tartalmaz. Előbb fogadja el vagy utasítsa el őket.",
         "documentUnreadable": "Ezt a fájlt nem sikerült megnyitni. Válasszon másikat, vagy töltse fel újra.",
         "documents": "Amit a készség megkap",
+        "documentsHint": "A készség csak ezekből a dokumentumokból válaszol. Legfeljebb {count, number} dokumentumot válasszon.",
         "documentsTooLong": "Ezek a dokumentumok együtt túl hosszúak. Vegyen ki közülük néhányat.",
         "extras": "Csak a készséggel adott válaszban",
         "failedAnswer": "A stella nem fejezte be az egyik választ. Futtassa újra a tesztet.",

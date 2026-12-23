@@ -891,6 +891,7 @@
         "documentTrackedChanges": "Zawiera śledzone zmiany. Najpierw je zaakceptuj lub odrzuć.",
         "documentUnreadable": "Nie udało się otworzyć tego pliku. Wybierz inny lub prześlij go ponownie.",
         "documents": "Co otrzyma umiejętność",
+        "documentsHint": "Umiejętność odpowiada tylko na podstawie tych dokumentów. Wybierz ich najwyżej {count, number}.",
         "documentsTooLong": "Te dokumenty są razem zbyt długie. Usuń część z nich.",
         "extras": "Tylko w odpowiedzi z umiejętnością",
         "failedAnswer": "stella nie dokończyła odpowiedzi. Uruchom test ponownie.",

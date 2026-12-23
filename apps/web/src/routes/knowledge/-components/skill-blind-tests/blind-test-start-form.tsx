@@ -11,8 +11,10 @@ import {
 import type { SkillBlindTestDocumentProblem } from "@stll/api-contract/skill-blind-test";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Prose } from "@stll/ui/prose";
+import { Step, Steps } from "@stll/ui/steps";
 
 import { BlockingForm } from "@/components/blocking-form";
 import { RunSizeConfirmDialog } from "@/components/usage/run-size-confirm-dialog";
@@ -21,6 +23,10 @@ import type { RunSizeConfirmationDetail } from "@/components/usage/run-size-conf
 import { MatterCombobox } from "@/components/workspaces/matter-combobox";
 import type { MatterOption } from "@/components/workspaces/matter-combobox";
 import { MatterDocumentPicker } from "@/components/workspaces/matter-document-picker";
+import {
+  useFormattingLocale,
+  useStepsMarkerStyle,
+} from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
@@ -50,7 +56,10 @@ type StartProblem =
   | { type: "documents"; problems: DocumentProblem[] };
 
 type BlindTestStartFormProps = {
-  onCancel: () => void;
+  /** Null where there is no list to go back to. */
+  onCancel: (() => void) | null;
+  /** The author began to fill the form in. */
+  onBegun: () => void;
   onStarted: (testId: string) => void;
   organizationId: string;
   skillId: string;
@@ -59,6 +68,7 @@ type BlindTestStartFormProps = {
 
 /** Which matter to try the skill on, what it gets and what it is held to. */
 export const BlindTestStartForm = ({
+  onBegun,
   onCancel,
   onStarted,
   organizationId,
@@ -67,6 +77,8 @@ export const BlindTestStartForm = ({
 }: BlindTestStartFormProps) => {
   const t = useTranslations();
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
+  const formattingLocale = useFormattingLocale();
+  const markerStyle = useStepsMarkerStyle();
   const matterFieldId = useId();
   const queryClient = useQueryClient();
   const [matter, setMatter] = useState<MatterOption | null>(null);
@@ -118,6 +130,8 @@ export const BlindTestStartForm = ({
     const { data } = sent.value;
     switch (data.type) {
       case "started":
+        // The test opens first: a list with it in it would take the form away.
+        onStarted(data.id);
         await queryClient.invalidateQueries({
           queryKey: knowledgeKeys.skills.blindTestsOf(
             organizationId,
@@ -125,7 +139,6 @@ export const BlindTestStartForm = ({
             skillId,
           ),
         });
-        onStarted(data.id);
         return;
       case "refused":
         setProblem({ type: "message", message: t(REFUSAL_KEY[data.reason]) });
@@ -164,64 +177,87 @@ export const BlindTestStartForm = ({
   return (
     <BlockingForm dirty={matter !== null} onSubmit={submit} width="full">
       <div className="flex w-full max-w-xl flex-col gap-5">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={matterFieldId}>{t("common.matter")}</Label>
-          <MatterCombobox
-            activeOrganizationId={organizationId}
-            id={matterFieldId}
-            matters="active-and-archived"
-            onChange={(next) => {
-              setMatter(next);
-              setOutcomeId(null);
-              setDocumentIds([]);
-              setProblem(null);
-            }}
-            userId={userId}
-            value={matter}
-          />
-        </div>
-        {matter !== null && (
-          <>
+        <Prose size="sm">{tTests("intro")}</Prose>
+        <Steps lang={formattingLocale} markerStyle={markerStyle}>
+          <Step>
             <div className="flex flex-col gap-1.5">
-              <MatterDocumentPicker
-                key={`outcome:${matter.id}`}
-                label={tTests("outcome")}
-                maxPicked={1}
-                onChange={(ids) => {
-                  const picked = ids.at(0) ?? null;
-                  setOutcomeId(picked);
-                  setDocumentIds((current) =>
-                    documentsBesideOutcome({
-                      documentIds: current,
-                      files:
-                        filesOfMatter(matter.id) ??
-                        panic("An outcome was chosen before the files loaded"),
-                      outcomeId: picked,
-                    }),
-                  );
+              <Label htmlFor={matterFieldId}>{t("common.matter")}</Label>
+              <MatterCombobox
+                activeOrganizationId={organizationId}
+                id={matterFieldId}
+                matters="active-and-archived"
+                onChange={(next) => {
+                  onBegun();
+                  setMatter(next);
+                  setOutcomeId(null);
+                  setDocumentIds([]);
+                  setProblem(null);
                 }}
-                pickedEntityIds={outcomeId === null ? [] : [outcomeId]}
-                workspaceId={matter.id}
+                userId={userId}
+                value={matter}
               />
+            </div>
+          </Step>
+          <Step>
+            <div className="flex flex-col gap-1.5">
+              {matter === null ? (
+                <WaitingField label={tTests("outcome")} />
+              ) : (
+                <MatterDocumentPicker
+                  key={`outcome:${matter.id}`}
+                  label={tTests("outcome")}
+                  maxPicked={1}
+                  onChange={(ids) => {
+                    const picked = ids.at(0) ?? null;
+                    setOutcomeId(picked);
+                    setDocumentIds((current) =>
+                      documentsBesideOutcome({
+                        documentIds: current,
+                        files:
+                          filesOfMatter(matter.id) ??
+                          panic(
+                            "An outcome was chosen before the files loaded",
+                          ),
+                        outcomeId: picked,
+                      }),
+                    );
+                  }}
+                  pickedEntityIds={outcomeId === null ? [] : [outcomeId]}
+                  workspaceId={matter.id}
+                />
+              )}
               <p className="text-muted-foreground text-xs">
                 {tTests("outcomeHint")}
               </p>
             </div>
-            <MatterDocumentPicker
-              excludedEntityId={outcomeId}
-              key={`documents:${matter.id}`}
-              label={tTests("documents")}
-              later={{
-                thanEntityId: outcomeId,
-                note: tTests("laterDocuments"),
-              }}
-              maxPicked={SKILL_BLIND_TEST_LIMITS.documents}
-              onChange={setDocumentIds}
-              pickedEntityIds={documentIds}
-              workspaceId={matter.id}
-            />
-          </>
-        )}
+          </Step>
+          <Step>
+            <div className="flex flex-col gap-1.5">
+              {matter === null ? (
+                <WaitingField label={tTests("documents")} />
+              ) : (
+                <MatterDocumentPicker
+                  excludedEntityId={outcomeId}
+                  key={`documents:${matter.id}`}
+                  label={tTests("documents")}
+                  later={{
+                    thanEntityId: outcomeId,
+                    note: tTests("laterDocuments"),
+                  }}
+                  maxPicked={SKILL_BLIND_TEST_LIMITS.documents}
+                  onChange={setDocumentIds}
+                  pickedEntityIds={documentIds}
+                  workspaceId={matter.id}
+                />
+              )}
+              <p className="text-muted-foreground text-xs">
+                {tTests("documentsHint", {
+                  count: SKILL_BLIND_TEST_LIMITS.documents,
+                })}
+              </p>
+            </div>
+          </Step>
+        </Steps>
         {problem !== null && <StartProblemNote problem={problem} />}
         <Prose size="sm" tone="muted">
           {tTests("startNote", { days: SKILL_BLIND_TEST_RETENTION_DAYS })}
@@ -235,9 +271,11 @@ export const BlindTestStartForm = ({
           >
             {tTests("start")}
           </Button>
-          <Button onClick={onCancel} variant="ghost">
-            {t("common.cancel")}
-          </Button>
+          {onCancel !== null && (
+            <Button onClick={onCancel} variant="ghost">
+              {t("common.cancel")}
+            </Button>
+          )}
         </div>
       </div>
       <RunSizeConfirmDialog
@@ -253,6 +291,18 @@ export const BlindTestStartForm = ({
         title={tTests("startConfirm")}
       />
     </BlockingForm>
+  );
+};
+
+/** A step that waits for the matter: its name, and a field nobody can use yet. */
+const WaitingField = ({ label }: { label: string }) => {
+  const t = useTranslations();
+  const id = useId();
+  return (
+    <>
+      <Label htmlFor={id}>{label}</Label>
+      <Input disabled id={id} placeholder={t("common.search")} />
+    </>
   );
 };
 

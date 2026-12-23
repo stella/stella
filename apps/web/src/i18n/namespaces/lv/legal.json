@@ -891,6 +891,7 @@
         "documentTrackedChanges": "Tajā ir izsekotas izmaiņas. Vispirms tās pieņemiet vai noraidiet.",
         "documentUnreadable": "Šo failu neizdevās atvērt. Izvēlieties citu vai augšupielādējiet to vēlreiz.",
         "documents": "Ko prasme saņem",
+        "documentsHint": "Prasme atbild, izmantojot tikai šos dokumentus. Izvēlieties ne vairāk kā {count, number}.",
         "documentsTooLong": "Šie dokumenti kopā ir pārāk gari. Noņemiet dažus.",
         "extras": "Tikai atbildē ar prasmi",
         "failedAnswer": "stella nepabeidza atbildi. Palaidiet testu vēlreiz.",
