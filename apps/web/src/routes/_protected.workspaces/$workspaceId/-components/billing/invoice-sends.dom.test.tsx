@@ -369,6 +369,9 @@ test.each([{ outcome: "sent" }, { outcome: "refused" }])(
     const send = await screen.findByRole("button", {
       name: messages.billing.invoices.send,
     });
+    const form = messages.billing.invoices.sending;
+    screen.getByRole("textbox", { name: form.recipients });
+    screen.getByRole("textbox", { name: form.message });
     expect(screen.queryByText(linkStatus)).toBeNull();
     fireEvent.click(send);
     await waitFor(() => expect(posts).toBe(1));

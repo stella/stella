@@ -23,10 +23,14 @@ import {
   AlertDialogTrigger,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import { Field, FieldError } from "@stll/ui/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { MailIcon, SendIcon } from "@stll/ui/icons";
-import { Label } from "@stll/ui/label";
 import { Skeleton } from "@stll/ui/skeleton";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
@@ -292,7 +296,7 @@ const SendInvoiceFields = ({
         <form.Field name="recipients">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("recipients")}</Label>
+              <FieldLabel>{t("recipients")}</FieldLabel>
               <Textarea
                 dir="ltr"
                 onBlur={field.handleBlur}
@@ -300,11 +304,11 @@ const SendInvoiceFields = ({
                 rows={3}
                 value={field.state.value}
               />
-              <p className="text-muted-foreground text-xs">
+              <FieldDescription>
                 {t("recipientsHint", {
                   max: INVOICE_SEND_LIMITS.maxRecipients,
                 })}
-              </p>
+              </FieldDescription>
               <FieldError />
             </Field>
           )}
@@ -312,7 +316,7 @@ const SendInvoiceFields = ({
         <form.Field name="message">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("message")}</Label>
+              <FieldLabel>{t("message")}</FieldLabel>
               <Textarea
                 maxLength={INVOICE_SEND_LIMITS.messageMaxChars}
                 onBlur={field.handleBlur}
