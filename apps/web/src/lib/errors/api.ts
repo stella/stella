@@ -135,16 +135,24 @@ type APIErrorOrigin<Status extends number> =
       transportKind: Exclude<ApiTransportError["kind"], "protocol">;
     };
 
-/** `Status` only carries a literal status to the check in the constructor. */
+/**
+ * `Status` only carries a literal status to the check in the constructor. A
+ * status known only as a number, such as one read back from a page's data, is
+ * checked as it arrives: 0 without a reason is a request that got no answer,
+ * never a refusal the server confirmed.
+ */
 export class APIError<Status extends number = number> extends TaggedError(
   API_ERROR_TAG,
 )<APIErrorFields> {
-  // oxlint-disable-next-line no-useless-constructor -- it narrows the fields the base class accepts
   constructor(
     fields: Omit<APIErrorFields, "status" | "transportKind"> &
       APIErrorOrigin<Status>,
   ) {
-    super(fields);
+    super(
+      fields.status === 0 && fields.transportKind === undefined
+        ? { ...fields, transportKind: "network" }
+        : fields,
+    );
   }
 }
 

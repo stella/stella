@@ -19,6 +19,7 @@ import messages from "@/i18n/langs/en.json";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 
 import {
+  APIError,
   apiErrorOrigin,
   isDisplayableAPIError,
   isPreviewUnavailableError,
@@ -167,6 +168,27 @@ describe("transport failures", () => {
         status: 0,
         transportKind,
       });
+    },
+  );
+
+  test.each([0, 503])(
+    "a status of %i that arrives as a number says whether the server answered",
+    (status) => {
+      const unanswered = status === 0;
+      const errors = [
+        new APIError({ status, message: "Lost" }),
+        new APIError({
+          ...apiErrorOrigin({ status, transportKind: undefined }),
+          message: "Lost",
+        }),
+        toAPIError({ status, value: "Lost" }),
+      ];
+
+      for (const error of errors) {
+        expect(error.status).toBe(status);
+        expect(error.transportKind).toBe(unanswered ? "network" : undefined);
+        expect(isUnconfirmedWriteError(error)).toBe(unanswered);
+      }
     },
   );
 

@@ -1,5 +1,0 @@
-{
-  "metric": "lint-suppression-directives",
-  "delta": 1,
-  "reason": "The constructor of APIError only narrows the fields its base class accepts, so a request without an answer cannot carry a status. The lint rule compares run-time behavior and calls such a constructor redundant."
-}
