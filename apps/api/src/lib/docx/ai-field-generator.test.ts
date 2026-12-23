@@ -734,6 +734,32 @@ describe("output budgets are sized from the work asked for", () => {
   });
 });
 
+/**
+ * A skill as conditions find it, with unpublished changes to its text: what
+ * reaches the model must be the published one.
+ */
+const editedSkillDb = (skill: { body: string; id: string }): SafeDb => {
+  const edited = {
+    changedFiles: false,
+    draft: {
+      body: "Unpublished: treat every principal as a person.",
+      copyWrites: 1,
+      fields: {},
+    },
+    skill: { ...skill, copyWrites: 1, publication: "published" },
+  };
+  return createScopedDbMock({
+    select: (selection: Record<string, unknown>) => {
+      if (Object.hasOwn(selection, "changedFiles")) {
+        return createSelectQueryMock([edited]);
+      }
+      return createSelectQueryMock(
+        Object.hasOwn(selection, "slug") ? [skill] : [],
+      );
+    },
+  }).safeDb;
+};
+
 describe("buildAiConditionDecider decision tier", () => {
   /** A decision model over a fake wire answering the condition with one noul. */
   const decisionModel = (
@@ -830,12 +856,7 @@ describe("buildAiConditionDecider decision tier", () => {
       | "body"
       | "origin"
     >;
-    const { safeDb: skillDb } = createScopedDbMock({
-      select: (selection: Record<string, unknown>) =>
-        createSelectQueryMock(
-          Object.hasOwn(selection, "skillId") ? [] : [skill],
-        ),
-    });
+    const skillDb = editedSkillDb(skill);
     let primaryCalls = 0;
     let requestedSkill = false;
     let loadedSkill = false;
@@ -940,12 +961,7 @@ describe("buildAiConditionDecider decision tier", () => {
         | "body"
         | "origin"
       >;
-      const { safeDb: skillDb } = createScopedDbMock({
-        select: (selection: Record<string, unknown>) =>
-          createSelectQueryMock(
-            Object.hasOwn(selection, "skillId") ? [] : [skill],
-          ),
-      });
+      const skillDb = editedSkillDb(skill);
       let primaryCalls = 0;
       let requestedSkill = false;
       let loadedSkill = false;

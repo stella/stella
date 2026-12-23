@@ -4694,10 +4694,12 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(getSkill, workspaceA, {
         params: { skillId: agentSkillB },
+        query: { state: "published" },
       }),
     runBPositive: async ({ workspaceB }) =>
       await runHandler(getSkill, workspaceB, {
         params: { skillId: agentSkillB },
+        query: { state: "published" },
       }),
     expectDenied: expectStatus(404),
     expectPositive: (result) =>
