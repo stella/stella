@@ -41,7 +41,11 @@ const setup = () => {
     kind: "redline",
     organizationId: mintAuthProviderId<"organization">(),
     readSessionAuthority: async () => null,
-    rights: { permissions: { workspace: ["read"] }, featureId: null },
+    rights: {
+      permissions: { workspace: ["read"] },
+      featureId: null,
+      scope: "stella:read",
+    },
     scopedDb,
     signal: AbortSignal.any([]),
     source: { kind: "background", reason: "MCP credential request" },

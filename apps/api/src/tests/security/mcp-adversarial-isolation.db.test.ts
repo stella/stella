@@ -1252,7 +1252,11 @@ describe("MCP adversarial runtime isolation", () => {
           owner: {
             organizationId,
             userId,
-            rights: { permissions: { workspace: ["read"] }, featureId: null },
+            rights: {
+              permissions: { workspace: ["read"] },
+              featureId: null,
+              scope: "stella:read",
+            },
             source: {
               type: "temporary",
               uploadId,
@@ -1343,7 +1347,11 @@ describe("MCP adversarial runtime isolation", () => {
             owner: {
               organizationId: owner.organizationId,
               userId: owner.userId,
-              rights: { permissions: { workspace: ["read"] }, featureId: null },
+              rights: {
+                permissions: { workspace: ["read"] },
+                featureId: null,
+                scope: "stella:read",
+              },
               source: {
                 type: "temporary",
                 uploadId: createSafeId<"fileComparisonUpload">(),
@@ -1435,7 +1443,11 @@ describe("MCP adversarial runtime isolation", () => {
             owner: {
               organizationId: owner.organizationId,
               userId: owner.userId,
-              rights: { permissions: { workspace: ["read"] }, featureId: null },
+              rights: {
+                permissions: { workspace: ["read"] },
+                featureId: null,
+                scope: "stella:read",
+              },
               source: {
                 type: "temporary",
                 uploadId,

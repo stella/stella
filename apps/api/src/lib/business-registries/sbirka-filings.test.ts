@@ -498,7 +498,7 @@ describe("Czech Collection of Deeds reads", () => {
           accessibleWorkspaceIdSet: new Set([matterId]),
           accessibleWorkspaceStatusById: new Map([[matterId, "active"]]),
           accessibleWorkspaces: [{ id: matterId, status: "active" }],
-          grantedScopes: [],
+          grantedScopes: ["stella:documents_write", "stella:read"],
           memberRole: "owner",
           organizationId,
           userId,

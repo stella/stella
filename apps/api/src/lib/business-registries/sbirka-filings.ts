@@ -17,6 +17,7 @@ import {
 import type { LIST_SBIRKA_FILINGS_PROJECTION } from "@/api/lib/business-registries/sbirka-tool-contract";
 import { callerAbortRefusal } from "@/api/lib/errors/request-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
 import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import {
@@ -374,7 +375,12 @@ export const deliverSbirkaFiling = async ({
       kind: "delivery",
       organizationId,
       readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-      rights: deliveryRights({ permissions: SBIRKA_FILING_PERMISSIONS }),
+      rights: deliveryRights(
+        { permissions: SBIRKA_FILING_PERMISSIONS },
+        DELIVERY_CAPABILITY_SCOPES[
+          "contacts.business-registries.filings.deliveries.create"
+        ],
+      ),
       scopedDb,
       signal,
       source,

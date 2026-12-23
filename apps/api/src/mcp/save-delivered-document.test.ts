@@ -51,7 +51,11 @@ test("saving a delivered file reports when deduplication prevents the requested 
         owner: {
           organizationId,
           userId,
-          rights: { permissions: { workspace: ["read"] }, featureId: null },
+          rights: {
+            permissions: { workspace: ["read"] },
+            featureId: null,
+            scope: "stella:read",
+          },
           source: { type: "temporary", uploadId },
         },
       })
@@ -89,7 +93,7 @@ test("saving a delivered file reports when deduplication prevents the requested 
         accessibleWorkspaceIdSet: new Set([matterId]),
         accessibleWorkspaceStatusById: new Map([[matterId, "active"]]),
         accessibleWorkspaces: [{ id: matterId, status: "active" }],
-        grantedScopes: [],
+        grantedScopes: ["stella:documents_write", "stella:read"],
         memberRole: "owner",
         organizationId,
         recordAuditEvent: async () => await Promise.resolve(),

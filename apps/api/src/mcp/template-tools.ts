@@ -1217,7 +1217,10 @@ const deliverFilledTemplateDocx = async ({
     kind: "delivery",
     organizationId: context.organizationId,
     readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-    rights: deliveryRights(FILL_TEMPLATE_TOOL_DEFINITION.permissions),
+    rights: deliveryRights(
+      FILL_TEMPLATE_TOOL_DEFINITION.permissions,
+      FILL_TEMPLATE_TOOL_DEFINITION.scope,
+    ),
     scopedDb: context.scopedDb,
     signal: context.request?.signal ?? AbortSignal.any([]),
     source: { kind: "background", reason: "MCP template fill" },

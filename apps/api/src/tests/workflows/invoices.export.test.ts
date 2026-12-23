@@ -61,6 +61,7 @@ testWriteWorkflow(
             rights: {
               permissions: { billing: ["read"], workspace: ["read"] },
               featureId: "time-billing",
+              scope: "stella:billing_write",
             },
             organizationId,
             fileName: "invoice-RE-2026-01-pohoda.xml",

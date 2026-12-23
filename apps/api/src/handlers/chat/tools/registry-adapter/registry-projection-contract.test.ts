@@ -708,7 +708,11 @@ const OVERSIZED_OWNED_DELIVERY_URL = (
     owner: {
       organizationId: ORGANIZATION_ID,
       userId: toSafeId<"user">("user_1"),
-      rights: { permissions: { workspace: ["read"] }, featureId: null },
+      rights: {
+        permissions: { workspace: ["read"] },
+        featureId: null,
+        scope: "stella:read",
+      },
       source: {
         type: "temporary",
         uploadId: toSafeId<"fileComparisonUpload">(uid(3001)),

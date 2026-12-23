@@ -109,7 +109,11 @@ describe("template version download", () => {
     const { getTransactionCount, scopedDb } = makeScopedDb();
     const props = {
       signal: AbortSignal.timeout(10_000),
-      rights: { permissions: { workspace: ["read"] }, featureId: null },
+      rights: {
+        permissions: { workspace: ["read"] },
+        featureId: null,
+        scope: "stella:templates",
+      },
       scopedDb,
       userId,
       source: { kind: "request", sessionId: "fixture-session" },
@@ -189,7 +193,11 @@ describe("template version download", () => {
 
     const result = await getTemplateVersionHandler({
       signal: AbortSignal.timeout(10_000),
-      rights: { permissions: { workspace: ["read"] }, featureId: null },
+      rights: {
+        permissions: { workspace: ["read"] },
+        featureId: null,
+        scope: "stella:templates",
+      },
       scopedDb,
       userId,
       source: { kind: "request", sessionId: "fixture-session" },
@@ -217,7 +225,11 @@ describe("template version download", () => {
 
     const result = await getTemplateVersionHandler({
       signal: AbortSignal.timeout(10_000),
-      rights: { permissions: { workspace: ["read"] }, featureId: null },
+      rights: {
+        permissions: { workspace: ["read"] },
+        featureId: null,
+        scope: "stella:templates",
+      },
       scopedDb,
       userId,
       source: { kind: "request", sessionId: "fixture-session" },
@@ -245,7 +257,11 @@ describe("template version download", () => {
 
     const result = await getTemplateVersionHandler({
       signal: AbortSignal.timeout(10_000),
-      rights: { permissions: { workspace: ["read"] }, featureId: null },
+      rights: {
+        permissions: { workspace: ["read"] },
+        featureId: null,
+        scope: "stella:templates",
+      },
       scopedDb,
       userId,
       source: { kind: "request", sessionId: "fixture-session" },

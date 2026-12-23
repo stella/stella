@@ -23,6 +23,7 @@ import {
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import {
   deliverFile,
   fileDeliveryRestTextInput,
@@ -209,7 +210,10 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
             owner: {
               organizationId,
               userId: user.id,
-              rights: deliveryRights(config),
+              rights: deliveryRights(
+                config,
+                DELIVERY_CAPABILITY_SCOPES["invoices.export"],
+              ),
               source: {
                 type: "stored",
                 workspaceId,

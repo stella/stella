@@ -23,6 +23,7 @@ import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import {
   deliverFile,
   fileDeliveryRestTextQuery,
@@ -177,7 +178,10 @@ export const createSkillExport = (
           owner: {
             organizationId,
             userId: user.id,
-            rights: deliveryRights(config),
+            rights: deliveryRights(
+              config,
+              DELIVERY_CAPABILITY_SCOPES["skills.export"],
+            ),
             source: {
               type: "stored",
               workspaceId: null,

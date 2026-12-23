@@ -104,6 +104,7 @@ import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename
 import { resolveExtractionMimeType } from "@/api/lib/search/extract-content";
 import { canExtractMimeType } from "@/api/lib/search/extractable-mime-types";
 import { buildLineDiffSegments } from "@/api/lib/text-diff";
+import { mcpDeliveryOpener } from "@/api/mcp/delivery-opener";
 import {
   COMPARE_DOCUMENTS_DOWNLOAD_OUTPUT_CONTRACT,
   COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION,
@@ -1525,6 +1526,7 @@ const readDeliveredFile = async ({
     organizationId,
     userId,
     accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
+    opener: mcpDeliveryOpener(context),
     safeDb: context.safeDb,
     signal,
   });

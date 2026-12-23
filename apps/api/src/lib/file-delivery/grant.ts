@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { MCP_ADVANCED_RESOURCE_SCOPES } from "@stll/api-contract";
 import { fileDeliveryLink } from "@stll/api-contract/storage-link";
 import type { PermissionInput } from "@stll/permissions";
 import { sha256Base64Url } from "@stll/sha256/bun";
@@ -56,6 +57,8 @@ const ownedFileSchema = v.strictObject({
   rights: v.strictObject({
     permissions: knownPermissionsSchema,
     featureId: v.nullable(v.string()),
+    // What a token needs to call that operation.
+    scope: v.picklist(MCP_ADVANCED_RESOURCE_SCOPES),
   }),
   source: v.variant("type", [
     v.strictObject({
@@ -87,12 +90,13 @@ type DeliveringOperation = {
 };
 
 /** The rights to open a file, read from the operation that delivers it. */
-export const deliveryRights = ({
-  permissions,
-  featureAccess,
-}: DeliveringOperation): DeliveryRights => ({
+export const deliveryRights = (
+  { permissions, featureAccess }: DeliveringOperation,
+  scope: DeliveryRights["scope"],
+): DeliveryRights => ({
   permissions,
   featureId: featureAccess?.featureId ?? null,
+  scope,
 });
 
 /** An address of this API whose own handler checks its reader. */

@@ -18,6 +18,7 @@ import {
 } from "@/api/lib/file-delivery/text";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { mcpDeliveryOpener } from "@/api/mcp/delivery-opener";
 import { nullAsAbsent } from "@/api/mcp/input-schemas";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
 import {
@@ -75,6 +76,7 @@ export const handleReadFileDeliveryText = (async (
     organizationId: context.organizationId,
     userId: context.userId,
     accessibleWorkspaceIds: context.accessibleWorkspaceIdSet,
+    opener: mcpDeliveryOpener(context),
     safeDb: context.safeDb,
     signal: context.request?.signal ?? AbortSignal.any([]),
     maxBytes: FILE_DELIVERY_TEXT_MAX_BYTES,

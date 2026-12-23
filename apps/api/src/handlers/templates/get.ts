@@ -11,6 +11,7 @@ import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
@@ -139,7 +140,10 @@ const getTemplate = createSafeRootHandler(
         owner: {
           organizationId,
           userId: user.id,
-          rights: deliveryRights(config),
+          rights: deliveryRights(
+            config,
+            DELIVERY_CAPABILITY_SCOPES["templates.get"],
+          ),
           source: {
             type: "stored",
             workspaceId: null,

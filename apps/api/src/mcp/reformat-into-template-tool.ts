@@ -894,6 +894,7 @@ export const handleReformatIntoTemplateDownloadTool = async (
     readSessionAuthority: ownerSyntheticSessionAuthorityReader,
     rights: deliveryRights(
       REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION.permissions,
+      REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION.scope,
     ),
     scopedDb: context.scopedDb,
     signal: context.request?.signal ?? AbortSignal.any([]),

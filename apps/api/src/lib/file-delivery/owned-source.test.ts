@@ -11,6 +11,7 @@ import {
   FileDeliverySourceUnavailable,
   readOwnedFileDelivery,
 } from "@/api/lib/file-delivery/owned-source";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -41,7 +42,11 @@ test("reads only the caller's live delivery directly from scoped storage", async
         owner: {
           organizationId,
           userId,
-          rights: { permissions: { workspace: ["read"] }, featureId: null },
+          rights: {
+            permissions: { workspace: ["read"] },
+            featureId: null,
+            scope: "stella:read",
+          },
           source: { type: "temporary", uploadId, workspaceId },
         },
       })
@@ -64,6 +69,11 @@ test("reads only the caller's live delivery directly from scoped storage", async
       accessibleWorkspaceIds: new Set([workspaceId]),
       now: () =>
         Temporal.Instant.from("2026-12-02T09:00:00Z").epochMilliseconds,
+      opener: {
+        type: "request" as const,
+        authority: sessionMemberRole("owner"),
+        scopes: null,
+      },
       organizationId,
       safeDb,
       signal: AbortSignal.timeout(10_000),
@@ -91,7 +101,11 @@ test("reads only the caller's live delivery directly from scoped storage", async
         owner: {
           organizationId,
           userId,
-          rights: { permissions: { workspace: ["read"] }, featureId: null },
+          rights: {
+            permissions: { workspace: ["read"] },
+            featureId: null,
+            scope: "stella:read",
+          },
           source: {
             type: "stored",
             workspaceId: null,

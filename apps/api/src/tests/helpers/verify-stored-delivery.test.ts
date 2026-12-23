@@ -19,6 +19,7 @@ test("a valid delivery link cannot hide replacement of the stored bytes", async 
       rights: {
         permissions: { workspace: ["read" as const] },
         featureId: null,
+        scope: "stella:read" as const,
       },
     };
     const source = {

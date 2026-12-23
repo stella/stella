@@ -19,7 +19,7 @@ export default {
       {
         path: "apps/api/src/lib/file-delivery/reader-rights.ts",
         reason:
-          "Rebuilds the authority of a delivered file's reader from their live membership; the link is opened without a session.",
+          "Reads the live membership of a delivered file's reader: a link is opened without a session, and a request's own authority is checked beside it.",
       },
       {
         path: "apps/api/src/lib/machine-api-keys/personal-lifecycle.ts",

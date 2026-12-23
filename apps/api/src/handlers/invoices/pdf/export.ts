@@ -25,6 +25,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import {
   deliverFile,
   fileDeliveryRestTextQuery,
@@ -194,7 +195,10 @@ export const createInvoicePdfExport = (
             owner: {
               organizationId: session.activeOrganizationId,
               userId: user.id,
-              rights: deliveryRights(config),
+              rights: deliveryRights(
+                config,
+                DELIVERY_CAPABILITY_SCOPES["invoices.pdf.export"],
+              ),
               source: {
                 type: "stored",
                 workspaceId,

@@ -349,7 +349,11 @@ const createHarness = ({
           context,
           granularity: "word",
           mode: "strict",
-          rights: { permissions: { workspace: ["read"] }, featureId: null },
+          rights: {
+            permissions: { workspace: ["read"] },
+            featureId: null,
+            scope: "stella:read",
+          },
           signal: AbortSignal.any([]),
           targetTrackedChanges: "accept",
           targetUploadId: toSafeId<"fileComparisonUpload">(TARGET_UPLOAD_ID),

@@ -129,7 +129,11 @@ export const noticeDelivery = (
   metadata: {
     userId: owner.userId,
     organizationId: owner.organizationId,
-    rights: { permissions: { template: ["use" as const] }, featureId: null },
+    rights: {
+      permissions: { template: ["use" as const] },
+      featureId: null,
+      scope: "stella:templates" as const,
+    },
     fileName: "filled-notice.docx",
     contentType: DOCX_MIME_TYPE,
     diagnostics: {

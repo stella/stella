@@ -726,12 +726,11 @@ const runComparison = async (
   { input, context, access }: CompareToolRun,
   dependencies: CompareDocumentsDependencies = DEFAULT_COMPARE_DOCUMENTS_DEPENDENCIES,
 ): Promise<InternalToolResult<CompareDocumentsOutput>> => {
-  const rights = deliveryRights(
-    (access === "read"
+  const definition =
+    access === "read"
       ? COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION
-      : COMPARE_DOCUMENTS_TOOL_DEFINITION
-    ).permissions,
-  );
+      : COMPARE_DOCUMENTS_TOOL_DEFINITION;
+  const rights = deliveryRights(definition.permissions, definition.scope);
   if (input.source.type === "uploads") {
     if (input.output_mode === "version") {
       return structuredErrorResult({

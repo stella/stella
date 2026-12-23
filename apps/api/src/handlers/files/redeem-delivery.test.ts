@@ -12,6 +12,7 @@ import { routes } from "@/api/http/route";
 import { toSafeId } from "@/api/lib/branded-types";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { readOwnedFileDelivery } from "@/api/lib/file-delivery/owned-source";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { CORS_EXPOSED_HEADERS } from "@/api/lib/security-headers";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import {
@@ -33,7 +34,11 @@ test("a delivery grant hands a fetch its signed URL and redirects a normal downl
       owner: {
         userId: "user_1",
         organizationId: "org_1",
-        rights: { permissions: { workspace: ["read"] }, featureId: null },
+        rights: {
+          permissions: { workspace: ["read"] },
+          featureId: null,
+          scope: "stella:read",
+        },
         source: {
           type: "stored",
           key: "org_1/template",
@@ -107,7 +112,11 @@ test("a generated matter delivery checks current access before opening storage",
       owner: {
         organizationId,
         userId,
-        rights: { permissions: { workspace: ["read"] }, featureId: null },
+        rights: {
+          permissions: { workspace: ["read"] },
+          featureId: null,
+          scope: "stella:read",
+        },
         source: { type: "temporary", uploadId, workspaceId },
       },
     })
@@ -181,6 +190,11 @@ test("a generated matter delivery checks current access before opening storage",
     organizationId,
     userId,
     accessibleWorkspaceIds: new Set<string>(),
+    opener: {
+      type: "request",
+      authority: sessionMemberRole("owner"),
+      scopes: null,
+    },
     safeDb,
     signal: AbortSignal.any([]),
   });

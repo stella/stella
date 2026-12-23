@@ -17229,7 +17229,11 @@ test("reports the text size limit for an owned file delivery", async () => {
       owner: {
         organizationId: context.organizationId,
         userId: context.userId,
-        rights: { permissions: { workspace: ["read"] }, featureId: null },
+        rights: {
+          permissions: { workspace: ["read"] },
+          featureId: null,
+          scope: "stella:read",
+        },
         source: {
           type: "temporary",
           uploadId: toSafeId<"fileComparisonUpload">(

@@ -12,6 +12,7 @@ import {
   fileDeliveryReaderUnavailable,
   mayOpenDelivery,
 } from "@/api/lib/file-delivery/reader-rights";
+import type { DeliveryOpener } from "@/api/lib/file-delivery/reader-rights";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   readTenantS3ArrayBuffer,
@@ -44,6 +45,7 @@ type ReadOwnedFileDeliveryOptions = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   accessibleWorkspaceIds: ReadonlySet<string>;
+  opener: Extract<DeliveryOpener, { type: "request" }>;
   safeDb: SafeDb;
   signal: AbortSignal;
   now?: () => number;
@@ -56,6 +58,7 @@ export const readOwnedFileDelivery = async ({
   organizationId,
   userId,
   accessibleWorkspaceIds,
+  opener,
   safeDb,
   signal,
   now = () => Temporal.Now.instant().epochMilliseconds,
@@ -76,10 +79,11 @@ export const readOwnedFileDelivery = async ({
       return Result.err(unavailable());
     }
     const mayOpen = yield* Result.await(
-      safeDb(async (tx) => await mayOpenDelivery(tx, file)).then((read) =>
-        read.mapError((cause) =>
-          fileDeliveryUnavailable(fileDeliveryReaderUnavailable(cause)),
-        ),
+      safeDb(async (tx) => await mayOpenDelivery(tx, file, opener)).then(
+        (read) =>
+          read.mapError((cause) =>
+            fileDeliveryUnavailable(fileDeliveryReaderUnavailable(cause)),
+          ),
       ),
     );
     if (!mayOpen) {

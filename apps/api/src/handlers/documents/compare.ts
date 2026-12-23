@@ -33,6 +33,7 @@ import type { EntityVersionFile } from "@/api/lib/entity-versions/load-entity-ve
 import { readEntityVersionFile } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { resolveDocxEditAuthorName } from "@/api/lib/entity-versions/resolve-docx-edit-author-name";
 import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
+import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import {
   describeFileDelivery,
   type FileDelivery,
@@ -1209,7 +1210,10 @@ export const createDocumentCompareHandler = (
   return createSafeHandler(config, (ctx) =>
     compare({
       ...ctx,
-      rights: deliveryRights(config),
+      rights: deliveryRights(
+        config,
+        DELIVERY_CAPABILITY_SCOPES["documents.compare"],
+      ),
       abortSignal: ctx.request.signal,
     }),
   );

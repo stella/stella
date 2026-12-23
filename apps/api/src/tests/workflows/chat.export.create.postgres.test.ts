@@ -92,7 +92,11 @@ testPostgresWriteWorkflow(
               expectedContents: "Rent is due on Monday.",
               metadata: {
                 userId,
-                rights: { permissions: { chat: ["create"] }, featureId: null },
+                rights: {
+                  permissions: { chat: ["create"] },
+                  featureId: null,
+                  scope: "stella:chat",
+                },
                 organizationId,
                 fileName: "Lease review.docx",
                 contentType: DOCX_MIME_TYPE,

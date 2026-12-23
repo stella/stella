@@ -6,6 +6,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
 import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
@@ -79,7 +80,10 @@ const fillTemplateById = createSafeRootHandler(
         filled,
         organizationId: session.activeOrganizationId,
         readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-        rights: deliveryRights(config),
+        rights: deliveryRights(
+          config,
+          DELIVERY_CAPABILITY_SCOPES["templates.fills.download"],
+        ),
         scopedDb,
         signal: request.signal,
         source: callerDownloadSource(session),

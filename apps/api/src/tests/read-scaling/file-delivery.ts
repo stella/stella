@@ -73,6 +73,7 @@ export const fileDeliveryScalingScenario = {
                 rights: {
                   permissions: { workspace: ["read"] },
                   featureId: null,
+                  scope: "stella:read",
                 },
                 source: { type: "temporary", uploadId: Bun.randomUUIDv7() },
                 fileName: "example.txt",

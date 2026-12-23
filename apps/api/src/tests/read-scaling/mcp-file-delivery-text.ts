@@ -63,7 +63,11 @@ export const measureReadFileDeliveryText = async ({
       owner: {
         organizationId,
         userId,
-        rights: { permissions: { workspace: ["read"] }, featureId: null },
+        rights: {
+          permissions: { workspace: ["read"] },
+          featureId: null,
+          scope: "stella:read",
+        },
         source: { type: "temporary", uploadId: id },
       },
     })

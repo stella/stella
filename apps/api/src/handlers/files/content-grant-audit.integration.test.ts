@@ -90,6 +90,7 @@ import structuredDocumentEndpoint from "@/api/handlers/files/structured-document
 import { zipArchivePreviewEndpoint } from "@/api/handlers/files/zip-archive";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createResponseSet } from "@/api/http/context";
+import { toResponse } from "@/api/http/respond";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -794,7 +795,11 @@ describe("file URL grants", () => {
           owner: {
             organizationId: ids.orgA,
             userId: ids.userA1,
-            rights: { permissions: { workspace: ["read"] }, featureId: null },
+            rights: {
+              permissions: { workspace: ["read"] },
+              featureId: null,
+              scope: "stella:read",
+            },
             source:
               type === "temporary"
                 ? {
@@ -935,20 +940,26 @@ describe("file URL grants", () => {
           },
         })
       ).unwrap().downloadUrl;
+    const readerDatabase: RedeemDatabase = (grantee) =>
+      driverScopedDb(
+        createScopedDb(
+          testDb,
+          CURRENT_MEMBERSHIP,
+          grantee.organizationId,
+          grantee.userId,
+        ),
+      );
+    type RedeemOptions = {
+      database?: RedeemDatabase;
+      query?: Record<string, string>;
+    };
     const redeem = async (
       url: string,
-      database: RedeemDatabase = (grantee) =>
-        driverScopedDb(
-          createScopedDb(
-            testDb,
-            CURRENT_MEMBERSHIP,
-            grantee.organizationId,
-            grantee.userId,
-          ),
-        ),
+      { database = readerDatabase, query = {} }: RedeemOptions = {},
     ) => {
       const route = "/v1/file-content/delivery/:grant" satisfies ApiRoutePath;
-      return await createRedeemDeliveryEndpoint({ database }).run({
+      const set = createResponseSet();
+      const answer = await createRedeemDeliveryEndpoint({ database }).run({
         route,
         ctx: {
           route,
@@ -956,20 +967,30 @@ describe("file URL grants", () => {
           path: new URL(url).pathname,
           params: { grant: contentGrantFromUrl(url) },
           request: new Request(url),
-          query: {},
+          query,
           server: null,
-          set: createResponseSet(),
+          set,
         },
         readBody: async () => await Promise.resolve(undefined),
       });
+      const response = toResponse(answer, set);
+      return {
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: await response.text(),
+      };
     };
     const opens = async (url: string) => {
       const response = await redeem(url);
-      if (response instanceof Response) {
-        expect(response.headers.get("location")).toBe(storageUrl);
+      if (response.status === 302) {
+        expect(response.headers).toMatchObject({ location: storageUrl });
         return true;
       }
-      expect(response).toEqual(await redeem(unknownDelivery(url)));
+      expect(response.status).toBe(404);
+      for (const query of [{}, { delivery: "link" }, { delivery: "invalid" }]) {
+        expect(await redeem(url, { query })).toEqual(response);
+        expect(await redeem(unknownDelivery(url), { query })).toEqual(response);
+      }
       return false;
     };
     const membership = eq(member.id, membershipRow.id);
@@ -985,14 +1006,17 @@ describe("file URL grants", () => {
     const plain = await issue({
       permissions: { workspace: ["read"] },
       featureId: null,
+      scope: "stella:read",
     });
     const billing = await issue({
       permissions: BILLING_MATTER_READ_PERMISSION,
       featureId: null,
+      scope: "stella:billing_write",
     });
     const hidden = await issue({
       permissions: { workspace: ["read"] },
       featureId: "feature-no-one-has",
+      scope: "stella:read",
     });
     try {
       await setBillingAccess(true);
@@ -1013,13 +1037,12 @@ describe("file URL grants", () => {
       await testDb.insert(member).values(membershipRow);
       expect(await opens(plain)).toBe(true);
 
-      expect(
-        await redeem(
-          plain,
-          () => async () =>
-            await Promise.reject(new Error("connection refused")),
-        ),
-      ).toMatchObject({ code: 503, response: { retryable: true } });
+      const unread = await redeem(plain, {
+        database: () => async () =>
+          await Promise.reject(new Error("connection refused")),
+      });
+      expect(unread.status).toBe(503);
+      expect(JSON.parse(unread.body)).toMatchObject({ retryable: true });
     } finally {
       await testDb.delete(member).where(membership);
       await testDb.delete(user).where(eq(user.id, readerId));

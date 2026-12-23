@@ -26,6 +26,7 @@ import {
 import { loadInvoiceReport } from "@/api/lib/billing/invoice-report";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { deliveryRights } from "@/api/lib/file-delivery/grant";
 import { extractLangFromRequest } from "@/api/lib/locale";
@@ -249,7 +250,10 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
           owner: {
             organizationId,
             userId: user.id,
-            rights: deliveryRights(config),
+            rights: deliveryRights(
+              config,
+              DELIVERY_CAPABILITY_SCOPES["invoice-reports.monthly.export"],
+            ),
             source: {
               type: "stored",
               workspaceId: null,

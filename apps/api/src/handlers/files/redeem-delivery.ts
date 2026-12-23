@@ -62,18 +62,6 @@ const unavailable = () =>
     hint: "The download link is unknown or expired; request the file again for a new link.",
   });
 
-const verifyDeliveryGrant: VerifyCaller<FileDeliveryGrant> = async ({
-  params,
-}) => {
-  const grant = await readFileDeliveryGrant(params["grant"] ?? "");
-  if (Result.isError(grant)) {
-    return Result.err(fileDeliveryUnavailable(grant.error));
-  }
-  return grant.value === null
-    ? Result.err(unavailable())
-    : Result.ok(grant.value);
-};
-
 type RedeemDeliveryDependencies = {
   database?: (grantee: {
     organizationId: SafeId<"organization">;
@@ -82,32 +70,53 @@ type RedeemDeliveryDependencies = {
   openObject?: typeof openS3ObjectStreamWithSignal;
 };
 
+/**
+ * A grant proves its caller only while its reader may still open the file, so
+ * nothing else about a request is answered before that is known.
+ */
+const deliveryGrantVerifier =
+  (
+    database: NonNullable<RedeemDeliveryDependencies["database"]>,
+  ): VerifyCaller<FileDeliveryGrant> =>
+  async ({ params }) => {
+    const grant = await readFileDeliveryGrant(params["grant"] ?? "");
+    if (Result.isError(grant)) {
+      return Result.err(fileDeliveryUnavailable(grant.error));
+    }
+    if (grant.value === null) {
+      return Result.err(unavailable());
+    }
+    const caller = grant.value;
+    const file = caller.ownedFile;
+    const scopedDb = database({
+      organizationId: brandPersistedOrganizationId(file.organizationId),
+      userId: brandPersistedUserId(file.userId),
+    });
+    const mayOpen = await Result.tryPromise({
+      try: async () =>
+        await scopedDb(
+          async (tx) => await mayOpenDelivery(tx, file, { type: "link" }),
+        ),
+      catch: (cause) =>
+        fileDeliveryUnavailable(fileDeliveryReaderUnavailable(cause)),
+    });
+    if (Result.isError(mayOpen)) {
+      return mayOpen;
+    }
+    return mayOpen.value ? Result.ok(caller) : Result.err(unavailable());
+  };
+
 export const createRedeemDeliveryEndpoint = ({
   database = createRootMembershipScopedDb,
   openObject = openS3ObjectStreamWithSignal,
 }: RedeemDeliveryDependencies = {}) =>
   createSafeTokenHandler(
     config,
-    verifyDeliveryGrant,
+    deliveryGrantVerifier(database),
     async function* ({ caller, request, query }) {
       const file = caller.ownedFile;
       const { source } = file;
       const organizationId = brandPersistedOrganizationId(file.organizationId);
-      const scopedDb = database({
-        organizationId,
-        userId: brandPersistedUserId(file.userId),
-      });
-      const mayOpen = yield* Result.await(
-        Result.tryPromise({
-          try: async () =>
-            await scopedDb(async (tx) => await mayOpenDelivery(tx, file)),
-          catch: (cause) =>
-            fileDeliveryUnavailable(fileDeliveryReaderUnavailable(cause)),
-        }),
-      );
-      if (!mayOpen) {
-        return Result.err(unavailable());
-      }
       if (deliveryMatterIds(source).length > 0) {
         let key: string;
         switch (source.type) {

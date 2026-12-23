@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { MCP_ADVANCED_RESOURCE_SCOPES } from "@stll/api-contract";
 import { EDGE_REQUEST_LIMITS } from "@stll/api-contract/edge-request-limits";
 import { fileDeliveryLink } from "@stll/api-contract/storage-link";
 import { withBillingRead } from "@stll/permissions";
@@ -37,7 +38,11 @@ const tokenOf = (downloadUrl: string): string =>
 const ANY_FILE: OwnedDeliveryFile = {
   organizationId: "org",
   userId: "user",
-  rights: { permissions: { workspace: ["read"] }, featureId: null },
+  rights: {
+    permissions: { workspace: ["read"] },
+    featureId: null,
+    scope: "stella:read",
+  },
   source: {
     type: "temporary",
     uploadId: "00000000-0000-4000-8000-000000000001",
@@ -178,6 +183,7 @@ test("a grant whose permissions this release does not know does not open", async
             rights: asTestRaw<OwnedDeliveryFile["rights"]>({
               permissions,
               featureId: null,
+              scope: "stella:read",
             }),
           },
         })
@@ -260,6 +266,7 @@ const ownedFile: fc.Arbitrary<OwnedDeliveryFile> = fc
         { template: ["use" as const] },
       ),
       featureId: fc.option(anyText(64), { nil: null }),
+      scope: fc.constantFrom(...MCP_ADVANCED_RESOURCE_SCOPES),
     }),
     source: fc.oneof(
       fc.record({

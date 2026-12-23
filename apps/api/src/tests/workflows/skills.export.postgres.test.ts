@@ -77,7 +77,11 @@ testPostgresWriteWorkflow(
               },
               metadata: {
                 userId,
-                rights: { permissions: { chat: ["create"] }, featureId: null },
+                rights: {
+                  permissions: { chat: ["create"] },
+                  featureId: null,
+                  scope: "stella:skills",
+                },
                 organizationId,
                 fileName: `${slug}.skill`,
                 contentType: SKILL_PACKAGE_FILE_TYPES.skill.mediaType,

@@ -51,6 +51,7 @@ import { formatCourtParagraphMark } from "@/api/lib/case-law/court-paragraph-mar
 import { readChatExportSource } from "@/api/lib/chat/export-source";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { DELIVERY_CAPABILITY_SCOPES } from "@/api/lib/file-delivery/capability-scopes";
 import {
   deliverFile,
   fileDeliveryRestTextInput,
@@ -124,6 +125,11 @@ const config = {
     citationStyle: v.picklist(["footnotes", "inline", "none"]),
   }),
 } satisfies HandlerConfig;
+
+const EXPORT_RIGHTS = deliveryRights(
+  config,
+  DELIVERY_CAPABILITY_SCOPES["chat.export.create"],
+);
 
 const createMessageExport = createSafeRootHandler(
   config,
@@ -320,7 +326,7 @@ const createMessageExport = createSafeRootHandler(
           owner: {
             organizationId: session.activeOrganizationId,
             userId: user.id,
-            rights: deliveryRights(config),
+            rights: EXPORT_RIGHTS,
             source: {
               type: "stored",
               workspaceId: thread.workspaceId ?? null,
