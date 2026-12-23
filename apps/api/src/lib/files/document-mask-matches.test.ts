@@ -6,7 +6,11 @@ import {
   findFileAnonymizationMatches,
   prepareFileAnonymizationText,
 } from "@stll/anonymize-chat/normalization";
-import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import {
+  assertProperty,
+  propertySeed,
+  propertyTestTimeout,
+} from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { anonymizeTextFields } from "@/api/mcp/anonymization";
@@ -80,6 +84,44 @@ test("an inflected match carries the stored label of its own term", async () => 
     { surface: "Severního mola", label: "miscellaneous" },
     { surface: "Modré zahrady", label: "client" },
   ]);
+});
+
+/** Names whose words begin alike, each with a declined form of its own. */
+const DECLINED = [
+  { canonical: "Modrá budova", form: "Modré budovy" },
+  { canonical: "Modrá zahrada", form: "Modré zahrady" },
+  { canonical: "Petr Novák", form: "Petra Nováka" },
+  { canonical: "Petr Dvořák", form: "Petra Dvořáka" },
+  { canonical: "Jan Novák", form: "Janu Novákovi" },
+  { canonical: "Jana Nováková", form: "Janě Novákové" },
+  { canonical: "Severní molo", form: "Severního mola" },
+  { canonical: "Severní most", form: "Severního mostu" },
+] as const;
+
+test("a declined form takes the label of its own term, whatever else is listed", async () => {
+  await assertProperty(
+    "declined-form-label",
+    fc.asyncProperty(
+      fc.shuffledSubarray([...DECLINED], { minLength: 2 }),
+      fc.constantFrom("person", "organization", "client"),
+      async (listed, kind) => {
+        const terms = listed.map(({ canonical }, index) =>
+          term(canonical, index === 0 ? kind : `kind ${index}`),
+        );
+        const matches = await documentMaskMatches(
+          `Bez ${listed.map(({ form }) => form).join(", bez ")}.`,
+          terms,
+        );
+        for (const [index, { form }] of listed.entries()) {
+          expect(matches).toContainEqual({
+            surface: form,
+            label: terms[index]?.label,
+          });
+        }
+      },
+    ),
+    { numRuns: 40, seed: propertySeed() },
+  );
 });
 
 describe("forms of a listed name", () => {

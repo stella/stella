@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { GazetteerEntry, PipelineConfig } from "@stll/anonymize-wasm";
 import { foldSearchMatchText } from "@stll/text-normalize";
 
@@ -44,39 +46,52 @@ const spellsInflected = (
     ),
   );
 
-const commonPrefixLength = (left: string, right: string): number => {
-  let length = 0;
-  while (length < left.length && left[length] === right[length]) {
-    length += 1;
+/** Letters each word of a passage shares with the start of a term's word. */
+const sharedBeginnings = (
+  surface: readonly string[],
+  term: readonly string[],
+): number => {
+  let shared = 0;
+  if (surface.length !== term.length) {
+    return shared;
   }
-  return length;
+  for (const [index, word] of surface.entries()) {
+    const other = term[index];
+    let length = 0;
+    while (length < word.length && word[length] === other?.[length]) {
+      length += 1;
+    }
+    shared += length;
+  }
+  return shared;
 };
 
+const PERSON_LABEL = "person";
+
+/** The engine label of one term, so a match says which term it belongs to. */
+const termLabel = (index: number): string => `listed-term-${index}`;
+
 /**
- * The stored label of the term an engine passage belongs to. The engine names
- * the kind but not the term, so among terms of that kind the one whose
- * spelling starts most like the passage names it. Only the shown label depends
- * on this, never whether the passage is hidden.
+ * A term under its own label. A person's name is given as `person` as well:
+ * that is what makes the engine read it in the word orders names take.
  */
-const storedLabelOf = (
-  surface: string,
-  engineLabel: string,
-  terms: readonly ListedTerm[],
-): string => {
-  const folded = foldSearchMatchText(surface);
-  let best = { label: engineLabel, shared: -1 };
-  for (const { canonical, label, variants } of terms) {
-    if (toChatAnonEntityLabel(label) !== engineLabel) {
-      continue;
-    }
-    for (const spelling of [canonical, ...variants]) {
-      const shared = commonPrefixLength(folded, foldSearchMatchText(spelling));
-      if (shared > best.shared) {
-        best = { label, shared };
-      }
-    }
-  }
-  return best.label;
+const engineEntries = (
+  { canonical, label, variants }: ListedTerm,
+  index: number,
+): GazetteerEntry[] => {
+  const labels =
+    toChatAnonEntityLabel(label) === PERSON_LABEL
+      ? [termLabel(index), PERSON_LABEL]
+      : [termLabel(index)];
+  return labels.map((entryLabel) => ({
+    id: `${entryLabel}-${index}`,
+    canonical,
+    label: entryLabel,
+    variants: [...variants],
+    workspaceId: LISTED_TERMS_SCOPE,
+    createdAt: 0,
+    source: "manual",
+  }));
 };
 
 type ListedTermRuntime<
@@ -110,7 +125,7 @@ export const createListedTermFinder = <
 >(
   runtime: ListedTermRuntime<TBinding, TPipelineContext, TPipeline>,
 ) => {
-  let last: { key: string; pipeline: Promise<TPipeline> } | null = null;
+  let last: { key: string; pipeline: TPipeline } | null = null;
 
   const buildPipeline = async (terms: readonly ListedTerm[]) => {
     const config: PipelineConfig = {
@@ -123,20 +138,14 @@ export const createListedTermFinder = <
       enableNameCorpus: false,
       enableCoreference: false,
       enableLegalForms: false,
+      // A spelling takes the first of its labels in this order.
+      labels: [...terms.map((_term, index) => termLabel(index)), PERSON_LABEL],
     };
     return await runtime.createNativePipelineFromConfig({
       binding: await runtime.getBinding(),
       config,
       context: runtime.createPipelineContext(),
-      gazetteerEntries: terms.map(({ canonical, label, variants }) => ({
-        id: canonical,
-        canonical,
-        label: toChatAnonEntityLabel(label),
-        variants: [...variants],
-        workspaceId: LISTED_TERMS_SCOPE,
-        createdAt: 0,
-        source: "manual",
-      })),
+      gazetteerEntries: terms.flatMap(engineEntries),
     });
   };
 
@@ -148,19 +157,12 @@ export const createListedTermFinder = <
         variants,
       ]),
     );
-    if (last?.key !== key) {
-      last = { key, pipeline: buildPipeline(terms) };
+    if (last?.key === key) {
+      return last.pipeline;
     }
-    const current = last;
-    try {
-      return await current.pipeline;
-    } catch (error) {
-      // A failed build is not kept: the next run tries again.
-      if (last === current) {
-        last = null;
-      }
-      throw error;
-    }
+    const pipeline = await buildPipeline(terms);
+    last = { key, pipeline };
+    return pipeline;
   };
 
   return async ({
@@ -175,7 +177,13 @@ export const createListedTermFinder = <
     const spellings = terms.flatMap(({ canonical, variants }) =>
       [canonical, ...variants].map(foldedWords),
     );
-    const passages: ListedTermPassage[] = [];
+    const termsByLabel = new Map(
+      terms.map((term, index) => [termLabel(index), term]),
+    );
+    const closest = new Map<
+      string,
+      ListedTermPassage & { closeness: number }
+    >();
     for (const { start, end, label, score } of pipeline.redactText(text)
       .resolvedEntities) {
       const surface = text.slice(start, end);
@@ -187,12 +195,27 @@ export const createListedTermFinder = <
       ) {
         continue;
       }
-      passages.push({
-        start,
-        end,
-        label: storedLabelOf(surface, label, terms),
-      });
+      const term =
+        termsByLabel.get(label) ??
+        panic("A match outside the listed terms", { label });
+      let closeness = 0;
+      for (const spelling of [term.canonical, ...term.variants]) {
+        closeness = Math.max(
+          closeness,
+          sharedBeginnings(words, foldedWords(spelling)),
+        );
+      }
+      // A form several names share is reported once for each of them.
+      const span = `${start}:${end}`;
+      const rival = closest.get(span);
+      if (rival === undefined || closeness > rival.closeness) {
+        closest.set(span, { closeness, start, end, label: term.label });
+      }
     }
+    const passages: ListedTermPassage[] = Array.from(
+      closest.values(),
+      ({ start, end, label }) => ({ start, end, label }),
+    );
 
     const prepared = prepareFileAnonymizationText(text);
     for (const { canonical, label, variants } of terms) {
