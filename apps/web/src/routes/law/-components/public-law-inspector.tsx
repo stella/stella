@@ -19,6 +19,7 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
+import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { getInspectorView } from "@/components/inspector/view-registry";
 import { PublicInspectorDock } from "@/components/public-inspector-rail";
@@ -92,10 +93,12 @@ export const PublicLawInspector = ({
  * reader below asks for its document's chat.
  */
 const MemberInspectorPersistence = ({ user }: { user: AuthenticatedUser }) => {
-  useInspectorTabPersistence({
+  const scope = {
     organizationId: user.activeOrganizationId,
     userId: user.id,
-  });
+  };
+  useInspectorTabPersistence(scope);
+  useCloseEndedMatterTabs(scope);
   return null;
 };
 

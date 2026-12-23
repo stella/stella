@@ -189,6 +189,20 @@ export const readRecentFiles = (
       )
     : [];
 
+/** Drops the files of matters the user may no longer open. */
+export const forgetRecentFilesOfMatters = (
+  workspaceIds: readonly string[],
+  scope: SearchRecentsScope,
+  storage: Storage | null = getStorage(),
+): RecentFileWithIdentity[] => {
+  const files = readRecentFiles(scope, storage);
+  const kept = files.filter((file) => !workspaceIds.includes(file.workspaceId));
+  if (kept.length < files.length) {
+    writeList(scopedKey(RECENT_FILES_STORAGE_KEY, scope), kept, storage);
+  }
+  return kept;
+};
+
 export const recordRecentFile = (
   file: RecentFileInput,
   scope: SearchRecentsScope,
