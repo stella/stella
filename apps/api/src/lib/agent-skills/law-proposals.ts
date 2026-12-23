@@ -22,7 +22,7 @@ import {
   publicationInstant,
   publicationTiming,
 } from "@/api/lib/agent-skills/law-publication-date";
-import { memberMayEditSkill } from "@/api/lib/agent-skills/member-edit-access";
+import { memberSkillEditAccess } from "@/api/lib/agent-skills/member-edit-access";
 import { publishSkillProposal } from "@/api/lib/agent-skills/publish-proposal";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
@@ -144,10 +144,11 @@ const mayEdit = async (
   userId: SafeId<"user">,
 ) => {
   const scoped = createRootMembershipScopedDb({ organizationId, userId });
-  return await scoped(
+  const access = await scoped(
     async (tx) =>
-      await memberMayEditSkill(tx, { organizationId, skillId, userId }),
+      await memberSkillEditAccess(tx, { organizationId, skillId, userId }),
   );
+  return access === "content";
 };
 
 const activate = async (

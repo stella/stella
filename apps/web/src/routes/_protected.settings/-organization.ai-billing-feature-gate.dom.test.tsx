@@ -466,6 +466,7 @@ test("a skill is not published while its text beside the offer is unsaved", asyn
         return Response.json({
           copyVersion: copy.copyVersion,
           draft: null,
+          editAccess: "content",
           id: skillId,
           name: file.skillName,
           publication: "unpublished",

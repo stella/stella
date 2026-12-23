@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { sha256Hex } from "@stll/sha256/bun";
 import { countChangedLines } from "@stll/skills/compare-text";
 
+import { skillEditAccess } from "@/api/lib/agent-skills/access";
 import {
   readDraftFileChanges,
   summarizeDraftFileChanges,
@@ -47,7 +48,7 @@ const versionOf = (compared: unknown) => sha256Hex(JSON.stringify(compared));
 
 const reviewSkillDraft = createSafeRootHandler(
   config,
-  async function* ({ params: { skillId }, safeDb, session, user }) {
+  async function* ({ memberRole, params: { skillId }, safeDb, session, user }) {
     const read = yield* Result.await(
       safeDb(
         async (tx) =>
@@ -86,7 +87,12 @@ const reviewSkillDraft = createSafeRootHandler(
       origin: published.origin,
       publication: published.publication,
       scope: published.scope,
-      userId: published.userId,
+      /** Whether the caller may publish or discard what they review. */
+      editAccess: skillEditAccess({
+        memberRole,
+        skill: published,
+        userId: user.id,
+      }),
       /** Names what is reviewed here: every edit makes another one. */
       copyVersion,
       updatedAt: skill.updatedAt,

@@ -1,4 +1,4 @@
-import type { SkillState } from "@stll/api-contract";
+import type { SkillEditAccess, SkillState } from "@stll/api-contract";
 
 import { BUILT_IN_SKILL_ORIGIN } from "@/components/inspector/inspector-store-types";
 import type { SkillResourceTab } from "@/components/inspector/inspector-store-types";
@@ -6,7 +6,6 @@ import type {
   ChatTab,
   InspectorTab,
 } from "@/components/inspector/inspector-tabs-store";
-import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 
 export type ActiveSkillChatContext = NonNullable<ChatTab["activeSkill"]>;
 

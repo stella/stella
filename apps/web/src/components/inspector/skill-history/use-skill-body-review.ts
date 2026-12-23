@@ -20,7 +20,6 @@ import { useQueryViewError } from "@/lib/use-query-view";
 
 import type { SkillProposalNavigation } from "./skill-history.logic";
 import {
-  canManageSkill,
   createMemberNameLookup,
   hasDraftInstructions,
   isProposableOrigin,
@@ -141,14 +140,7 @@ export const useSkillBodyReview = ({
   const isProposable =
     detail.data !== undefined && isProposableOrigin(detail.data.origin);
   const canManage =
-    detail.status === "success" &&
-    role.status === "success" &&
-    canManageSkill({
-      scope: detail.data.scope,
-      ownerUserId: detail.data.userId,
-      memberRole: role.data,
-      userId: user.id,
-    });
+    detail.status === "success" && detail.data.editAccess !== "none";
 
   return {
     actions,
@@ -180,7 +172,7 @@ export const useSkillBodyReview = ({
     proposals: rowsOf(proposalsView),
     revisions: rowsOf(revisionsView),
     revisionsPending: revisions.isPending,
-    role: role.data,
+    role: roleView.type === "items" ? roleView.items : undefined,
     views: {
       comments: commentsView,
       detail: detailView,

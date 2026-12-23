@@ -11,6 +11,7 @@ import { useTranslations } from "use-intl";
 
 import {
   API_VERSION_CONFLICT_ERROR_CODE,
+  type SkillEditAccess,
   type SkillState,
 } from "@stll/api-contract";
 import { SKILL_RESOURCE_UPLOAD_MAX_BYTES } from "@stll/api-contract/limits";
@@ -83,10 +84,7 @@ import {
   useFocusHandoff,
 } from "@/components/inspector/skill-history/full-screen-toggle";
 import { SkillBodyWorkspace } from "@/components/inspector/skill-history/skill-body-workspace";
-import type {
-  SkillEditAccess,
-  SkillProposalNavigation,
-} from "@/components/inspector/skill-history/skill-history.logic";
+import type { SkillProposalNavigation } from "@/components/inspector/skill-history/skill-history.logic";
 import type { UnsavedSkillTexts } from "@/components/inspector/skill-history/skill-text-owner";
 import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
 import {

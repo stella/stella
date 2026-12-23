@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import type { SkillState } from "@stll/api-contract";
+import type { SkillEditAccess, SkillState } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 import {
   AlertDialog,
@@ -48,7 +48,6 @@ import { RevisionMenu } from "@/components/inspector/skill-history/revision-menu
 import {
   countOpenProposals,
   isProposableOrigin,
-  type SkillEditAccess,
 } from "@/components/inspector/skill-history/skill-history.logic";
 import type { SkillBodyReview } from "@/components/inspector/skill-history/use-skill-body-review";
 import { useSkillReviewActions } from "@/components/inspector/skill-history/use-skill-review-actions";

@@ -19,7 +19,6 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { roleOptions } = await import("@/lib/auth-queries");
 const { useMountEffect } = await import("@stll/ui/effects");
 const { useState } = await import("react");
 const { SkillDraftReview } = await import("./skill-draft-review");
@@ -71,7 +70,7 @@ const reviewOf = (copyVersion: string, shown: SkillReviewChanges) =>
     scope: "private",
     copyVersion,
     updatedAt: "2026-01-01T00:00:00.000Z",
-    userId: user.id,
+    editAccess: "content",
   }) satisfies SkillReview;
 const { agentSkills } = messages.knowledge;
 
@@ -102,7 +101,6 @@ const mount = async (shown: SkillReviewChanges) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  client.setQueryData(roleOptions.queryKey, "member");
   cleanups.push(
     () => fetched.mockRestore(),
     () => client.clear(),

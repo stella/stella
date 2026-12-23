@@ -108,6 +108,7 @@ const skillDetail = (
     scope: "private",
     origin: "authored",
     userId: ownerUserId,
+    editAccess: ownerUserId === user.id ? "content" : "none",
     slug: "clause-review",
     name: "Clause review",
     description: "Checks clauses against the house rules.",

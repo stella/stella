@@ -50,6 +50,7 @@ export type {
   ChatSkillDocument,
   SkillDraftFileChange,
   SkillDraftNameKind,
+  SkillEditAccess,
   SkillProposalReviewRefusal,
   SkillState,
 } from "./agent-skills";

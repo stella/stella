@@ -1,10 +1,10 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkillDrafts, agentSkills } from "@/api/db/schema";
-import type { AgentSkillScope } from "@/api/db/schema";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
+import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
+import { canManageSkill, skillEditAccess } from "@/api/lib/agent-skills/access";
 import type { SkillBinding } from "@/api/lib/agent-skills/binding";
 import {
   skillConflict,
@@ -21,19 +21,30 @@ import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 type SkillManagementAction = "edit" | "delete";
 
-const SKILL_MANAGEMENT_PERMISSION = {
-  edit: "update",
-  delete: "delete",
-} as const satisfies Record<SkillManagementAction, "update" | "delete">;
-
 type RequireSkillManagerOptions = {
   skill: SkillBinding & {
+    origin: AgentSkillOrigin;
     scope: AgentSkillScope;
     userId: string;
   };
   memberRole: AuthorizedMemberRole;
   userId: SafeId<"user">;
   action: SkillManagementAction;
+};
+
+const mayManage = ({
+  action,
+  ...access
+}: RequireSkillManagerOptions): boolean => {
+  switch (action) {
+    case "edit":
+      return skillEditAccess(access) !== "none";
+    case "delete":
+      return canManageSkill({ ...access, spends: "delete" });
+    default:
+      action satisfies never;
+      return panic("Unhandled skill management action");
+  }
 };
 
 export const requireSkillManager = ({
@@ -46,14 +57,7 @@ export const requireSkillManager = ({
   if (Result.isError(readable)) {
     return readable;
   }
-  if (
-    canManageSkill({
-      skill,
-      memberRole,
-      userId,
-      spends: SKILL_MANAGEMENT_PERMISSION[action],
-    })
-  ) {
+  if (mayManage({ action, memberRole, skill, userId })) {
     return Result.ok(undefined);
   }
   return Result.err(

@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { agentSkills } from "@/api/db/schema";
 import { toAgentSkillResponse } from "@/api/handlers/skills/response";
+import { skillEditAccess } from "@/api/lib/agent-skills/access";
 import { readSkillDraftSummary } from "@/api/lib/agent-skills/publish-draft";
 import {
   readSkillCopy,
@@ -33,7 +34,7 @@ const config = {
     "(`auto` or `manual`: whether the assistant may use it on its own), the " +
     "matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every " +
     "resource file with its content. `draft` lists the unpublished changes, " +
-    "null when there are none; edit from state=draft. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every " +
+    "null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every " +
     "member of the organization, a bound one only by members who reach its " +
     "matter or client; a private one only by its author.",
   permissions: { chat: ["create"] },
@@ -51,7 +52,7 @@ const config = {
 
 const getSkill = createSafeRootHandler(
   config,
-  async function* ({ params, query, safeDb, session, user }) {
+  async function* ({ memberRole, params, query, safeDb, session, user }) {
     const read = yield* Result.await(
       safeDb(
         async (tx) =>
@@ -101,6 +102,7 @@ const getSkill = createSafeRootHandler(
       ...toAgentSkillResponse(skill, contents.resources),
       copyVersion,
       draft: contents.draft,
+      editAccess: skillEditAccess({ memberRole, skill, userId: user.id }),
       updatedBy:
         contents.editor === undefined ? null : toLibraryEditor(contents.editor),
     });

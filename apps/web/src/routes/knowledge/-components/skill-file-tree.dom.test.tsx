@@ -1,9 +1,9 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
+import type { SkillEditAccess } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 import messages from "@/i18n/langs/en.json";
 
 import type { SkillPathMove } from "./skill-tree-paths.logic";

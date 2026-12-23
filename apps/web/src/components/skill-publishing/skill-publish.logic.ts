@@ -1,9 +1,8 @@
 import { panic } from "better-result";
 
-import type { SkillState } from "@stll/api-contract";
+import type { SkillEditAccess, SkillState } from "@stll/api-contract";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
-import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 import type { TranslationKey } from "@/i18n/types";
 import type {
   skillDetailOptions,

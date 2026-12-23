@@ -204,6 +204,7 @@ describe("billing draft configuration authorization", () => {
       expect(
         requireSkillManager({
           skill: {
+            origin: "authored",
             scope: "team",
             userId,
             boundClientId: null,
@@ -304,6 +305,7 @@ test("billing read response contracts reject oversized guideline content without
     mode: "enabled",
     updatedAt: new Date(0).toISOString(),
     files: [file],
+    unpublishedFiles: [],
     timeBillingFormat: "categories",
   };
   const configurationSchema =

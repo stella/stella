@@ -13,6 +13,7 @@ import {
 import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { isHttpStatusResponse } from "@/api/http/status";
+import { type SkillBinding, UNBOUND } from "@/api/lib/agent-skills/binding";
 import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -38,6 +39,8 @@ type SkillHandlerContextOptions = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   role?: keyof typeof roles;
+  /** The matters the caller can open. */
+  workspaceIds?: SafeId<"workspace">[];
   auditEvents?: AuditEvent[];
   featureAccessSnapshot?: FeatureAccessSnapshot;
   body?: unknown;
@@ -54,6 +57,7 @@ export const skillHandlerContext = <TContext>({
   role = "owner",
   testDb,
   userId,
+  workspaceIds = [],
   ...fields
 }: SkillHandlerContextOptions): TContext => {
   // Keeps the production delivery contract, so an audited download works.
@@ -65,7 +69,9 @@ export const skillHandlerContext = <TContext>({
     ...fields,
     memberRole: sessionMemberRole(role),
     audit: recordAuditEvent,
-    safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], organizationId, userId)),
+    safeDb: asTestRaw<SafeDb>(
+      createSafeDb(testDb, workspaceIds, organizationId, userId),
+    ),
     session: { activeOrganizationId: organizationId },
     user: { id: userId },
   });
@@ -108,6 +114,7 @@ type InsertTestSkillOptions = {
   userId: SafeId<"user">;
   scope?: AgentSkillScope;
   origin?: AgentSkillOrigin;
+  binding?: SkillBinding;
   /** Edits of an unpublished skill write its own rows, not a draft. */
   publication?: (typeof agentSkills.$inferSelect)["publication"];
   slug?: string;
@@ -127,6 +134,7 @@ export const insertTestSkill = async (
     edit,
     scope = "private",
     origin = "authored",
+    binding = UNBOUND,
     publication = "published",
     slug = `skill-${Bun.randomUUIDv7()}`,
     name = slug,
@@ -144,6 +152,7 @@ export const insertTestSkill = async (
     userId,
     scope,
     origin,
+    ...binding,
     publication,
     slug,
     name,

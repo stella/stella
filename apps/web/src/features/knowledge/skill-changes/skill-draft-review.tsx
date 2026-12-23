@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -11,7 +11,6 @@ import {
   type ReviewOutOfDateReason,
 } from "@stll/ui/review-out-of-date-notice";
 
-import { skillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
 import { SkillChangesReview } from "@/components/skill-changes/skill-changes-review";
 import {
@@ -22,7 +21,6 @@ import { useSkillPublishing } from "@/components/skill-publishing/use-skill-publ
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { apiUrl } from "@/lib/api-url";
-import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -30,9 +28,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { getExportFileName } from "@/lib/export-download";
 import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
 import { knowledgeKeys, skillReviewOptions } from "@/lib/knowledge/queries";
-import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { useQueryViewError } from "@/lib/use-query-view";
 import { downloadFile } from "@/lib/utils";
 
 import { type ReviewOrigin, SkillReviewHeader } from "./skill-review-header";
@@ -66,8 +62,6 @@ export const SkillDraftReview = ({
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
-  const role = queryView(useQuery(roleOptions));
-  useQueryViewError(role, "SkillDraftReview:role");
   const organizationId = user.activeOrganizationId;
   const skillId = review.id;
   const [seen, setSeen] = useState(() => seenReview(changes));
@@ -98,15 +92,7 @@ export const SkillDraftReview = ({
   };
 
   const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
-  const canPublish =
-    role.type === "items" &&
-    skillEditAccess({
-      memberRole: role.items,
-      origin: review.origin,
-      ownerUserId: review.userId,
-      scope: review.scope,
-      userId: user.id,
-    }) === "content";
+  const canPublish = review.editAccess === "content";
   return (
     <>
       <SkillReviewHeader name={review.name} origin={origin} skillId={skillId}>

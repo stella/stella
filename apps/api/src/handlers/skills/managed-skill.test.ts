@@ -27,7 +27,13 @@ const refusalStatus = ({
   const result = requireSkillManager({
     action: "edit",
     memberRole: sessionMemberRole(role),
-    skill: { boundClientId, boundWorkspaceId: null, scope, userId },
+    skill: {
+      boundClientId,
+      boundWorkspaceId: null,
+      origin: "authored",
+      scope,
+      userId,
+    },
     userId: reader,
   });
   return result.isErr() ? result.error.status : null;

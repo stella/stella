@@ -1,8 +1,7 @@
-import { panic } from "better-result";
-
 import {
   shownSkillCopy,
   SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
+  type SkillEditAccess,
   type SkillProposalReviewRefusal,
   type SkillState,
 } from "@stll/api-contract";
@@ -16,7 +15,6 @@ import type {
   skillProposalOptions,
   skillProposalsOptions,
 } from "@/lib/knowledge/queries";
-import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 
 // Row shapes are derived from the query factories rather than restated, so a
 // server-side field rename fails to compile here instead of drifting.
@@ -172,56 +170,6 @@ const PROPOSABLE_BY_ORIGIN = {
 export const isProposableOrigin = (origin: SkillResourceOrigin): boolean =>
   PROPOSABLE_BY_ORIGIN[origin];
 
-type CanManageSkillOptions = {
-  scope: "team" | "private";
-  /** Owner of a private skill; null for team skills. */
-  ownerUserId: string | null;
-  /** The signed-in user's role in the active organization, once loaded. */
-  memberRole: string | undefined;
-  userId: string;
-};
-
-/** The live editor checks the member role and the skill owner. Proposal
- * decisions use the server's canReview, which also accounts for bindings. */
-export const canManageSkill = ({
-  scope,
-  ownerUserId,
-  memberRole,
-  userId,
-}: CanManageSkillOptions): boolean => {
-  switch (scope) {
-    case "team":
-      return hasOrganizationManagementAccess(memberRole);
-    case "private":
-      return ownerUserId === userId;
-    default: {
-      scope satisfies never;
-      return panic(`Unhandled scope: ${String(scope)}`);
-    }
-  }
-};
-
-/**
- * What the signed-in user may change on a skill: its content and settings, only
- * whether it is enabled (a bundled skill they manage), or nothing. Mirrors the
- * API, which pairs the manager check with a refusal to edit bundled content.
- */
-export type SkillEditAccess = "content" | "enablement" | "none";
-
-type SkillEditAccessOptions = CanManageSkillOptions & {
-  origin: SkillResourceOrigin;
-};
-
-export const skillEditAccess = ({
-  origin,
-  ...manageOptions
-}: SkillEditAccessOptions): SkillEditAccess => {
-  if (!canManageSkill(manageOptions)) {
-    return "none";
-  }
-  return isProposableOrigin(origin) ? "content" : "enablement";
-};
-
 type SkillDraftSummary = { draft: { instructionsChanged: boolean } | null };
 
 /** Whether the instructions differ from the published ones. */
@@ -250,9 +198,7 @@ export const shownSkillState = ({
   hasChanges,
   lookAtDraft,
 }: ShownSkillStateOptions): SkillState =>
-  hasChanges
-    ? shownSkillCopy({ lookAtDraft, mayEditContent: access === "content" })
-    : "draft";
+  hasChanges ? shownSkillCopy({ access, lookAtDraft }) : "draft";
 
 type OrganizationMember = {
   userId: string;

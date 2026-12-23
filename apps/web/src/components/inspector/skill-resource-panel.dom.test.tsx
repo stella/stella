@@ -78,6 +78,7 @@ const skillDetail = ({
   scope: "team" as const,
   origin: "authored" as const,
   userId: "user",
+  editAccess: "content" as const,
   slug: "test-skill",
   name: "Test skill",
   description: "Test instructions",

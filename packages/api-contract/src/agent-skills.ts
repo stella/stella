@@ -85,10 +85,17 @@ export const SKILL_PACKAGE_SKILL_NOT_FOUND_CODE =
 export const SKILL_STATES = ["published", "draft"] as const;
 export type SkillState = (typeof SKILL_STATES)[number];
 
+/**
+ * What a person may write to a skill directly: its text, files and settings;
+ * only whether and how it runs, for one that ships with the product; or
+ * nothing. The server decides it and sends it with each read of a skill.
+ */
+export type SkillEditAccess = "content" | "enablement" | "none";
+
 type ShownSkillCopyOptions = {
+  access: SkillEditAccess;
   /** A reader asked to look at the unpublished changes. */
   lookAtDraft: boolean;
-  mayEditContent: boolean;
 };
 
 /**
@@ -96,10 +103,10 @@ type ShownSkillCopyOptions = {
  * they are working on, everyone else the published one.
  */
 export const shownSkillCopy = ({
+  access,
   lookAtDraft,
-  mayEditContent,
 }: ShownSkillCopyOptions): SkillState =>
-  mayEditContent || lookAtDraft ? "draft" : "published";
+  access === "content" || lookAtDraft ? "draft" : "published";
 
 /** How a file of a skill's draft differs from the published folder. */
 export type SkillDraftFileChange = "added" | "changed" | "deleted" | "renamed";

@@ -346,6 +346,7 @@ const READERS: Readonly<Record<string, string>> = {
   "lib/agent-skills/content-hash.ts": "Hashes the stored text.",
   "lib/agent-skills/edit-skill.ts": "Edits it.",
   "lib/agent-skills/law-proposals.ts": "Proposes an edit of it.",
+  "lib/agent-skills/member-edit-access.ts": "Checks who may edit it.",
   "lib/agent-skills/skill-folder.ts": "Refuses its published state.",
   "lib/agent-skills/skill-package-store.ts": "Edits it.",
   "lib/agent-skills/skills.ts": "Serves switched-on skills and drafts.",
