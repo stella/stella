@@ -68,6 +68,8 @@ const renderPane = async (native: {
   captureDetails?: boolean;
   detailsAccess?: "disabled" | "managed" | "ready";
   draftPolicy?: "account" | "managedOff";
+  /** Answers the drafts settings read in place of the settings. */
+  draftSettingsAnswer?: unknown;
   browserTitlesManaged?: boolean;
   rulePreviewDates?: string[];
   reviewRuleIds?: string[];
@@ -168,6 +170,9 @@ const renderPane = async (native: {
         command === "billing_draft_get_settings" &&
         native.draftPolicy !== undefined
       ) {
+        if (native.draftSettingsAnswer !== undefined) {
+          return native.draftSettingsAnswer;
+        }
         return {
           policy: native.draftPolicy,
           scopeKey: '["org_fixture","user_fixture"]',
@@ -397,14 +402,14 @@ test("a password manager offers no titles and its row says why, beside an app th
 });
 
 test("where policy turns drafts off, the drafts row says so and asks for no consent", async () => {
-  const { findByText, queryByRole } = await renderPane({
+  const { findByText, getByRole } = await renderPane({
     readable: true,
     draftPolicy: "managedOff",
   });
   await findByText(messages.billingDraftsManaged);
-  expect(
-    queryByRole("switch", { name: messages.billingDraftsTitle }),
-  ).toBeNull();
+  const consent = getByRole("switch", { name: messages.billingDraftsTitle });
+  expect(consent.getAttribute("aria-checked")).toBe("false");
+  expect(consent.getAttribute("aria-disabled")).toBe("true");
 });
 
 test("a title rule previews a count before adding or removing it", async () => {
@@ -592,6 +597,20 @@ test("stella AI drafts ask in one row: one line, what is sent on request, and a 
   expect(consent.getAttribute("aria-checked")).toBe("false");
   // The card's own offer is not repeated under the row.
   expect(queryByText(messages.aiDraftOffer)).toBeNull();
+});
+
+test("the drafts row is there, greyed out, before its settings are read", async () => {
+  const { findByRole, findByText } = await renderPane({
+    draftConsent: "granted",
+    draftPolicy: "account",
+    draftSettingsAnswer: Promise.withResolvers<never>().promise,
+    readable: true,
+  });
+  const consent = await findByRole("switch", {
+    name: messages.billingDraftsTitle,
+  });
+  expect(consent.getAttribute("aria-disabled")).toBe("true");
+  expect(await findByText(messages.billingDraftsTitle)).toBeTruthy();
 });
 
 test("with consent given, the drafts row switch is on", async () => {

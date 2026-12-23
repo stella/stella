@@ -125,10 +125,54 @@ pub fn clipboard_delete_item(
   id: String,
   state: State<'_, ClipboardAppState>,
   window: WebviewWindow,
+) -> Result<ClipboardDeletion, String> {
+  let deletion = {
+    let mut manager = state.lock().map_err(lock_error)?;
+    if !manager.delete_item(&id)? {
+      return Err(ITEM_NOT_FOUND_ERROR.to_string());
+    }
+    ClipboardDeletion {
+      snapshot: manager.snapshot(&caller),
+      undo: if manager.can_restore_deleted_item() {
+        DeletionUndo::Available
+      } else {
+        DeletionUndo::Unavailable
+      },
+    }
+  };
+  best_effort(
+    window.emit(HISTORY_EVENT, ()),
+    "clipboard history change was not announced",
+  );
+  Ok(deletion)
+}
+
+/// The history without the deleted clip, and whether that clip can return.
+#[derive(serde::Serialize)]
+pub struct ClipboardDeletion {
+  #[serde(flatten)]
+  snapshot: ClipboardSnapshot,
+  undo: DeletionUndo,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+enum DeletionUndo {
+  Available,
+  /// A picture whose stored file could not be read.
+  Unavailable,
+}
+
+/// Undoes the last `clipboard_delete_item` of this window session.
+#[tauri::command]
+pub fn clipboard_restore_deleted_item(
+  caller: ClipboardCaller,
+  state: State<'_, ClipboardAppState>,
+  window: WebviewWindow,
 ) -> Result<ClipboardSnapshot, String> {
   let snapshot = {
     let mut manager = state.lock().map_err(lock_error)?;
-    if !manager.delete_item(&id)? {
+    if !manager.restore_deleted_item()? {
       return Err(ITEM_NOT_FOUND_ERROR.to_string());
     }
     manager.snapshot(&caller)
@@ -518,6 +562,16 @@ pub fn clipboard_close_editor(
   window: WebviewWindow,
 ) -> Result<(), String> {
   clipboard_window::close_editor(&window)
+}
+
+/// Says whether the open editor holds changes a close would drop.
+#[tauri::command]
+pub fn clipboard_set_editor_draft(
+  _caller: ClipboardCaller,
+  draft: clipboard_window::EditorDraft,
+  sessions: State<'_, ClipboardEditorSessions>,
+) -> Result<(), String> {
+  sessions.set_draft(draft)
 }
 
 /// Copying a clip is two steps the user perceives separately: the write to

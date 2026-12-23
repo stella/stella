@@ -6,6 +6,7 @@ import type { CaseLawDecisionRouteInput } from "@stll/api-contract/case-law-deci
 import {
   createStatutePath,
   createStatuteRouteParams,
+  STATUTE_WORDING_DAY_PARAM,
 } from "@stll/api-contract/statute-route";
 import type { StatuteRouteInput } from "@stll/api-contract/statute-route";
 
@@ -41,9 +42,12 @@ export const buildLegislationDocumentAppUrl = ({
   slug,
   version = null,
   anchor,
+  wordingDay,
 }: Omit<StatuteRouteInput, "version"> & {
   version?: string | null;
   anchor?: string;
+  /** The day the anchor is read for; only where its wordings are dated. */
+  wordingDay?: string;
 }): string | null =>
   isDeploymentFeatureEnabled("FEATURE_PUBLIC_LAW")
     ? `${getAppBaseUrl()}${createStatutePath(
@@ -54,5 +58,5 @@ export const buildLegislationDocumentAppUrl = ({
           slug,
           version,
         }),
-      )}${anchor === undefined ? "" : `#${encodeURIComponent(anchor)}`}`
+      )}${wordingDay === undefined ? "" : `?${STATUTE_WORDING_DAY_PARAM}=${encodeURIComponent(wordingDay)}`}${anchor === undefined ? "" : `#${encodeURIComponent(anchor)}`}`
     : null;

@@ -10,6 +10,7 @@ import {
   pickCitedVersion,
   referencesOutsideVersion,
   versionCoversDate,
+  wordingDayOf,
 } from "@stll/api-contract/statute-version";
 import { euProvisionSourceUrl } from "@stll/legal-atlas/eu-provision-citations";
 import {
@@ -321,11 +322,13 @@ const WorkReferences = ({
 
     // The wording in force is the inferred version for most references,
     // which is why the versions read is not started for them.
-    if (versionCoversDate(statute, asOf)) {
-      return statute;
-    }
-
-    return pickCitedVersion(optionalArray(versions), asOf);
+    const version = versionCoversDate(statute, asOf)
+      ? statute
+      : pickCitedVersion(optionalArray(versions), asOf);
+    // An act that had ended by then is read on its last day in force.
+    return version === null
+      ? null
+      : { ...version, day: wordingDayOf(version, asOf) };
   };
 
   const { basis, exceptions } = summarizeProvisionVersions(group.provisions);

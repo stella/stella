@@ -119,6 +119,7 @@ test("public decision provision previews bound serialized Unicode and disclose d
         language: text,
         anchorId: text,
         citedAnchorId: text,
+        wordingOnDay: { status: "undated" },
         headings: [{ anchorId: text, level: 1, text }],
         heading: { id: text, anchorId: text, level: 1, text },
         blocks: Array.from(

@@ -11,6 +11,8 @@
 @source "../../packages/ui/src/components/*.native.tsx";
 /* Shared body-selection source consumed by the mobile reader. */
 @source "../../packages/decision-reader/src/reader-text-pieces.logic.ts";
+/* The one module the app takes from @stll/chat; it draws nothing. */
+@source "../../packages/chat/src/html-to-markdown.ts";
 
 @theme {
   /* The web's typeface, DM Sans, by the names the expo-font plugin embeds. */

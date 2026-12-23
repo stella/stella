@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { CYCLE_OUTCOME } from "@stll/legal-atlas/ingestion-cycle";
 
 import { databaseRelations } from "@/api/db/database-relations";
@@ -68,6 +69,7 @@ const cycle = async (row: Row, withCheck: boolean) => {
       );
     };
     const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
       scopedDb,
       source: lease.source,
       sourceLease: lease,

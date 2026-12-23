@@ -61,16 +61,11 @@ const afterNextPaint = (callback: () => void) => {
  * Reports the delay users feel on Cmd+Shift+V with a running app: the hidden
  * window regaining focus until the next painted frame. On macOS WebKit a
  * window hide/show does not flip page visibility, but it does refire window
- * focus. The first focus belongs to the initial open, which first paint
- * already covers, so it is skipped.
+ * focus. Native code drops the first focus of a window created on demand,
+ * which first paint already covers.
  */
 export const observeClipboardReopens = () => {
-  let seenFirstFocus = false;
   const onFocus = () => {
-    if (!seenFirstFocus) {
-      seenFirstFocus = true;
-      return;
-    }
     const shown = performance.now();
     afterNextPaint(() => {
       reportDesktopTiming({

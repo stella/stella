@@ -30,11 +30,13 @@ import {
   mcpItemAliasConflict,
 } from "@stll/api-contract/mcp-deprecated-aliases";
 import { publicCountryUnavailable } from "@stll/api-contract/public-country-capability";
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteActNumber } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import { wordingDayOf } from "@stll/api-contract/statute-version";
 import { statuteIdentifierCountry } from "@stll/api-contract/statute-work-identifier";
 import { mapWithConcurrency } from "@stll/concurrency";
-import type { Block } from "@stll/legal-ast/document-ast";
+import type { AppliedAnchor, Block } from "@stll/legal-ast/document-ast";
 import {
   hasUsableAst,
   resolveDocumentHeadingAnchor,
@@ -58,6 +60,7 @@ import {
 } from "@/api/handlers/legislation/by-eli";
 import type { readProvisionHistoryHandler } from "@/api/handlers/legislation/provision-history";
 import { readProvision } from "@/api/handlers/legislation/provision-text";
+import type { ProvisionRead } from "@/api/handlers/legislation/provision-text";
 import type { LegislationProvisionVersion } from "@/api/handlers/legislation/provision-versions";
 import type { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import {
@@ -73,6 +76,8 @@ import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
 import {
   requestBasis,
   structureMiss,
+  undeterminedWordingMessage,
+  undeterminedWordingMiss,
   wordingCheck,
 } from "@/api/lib/legal-search/legal-answer-basis";
 import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
@@ -1178,7 +1183,7 @@ const provisionCitationField = ({
  */
 const provisionHeadingPathFields = (
   statute: StatuteBlocks<Block>,
-  provisionAnchor: string,
+  provisionAnchor: AppliedAnchor,
 ): { headingPath?: string[]; headingPathTruncated?: true } => {
   const own = resolveDocumentHeadingAnchor(statute, provisionAnchor);
   const chain = provisionHeadingChain(statute, provisionAnchor);
@@ -1201,6 +1206,58 @@ const provisionHeadingPathFields = (
     headingPathTruncated: true,
   };
 };
+
+/** The day a provision is read for: the one asked about, else today. */
+const readingDayOf = (
+  version: LegislationProvisionVersion,
+  asOf: string | null,
+): string => wordingDayOf(version, asOf ?? legalToday(version.country));
+
+/**
+ * What a provision is cited and opened by. The link opens the wording that
+ * was read; where none was, the number as it was asked for.
+ */
+const citedProvisionFields = (
+  version: LegislationProvisionVersion,
+  anchor: string,
+  wordingDay?: string,
+) => ({
+  ...legalCitationLinkFields({
+    url: buildLegislationDocumentAppUrl({
+      country: version.country,
+      documentId: version.id,
+      eli: version.eli,
+      slug: version.slug,
+      version: version.versionValidFrom,
+      anchor,
+      ...(wordingDay === undefined ? {} : { wordingDay }),
+    }),
+    sourceUrl: version.sourceUrl,
+  }),
+  ...provisionCitationField({
+    anchor,
+    country: version.country,
+    eli: version.eli,
+  }),
+});
+
+/** Why a day reads none of the wordings printed, and the dates they state. */
+const undeterminedFields = (
+  { printed, reason }: Extract<ProvisionRead, { type: "undetermined" }>,
+  day: string,
+) =>
+  ({
+    message: undeterminedWordingMessage({
+      day,
+      reason,
+      printed: printed.map(({ wording }) => ({
+        type: wording?.type ?? null,
+        date: wording?.date ?? null,
+      })),
+    }),
+    reason: undeterminedWordingMiss(reason),
+    status: PROVISION_STATUS.uncoveredDate,
+  }) as const;
 
 const provisionItemResult = ({
   item,
@@ -1274,25 +1331,6 @@ const provisionItemResult = ({
           },
         };
       }
-      const links = legalCitationLinkFields({
-        url: buildLegislationDocumentAppUrl({
-          country: version.country,
-          documentId: version.id,
-          eli: version.eli,
-          slug: version.slug,
-          version: version.versionValidFrom,
-          anchor: item.anchor,
-        }),
-        sourceUrl: version.sourceUrl,
-      });
-      const cited = {
-        ...links,
-        ...provisionCitationField({
-          anchor: item.anchor,
-          country: version.country,
-          eli: version.eli,
-        }),
-      };
       // A structure is read only where the licence permits it, so a
       // consolidation without one answers for its licence alone.
       const structureRead = structureByDocumentId.get(String(version.id));
@@ -1307,7 +1345,7 @@ const provisionItemResult = ({
           type: "item",
           item: {
             ...subject,
-            ...cited,
+            ...citedProvisionFields(version, item.anchor),
             message: WITHHELD_WORDING_MESSAGE,
             basis: { ...basis, read: "licence" },
             status: PROVISION_STATUS.textWithheld,
@@ -1321,7 +1359,7 @@ const provisionItemResult = ({
           type: "item",
           item: {
             ...subject,
-            ...cited,
+            ...citedProvisionFields(version, item.anchor),
             message: `${miss.message} ${READ_THE_TEXT_HINT}`,
             basis: { ...miss.basis, scope: item.eli, asOf: resolution.asOf },
             status: PROVISION_STATUS.unavailable,
@@ -1333,8 +1371,20 @@ const provisionItemResult = ({
         blocks,
         scheme: statuteAnchorSchemeFor(version.country),
       };
-      const reading = readProvision(statute, item.anchor);
-      if (reading === null) {
+      const day = readingDayOf(version, resolution.asOf);
+      const read = readProvision(statute, { anchorId: item.anchor, day });
+      if (read.type === "undetermined") {
+        return {
+          type: "item",
+          item: {
+            ...subject,
+            ...citedProvisionFields(version, item.anchor, day),
+            ...undeterminedFields(read, day),
+            basis: { ...basis, read: "provision", completeness: "complete" },
+          },
+        };
+      }
+      if (read.type === "absent") {
         return {
           type: "item",
           item: {
@@ -1349,6 +1399,7 @@ const provisionItemResult = ({
         };
       }
 
+      const { reading } = read;
       const window = windowBoundText({
         ...(item.text_cursor === undefined ? {} : { cursor: item.text_cursor }),
         limit: LIMITS.legislationProvisionTextChars,
@@ -1363,7 +1414,11 @@ const provisionItemResult = ({
         type: "item",
         item: {
           ...subject,
-          ...cited,
+          ...citedProvisionFields(
+            version,
+            reading.anchor,
+            read.wording === null ? undefined : day,
+          ),
           text: window.text,
           // Once per read: a continuation window carries on the same text.
           governingText: firstWindow ? reading.governing : [],

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import contract from "../fixtures/clipboard-contract.json" with { type: "json" };
 import { CLIPBOARD_GROUP_COLOR_PRESETS } from "../src/clipboard/clipboard-style";
 import {
+  CLIPBOARD_EDITOR_CLOSE_EVENT,
   CLIPBOARD_EDITOR_SESSION_EVENT,
   CLIPBOARD_HISTORY_CHANGED_EVENT,
   CLIPBOARD_RETENTIONS,
@@ -275,6 +276,11 @@ describe("clipboard image items", () => {
     expect(isClipboardItem(image)).toBe(true);
   });
 
+  test("accepts the words in an image only as text", () => {
+    expect(isClipboardItem({ ...image, imageText: "" })).toBe(true);
+    expect(isClipboardItem({ ...image, imageText: null })).toBe(false);
+  });
+
   test("rejects invalid image dimensions and sizes", () => {
     expect(isClipboardItem({ ...image, byteSize: -1 })).toBe(false);
     expect(isClipboardItem({ ...image, byteSize: "2048" })).toBe(false);
@@ -344,6 +350,7 @@ describe("clipboard image preview data URLs", () => {
 
 describe("clipboard events", () => {
   test("event names match the native contract", () => {
+    expect(CLIPBOARD_EDITOR_CLOSE_EVENT).toBe(contract.editorCloseEvent);
     expect(CLIPBOARD_EDITOR_SESSION_EVENT).toBe(contract.editorSessionEvent);
     expect(CLIPBOARD_HISTORY_CHANGED_EVENT).toBe(contract.historyChangedEvent);
     expect(CLIPBOARD_WINDOW_SESSION_EVENT).toBe(contract.windowSessionEvent);

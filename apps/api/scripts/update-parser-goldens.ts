@@ -1,5 +1,7 @@
 import { markPublisherGateTestRunner } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { registerPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { UNPACED_PUBLISHER_GATE } from "@stll/case-law-ingestion-core/test-fixtures/unpaced-publisher-gate";
 
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { writeParserFingerprint } from "@/api/handlers/case-law/ingestion/adapters/replay-parser-fingerprints";
@@ -14,6 +16,7 @@ import {
 
 // Adapter fixtures answer over HTTP without a corpus row, as under bun test.
 markPublisherGateTestRunner();
+registerPublisherRequestGate(UNPACED_PUBLISHER_GATE);
 
 for (const entry of PARSER_PARITY_MANIFEST) {
   const output = await parserParityOutput(entry);
@@ -24,7 +27,6 @@ for (const entry of PARSER_PARITY_MANIFEST) {
   process.stdout.write(`updated ${entry.fixture}\n`);
 }
 
-// Outside a test runner, fixture publisher requests use Redis coordination.
 for (const adapter of listAdapters()) {
   const fixture = CASE_LAW_CONFORMANCE_FIXTURES[adapter.key];
   const decision = await buildCaseLawFixture(fixture());

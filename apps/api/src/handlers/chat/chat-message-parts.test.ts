@@ -20,6 +20,7 @@ import {
   CREATE_DOCUMENT_TOOL_NAME,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
+import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { REQUEST_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
@@ -1035,6 +1036,22 @@ describe("persisted chat message parts", () => {
     });
   });
 
+  test("preserves metadata of a message's edit preferences alone", () => {
+    const metadata = {
+      docxEditPreferences: { docxEditRepresentation: "direct" },
+    } as const;
+    const message = chatMessageFromPersisted({
+      id: toSafeId<"chatMessage">("019eb9fa-c91f-7000-9b9c-9365977dda79"),
+      role: "user",
+      content: toPersistedChatMessageContentV3({
+        data: [{ type: "text", content: "Ahoj" }],
+        metadata,
+      }),
+    });
+
+    expect(message.metadata).toEqual(metadata);
+  });
+
   test("preserves usage-only metadata", () => {
     const message = chatMessageFromPersisted({
       id: toSafeId<"chatMessage">("019eb9fa-c91f-7000-9b9c-9365977dda79"),
@@ -1100,6 +1117,61 @@ test("native resume identity survives persistence only while the turn awaits the
       turnOutcome.type === "awaiting-user" ? resumeSnapshot : undefined,
     );
     expect(restored.metadata?.turnOutcome).toEqual(turnOutcome);
+  }
+});
+
+test("a request a run still waits on closes with its turn, and stays open while the turn awaits the user", () => {
+  const request = {
+    requestId: "00000000-0000-7000-8000-0000000000a1",
+    toolCallId: "call_1",
+    status: "pending",
+    ask: {
+      kind: "approval",
+      message: "cat notes.md",
+      reason: null,
+      toolName: "command_execution",
+      toolNamedBy: "harness",
+      input: { command: "cat notes.md" },
+      scope: { type: "unknown" },
+      approvalKind: "command",
+      decisions: ["approve", "deny"],
+    },
+  } as const satisfies ChatLocalRunRequest;
+  const closed = {
+    requestId: request.requestId,
+    toolCallId: request.toolCallId,
+    ask: { kind: "approval", approvalKind: "command" },
+  } as const;
+  const lost = { ...closed, status: "expired", expiry: "run_lost" } as const;
+  for (const { turnOutcome, stored } of [
+    {
+      turnOutcome: {
+        type: "awaiting-user",
+        interaction: { type: "approval", toolCallId: "call_1" },
+      },
+      stored: request,
+    },
+    {
+      turnOutcome: { type: "cancelled", reason: "user-stop" },
+      stored: { ...closed, status: "cancelled" },
+    },
+    { turnOutcome: { type: "completed" }, stored: lost },
+    { turnOutcome: { type: "failed", error: "unknown" }, stored: lost },
+    {
+      turnOutcome: { type: "interrupted", reason: "owner-lost" },
+      stored: lost,
+    },
+  ] as const) {
+    const settled = attachTerminalTurnOutcome({
+      message: toPersistableChatMessage({
+        id: toSafeId<"chatMessage">("019eb9fa-c91f-7000-9b9c-9365977dda80"),
+        role: "assistant",
+        parts: [{ type: "text", content: "Reading the notes" }],
+        metadata: { localRunRequests: [request] },
+      }),
+      turnOutcome,
+    });
+    expect(settled.metadata.localRunRequests).toEqual([stored]);
   }
 });
 

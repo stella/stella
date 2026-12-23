@@ -320,6 +320,7 @@ test("a resolved provision fetches wording on focus and retries into a valid sta
         language: "cs",
         anchorId: "s1",
         citedAnchorId: "s1",
+        wordingOnDay: { status: "undated" },
         headings: [],
         heading: null,
         blocks: [

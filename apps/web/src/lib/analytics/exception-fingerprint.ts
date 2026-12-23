@@ -1,5 +1,6 @@
 import { isTaggedError, Result } from "better-result";
 
+import { ApiProtocolFailure } from "@stll/api-client";
 import {
   exceptionCauseChainIdentity,
   exceptionCauseFieldsIdentity,
@@ -90,6 +91,12 @@ export const capturedApiErrorIdentity = (
       seen.size < MAX_EXCEPTION_CAUSE_DEPTH
     ) {
       seen.add(current);
+      if (ApiProtocolFailure.is(current)) {
+        return readApiErrorIdentity({
+          status: current.httpStatus,
+          code: undefined,
+        });
+      }
       if (
         isTaggedError(current) &&
         (current._tag === API_ERROR_TAG ||

@@ -71,15 +71,7 @@ const declinedRemoval = {
   toolCallId: REMOVE_CALL_ID,
   status: "resolved",
   decision: "deny",
-  ask: {
-    kind: "approval",
-    message: "rm draft.md",
-    reason: null,
-    toolName: "command_execution",
-    input: { command: "rm draft.md" },
-    approvalKind: "command",
-    decisions: ["approve", "approve_for_session", "deny"],
-  },
+  ask: { kind: "approval", approvalKind: "command" },
 } as const satisfies ChatLocalRunRequest;
 
 /**
@@ -160,6 +152,7 @@ const transcript = (answer: PersistedChatMessage) => (
             <ChatApprovalContext value={testChatApprovalContextValue}>
               <ChatEditorProvider>
                 <ChatThreadMessages
+                  threadAnonymization={{ status: "unknown" }}
                   activitySession={{
                     reportedUnknownActivityTypes: new Set<string>(),
                   }}

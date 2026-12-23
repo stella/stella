@@ -30,6 +30,8 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/file-delivery/**/*.ts",
   "apps/api/src/lib/openai-compatible/**/*.ts",
+  "apps/api/src/lib/skill-blind-tests/**/*.ts",
+  "apps/api/src/handlers/skill-blind-tests/**/*.ts",
   "apps/api/src/lib/skill-builds/**/*.ts",
   "apps/api/src/handlers/skill-builds/**/*.ts",
   "apps/api/src/lib/templates/library-usage/**/*.ts",
@@ -119,6 +121,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/handlers/library/**/*.ts",
   "apps/web/src/features/library/**/*.{ts,tsx}",
   "apps/api/src/handlers/invoice-links/**/*.ts",
+  "apps/api/src/handlers/invoice-reports/**/*.ts",
   "apps/api/src/handlers/mcp/**/*.ts",
   "apps/api/src/handlers/me/**/*.ts",
   "apps/api/src/handlers/memories/**/*.ts",
@@ -441,6 +444,7 @@ export const RESULT_BOUNDARY_GLOBS = [
   // TanStack invokes these server-tool callbacks and turns thrown
   // ChatToolError values into tool failures; it cannot consume Result.err.
   "apps/api/src/handlers/chat/tools/chat-history-tools.ts",
+  "apps/api/src/lib/skill-blind-tests/skill-answer-tools.ts",
   // Code mode invokes this read adapter through Promise rejection; the SDK
   // converts its ChatToolError into a script failure and cannot consume Result.
   "apps/api/src/handlers/chat/tools/execute/chat-script-read-boundary.ts",

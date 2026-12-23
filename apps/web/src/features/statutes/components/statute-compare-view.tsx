@@ -6,6 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import {
@@ -13,6 +14,7 @@ import {
   resolveDocumentHeadingAnchor,
 } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { anchorsRead } from "@stll/legal-ast/provision-wording";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   compareStatuteBlocks,
@@ -40,6 +42,7 @@ import {
 } from "@stll/ui/select";
 import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 
+import { PrintedWordingRange } from "@/features/statutes/components/printed-wording-range";
 import { statuteComparisonAdapter } from "@/features/statutes/statute-comparison-adapter";
 // The move flash is the reader's own `[data-highlight]` animation.
 import "@stll/decision-reader/reader.css";
@@ -53,6 +56,10 @@ import {
   StatuteMasthead,
 } from "@/features/statutes/components/statute-text";
 import { StatuteValidityIndicator } from "@/features/statutes/components/statute-validity-indicator";
+import {
+  versionAnchors,
+  wordingToday,
+} from "@/features/statutes/provision-reading";
 import { statuteOptions } from "@/features/statutes/queries/statutes";
 import type {
   PublicStatute,
@@ -405,26 +412,62 @@ const ProvisionComparison = ({
 }: ProvisionComparisonProps) => {
   const t = useTranslations();
   const { data, isError } = useQuery(
-    provisionInVersionOptions({ anchor: provision, documentId: other.id }),
+    provisionInVersionOptions({
+      anchor: provision,
+      day: legalToday(onScreen.country),
+      documentId: other.id,
+    }),
   );
   const scheme = statuteAnchorSchemeFor(onScreen.country);
-  const heading =
+  // Each side reads today, or the nearest day its own window holds.
+  const applied =
     onScreenBlocks === null
       ? null
-      : resolveDocumentHeadingAnchor(
-          { blocks: onScreenBlocks, scheme },
-          provision,
-        );
+      : versionAnchors({
+          blocks: onScreenBlocks,
+          version: onScreen,
+          wording: wordingToday(onScreen.country),
+        })(provision);
+  const heading =
+    onScreenBlocks === null || applied === null
+      ? undefined
+      : anchorsRead(applied)
+          .map((anchor) =>
+            resolveDocumentHeadingAnchor(
+              { blocks: onScreenBlocks, scheme },
+              anchor,
+            ),
+          )
+          .find((printed) => printed !== null);
   const sides = orderSides({
     frame,
-    onScreen: provisionCompareSide({
-      blocks: onScreenBlocks,
-      provision,
-      scheme,
-    }),
+    onScreen:
+      applied === null
+        ? { type: "unstructured" }
+        : provisionCompareSide({
+            blocks: onScreenBlocks,
+            provision: applied,
+            scheme,
+          }),
     onScreenId: onScreen.id,
     other: otherProvisionSide(data),
   });
+  const onScreenDates =
+    applied?.type === "undetermined"
+      ? applied.printed.map(({ anchorId, wording }) => ({
+          anchorId,
+          date: wording?.date ?? null,
+          type: wording?.type ?? null,
+        }))
+      : [];
+  const otherDates =
+    data?.wordingOnDay.status === "undetermined"
+      ? data.wordingOnDay.printed
+      : [];
+  const [olderDates, newerDates] =
+    frame.newer.id === onScreen.id
+      ? [otherDates, onScreenDates]
+      : [onScreenDates, otherDates];
 
   return (
     <CompareFrameLayout
@@ -435,13 +478,19 @@ const ProvisionComparison = ({
       }
       frame={frame}
       title={
-        heading === null
+        heading === undefined
           ? t("statutes.compareTitle")
           : t("statutes.compareProvisionTitle", {
               provision: heading.plainText,
             })
       }
     >
+      {olderDates.length + newerDates.length > 0 && (
+        <div className="grid grid-cols-1 gap-x-8 px-4 py-1.5 md:grid-cols-2 md:px-8">
+          <CompareWordingDates dates={olderDates} version={frame.older} />
+          <CompareWordingDates dates={newerDates} version={frame.newer} />
+        </div>
+      )}
       <CompareBody
         failed={isError}
         frame={frame}
@@ -450,6 +499,33 @@ const ProvisionComparison = ({
         sides={sides}
       />
     </CompareFrameLayout>
+  );
+};
+
+type CompareWordingDatesProps = {
+  dates: readonly {
+    anchorId: string;
+    date: string | null;
+    type: "from" | "until" | null;
+  }[];
+  version: PublicStatuteVersion;
+};
+
+/** The dates of the wordings one side shows because its day settles on none. */
+const CompareWordingDates = ({ dates, version }: CompareWordingDatesProps) => {
+  const format = useFormatter();
+  return (
+    <div className="min-w-0">
+      {/* Stacked, the dates name the version they belong to. */}
+      {dates.length > 0 && (
+        <p className="text-muted-foreground text-xs md:hidden">
+          {formatValidityDate(version.versionValidFrom, format)}
+        </p>
+      )}
+      {dates.map(({ anchorId, date, type }) => (
+        <PrintedWordingRange date={date} key={anchorId} type={type} />
+      ))}
+    </div>
   );
 };
 

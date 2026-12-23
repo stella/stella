@@ -18,13 +18,18 @@
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 
 import { runCzUsJudgesBackfill } from "@/api/handlers/case-law/ingestion/cz-us-judges-backfill";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { runCaseLawSourceBackfill } from "@/api/scripts/case-law-source-backfill";
+
+const publisherGate = registerSharedPublisherGate();
 
 await runCaseLawSourceBackfill({
   adapterKey: ADAPTER_KEYS.CZ_US,
   argv: process.argv.slice(2),
+  publisherRequests: { type: "gated", gate: publisherGate },
   run: async ({ requestBudget, ...source }) =>
     await runCzUsJudgesBackfill({
+      publisherGate,
       ...source,
       ...(requestBudget === undefined ? {} : { requestBudget }),
     }),

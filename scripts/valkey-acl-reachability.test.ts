@@ -3,8 +3,10 @@
 // and every entry granted to an identity is used somewhere in that closure.
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
 import { repoRelativePath } from "@stll/portable-path";
@@ -22,6 +24,7 @@ import { bullMqQueueAclGrants } from "../apps/api/src/bullmq-queue-identities.ts
 import { parseSource, walk } from "../packages/scripts/src/syntax-tree.ts";
 import { buildImportGraph } from "./api-test-impact.ts";
 import { GENERATORS, matchesGeneratedGlob } from "./generated-files.ts";
+import { findPublisherGateScripts } from "./publisher-gate-scripts.ts";
 import { identityCommands } from "./valkey-commands.ts";
 import {
   IDENTITY_ENTRYPOINTS,
@@ -31,14 +34,25 @@ import {
 const ROOT = path.join(import.meta.dirname, "..");
 
 /**
- * The module that installs the shared publisher gate. Until it loads, the
- * gate hook passes every publisher request straight through, unpaced.
+ * The module that owns the shared publisher gate. Loading it registers
+ * nothing: each process calls the registration once, and the gate hook refuses
+ * every publisher request until then.
  */
 const PUBLISHER_GATE_INSTALLER =
   "apps/api/src/lib/rate-limit/publisher-request-gate.ts";
 
-// The hook module, and the calls that bind the gate implementation in force
-// when they run: a slot made before the installer loads stays unpaced.
+const PUBLISHER_GATE_REGISTRATION = "registerSharedPublisherGate";
+
+/** Bundles that register from the module that starts their paced command. */
+const PUBLISHER_GATE_REGISTRARS: ReadonlyMap<string, string> = new Map([
+  [
+    "apps/legal-atlas-runner/src/index.ts",
+    "apps/legal-atlas-runner/src/runners/case-law-ingest.ts",
+  ],
+]);
+
+// The hook module, and the calls that read the gate in force when they run:
+// one that runs while a module loads precedes every registration.
 const PUBLISHER_GATE_HOOK =
   "packages/case-law-ingestion-core/src/publisher-request-gate-hook.ts";
 const PUBLISHER_GATE_BINDINGS = [
@@ -49,7 +63,7 @@ const PUBLISHER_GATE_BINDINGS = [
 
 /**
  * Bundles whose closure reaches the gate hook but that send no publisher
- * request, so they need not install the gate.
+ * request, so they need not register the gate.
  */
 const UNPACED_PUBLISHER_ENTRYPOINTS = {
   "apps/api/src/scripts/eu-completion-control.ts":
@@ -57,6 +71,86 @@ const UNPACED_PUBLISHER_ENTRYPOINTS = {
   "apps/api/src/scripts/load-bulk-case-law-part.ts":
     "Loads stored transform output into the corpus. It reaches the publisher page module only through the settled decision writer's pipeline and the ordered document hold, which imports the page's error classes.",
 } as const satisfies Record<string, string>;
+
+/**
+ * Scripts whose own code names something that can read the gate, but that
+ * need no registration of their own. One that sends a request all the same
+ * stops before it: there is no default gate.
+ */
+const UNREGISTERED_GATE_SCRIPTS = {
+  "apps/api/scripts/reparse-case-law-fixtures.ts":
+    "Takes the parsers from the adapters and parses stored payloads.",
+  "apps/api/scripts/update-structure-fidelity-baseline.ts":
+    "Collects recorded fixtures through collectParserOutputs, which registers their gate.",
+  "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/pl-kio-memory-child.ts":
+    "Takes the parser from the adapter and parses a synthetic document.",
+  "apps/api/src/scripts/fold-pl-courts-reasons.ts":
+    "Rewrites stored rows; its backfill is declared to send no publisher request.",
+} as const satisfies Record<string, string>;
+
+/**
+ * Route handlers that send a publisher request. Only the API server runs
+ * them, and it registers first; every other script that loads the route table
+ * reads it as data.
+ */
+const SERVER_ONLY_GATE_MODULES = [
+  "apps/api/src/handlers/case-law/decisions/dev-reparse.ts",
+];
+
+/** What the walk from a script to the gate cannot follow, and why it may stop there. */
+const UNFOLLOWED_GATE_MODULES = {
+  "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts":
+    "Registers its recovery reader while it loads; nothing calls the reader then.",
+  "packages/start-runtime/src/local-module-loader.ts":
+    "Loads the server build a web app names.",
+  "scripts/check-grant-release-order.ts": "Loads the declared grant maps.",
+  "scripts/check-migration-baseline.ts": "Loads a list of rule ids.",
+  "scripts/check-migration-schema.ts": "Loads the schema declarations.",
+  "scripts/check-oxlint-rule-coverage.ts": "Loads the lint plugins.",
+  "scripts/check-published-exports.ts":
+    "Loads the published packages' entries.",
+  "scripts/codemod-icons.ts": "Loads the icon package.",
+  "scripts/e2e-timing-reporters.ts": "Loads the browser-test configurations.",
+  "scripts/generate-mobile-folio-fonts.ts": "Loads the font catalogue.",
+  "scripts/generate-online-migration-entries.ts": "Loads migration entries.",
+  "scripts/lambda/bootstrap.ts": "Loads the function's own bundle.",
+  "scripts/pr-regeneration.ts": "Loads the generated-file registry.",
+  "scripts/record-eu-provision-reference.ts": "Loads a recorded baseline.",
+} as const satisfies Record<string, string>;
+
+/** The gate that admits everything at once, for requests that are stubs. */
+const UNPACED_PUBLISHER_GATE =
+  "packages/case-law-ingestion-core/src/test-fixtures/unpaced-publisher-gate.ts";
+
+/** Everything outside a test file that loads the unpaced gate, at any depth. */
+const UNPACED_GATE_IMPORTERS = [
+  // Parses recorded responses into the committed goldens.
+  "apps/api/scripts/update-parser-goldens.ts",
+  // The API's test preload.
+  "apps/api/src/tests/publisher-gate-preload.ts",
+];
+
+/** Test files that name the unpaced gate, to build on it or put it back. */
+const UNPACED_GATE_TESTS = [
+  "apps/api/scripts/capture-parser-fixture.test.ts",
+  "apps/api/src/handlers/case-law/decisions/dev-reparse.test.ts",
+  "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.smoke.test.ts",
+  "apps/api/src/handlers/case-law/ingestion/adapters/publisher-request-gate.test.ts",
+  "apps/api/src/tests/helpers/live-publisher-gate.test.ts",
+  "packages/case-law-adapters/src/pl-tk-session.test.ts",
+  "packages/case-law-adapters/src/publisher-page.property.test.ts",
+  "packages/case-law-adapters/src/publisher-read-evidence.test.ts",
+];
+
+/** Everything outside a test file that can register a gate of its own. */
+const GATE_REGISTRARS = [
+  ...UNPACED_GATE_IMPORTERS,
+  // The shared gate.
+  PUBLISHER_GATE_INSTALLER,
+  "apps/api/src/tests/helpers/live-publisher-gate.ts",
+  // Answers every request with a recorded response.
+  "scripts/parser-output-fixtures.ts",
+];
 
 /**
  * The other modules apps/api/Dockerfile bundles: operator scripts and the
@@ -612,10 +706,49 @@ const loadTimeGateBindings = (file: string, source: string): string[] => {
   return found;
 };
 
+/** Whether a module calls the registration, as opposed to naming it. */
+const registersPublisherGate = (file: string): boolean => {
+  let registers = false;
+  walk(parseSource("module.js", transpiledOf(file)).program, (node) => {
+    registers ||=
+      node.type === "CallExpression" &&
+      node.callee.type === "Identifier" &&
+      node.callee.name === PUBLISHER_GATE_REGISTRATION;
+  });
+  return registers;
+};
+
+const RUNNER_DIRECTORY = "apps/legal-atlas-runner";
+
+/** The sources the runner's own build script bundles for its images. */
+const runnerBundleEntrypoints = (): string[] => {
+  const manifest = v.parse(
+    v.object({ scripts: v.object({ build: v.string() }) }),
+    JSON.parse(
+      readFileSync(path.join(ROOT, RUNNER_DIRECTORY, "package.json"), "utf-8"),
+    ),
+  );
+  return sortedSet(
+    manifest.scripts.build
+      .split("&&")
+      .map((command) =>
+        [...command.matchAll(SHELL_WORD)].map(
+          ([, double, single, bare]) => double ?? single ?? bare ?? "",
+        ),
+      )
+      .filter(([program, command]) => program === "bun" && command === "build")
+      .flatMap((words) => buildEntryWords(words.slice(2)))
+      .map((entry) =>
+        repoRelativePath(ROOT, path.resolve(ROOT, RUNNER_DIRECTORY, entry)),
+      ),
+  );
+};
+
 const analysis = (() => {
   const starts = sortedSet([
     ...Object.values(IDENTITY_ENTRYPOINTS).flat(),
     ...NO_VALKEY_ENTRYPOINTS,
+    ...runnerBundleEntrypoints(),
   ]);
   const graph = buildImportGraph(ROOT, starts);
   const uses = new Map<string, ModuleUse>();
@@ -666,7 +799,12 @@ const analysis = (() => {
     }),
   );
   const gateBinders = new Set<string>();
-  const unpacedPublisherRequests = starts.flatMap((start) => {
+  const unregisteredPublisherGates = starts.flatMap((start) => {
+    // The gate module itself: another repository's process vendors it and
+    // registers from its own entry point.
+    if (start === PUBLISHER_GATE_INSTALLER) {
+      return [];
+    }
     const closure = graph.closure(start);
     const binders = [...closure]
       .toSorted(compareCodeUnit)
@@ -676,37 +814,34 @@ const analysis = (() => {
     }
     const binder = binders.at(0);
     const exempt = Object.hasOwn(UNPACED_PUBLISHER_ENTRYPOINTS, start);
-    const installed = closure.has(PUBLISHER_GATE_INSTALLER);
+    const registrar = PUBLISHER_GATE_REGISTRARS.get(start) ?? start;
+    const registered =
+      closure.has(registrar) && registersPublisherGate(registrar);
     if (exempt) {
-      return binder !== undefined && !installed
+      return binder !== undefined && !registered
         ? []
         : [`${start}: declared unpaced, but needs no exemption`];
     }
-    return binder !== undefined && !installed
-      ? [`${start} -> ${binder}: gate binding without its installer`]
+    return binder !== undefined && !registered
+      ? [`${start} -> ${binder}: reads the gate, registers none`]
       : [];
   });
-  // A module's imports load before its body, so a host module that binds the
-  // gate and loads the installer itself is paced whatever imports it first.
-  // A package module cannot load the host's installer, so it binds per call.
-  const gateBindingsBeforeInstall = sortedSet(gateBinders).flatMap((file) => {
-    if (file.startsWith("apps/")) {
-      return graph.closure(file).has(PUBLISHER_GATE_INSTALLER)
-        ? []
-        : [`${file}: binds the gate without loading its installer`];
-    }
-    return loadTimeGateBindings(file, sourceOf(file)).map(
-      (name) => `${file}: calls ${name} while it loads`,
-    );
-  });
+  // Every import loads before the entry point's first statement, so a module
+  // that reads the gate while it loads would stop the process at boot.
+  const gateBindingsBeforeRegistration = sortedSet(gateBinders).flatMap(
+    (file) =>
+      loadTimeGateBindings(file, sourceOf(file)).map(
+        (name) => `${file}: calls ${name} while it loads`,
+      ),
+  );
   return {
     graph,
     failed: graph.failed,
     reached,
     dynamicQueueModules,
     valkeyUsesWithoutIdentity,
-    unpacedPublisherRequests,
-    gateBindingsBeforeInstall,
+    unregisteredPublisherGates,
+    gateBindingsBeforeRegistration,
   };
 })();
 
@@ -797,15 +932,258 @@ test.each([
   expect(loadsValkeyClient("sample.ts", source)).toBe(false);
 });
 
-test("bundles that reach the publisher gate hook install the gate", () => {
-  expect(sourceOf(PUBLISHER_GATE_INSTALLER)).toMatch(
-    /\bregisterPublisherRequestGate\(/u,
-  );
-  expect(analysis.unpacedPublisherRequests).toEqual([]);
+test("bundles that can send a publisher request register the gate", () => {
+  expect(runnerBundleEntrypoints()).toEqual([
+    "apps/api/src/scripts/eu-ecj-refetch.ts",
+    "apps/legal-atlas-runner/src/index.ts",
+  ]);
+  expect(analysis.unregisteredPublisherGates).toEqual([]);
 });
 
-test("modules that bind the publisher gate load its installer first", () => {
-  expect(analysis.gateBindingsBeforeInstall).toEqual([]);
+let gateScripts: ReturnType<typeof findPublisherGateScripts> | undefined;
+/** The repository's gate scripts, read once for the tests that ask of them. */
+const repositoryGateScripts = () =>
+  (gateScripts ??= findPublisherGateScripts({
+    root: ROOT,
+    passOver: new Set(SERVER_ONLY_GATE_MODULES),
+  }));
+
+test("every script that can send a publisher request registers the gate first", () => {
+  const { registrars, registrationIn, scripts, unfollowed, unresolved } =
+    repositoryGateScripts();
+  // A module the walk cannot follow is read by hand before it is listed.
+  expect([...unfollowed.keys()].toSorted(compareCodeUnit)).toEqual(
+    Object.keys(UNFOLLOWED_GATE_MODULES).toSorted(compareCodeUnit),
+  );
+  expect(registrars().toSorted(compareCodeUnit)).toEqual(
+    GATE_REGISTRARS.toSorted(compareCodeUnit),
+  );
+  expect(
+    [...unresolved].flatMap((file) =>
+      unresolvedSpecifiers(file)
+        .filter((target) => !isDerivedOutput(target.replace(/\.js$/u, "")))
+        .map((target) => `${file} -> ${target}`),
+    ),
+  ).toEqual([]);
+  const registrations = scripts.map(({ file, registration, through }) => {
+    const registrar = PUBLISHER_GATE_REGISTRARS.get(file);
+    return {
+      file,
+      through,
+      registration:
+        registrar === undefined ? registration : registrationIn(registrar),
+    };
+  });
+  expect(
+    registrations.filter(
+      ({ file, registration }) =>
+        registration.type !== "first" &&
+        !Object.hasOwn(UNREGISTERED_GATE_SCRIPTS, file),
+    ),
+  ).toEqual([]);
+  // An entry that registers, or no longer reaches the gate, leaves the list.
+  expect(
+    registrations
+      .filter(({ registration }) => registration.type === "none")
+      .map(({ file }) => file)
+      .toSorted(compareCodeUnit),
+  ).toEqual(Object.keys(UNREGISTERED_GATE_SCRIPTS).toSorted(compareCodeUnit));
+});
+
+test("the unpaced gate is loaded only where it is listed", () => {
+  const { importersOf } = repositoryGateScripts();
+  expect(importersOf(UNPACED_PUBLISHER_GATE).toSorted(compareCodeUnit)).toEqual(
+    [...UNPACED_GATE_IMPORTERS, ...UNPACED_GATE_TESTS].toSorted(
+      compareCodeUnit,
+    ),
+  );
+});
+
+const GATE_SCRIPT_MODULES = {
+  [PUBLISHER_GATE_HOOK]: `export const getPublisherRequestGate = () => gate;
+export const registerPublisherRequestGate = () => {};`,
+  "client.ts": `import { getPublisherRequestGate } from "./${PUBLISHER_GATE_HOOK}";
+export class ReadError extends Error {}
+export const readPage = async () => getPublisherRequestGate();`,
+  "registry.ts": `import { readPage } from "./client.ts";
+const readers = new Map();
+readers.set("page", readPage);
+export { readers };
+export * from "./client.ts";`,
+};
+
+test("a test that loads the unpaced gate, itself or through a helper, is an importer", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "unpaced-gate-importers-"));
+  try {
+    const files = {
+      "unpaced.ts": "export const UNPACED = {};",
+      "helper.ts": 'export { UNPACED } from "./unpaced.ts";',
+      "direct.test.ts": 'import { UNPACED } from "./unpaced.ts"; UNPACED;',
+      "indirect.spec.ts": 'import { UNPACED } from "./helper.ts"; UNPACED;',
+      "apart.test.ts": "export {};",
+    };
+    for (const [file, text] of Object.entries(files)) {
+      await Bun.write(path.join(root, file), text);
+    }
+    const { importersOf } = findPublisherGateScripts({
+      root,
+      files: Object.keys(files),
+    });
+    expect(importersOf("unpaced.ts").toSorted(compareCodeUnit)).toEqual([
+      "direct.test.ts",
+      "helper.ts",
+      "indirect.spec.ts",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.each(["script.ts", "broken.test.ts"])(
+  "a source that does not parse stops the walk by its name: %s",
+  async (file) => {
+    const root = mkdtempSync(path.join(tmpdir(), "unparsed-gate-source-"));
+    try {
+      await Bun.write(path.join(root, file), "export const = ;");
+      expect(() =>
+        findPublisherGateScripts({ root, files: [file] }).importersOf("a.ts"),
+      ).toThrow(`Cannot parse ${file}`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.each([
+  ["await import(process.argv[2]);", ["loader.ts"]],
+  [`await import(\`./\${process.argv[2]}.ts\`);`, ["loader.ts"]],
+  ["await import(/* the module asked for */ process.argv[2]);", ["loader.ts"]],
+  ["await import /* spaced */ (process.argv[2]);", ["loader.ts"]],
+  ['await import("./apart.ts" + process.argv[2]);', ["loader.ts"]],
+  [String.raw`await import("./apart.ts\")" + process.argv[2]);`, ["loader.ts"]],
+  ['await import("./apart.ts");', []],
+  ["await import(`./apart.ts`);", []],
+  ["// import(process.argv[2])", []],
+])(
+  "a script apart from the gate that loads %s through a helper is reported as unfollowed: %j",
+  async (statement, expected) => {
+    const root = mkdtempSync(path.join(tmpdir(), "computed-gate-imports-"));
+    try {
+      const files = {
+        "apart.ts": "export const apart = 1;",
+        "loader.ts": `export const load = async () => { ${statement}
+};`,
+        "script.ts": 'import { load } from "./loader.ts"; await load();',
+      };
+      for (const [file, text] of Object.entries(files)) {
+        await Bun.write(path.join(root, file), text);
+      }
+      const { scripts, unfollowed } = findPublisherGateScripts({
+        root,
+        files: ["script.ts"],
+      });
+      expect(scripts).toEqual([]);
+      expect([...unfollowed.keys()]).toEqual(expected);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test("a script whose helper imports a missing module is reported as unresolved", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "missing-gate-imports-"));
+  try {
+    const files = {
+      "helper.ts":
+        'import { absent } from "./absent.ts"; export const run = () => absent();',
+      "script.ts": 'import { run } from "./helper.ts"; run();',
+    };
+    for (const [file, text] of Object.entries(files)) {
+      await Bun.write(path.join(root, file), text);
+    }
+    const { unresolved } = findPublisherGateScripts({
+      root,
+      files: ["script.ts"],
+    });
+    expect([...unresolved]).toEqual(["helper.ts"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const registrationOfScript = async (source: string) => {
+  const root = mkdtempSync(path.join(tmpdir(), "publisher-gate-scripts-"));
+  try {
+    const files = {
+      ...GATE_SCRIPT_MODULES,
+      "script.ts": `import { registerPublisherRequestGate } from "./${PUBLISHER_GATE_HOOK}";
+import { ReadError, readPage } from "./client.ts";
+import { readers } from "./registry.ts";
+${source}`,
+    };
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      await Bun.write(path.join(root, file), text);
+    }
+    const { scripts } = findPublisherGateScripts({
+      root,
+      files: ["script.ts"],
+    });
+    const registration = scripts.at(0)?.registration;
+    return registration?.type === "misplaced"
+      ? registration.reason
+      : (registration?.type ?? "not a gate script");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+
+test.each([
+  ["await readPage();", "none"],
+  ['await readers.get("page")();', "none"],
+  ['const { readPage: read } = await import("./registry.ts"); read();', "none"],
+  ["const { readPage: read } = await import(`./registry.ts`); read();", "none"],
+  ["registerPublisherRequestGate(); await readPage();", "first"],
+  [
+    "const main = async () => { registerPublisherRequestGate(); await readPage(); }; if (import.meta.main) { await main(); }",
+    "first",
+  ],
+  [
+    "export const run = async () => await readPage(); if (import.meta.main) { registerPublisherRequestGate(); await run(); }",
+    "first",
+  ],
+  [
+    "export const run = async () => await readPage(); registerPublisherRequestGate(); if (import.meta.main) { await run(); }",
+    "registers in every process that imports it",
+  ],
+  [
+    'if (process.argv[2] === "a") { registerPublisherRequestGate(); await readPage(); } else { await readPage(); }',
+    "registers only in a branch",
+  ],
+  [
+    'const a = async () => { registerPublisherRequestGate(); await readPage(); }; if (process.argv[2] === "a") { await a(); } else { await readPage(); }',
+    "registers only in a branch",
+  ],
+  [
+    'const main = async () => { if (process.argv[2] === "a") { await readPage(); return; } registerPublisherRequestGate(); await readPage(); }; await main();',
+    `registers after client.ts: export readPage`,
+  ],
+  [
+    "const main = async () => { registerPublisherRequestGate(); await main(); }; readPage();",
+    "registers only when it calls itself",
+  ],
+  ["console.log(new ReadError().message);", "not a gate script"],
+  [
+    'const { ReadError: Failure } = await import("./client.ts"); new Failure();',
+    "not a gate script",
+  ],
+  ["export const read = readPage;", "not a gate script"],
+])("the script check reads %s as: %s", async (source, expected) => {
+  expect(await registrationOfScript(source)).toBe(expected);
+});
+
+test("no module reads the publisher gate while it loads", () => {
+  expect(analysis.gateBindingsBeforeRegistration).toEqual([]);
 });
 
 test("gate bindings are found under any import name", () => {

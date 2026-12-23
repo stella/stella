@@ -54,7 +54,11 @@ import { ListItemSources } from "@/components/workspaces/list-item-sources";
 import { ListSourceForm } from "@/components/workspaces/list-source-form";
 import { AddFactForm } from "@/features/avt/add-fact-form";
 import { FactDate } from "@/features/avt/fact-date";
-import { factItems, orderHeldFirst } from "@/features/avt/fact-details.logic";
+import {
+  factItems,
+  orderHeldFirst,
+  UNDESCRIBED_FACT,
+} from "@/features/avt/fact-details.logic";
 import {
   ExtractFactsDialog,
   ProposedFacts,
@@ -66,7 +70,11 @@ import { factLabel } from "@/features/avt/fact-label.logic";
 import { FactSource } from "@/features/avt/fact-source";
 import { FactTierLabel, tierIsLabelled } from "@/features/avt/fact-tier";
 import { ConfidencePhrase, SaveIndicator } from "@/features/avt/state-chip";
-import type { EditableFactDetails, ListItem } from "@/features/avt/types";
+import type {
+  FactDetailChanges,
+  FactDetails,
+  ListItem,
+} from "@/features/avt/types";
 import { CONFIDENCE_PHRASE_KEYS, FACT_CONFIDENCES } from "@/features/avt/types";
 import {
   useFactDetailActions,
@@ -324,7 +332,10 @@ const FactRow = ({ workspaceId, listId, fact }: FactRowProps) => {
   const t = useTranslations();
   const canUpdate = usePermissions({ entity: ["update"] });
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
-  const { saveDetails } = useFactDetailActions({ workspaceId, listId });
+  const { saveDetails, saveDetailsAndConfirm } = useFactDetailActions({
+    workspaceId,
+    listId,
+  });
   const saveState = useFactSaveState({ workspaceId, listId }, fact.id);
   const [sourcesOpen, setSourcesOpen] = React.useState(false);
   const [addingSource, setAddingSource] = React.useState(false);
@@ -343,15 +354,24 @@ const FactRow = ({ workspaceId, listId, fact }: FactRowProps) => {
     precision: details?.occurredOnPrecision ?? null,
   });
 
-  const save = (changes: Partial<EditableFactDetails>) => {
+  const save = (changes: FactDetailChanges) => {
+    if (canEdit) {
+      saveDetails(fact.id, changes);
+    }
+  };
+
+  const saveNote = async (interpretationNote: string | null) => {
     if (!canEdit) {
       return;
     }
-    saveDetails(fact.id, {
-      ...(details ?? UNDESCRIBED_FACT),
-      ...changes,
-      scoring: changes.scoring ?? scoring,
+    const submitted = noteDraft;
+    const outcome = await saveDetailsAndConfirm(fact.id, {
+      interpretationNote,
     });
+    // A draft typed on while the save ran is not stored yet.
+    if (outcome === "saved") {
+      setNoteDraft((current) => (current === submitted ? null : current));
+    }
   };
 
   return (
@@ -394,8 +414,7 @@ const FactRow = ({ workspaceId, listId, fact }: FactRowProps) => {
             onCancel={() => setNoteDraft(null)}
             onChange={setNoteDraft}
             onSave={(interpretationNote) => {
-              save({ interpretationNote });
-              setNoteDraft(null);
+              detached(saveNote(interpretationNote), "avt.save-fact-note");
             }}
           />
         )}
@@ -597,18 +616,7 @@ const FactMeta = ({
   );
 };
 
-/** The detail fields a fact has before anyone describes it. */
-const UNDESCRIBED_FACT = {
-  occurredOn: null,
-  occurredOnPrecision: null,
-  evidenceKind: null,
-  medium: null,
-  interpretationNote: null,
-  scoring: "included",
-  confidence: null,
-} as const satisfies EditableFactDetails;
-
-type FactScoring = NonNullable<EditableFactDetails["scoring"]>;
+type FactScoring = NonNullable<FactDetails["scoring"]>;
 
 /** How each scoring state reads in a fact row. */
 const SCORING_STATUS = {

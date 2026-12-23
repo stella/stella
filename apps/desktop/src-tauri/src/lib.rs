@@ -302,6 +302,7 @@ pub fn run() {
     .manage::<ClipboardAppState>(Arc::clone(&clipboard_manager))
     .manage(clipboard_window::ClipboardEditorSessions::default())
     .manage(clipboard_window::ClipboardStartupTrace::default())
+    .manage(clipboard_window::ClipboardWindowStage::default())
     .manage(clipboard_window::ClipboardWindowSession::default())
     .manage(dictation::DictationState::load())
     .manage(app_window::AppWindows::default())
@@ -391,6 +392,7 @@ pub fn run() {
       if reveal_clipboard_on_launch {
         clipboard_window::show_on_launch(&handle);
       }
+      clipboard_window::prepare_after_launch(&handle);
 
       if let Some(installation) = harness_installation::HarnessInstallation::open_default() {
         app.manage(installation);

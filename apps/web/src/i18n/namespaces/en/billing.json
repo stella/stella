@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Advance invoices",
+      "changed": "The figures changed. Check the refreshed report before downloading.",
+      "download": "Download ZIP",
+      "fallback": "Documents without a supply date use the invoice date.",
+      "large": "This report is too large. Export individual matters instead.",
+      "noImport": "Without accounting import",
+      "outstanding": "Still due on these documents",
+      "received": "Payments received",
+      "refunded": "Refunded",
+      "scope": "All matters you can access. Payments and refunds use their own dates.",
+      "title": "Monthly accountant export",
+      "unsupported": "Some documents cannot be imported in this format. Download without an accounting import."
+    },
     "addEntry": "Add entry",
     "amount": "Amount",
     "amountMustBePositive": "Amount must be greater than zero",
@@ -335,6 +349,7 @@
         "notDelivered": "Not delivered to {addresses}",
         "notOpened": "Not opened yet",
         "opened": "Opened {date}",
+        "outcomeUnknown": "It is unclear whether this invoice was emailed. Check with the recipients or in the sending history before you send it again.",
         "recipients": "Send to",
         "recipientsHint": "One address per line or separated by commas, at most {max, number}.",
         "recipientsInvalid": "Check the email addresses.",
@@ -461,6 +476,18 @@
         "organization": "From the team's rate card"
       },
       "tableNamePlaceholder": "e.g. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Void this refund record? The amount will be due again.",
+      "date": "Refund date",
+      "empty": "No refunds recorded",
+      "record": "Record refund",
+      "summary": "Refunded {amount}",
+      "title": "Refunds",
+      "unavailable": "Check that the refund date is on or after the credit note’s issue date and the amount does not exceed the refundable balance.",
+      "unconfirmed": "Check the refund history before trying again. The refund may already be recorded.",
+      "void": "Void refund",
+      "voidFirst": "Void the related refund records before voiding this payment."
     },
     "revertToDraft": "Revert to draft",
     "savedNarratives": {

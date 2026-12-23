@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Anzahlungsrechnungen",
+      "changed": "Die Beträge haben sich geändert. Prüfen Sie vor dem Download den aktualisierten Bericht.",
+      "download": "ZIP herunterladen",
+      "fallback": "Ohne Leistungsdatum gilt das Rechnungsdatum.",
+      "large": "Der Bericht ist zu groß. Exportieren Sie die Akten einzeln.",
+      "noImport": "Ohne Buchhaltungsimport",
+      "outstanding": "Offen für diese Belege",
+      "received": "Eingegangene Zahlungen",
+      "refunded": "Erstattet",
+      "scope": "Alle zugänglichen Akten. Für Zahlungen und Erstattungen gilt das jeweilige Zahlungsdatum.",
+      "title": "Monatsexport für die Buchhaltung",
+      "unsupported": "Einige Belege können in diesem Format nicht importiert werden. Laden Sie die Datei ohne Buchhaltungsimport herunter."
+    },
     "addEntry": "Eintrag hinzufügen",
     "amount": "Betrag",
     "amountMustBePositive": "Der Betrag muss größer als null sein",
@@ -335,6 +349,7 @@
         "notDelivered": "Nicht zugestellt an {addresses}",
         "notOpened": "Noch nicht geöffnet",
         "opened": "Geöffnet am {date}",
+        "outcomeUnknown": "Es ist unklar, ob diese Rechnung per E-Mail gesendet wurde. Fragen Sie bei den Empfängern nach oder prüfen Sie den Sendeverlauf, bevor Sie sie erneut senden.",
         "recipients": "Empfänger",
         "recipientsHint": "Eine Adresse pro Zeile oder durch Kommas getrennt, höchstens {max, number}.",
         "recipientsInvalid": "Prüfen Sie die E-Mail-Adressen.",
@@ -461,6 +476,18 @@
         "organization": "Aus der Tarifliste des Teams"
       },
       "tableNamePlaceholder": "z.B. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Erstattungseintrag stornieren? Der Betrag wird wieder fällig.",
+      "date": "Erstattungsdatum",
+      "empty": "Keine Erstattungen erfasst",
+      "record": "Erstattung erfassen",
+      "summary": "Erstattet {amount}",
+      "title": "Erstattungen",
+      "unavailable": "Prüfen Sie, ob das Erstattungsdatum frühestens dem Ausstellungsdatum der Gutschrift entspricht und der Betrag den erstattungsfähigen Restbetrag nicht übersteigt.",
+      "unconfirmed": "Prüfen Sie vor einem erneuten Versuch den Verlauf. Die Erstattung wurde möglicherweise bereits erfasst.",
+      "void": "Erstattung stornieren",
+      "voidFirst": "Stornieren Sie zuerst die zugehörigen Erstattungseinträge und dann diese Zahlung."
     },
     "revertToDraft": "In Entwurf zurückversetzen",
     "savedNarratives": {

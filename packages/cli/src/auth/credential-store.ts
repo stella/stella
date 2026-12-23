@@ -33,7 +33,8 @@ export type StoredCredential = {
   readonly serverUrl: string;
   readonly orgId: string;
   /**
-   * Best-effort label the user passed via `--org` at login time. Not
+   * The label the user passed via `--org` at login time, else the name the
+   * consent page gave the granted organization. Best effort: not
    * cryptographically verified against the token (see `login.ts` for why:
    * the server has no cheap org-slug-lookup endpoint and org selection
    * happens entirely in the browser). Purely a display/lookup convenience.

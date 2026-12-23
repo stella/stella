@@ -112,6 +112,8 @@ export const MODEL_BENCHMARK_SOURCES = {
   // A row without an effort cannot map to a route with a named default.
   "google/gemini-3.5-flash-lite": [],
   "google/gemini-3.1-pro-preview": [],
+  "anthropic/claude-opus-5.6": [],
+  "anthropic/claude-sonnet-5.6": [],
   "anthropic/claude-sonnet-5.5": [],
   "anthropic/claude-sonnet-5": [
     { sourceModelId: "Claude Sonnet 5 (High)", reasoningEffort: "high" },
@@ -166,6 +168,7 @@ export const MODEL_BENCHMARK_SOURCES = {
     { sourceModelId: "GPT-5.2", reasoningEffort: null },
     { sourceModelId: "GPT-5.2 (High)", reasoningEffort: "high" },
   ],
+  "claude-sonnet-5-6": [],
   "claude-sonnet-5-5": [],
   "claude-sonnet-5": [
     { sourceModelId: "Claude Sonnet 5 (High)", reasoningEffort: "high" },
@@ -177,6 +180,7 @@ export const MODEL_BENCHMARK_SOURCES = {
   "claude-fable-5": [
     { sourceModelId: "Claude Fable 5 (High)", reasoningEffort: "high" },
   ],
+  "claude-opus-5-6": [],
   "claude-opus-5-5": [
     { sourceModelId: "Claude Opus 5.5 (High)", reasoningEffort: "high" },
   ],
@@ -233,71 +237,6 @@ export const MODEL_BENCHMARK_SOURCES = {
   "mistral-large-latest": [],
   "mistral-small-latest": [],
 } as const satisfies ModelBenchmarkSourceMap;
-
-export const MODEL_UNRATED_REASONS = [
-  /** Released after the snapshot; Arena has not ranked it yet. */
-  "too_new",
-  /** Arena ranks only a preview snapshot, which may differ from the release. */
-  "preview_only",
-  /** Only a row without an effort exists and this route has a named default. */
-  "named_default_effort",
-  /** A `-latest` alias that moves between the pinned releases Arena ranks. */
-  "floating_alias",
-] as const;
-
-export type ModelUnratedReason = (typeof MODEL_UNRATED_REASONS)[number];
-
-/** Offered models whose source list above is empty. */
-export type UnratedOfferedModelId = {
-  [
-    TModelId in OfferedBYOKModelId
-  ]: (typeof MODEL_BENCHMARK_SOURCES)[TModelId] extends readonly []
-    ? TModelId
-    : never;
-}[OfferedBYOKModelId];
-
-/**
- * A reviewed reason for every offered model without an exact Text Arena row.
- * A newly offered unrated model fails typecheck until it has one, and mapping
- * a source later makes its entry here an excess key, so the lists cannot
- * drift. `too_new` drives the picker's "New" recommendation.
- */
-export const MODEL_UNRATED_REASON = {
-  "anthropic/claude-haiku-5.5": "too_new",
-  "us.anthropic.claude-haiku-5-5": "too_new",
-  "claude-haiku-5-5": "too_new",
-  "gemini-helium": "too_new",
-  "gemini-4-neon": "too_new",
-  "gemini-4-hydrogen": "too_new",
-  "gemini-4-carbon": "too_new",
-  "openai/gpt-6.3-astra": "too_new",
-  "openai/gpt-6.2-astra": "too_new",
-  "openai/gpt-6.2-sol": "too_new",
-  "openai/gpt-6.1-sol": "too_new",
-  "openai/gpt-6.1-terra": "too_new",
-  "google/gemini-helium": "too_new",
-  "google/gemini-4-neon": "too_new",
-  "google/gemini-4-hydrogen": "too_new",
-  "google/gemini-4-carbon": "too_new",
-  "google/gemini-3.5-flash-lite": "named_default_effort",
-  "google/gemini-3.1-pro-preview": "named_default_effort",
-  "anthropic/claude-sonnet-5.5": "too_new",
-  "anthropic/claude-sonnet-4.6": "named_default_effort",
-  "gpt-6.3-astra": "too_new",
-  "gpt-6.2-astra": "too_new",
-  "gpt-6.2-sol": "too_new",
-  "gpt-6.1-sol": "too_new",
-  "gpt-6.1-terra": "too_new",
-  "claude-sonnet-5-5": "too_new",
-  "claude-fable-5-2": "too_new",
-  "mistralai/mistral-5-flash": "too_new",
-  "mistralai/mistral-5-nano": "too_new",
-  "mistral-5-flash": "too_new",
-  "mistral-5-nano": "too_new",
-  "mistral-large-4": "too_new",
-  "mistral-large-latest": "floating_alias",
-  "mistral-small-latest": "floating_alias",
-} as const satisfies Record<UnratedOfferedModelId, ModelUnratedReason>;
 
 /** One snapshot row; ratings are Elo-scale with a published confidence interval. */
 export type ModelBenchmarkRating = {

@@ -61,6 +61,7 @@ const provision = (section: number, sentenceText: string) =>
         statuteTitle: "Zákon",
         versionValidFrom: null,
         versionCount: 1,
+        wording: { type: "on_day", day: "2026-01-01" },
       },
     },
   }) satisfies DecisionProvisionAnchor;

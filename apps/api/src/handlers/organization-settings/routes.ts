@@ -223,7 +223,7 @@ export const organizationSettingsRoute = mount(
       },
       "/anonymization-blacklist": {
         GET: readAnonymizationBlacklist,
-        PUT: updateAnonymizationBlacklist,
+        PATCH: updateAnonymizationBlacklist,
       },
       "/document-designs": {
         GET: getDesigns,

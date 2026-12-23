@@ -265,6 +265,14 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "buffer-intent-reconciliation.ts",
     "Removes stored objects of abandoned writes.",
   ),
+  "skillBlindTests.reconcileQueuedRuns": platform(
+    "skill-blind-test-reconcile.ts",
+    "Fails stuck tests and hands queued tests back to their queue, whose worker resolves the author's run actor.",
+  ),
+  "skillBlindTests.sweepExpired": platform(
+    "skill-blind-test-retention.ts",
+    "Deletes blind tests past their expiry or without their skill, unless a legal hold retains them.",
+  ),
   "fileComparisons.sweepExpired": platform(
     "file-comparison-sweep.ts",
     "Removes expired comparison uploads.",

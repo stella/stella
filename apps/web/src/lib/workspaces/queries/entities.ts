@@ -558,6 +558,7 @@ export type WorkspaceFile = {
   fileName: string;
   mimeType: string;
   sizeBytes: number;
+  uploadedAt: string;
 };
 
 const fetchAllWorkspaceFiles = async ({
@@ -593,6 +594,7 @@ const fetchAllWorkspaceFiles = async ({
           fileName: file.fileName,
           mimeType: file.mimeType,
           sizeBytes: file.sizeBytes,
+          uploadedAt: file.uploadedAt,
         })),
       );
     },

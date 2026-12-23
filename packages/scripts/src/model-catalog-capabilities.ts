@@ -36,7 +36,7 @@ export type CatalogEntry = { provider: string; modelId: string };
 
 const GEMINI_TEMPERATURE_OMISSION_CUTOFF = "2026-07-21";
 const OPENAI_TEMPERATURE_OMISSION_CUTOFF = "2026-04-23";
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
+export const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
 
 type ResolveTemperaturePolicyOptions = {
   modelId: string;

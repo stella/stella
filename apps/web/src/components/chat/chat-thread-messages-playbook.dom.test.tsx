@@ -60,6 +60,7 @@ test("opens the playbook an approved save wrote", async () => {
               <ChatApprovalContext value={testChatApprovalContextValue}>
                 <ChatEditorProvider>
                   <ChatThreadMessages
+                    threadAnonymization={{ status: "unknown" }}
                     activitySession={{
                       reportedUnknownActivityTypes: new Set<string>(),
                     }}
@@ -127,6 +128,7 @@ test("tells the user when an approved save failed", async () => {
               <ChatApprovalContext value={testChatApprovalContextValue}>
                 <ChatEditorProvider>
                   <ChatThreadMessages
+                    threadAnonymization={{ status: "unknown" }}
                     activitySession={{
                       reportedUnknownActivityTypes: new Set<string>(),
                     }}

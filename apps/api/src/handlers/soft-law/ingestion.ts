@@ -1,5 +1,10 @@
 import { panic, Result, TaggedError } from "better-result";
 
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -43,6 +48,8 @@ const DOCUMENT_RAW_PART_LIMIT = 20;
 const ITEM_ATTEMPT_LIMIT = 3;
 
 type RunSoftLawIngestionOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   sourceId: SafeId<"softLawSource">;
   adapter: SoftLawSourceAdapter;
   scopedDb: ScopedDb;
@@ -542,6 +549,7 @@ const prepareSoftLawPage = async (options: PrepareSoftLawPageOptions) => {
 
 /** Only the ingestion database capability may mutate this global corpus. */
 export const runSoftLawIngestion = async ({
+  publisherGate,
   sourceId,
   adapter,
   scopedDb,
@@ -549,6 +557,7 @@ export const runSoftLawIngestion = async ({
   writeRaw = writeRawSourcePayload,
   accessDependencies,
 }: RunSoftLawIngestionOptions): Promise<SoftLawRunResult> => {
+  assertRegisteredPublisherGate(publisherGate);
   const store = createSoftLawIngestionStore({ sourceId, adapter, scopedDb });
   const claimed = await store.claim();
   if (claimed.status === "error") {

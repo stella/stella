@@ -1,8 +1,11 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import { resultTx } from "@/api/db/safe-db";
 import { timeEntries, timeTimers } from "@/api/db/schema";
+import { timerRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
@@ -12,9 +15,10 @@ import {
   timerNotFound,
   timerParams,
 } from "@/api/lib/billing/time-timers";
+import { announceTimerChange } from "@/api/lib/billing/timer-changes";
 import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { scheduleTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
+import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 const discardTimer = createSafeRootHandler(
   {
@@ -25,6 +29,7 @@ const discardTimer = createSafeRootHandler(
     permissions: { timeEntry: ["delete"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
+    realtime: timerRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "billing_admin",
@@ -96,11 +101,21 @@ const discardTimer = createSafeRootHandler(
           workspaceId: deleted.workspaceId,
           changes: { discarded: { old: deleted.state, new: null } },
         });
-        return Result.ok({ id: deleted.id });
+        return Result.ok({
+          id: deleted.id,
+          removedDraft: legacy !== undefined,
+        });
       }),
     );
-    scheduleTimerActivityUpdates([owner]);
-    return Result.ok(outcome);
+    announceTimerChange(owner);
+    // Only a migrated timer has a draft entry, which its lists drop.
+    if (outcome.removedDraft) {
+      broadcastOrganizationResourceSetUpdated(
+        owner.organizationId,
+        RESOURCE_TYPE.TIME_ENTRY,
+      );
+    }
+    return Result.ok({ id: outcome.id });
   },
 );
 export default discardTimer;

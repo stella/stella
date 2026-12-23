@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { ReconciliationListingItem } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -213,6 +214,7 @@ const run = async ({
   to = TO,
 }: RunOptions) =>
   await runListingCensus({
+    publisherGate: getPublisherRequestGate(),
     scopedDb,
     adapter: publisher.adapter,
     from: FROM,
@@ -554,6 +556,7 @@ describe("runListingCensus", () => {
     const publisher = fakePublisher({ key: adapterKey });
 
     const between = await runListingCensus({
+      publisherGate: getPublisherRequestGate(),
       scopedDb,
       adapter: publisher.adapter,
       from: new Date("2026-01-02T00:00:00.000Z"),
@@ -569,6 +572,7 @@ describe("runListingCensus", () => {
     // No floor given: the configured sweep floor.
     const floored = unwrap(
       await runListingCensus({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         adapter: publisher.adapter,
         to: TO,
@@ -752,6 +756,7 @@ describe("runListingCensus", () => {
     const publisher = fakePublisher({ key: adapterKey });
 
     const result = await runListingCensus({
+      publisherGate: getPublisherRequestGate(),
       scopedDb,
       adapter: publisher.adapter,
       from: FROM,

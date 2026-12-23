@@ -21,17 +21,17 @@ import { isRevisionEditSpanValid } from "@/api/handlers/chat/messages/revisions/
 import { serializeRevisionSnapshot } from "@/api/handlers/chat/messages/revisions/serialize-revision-snapshot";
 import { findAnchoredSpan } from "@/api/handlers/chat/messages/revisions/span-proposal";
 import { reconcileChatCompactionChainOnTx } from "@/api/handlers/chat/persistent-compaction";
-import {
-  chatThreadWriterColumns,
-  chatThreadWriterOf,
-  readableChatThreadPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
 import { chatAnswerEditStandingOf } from "@/api/handlers/chat/thread-shares/actor";
 import type { PersistedChatMessageContentV3 } from "@/api/handlers/chat/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { provePersistedChatMessageContentV3 } from "@/api/lib/chat/persisted-message-content";
+import {
+  chatThreadWriterColumns,
+  chatThreadWriterOf,
+  readableChatThreadPredicate,
+} from "@/api/lib/chat/thread-access";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 

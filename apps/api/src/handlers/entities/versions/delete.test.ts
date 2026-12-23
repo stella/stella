@@ -310,6 +310,12 @@ describe("delete-version chain-of-custody guard", () => {
           reason:
             "A move carries every version, tombstones included: its limit check and row lock read exactly the rows the move snapshot carries, as IDs and counts only, and serve no content.",
         },
+        {
+          anchor:
+            "Withdrawn versions count: their rows still name the copied files.",
+          reason:
+            "A copy whose commit did not answer asks whether its version row exists before its files are deleted; a withdrawn version still names its files. Reads the ID only and serves no content.",
+        },
       ],
       "handlers/sharepoint/import-file.ts": [
         {

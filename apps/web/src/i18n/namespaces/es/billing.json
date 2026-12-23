@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Facturas de anticipo",
+      "changed": "Los importes han cambiado. Revisa el informe actualizado antes de descargarlo.",
+      "download": "Descargar ZIP",
+      "fallback": "Si falta la fecha de prestación, se usa la fecha de factura.",
+      "large": "El informe es demasiado grande. Exporta los asuntos por separado.",
+      "noImport": "Sin importación contable",
+      "outstanding": "Pendiente de estos documentos",
+      "received": "Pagos recibidos",
+      "refunded": "Reembolsado",
+      "scope": "Todos los asuntos accesibles. Los pagos y reembolsos se contabilizan según su propia fecha.",
+      "title": "Exportación contable mensual",
+      "unsupported": "Algunos documentos no se pueden importar en este formato. Descarga el archivo sin importación contable."
+    },
     "addEntry": "Añadir entrada",
     "amount": "Importe",
     "amountMustBePositive": "El importe debe ser mayor que cero",
@@ -335,6 +349,7 @@
         "notDelivered": "No entregada a {addresses}",
         "notOpened": "Aún no abierta",
         "opened": "Abierta el {date}",
+        "outcomeUnknown": "No está claro si esta factura se envió por correo. Consulte a los destinatarios o el historial de envíos antes de volver a enviarla.",
         "recipients": "Destinatarios",
         "recipientsHint": "Una dirección por línea o separadas por comas, como máximo {max, number}.",
         "recipientsInvalid": "Revise las direcciones de correo.",
@@ -461,6 +476,18 @@
         "organization": "Del tarifario del equipo"
       },
       "tableNamePlaceholder": "p. ej. Estándar 2025"
+    },
+    "refunds": {
+      "confirmVoid": "¿Anular este registro de reembolso? El importe volverá a estar pendiente.",
+      "date": "Fecha del reembolso",
+      "empty": "No hay reembolsos registrados",
+      "record": "Registrar reembolso",
+      "summary": "Reembolsado {amount}",
+      "title": "Reembolsos",
+      "unavailable": "Comprueba que la fecha del reembolso no sea anterior a la emisión de la factura rectificativa y que el importe no supere el saldo reembolsable.",
+      "unconfirmed": "Revisa el historial antes de volver a intentarlo. Puede que ya se haya registrado el reembolso.",
+      "void": "Anular reembolso",
+      "voidFirst": "Anula los registros de reembolso asociados antes de anular este pago."
     },
     "revertToDraft": "Volver a borrador",
     "savedNarratives": {

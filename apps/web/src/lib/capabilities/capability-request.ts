@@ -111,13 +111,21 @@ export type AppOnlyWriteId =
   | "sharepoint.connection.delete"
   | "sharepoint.enablement.update"
   | "sharepoint.imports.create"
+  | "skill-blind-tests.create"
+  | "skill-blind-tests.confirm-points"
+  | "skill-blind-tests.decide"
+  | "skill-blind-tests.delete"
+  | "skill-blind-tests.run-again"
+  | "skill-blind-tests.stop"
   | "skill-builds.create"
   | "skill-builds.update"
   | "skills.from-chat.read"
   | "skills.save-draft.create"
   | "uploads.entity-create.preflight"
+  | "usage.hosted.management.create"
   | "workspaces.infosoud.agenda.import"
   | "memories.bulk"
+  | "memories.use-everywhere"
   | "workspaces.infosoud.lookup";
 
 /** Declares an app-only write that deliberately has no automation capability. */

@@ -1,0 +1,146 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { ok } from "node:assert";
+
+import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
+import type { InvoiceReport } from "@stll/api-contract/invoice-report";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json";
+
+GlobalRegistrator.register({
+  url: "http://localhost:3000/workspaces/matter-1/invoices/invoice-1",
+});
+const originalFetch = globalThis.fetch;
+const { act, cleanup, render, fireEvent, screen, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { MonthlyReportDialog } = await import("./monthly-report-dialog");
+const clients: InstanceType<typeof QueryClient>[] = [];
+afterEach(async () => {
+  globalThis.fetch = originalFetch;
+  await act(async () => cleanup());
+  for (const client of clients) {
+    client.clear();
+  }
+  clients.length = 0;
+});
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+test("month navigation downloads the selected preview revision across matters", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  const months: string[] = [];
+  const exports: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request =
+        input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      if (url.pathname.endsWith("/monthly/export")) {
+        expect(request.headers.get(CAPABILITY_REQUEST_HEADER)).toBe(
+          "invoice-reports.monthly.export",
+        );
+        exports.push(await request.json());
+        return Response.json({
+          downloadUrl: "https://download.example.test/report.zip",
+        });
+      }
+      const month = url.searchParams.get("month") ?? "";
+      months.push(month);
+      return Response.json({
+        month,
+        basis: "issue",
+        revision: month,
+        groups: [
+          {
+            sellerId: "1",
+            sellerName: `Černá & Suchý ${month}`,
+            currency: "CZK",
+            issued: 12_300,
+            advances: 0,
+            credits: 0,
+            vat: 0,
+            received: 0,
+            refunded: 0,
+            outstanding: 12_300,
+            documents: [
+              {
+                id: "1",
+                number: "2026-001",
+                documentType: "invoice",
+                issueDate: `${month}-01`,
+                taxableSupplyDate: null,
+                gross: 12_300,
+                vat: 0,
+                outstanding: 12_300,
+              },
+            ],
+            payments: [],
+            vatBreakdown: [],
+          },
+        ],
+      } satisfies InvoiceReport);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    () => undefined,
+  );
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en-GB" timeZone="UTC">
+            <AuthenticatedUserProvider
+              user={{
+                id: "billing-member",
+                activeOrganizationId: "firm-1",
+                email: "member@example.test",
+                image: null,
+                name: "Member",
+                preferredName: null,
+                timezoneId: "UTC",
+                wordEditShortcut: null,
+              }}
+            >
+              <MonthlyReportDialog onClose={() => undefined} />
+            </AuthenticatedUserProvider>
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText(/Černá/u);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.common.datePicker.previousMonth,
+      }),
+    );
+    await waitFor(() => expect(months).toHaveLength(2));
+    const selected = months.at(1);
+    ok(selected);
+    expect(months[0]).not.toBe(selected);
+    await screen.findByText(`Černá & Suchý ${selected}`);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.billing.accountant.download,
+      }),
+    );
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(exports).toEqual([
+      { month: selected, revision: selected, basis: "issue", format: "none" },
+    ]);
+  } finally {
+    click.mockRestore();
+  }
+});

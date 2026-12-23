@@ -196,6 +196,7 @@
       "deny": "Elutasítás",
       "externalMcpDescription": "Csak az ehhez az eszközhíváshoz szükséges információ kerül elküldésre.",
       "externalMcpQuestion": "Elküldheti a stella ezt a kérést a következőnek: {provider}?",
+      "externalMcpToolQuestion": "Futtathatja a stella a(z) „{tool}” eszközt itt: {provider}?",
       "searchAllPastChatsDescription": "Ez a keresés az Ön más ügyekhez tartozó csevegéseire is kiterjed.",
       "searchAllPastChatsQuestion": "Keresés az összes csevegésében?",
       "uploadedDocumentPlaceholder": "(feltöltött dokumentum)"
@@ -209,6 +210,7 @@
       "noAnswer": "Nincs válasz",
       "noOptionsSelected": "Nincs kiválasztott lehetőség, amelyet törölni lehetne.",
       "placeholder": "Az Ön válasza",
+      "replyPlaceholder": "Válaszoljon, vagy válasszon a fenti lehetőségek közül",
       "rerun": "Újrafuttatás innen",
       "submit": "Válaszok elküldése",
       "waitsForOthers": "A többi válaszára vár"
@@ -508,6 +510,23 @@
       "sendKeepFiles": "Küldés, fájlok megtartása"
     },
     "localRun": {
+      "approvalAgentRemembers": "A számítógépén futó ügynök dönti el, mit jegyez meg ebből a válaszból.",
+      "approvalAlsoAllows": "Az engedélyezéssel ezt is engedélyezi:",
+      "approvalAlsoAllowsInConversation": "A beszélgetésre szóló engedélyezéssel további kérdés nélkül ezt is engedélyezi:",
+      "approvalChangeAdd": "Fájl létrehozása",
+      "approvalChangeMove": "Fájl áthelyezése",
+      "approvalChangeUpdate": "Fájl szerkesztése",
+      "approvalCommand": "Teljes parancs",
+      "approvalCommandShortened": "Csak a parancs eleje látható.",
+      "approvalCommandShow": "Teljes parancs megjelenítése",
+      "approvalContentShow": "Tartalom megjelenítése",
+      "approvalGrantFolder": "Minden a mappában",
+      "approvalGrantRule": "Minden, a szabálynak megfelelő művelet",
+      "approvalGrantTool": "Az eszköz minden használata",
+      "approvalLinesNotShown": "{count, plural, one {# sor nem látható.} other {# sor nem látható.}}",
+      "approvalMorePaths": "{count, plural, one {és további # fájl} other {és további # fájl}}",
+      "approvalPaths": "Fájlok és mappák",
+      "approvalScopeUnknown": "Nem ismert, mely fájlokat érinti, és mi mást engedélyez.",
       "backgroundTasks": "{count, plural, one {# háttérfeladat fut} other {# háttérfeladat fut}}",
       "desktopSettingsSteps": "A számítógépén a stella desktopban nyissa meg a Beállítások › Általános › AI-előfizetések részt.",
       "errorActionsUnchecked": "A számítógépén futó kódoló ügynök nem tudta ellenőrizni néhány műveletét, ezért azok nem futottak le. Válasszon másik lehetőséget az Engedélyek menüben, hogy rákérdezzen ezekre, majd küldje el újra.",
@@ -540,6 +559,8 @@
       "limitResumeScheduled": "{time} után automatikusan folytatódik.",
       "notices": {
         "agentNotice": "A számítógépén futó kódoló ügynök problémát jelzett, majd folytatta a munkát. Ha a válasz nem stimmel, ellenőrizze az ügynököt azon a számítógépen, vagy küldje el újra az üzenetét.",
+        "approvalChanged": "A számítógépén futó kódoló ügynök módosított egy műveletet, miután engedélyt kért rá, ezért a rendszer nem használta fel a jóváhagyását, és elutasította a műveletet. Kérje újra, ha továbbra is szeretné.",
+        "approvalNotShown": "A számítógépén futó kódoló ügynök olyan műveletet kért, amelyet nem lehetett teljes egészében megjeleníteni, ezért a rendszer elutasította. Kérje a munkát kisebb lépésekben.",
         "browserUnavailable": "A böngészőt nem sikerült elindítani ehhez az üzenethez, ezért az ügynök nélküle dolgozott.",
         "configWarning": "A számítógépén futó kódoló ügynök figyelmeztetett a saját beállításaira, majd folytatta a munkát. Ha valami nem stimmel, ellenőrizze a beállításait azon a számítógépen.",
         "recovered": "A modell ismét válaszolt, miután a számítógépén futó kódoló ügynök újra próbálkozott.",
@@ -638,7 +659,7 @@
     "memoryAttribution": {
       "forget": "Elfelejtés",
       "referenced": "Hivatkozva",
-      "title": "A válaszban használt memória",
+      "title": "A válaszhoz megkeresett vagy mentett memória",
       "trigger": "Memória ({count})",
       "unavailable": "Ez a memória már nem érhető el."
     },
@@ -769,6 +790,16 @@
     "removeSuggestion": "(eltávolítás)",
     "renameThread": "Beszélgetés átnevezése",
     "renameUnavailableEmptyThread": "Először küldjön egy üzenetet, utána a beszélgetés átnevezhető.",
+    "replyKept": {
+      "answerUnconfirmed": "Lehet, hogy a válasza megérkezett. Mielőtt újra elküldi, nézze meg a beszélgetést.",
+      "messageRefused": "A választásait elküldtük, az üzenetét viszont nem",
+      "messageUnconfirmed": "Lehet, hogy az ügynök nem kapta meg az üzenetét. Mielőtt újra elküldi, nézze meg a válaszát.",
+      "notSent": "A válasza nem lett elküldve. Próbálja újra.",
+      "partialNotTaken": "A stella desktop ezen verziója csak az összes kérdésre adott választ fogadja el egyszerre. Frissítse a stella desktopot, vagy válaszoljon a kártya minden kérdésére.",
+      "questionClosed": "Ez a kérdés már nincs nyitva, ezért a válasza nem lett elküldve.",
+      "secretInCard": "Egy kártya titkos adatot kér. Adja meg a kártyán; az üzenete nem lett elküldve.",
+      "tooLong": "Az üzenete túl hosszú ahhoz, hogy erre a kérdésre válaszoljon. Rövidítse le, majd küldje el újra."
+    },
     "requestSecret": {
       "checkingTarget": "A csatlakozó adatainak ellenőrzése…",
       "confirmReceiptOnly": "Erősítse meg, hogy a csatlakozó csak visszaigazolást kapjon.",
@@ -1241,6 +1272,14 @@
     "deletedToast": "Emlék törölve",
     "empty": "Még nincs semmi a memóriában.",
     "enterMemory": "Adja meg a memóriába menteni kívánt szöveget.",
+    "everywhere": {
+      "action": "Használat az összes ügyemben",
+      "alreadySaved": "Ugyanez a megjegyzés már mentve van az összes ügyéhez. Törölje ezt a másolatot, vagy állítsa vissza a másikat, ha archiválva van.",
+      "changed": "Ez a megjegyzés időközben megváltozott. Ellenőrizze, majd próbálja újra.",
+      "description": "Az asszisztens ezt a megjegyzést minden olyan ügyben használhatja majd, amelyen dolgozik. Csak Ön láthatja. Ellenőrizze, hogy nem tartalmaz-e egyetlen ügyhöz tartozó bizalmas információt.",
+      "doneToast": "A megjegyzés mostantól az összes ügyében érvényes",
+      "title": "Használja ezt a megjegyzést az összes ügyében?"
+    },
     "kinds": {
       "decision": "Döntés",
       "instruction": "Utasítás",
@@ -1252,6 +1291,7 @@
     },
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Csak itt: {matters}",
     "restoredToast": "Emlék visszaállítva",
     "searchEmpty": "A memóriában semmi sem egyezik ezzel: „{query}”.",
     "searchPlaceholder": "Keresés a memóriában…",
@@ -1271,7 +1311,7 @@
       "mine": "Saját megjegyzések"
     },
     "useInAnswers": "Memória használata a válaszokban",
-    "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi.",
+    "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi, de az iroda utasításait továbbra is követi.",
     "views": {
       "archived": "Archivált"
     }

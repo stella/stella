@@ -25,6 +25,7 @@ import {
   attachTerminalTurnOutcome,
   cancelPendingChatToolCalls,
   chatMessageFromPersisted,
+  closeLocalRunRequests,
   continueStoredChatPart,
   createChatAttachmentPart,
   getChatAttachmentFilename,
@@ -42,7 +43,6 @@ import {
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatMessagePrefixRow } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePrefixOnTx } from "@/api/handlers/chat/history-window";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { readerMetadata } from "@/api/handlers/chat/thread-shares/reader-view";
 import type {
   ChatPart,
@@ -63,6 +63,11 @@ import {
   copyThreadArtefactTitle,
   THREAD_ARTEFACT_PROVENANCE_SELECTION,
 } from "@/api/lib/chat/artefact-provenance";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
+import {
+  readThreadStoredContentSendModeOnTx,
+  THREAD_STORED_CONTENT_SEND_MODE,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
@@ -70,6 +75,7 @@ import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import { consumeInBatches } from "@/api/lib/destructive-effect-chunks";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileThumbnailKey, type FileKey } from "@/api/lib/file-key";
+import { commitFileCopy } from "@/api/lib/files/commit-file-copy";
 import {
   abortCopyPublicationTransaction,
   copyOrganizationFilesForPublication,
@@ -146,7 +152,6 @@ const FORKED_THREAD_COLUMNS = {
   titleSource: chatThreads.titleSource,
   ...THREAD_ARTEFACT_PROVENANCE_SELECTION,
   subjectDecisionId: chatThreads.subjectDecisionId,
-  usedAnonymization: chatThreads.usedAnonymization,
   webSearchEnabled: chatThreads.webSearchEnabled,
   workspaceId: chatThreads.workspaceId,
 } as const;
@@ -303,6 +308,13 @@ const settleForkedPendingInteractions = (
   // thread; the fork gets its outcome as unknown, never the approval.
   const settled = toPersistableChatMessage({
     ...message,
+    ...(message.metadata === undefined
+      ? {}
+      : {
+          metadata: closeLocalRunRequests(message.metadata, {
+            status: "cancelled",
+          }),
+        }),
     parts: settleOpenToolCallsForOutcome({
       outcome: "cancelled",
       parts: message.parts,
@@ -983,6 +995,12 @@ export const createForkThread = ({
           if (prefixRows === null) {
             return { kind: "boundary-missing" as const };
           }
+          // Read after the messages, never with the source: a turn accepted
+          // between the two would be copied under a flag that misses it.
+          const sendMode = await readThreadStoredContentSendModeOnTx({
+            threadId: params.threadId,
+            tx,
+          });
           // A fork branches off an answer: the boundary is the last row of the
           // copied prefix, and ending on an ask would hand the fork a thread
           // whose final turn is an unanswered question.
@@ -1051,9 +1069,9 @@ export const createForkThread = ({
                   .from(userFiles)
                   .where(
                     and(
+                      // Whoever uploaded it: any member who writes the
+                      // thread may, and the copy is the caller's.
                       eq(userFiles.threadId, params.threadId),
-                      // Uploaded by the source's owner, the caller or not.
-                      eq(userFiles.userId, source.ownerUserId),
                       inArray(userFiles.id, sourceFileIds),
                     ),
                   )
@@ -1072,6 +1090,8 @@ export const createForkThread = ({
             unresolvedFileIds: sourceFileIds.filter(
               (fileId) => !resolvedFileIds.has(fileId),
             ),
+            usedAnonymization:
+              sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized,
           };
         }),
       );
@@ -1132,6 +1152,7 @@ export const createForkThread = ({
         sourceFiles,
         steps,
         unresolvedFileIds,
+        usedAnonymization,
       } = reads;
       // Only what the caller wrote in a thread of their own feeds their
       // personal memory.
@@ -1217,177 +1238,166 @@ export const createForkThread = ({
         copies.map((copy) => [copy.source.id, copy.newFileId]),
       );
 
-      const written = await safeDb(async (tx) => {
-        abortCopyPublicationTransaction(
-          await lockCopyPublicationIntentsInTransaction({
-            intentIds: copiedFiles.value.cleanupIntentIds,
-            organizationId: session.activeOrganizationId,
-            tx,
-            workspaceIds: copyWorkspaceIds,
-            workspaceMode: "share",
-          }),
-        );
-        await tx.insert(chatThreads).values({
-          chatModel: source.chatModel,
-          chatReasoningEffort: source.chatReasoningEffort,
-          contextMatterIds: source.contextMatterIds,
-          dataWorkspaceIds: source.dataWorkspaceIds,
-          forkedFromMessageId: boundaryId,
-          id: newThreadId,
-          organizationId: session.activeOrganizationId,
-          parentThreadId: params.threadId,
-          ...copyThreadArtefactTitle(source),
-          subjectDecisionId: source.subjectDecisionId,
-          usedAnonymization: source.usedAnonymization,
-          userId: user.id,
-          webSearchEnabled: source.webSearchEnabled,
-          workspaceId: forkWorkspaceId,
-        });
-
-        await consumeInBatches({
-          batchSize: FORK_INSERT_BATCH_SIZE,
-          consume: async (batch) => {
-            // audit: skip — the attachment copies belong to the CHAT_THREAD
-            // create event recorded below, which names the fork they were
-            // made for.
-            await tx.insert(userFiles).values(
-              batch.map((copy) => ({
-                extractedText: copy.source.extractedText,
-                fileName: copy.source.fileName,
-                id: copy.newFileId,
-                mimeType: copy.source.mimeType,
-                placeholder: copy.source.placeholder,
-                s3Key: copy.copiedS3Key,
-                scanWarnings: copy.source.scanWarnings,
-                sha256Hex: copy.source.sha256Hex,
-                sizeBytes: copy.source.sizeBytes,
-                threadId: newThreadId,
-                thumbnailFileId: copy.copiedThumbnailFileId,
-                userId: user.id,
-              })),
-            );
-          },
-          items: copies,
-        });
-
-        await consumeInBatches({
-          batchSize: FORK_INSERT_BATCH_SIZE,
-          consume: async (batch) => {
-            // audit: skip — copied history belongs to the CHAT_THREAD create
-            // event recorded below.
-            await tx.insert(chatMessages).values(
-              batch.map(({ message, newMessageId, row }) => ({
-                // Timestamps are preserved: keyset ordering, recap and
-                // compaction all read (createdAt, id), so a re-stamped copy
-                // would reorder the fork against its own history.
-                createdAt: row.createdAt,
-                content: toPersistedChatMessageContentV3(
-                  {
-                    data: message.parts.map((part) =>
-                      remapChatAttachmentPart(part, copiedFileIds),
-                    ),
-                    ...(message.metadata === undefined
-                      ? {}
-                      : { metadata: message.metadata }),
-                  },
-                  row.id,
-                ),
-                id: newMessageId,
-                memoryExtractionEligible:
-                  !copiesSharedThread &&
-                  row.userId === user.id &&
-                  row.memoryExtractionEligible,
-                role: row.role,
-                threadId: newThreadId,
-                userId: user.id,
-                workspaceId: row.workspaceId,
-              })),
-            );
-          },
-          items: prefix,
-        });
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-          resourceId: newThreadId,
-          workspaceId: forkWorkspaceId,
-          metadata: {
+      const boundaryCopyId =
+        prefix.at(-1)?.newMessageId ??
+        panic("A fork keeps at least its boundary message");
+      const written = await commitFileCopy(
+        async (tx) => {
+          abortCopyPublicationTransaction(
+            await lockCopyPublicationIntentsInTransaction({
+              intentIds: copiedFiles.value.cleanupIntentIds,
+              organizationId: session.activeOrganizationId,
+              tx,
+              workspaceIds: copyWorkspaceIds,
+              workspaceMode: "share",
+            }),
+          );
+          await tx.insert(chatThreads).values({
+            chatModel: source.chatModel,
+            chatReasoningEffort: source.chatReasoningEffort,
+            contextMatterIds: source.contextMatterIds,
+            dataWorkspaceIds: source.dataWorkspaceIds,
             forkedFromMessageId: boundaryId,
-            messageCount: prefix.length,
-            parentThreadId: params.threadId,
-            // How the caller read the source: their own, or shared with them.
-            sourceAccess: copiesSharedThread
-              ? CHAT_THREAD_ACCESS_TYPE.participant
-              : CHAT_THREAD_ACCESS_TYPE.owner,
-          },
-        });
-        abortCopyPublicationTransaction(
-          await retirePublishedCopyIntentsInTransaction({
-            intentIds: copiedFiles.value.cleanupIntentIds,
+            id: newThreadId,
             organizationId: session.activeOrganizationId,
-            tx,
-            workspaceIds: copyWorkspaceIds,
-          }),
-        );
-      }, defaultDatabaseRetry);
+            parentThreadId: params.threadId,
+            ...copyThreadArtefactTitle(source),
+            subjectDecisionId: source.subjectDecisionId,
+            usedAnonymization,
+            userId: user.id,
+            webSearchEnabled: source.webSearchEnabled,
+            workspaceId: forkWorkspaceId,
+          });
+
+          await consumeInBatches({
+            batchSize: FORK_INSERT_BATCH_SIZE,
+            consume: async (batch) => {
+              // audit: skip — the attachment copies belong to the CHAT_THREAD
+              // create event recorded below, which names the fork they were
+              // made for.
+              await tx.insert(userFiles).values(
+                batch.map((copy) => ({
+                  extractedText: copy.source.extractedText,
+                  fileName: copy.source.fileName,
+                  id: copy.newFileId,
+                  mimeType: copy.source.mimeType,
+                  placeholder: copy.source.placeholder,
+                  s3Key: copy.copiedS3Key,
+                  scanWarnings: copy.source.scanWarnings,
+                  sha256Hex: copy.source.sha256Hex,
+                  sizeBytes: copy.source.sizeBytes,
+                  threadId: newThreadId,
+                  thumbnailFileId: copy.copiedThumbnailFileId,
+                  userId: user.id,
+                })),
+              );
+            },
+            items: copies,
+          });
+
+          await consumeInBatches({
+            batchSize: FORK_INSERT_BATCH_SIZE,
+            consume: async (batch) => {
+              // audit: skip — copied history belongs to the CHAT_THREAD create
+              // event recorded below.
+              await tx.insert(chatMessages).values(
+                batch.map(({ message, newMessageId, row }) => ({
+                  // Timestamps are preserved: keyset ordering, recap and
+                  // compaction all read (createdAt, id), so a re-stamped copy
+                  // would reorder the fork against its own history.
+                  createdAt: row.createdAt,
+                  content: toPersistedChatMessageContentV3(
+                    {
+                      data: message.parts.map((part) =>
+                        remapChatAttachmentPart(part, copiedFileIds),
+                      ),
+                      ...(message.metadata === undefined
+                        ? {}
+                        : { metadata: message.metadata }),
+                    },
+                    row.id,
+                  ),
+                  id: newMessageId,
+                  memoryExtractionEligible:
+                    !copiesSharedThread &&
+                    row.userId === user.id &&
+                    row.memoryExtractionEligible,
+                  role: row.role,
+                  threadId: newThreadId,
+                  userId: user.id,
+                  workspaceId: row.workspaceId,
+                })),
+              );
+            },
+            items: prefix,
+          });
+
+          await recordAuditEvent(tx, {
+            action: AUDIT_ACTION.CREATE,
+            resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+            resourceId: newThreadId,
+            workspaceId: forkWorkspaceId,
+            metadata: {
+              forkedFromMessageId: boundaryId,
+              messageCount: prefix.length,
+              parentThreadId: params.threadId,
+              // How the caller read the source: their own, or shared with them.
+              sourceAccess: copiesSharedThread
+                ? CHAT_THREAD_ACCESS_TYPE.participant
+                : CHAT_THREAD_ACCESS_TYPE.owner,
+            },
+          });
+          abortCopyPublicationTransaction(
+            await retirePublishedCopyIntentsInTransaction({
+              intentIds: copiedFiles.value.cleanupIntentIds,
+              organizationId: session.activeOrganizationId,
+              tx,
+              workspaceIds: copyWorkspaceIds,
+            }),
+          );
+          return Result.ok({ boundaryCopyId });
+        },
+        {
+          safeDb,
+          retry: defaultDatabaseRetry,
+          // A repeat of this request can own the thread id; the message ids are
+          // minted by this attempt alone.
+          isStored: async (tx, { boundaryCopyId: copyId }) =>
+            (
+              await tx
+                .select({ id: chatMessages.id })
+                .from(chatMessages)
+                .where(
+                  and(
+                    eq(chatMessages.id, copyId),
+                    eq(chatMessages.threadId, newThreadId),
+                  ),
+                )
+                .limit(1)
+            ).length > 0,
+          deleteCopiedFiles: async () => {
+            await rollbackCopiedS3Keys(copiedS3Keys, fileUsageDb);
+          },
+        },
+      );
 
       if (Result.isError(written)) {
-        // Re-read BEFORE unwinding storage: the fork may be durable despite
-        // the error, either because a concurrent duplicate of this request won
-        // the primary key, or because this request's own COMMIT succeeded and
-        // the retryable error surfaced afterwards. In the second case the
-        // copied objects are exactly the ones the committed rows reference,
-        // and deleting them first would hand back a "created" fork whose
-        // attachments are already gone. If this re-read itself fails, storage
-        // is left alone: an orphaned object is recoverable, a deleted
-        // referenced one is not.
-        const raced = yield* Result.await(
-          safeDb(async (tx) => {
-            const existingFork = (await readExistingFork(tx)).at(0);
-            if (!existingFork || !matchesForkIdentity(existingFork)) {
-              return { kind: "no-durable-fork" as const };
-            }
-            // The write is atomic, so the durable fork references either all
-            // of this request's copied files (its own commit) or none of them
-            // (a concurrent winner's); one membership probe tells them apart.
-            const ownRows =
-              copies.length === 0
-                ? []
-                : await tx
-                    .select({ id: userFiles.id })
-                    .from(userFiles)
-                    .where(
-                      and(
-                        eq(userFiles.threadId, newThreadId),
-                        inArray(
-                          userFiles.id,
-                          copies.map((copy) => copy.newFileId),
-                        ),
-                      ),
-                    )
-                    .limit(1);
-            return {
-              kind: "durable" as const,
-              existingFork,
-              ownObjectsReferenced: copies.length === 0 || ownRows.length > 0,
-            };
-          }),
+        // A concurrent repeat of this request may have made the fork.
+        const raced = await safeDb(async (tx) =>
+          (await readExistingFork(tx)).at(0),
         );
-        if (raced.kind === "durable") {
-          if (!raced.ownObjectsReferenced) {
-            await rollbackCopiedS3Keys(copiedS3Keys, fileUsageDb);
-          }
-          const repaired = yield* Result.await(
-            repairStepContent(raced.existingFork),
-          );
+        if (
+          raced.isOk() &&
+          raced.value !== undefined &&
+          matchesForkIdentity(raced.value)
+        ) {
+          const repaired = yield* Result.await(repairStepContent(raced.value));
           return Result.ok({
             stepContent: repaired,
-            threadId: raced.existingFork.id,
-            title: projection.thread(raced.existingFork).title,
+            threadId: raced.value.id,
+            title: projection.thread(raced.value).title,
           });
         }
-        await rollbackCopiedS3Keys(copiedS3Keys, fileUsageDb);
         return Result.err(written.error);
       }
 

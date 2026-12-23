@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
@@ -7,13 +8,14 @@ import {
   isHarnessChatToolCall,
 } from "@stll/api-contract/chat";
 import {
-  type AskUserAnswer,
-  askUserAnswersRefusal,
   askUserInputSchema,
+  type AskUserOutput,
+  askUserOutputRefusal,
   type AskUserQuestion,
 } from "@stll/api-contract/chat-ask-user";
 import {
   type AskUserDraft,
+  askUserOutputOfReply,
   initialAskUserDrafts,
   unsentAskUserWords,
 } from "@stll/api-contract/chat-ask-user-draft";
@@ -23,21 +25,52 @@ import {
   createDocumentInputSchema,
 } from "@stll/api-contract/chat-create-document";
 import {
+  asksForSecret,
   type ChatLocalRunQuestionReply,
+  localRunAnswersOfReply,
+  localRunPickedAnswers,
+  type LocalRunPickedOptions,
   type LocalRunQuestionPause,
   localRunQuestionPauseOf,
+  localRunQuestionSendWait,
 } from "@stll/api-contract/chat-local-run-question";
+import {
+  type ChatLocalRunRequest,
+  type ChatLocalRunRequestAnswer,
+  type ChatLocalRunRequestAnswerOutcome,
+  openLocalRunRequestForMessage,
+} from "@stll/api-contract/chat-local-run-request";
 import { memberWaitPartsOf } from "@stll/api-contract/chat-member-wait";
+import { createQuestionDrafts } from "@stll/api-contract/chat-question-drafts";
+import {
+  answerRunTarget,
+  type ChatCloudRunTarget,
+  chatCloudRunTargetSchema,
+} from "@stll/api-contract/chat-run-target";
 import {
   REQUEST_SECRET_TOOL_NAME,
   requiresPerCallChatApproval,
 } from "@stll/api-contract/chat-secret";
 import {
+  CHAT_MEMBER_SEND_ACTION,
+  CHAT_SEND_INTENT,
+  CHAT_SEND_WAIT,
+  chatSendIntent,
+  type ChatSendWait,
+  type ChatTurnSteering,
+} from "@stll/api-contract/chat-send-intent";
+import {
   isChatToolCoveredByGrantOn,
   isGrantableChatTool,
 } from "@stll/api-contract/chat-tool-grants";
 
+import type { SendRefusal } from "@/state/chat-attachments";
 import { storedToolInput } from "@/state/chat-tool-input";
+import {
+  DRAFT_TAKEN,
+  type DraftTake,
+  type ReturnDraft,
+} from "@/state/composer-drafts";
 
 /**
  * A tool call as the thread stores it. A continuation names each call it
@@ -165,8 +198,14 @@ export const unsentStepWords = (
  * server forwards to that computer and which a continuation must say runs
  * there.
  */
+/** Where the turn an answer goes to runs, as the answer names it. */
+export type AnswerRunTarget = LocalRunTarget | ChatCloudRunTarget;
+
 type PendingOwner =
-  | { readonly type: "cloud" }
+  | {
+      readonly type: "cloud";
+      readonly runTarget: ChatCloudRunTarget;
+    }
   | { readonly type: "harness"; readonly runTarget: LocalRunTarget };
 
 type Resumable = {
@@ -196,7 +235,13 @@ export type PendingDocument = {
  * token); or anything else this build cannot read.
  */
 export type ElsewhereReason =
-  "browser" | "secret" | "connector" | "review" | "other";
+  | "browser"
+  | "secret"
+  /** A question for a secret, beside waits this phone cannot answer with it. */
+  | "secret-question"
+  | "connector"
+  | "review"
+  | "other";
 
 /**
  * What a paused turn waits for: the steps of one model turn (approvals of
@@ -347,6 +392,11 @@ export const pendingInputOf = ({
     return elsewhere("other");
   }
   const { bound, nestedInterrupts } = bindings;
+  const asksSecret = bound.some(
+    ({ pause }) => pause !== null && asksForSecret(pause.questions),
+  );
+  const unanswerable = (reason: ElsewhereReason) =>
+    elsewhere(asksSecret ? "secret-question" : reason);
   const approvals: PendingApproval[] = [];
   const asks: PendingAsk[] = [];
   const documents: PendingDocument[] = [];
@@ -359,7 +409,7 @@ export const pendingInputOf = ({
     }
     if (call.state === "approval-requested") {
       if (call.approval?.id !== interruptId) {
-        return elsewhere("other");
+        return unanswerable("other");
       }
       approvals.push({
         interruptId,
@@ -378,7 +428,7 @@ export const pendingInputOf = ({
         documents.push(step.document);
         continue;
       case "elsewhere":
-        return elsewhere(step.reason);
+        return unanswerable(step.reason);
     }
   }
 
@@ -388,7 +438,7 @@ export const pendingInputOf = ({
   );
   const [question, ...moreQuestions] = questions;
   if (owner === undefined || moreQuestions.length > 0) {
-    return elsewhere("other");
+    return unanswerable("other");
   }
   const resumable = {
     messageId: message.id,
@@ -399,7 +449,7 @@ export const pendingInputOf = ({
   if (question !== undefined) {
     return steps === 0
       ? { ...resumable, type: "question", ...question }
-      : elsewhere("other");
+      : unanswerable("other");
   }
   return steps === 0
     ? elsewhere("other")
@@ -467,7 +517,8 @@ function clientStepOf(interruptId: string, call: StoredToolCall): ClientStep {
 /**
  * Who answers the calls: all stella's, or all the computer's, never a mix.
  * A computer's calls are answered through the thread's local run target,
- * so a thread without one cannot answer them from here.
+ * so a thread without one cannot answer them from here. stella's own calls
+ * are answered in the cloud, whatever target the thread takes next.
  */
 function ownerOf(
   calls: readonly StoredToolCall[],
@@ -475,7 +526,15 @@ function ownerOf(
 ): PendingOwner | undefined {
   const harness = calls.filter((call) => isHarnessChatToolCall(call));
   if (harness.length === 0) {
-    return { type: "cloud" };
+    const own = v.safeParse(chatCloudRunTargetSchema, runTarget);
+    // The phone does not read the organization's ceiling, and has none of the
+    // browser steps a higher level is for.
+    return {
+      type: "cloud",
+      runTarget: answerRunTarget({
+        turn: own.success ? own.output : undefined,
+      }),
+    };
   }
   if (harness.length !== calls.length) {
     return undefined;
@@ -488,15 +547,15 @@ function ownerOf(
 
 /**
  * The person's answer: to a turn's steps, each approval allowed or denied
- * and each set of the model's questions answered, by interrupt id, with
- * each draft's compiled result; or to a coding agent's question, its
+ * and each set of the model's questions given its output, by interrupt id,
+ * with each draft's compiled result; or to a coding agent's question, its
  * answers, or `null` to dismiss it, which stops the agent's turn.
  */
 export type PendingAnswer =
   | {
       readonly type: "steps";
       readonly allowed: Readonly<Record<string, boolean>>;
-      readonly asked: Readonly<Record<string, readonly AskUserAnswer[]>>;
+      readonly asked: Readonly<Record<string, AskUserOutput>>;
       readonly documents: Readonly<Record<string, unknown>>;
     }
   | {
@@ -528,6 +587,298 @@ export const declinedForSteer = (
         documents: {},
       }
     : null;
+
+/** What each open card holds, by the interrupt it answers. */
+export const askCardDrafts =
+  createQuestionDrafts<Readonly<Record<number, AskUserDraft>>>();
+/** The options picked on a coding agent's question cards. */
+export const questionCardPicks = createQuestionDrafts<LocalRunPickedOptions>();
+
+type AskedQuestion = { readonly options?: readonly unknown[] | undefined };
+
+/** The questions the turn waits on, whichever way they were asked. */
+export const askedQuestionsOf = (
+  pending: PendingInput,
+): readonly AskedQuestion[] => {
+  switch (pending.type) {
+    case "elsewhere":
+      return [];
+    case "question":
+      return pending.pause.questions;
+    case "steps":
+      return pending.asks.flatMap(({ questions }) => questions);
+    default:
+      pending satisfies never;
+      return panic("Unhandled pending input");
+  }
+};
+
+/** What the message box asks for while a message answers `questions`. */
+export const replyPlaceholderKey = (
+  questions: readonly AskedQuestion[],
+): "questionPlaceholder" | "questionReplyPlaceholder" =>
+  questions.some(({ options }) => options !== undefined && options.length > 0)
+    ? "questionReplyPlaceholder"
+    : "questionPlaceholder";
+
+/** What a message typed now finds the turn waiting for. */
+export const sendWaitOf = (pending: PendingInput): ChatSendWait => {
+  switch (pending.type) {
+    case "elsewhere":
+      return pending.reason === "secret-question"
+        ? CHAT_SEND_WAIT.secretQuestion
+        : CHAT_SEND_WAIT.other;
+    case "question":
+      return localRunQuestionSendWait(pending.pause.questions);
+    case "steps":
+      if (pending.approvals.length > 0) {
+        return CHAT_SEND_WAIT.approval;
+      }
+      // Two cards leave no telling which one the words answer.
+      return pending.asks.length === 1
+        ? CHAT_SEND_WAIT.question
+        : CHAT_SEND_WAIT.other;
+    default:
+      pending satisfies never;
+      return panic("Unhandled pending input");
+  }
+};
+
+/**
+ * What a message sent now finds the turn waiting for. Only raw words of the
+ * person asked answer it, but a card that asks them for a secret keeps every
+ * message in the box, anonymized or not: its words may be that secret.
+ */
+export const messageWaitOf = ({
+  anonymized,
+  mayAnswer,
+  pending,
+}: {
+  anonymized: boolean;
+  /** What the turn waits for is this person's to answer. */
+  mayAnswer: boolean;
+  pending: PendingInput;
+}): ChatSendWait => {
+  if (!mayAnswer) {
+    return CHAT_SEND_WAIT.other;
+  }
+  const wait = sendWaitOf(pending);
+  return anonymized && wait !== CHAT_SEND_WAIT.secretQuestion
+    ? CHAT_SEND_WAIT.other
+    : wait;
+};
+
+/**
+ * The answer a message typed into the composer gives what the turn waits on:
+ * its words, with the options picked on the card and the drafts the turn
+ * wrote compiled as the card sends them. `null` when they answer nothing.
+ */
+export const pendingAnswerOfReply = (
+  pending: Exclude<PendingInput, { type: "elsewhere" }>,
+  words: string,
+  documents: Readonly<Record<string, unknown>>,
+): PendingAnswer | null => {
+  if (sendWaitOf(pending) !== CHAT_SEND_WAIT.question) {
+    return null;
+  }
+  if (pending.type === "question") {
+    const { interruptId, questions } = pending.pause;
+    const answers = localRunAnswersOfReply(
+      questions,
+      questionCardPicks.read(interruptId),
+      words,
+    );
+    return answers === null ? null : { type: "question", answers };
+  }
+  return {
+    type: "steps",
+    allowed: {},
+    asked: Object.fromEntries(
+      pending.asks.map(({ interruptId, questions }) => [
+        interruptId,
+        askUserOutputOfReply(questions, askCardDrafts.read(interruptId), words),
+      ]),
+    ),
+    documents,
+  };
+};
+
+/**
+ * The question a run asks beside its running turn that decides where a
+ * message goes: answered with its words (`answer_question`), or with the
+ * options picked on the card and the words right after (`answer_then_steer`);
+ * or one that asks for a secret, which the box then holds back
+ * (`enter_in_card`), whatever else is open. Any other is the oldest open
+ * request, the one its card shows; `null` when that asks no question.
+ */
+export const liveQuestionOf = (
+  requests: readonly ChatLocalRunRequest[],
+  steering: ChatTurnSteering,
+): {
+  readonly intent: "answer_question" | "answer_then_steer" | "enter_in_card";
+  readonly pause: LocalRunQuestionPause;
+} | null => {
+  const open = openLocalRunRequestForMessage(requests);
+  if (open?.ask.kind !== "question") {
+    return null;
+  }
+  const { questions } = open.ask;
+  const intent = chatSendIntent(
+    {
+      type: "waiting_on_member",
+      steering,
+      wait: localRunQuestionSendWait(questions),
+    },
+    CHAT_MEMBER_SEND_ACTION.send,
+  );
+  return intent === CHAT_SEND_INTENT.answerQuestion ||
+    intent === CHAT_SEND_INTENT.answerThenSteer ||
+    intent === CHAT_SEND_INTENT.enterInCard
+    ? { intent, pause: { interruptId: open.requestId, questions } }
+    : null;
+};
+
+/**
+ * What became of an answer to a run's request: what the server said, or that
+ * it said nothing. `not_sent`: it does not have the answer; `unknown`: the
+ * request got no answer, so it may.
+ */
+export type RequestAnswerDelivery =
+  | ChatLocalRunRequestAnswerOutcome
+  | { readonly type: "not_sent" }
+  | { readonly type: "unknown" };
+
+/**
+ * Why the run did not take the answer a message gave it, or `null` when it
+ * did.
+ */
+const liveReplyRefusalOf = (
+  outcome: RequestAnswerDelivery,
+): SendRefusal | null => {
+  switch (outcome.type) {
+    case "not_sent":
+      return "reply-not-sent";
+    case "unknown":
+      return "reply-unconfirmed";
+    case "answered":
+      return null;
+    case "refused":
+      return outcome.reason === "partial_answer_not_taken"
+        ? "reply-partial-not-taken"
+        : "reply-not-sent";
+    case "already_resolved":
+    case "cancelled":
+    case "expired":
+      return "reply-question-closed";
+    default:
+      outcome satisfies never;
+      return panic("Unhandled request answer outcome");
+  }
+};
+
+/**
+ * Hands a message to a run that asked several questions: the options picked
+ * as their answer, then the words as a message to the run. The words follow
+ * only an answer the run took; `onNotTaken` hands them back, with why, when
+ * either did not go.
+ */
+export const answerThenSteer = async ({
+  answer,
+  onNotTaken,
+  steer,
+}: {
+  readonly answer: () => Promise<RequestAnswerDelivery>;
+  readonly onNotTaken: ReturnDraft;
+  /** Hands the words to the running turn; it reports a later refusal
+   *  through `onNotTaken` itself. */
+  readonly steer: () => DraftTake;
+}): Promise<void> => {
+  const refusal = liveReplyRefusalOf(await answer());
+  if (refusal !== null) {
+    onNotTaken(refusal);
+    return;
+  }
+  const taken = steer();
+  if (taken !== DRAFT_TAKEN) {
+    onNotTaken(taken);
+  }
+};
+
+/**
+ * Answers the question a run asks beside its running turn with the words of
+ * a message; `onRefused` hands them back when the run did not take them.
+ */
+export const replyToLiveQuestion = ({
+  answer,
+  onRefused,
+  question: {
+    intent,
+    pause: { interruptId, questions },
+  },
+  steer,
+  words,
+}: {
+  readonly answer: (
+    requestId: string,
+    reply: ChatLocalRunRequestAnswer,
+  ) => Promise<RequestAnswerDelivery>;
+  readonly onRefused: ReturnDraft;
+  readonly question: NonNullable<ReturnType<typeof liveQuestionOf>>;
+  /** Hands the words to the running turn; see `answerThenSteer`. */
+  readonly steer: () => DraftTake;
+  readonly words: string;
+}): DraftTake => {
+  const picks = questionCardPicks.read(interruptId);
+  switch (intent) {
+    case CHAT_SEND_INTENT.enterInCard:
+      return "reply-secret-in-card";
+    case CHAT_SEND_INTENT.answerThenSteer: {
+      void (async () => {
+        // The reader brings an HTML parser, which only this message needs.
+        const reader = await Result.tryPromise(
+          async () => await import("@stll/chat/html-to-markdown"),
+        );
+        if (Result.isError(reader)) {
+          onRefused("reply-not-sent");
+          return;
+        }
+        const answers = localRunPickedAnswers(questions, picks, {
+          sent: words,
+          read: reader.value.readMessageHtml(words),
+        });
+        if (answers === null) {
+          onRefused("reply-too-long");
+          return;
+        }
+        await answerThenSteer({
+          answer: async () =>
+            await answer(interruptId, { type: "question", answers }),
+          onNotTaken: onRefused,
+          steer,
+        });
+      })();
+      return DRAFT_TAKEN;
+    }
+    case CHAT_SEND_INTENT.answerQuestion: {
+      const answers = localRunAnswersOfReply(questions, picks, words);
+      if (answers === null) {
+        return "reply-too-long";
+      }
+      void (async () => {
+        const refusal = liveReplyRefusalOf(
+          await answer(interruptId, { type: "question", answers }),
+        );
+        if (refusal !== null) {
+          onRefused(refusal);
+        }
+      })();
+      return DRAFT_TAKEN;
+    }
+    default:
+      intent satisfies never;
+      return panic("Unhandled live question intent");
+  }
+};
 
 type ResumeItem =
   | {
@@ -623,11 +974,11 @@ export const continuationOf = (
           };
     }),
     ...pending.asks.map((ask): Settled | undefined => {
-      const answers = given(answer.asked, ask.interruptId);
-      return answers === undefined ||
-        askUserAnswersRefusal(ask.questions, answers) !== null
+      const output = given(answer.asked, ask.interruptId);
+      return output === undefined ||
+        askUserOutputRefusal(ask.questions, output) !== null
         ? undefined
-        : resolvedByClient(ask.call, ask.interruptId, { answers });
+        : resolvedByClient(ask.call, ask.interruptId, output);
     }),
     ...pending.documents.map((document): Settled | undefined => {
       const output = given(answer.documents, document.interruptId);

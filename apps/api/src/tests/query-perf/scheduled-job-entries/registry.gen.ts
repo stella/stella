@@ -16,9 +16,11 @@ import entry14 from "./library.recountUsage.minute";
 import entry15 from "./referenceRates.refresh.sixHourly";
 import entry16 from "./requests.sweepReceipts.hourly";
 import entry17 from "./sharepoint.syncPoll.everyFiveMinutes";
-import entry18 from "./softLaw.sync.daily";
-import entry19 from "./usage.eraseHostedCustomers.minute";
-import entry20 from "./usage.reconcilePolicySeeds.hourly";
+import entry18 from "./skillBlindTests.reconcileQueuedRuns.fiveMinute";
+import entry19 from "./skillBlindTests.sweepExpired.hourly";
+import entry20 from "./softLaw.sync.daily";
+import entry21 from "./usage.eraseHostedCustomers.minute";
+import entry22 from "./usage.reconcilePolicySeeds.hourly";
 
 export default {
   "agentSkills.cleanOriginalObjects.oneMinute": entry0,
@@ -39,7 +41,9 @@ export default {
   "referenceRates.refresh.sixHourly": entry15,
   "requests.sweepReceipts.hourly": entry16,
   "sharepoint.syncPoll.everyFiveMinutes": entry17,
-  "softLaw.sync.daily": entry18,
-  "usage.eraseHostedCustomers.minute": entry19,
-  "usage.reconcilePolicySeeds.hourly": entry20,
+  "skillBlindTests.reconcileQueuedRuns.fiveMinute": entry18,
+  "skillBlindTests.sweepExpired.hourly": entry19,
+  "softLaw.sync.daily": entry20,
+  "usage.eraseHostedCustomers.minute": entry21,
+  "usage.reconcilePolicySeeds.hourly": entry22,
 } as const;

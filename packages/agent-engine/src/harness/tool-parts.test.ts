@@ -253,6 +253,29 @@ describe("a step a subagent took", () => {
     });
     expect(
       shownToolInput(stepOfSubagent(call, "call-agent"), "/workspace"),
-    ).toBe(call.input);
+    ).toEqual(call.input);
+  });
+
+  test("an argument that is a path in the run's folder is told relative to it, at any depth", () => {
+    expect(
+      shownToolInput(
+        {
+          id: "call-1",
+          name: "mcp__docs__compare",
+          input: {
+            base: "/workspace/a.md",
+            others: [{ file: "/workspace/docs/b.md" }, "/elsewhere/c.md"],
+            note: "reads /workspace/a.md",
+            limit: 2,
+          },
+        },
+        "/workspace",
+      ),
+    ).toEqual({
+      base: "a.md",
+      others: [{ file: "docs/b.md" }, "/elsewhere/c.md"],
+      note: "reads /workspace/a.md",
+      limit: 2,
+    });
   });
 });

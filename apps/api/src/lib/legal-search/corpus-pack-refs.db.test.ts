@@ -4,6 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -305,6 +306,7 @@ describe("pack references follow the row's pointers", () => {
 
     // An unreadable PDF is captured without replacing the document.
     const outcome = await fetchDecisionDocument({
+      publisherGate: getPublisherRequestGate(),
       decisionId: id,
       scopedDb,
       signal: new AbortController().signal,

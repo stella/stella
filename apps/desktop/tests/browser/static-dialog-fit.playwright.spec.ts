@@ -117,6 +117,26 @@ for (const file of locales) {
       await expect(page.getByRole("button").last()).toBeInViewport({
         ratio: 1,
       });
+      // A value starts where its label starts, whichever way it reads.
+      expect(
+        await page.evaluate(() =>
+          Array.from(document.querySelectorAll(".value")).flatMap((value) => {
+            const label = value.parentElement?.querySelector(".label");
+            if (!label || !value.textContent) {
+              return [];
+            }
+            const start = (element: Element) => {
+              const range = document.createRange();
+              range.selectNodeContents(element);
+              const { left, right } = range.getBoundingClientRect();
+              return document.documentElement.dir === "rtl" ? right : left;
+            };
+            return Math.abs(start(value) - start(label)) > 1
+              ? [value.textContent]
+              : [];
+          }),
+        ),
+      ).toEqual([]);
       if (locale === "ar" || locale === "de") {
         await page.screenshot({
           path: `.cache/dialog-fit-${locale}-${kind}.png`,

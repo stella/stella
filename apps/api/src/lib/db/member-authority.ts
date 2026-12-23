@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import type { PermissionInput } from "@stll/permissions";
@@ -7,6 +7,7 @@ import type { PermissionInput } from "@stll/permissions";
 import { member } from "@/api/db/auth-schema";
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { admitsWorkspaceStatus } from "@/api/lib/auth/accessible-workspace";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
@@ -116,6 +117,61 @@ export const hasCurrentActiveWorkspaceMemberPermission = async ({
     workspaceAcceptsWrites(workspace?.status) &&
     isMemberRole(authority.role) &&
     hasCurrentMemberPermission(authority.role, permissions)
+  );
+};
+
+/**
+ * The same recheck for work that only reads matters, archived or not: those of
+ * the matters the person may read now with `permissions`, in as many
+ * statements for many matters as for one.
+ */
+export const readableMattersOfMember = async ({
+  db,
+  organizationId,
+  permissions,
+  userId,
+  workspaceIds,
+}: Omit<CurrentWorkspaceMemberPermissionOptions, "workspaceId"> & {
+  workspaceIds: readonly SafeId<"workspace">[];
+}): Promise<ReadonlySet<SafeId<"workspace">>> => {
+  const held = await holdMemberAccessOnTx(db, {
+    organizationId,
+    userId,
+    workspaceIds,
+  });
+  if (held.type === "not-member" || held.workspaceIds.length === 0) {
+    return new Set();
+  }
+  const rows = await db
+    .select({
+      id: workspaces.id,
+      role: member.role,
+      status: workspaces.status,
+    })
+    .from(member)
+    .innerJoin(
+      workspaces,
+      and(
+        inArray(workspaces.id, [...held.workspaceIds]),
+        eq(workspaces.organizationId, member.organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(member.userId, userId),
+        eq(member.organizationId, organizationId),
+        accountAllowsAccess(member),
+      ),
+    );
+  return new Set(
+    rows
+      .filter(
+        ({ role, status }) =>
+          admitsWorkspaceStatus(status, "active-or-archived") &&
+          isMemberRole(role) &&
+          hasCurrentMemberPermission(role, permissions),
+      )
+      .map(({ id }) => id),
   );
 };
 

@@ -347,6 +347,12 @@ body:has(.clipboard-editor-window) .font-sans {
   outline-offset: -5px;
 }
 
+/* Text that starts at the card's end side starts beside its "more" button. */
+[dir="ltr"] .clipboard-card-text:dir(rtl),
+[dir="rtl"] .clipboard-card-text:dir(ltr) {
+  padding-inline-start: 1rem;
+}
+
 .clipboard-card-footer {
   background-color: color-mix(
     in oklab,

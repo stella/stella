@@ -4,8 +4,13 @@ import { eq, inArray } from "drizzle-orm";
 import { provisionVersionAsOf } from "@stll/api-contract/provision-version-basis";
 import type { ProvisionVersionBasis } from "@stll/api-contract/provision-version-basis";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
-import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
+import {
+  statuteAnchorNestingFor,
+  statuteAnchorSchemeFor,
+} from "@stll/api-contract/statute-anchor-schemes";
+import { wordingDayOf } from "@stll/api-contract/statute-version";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
+import { appliedAnchor } from "@stll/legal-ast/provision-wording";
 
 import {
   legislationDocuments,
@@ -15,6 +20,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import {
   buildProvisionPreview,
+  previewedLocation,
   previewVersionColumns,
 } from "@/api/lib/legal-search/legislation-provision-preview";
 import type { ProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
@@ -64,7 +70,8 @@ const previewKeyOf = (
   anchor: string,
 ): string => `${documentId}#${anchor}`;
 
-const citationAsOf = (row: CitationRow, decisionDate: string | null) =>
+/** The day a citation is read for, or null where nothing selects one. */
+export const citationAsOf = (row: CitationRow, decisionDate: string | null) =>
   provisionVersionAsOf(row, decisionDate);
 
 const workRequestsFor = (
@@ -105,6 +112,7 @@ type ResolvedVersion = LegislationVersionAstRow & {
   eli: string;
   slug: string | null;
   versionValidFrom: string | null;
+  versionValidTo: string | null;
 };
 
 type ResolvedWorks = {
@@ -251,8 +259,32 @@ export const attachDecisionProvisionPreviews = async <
       return { ...row, previewKey: null };
     }
 
-    const key = previewKeyOf(version.id, row.anchor);
+    const day = wordingDayOf(version, asOf);
+    const named = appliedAnchor(
+      {
+        blocks: structure.blocks,
+        scheme: statuteAnchorSchemeFor(version.country),
+      },
+      { anchorId: row.anchor, day },
+    );
+    // A dated wording is linked with its day, so each day has its own preview.
+    const key = previewKeyOf(
+      version.id,
+      named.type === "applied" && named.wording === null
+        ? named.anchorId
+        : `${row.anchor}@${day}`,
+    );
     if (!previewByKey.has(key)) {
+      const preview = buildProvisionPreview({
+        version,
+        blocks: structure.blocks,
+        anchor: provisionHeadingAnchor(
+          row.anchor,
+          statuteAnchorNestingFor(row.jurisdiction),
+        ),
+        citedAnchor: row.anchor,
+        day,
+      });
       previewByKey.set(key, {
         key,
         url: buildLegislationDocumentAppUrl({
@@ -261,17 +293,9 @@ export const attachDecisionProvisionPreviews = async <
           eli: version.eli,
           slug: version.slug,
           version: version.versionValidFrom,
-          anchor: row.anchor,
+          ...previewedLocation(preview, day),
         }),
-        ...buildProvisionPreview({
-          version,
-          blocks: structure.blocks,
-          anchor: provisionHeadingAnchor(
-            row.anchor,
-            statuteAnchorNestingFor(row.jurisdiction),
-          ),
-          citedAnchor: row.anchor,
-        }),
+        ...preview,
       });
     }
 

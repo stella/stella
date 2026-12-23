@@ -1,12 +1,14 @@
 import { useState } from "react";
 
 import {
+  infiniteQueryOptions,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { Field, FieldControl, FieldLabel } from "@stll/ui/field";
 import { Input } from "@stll/ui/input";
@@ -25,16 +27,22 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
+import type { SafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const FORMAT_PAGE_SIZE = 25;
 const FORMAT_NAME_MAX_LENGTH = 120;
 const BUILT_IN_FORMAT_ID = "built-in";
+type FormatId = SafeId<"templateLookupFormat">;
+
 export const companyFormatKeys = {
   list: ({
     organizationId,
@@ -69,23 +77,31 @@ export const useCompanyFormatLibrary = ({
     registry,
     userId,
   });
-  const saved = useInfiniteQuery({
-    queryKey,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-    queryFn: async ({ pageParam, signal }) =>
-      unwrapApiResponse(
-        await api.templates["lookup-formats"].get({
-          query: {
-            registry,
-            limit: FORMAT_PAGE_SIZE,
-            ...(pageParam !== undefined && { cursor: pageParam }),
-          },
-          fetch: { signal },
-        }),
-      ),
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
+  const saved = useInfiniteQuery(
+    resourceQueryOptions(
+      infiniteQueryOptions({
+        queryKey,
+        staleTime: ROUTE_QUERY_STALE_TIME_MS,
+        queryFn: async ({ pageParam, signal }) =>
+          unwrapApiResponse(
+            await api.templates["lookup-formats"].get({
+              query: {
+                registry,
+                limit: FORMAT_PAGE_SIZE,
+                ...(pageParam !== undefined && { cursor: pageParam }),
+              },
+              fetch: { signal },
+            }),
+          ),
+        initialPageParam: stringCursorSeed(),
+        getNextPageParam: (page) => page.nextCursor ?? undefined,
+      }),
+      {
+        resources: [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT],
+        scope: { type: "organization", organizationId: activeOrganizationId },
+      },
+    ),
+  );
   const firstPage = saved.data?.pages.at(0);
   const defaultFormat = firstPage?.defaultFormat ?? null;
   const userDefaultFormat = firstPage?.userDefaultFormat ?? null;
@@ -136,50 +152,89 @@ export const useCompanyFormatLibrary = ({
     });
     notifyUserError(error, t("templates.saveFailed"));
   };
-  const create = useMutation({
+  const saveFormat = resourceMutation({
+    mutation: "createTemplateLookupFormat",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (draft: { name: string; format: string }) =>
       unwrapApiResponse(
         await submit.run({
           operation: "lookup-format-create",
           body: { registry, ...draft },
-          send: api.templates["lookup-formats"].post,
+          send: async (body, replay) =>
+            await invokeCapability(
+              "templates.lookup-formats.create",
+              async (request) =>
+                api.templates["lookup-formats"].post(body, {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                }),
+            ),
         }),
       ),
-    onSuccess: async (item) => {
+  });
+  const saveDefault = resourceMutation({
+    mutation: "setTemplateLookupFormatDefault",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (formatId: FormatId | null) =>
+      unwrapApiResponse(
+        await invokeCapability(
+          "templates.lookup-formats.default.update",
+          async (request) =>
+            api.templates["lookup-formats"].default.post(
+              { registry, formatId },
+              request,
+            ),
+        ),
+      ),
+  });
+  const saveMyDefault = resourceMutation({
+    mutation: "setOwnTemplateLookupFormatDefault",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (formatId: FormatId | null) =>
+      unwrapApiResponse(
+        await invokeCapability(
+          "templates.lookup-formats.my-default.update",
+          async (request) =>
+            api.templates["lookup-formats"]["my-default"].post(
+              { registry, formatId },
+              request,
+            ),
+        ),
+      ),
+  });
+  // One default is chosen out of these formats, so their saves share an order.
+  const scope = { id: `lookup-formats:${activeOrganizationId}:${registry}` };
+  const create = useMutation({
+    scope,
+    mutationFn: saveFormat,
+    onSuccess: (item) => {
       setSelectedId(item.id);
       onSelect(item.format);
       setName("");
       stellaToast.success(t("templates.lookupFormatSaved"));
-      await queryClient.invalidateQueries({ queryKey });
     },
     onError,
   });
   const setDefault = useMutation({
-    mutationFn: async (formatId: NonNullable<typeof selected>["id"] | null) =>
-      unwrapApiResponse(
-        await api.templates["lookup-formats"].default.post({
-          registry,
-          formatId,
-        }),
-      ),
-    onSuccess: async () => {
+    scope,
+    mutationFn: saveDefault,
+    onSuccess: () => {
       stellaToast.success(t("templates.lookupFormatSaved"));
-      await queryClient.invalidateQueries({ queryKey });
     },
     onError,
   });
   // No permission gate: a personal default changes nothing a colleague sees.
   const setMyDefault = useMutation({
-    mutationFn: async (formatId: NonNullable<typeof selected>["id"] | null) =>
-      unwrapApiResponse(
-        await api.templates["lookup-formats"]["my-default"].post({
-          registry,
-          formatId,
-        }),
-      ),
-    onSuccess: async () => {
+    scope,
+    mutationFn: saveMyDefault,
+    onSuccess: () => {
       stellaToast.success(t("templates.lookupFormatSaved"));
-      await queryClient.invalidateQueries({ queryKey });
     },
     onError,
   });

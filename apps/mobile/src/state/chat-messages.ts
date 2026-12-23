@@ -327,7 +327,9 @@ export const toChatEntry = (message: StoredMessage): ChatEntry | undefined => {
   }
   const text = messageText(message.parts);
   const blocks =
-    message.role === "assistant" ? answerBlocks(message.parts) : [];
+    message.role === "assistant"
+      ? answerBlocks(message.parts, chatLocalRunRequestsOf(message.metadata))
+      : [];
   const files = message.parts.flatMap((part) => shownFileOf(part) ?? []);
   const drafts = draftDocumentsOf(message.parts);
   const failure =

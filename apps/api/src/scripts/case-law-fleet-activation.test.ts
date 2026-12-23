@@ -6,6 +6,7 @@ import { plTkAdapter } from "@stll/case-law-adapters/pl-tk";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { readAdapterActivation } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
@@ -20,6 +21,7 @@ import {
   fixtureRefreshKeys,
   updateAdapter,
 } from "@/api/tests/case-law/update-adapter-fixtures";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const key = ADAPTER_KEYS.COE_ECHR;
 const activation = readAdapterActivation({});
@@ -36,7 +38,9 @@ test("standalone fleet health still checks legacy publishers disabled for the ru
   const loadAdapter = mock(async (adapterKey: string) =>
     adapterKey === legacy ? { ...plTkAdapter, fetchPage } : undefined,
   );
-  const report = await checkAllAdapters(1000, {
+  const report = await checkAllAdapters({
+    publisherGate: getPublisherRequestGate(),
+    timeoutMs: HAPPY_PATH_TIMEOUT_MS,
     activation: legacyDisabled,
     loadAdapter,
   });
@@ -53,7 +57,12 @@ test("database-backed health still reads counts for legacy publishers disabled f
     }),
   );
   try {
-    expect(await getSourceTotal(legacy, legacyDisabled)).toEqual({
+    expect(
+      await getSourceTotal(legacy, {
+        publisherGate: getPublisherRequestGate(),
+        activation: legacyDisabled,
+      }),
+    ).toEqual({
       status: "ok",
       total: 17,
     });
@@ -172,7 +181,12 @@ test("standalone fleet health does not request HUDOC by default", async () => {
       ),
   );
   try {
-    const report = await checkAllAdapters(1000, { activation, loadAdapter });
+    const report = await checkAllAdapters({
+      publisherGate: getPublisherRequestGate(),
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      activation,
+      loadAdapter,
+    });
     expect(report.map((entry) => entry.key)).not.toContain(key);
     expect(loadAdapter).not.toHaveBeenCalledWith(key);
     expect(fetchPage).not.toHaveBeenCalled();
@@ -187,7 +201,12 @@ test("database-backed health leaves the remote count absent for inactive HUDOC",
     "getTotalCount",
   ).mockImplementation(async () => ({ type: "no-count-endpoint" }));
   try {
-    expect(await getSourceTotal(key, activation)).toEqual({
+    expect(
+      await getSourceTotal(key, {
+        publisherGate: getPublisherRequestGate(),
+        activation,
+      }),
+    ).toEqual({
       status: "ok",
       total: null,
     });
@@ -236,12 +255,21 @@ test("fleet health and fixture refresh never read an adapter with source control
   );
   const fetchPage = spyOn(czIsirAdapter, "fetchPage");
   try {
-    const report = await checkAllAdapters(1000, { activation, loadAdapter });
+    const report = await checkAllAdapters({
+      publisherGate: getPublisherRequestGate(),
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      activation,
+      loadAdapter,
+    });
     expect(report.map((entry) => entry.key)).not.toContain(isir);
     expect(loadAdapter).not.toHaveBeenCalledWith(isir);
     expect(fixtureRefreshKeys(undefined, activation)).not.toContain(isir);
 
-    const direct = await checkAdapterHealth(czIsirAdapter, 1000, activation);
+    const direct = await checkAdapterHealth(czIsirAdapter, {
+      publisherGate: getPublisherRequestGate(),
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      activation,
+    });
     expect(direct.status).toBe("down");
     expect(await updateAdapter(isir, activation)).toHaveProperty("error");
     expect(fetchPage).not.toHaveBeenCalled();

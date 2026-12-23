@@ -103,6 +103,8 @@ describe("which action kinds go through the customer completion owner", () => {
       "properties.preview",
       "report-export.background",
       "report-export.start",
+      "skill-blind-tests.background",
+      "skill-blind-tests.start",
       "templates.fill",
       "templates.prefill",
       "workflow.background",

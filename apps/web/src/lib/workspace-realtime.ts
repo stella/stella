@@ -236,6 +236,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   transitionInvoice: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  sendInvoice: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   revokeInvoiceSend: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
@@ -254,6 +257,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // by a signed token, outside any member session.
   unsubscribeFromEmail: {
     resources: [RESOURCE_TYPE.USER],
+  },
+  // A task's owner, kind of work and deadline, and its acknowledgement or
+  // reopening. The work belongs to its task, so the task's readers refresh.
+  updateWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  advanceWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
   },
   updateTask: {
     resources: [RESOURCE_TYPE.ENTITY],
@@ -370,6 +383,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.AI_MEMORY],
   },
   updateMemory: {
+    resources: [RESOURCE_TYPE.AI_MEMORY],
+  },
+  widenMemory: {
     resources: [RESOURCE_TYPE.AI_MEMORY],
   },
   deleteMemory: {
@@ -587,6 +603,80 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   deleteTemplateCategory: {
     resources: [RESOURCE_TYPE.TEMPLATE, RESOURCE_TYPE.TEMPLATE_CATEGORY],
   },
+  createTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  createBlankTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  createTemplateFromStyleSet: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  installCatalogueTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  // A template's name, category, tags, languages or guidance.
+  updateTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  // The document and the slot names its markers carry change together.
+  saveTemplateDocument: {
+    resources: [
+      RESOURCE_TYPE.TEMPLATE,
+      RESOURCE_TYPE.TEMPLATE_CLAUSE,
+      RESOURCE_TYPE.TEMPLATE_VERSION,
+    ],
+  },
+  deleteTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  linkTemplateClause: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  unlinkTemplateClause: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  syncTemplateClause: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  syncTemplateClauses: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  createTemplateLookupFormat: {
+    resources: [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT],
+  },
+  setTemplateLookupFormatDefault: {
+    resources: [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT],
+  },
+  setOwnTemplateLookupFormatDefault: {
+    resources: [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT],
+  },
+  importStyleSet: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  renameStyleSet: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  replaceStyleSetSource: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  createStyleSetFromEditor: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  updateStyleSetFromEditor: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  deleteStyleSet: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  createTemplateRecipe: {
+    resources: [RESOURCE_TYPE.TEMPLATE_RECIPE],
+  },
+  // The filled template becomes a document of the matter, named by the answer.
+  fillTemplateToMatter: {
+    resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER_FILE],
+    changedEntities: "answer",
+  },
   updateNativeTool: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
@@ -732,6 +822,36 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   deleteTimeEntry: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  // Time of several matters at once: a person's week goes to its approvers,
+  // or an approver decides a selection.
+  submitTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  approveTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  returnTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  // A person's running and paused timers. Only confirming one adds time.
+  startTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  pauseTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  resumeTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  updateTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  discardTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  confirmTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER, RESOURCE_TYPE.TIME_ENTRY],
   },
   decideTimeSuggestion: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
@@ -1361,8 +1481,12 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.TEMPLATE]: [],
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: [],
   [RESOURCE_TYPE.TEMPLATE_CLAUSE]: [],
+  [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT]: [],
+  [RESOURCE_TYPE.TEMPLATE_RECIPE]: [],
   [RESOURCE_TYPE.TEMPLATE_VERSION]: [],
   [RESOURCE_TYPE.TIME_ENTRY]: [RESOURCE_QUERY_SCOPE.TIME_ENTRIES],
+  // A person's own timers; only their registered reader holds them.
+  [RESOURCE_TYPE.TIME_TIMER]: [],
   [RESOURCE_TYPE.USER]: [],
   [RESOURCE_TYPE.USER_FILE]: [RESOURCE_QUERY_SCOPE.FILES],
   [RESOURCE_TYPE.WORKSPACE]: [

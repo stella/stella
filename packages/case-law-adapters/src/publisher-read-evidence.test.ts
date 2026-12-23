@@ -7,7 +7,9 @@ import {
   publisherFailureEvidenceOf,
   publisherThrownEvidence,
 } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
+import { registerPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { readPresent } from "@stll/case-law-ingestion-core/read-outcome";
+import { UNPACED_PUBLISHER_GATE } from "@stll/case-law-ingestion-core/test-fixtures/unpaced-publisher-gate";
 
 import {
   readBodyBytes,
@@ -16,6 +18,8 @@ import {
   unreadPublisherError,
   type UnreadPublisherOutcome,
 } from "./publisher-read";
+
+registerPublisherRequestGate(UNPACED_PUBLISHER_GATE);
 
 const publisherFailure = (outcome: UnreadPublisherOutcome) =>
   unreadPublisherError({

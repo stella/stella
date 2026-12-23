@@ -23,6 +23,7 @@ import type { ProvisionHeadingLine } from "@stll/decision-reader/reader-outline"
 import type { ReaderMarkRange } from "@stll/decision-reader/reader-search";
 import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { provisionNumberAnchor } from "@stll/legal-ast/provision-wording";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
@@ -181,7 +182,11 @@ export const StatuteText = ({
                 onOpen={() => {
                   open(
                     createProvisionViewTab({
-                      anchorId: block.anchorId,
+                      anchorId: provisionNumberAnchor(
+                        { blocks, scheme: statuteAnchors },
+                        block.anchorId,
+                      ),
+                      wording: { type: "printed", anchorId: block.anchorId },
                       documentId,
                       eli: citationWork.eli,
                       jurisdiction: citationWork.jurisdiction,

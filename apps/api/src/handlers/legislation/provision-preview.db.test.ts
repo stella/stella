@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import type {
+  Block,
+  DocumentAst,
+  ProvisionWording,
+} from "@stll/legal-ast/document-ast";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { readProvisionPreviewHandler } from "@/api/handlers/legislation/provision-preview";
@@ -26,6 +30,7 @@ const civilCode = createSafeId<"legislationDocument">();
 const withheldAct = createSafeId<"legislationDocument">();
 const unreadableAct = createSafeId<"legislationDocument">();
 const flatTextAct = createSafeId<"legislationDocument">();
+const changingAct = createSafeId<"legislationDocument">();
 
 /** Structure no reader can read: the block lacks its inlines. */
 const UNREADABLE_AST = {
@@ -33,13 +38,19 @@ const UNREADABLE_AST = {
   blocks: [{ id: "p", anchorId: "p", type: "paragraph" }],
 };
 
-const heading = (id: string, anchorId: string, level: 1 | 2 | 3): Block => ({
+const heading = (
+  id: string,
+  anchorId: string,
+  level: 1 | 2 | 3,
+  wording?: ProvisionWording,
+): Block => ({
   anchorId,
   id,
   inlines: [{ text: anchorId, type: "text" }],
   level,
   plainText: anchorId,
   type: "heading",
+  ...(wording === undefined ? {} : { wording }),
 });
 
 const paragraph = (id: string, anchorId: string, text: string): Block => ({
@@ -80,6 +91,20 @@ const statuteAst = (): DocumentAst => ({
     paragraph("b-7", "par_898-odst_3", "(3) Third paragraph."),
     heading("h-899", "par_899", 3),
     paragraph("b-8", "par_899-odst_1", "(1) The next provision."),
+  ],
+});
+
+/** The day a change to § 65 takes effect. */
+const CHANGE = "2027-04-01";
+
+/** One consolidation that prints § 65 as it reads before and from a change. */
+const changingAst = (): DocumentAst => ({
+  ...statuteAst(),
+  blocks: [
+    heading("h-65", "par_65", 1, { type: "until", date: CHANGE }),
+    paragraph("old-1", "par_65-odst_1", "(1) Old wording."),
+    heading("h-65-new", "par_65~2", 1, { type: "from", date: CHANGE }),
+    paragraph("new-1", "par_65~2-odst_1", "(1) New wording."),
   ],
 });
 
@@ -153,6 +178,18 @@ beforeAll(
         versionValidTo: null,
       },
       {
+        id: changingAct,
+        sourceId: openSourceId,
+        eli: "CZ/2021/3",
+        title: "Changing Act",
+        slug: "3-2021-sb",
+        country: "CZE",
+        language: "cs",
+        documentAst: changingAst(),
+        versionValidFrom: "2021-01-01",
+        versionValidTo: null,
+      },
+      {
         id: withheldAct,
         sourceId: closedSourceId,
         eli: "CZ/2020/123",
@@ -176,11 +213,13 @@ const readPreview = async (
   documentId: SafeId<"legislationDocument">,
   anchor: string,
   citedAnchor?: string,
+  asOf: string | null = null,
 ) =>
   await readProvisionPreviewHandler({
     documentId,
     anchor,
     citedAnchor,
+    asOf,
     legislationDb,
   });
 
@@ -251,6 +290,26 @@ describe("reading one provision preview", () => {
       "http://localhost:3000/law/cze/statutes/89-2012-sb/v/2020-01-01#par_898-odst_2",
     );
   });
+
+  test.each([
+    ["2027-03-31", "old-1", "par_65-odst_1"],
+    [CHANGE, "new-1", "par_65~2-odst_1"],
+  ])(
+    "read for %s, the text, its anchors and its link name one wording",
+    async (day, block, anchorId) => {
+      const preview = await readPreview(
+        changingAct,
+        "par_65",
+        "par_65-odst_1",
+        day,
+      );
+      expect(blockIds(preview)).toEqual([block]);
+      expect(preview).toMatchObject({
+        citedAnchorId: anchorId,
+        url: `http://localhost:3000/law/cze/statutes/3-2021-sb/v/2021-01-01?wordingDay=${day}#${anchorId}`,
+      });
+    },
+  );
 
   test("carries the language its text renders in", async () => {
     const preview = await readPreview(civilCode, "par_898");

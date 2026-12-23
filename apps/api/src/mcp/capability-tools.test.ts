@@ -47,6 +47,10 @@ import {
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
 import {
+  remainingRequestBudgetMs,
+  runWithinRequestLatencyBudget,
+} from "@/api/lib/load/request-latency-budget";
+import {
   LOCAL_CLIENT_IDENTITY_HEADER,
   LOCAL_CLIENT_SUPPORT,
 } from "@/api/lib/mcp-connectors/local-client-support";
@@ -2796,7 +2800,8 @@ describe("handlerCtx capability authorization lifetime", () => {
     for (const entry of capabilityCatalog) {
       const endpoint = await loadCapabilityEndpoint(entry.id);
       expect(endpoint).not.toBeNull();
-      expect(entry.idempotency).toEqual(endpoint?.config.idempotency);
+      // The catalog tells callers that a repeat is safe, not who commits it.
+      expect(entry.idempotency?.type).toBe(endpoint?.config.idempotency?.type);
     }
   });
 
@@ -5505,5 +5510,68 @@ describe("personal search history capabilities", () => {
       confirm: true,
     });
     expect(errorEnvelope(result).code).toBe("validation_error");
+  });
+});
+
+describe("the deadline a capability runs under", () => {
+  const OUTER_BUDGET_MS = 2000;
+  const declared = new Map(
+    capabilityCatalog.map(({ id, requestTimeoutMs }) => [id, requestTimeoutMs]),
+  );
+
+  /** What is left of the request when the handler of `capability` starts. */
+  const remainingInHandler = async (
+    capability: string,
+    input: Record<string, unknown>,
+  ) => {
+    let remaining: number | undefined;
+    const context = createContext();
+    context.testDependencies = {
+      ...context.testDependencies,
+      loadCapabilityEndpoint: async (id) => {
+        const endpoint = await loadCapabilityEndpoint(id);
+        return endpoint === null
+          ? null
+          : {
+              ...endpoint,
+              handler: async () => {
+                remaining = remainingRequestBudgetMs();
+                return await Promise.resolve({});
+              },
+            };
+      },
+    };
+    await runWithinRequestLatencyBudget(
+      { label: "write_capability", budgetMs: OUTER_BUDGET_MS },
+      async () =>
+        await handleCapabilityCall({ args: { capability, input }, context }),
+    );
+    return remaining ?? panic(`${capability} did not reach its handler`);
+  };
+
+  test("is the one it declares, counted from the request's start", async () => {
+    const id = "library.imports.uploads.previews.create";
+    const deadline = declared.get(id) ?? panic(`${id} declares no deadline`);
+    const remaining = await remainingInHandler(id, {
+      body: {
+        uploads: [
+          {
+            uploadId: "01980000-0000-7000-8000-000000000001",
+            fileName: "book.md",
+            mimeType: "text/markdown",
+          },
+        ],
+      },
+    });
+    expect(remaining).toBeGreaterThan(OUTER_BUDGET_MS);
+    expect(remaining).toBeLessThan(deadline);
+  });
+
+  test("stays the executor's without a declaration", async () => {
+    const id = "clauses.categories.create";
+    expect(declared.get(id)).toBeUndefined();
+    expect(
+      await remainingInHandler(id, { body: { name: "Draft category" } }),
+    ).toBeLessThanOrEqual(OUTER_BUDGET_MS);
   });
 });

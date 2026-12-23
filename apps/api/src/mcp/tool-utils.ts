@@ -61,6 +61,7 @@ import {
 } from "@/api/lib/legal-search/search-index-unavailable";
 import { LIMITS } from "@/api/lib/limits";
 import { findRequestBudgetExpiry } from "@/api/lib/load/request-latency-budget";
+import { getAppOrigins } from "@/api/lib/mcp-connectors/app-origins";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { StableExceptionKey } from "@/api/lib/observability/exception-fingerprint";
@@ -1191,7 +1192,7 @@ export const legalCitationLinkFields = ({
   const links = resolveLegalCitationLinks({
     url,
     sourceUrl,
-    appOrigins: new Set([new URL(getAppBaseUrl()).origin]),
+    appOrigins: getAppOrigins(),
   });
   return {
     url: links.url,

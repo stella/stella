@@ -34,8 +34,8 @@ import {
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
 import {
-  askUserAnswersRefusal,
   askUserInputSchema,
+  askUserOutputRefusal,
   askUserOutputSchema,
 } from "@stll/api-contract/chat-ask-user";
 import { chatConsultRequestSchema } from "@stll/api-contract/chat-consult";
@@ -75,6 +75,7 @@ import {
   continueStoredChatPart,
   getResumedUserInteraction,
   hasServerOwnedChatPartType,
+  isChatMessageMetadataEmpty,
   isChatPart,
   isChatTextPart,
   isIncomingChatPart,
@@ -2018,25 +2019,6 @@ const parseUsageMetadata = (
   return usage;
 };
 
-const isChatMessageMetadataEmpty = (metadata: ChatMessageMetadata): boolean =>
-  metadata.activeDraftContext === undefined &&
-  metadata.anonRestorations === undefined &&
-  metadata.answerQuotes === undefined &&
-  metadata.skillLawNotices === undefined &&
-  metadata.pendingLawSkillIds === undefined &&
-  metadata.contextNotice === undefined &&
-  metadata.docxEditPreferences === undefined &&
-  metadata.mentions === undefined &&
-  metadata.refContext === undefined &&
-  metadata.refEncoding === undefined &&
-  metadata.serverProvenance === undefined &&
-  metadata.sourceDocuments === undefined &&
-  metadata.turnOutcome === undefined &&
-  metadata.turnSpend === undefined &&
-  metadata.turnTiming === undefined &&
-  metadata.turnModel === undefined &&
-  metadata.usage === undefined;
-
 /**
  * Why a message's tool parts were refused, and where. `foreign-call` is a
  * call of the other owner, `repeated-call` a second call under an id,
@@ -2387,7 +2369,7 @@ const validateAskUserAnswers = ({
       "ask-user payload passed its tool schema but not its contract",
     );
   }
-  const refusal = askUserAnswersRefusal(input.questions, output.answers);
+  const refusal = askUserOutputRefusal(input.questions, output);
   if (refusal === null) {
     return Result.ok();
   }

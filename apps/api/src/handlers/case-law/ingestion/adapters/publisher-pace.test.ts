@@ -36,9 +36,12 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import {
   createPublisherRequestSlot,
   publisherGateKeys,
+  registerSharedPublisherGate,
   resetPublisherGateFixtures,
   withPublisherGateFixture,
 } from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 
@@ -218,7 +221,7 @@ describe("adaptive publisher pacing", () => {
     expect(MAX_MS).toBeGreaterThan(FLOOR_MS);
     // A checked gate that did not opt in keeps its fixed interval.
     const store = virtualStore();
-    const fixed = createPublisherGateSlot("ris-bka", store.dependencies);
+    const fixed = createPublisherGateSlot("findok-bmf", store.dependencies);
     await fixed();
     expect(await fixed.observe("failure")).toBeNull();
     expect(store.commands).toHaveLength(1);

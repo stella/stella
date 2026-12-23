@@ -1,10 +1,36 @@
+import { panic } from "better-result";
+
+import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
+
 /**
  * What became of an answer to a card. Only `sent` took the words: the server
- * has a request that carries them. Those of any other are still the member's
- * to send: `not_sent` leaves the card open for another try, `closed` came
- * after another answer or the question's end.
+ * has a request that carries them.
+ * - `not_sent`: the server does not have it; the card is open for another try.
+ * - `partial_not_taken`: it leaves questions open, and the computer's stella
+ *   desktop takes only a whole set, so nothing was sent.
+ * - `closed`: it came after another answer or the question's end.
+ * - `unknown`: its request got no answer, so the server may have it. Nothing
+ *   sends its words again but the member.
  */
-export type ChatAnswerDelivery = "sent" | "not_sent" | "closed";
+export type ChatAnswerDelivery =
+  "sent" | "not_sent" | "partial_not_taken" | "closed" | "unknown";
+
+/**
+ * What an answer says, as its card shows it, whether the card or a message
+ * gave it:
+ * - `answers`: a local run's, by question id. A secret is held only as
+ *   answered, never its value (`shownLocalRunAnswers`).
+ * - `output`: the tool output of an ask-user card.
+ * - `approval`: a decision on a step, which its own card shows.
+ */
+export type ChatGivenAnswer =
+  | { readonly type: "approval" }
+  | { readonly type: "dismissal" }
+  | {
+      readonly type: "answers";
+      readonly answers: Readonly<Record<string, readonly string[]>>;
+    }
+  | { readonly type: "output"; readonly output: AskUserOutput };
 
 /**
  * Where the answer to a question is. A question without one is open.
@@ -15,14 +41,35 @@ export type ChatAnswerDelivery = "sent" | "not_sent" | "closed";
  */
 export type ChatQuestionAnswer = {
   readonly status: "sending" | "held" | "sent" | "closed";
-  readonly reply: "answers" | "dismissal";
+  readonly given: ChatGivenAnswer;
 };
 
-/** The answers of a thread's questions, by the id of the wait each answers. */
+/**
+ * The answers of a thread's questions, by the id of the wait each answers: a
+ * question's call, or the approval a step waits for.
+ */
 export type ChatQuestionAnswers = ReadonlyMap<string, ChatQuestionAnswer>;
 
 export const NO_QUESTION_ANSWERS: ReadonlyMap<string, ChatQuestionAnswer> =
   new Map();
+
+/** Where a question is once an attempt to answer it ended so: `null`, open. */
+const statusAfter = (
+  delivery: ChatAnswerDelivery,
+): "sent" | "closed" | null => {
+  switch (delivery) {
+    case "sent":
+    case "closed":
+      return delivery;
+    case "not_sent":
+    case "partial_not_taken":
+    case "unknown":
+      return null;
+    default:
+      delivery satisfies never;
+      return panic("Unhandled answer delivery");
+  }
+};
 
 /** Whether the server may still come to have an answer it does not yet. */
 export const isAnswerOnItsWay = (
@@ -31,7 +78,7 @@ export const isAnswerOnItsWay = (
 
 type SendQuestionAnswerOptions = {
   questionId: string;
-  reply: ChatQuestionAnswer["reply"];
+  given: ChatGivenAnswer;
   /** What the answer says, to tell it from another to the same question. */
   content: string;
   /** Takes it to the server; `progress` hears whether it waits meanwhile. */
@@ -58,11 +105,13 @@ export const createQuestionAnswers = ({
     string,
     { content: string; delivery: Promise<ChatAnswerDelivery> }
   >();
+  /** The questions an answer may have reached without the page hearing so. */
+  const unconfirmed = new Set<string>();
   const put = (
     questionId: string,
-    { reply, status }: ChatQuestionAnswer,
+    { given, status }: ChatQuestionAnswer,
   ): void => {
-    answers = new Map(answers).set(questionId, { reply, status });
+    answers = new Map(answers).set(questionId, { given, status });
     show(answers);
   };
   const reopen = (questionId: string): void => {
@@ -71,6 +120,15 @@ export const createQuestionAnswers = ({
     answers = rest;
     show(answers);
   };
+
+  /**
+   * What an answer that did not go is told. One the page never heard about
+   * may be why this one was not taken, so its words cannot be told unsent.
+   */
+  const untaken = (
+    questionId: string,
+    delivery: Exclude<ChatAnswerDelivery, "sent">,
+  ): ChatAnswerDelivery => (unconfirmed.has(questionId) ? "unknown" : delivery);
 
   return {
     /** Forgets the settled answers of questions the thread shows no more. */
@@ -83,6 +141,29 @@ export const createQuestionAnswers = ({
         show(answers);
       }
     },
+    untaken,
+    /**
+     * Holds the question while `work` its answer rests on runs, such as
+     * storing a grant: its card takes no other answer meanwhile. An answer
+     * still has to be sent after.
+     */
+    hold: async (
+      questionId: string,
+      work: () => Promise<void>,
+    ): Promise<void> => {
+      if (onTheirWay.has(questionId)) {
+        await work();
+        return;
+      }
+      put(questionId, { given: { type: "approval" }, status: "sending" });
+      try {
+        await work();
+      } finally {
+        if (!onTheirWay.has(questionId)) {
+          reopen(questionId);
+        }
+      }
+    },
     /** Whether an attempt for the question has not settled yet. */
     isOnItsWay: (questionId: string) => onTheirWay.has(questionId),
     /**
@@ -93,8 +174,8 @@ export const createQuestionAnswers = ({
     send: async ({
       content,
       deliver,
+      given,
       questionId,
-      reply,
     }: SendQuestionAnswerOptions): Promise<ChatAnswerDelivery> => {
       const first = onTheirWay.get(questionId);
       if (first !== undefined) {
@@ -103,19 +184,25 @@ export const createQuestionAnswers = ({
           ? "closed"
           : delivery;
       }
-      put(questionId, { reply, status: "sending" });
+      put(questionId, { given, status: "sending" });
       const attempt = async (): Promise<ChatAnswerDelivery> => {
         let delivery: ChatAnswerDelivery = "not_sent";
         try {
-          delivery = await deliver((status) =>
-            put(questionId, { reply, status }),
+          const outcome = await deliver((status) =>
+            put(questionId, { given, status }),
           );
+          delivery =
+            outcome === "sent" ? outcome : untaken(questionId, outcome);
         } finally {
           onTheirWay.delete(questionId);
-          if (delivery === "not_sent" || !isAsked(questionId)) {
+          if (delivery === "unknown") {
+            unconfirmed.add(questionId);
+          }
+          const status = statusAfter(delivery);
+          if (status === null || !isAsked(questionId)) {
             reopen(questionId);
           } else {
-            put(questionId, { reply, status: delivery });
+            put(questionId, { given, status });
           }
         }
         return delivery;

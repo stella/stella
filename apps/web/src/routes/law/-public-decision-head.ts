@@ -16,10 +16,15 @@ export const publicDecisionHead = async ({
     return { meta: [] };
   }
 
-  const { createPublicCaseLawDecisionHead } =
-    await import("@/routes/law/-case-detail.logic");
-  return await createPublicCaseLawDecisionHead({
-    decision: loaderData.decision,
-    params,
-  });
+  const [{ createPublicCaseLawDecisionHead }, { withReaderFonts }] =
+    await Promise.all([
+      import("@/routes/law/-case-detail.logic"),
+      import("@/routes/law/-reader-font-head"),
+    ]);
+  return withReaderFonts(
+    await createPublicCaseLawDecisionHead({
+      decision: loaderData.decision,
+      params,
+    }),
+  );
 };

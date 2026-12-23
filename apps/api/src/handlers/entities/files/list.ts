@@ -7,7 +7,7 @@ import { numberFromString } from "@stll/api-contract/http-input";
 import { entityContextId } from "@/api/db/entity-feature-policies";
 import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { entities, fields } from "@/api/db/schema";
+import { entities, entityVersions, fields } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -86,8 +86,16 @@ const listFilesHandler = async function* ({
           name: entities.name,
           parentId: entityContextId(entities.parentId),
           fieldContent: fields.content,
+          uploadedAt: entityVersions.createdAt,
         })
         .from(entities)
+        .innerJoin(
+          entityVersions,
+          and(
+            eq(entityVersions.id, entities.currentVersionId),
+            eq(entityVersions.workspaceId, workspaceId),
+          ),
+        )
         .innerJoin(
           fields,
           and(
@@ -116,6 +124,8 @@ const listFilesHandler = async function* ({
     fileName: string;
     mimeType: string;
     sizeBytes: number;
+    /** When the version the file belongs to was added. */
+    uploadedAt: string;
   };
 
   const files: (FileRow & {
@@ -136,6 +146,7 @@ const listFilesHandler = async function* ({
       fileName: content.fileName,
       mimeType: content.mimeType,
       sizeBytes: content.sizeBytes,
+      uploadedAt: row.uploadedAt.toISOString(),
     });
   }
 

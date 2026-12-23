@@ -2,6 +2,11 @@ import { blocksNestedUnder } from "@stll/legal-ast/provision-preview";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import {
+  lacksCitedPart,
+  printedWordingDates,
+} from "./printed-wording-date.logic";
+import type { PrintedWordingDate } from "./printed-wording-date.logic";
 import type {
   CitedProvisionTarget,
   ProvisionPreviewData,
@@ -9,6 +14,8 @@ import type {
 
 type ProvisionInVersionKey = {
   anchor: string;
+  /** ISO day the provision is read for. */
+  day: string;
   documentId: string;
 };
 
@@ -61,6 +68,7 @@ const provisionInVersion = ({
   payload,
 }: CitedProvisionTarget): ProvisionInVersionKey => ({
   anchor: payload.anchorId,
+  day: payload.wording.day,
   documentId: document.id,
 });
 
@@ -68,7 +76,9 @@ const isSameProvisionInVersion = (
   left: ProvisionInVersionKey,
   right: ProvisionInVersionKey,
 ): boolean =>
-  left.anchor === right.anchor && left.documentId === right.documentId;
+  left.anchor === right.anchor &&
+  left.documentId === right.documentId &&
+  left.day === right.day;
 
 type ProvisionCitation = { id: string; target: CitedProvisionTarget };
 
@@ -155,6 +165,12 @@ const hasProvisionWording = (
 ): wording is ProvisionPreviewData =>
   wording !== null && wording !== undefined && wording.blocks.length > 0;
 
+/** The card says which part is missing instead of marking the rest as cited. */
+const missesCitedPart = (
+  target: CitedProvisionTarget,
+  wording: ProvisionPreviewData,
+): boolean => !citesWholeProvision(target) && lacksCitedPart(wording);
+
 /**
  * What a card quotes before the reader asks for the whole provision. Every
  * block in it is wording some citation names; `cited` marks the blocks a
@@ -167,6 +183,7 @@ export type ProvisionCardPassage =
       type: "passage";
       blocks: ProvisionWordingBlock[];
       cited: ReadonlySet<string>;
+      dates: ReadonlyMap<string, PrintedWordingDate>;
       language: string | null;
       /** Distinct labels of quoted citations with no wording or no text blocks. */
       unavailable: string[];
@@ -279,7 +296,9 @@ export const provisionCardPassage = (
           if (citesWholeProvision(target)) {
             return { target, wording: fullRead.wording };
           }
-          const anchor = citedAnchor(target);
+          // The read prints the provision under the anchor of the wording
+          // that applies, its parts under it.
+          const anchor = `${fullRead.wording.anchorId}${citedAnchor(target).slice(target.payload.anchorId.length)}`;
           const block = fullRead.wording.blocks.find(
             (candidate) => candidate.anchorId === anchor,
           );
@@ -305,12 +324,16 @@ export const provisionCardPassage = (
   const unavailable = [
     ...new Set(
       quoted
-        .filter(({ wording }) => !hasProvisionWording(wording))
+        .filter(
+          ({ target, wording }) =>
+            !hasProvisionWording(wording) || missesCitedPart(target, wording),
+        )
         .map(({ target }) => target.payload.provisionLabel),
     ),
   ];
   const blocks: ProvisionWordingBlock[] = [];
   const seen = new Set<string>();
+  const dates = new Map<string, PrintedWordingDate>();
   let language: string | null = null;
   const displayed =
     fullRead === null
@@ -321,6 +344,9 @@ export const provisionCardPassage = (
       continue;
     }
     language ??= wording.language;
+    for (const [blockId, date] of printedWordingDates(wording)) {
+      dates.set(blockId, date);
+    }
     for (const block of wording.blocks) {
       if (seen.has(block.id)) {
         continue;
@@ -334,12 +360,12 @@ export const provisionCardPassage = (
     if (!hasProvisionWording(wording)) {
       continue;
     }
-    if (citesWholeProvision(target)) {
+    if (citesWholeProvision(target) || missesCitedPart(target, wording)) {
       continue;
     }
     for (const block of wording.blocks) {
       cited.add(block.id);
     }
   }
-  return { type: "passage", blocks, cited, language, unavailable };
+  return { type: "passage", blocks, cited, dates, language, unavailable };
 };

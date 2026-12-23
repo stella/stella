@@ -129,7 +129,7 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
       ],
     },
   },
-  // The document editor's citation check: dark-launched behind the
+  // The citation check beside a sentence: dark-launched behind the
   // deployment flag, then opened per organization by an operator grant, since
   // every checked sentence is one decision-model request.
   [CITATION_CHECK_FEATURE_ID]: {
@@ -142,6 +142,7 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
       coreModules: [
         "apps/api/src/handlers/case-law/citations/check-decision.ts",
         "apps/api/src/handlers/case-law/citations/check.logic.ts",
+        "apps/api/src/handlers/case-law/citations/linked-decision.ts",
       ],
     },
   },
@@ -305,6 +306,7 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
         "apps/api/src/handlers/billing-codes",
         "apps/api/src/handlers/client-invoices",
         "apps/api/src/handlers/expenses",
+        "apps/api/src/handlers/invoice-reports",
         "apps/api/src/handlers/invoices",
         "apps/api/src/handlers/number-series",
         "apps/api/src/handlers/rates",

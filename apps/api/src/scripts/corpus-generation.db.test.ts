@@ -430,7 +430,7 @@ describe("corpus generation operator command", () => {
     expect(open.err).toContain("names a route this flip could prove");
     const recorded = await serveLegislation("legislation_v4");
     expect(recorded.code).toBe(11);
-    for (const country of ["cze", "svk", "usa"]) {
+    for (const country of ["aut", "cze", "hun", "ita", "pol", "svk", "usa"]) {
       expect(recorded.err).toContain(`legislation_v4_${country}: never proven`);
     }
 

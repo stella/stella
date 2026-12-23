@@ -1,9 +1,12 @@
 import { panic } from "better-result";
 
+import type { ChatLocalRunApprovalScope } from "./chat-local-run-approval-paths";
 import {
   CHAT_LOCAL_RUN_NEEDS_MEMBER,
+  CHAT_LOCAL_RUN_TOOL_LIMITS,
   CHAT_LOCAL_RUN_TOOL_NAMES,
   type ChatLocalRunFileChange,
+  chatLocalRunShownText,
   type ChatLocalRunToolCall,
   type ChatLocalRunToolDetail,
   isChatLocalRunToolName,
@@ -309,6 +312,35 @@ export const localRunProposedPlan = ({
 };
 
 type BrowserStepValues = { target: string; url: string };
+
+/**
+ * What an approval says of its call beside the paths it lists. A change's
+ * file names are already in that list, uncut; the direction of a move is not.
+ */
+export const localRunApprovalSubtitle = ({
+  name,
+  input,
+  scope,
+}: {
+  name: string;
+  input: unknown;
+  scope: ChatLocalRunApprovalScope | null;
+}): LocalRunToolSubtitle | null => {
+  if (scope?.type === "known" && scope.command !== null) {
+    // Its hidden characters are spelled out there, and not in the step's.
+    return text(
+      chatLocalRunShownText(scope.command, CHAT_LOCAL_RUN_TOOL_LIMITS.command),
+    );
+  }
+  const subtitle =
+    localRunToolView({ name, input, output: undefined })?.subtitle ?? null;
+  return name === CHAT_LOCAL_RUN_TOOL_NAMES.fileChange &&
+    subtitle?.type === "text" &&
+    scope?.type === "known" &&
+    scope.paths.length > 0
+    ? null
+    : subtitle;
+};
 
 /**
  * A subtitle as the row shows it. The sentences that place a value in a

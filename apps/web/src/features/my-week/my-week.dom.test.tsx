@@ -1162,11 +1162,11 @@ describe("my week", () => {
     expect(patch?.path).toMatch(
       new RegExp(`^/time-entries/${LEASE_MATTER.id}/?$`, "u"),
     );
-    // Changing only the duration keeps the narrative's stored language.
-    expect(patch?.body).toMatchObject({
+    // Only the changed field is sent, so nothing saved elsewhere is undone.
+    expect(patch?.body).toEqual({
       id: toSafeId<"timeEntry">("entry-1"),
+      timezoneId: "UTC",
       durationMinutes: 45,
-      narrativeLanguage: "cs",
     });
   });
 
@@ -1298,7 +1298,7 @@ describe("my week", () => {
     },
   );
 
-  test("saving a draft in its own matter sends no move", async () => {
+  test("saving an unchanged draft closes the dialog and sends nothing", async () => {
     const calls = serveWeek({ entries: [draftEntry()], suggestions: [] });
     mount();
 
@@ -1315,11 +1315,10 @@ describe("my week", () => {
       );
     });
 
-    await waitFor(() => {
-      expect(calls.some(({ method }) => method === "PATCH")).toBe(true);
-    });
-    const patch = calls.find(({ method }) => method === "PATCH");
-    expect(patch?.body).not.toHaveProperty("moveToWorkspaceId");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    expect(calls.some(({ method }) => method === "PATCH")).toBe(false);
   });
 
   test.each([

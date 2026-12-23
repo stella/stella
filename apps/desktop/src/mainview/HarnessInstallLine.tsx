@@ -13,11 +13,14 @@ import type {
  * what failed, and the action that moves it on.
  */
 export const HarnessInstallLine = ({
+  disabledReason,
   name,
   state,
   onInstall,
   onCancel,
 }: {
+  /** Why nothing can be installed yet; the install buttons are off with it. */
+  disabledReason?: string | undefined;
   /** The CLI's product name, never translated. */
   name: string;
   state: HarnessInstallState;
@@ -71,7 +74,12 @@ export const HarnessInstallLine = ({
             ? null
             : ` ${t("install.activeStays", { version: state.active })}`}
         </p>
-        <Button onClick={onInstall} variant="outline">
+        <Button
+          disabled={disabledReason !== undefined}
+          disabledReason={disabledReason}
+          onClick={onInstall}
+          variant="outline"
+        >
           {t("install.retry")}
         </Button>
       </div>
@@ -82,7 +90,13 @@ export const HarnessInstallLine = ({
       <p className="text-muted-foreground min-w-0 flex-1 text-sm">
         {t("install.notInstalled", { name })}
       </p>
-      <Button onClick={onInstall}>{t("install.install")}</Button>
+      <Button
+        disabled={disabledReason !== undefined}
+        disabledReason={disabledReason}
+        onClick={onInstall}
+      >
+        {t("install.install")}
+      </Button>
     </div>
   );
 };

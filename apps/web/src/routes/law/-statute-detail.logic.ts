@@ -187,6 +187,7 @@ const redirectToCanonicalStatutePath = ({
     jump: search.jump,
     provision: search.provision,
     show: search.show,
+    wordingDay: search.wordingDay,
   };
   const redirectHash = hash.startsWith("#") ? hash.slice(1) : hash;
   const anchor = redirectHash === "" ? {} : { hash: redirectHash };

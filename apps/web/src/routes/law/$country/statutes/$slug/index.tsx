@@ -26,9 +26,12 @@ export const Route = createFileRoute("/law/$country/statutes/$slug/")({
     if (!loaderData) {
       return { meta: [] };
     }
-    const { createPublicStatuteHead } =
-      await import("@/routes/law/-statute-detail.logic");
-    return createPublicStatuteHead(loaderData);
+    const [{ createPublicStatuteHead }, { withReaderFonts }] =
+      await Promise.all([
+        import("@/routes/law/-statute-detail.logic"),
+        import("@/routes/law/-reader-font-head"),
+      ]);
+    return withReaderFonts(createPublicStatuteHead(loaderData));
   },
   component: PublicStatutePage,
   pendingComponent: StatuteReaderPending,

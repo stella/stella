@@ -22,6 +22,10 @@ import {
   CASE_LAW_SOURCE_ROWS_BOUND,
   CASE_LAW_SOURCE_ROWS_INVARIANT,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  getPublisherRequestGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { printError } from "@stll/errors";
 
 import { caseLawSources } from "@/api/db/schema";
@@ -32,6 +36,7 @@ import {
   SOURCE_REPORT_FEATURE,
   sourceRegistryMembership,
 } from "@/api/lib/legal-search/source-registry-membership";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { getSourceTotal } from "@/api/scripts/adapter-health-publisher";
 import {
   CHECKED_FIELDS,
@@ -42,6 +47,11 @@ import {
   STUCK_PREFIX,
   stuckSyncIssue,
 } from "@/api/scripts/adapter-stuck";
+
+// An importer keeps the gate its own process registered.
+if (import.meta.main) {
+  registerSharedPublisherGate();
+}
 
 // This tool only reads; the read-only session makes that a property of every
 // transaction rather than a promise, and takes no maintenance lane.
@@ -239,6 +249,7 @@ const parseFieldCoverage = (
 const buildReport = async (
   windowHours: number,
   scope: ReportScope,
+  publisherGate: RegisteredPublisherGate,
 ): Promise<HealthReport> => {
   const now = new Date();
   const sinceDate = new Date(now.getTime() - windowHours * 3_600_000);
@@ -263,11 +274,10 @@ const buildReport = async (
       sourceId: source.id,
       sinceDate,
     });
-    const remoteTotalOutcome = await getSourceTotal(
-      source.adapterKey,
-      undefined,
-      source.reportedTotal,
-    );
+    const remoteTotalOutcome = await getSourceTotal(source.adapterKey, {
+      publisherGate,
+      recordedTotal: source.reportedTotal,
+    });
     const remoteTotal =
       remoteTotalOutcome.status === "ok" ? remoteTotalOutcome.total : null;
     const total = metrics.total;
@@ -517,7 +527,11 @@ if (import.meta.main) {
   const windowHours = parseWindowArg(args);
 
   try {
-    const report = await buildReport(windowHours, parseReportScope(args));
+    const report = await buildReport(
+      windowHours,
+      parseReportScope(args),
+      getPublisherRequestGate(),
+    );
 
     if (jsonMode) {
       console.log(JSON.stringify(report, null, 2));

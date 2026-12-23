@@ -15,10 +15,11 @@ test("a valid delivery link cannot hide replacement of the stored bytes", async 
   try {
     const owner = { organizationId: "org", userId: "user" };
     const source = {
-      type: "stored",
-      keyspace: "exports",
+      type: "stored" as const,
+      keyspace: "exports" as const,
       workspaceId: null,
-    } as const;
+      requiredWorkspaceIds: [],
+    };
     const metadata = {
       contentType: PLAIN_TEXT_MIME_TYPE,
       fileName: "note.txt",
@@ -43,6 +44,22 @@ test("a valid delivery link cannot hide replacement of the stored bytes", async 
       expectedContents: "A",
     };
     await verifyStoredDelivery(response, expected);
+    const nested = {
+      download: response,
+      downloadUrl: response.downloadUrl,
+      expiresAt: response.expiresAt,
+      fileName: response.fileName,
+      format: "text",
+    };
+    const besideDownload = { format: "text" };
+    await verifyStoredDelivery(nested, { ...expected, besideDownload });
+    await rejects(
+      verifyStoredDelivery(
+        { ...nested, undeclared: true },
+        { ...expected, besideDownload },
+      ),
+      /undeclared/u,
+    );
     store.put(envBase.S3_BUCKET, key, new Uint8Array([66]));
     await rejects(verifyStoredDelivery(response, expected), /sha256/u);
   } finally {

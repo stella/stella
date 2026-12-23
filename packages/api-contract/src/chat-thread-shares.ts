@@ -245,16 +245,18 @@ export type ChatMessageEditMark = {
 };
 
 /**
- * Who wrote a page of a thread. A thread shared with no one is `private`
- * and names no one; a shared thread names its owner and each message's
- * author (an answer's author is who asked for it), in page order, with the
- * latest edit of the message's text and its latest rewrite of either kind,
- * each null when the thread kept none.
+ * Who wrote a page of a thread; whether the thread is shared now is its
+ * access's to say. A page is its `owner`'s when they wrote all of it and no
+ * one else can write to it, and names no one. A page its `members` wrote, or
+ * may, names the owner and each message's author (an answer's author is who
+ * asked for it), in page order, with the latest edit of the message's text
+ * and its latest rewrite of either kind, each null when the thread kept
+ * none; it stays the members' once every share has ended.
  */
 export type ChatThreadAuthorship =
-  | { type: "private" }
+  | { type: "owner" }
   | {
-      type: "shared";
+      type: "members";
       owner: ChatThreadPerson;
       authors: {
         messageId: string;

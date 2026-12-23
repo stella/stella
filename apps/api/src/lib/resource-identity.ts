@@ -134,7 +134,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   templateChatThread: { type: "non_resource", reason: "association" },
   templateDeletionCleanupRequest: { type: "non_resource", reason: "job" },
   agentSkillOriginalCleanupRequest: { type: "non_resource", reason: "job" },
-  templateLookupFormat: { type: "non_resource", reason: "subresource" },
+  templateLookupFormat: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT,
+  },
   clause: { type: "resource", resourceType: RESOURCE_TYPE.CLAUSE },
   clauseCategory: {
     type: "resource",
@@ -370,7 +373,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "resource",
     resourceType: RESOURCE_TYPE.TEMPLATE_CLAUSE,
   },
-  templateRecipe: { type: "non_resource", reason: "subresource" },
+  templateRecipe: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.TEMPLATE_RECIPE,
+  },
   templateFill: { type: "non_resource", reason: "workflow" },
   templatePersistenceRequest: { type: "non_resource", reason: "workflow" },
   templateVersion: {
@@ -379,7 +385,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   },
   timeEntry: { type: "resource", resourceType: RESOURCE_TYPE.TIME_ENTRY },
   timeEntrySuggestion: { type: "non_resource", reason: "workflow" },
-  timeTimer: { type: "non_resource", reason: "workflow" },
+  timeTimer: { type: "resource", resourceType: RESOURCE_TYPE.TIME_TIMER },
   user: { type: "resource", resourceType: RESOURCE_TYPE.USER },
   userFile: { type: "resource", resourceType: RESOURCE_TYPE.USER_FILE },
   workspace: { type: "resource", resourceType: RESOURCE_TYPE.WORKSPACE },
@@ -400,6 +406,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   signal: { type: "non_resource", reason: "workflow" },
   legalHold: { type: "non_resource", reason: "policy" },
   signalEvent: { type: "non_resource", reason: "event" },
+  skillBlindTest: { type: "non_resource", reason: "job" },
   skillBuild: { type: "non_resource", reason: "workflow" },
   scoutRun: { type: "non_resource", reason: "workflow" },
   // A filed report is maintainer-facing, not a tenant resource: it has no read

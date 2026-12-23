@@ -3,12 +3,15 @@ import { eq } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
-import { vatRates } from "@/api/db/schema";
+import { anonymizationBlacklistEntries, vatRates } from "@/api/db/schema";
 import { markRlsDatabase } from "@/api/db/scoped";
+import updateAnonymizationBlacklist from "@/api/handlers/organization-settings/anonymization-blacklist/update";
 import applyVatRatePreset from "@/api/handlers/vat-rates/presets/create";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import {
   createFeatureAccessSnapshot,
@@ -59,11 +62,18 @@ const timeBillingAccess = (organizationId: string, userId: string) =>
     ]),
   });
 
-/**
- * An organization whose VAT rate table already holds `size` periods under
- * codes no preset uses, so applying a preset reads past all of them.
- */
-const seedVatRateWriteScaling = async (db: GatedTestDb, size: number) => {
+type WriteActor = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
+type WriteScopeRows = {
+  insert: (actor: WriteActor) => Promise<void>;
+  remove: (actor: WriteActor) => Promise<void>;
+};
+
+/** An organization, its owner and the rows the measured write's scope holds. */
+const seedWriteScaling = async (db: GatedTestDb, rows: WriteScopeRows) => {
   const organizationId = mintAuthProviderId<"organization">();
   const userId = mintAuthProviderId<"user">();
   await db.insert(organization).values({
@@ -84,15 +94,7 @@ const seedVatRateWriteScaling = async (db: GatedTestDb, size: number) => {
     role: "owner",
     createdAt: new Date(),
   });
-  await db.insert(vatRates).values(
-    Array.from({ length: size }, (_, index) => ({
-      organizationId,
-      code: `existing-${String(index)}`,
-      name: `Existing rate ${String(index)}`,
-      rateBps: 1000,
-      validFrom: "2020-01-01",
-    })),
-  );
+  await rows.insert({ organizationId, userId });
   const safeDb: SafeDb = async (work) =>
     await Result.tryPromise(async () => await db.transaction(work));
   return {
@@ -104,16 +106,64 @@ const seedVatRateWriteScaling = async (db: GatedTestDb, size: number) => {
       userId,
     }),
     cleanup: async () => {
-      await db
-        .delete(vatRates)
-        .where(eq(vatRates.organizationId, organizationId));
+      await rows.remove({ organizationId, userId });
       await deleteOrganizationsForTest(db, [organizationId]);
       await db.delete(user).where(eq(user.id, userId));
     },
   };
 };
 
-type WriteFixture = Awaited<ReturnType<typeof seedVatRateWriteScaling>>;
+type WriteFixture = Awaited<ReturnType<typeof seedWriteScaling>>;
+
+/**
+ * An organization whose VAT rate table already holds `size` periods under
+ * codes no preset uses, so applying a preset reads past all of them.
+ */
+const seedVatRateWriteScaling = async (db: GatedTestDb, size: number) =>
+  await seedWriteScaling(db, {
+    insert: async ({ organizationId }) => {
+      await db.insert(vatRates).values(
+        Array.from({ length: size }, (_, index) => ({
+          organizationId,
+          code: `existing-${String(index)}`,
+          name: `Existing rate ${String(index)}`,
+          rateBps: 1000,
+          validFrom: "2020-01-01",
+        })),
+      );
+    },
+    remove: async ({ organizationId }) => {
+      await db
+        .delete(vatRates)
+        .where(eq(vatRates.organizationId, organizationId));
+    },
+  });
+
+/** An organization whose always-mask list already holds `size` terms. */
+const seedAlwaysMaskWriteScaling = async (db: GatedTestDb, size: number) =>
+  await seedWriteScaling(db, {
+    insert: async ({ organizationId, userId }) => {
+      await db.insert(anonymizationBlacklistEntries).values(
+        Array.from({ length: size }, (_, index) => ({
+          id: createSafeId<"anonymizationBlacklistEntry">(),
+          organizationId,
+          canonical: `Existing term ${String(index)}`,
+          label: "person",
+          variants: [],
+          enabled: true,
+          createdBy: userId,
+          updatedBy: userId,
+        })),
+      );
+    },
+    remove: async ({ organizationId }) => {
+      await db
+        .delete(anonymizationBlacklistEntries)
+        .where(
+          eq(anonymizationBlacklistEntries.organizationId, organizationId),
+        );
+    },
+  });
 
 /** The same endpoint definitions are mounted by the API and exercised by the harness. */
 export const writeScalingScenarios = [
@@ -149,6 +199,48 @@ export const writeScalingScenarios = [
           panic(
             "VAT rate preset scaling requires a successful handler response",
           );
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+        };
+      }),
+  },
+  {
+    name: "Always-mask list change",
+    definition: updateAnonymizationBlacklist,
+    seed: seedAlwaysMaskWriteScaling,
+    measure: async (fixture: WriteFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await updateAnonymizationBlacklist.handler(
+          asTestRaw<Parameters<typeof updateAnonymizationBlacklist.handler>[0]>(
+            {
+              body: {
+                add: [{ canonical: "Added term", label: "person" }],
+                remove: ["Existing term 0"],
+              },
+              user: { id: fixture.userId },
+              session: { activeOrganizationId: fixture.organizationId },
+              memberRole: sessionMemberRole("owner"),
+              safeDb: fixture.safeDb,
+              scopedDb: fixture.scopedDb,
+              recordAuditEvent: noopAuditRecorder,
+              request: new Request(
+                "https://example.test/v1/organization-settings/anonymization-blacklist",
+                { method: "PATCH" },
+              ),
+              route:
+                "/v1/organization-settings/anonymization-blacklist" satisfies ApiRoutePath,
+            },
+          ),
+        );
+        if (
+          response instanceof HttpStatusResponse ||
+          response.added !== 1 ||
+          response.removed !== 1
+        ) {
+          panic("Always-mask scaling requires one term added and one removed");
         }
         return {
           statements: counter.count,

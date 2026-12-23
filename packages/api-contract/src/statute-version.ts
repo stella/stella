@@ -4,6 +4,10 @@
  * wording the court applied.
  */
 
+import { panic } from "better-result";
+
+import { parsePlainDate } from "@stll/time";
+
 import {
   isEligibleLegislationExpression,
   LEGISLATION_EXPRESSION_KIND_APPLIES,
@@ -87,6 +91,37 @@ export const pickCitedVersion = <TVersion extends StatuteVersionWindow>(
       (versionValidFrom ?? "") <= date,
   );
   return inconsistentSince ? null : last;
+};
+
+/** The last day a wording is read on, by the day the next one takes over. */
+export const lastDayBefore = (end: string): string =>
+  (parsePlainDate(end) ?? panic(`Stored window end ${end} is not a date`))
+    .subtract({ days: 1 })
+    .toString();
+
+/**
+ * The day a consolidation's text is read for, when the reader asks about
+ * `day`: that day while the version covers it, else the nearest day the
+ * version does cover. An old version never reads as if a change after its own
+ * end had taken effect, nor a coming one as if it had not begun.
+ */
+export const wordingDayOf = (
+  {
+    versionValidFrom,
+    versionValidTo,
+  }: Pick<StatuteVersionWindow, "versionValidFrom" | "versionValidTo">,
+  day: string,
+): string => {
+  if (versionValidFrom !== null && day < versionValidFrom) {
+    return versionValidFrom;
+  }
+  if (versionValidTo === null || day < versionValidTo) {
+    return day;
+  }
+  const lastDay = lastDayBefore(versionValidTo);
+  return versionValidFrom !== null && lastDay < versionValidFrom
+    ? versionValidFrom
+    : lastDay;
 };
 
 type ReferencesOutsideVersionOptions = {

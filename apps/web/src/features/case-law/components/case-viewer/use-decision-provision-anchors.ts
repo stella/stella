@@ -13,6 +13,7 @@ import {
   pickCitedVersion,
   referencesOutsideVersion,
   versionCoversDate,
+  wordingDayOf,
 } from "@stll/api-contract/statute-version";
 import { locateAbbreviatedProvisionCitations } from "@stll/decision-reader/fallback-legal-anchors";
 import { provisionOccurrenceContexts } from "@stll/decision-reader/provision-anchors";
@@ -331,9 +332,10 @@ export const useDecisionProvisionAnchors = ({
     const versionIndex = versionedWorks.findIndex((work) => work.key === key);
     const versionQuery =
       versionIndex === -1 ? undefined : versions.at(versionIndex);
+    const asOf = provisionVersionAsOf(row, decisionAsOf);
     const placement = resolveProvisionDocument({
       row,
-      asOf: provisionVersionAsOf(row, decisionAsOf),
+      asOf,
       statute,
       versions: optionalArray(versionsByWork.get(key)),
       statuteState: statutesPending ? "loading" : "settled",
@@ -386,6 +388,14 @@ export const useDecisionProvisionAnchors = ({
             statuteAnchorNestingFor(row.jurisdiction),
           ),
           highlightAnchorId: row.anchor,
+          wording: {
+            type: "on_day",
+            // An act that had ended by then is read on its last day in force.
+            day: wordingDayOf(
+              document,
+              asOf ?? panic("A placed provision has no reading day"),
+            ),
+          },
           documentId: document.id,
           eli: row.workEli ?? panic("Placed provision has no work ELI"),
           jurisdiction: row.jurisdiction,
@@ -446,6 +456,10 @@ export const useDecisionProvisionAnchors = ({
             statuteAnchorNestingFor(reference.jurisdiction),
           ),
           highlightAnchorId: reference.anchor,
+          wording: {
+            type: "on_day",
+            day: wordingDayOf(document, decisionAsOf),
+          },
           documentId: document.id,
           eli,
           jurisdiction: reference.jurisdiction,

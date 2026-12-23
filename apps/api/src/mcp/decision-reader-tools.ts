@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_ABSENCE } from "@stll/agent-input";
 import { withoutCollectionLinks } from "@stll/api-contract/case-law-body-source";
 import {
   decisionParagraphFragment,
@@ -183,6 +184,7 @@ const PREVIEW_CITED_PROVISION_TOOL_DEFINITION = defineValibotMcpTool({
   description:
     "Widget-only preview of the exact consolidated provision supplied by a decision anchor.",
   inputSchema: previewProvisionArgs,
+  inputAbsence: { "provision.as_of": AGENT_INPUT_ABSENCE.derived },
   _meta: { ui: { visibility: ["app"] } },
 });
 
@@ -370,6 +372,7 @@ const previewTool: TypedMcpToolHandler<
         documentId: brandPersistedLegislationDocumentId(provision.document_id),
         anchor: provision.anchor,
         citedAnchor: provision.cited_anchor,
+        asOf: provision.as_of ?? null,
         legislationDb: legislationPublicReadDb,
       }),
   );

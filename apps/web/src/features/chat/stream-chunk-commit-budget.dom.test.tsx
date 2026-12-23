@@ -383,7 +383,7 @@ const createStreamingServer = (
       reasoningEffort: null,
       activeSkill: null,
       access: { type: "owner" as const, sharing: "private" as const },
-      authorship: { type: "private" as const },
+      authorship: { type: "owner" as const },
       threadExists: false,
       threadRevision: "revision-0",
       usedAnonymization: false,
@@ -524,13 +524,17 @@ const RESERVED_COMMANDS = {
 // Include the real composer only in this render budget. The shared thread
 // fixture otherwise exercises the transcript without mounting an editor.
 const Composer = ({
-  session: { isGenerating, sendMessage, stop, messages },
+  session: { isGenerating, sendDestinationOf, sendMessage, stop, messages },
 }: {
   session: ChatThreadDomSession;
 }) => {
   const controller = useChatEditor({ threadRef: COMPOSER_THREAD_REF });
   const onSubmit = useLatestCallback(async (draft: ChatInputDraft) => {
-    await sendMessage((await buildChatRequestMessage(draft)).unwrap());
+    const destination = sendDestinationOf("send");
+    await sendMessage(
+      (await buildChatRequestMessage(draft)).unwrap(),
+      destination,
+    );
     return CHAT_SEND_SENT;
   });
   return (
@@ -579,10 +583,13 @@ const commitRateWhileStreaming = async (kind: StreamChunkKind) => {
   probe.reset();
   const sent = Result.tryPromise(
     async () =>
-      await page.session().sendMessage({
-        content: "Stream please",
-        id: toSafeId<"chatMessage">(USER_MESSAGE_ID),
-      }),
+      await page.session().sendMessage(
+        {
+          content: "Stream please",
+          id: toSafeId<"chatMessage">(USER_MESSAGE_ID),
+        },
+        page.session().sendDestinationOf("send"),
+      ),
   );
   await server.closed;
   // Let the page settle what the end of the run started.

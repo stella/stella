@@ -8,7 +8,9 @@ import {
   RowsSkeleton,
 } from "@stll/ui/rows-shell";
 
+import { usePendingCache } from "@/components/pending-cache";
 import { useRowsLabel } from "@/components/pending-text";
+import { cachedCallerFeatureEnabled } from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
@@ -44,8 +46,9 @@ type ProfilePageShellProps = {
   displayName: ReactNode;
   /** The time zone picker. */
   timeZone: ReactNode;
-  /** The preferred name and Word edit shortcut form. */
-  wordEditIdentity: ReactNode;
+  /** The preferred name and Word edit shortcut form, then, where the feature
+   *  is on, the automatic citation check. */
+  documentPreferences: ReactNode;
   /** The locale preference rows. */
   localePreferences: ReactNode;
   /** The chat preference rows: technical details. */
@@ -62,9 +65,9 @@ export const ProfilePageShell = ({
   children,
   deleteAccount,
   displayName,
+  documentPreferences,
   localePreferences,
   timeZone,
-  wordEditIdentity,
 }: ProfilePageShellProps) => {
   const label = useRowsLabel();
   return (
@@ -82,8 +85,8 @@ export const ProfilePageShell = ({
             {timeZone}
           </RowsPanel>
         </RowsSection>
-        <RowsSection title={label("settings.account.wordEditIdentity")}>
-          {wordEditIdentity}
+        <RowsSection title={label("common.documents")}>
+          {documentPreferences}
         </RowsSection>
         <RowsSection title={label("settings.account.localePreferences")}>
           {localePreferences}
@@ -120,6 +123,10 @@ const PendingField = ({ name }: { name: keyof typeof PROFILE_FIELDS }) => {
 
 const ProfilePendingView = () => {
   const label = useRowsLabel();
+  const queryClient = usePendingCache();
+  const admitsCitationCheck =
+    queryClient !== null &&
+    cachedCallerFeatureEnabled(queryClient, "citationCheck");
   return (
     <SettingsPagePending area="account">
       <ProfilePageShell
@@ -148,10 +155,19 @@ const ProfilePendingView = () => {
             <FaceLabelPending className="w-48" />
           </FieldTriggerFace>
         }
-        wordEditIdentity={
+        documentPreferences={
           <>
             <PendingField name="preferredName" />
             <PendingField name="wordEditShortcut" />
+            {admitsCitationCheck && (
+              <RowsSkeleton
+                control="toggle"
+                description={label(
+                  "settings.account.checkCitationsWhileWritingDescription",
+                )}
+                title={label("settings.account.checkCitationsWhileWriting")}
+              />
+            )}
           </>
         }
       />

@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/case-law/maintenance-lane";
 import { holdCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import type {
   CzRegionalHeldIdentities,
@@ -41,6 +42,8 @@ import {
   toUtcDateString,
 } from "@/api/scripts/cz-regional-repair-plan";
 import { operatorFlags } from "@/api/scripts/operator-flags";
+
+registerSharedPublisherGate();
 
 /**
  * Reconcile the cz-regional source against the publisher's own day listings.

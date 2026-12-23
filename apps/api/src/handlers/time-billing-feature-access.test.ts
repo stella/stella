@@ -24,6 +24,7 @@ import billingDrafts, {
 } from "@/api/handlers/desktop-time-entries/billing-drafts";
 import { desktopTimeEntriesRoute } from "@/api/handlers/desktop-time-entries/routes";
 import { expensesRoute } from "@/api/handlers/expenses/routes";
+import { invoiceReportsRoute } from "@/api/handlers/invoice-reports/routes";
 import {
   invoiceSendManagementRoute,
   invoiceSendsRoute,
@@ -163,6 +164,7 @@ const TIME_BILLING_ROUTES: Readonly<Record<string, readonly RouteEntry[]>> = {
   clientInvoicesRoute,
   memberTimeTargetsRoute,
   myTimeEntriesRoute,
+  invoiceReportsRoute,
   timeEntryReportRoute,
   numberSeriesRoute,
   organizationBillingDraftsRoute: organizationSettingsRoute.filter(({ path }) =>

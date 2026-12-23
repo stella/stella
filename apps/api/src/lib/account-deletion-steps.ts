@@ -94,6 +94,7 @@ import {
   securityEmailLog,
   sharepointConnections,
   sharepointOAuthState,
+  skillBlindTests,
   skillBuilds,
   taskAssignees,
   templateLookupFormatUserDefaults,
@@ -176,6 +177,7 @@ import {
   chatSubagentRunHeld,
   chatThreadHeld,
   pdfSigningSessionHeld,
+  skillBlindTestHeld,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import { outsideRetainedMatters } from "@/api/lib/workspaces/legal-holds/retained-matters";
 
@@ -1809,6 +1811,7 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   savedTimeNarratives,
   billingDraftUserSettings,
   savedSearches,
+  skillBlindTests,
   skillBuilds,
   templateLookupFormatUserDefaults,
   userProfessionalUseAcceptances,
@@ -1857,6 +1860,12 @@ export const deletePersonalRecords = async (
   );
   // audit: skip - the account deletion request records this erasure
   await tx.delete(savedSearches).where(eq(savedSearches.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(skillBlindTests)
+    .where(
+      and(eq(skillBlindTests.userId, currentUserId), not(skillBlindTestHeld)),
+    );
   // audit: skip - the account deletion request records this erasure
   await tx.delete(skillBuilds).where(eq(skillBuilds.userId, currentUserId));
   // audit: skip - the account deletion request records this erasure

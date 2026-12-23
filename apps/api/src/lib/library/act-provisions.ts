@@ -11,7 +11,8 @@ import {
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
-import type { ActProvisionsReader } from "./extract-citations";
+import type { ActProvisionsReader } from "./cited-acts";
+import { citedActKey, readCorpusActLinks } from "./corpus-act-links";
 
 const ACT_TEXT_UNREADABLE_SINK = failureSink({
   event: "library.act_text_unreadable",
@@ -78,14 +79,21 @@ export const actProvisionsReaderFor =
             "search",
           );
           documentId = row?.id;
-          return row === undefined
-            ? ({ type: "no-act" } as const)
-            : await readVersionBlocks({
-                row,
-                legislationDb,
-                step: "library.actProvisions",
-                surface: "search",
-              });
+          if (row !== undefined) {
+            return await readVersionBlocks({
+              row,
+              legislationDb,
+              step: "library.actProvisions",
+              surface: "search",
+            });
+          }
+          const cited = { eli, citedOn };
+          const other = await readCorpusActLinks([cited], legislationDb);
+          return {
+            type: other.has(citedActKey(cited))
+              ? ("no-text-on-date" as const)
+              : ("no-act" as const),
+          };
         },
         catch: (cause) =>
           new ActProvisionsReadError({
@@ -112,8 +120,12 @@ export const actProvisionsReaderFor =
           ),
         });
       case "no-act":
-      case "no-blocks":
         return Result.ok({ type: "not_held" });
+      case "no-text-on-date":
+        return Result.ok({ type: "no_text_on_date" });
+      // Stored as plain text: the act is held, its provisions are not marked.
+      case "no-blocks":
+        return Result.ok({ type: "unreadable" });
       case "unreadable":
         return unreadable(null);
       default:

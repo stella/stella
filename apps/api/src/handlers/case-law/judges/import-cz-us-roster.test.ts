@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
 
 import {
@@ -289,6 +290,7 @@ const fakeSite = async (): Promise<FakeSite> => {
 
 const runImport = async (site: FakeSite, store: CzUsRosterStore) =>
   await importCzUsRoster({
+    publisherGate: getPublisherRequestGate(),
     store,
     fetch: site.fetch,
     s3: site.s3,

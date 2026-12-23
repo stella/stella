@@ -1,5 +1,19 @@
 {
   "billing": {
+    "accountant": {
+      "advances": "Factures d’acompte",
+      "changed": "Les montants ont changé. Vérifiez le rapport actualisé avant le téléchargement.",
+      "download": "Télécharger le ZIP",
+      "fallback": "Sans date de prestation, la date de facture est utilisée.",
+      "large": "Le rapport est trop volumineux. Exportez chaque dossier séparément.",
+      "noImport": "Sans import comptable",
+      "outstanding": "Solde dû sur ces pièces",
+      "received": "Paiements reçus",
+      "refunded": "Remboursé",
+      "scope": "Tous les dossiers accessibles. Les paiements et les remboursements sont comptés à leur date respective.",
+      "title": "Export comptable mensuel",
+      "unsupported": "Certaines pièces ne sont pas compatibles avec ce format. Téléchargez le fichier sans import comptable."
+    },
     "addEntry": "Ajouter une entrée",
     "amount": "Montant",
     "amountMustBePositive": "Le montant doit être supérieur à zéro",
@@ -335,6 +349,7 @@
         "notDelivered": "Non remise à {addresses}",
         "notOpened": "Pas encore ouverte",
         "opened": "Ouverte le {date}",
+        "outcomeUnknown": "On ne sait pas si cette facture a été envoyée par e-mail. Vérifiez auprès des destinataires ou dans l'historique des envois avant de la renvoyer.",
         "recipients": "Destinataires",
         "recipientsHint": "Une adresse par ligne ou séparées par des virgules, {max, number} au maximum.",
         "recipientsInvalid": "Vérifiez les adresses e-mail.",
@@ -461,6 +476,18 @@
         "organization": "De la grille tarifaire de l’équipe"
       },
       "tableNamePlaceholder": "p. ex. Standard 2025"
+    },
+    "refunds": {
+      "confirmVoid": "Annuler cette écriture de remboursement ? Le montant sera de nouveau dû.",
+      "date": "Date du remboursement",
+      "empty": "Aucun remboursement enregistré",
+      "record": "Enregistrer un remboursement",
+      "summary": "Montant remboursé : {amount}",
+      "title": "Remboursements",
+      "unavailable": "Vérifiez que la date du remboursement ne précède pas celle de l’émission de l’avoir et que le montant ne dépasse pas le solde remboursable.",
+      "unconfirmed": "Vérifiez l’historique avant de réessayer. Ce remboursement est peut-être déjà enregistré.",
+      "void": "Annuler le remboursement",
+      "voidFirst": "Annulez les écritures de remboursement liées avant d’annuler ce paiement."
     },
     "revertToDraft": "Repasser en brouillon",
     "savedNarratives": {

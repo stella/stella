@@ -22,7 +22,10 @@ import type { CoordinationKey } from "@stll/redis-config/keys";
 import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
 import { waitFor } from "@stll/test-kit";
 
-import { publisherGateClient } from "@/api/lib/rate-limit/publisher-request-gate";
+import {
+  publisherGateClient,
+  registerSharedPublisherGate,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import { createRedisClient } from "@/api/lib/redis-client";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
@@ -33,6 +36,8 @@ import {
   publisherGateKeys,
   type PublisherRequestGateDependencies,
 } from "./publisher-request-gate";
+
+registerSharedPublisherGate();
 
 const runValkeyTests = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 const COOLDOWN_MS = 1000;

@@ -58,6 +58,7 @@ const SHELL_WINDOW_MODULES: Record<string, readonly string[]> = {
     "src/mainview/SigningDriverSection.tsx",
     "src/mainview/UpdateCheck.tsx",
     "src/shared/DesktopSidebarFooter.tsx",
+    "src/shared/DisconnectDialog.tsx",
     "src/shared/ShortcutRecorder.tsx",
     "src/shared/use-clipboard-shortcut.ts",
     "src/shared/use-dictation-availability.ts",
@@ -223,6 +224,28 @@ const fixedFrameViolations = (source: string) =>
 const readSource = async (sourcePath: string) =>
   readFile(path.join(DESKTOP_ROOT, sourcePath), "utf-8");
 
+const COMMAND_REGISTRATION_PATTERN = /[=]>\s*"([a-z_]+)"/gu;
+const COMMAND_LITERAL_PATTERN = /"([a-z_]+)"/gu;
+
+/** Every command name the native side registers. */
+const registeredCommands = async (): Promise<ReadonlySet<string>> =>
+  new Set(
+    [
+      ...(await readSource("src-tauri/src/command_manifest.rs")).matchAll(
+        COMMAND_REGISTRATION_PATTERN,
+      ),
+    ].flatMap(([, command]) => (command === undefined ? [] : [command])),
+  );
+
+/** Registered commands `source` names anywhere, also through a constant. */
+const namedCommandsInSource = (
+  source: string,
+  registered: ReadonlySet<string>,
+) =>
+  [...source.matchAll(COMMAND_LITERAL_PATTERN)].flatMap(([, command]) =>
+    command !== undefined && registered.has(command) ? [command] : [],
+  );
+
 const invokedCommandsInSource = (source: string) =>
   [INVOKE_COMMAND_PATTERN, ROUTED_COMMAND_PATTERN].flatMap((pattern) =>
     [...source.matchAll(pattern)].flatMap((match) => {
@@ -379,6 +402,32 @@ describe("window Tauri capabilities", () => {
       assertGrantedCommands({ commands, permissions, capabilityPath });
     },
   );
+
+  test.each(Object.entries(WINDOW_MODULES))(
+    "%s grants every command its modules name",
+    async (capabilityPath, modules) => {
+      const registered = await registeredCommands();
+      const sources = await Promise.all(modules.map(readSource));
+      assertGrantedCommands({
+        capabilityPath,
+        commands: sources.flatMap((source) =>
+          namedCommandsInSource(source, registered),
+        ),
+        permissions: await grantedCommands(capabilityPath),
+      });
+    },
+  );
+
+  test("a command named through a constant counts", async () => {
+    const registered = await registeredCommands();
+    expect(registered.size).toBeGreaterThan(0);
+    const source =
+      'const COMMAND = "clipboard_restore_deleted_item";\ninvoke(COMMAND);';
+    expect(invokedCommandsInSource(source)).toEqual([]);
+    expect(namedCommandsInSource(source, registered)).toEqual([
+      "clipboard_restore_deleted_item",
+    ]);
+  });
 
   test.each(Object.entries(WINDOW_MODULES))(
     "%s rejects a missing foreground activity permission",

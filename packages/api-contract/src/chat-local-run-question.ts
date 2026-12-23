@@ -1,9 +1,12 @@
 import * as v from "valibot";
 
+import { CHAT_SEND_WAIT, type ChatSendWait } from "./chat-send-intent";
 import {
   DESKTOP_RUNNER_ANSWER_LIMITS,
   desktopRunnerQuestionAnswersSchema,
   desktopRunnerQuestionIdSchema,
+  type TurnMessage,
+  turnTakesMessage,
 } from "./desktop-runner-answers";
 
 // A leaf: it imports nothing of the runner protocol, so the phone can ask and
@@ -14,8 +17,9 @@ import {
  * interrupt the question paused the turn with (`metadata.kind: "question"`,
  * its questions in `metadata.questions`) is resumed with `status: "resolved"`
  * and this payload. Answers are keyed by question id and hold option labels
- * or free text; every question asked takes at least one, and a question
- * without free text takes only its option labels. A `cancelled` resume
+ * or free text. Every question asked is listed; an empty list leaves one
+ * unanswered, for a member who answers the set in a message of their own. A
+ * question without free text takes only its option labels. A `cancelled` resume
  * stops the run's turn instead of answering.
  */
 export const chatLocalRunQuestionReplySchema = v.strictObject({
@@ -77,9 +81,10 @@ export type ChatLocalRunQuestion = Readonly<
 
 /**
  * Why `answers` do not answer `questions`, or `null` when they do. Every
- * question takes at least one answer, a single-choice question takes only one,
- * a question without free text takes only its option labels, and only the
- * questions asked are answered. The browser checks it before sending, the API
+ * question is listed, with no answer only when it is left unanswered on
+ * purpose (an empty list), a single-choice question takes only one, a question
+ * without free text takes only its option labels, and only the questions asked
+ * are answered. The browser checks it before sending, the API
  * before an answer leaves for the computer, and every harness before replying,
  * so an answer the harness would refuse never leaves its run waiting.
  */
@@ -94,9 +99,9 @@ export const chatLocalRunAnswersRefusal = (
   }
   for (const question of questions) {
     const given = Object.hasOwn(answers, question.id)
-      ? (answers[question.id] ?? [])
-      : [];
-    if (given.length === 0) {
+      ? answers[question.id]
+      : undefined;
+    if (given === undefined) {
       return `Question ${question.id} has no answer.`;
     }
     if (!question.multiSelect && given.length > 1) {
@@ -108,6 +113,87 @@ export const chatLocalRunAnswersRefusal = (
     }
   }
   return null;
+};
+
+/**
+ * Whether `answers` leave a question of the set unanswered, which only a
+ * harness that reports `partial_answers` takes.
+ */
+export const leavesQuestionsUnanswered = (
+  answers: Readonly<Record<string, readonly string[]>>,
+): boolean => Object.values(answers).some((given) => given.length === 0);
+
+/** What stands in an answered question's result for a secret's answer. */
+export const CHAT_LOCAL_RUN_SECRET_ANSWER = "[secret answer]";
+
+const localRunQuestionResultSchema = v.object({
+  answers: v.record(v.string(), v.object({ answers: v.array(v.string()) })),
+});
+
+/**
+ * What `answers` say under each question's id, to show or store: a secret
+ * only as answered, never its value.
+ */
+export const shownLocalRunAnswers = (
+  questions: readonly ChatLocalRunQuestion[],
+  answers: Readonly<Record<string, readonly string[]>>,
+): Record<string, string[]> =>
+  Object.fromEntries(
+    questions.map(({ id, secret }) => {
+      const given = Object.hasOwn(answers, id) ? (answers[id] ?? []) : [];
+      return [
+        id,
+        secret ? given.map(() => CHAT_LOCAL_RUN_SECRET_ANSWER) : [...given],
+      ];
+    }),
+  );
+
+/**
+ * The result an answered question's call ends with, for every harness
+ * (`shownLocalRunAnswers`).
+ */
+export const localRunQuestionResultContent = (
+  questions: readonly ChatLocalRunQuestion[],
+  answers: Readonly<Record<string, readonly string[]>>,
+): string =>
+  JSON.stringify({
+    answers: Object.fromEntries(
+      Object.entries(shownLocalRunAnswers(questions, answers)).map(
+        ([id, given]) => [id, { answers: given }],
+      ),
+    ),
+  } satisfies v.InferOutput<typeof localRunQuestionResultSchema>);
+
+export type LocalRunAnsweredQuestion = {
+  readonly question: ChatLocalRunQuestion;
+  /** None for a question the answer left open. */
+  readonly answers: readonly string[];
+};
+
+/**
+ * What the member answered `questions`, read from the result their call ended
+ * with (`localRunQuestionResultContent`), as streamed or as stored; `null`
+ * while the call has no such result.
+ */
+export const localRunAnsweredQuestionsOf = (
+  questions: readonly ChatLocalRunQuestion[],
+  result: unknown,
+): readonly LocalRunAnsweredQuestion[] | null => {
+  const parsed = v.safeParse(
+    v.union([
+      localRunQuestionResultSchema,
+      v.pipe(v.string(), v.parseJson(), localRunQuestionResultSchema),
+    ]),
+    result,
+  );
+  if (!parsed.success) {
+    return null;
+  }
+  const { answers } = parsed.output;
+  return questions.map((question) => ({
+    question,
+    answers: answers[question.id]?.answers ?? [],
+  }));
 };
 
 /**
@@ -254,6 +340,43 @@ export const localRunAnswerOf = (
   return words.trim() === "" ? [] : [words];
 };
 
+/**
+ * What an open card shares with a message sent beside it: the options picked
+ * for each question, by question id. It has no place for typed words, so a
+ * secret's value cannot leave its card this way.
+ */
+export type LocalRunPickedOptions = Readonly<Record<string, readonly string[]>>;
+
+/**
+ * The options picked on a card. A question the member answers in their own
+ * words has none picked, and one that asks for a secret is left out: a
+ * message never answers it.
+ */
+export const localRunPickedOptionsOf = (
+  questions: readonly ChatLocalRunQuestion[],
+  drafts: Readonly<Record<string, LocalRunQuestionDraft>>,
+): LocalRunPickedOptions =>
+  Object.fromEntries(
+    questions.flatMap((question) => {
+      const draft = Object.hasOwn(drafts, question.id)
+        ? drafts[question.id]
+        : undefined;
+      return question.secret ||
+        draft === undefined ||
+        answersInOwnWords(question, draft)
+        ? []
+        : [[question.id, draft.picked]];
+    }),
+  );
+
+const pickedFor = (
+  question: ChatLocalRunQuestion,
+  picked: LocalRunPickedOptions | undefined,
+): readonly string[] =>
+  picked !== undefined && Object.hasOwn(picked, question.id)
+    ? (picked[question.id] ?? [])
+    : [];
+
 /** The answers the drafts give, keyed by question id as the resume payload carries them. */
 export const localRunAnswersOf = (
   questions: readonly ChatLocalRunQuestion[],
@@ -272,6 +395,85 @@ export const localRunAnswersOf = (
   );
 
 /**
+ * Whether any of `questions` asks for a secret. A message typed while one is
+ * open may be that secret, so it stays in the box whatever else waits.
+ */
+export const asksForSecret = (
+  questions: readonly ChatLocalRunQuestion[],
+): boolean => questions.some(({ secret }) => secret);
+
+/**
+ * What a message typed while the run waits on `questions` finds. The answers
+ * are keyed by question and every harness takes them only so, which leaves
+ * no place for a reply to several questions at once: the words follow the
+ * answer as a message (`localRunPickedAnswers`).
+ */
+export const localRunQuestionSendWait = (
+  questions: readonly ChatLocalRunQuestion[],
+): ChatSendWait => {
+  if (asksForSecret(questions)) {
+    return CHAT_SEND_WAIT.secretQuestion;
+  }
+  const [only] = questions;
+  if (only === undefined || questions.length > 1) {
+    return CHAT_SEND_WAIT.questionSet;
+  }
+  return only.allowsFreeText
+    ? CHAT_SEND_WAIT.question
+    : CHAT_SEND_WAIT.optionsOnly;
+};
+
+/**
+ * The options picked on the card of several questions, as the answer a
+ * message to all of them follows: every other question is left unanswered,
+ * and words typed on the card stay the member's, unsent. `null` when the run
+ * would not take the message, so its options never go without it.
+ */
+export const localRunPickedAnswers = (
+  questions: readonly ChatLocalRunQuestion[],
+  picked: LocalRunPickedOptions | undefined,
+  message: TurnMessage,
+): Record<string, string[]> | null =>
+  turnTakesMessage(message)
+    ? Object.fromEntries(
+        questions.map((question) => [
+          question.id,
+          [...pickedFor(question, picked)],
+        ]),
+      )
+    : null;
+
+/**
+ * The answers a message typed into the composer gives a run's only question,
+ * with the options picked on its card: beside them where the question takes
+ * several answers, or on the line above the words where it takes one. `null`
+ * when the run would not take them.
+ */
+export const localRunAnswersOfReply = (
+  questions: readonly ChatLocalRunQuestion[],
+  picked: LocalRunPickedOptions | undefined,
+  words: string,
+): Record<string, string[]> | null => {
+  const [only] = questions;
+  if (
+    only === undefined ||
+    localRunQuestionSendWait(questions) !== CHAT_SEND_WAIT.question
+  ) {
+    return null;
+  }
+  const options = pickedFor(only, picked);
+  const answers = {
+    [only.id]: only.multiSelect
+      ? [...options, words]
+      : [[...options, words].join("\n")],
+  };
+  return v.is(chatLocalRunQuestionReplySchema, { answers }) &&
+    chatLocalRunAnswersRefusal(questions, answers) === null
+    ? answers
+    : null;
+};
+
+/**
  * Whether the drafts answer every question the way the server accepts: the
  * one rule the API and the harness apply, so Submit is offered only for an
  * answer that continues the run.
@@ -282,6 +484,7 @@ export const canSubmitLocalRunAnswers = (
 ): boolean => {
   const answers = localRunAnswersOf(questions, drafts);
   return (
+    !leavesQuestionsUnanswered(answers) &&
     v.is(chatLocalRunQuestionReplySchema, { answers }) &&
     chatLocalRunAnswersRefusal(questions, answers) === null
   );

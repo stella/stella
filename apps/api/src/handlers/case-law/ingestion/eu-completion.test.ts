@@ -11,7 +11,10 @@ import { Temporal } from "@stll/time";
 
 import { createSafeId } from "@/api/lib/branded-types";
 
-import { withPublisherGateFixture } from "./adapters/publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  withPublisherGateFixture,
+} from "./adapters/publisher-request-gate";
 import {
   type EuCompletionRowOptions,
   type EuCompletionRowOutcome,
@@ -20,6 +23,8 @@ import {
   type RunEuCompletionTickOptions,
 } from "./eu-completion";
 import type { EuCompletionReceipt } from "./eu-completion-store";
+
+registerSharedPublisherGate();
 
 const sourceId = createSafeId<"caseLawSource">();
 const receipt = (id: string): EuCompletionReceipt => ({

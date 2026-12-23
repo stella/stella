@@ -65,6 +65,34 @@ const diagnostics = new WeakMap<
   RedactedProviderDiagnostic
 >();
 
+export const HTTP_SERVER_ERROR_MIN = 500;
+
+/**
+ * What a provider's HTTP status alone says about the failure, or null when it
+ * names none. A 403 is ambiguous (permission, region, or account state).
+ */
+export const providerStatusKind = (status: number) => {
+  switch (status) {
+    // The provider rejected the credentials it was called with: the
+    // configured key is missing, revoked, or expired. An administrator has
+    // to fix it, so retrying won't help.
+    case 401:
+      return "provider_credentials_rejected";
+    // The upstream account's billing or credit problem, distinct from this
+    // service's own usage preflight, which refuses before the model call.
+    case 402:
+      return "provider_billing";
+    // The provider no longer serves the configured model (retired or renamed
+    // upstream): a config problem, not a transient outage.
+    case 404:
+      return "model_unavailable";
+    case 429:
+      return "quota_exhausted";
+    default:
+      return status >= HTTP_SERVER_ERROR_MIN ? "provider_unavailable" : null;
+  }
+};
+
 // Every provider outcome owns a grade, including an unrecognized response.
 export const PROVIDER_CALL_FAILURE_REASON = {
   quota_exhausted: "quota_exhausted",

@@ -92,7 +92,7 @@ describe("vite config", () => {
   });
 
   test("includes the expected plugins", async () => {
-    const resolvedConfig = resolveConfig("test");
+    const resolvedConfig = await resolveConfig("test");
     const plugins = await collectNamedPlugins(resolvedConfig.plugins ?? []);
 
     expect(plugins.length).toBeGreaterThan(0);
@@ -119,10 +119,10 @@ describe("vite config", () => {
     );
   });
 
-  test("proxies every public API surface through one dev origin when requested", () => {
+  test("proxies every public API surface through one dev origin when requested", async () => {
     state.setEnv("DEV_API_PROXY_TARGET", "http://localhost:3001");
 
-    const resolvedConfig = resolveConfig("test");
+    const resolvedConfig = await resolveConfig("test");
 
     expect(resolvedConfig.server?.proxy).toEqual({
       "/.well-known": {
@@ -156,19 +156,19 @@ describe("vite config", () => {
     expect(resolvedConfig.server?.proxy).not.toHaveProperty("/oauth-ui");
   });
 
-  test("does not install a dev API proxy without an explicit target", () => {
+  test("does not install a dev API proxy without an explicit target", async () => {
     state.deleteEnv("DEV_API_PROXY_TARGET");
-    expect(resolveConfig("test").server?.proxy).toBeUndefined();
+    expect((await resolveConfig("test")).server?.proxy).toBeUndefined();
   });
 
-  test("serves Silurus WASM outside the dependency optimizer", () => {
-    expect(resolveConfig("test").optimizeDeps?.exclude).toContain(
+  test("serves Silurus WASM outside the dependency optimizer", async () => {
+    expect((await resolveConfig("test")).optimizeDeps?.exclude).toContain(
       "@silurus/ooxml",
     );
   });
 
-  test("prebundles exactly the drag runtime imports without duplicate entries", () => {
-    const included = resolveConfig("test").optimizeDeps?.include ?? [];
+  test("prebundles exactly the drag runtime imports without duplicate entries", async () => {
+    const included = (await resolveConfig("test")).optimizeDeps?.include ?? [];
     expect(included).not.toHaveLength(0);
     expect(included.length).toBe(new Set(included).size);
     const runtimeImports = runtimeDragImports();
@@ -180,10 +180,10 @@ describe("vite config", () => {
     ).toEqual(runtimeImports);
   });
 
-  test("every prebundled drag entry resolves from the web app", () => {
-    const entries = (resolveConfig("test").optimizeDeps?.include ?? []).filter(
-      (entry) => entry.startsWith(PRAGMATIC_IMPORT_PREFIX),
-    );
+  test("every prebundled drag entry resolves from the web app", async () => {
+    const entries = (
+      (await resolveConfig("test")).optimizeDeps?.include ?? []
+    ).filter((entry) => entry.startsWith(PRAGMATIC_IMPORT_PREFIX));
     expect(entries).not.toHaveLength(0);
     for (const entry of entries) {
       expect(Bun.resolveSync(entry, import.meta.dirname)).toBeString();
@@ -215,7 +215,7 @@ describe("vite config", () => {
     ]);
   });
 
-  test("prebundles every folio locale catalog the i18n store loads", () => {
+  test("prebundles every folio locale catalog the i18n store loads", async () => {
     const storeSource = readFileSync(I18N_STORE_PATH, "utf-8");
     const catalogImports = Array.from(
       storeSource.matchAll(FOLIO_CATALOG_IMPORT),
@@ -223,13 +223,14 @@ describe("vite config", () => {
     );
 
     expect(catalogImports).toContain("@stll/folio-react/messages/cs");
-    expect(resolveConfig("test").optimizeDeps?.include).toEqual(
+    expect((await resolveConfig("test")).optimizeDeps?.include).toEqual(
       expect.arrayContaining(catalogImports),
     );
   });
 
   test("applies runtime asset contracts to worker sub-builds", async () => {
-    const workerPlugins = resolveConfig("test").worker?.plugins?.() ?? [];
+    const workerPlugins =
+      (await resolveConfig("test")).worker?.plugins?.() ?? [];
     const pluginNames = (await collectNamedPlugins(workerPlugins)).map(
       (plugin) => plugin.name,
     );
@@ -238,7 +239,7 @@ describe("vite config", () => {
   });
 });
 
-const resolveConfig = (mode: string): UserConfig => {
+const resolveConfig = async (mode: string): Promise<UserConfig> => {
   if (typeof config !== "function") {
     return config;
   }

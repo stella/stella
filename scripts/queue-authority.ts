@@ -896,7 +896,7 @@ const registryTables = (file: Program): ObjectExpression[] => {
   return tables;
 };
 
-/** The identifier a registry value names: `task` or `createTask()`. */
+/** The identifier a value names: `task` or `createTask()`. */
 const valueIdentifier = (value: Expression): string | null => {
   const inner = unwrap(value);
   if (inner.type === "Identifier") {
@@ -942,44 +942,153 @@ const parameterIndex = (fn: FunctionLike | undefined, name: string): number =>
           parameter.type === "Identifier" && parameter.name === name,
       );
 
+/** Whether a parameter of a function around `node` binds `name`, in any form. */
+const isParameterName = (node: Node, name: string): boolean => {
+  let fn = enclosingFunction(node);
+  while (fn !== undefined) {
+    const binds = fn.params.some((parameter) =>
+      findNodes(parameter, "Identifier").some(
+        (identifier) => identifier.name === name,
+      ),
+    );
+    if (binds) {
+      return true;
+    }
+    fn = enclosingFunction(fn);
+  }
+  return false;
+};
+
+const declaresAtTopLevel = (file: Program, name: string): boolean =>
+  file.body.some((entry) => {
+    const statement =
+      entry.type === "ExportNamedDeclaration" && entry.declaration
+        ? entry.declaration
+        : entry;
+    if (statement.type === "FunctionDeclaration") {
+      return statement.id?.name === name;
+    }
+    return (
+      statement.type === "VariableDeclaration" &&
+      statement.declarations.some(
+        ({ id }) => id.type === "Identifier" && id.name === name,
+      )
+    );
+  });
+
+type InjectedTask = { type: "injected"; parameter: string; name: string };
+
 /**
- * The module implementing a task the registry receives as the parameter
- * `value` of the table function around `property`: follow the registry
- * factory that forwards that parameter to the boot file's call of it, and
- * take the module the boot file imports the argument from. `null` unless
- * every boot call resolves to the same single module.
+ * What a registry value stands for: a task of a module (its import's, or the
+ * registry's own for one declared there); a task `name` of the object the
+ * registry receives as `parameter`; or neither, which is an error.
+ */
+type RegistryValue =
+  { type: "module"; module: string } | InjectedTask | { type: "unresolvable" };
+
+const readRegistryValue = (
+  value: Expression,
+  registry: { file: Program; imports: Map<string, string>; path: string },
+): RegistryValue => {
+  const inner = unwrap(value);
+  if (
+    inner.type === "MemberExpression" &&
+    !inner.computed &&
+    inner.object.type === "Identifier" &&
+    inner.property.type === "Identifier" &&
+    isParameterName(inner, inner.object.name)
+  ) {
+    return {
+      type: "injected",
+      parameter: inner.object.name,
+      name: inner.property.name,
+    };
+  }
+  const name = valueIdentifier(inner);
+  if (name === null || isParameterName(inner, name)) {
+    return { type: "unresolvable" };
+  }
+  const imported = registry.imports.get(name);
+  if (imported !== undefined) {
+    return { type: "module", module: imported };
+  }
+  return declaresAtTopLevel(registry.file, name)
+    ? { type: "module", module: registry.path }
+    : { type: "unresolvable" };
+};
+
+/**
+ * The value an object literal gives `name`. `null` unless every property is
+ * written out under a plain name and exactly one is `name`: a spread or a
+ * computed key may set it too.
+ */
+const literalProperty = (
+  argument: Node | undefined,
+  name: string,
+): Expression | null => {
+  if (argument?.type !== "ObjectExpression") {
+    return null;
+  }
+  const values: Expression[] = [];
+  for (const property of argument.properties) {
+    if (property.type !== "Property" || property.computed) {
+      return null;
+    }
+    if (propertyName(property.key) !== name) {
+      continue;
+    }
+    if (property.method || property.kind !== "init") {
+      return null;
+    }
+    values.push(property.value);
+  }
+  const [only, ...rest] = values;
+  return rest.length === 0 ? (only ?? null) : null;
+};
+
+/**
+ * The module implementing a task the registry receives in the object its table
+ * function around `property` takes: follow the registry factory that forwards
+ * the object to the boot file's call of it, and take the module the boot file
+ * imports the object's property from. `null` unless every boot call resolves
+ * to the same single module.
  */
 const injectedTaskModule = (
   property: ObjectProperty,
-  value: string,
+  { name, parameter }: InjectedTask,
   registry: { file: Program; path: string },
   readFile: AuditInput["readFile"],
 ): string | null => {
   const table = enclosingFunction(property);
   const tableName = table === undefined ? null : functionName(table);
-  const position = parameterIndex(table, value);
+  const position = parameterIndex(table, parameter);
   if (tableName === null || position < 0) {
     return null;
   }
-  const factories: { name: string; position: number }[] = [];
+  /** Where each factory takes the object; -1 for one that builds its own. */
+  const factories = new Map<string, number>();
   for (const call of findNodes(registry.file, "CallExpression")) {
-    const argument = call.arguments[position];
-    if (
-      call.callee.type !== "Identifier" ||
-      call.callee.name !== tableName ||
-      argument?.type !== "Identifier"
-    ) {
+    if (call.callee.type !== "Identifier" || call.callee.name !== tableName) {
       continue;
     }
     const caller = enclosingFunction(call);
     const callerName = caller === undefined ? null : functionName(caller);
-    const forwarded = parameterIndex(caller, argument.name);
-    if (callerName !== null && forwarded >= 0) {
-      factories.push({ name: callerName, position: forwarded });
+    if (callerName === null) {
+      continue;
     }
+    const argument = call.arguments[position];
+    const forwarded =
+      argument?.type === "Identifier"
+        ? parameterIndex(caller, argument.name)
+        : -1;
+    const known = factories.get(callerName);
+    factories.set(
+      callerName,
+      known === undefined || known === forwarded ? forwarded : -1,
+    );
   }
   const bootSource = readFile(SCHEDULER_BOOT_FILE);
-  if (bootSource === null || factories.length === 0) {
+  if (bootSource === null) {
     return null;
   }
   const boot = parseSource(SCHEDULER_BOOT_FILE, bootSource);
@@ -994,19 +1103,26 @@ const injectedTaskModule = (
       continue;
     }
     const imported = bindings.get(call.callee.name)?.imported;
-    const factory = factories.find(({ name }) => name === imported);
-    if (factory === undefined) {
+    const forwarded =
+      imported === undefined ? undefined : factories.get(imported);
+    if (forwarded === undefined) {
       continue;
     }
-    const argument = call.arguments[factory.position];
-    const supplied =
-      argument === undefined || argument.type === "SpreadElement"
+    // An argument after a spread is not the one at its position.
+    const spreads = call.arguments.some(({ type }) => type === "SpreadElement");
+    const value =
+      forwarded < 0 || spreads
         ? null
-        : valueIdentifier(argument);
-    modules.add(
-      (supplied === null ? undefined : bootImports.get(supplied)) ??
-        SCHEDULER_BOOT_FILE,
-    );
+        : literalProperty(call.arguments[forwarded], name);
+    const supplied = value === null ? null : valueIdentifier(value);
+    const module =
+      supplied === null || isParameterName(call, supplied)
+        ? undefined
+        : bootImports.get(supplied);
+    if (module === undefined) {
+      return null;
+    }
+    modules.add(module);
   }
   const [only, ...rest] = modules;
   return rest.length === 0 ? (only ?? null) : null;
@@ -1015,8 +1131,8 @@ const injectedTaskModule = (
 /**
  * Every task the scheduler registry runs, with the module that implements it:
  * the module the task's value is imported from; for a task the registry
- * receives at boot, the module the boot file imports it from; else the
- * registry itself.
+ * receives at boot, the module the boot file imports it from; for one the
+ * registry declares, the registry itself. Any other value is an error.
  */
 const registeredTasks = (
   registryFile: string,
@@ -1056,41 +1172,23 @@ const registeredTasks = (
         );
         continue;
       }
-      const initializer = unwrap(property.value);
-      const typedEntry = initializer.type === "ObjectExpression";
-      let value = valueIdentifier(property.value);
-      if (typedEntry) {
-        const taskProperty = initializer.properties.find(
-          (entry) =>
-            entry.type === "Property" &&
-            !entry.computed &&
-            !entry.method &&
-            entry.kind === "init" &&
-            propertyName(entry.key) === "task",
-        );
-        value = null;
-        if (taskProperty?.type === "Property") {
-          value = valueIdentifier(taskProperty.value);
-        }
-      }
-      const imported = value === null ? undefined : imports.get(value);
-      if (
-        typedEntry &&
-        (value === null ||
-          (imported === undefined &&
-            parameterIndex(enclosingFunction(property), value) < 0))
-      ) {
+      const entry = unwrap(property.value);
+      const task =
+        entry.type === "ObjectExpression"
+          ? literalProperty(entry, "task")
+          : entry;
+      const value: RegistryValue =
+        task === null
+          ? { type: "unresolvable" }
+          : readRegistryValue(task, { file, imports, path: registryFile });
+      if (value.type === "unresolvable") {
         errors.push(
-          `Scheduler typed registry task not resolvable to one module: ${name}`,
+          `Scheduler registry task not resolvable to one module: ${name}`,
         );
         continue;
       }
-      if (
-        value === null ||
-        imported !== undefined ||
-        parameterIndex(enclosingFunction(property), value) < 0
-      ) {
-        tasks.push({ name, module: imported ?? registryFile });
+      if (value.type === "module") {
+        tasks.push({ name, module: value.module });
         continue;
       }
       const injected = injectedTaskModule(
@@ -1101,7 +1199,7 @@ const registeredTasks = (
       );
       if (injected === null) {
         errors.push(
-          `Scheduler task supplied at boot not traceable to one module: ${name} (${value} from ${SCHEDULER_BOOT_FILE})`,
+          `Scheduler task supplied at boot not traceable to one module: ${name} (${value.parameter}.${value.name} from ${SCHEDULER_BOOT_FILE})`,
         );
         continue;
       }
@@ -1363,21 +1461,26 @@ const SELF_TEST_REGISTRY = `
     "x.dispatch": createDispatch(),
     "x.noop": local,
   } as const satisfies Record<string, unknown>;
-  const schedulerTasks = (reap: unknown) => ({
+  const schedulerTasks = (composed: Composed, options: Options = {}) => ({
     ...SCHEDULER_TASKS,
-    [REAP_TASK]: reap,
+    [REAP_TASK]: composed.reap,
+    "x.sync": composed.sync,
   });
-  const NAMES = Object.keys(schedulerTasks(local));
-  export const createRegistry = (reaper: unknown) =>
-    new Map(Object.entries(schedulerTasks(reaper)));
+  const NAMES = Object.keys(schedulerTasks({ reap: local, sync: local }));
+  export const createRegistry = (options: Options, supplied: Composed) =>
+    new Map(Object.entries(schedulerTasks(supplied, options)));
 `;
 /** The boot file supplies the reap task from a module other than the one
- *  that names it. */
+ *  that names it, and builds one task and hands the other over as it is. */
 const SELF_TEST_BOOT = `
   import { createRegistry } from "@/api/lib/scheduler/registry";
   import { createReap } from "@/api/lib/scheduler/tasks/reaper";
-  startLoop({ registry: createRegistry(createReap(db)) });
+  import { sync } from "@/api/lib/scheduler/tasks/syncer";
+  startLoop({
+    registry: createRegistry({}, { reap: createReap({ run: () => db }), sync }),
+  });
 `;
+const SELF_TEST_BOOT_TASKS = "{ reap: createReap({ run: () => db }), sync }";
 
 const selfTestTypedSchedulerTasks = (
   readFile: AuditInput["readFile"],
@@ -1388,8 +1491,8 @@ const selfTestTypedSchedulerTasks = (
     "[A_TASK]: runA,",
     '[A_TASK]: { featureId: "fixture", task: runA },',
   ).replace(
-    "[REAP_TASK]: reap,",
-    '[REAP_TASK]: { featureId: "fixture", task: reap },',
+    "[REAP_TASK]: composed.reap,",
+    '[REAP_TASK]: { featureId: "fixture", task: composed.reap },',
   );
   const typedReadFile = (file: string) =>
     file === SCHEDULER_REGISTRY_FILE ? typedSource : readFile(file);
@@ -1429,6 +1532,9 @@ const selfTestTypedSchedulerTasks = (
     '{ featureId: "fixture" }',
     '{ featureId: "fixture", task: runA.missing }',
     '{ featureId: "fixture", task: missingTask }',
+    '{ featureId: "fixture", task: runA, ...rest }',
+    "runA.missing",
+    "missingTask",
   ]) {
     const invalid = registeredTasks(SCHEDULER_REGISTRY_FILE, (file) =>
       file === SCHEDULER_REGISTRY_FILE
@@ -1441,12 +1547,114 @@ const selfTestTypedSchedulerTasks = (
     if (
       JSON.stringify(invalid.errors) !==
         JSON.stringify([
-          "Scheduler typed registry task not resolvable to one module: a.run",
+          "Scheduler registry task not resolvable to one module: a.run",
         ]) ||
       invalid.tasks.some(({ name }) => name === "a.run")
     ) {
       failures.push(
-        `typed entry with a missing or unresolvable task must error: ${initializer}: ${JSON.stringify(invalid)}`,
+        `entry with a missing or unresolvable task must error: ${initializer}: ${JSON.stringify(invalid)}`,
+      );
+    }
+  }
+  return failures;
+};
+
+/**
+ * A boot task whose supply cannot be traced, or is supplied from two modules,
+ * fails instead of falling back to the registry or the module naming it.
+ */
+const selfTestBootTasks = (readFile: AuditInput["readFile"]): string[] => {
+  const failures: string[] = [];
+  const bootWith = (tasks: string) =>
+    SELF_TEST_BOOT.replace(SELF_TEST_BOOT_TASKS, () => tasks);
+  const reap = "a.reap (composed.reap";
+  const both = [reap, "x.sync (composed.sync"];
+  const secondBoot = `${SELF_TEST_BOOT}
+import { otherReap } from "@/api/lib/scheduler/tasks/other";
+createRegistry({}, { reap: otherReap, sync });`;
+  for (const [label, boot, untraced] of [
+    ["no boot file", null, both],
+    ["no boot call", "export {};", both],
+    ["two supplying modules", secondBoot, [reap]],
+    ["a spread", bootWith("{ reap: createReap(db), sync, ...rest }"), both],
+    ["a computed key", bootWith("{ reap: createReap(db), [k]: sync }"), both],
+    ["a missing property", bootWith("{ sync }"), [reap]],
+    [
+      "a repeated property",
+      bootWith("{ reap: sync, reap: sync, sync }"),
+      [reap],
+    ],
+    ["no object literal", bootWith("tasks"), both],
+    ["a spread argument", bootWith("...tasks"), both],
+    ["a method", bootWith("{ reap() {}, sync }"), [reap]],
+    ["an inline function", bootWith("{ reap: () => {}, sync }"), [reap]],
+    ["a member of an import", bootWith("{ reap: sync.reap, sync }"), [reap]],
+    ["a local name", bootWith("{ reap: localReap, sync }"), [reap]],
+    [
+      "one untraceable call of two",
+      `${SELF_TEST_BOOT}\ncreateRegistry({}, tasks);`,
+      both,
+    ],
+  ] as const) {
+    const { errors } = registeredTasks(SCHEDULER_REGISTRY_FILE, (file) =>
+      file === SCHEDULER_BOOT_FILE ? boot : readFile(file),
+    );
+    const expected = untraced.map(
+      (task) =>
+        `Scheduler task supplied at boot not traceable to one module: ${task} from ${SCHEDULER_BOOT_FILE})`,
+    );
+    if (JSON.stringify(errors) !== JSON.stringify(expected)) {
+      failures.push(
+        `${label}: boot task must fail as untraceable; got ${JSON.stringify(errors)}`,
+      );
+    }
+  }
+  const unresolvable =
+    "Scheduler registry task not resolvable to one module: a.reap";
+  const untraceable = `Scheduler task supplied at boot not traceable to one module: ${reap} from ${SCHEDULER_BOOT_FILE})`;
+  const table = "(composed: Composed, options: Options = {}) => ({";
+  const forwarding = "schedulerTasks(supplied, options)";
+  for (const [label, from, to, expected] of [
+    ["a positional task", "composed.reap", "composed", unresolvable],
+    ["a computed member", "composed.reap", 'composed["reap"]', unresolvable],
+    ["a called member", "composed.reap", "composed.reap()", unresolvable],
+    ["a deeper member", "composed.reap", "composed.a.reap", unresolvable],
+    [
+      "a destructured parameter",
+      table,
+      "({ reap, ...composed }: Composed) => ({",
+      untraceable,
+    ],
+    [
+      "a parameter named as an import",
+      `${table}
+    ...SCHEDULER_TASKS,
+    [REAP_TASK]: composed.reap,`,
+      `(composed: Composed, runA: unknown) => ({
+    ...SCHEDULER_TASKS,
+    [REAP_TASK]: runA,`,
+      unresolvable,
+    ],
+    [
+      "a factory that builds the object",
+      forwarding,
+      "schedulerTasks({ ...supplied }, options)",
+      untraceable,
+    ],
+  ] as const) {
+    const { errors, tasks } = registeredTasks(
+      SCHEDULER_REGISTRY_FILE,
+      (file) =>
+        file === SCHEDULER_REGISTRY_FILE
+          ? SELF_TEST_REGISTRY.replace(from, () => to)
+          : readFile(file),
+    );
+    if (
+      !errors.includes(expected) ||
+      tasks.some(({ name }) => name === "a.reap")
+    ) {
+      failures.push(
+        `${label}: registry task must fail; got ${JSON.stringify({ errors, tasks })}`,
       );
     }
   }
@@ -1480,6 +1688,7 @@ const selfTestSchedulerTasks = (): string[] => {
     { name: "x.dispatch", module: "apps/api/src/lib/scheduler/dispatch.ts" },
     { name: "x.noop", module: SCHEDULER_REGISTRY_FILE },
     { name: "a.reap", module: `${SELF_TEST_TASKS}/reaper.ts` },
+    { name: "x.sync", module: `${SELF_TEST_TASKS}/syncer.ts` },
   ];
   if (
     JSON.stringify(resolved) !==
@@ -1489,27 +1698,7 @@ const selfTestSchedulerTasks = (): string[] => {
       `registry tasks must resolve to ${JSON.stringify(expectedTasks)}; got ${JSON.stringify(resolved)}`,
     );
   }
-  // A boot task whose supply cannot be traced, or is supplied from two
-  // modules, fails instead of falling back to the module naming it.
-  const untraced =
-    "Scheduler task supplied at boot not traceable to one module: a.reap (reap from apps/api/src/server.ts)";
-  for (const [label, boot] of [
-    ["no boot file", null],
-    ["no boot call", "export {};"],
-    [
-      "two supplying modules",
-      `${SELF_TEST_BOOT}\nimport { otherReap } from "@/api/lib/scheduler/tasks/other";\ncreateRegistry(otherReap);`,
-    ],
-  ] as const) {
-    const errors = registeredTasks(SCHEDULER_REGISTRY_FILE, (file) =>
-      file === SCHEDULER_BOOT_FILE ? boot : readFile(file),
-    ).errors;
-    if (JSON.stringify(errors) !== JSON.stringify([untraced])) {
-      failures.push(
-        `${label}: boot task must fail as untraceable; got ${JSON.stringify(errors)}`,
-      );
-    }
-  }
+  pushEach(failures, selfTestBootTasks(readFile));
   pushEach(failures, selfTestTypedSchedulerTasks(readFile, expectedTasks));
   const task = (name: string, module = "m.ts") => ({ name, module });
   const automation = (module = "m.ts", reason = "r") =>

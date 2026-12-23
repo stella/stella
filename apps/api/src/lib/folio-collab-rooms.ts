@@ -41,13 +41,12 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  cleanupObjectAfterWriter,
   lockActiveWorkspaceForBufferIntent,
   lockObjectCleanupIntentsForWriter,
   lockOrganizationObjectIntentsForWriter,
   OBJECT_WRITE_RECOVERY_DELAY_MS,
-  objectWriterSettlementAfterCleanup,
   retirePublishedObjectCleanupIntentsInTransaction,
-  settleObjectCleanupIntentsAfterWriterInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
 import {
   withAggregateLock,
@@ -1573,49 +1572,46 @@ export const storeFolioCollabSnapshot = async ({
   if (Result.isError(reserved)) {
     return Result.err(reserved.error);
   }
+  // Keeps the object when the room already points to it.
   const discardNewObject = async (
     writeCertainty: S3ObjectWriteCertainty,
   ): Promise<void> => {
-    const cleanup = Result.flatten(
-      await Result.tryPromise({
-        try: async () =>
-          await deleteOrganizationFileWithSignal(
-            nextKey,
-            AbortSignal.timeout(FOLIO_COLLAB_S3_DELETE_TIMEOUT_MS),
-          ),
-        catch: (cause) => cause,
-      }),
-    );
+    const cleanup = await cleanupObjectAfterWriter({
+      deleteObject: async () => {
+        const deleted = Result.flatten(
+          await Result.tryPromise({
+            try: async () =>
+              await deleteOrganizationFileWithSignal(
+                nextKey,
+                AbortSignal.timeout(FOLIO_COLLAB_S3_DELETE_TIMEOUT_MS),
+              ),
+            catch: (cause) => cause,
+          }),
+        );
+        if (Result.isError(deleted)) {
+          captureError(
+            deleted.error,
+            handlerErrorContext("lib.discardNewObject.cleanup_error", {
+              roomId: value.roomId,
+              storageKey: nextKey,
+            }),
+          );
+        }
+        return Result.isOk(deleted);
+      },
+      intentId: nextCleanupIntentId,
+      safeDb: safeDbFromScoped(value.scopedDb),
+      writeState: writeCertainty,
+    });
     if (Result.isError(cleanup)) {
       captureError(
         cleanup.error,
-        handlerErrorContext("lib.discardNewObject.cleanup_error", {
+        handlerErrorContext("lib.discardNewObject", {
           roomId: value.roomId,
           storageKey: nextKey,
         }),
       );
     }
-    await value
-      .scopedDb(
-        async (tx) =>
-          await settleObjectCleanupIntentsAfterWriterInTransaction({
-            intentIds: [nextCleanupIntentId],
-            objectState: objectWriterSettlementAfterCleanup({
-              cleanupSucceeded: Result.isOk(cleanup),
-              writeState: writeCertainty,
-            }),
-            tx,
-          }),
-      )
-      .catch((error: unknown) => {
-        captureError(
-          error,
-          handlerErrorContext("lib.discardNewObject", {
-            roomId: value.roomId,
-            storageKey: nextKey,
-          }),
-        );
-      });
   };
   const written = Result.flatten(
     await Result.tryPromise({

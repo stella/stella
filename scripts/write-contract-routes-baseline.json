@@ -84,12 +84,6 @@
     "baselineId": "apps/api/src/handlers/organization-settings/update-ai-config.ts"
   },
   {
-    "key": "POST /v1/organization-settings/practice-jurisdictions",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/organization-settings/practice-jurisdictions/update.ts"
-  },
-  {
     "key": "POST /v1/properties/:workspaceId/property/:propertyId",
     "count": 1,
     "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
@@ -126,28 +120,10 @@
     "baselineId": "apps/api/src/handlers/views/reorder.ts"
   },
   {
-    "key": "POST /v1/views/:workspaceId/view/:viewId",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/views/update.ts"
-  },
-  {
     "key": "PUT /v1/case/research/columns/order",
     "count": 1,
     "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
     "baselineId": "apps/api/src/handlers/case-law/research/columns-reorder.ts"
-  },
-  {
-    "key": "PUT /v1/lists/:workspaceId/item-fact-details",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/lists/items/fact-details/update.ts"
-  },
-  {
-    "key": "PUT /v1/organization-settings/anonymization-blacklist",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/organization-settings/anonymization-blacklist/update.ts"
   },
   {
     "key": "PUT /v1/playbooks/:playbookId",

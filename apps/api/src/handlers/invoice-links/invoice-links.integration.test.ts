@@ -102,6 +102,7 @@ import {
   transition as transitionStatus,
   transitionBatch,
 } from "@/api/lib/db/transitions";
+import { EMAIL_DELIVERY_MAX_MS } from "@/api/lib/email/email";
 import { cents } from "@/api/lib/money";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -785,7 +786,7 @@ const readSettlementFunction = async (tenant: Tenant, tokenHash: string) => {
           latest_paid_on: sql`latest_paid_on::text`,
           paid_amount: sql`paid_amount`.mapWith(Number),
         })
-        .from(sql`public.invoice_link_settlement(${tokenHash})`),
+        .from(sql`public.invoice_link_balance(${tokenHash})`),
   );
 };
 
@@ -1557,6 +1558,231 @@ describe("sending an invoice by link", () => {
       { deliveryStatus: "delivered", linkStatus: "active" },
     ]);
     expect((await post(server, "view", { token })).status).toBe(200);
+  });
+
+  const requestedSend = (
+    invoiceId: SafeId<"invoice">,
+    body: { requestId: string; recipients: string[]; message?: string },
+  ) =>
+    asTestRaw<Parameters<typeof sendInvoice.handler>[0]>(
+      memberContext({
+        tenant: "A",
+        invoiceId,
+        route: "/v1/invoices/:workspaceId/:invoiceId/sends",
+        body,
+      }),
+    );
+
+  test("a repeated request answers with its first send and emails nobody, and a new request sends again", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.FINALIZED });
+    const requestId = createSafeId<"invoiceSend">();
+    const recipients = ["same-request@example.test"];
+    const mails = () => delivered.filter(({ to }) => to === recipients.at(0));
+    const request = async (body: Parameters<typeof requestedSend>[1]) =>
+      await sendInvoice.handler(requestedSend(invoiceId, body));
+
+    const first = await request({ requestId, recipients, message: "January" });
+    expect(first).toMatchObject({
+      id: requestId,
+      deliveryStatus: "delivered",
+      invoiceStatus: INVOICE_STATUS.SENT,
+    });
+    expect(
+      await request({ requestId, recipients, message: "January" }),
+    ).toEqual(first);
+    expect(mails()).toHaveLength(1);
+    expect(await sendRows(invoiceId)).toHaveLength(1);
+
+    expect(
+      await request({ requestId, recipients, message: "February" }),
+    ).toMatchObject({
+      code: 422,
+      response: { code: "idempotency_key_reused" },
+    });
+    expect(mails()).toHaveLength(1);
+
+    const again = createSafeId<"invoiceSend">();
+    expect(
+      await request({ requestId: again, recipients, message: "January" }),
+    ).toMatchObject({ id: again, deliveryStatus: "delivered" });
+    expect(mails()).toHaveLength(2);
+    expect(await sendRows(invoiceId)).toHaveLength(2);
+  });
+
+  test("a request repeated while its first email is still leaving starts no second one", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.FINALIZED });
+    const body = {
+      requestId: createSafeId<"invoiceSend">(),
+      recipients: ["still-leaving@example.test"],
+    };
+    const transported: InvoiceLinkMessage[] = [];
+    const during: unknown[] = [];
+    const slow = createSendInvoice({
+      isDeliveryConfigured: () => true,
+      admitEmail: async () =>
+        Result.ok({ release: async () => {}, commit: async () => {} }),
+      deliver: async (message) => {
+        transported.push(message);
+        if (transported.length === 1) {
+          during.push(await slow.handler(requestedSend(invoiceId, body)));
+        }
+      },
+    });
+    const first = await slow.handler(requestedSend(invoiceId, body));
+    expect(first).toMatchObject({ id: body.requestId });
+    expect(during).toMatchObject([
+      { code: 409, response: { code: "idempotency_in_progress" } },
+    ]);
+    expect(await slow.handler(requestedSend(invoiceId, body))).toEqual(first);
+    expect(transported).toHaveLength(1);
+    expect(await sendRows(invoiceId)).toHaveLength(1);
+  });
+
+  test("a request overtaken by its own repeat before it is stored returns that send", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.FINALIZED });
+    const body = {
+      requestId: createSafeId<"invoiceSend">(),
+      recipients: ["overtaken@example.test"],
+    };
+    const transported: InvoiceLinkMessage[] = [];
+    const overtaking: unknown[] = [];
+    let admissions = 0;
+    const settled: string[] = [];
+    const racing = createSendInvoice({
+      isDeliveryConfigured: () => true,
+      admitEmail: async () => {
+        admissions += 1;
+        const admission = `admission-${admissions}`;
+        if (admissions === 1) {
+          overtaking.push(await racing.handler(requestedSend(invoiceId, body)));
+        }
+        return Result.ok({
+          release: async () => {
+            settled.push(`${admission} released`);
+          },
+          commit: async () => {
+            settled.push(`${admission} committed`);
+          },
+        });
+      },
+      deliver: async (message) => {
+        transported.push(message);
+      },
+    });
+    const overtaken = await racing.handler(requestedSend(invoiceId, body));
+    expect(overtaken).toMatchObject({ id: body.requestId });
+    expect(overtaking).toEqual([overtaken]);
+    expect(transported).toHaveLength(1);
+    expect(settled).toEqual(["admission-2 committed", "admission-1 released"]);
+    expect(await sendRows(invoiceId)).toHaveLength(1);
+  });
+
+  test("a repeated request repeats a failed delivery's answer until a new request is made", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.FINALIZED });
+    const recipients = ["repeat-refused@example.test"];
+    const requestId = createSafeId<"invoiceSend">();
+    const request = async (id: string) =>
+      await sendInvoice.handler(
+        requestedSend(invoiceId, { requestId: id, recipients }),
+      );
+    refused.add("repeat-refused@example.test");
+    try {
+      const failure = {
+        code: 502,
+        response: { code: "invoice_email_failed" },
+      };
+      expect(await request(requestId)).toMatchObject(failure);
+      expect(await request(requestId)).toMatchObject(failure);
+      expect(await sendRows(invoiceId)).toHaveLength(1);
+    } finally {
+      refused.delete("repeat-refused@example.test");
+    }
+    const next = createSafeId<"invoiceSend">();
+    expect(await request(next)).toMatchObject({ id: next });
+  });
+
+  test("a request whose delivery never finished has an unknown outcome, and only a new request emails again", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.FINALIZED });
+    const recipients = ["never-finished@example.test"];
+    const mails = () => delivered.filter(({ to }) => to === recipients.at(0));
+    const request = async (requestId: SafeId<"invoiceSend">) =>
+      await sendInvoice.handler(
+        requestedSend(invoiceId, { requestId, recipients }),
+      );
+    const unfinished = async (startedMsAgo: number) => {
+      const id = createSafeId<"invoiceSend">();
+      await testDb.insert(invoiceSends).values({
+        id,
+        organizationId: ids.orgA,
+        invoiceId,
+        sentByUserId: ids.userA1,
+        recipients,
+        language: "cs",
+        replyTo: "sender@firm.example.test",
+        tokenHash: hashInvoiceLinkToken(createInvoiceLinkToken()),
+        createdAt: sql`now() - (${startedMsAgo} * interval '1 millisecond')`,
+      });
+      return id;
+    };
+    const running = await unfinished(EMAIL_DELIVERY_MAX_MS / 2);
+    const stopped = await unfinished(EMAIL_DELIVERY_MAX_MS * 2);
+    expect(await request(running)).toMatchObject({
+      code: 409,
+      response: { code: "idempotency_in_progress" },
+    });
+    const unknown = {
+      code: 409,
+      response: { code: "invoice_send_outcome_unknown" },
+    };
+    expect(await request(stopped)).toMatchObject(unknown);
+    expect(await request(stopped)).toMatchObject(unknown);
+    expect(mails()).toHaveLength(0);
+
+    for (const withdrawn of [running, stopped]) {
+      await revoke(invoiceId, withdrawn);
+      expect(await request(withdrawn)).toMatchObject({
+        code: 409,
+        response: { code: "invoice_link_withdrawn" },
+      });
+    }
+    expect(mails()).toHaveLength(0);
+
+    const next = createSafeId<"invoiceSend">();
+    expect(await request(next)).toMatchObject({
+      id: next,
+      deliveryStatus: "delivered",
+    });
+    expect(mails()).toHaveLength(1);
+  });
+
+  test("a request id another organization's send holds is refused without an email", async () => {
+    const foreign = await seedInvoice({
+      tenant: "B",
+      status: INVOICE_STATUS.FINALIZED,
+    });
+    const requestId = createSafeId<"invoiceSend">();
+    await testDb.insert(invoiceSends).values({
+      id: requestId,
+      organizationId: ids.orgB,
+      invoiceId: foreign,
+      sentByUserId: ids.userB1,
+      recipients: ["foreign@example.test"],
+      language: "cs",
+      replyTo: "foreign@firm.example.test",
+      tokenHash: hashInvoiceLinkToken(createInvoiceLinkToken()),
+    });
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.FINALIZED });
+    const recipients = ["not-mailed@example.test"];
+    expect(
+      await sendInvoice.handler(
+        requestedSend(invoiceId, { requestId, recipients }),
+      ),
+    ).toMatchObject({
+      code: 422,
+      response: { code: "idempotency_key_reused" },
+    });
+    expect(delivered.some(({ to }) => to === recipients.at(0))).toBe(false);
+    expect(await sendRows(invoiceId)).toEqual([]);
   });
 
   test("a pending send cannot advance a revised and re-finalized invoice or reactivate its withdrawn link", async () => {
@@ -3398,6 +3624,7 @@ describe("the amount a client page and email state as due", () => {
     expect(response.status).toBe(200);
     return v.parse(
       v.object({
+        refunded: v.nullable(v.string()),
         settlement: v.variant("kind", [
           v.object({ kind: v.literal("open") }),
           v.object({ kind: v.literal("paid") }),
@@ -3571,7 +3798,7 @@ describe("the amount a client page and email state as due", () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
     await addPayment(invoiceId, { amount: 60_000, paidOn: "2026-10-02" });
     const { token } = await sendTo(invoiceId, "credited-over@example.test");
-    await seedCreditNote(invoiceId, {
+    const creditId = await seedCreditNote(invoiceId, {
       amount: 100_000,
       status: INVOICE_STATUS.FINALIZED,
     });
@@ -3583,6 +3810,25 @@ describe("the amount a client page and email state as due", () => {
     expect(await memberSettlement(invoiceId)).toEqual({
       kind: "overpaid",
       refundAmount: 60_000,
+    });
+    await addPayment(creditId, { amount: 25_000, paidOn: "2026-10-04" });
+    await addPayment(creditId, {
+      amount: 5000,
+      paidOn: "2026-10-04",
+      voided: true,
+    });
+    expect(await pageOf(token)).toMatchObject({
+      settlement: { kind: "overpaid", refund: money(35_000) },
+      refunded: money(25_000),
+      outstandingAmount: 0,
+      payment: null,
+    });
+    await addPayment(creditId, { amount: 35_000, paidOn: "2026-10-05" });
+    expect(await pageOf(token)).toMatchObject({
+      settlement: { kind: "paid" },
+      refunded: money(60_000),
+      outstandingAmount: 0,
+      payment: null,
     });
   });
 });

@@ -5,6 +5,7 @@ import deleteMemory from "@/api/handlers/memories/delete";
 import getMemory from "@/api/handlers/memories/get";
 import listMemories from "@/api/handlers/memories/list";
 import updateMemory from "@/api/handlers/memories/update";
+import widenMemory from "@/api/handlers/memories/use-everywhere";
 import { routes } from "@/api/http/route";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
@@ -24,6 +25,7 @@ export const memoriesRoute = routes(
       PATCH: updateMemory,
       DELETE: deleteMemory,
     },
+    "/:memoryId/use-everywhere": { POST: widenMemory },
   },
   {
     prefix: "/v1/memories",

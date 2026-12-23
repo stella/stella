@@ -68,6 +68,8 @@ export const ACTION_KINDS = {
   "skills.draft-from-chat": MODEL_ACTION,
   "skills.propose-from-comments": MODEL_ACTION,
   "skills.suggest-improvements": MODEL_ACTION,
+  "skill-blind-tests.start": MODEL_ACTION,
+  "skill-blind-tests.background": MODEL_BACKGROUND,
   "time-entries.polish-narrative": MODEL_ACTION,
   "entities.suggest-placements": MODEL_ACTION,
   "versions.summarize": MODEL_ACTION,
@@ -149,6 +151,7 @@ export const ACTION_KIND_COUNTED_BY = {
   "list-verification.background": "list-verification.start",
   "list-fact-extraction.background": "list-fact-extraction.start",
   "report-export.background": "report-export.start",
+  "skill-blind-tests.background": "skill-blind-tests.start",
 } as const satisfies Record<ConcurrencyOnlyActionKind, PeriodActionKind>;
 
 export const QUEUED_ACTION_KIND = {

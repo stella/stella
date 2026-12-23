@@ -179,6 +179,8 @@ export const FAILURE_REASON_GRADE = {
   email_unsubscribe_write_failed: "defect",
   // parser-output-unchanged: the notification preference write grade classifies telemetry only.
   notification_preference_write_failed: "defect",
+  // parser-output-unchanged: the blind test queue grade classifies telemetry only.
+  skill_blind_test_enqueue_failed: "defect",
   visual_preview_unavailable: "defect",
   visual_preview_timeout: "defect",
   visual_preview_response_invalid: "defect",

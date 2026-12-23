@@ -1,4 +1,3 @@
-import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
@@ -22,9 +21,12 @@ import {
   readBrTjdftSearch,
 } from "@/api/handlers/case-law/ingestion/adapters/br-tjdft";
 import type { BrTjdftCursor } from "@/api/handlers/case-law/ingestion/adapters/br-tjdft";
+import { registerSharedPublisherGate } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 

@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { QueryMeta } from "@tanstack/react-query";
+import type { QueryKey, QueryMeta } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
@@ -10,6 +10,7 @@ import {
   newNotificationRealtimeEvent,
   RESOURCE_TYPE,
   resourceSetUpdatedRealtimeEvent,
+  timersChangedRealtimeEvent,
 } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -55,6 +56,7 @@ const { QueryClient, QueryClientProvider, QueryObserver } =
 const { activeChatRunsOptions } = await import("@/features/chat/active-runs");
 const { chatKeys } = await import("@/features/chat/chat-query-contract");
 const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { timeTimersOptions } = await import("@/features/time-timers/queries");
 const { contactsKeys } = await import("@/lib/contacts/queries");
 const { notificationsOptions } =
   await import("@/lib/notifications/notification-queries");
@@ -63,6 +65,10 @@ const { taskDetailOptions, taskKeys } =
   await import("@/lib/workspaces/queries/tasks");
 const { workspaceMemberPreviewsOptions } =
   await import("@/lib/workspaces/queries/workspace-member-previews");
+const { timeApprovalPendingOptions } =
+  await import("@/lib/workspaces/queries/time-approvals");
+const { timeEntrySummaryOptions } =
+  await import("@/lib/workspaces/queries/time-entries");
 const { resourceQueryOptions } =
   await import("@/lib/workspaces/resource-query-options");
 const { MEMBER_SESSION } =
@@ -124,6 +130,21 @@ const mount = () => {
   ]) {
     queryClient.setQueryData(key, { seeded: true });
   }
+  // The floating timer, a matter's time totals and the approver's count.
+  const timers = timeTimersOptions(ORGANIZATION, USER);
+  const matterTime = timeEntrySummaryOptions(
+    "matter-one",
+    USER,
+    "2026-10-01",
+    "2026-10-31",
+  );
+  const pendingApprovals = timeApprovalPendingOptions(ORGANIZATION, USER);
+  for (const { queryKey, meta } of [timers, matterTime, pendingApprovals]) {
+    queryClient.getQueryCache().build(queryClient, { queryKey, meta });
+    // The placeholder is no real answer, so the key's data type is set aside.
+    const placeholderKey: QueryKey = queryKey;
+    queryClient.setQueryData(placeholderKey, { seeded: true });
+  }
   // The notification refresh trims an infinite list to its first page.
   queryClient.setQueryData(notifications, {
     pages: [{ items: [], nextCursor: null, limit: 20, unreadCount: 0 }],
@@ -147,8 +168,11 @@ const mount = () => {
     chatThreads,
     contactsList,
     isStale,
+    matterTime: matterTime.queryKey,
     notifications,
     otherFirmContacts,
+    pendingApprovals: pendingApprovals.queryKey,
+    timers: timers.queryKey,
   };
 };
 
@@ -218,6 +242,32 @@ test("a queue change refreshes the open chats' queues only", async () => {
   expect(view.isStale(view.notifications)).toBe(false);
 });
 
+test("a timer changed on another device refreshes the timers only", async () => {
+  const view = mount();
+  await act(async () => {
+    FakeEventSource.opened.at(0)?.push(timersChangedRealtimeEvent());
+  });
+
+  expect(view.isStale(view.timers)).toBe(true);
+  expect(view.isStale(view.matterTime)).toBe(false);
+  expect(view.isStale(view.pendingApprovals)).toBe(false);
+  expect(view.isStale(view.notifications)).toBe(false);
+});
+
+test("time reviewed across matters refreshes a matter's totals and the approver's count", async () => {
+  const view = mount();
+  await act(async () => {
+    FakeEventSource.opened
+      .at(0)
+      ?.push(resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.TIME_ENTRY));
+  });
+
+  expect(view.isStale(view.matterTime)).toBe(true);
+  expect(view.isStale(view.pendingApprovals)).toBe(true);
+  expect(view.isStale(view.timers)).toBe(false);
+  expect(view.isStale(view.contactsList)).toBe(false);
+});
+
 test("the first open re-reads nothing: the queries were just fetched", async () => {
   const view = mount();
   await act(async () => {
@@ -243,6 +293,7 @@ test("a reopen after a drop re-reads everything the stream keeps fresh", async (
   expect(view.isStale(view.chatQueue)).toBe(true);
   expect(view.isStale(view.notifications)).toBe(true);
   expect(view.isStale(view.contactsList)).toBe(true);
+  expect(view.isStale(view.timers)).toBe(true);
   expect(view.isStale(view.otherFirmContacts)).toBe(false);
 });
 

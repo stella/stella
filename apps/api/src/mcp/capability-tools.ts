@@ -43,6 +43,10 @@ import {
 import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
 import { LIMITS } from "@/api/lib/limits";
 import {
+  requestStartedAtMs,
+  runWithinRequestLatencyBudget,
+} from "@/api/lib/load/request-latency-budget";
+import {
   LOCAL_CLIENT_IDENTITY_HEADER,
   LOCAL_CLIENT_SUPPORT,
 } from "@/api/lib/mcp-connectors/local-client-support";
@@ -2904,9 +2908,33 @@ const executeInvoke = async ({
   return await mapCapabilityResult({
     id,
     idempotency: endpoint.config.idempotency,
-    result: await endpoint.handler(ctx),
+    result: await runWithinCapabilityDeadline(
+      entry,
+      async () => await endpoint.handler(ctx),
+    ),
   });
 };
+
+/**
+ * Run a capability that declares its own request deadline within that one,
+ * counted from the request's start. The executor's own budget is the one of an
+ * ordinary read or write, so a declared longer run would lose its law reads
+ * part way. Without a declaration the executor's budget stays.
+ */
+const runWithinCapabilityDeadline = <T>(
+  { id, requestTimeoutMs }: CatalogEntry,
+  run: () => T,
+): T =>
+  requestTimeoutMs === undefined
+    ? run()
+    : runWithinRequestLatencyBudget(
+        {
+          label: id,
+          budgetMs: requestTimeoutMs,
+          startedAtMs: requestStartedAtMs(),
+        },
+        run,
+      );
 
 type MapCapabilityResultOptions = {
   id: string;

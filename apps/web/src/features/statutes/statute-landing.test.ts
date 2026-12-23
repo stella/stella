@@ -22,7 +22,12 @@ const request = (
 ): StatuteLandingRequest => ({
   blocks: WHOLE,
   complete: true,
-  country: "CZE",
+  version: {
+    country: "CZE",
+    versionValidFrom: "2026-01-01",
+    versionValidTo: "2028-01-01",
+  },
+  wordingDay: "2026-12-22",
   exactJumpId: null,
   requestedAnchorId: "",
   requestedJump: undefined,
@@ -50,6 +55,120 @@ describe("a page with the whole act", () => {
       type: "land",
       jumps: ["prilohy-cl_7"],
     });
+  });
+});
+
+describe("a provision printed in two wordings", () => {
+  const heading = (anchorId: string, type: "until" | "from"): Block => ({
+    id: anchorId,
+    anchorId,
+    inlines: [{ type: "text", text: anchorId }],
+    plainText: anchorId,
+    type: "heading",
+    level: 2,
+    wording: { type, date: "2027-04-01" },
+  });
+  const blocks = [
+    heading("par_1", "until"),
+    block("par_1-odst_1"),
+    heading("par_1~2", "from"),
+    block("par_1~2-odst_1"),
+  ];
+  const landingOn = (wordingDay: string) =>
+    statuteLanding(
+      request({ blocks, requestedAnchorId: "par_1-odst_1", wordingDay }),
+    );
+
+  test("opens the wording the day reads", () => {
+    expect(landingOn("2027-04-01")).toEqual({
+      type: "land",
+      jumps: ["par_1~2-odst_1"],
+    });
+    expect(landingOn("2027-03-31")).toEqual({ type: "land", jumps: [] });
+  });
+
+  test("reads a day outside the version as the nearest one inside it", () => {
+    expect(landingOn("2030-01-01")).toEqual({
+      type: "land",
+      jumps: ["par_1~2-odst_1"],
+    });
+    expect(landingOn("2020-01-01")).toEqual({ type: "land", jumps: [] });
+  });
+
+  test("opens the first wording printed when the day determines none", () => {
+    expect(
+      statuteLanding(
+        request({
+          blocks: blocks.slice(2),
+          requestedAnchorId: "par_1-odst_1",
+          wordingDay: "2027-03-31",
+        }),
+      ),
+    ).toEqual({ type: "land", jumps: ["par_1~2-odst_1"] });
+  });
+
+  test("waits for the whole act before choosing", () => {
+    expect(
+      statuteLanding(
+        request({
+          blocks: blocks.slice(0, 2),
+          complete: false,
+          requestedAnchorId: "par_1-odst_1",
+          wordingDay: "2027-04-01",
+        }),
+      ),
+    ).toEqual({ type: "wait" });
+  });
+});
+
+describe("a provision printed without dates", () => {
+  const CZECH = [
+    ["par_1", "par_1"],
+    ["par_1-odst_1", "par_1-odst_1"],
+    ["prilohy-cl_7", "prilohy-cl_7"],
+    ["cl_7", "prilohy-cl_7"],
+  ] as const;
+  const SLOVAK = [
+    ["paragraf-36", "paragraf-36"],
+    ["paragraf-36.pismeno-a", "paragraf-36.pismeno-a"],
+  ] as const;
+  const ACTS = [
+    { country: "CZE", requests: CZECH },
+    { country: "SVK", requests: SLOVAK },
+  ];
+
+  // The head holds every block asked for, so waiting for the rest would hold
+  // back a landing the page can make at once.
+  test("lands on its own block at once, whatever the day", () => {
+    for (const { country, requests } of ACTS) {
+      const blocks = [...new Set(requests.map(([, printed]) => printed))].map(
+        (anchorId) => block(anchorId),
+      );
+      for (const [requestedAnchorId, printed] of requests) {
+        for (const complete of [false, true]) {
+          for (const wordingDay of ["2020-01-01", "2026-12-22", "2030-01-01"]) {
+            expect(
+              statuteLanding(
+                request({
+                  blocks,
+                  complete,
+                  requestedAnchorId,
+                  version: {
+                    country,
+                    versionValidFrom: "2026-01-01",
+                    versionValidTo: null,
+                  },
+                  wordingDay,
+                }),
+              ),
+            ).toEqual({
+              type: "land",
+              jumps: printed === requestedAnchorId ? [] : [printed],
+            });
+          }
+        }
+      }
+    }
   });
 });
 

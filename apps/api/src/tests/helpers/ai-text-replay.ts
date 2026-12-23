@@ -279,6 +279,8 @@ const GENERATION_SEAM_EXPORTS = {
   systemPromptsPatch: "none",
   chatTurnOutputTokens: "none",
   mergeGenerationOptions: "none",
+  sentOutputCeiling: "none",
+  plannedOutputCeiling: "none",
   // A refused dispatch sends nothing, so there is no answer to grade.
   checkBeforeDispatch: "none",
   DispatchRefusedError: "none",

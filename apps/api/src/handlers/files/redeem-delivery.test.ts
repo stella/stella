@@ -34,6 +34,7 @@ test("a delivery grant hands a fetch its signed URL and redirects a normal downl
           type: "stored",
           key: "org_1/template",
           workspaceId: null,
+          requiredWorkspaceIds: [],
           keyspace: "tenant",
         },
       },
@@ -105,7 +106,7 @@ test("a generated matter delivery checks current access before opening storage",
   const { scopedDb } = createScopedDbMock({
     query: {
       workspaces: {
-        findFirst: async () => (allowed ? { id: workspaceId } : undefined),
+        findMany: async () => (allowed ? [{ id: workspaceId }] : []),
       },
     },
   });

@@ -273,6 +273,9 @@ export const createStatuteIndexPath = (
 /** The segment that opens a consolidation's day in a statute path. */
 const VERSION_PATH_SEGMENT = "v";
 
+/** Names the day the act's page reads a provision printed in dated wordings for. */
+export const STATUTE_WORDING_DAY_PARAM = "wordingDay";
+
 export const createStatutePath = ({
   country,
   slug,

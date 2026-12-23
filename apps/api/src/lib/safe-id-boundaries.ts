@@ -164,6 +164,10 @@ export const brandPersistedListVerificationRunId = (
 ): SafeId<"legalListVerificationRun"> =>
   toSafeId<"legalListVerificationRun">(runId);
 
+export const brandPersistedSkillBlindTestId = (
+  testId: string,
+): SafeId<"skillBlindTest"> => toSafeId<"skillBlindTest">(testId);
+
 export const brandPersistedDocumentReviewRunId = (
   runId: string,
 ): SafeId<"documentReviewRun"> => toSafeId<"documentReviewRun">(runId);
