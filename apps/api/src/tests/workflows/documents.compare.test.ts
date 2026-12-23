@@ -84,7 +84,14 @@ testWriteWorkflow(
                 status: "downloadable",
                 baseVersionId: original,
                 targetVersionId: revision,
-                changes: [],
+                changes: [
+                  {
+                    kind: "replace",
+                    before: ORIGINAL_TERM,
+                    after: REVISED_TERM,
+                    location: { story: { type: "main" } },
+                  },
+                ],
                 verification: { status: "verified" },
                 unsupported: [],
                 compatibility: { status: "standard-ooxml" },

@@ -24,7 +24,8 @@ type DeliveryExpectation = DeliveryMetadata &
         diagnostics: FillDiagnostics;
       }
     | {
-        /** The one result of a comparison, without its file name and link. */
+        /** The one result of a comparison, without its file name, its link
+         *  and the generated block ids of its changes. */
         comparison: Record<string, unknown>;
       }
     | {
@@ -47,7 +48,17 @@ export type StoredDelivery = {
 };
 
 const comparedSchema = v.strictObject({
-  results: v.strictTuple([v.looseObject({ download: fileDeliverySchema })]),
+  results: v.strictTuple([
+    v.looseObject({
+      download: fileDeliverySchema,
+      changes: v.array(
+        v.looseObject({
+          baseBlockId: v.pipe(v.string(), v.nonEmpty()),
+          targetBlockId: v.pipe(v.string(), v.nonEmpty()),
+        }),
+      ),
+    }),
+  ]),
 });
 
 /** The delivery inside a comparison's answer, once the rest of it is as expected. */
@@ -55,8 +66,17 @@ const comparedDelivery = (
   value: unknown,
   { comparison, fileName }: { comparison: object; fileName: string },
 ) => {
-  const { download } = v.parse(comparedSchema, value).results[0];
-  deepStrictEqual(value, { results: [{ ...comparison, fileName, download }] });
+  const { download, changes, ...result } = v.parse(comparedSchema, value)
+    .results[0];
+  deepStrictEqual(
+    {
+      ...result,
+      changes: changes.map(
+        ({ baseBlockId: _base, targetBlockId: _target, ...change }) => change,
+      ),
+    },
+    { ...comparison, fileName },
+  );
   return download;
 };
 
