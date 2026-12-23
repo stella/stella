@@ -1,31 +1,51 @@
 [
   {
+    "file": "apps/api/src/agent-auth/credential-storage.ts",
+    "function": "module/runAgentClientCredentialBatch",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "The scheduled job repeats the batch until no row has the previous format.",
+    "class": "drained"
+  },
+  {
     "file": "apps/api/src/handlers/bilingual-translations/read-run.ts",
     "function": "module/readBilingualRun/createSafeHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/decisions/citation-graph.ts",
     "function": "module/decisionCitationSummaryQuery",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/decisions/citation-graph.ts",
     "function": "module/listLeadingCitationsHandler",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/case-law/decisions/collection-body.ts",
+    "function": "module/readCollectionPublications",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The answer carries totalCount beside the first publications.",
+    "class": "leading"
   },
   {
     "file": "apps/api/src/handlers/case-law/decisions/coverage.ts",
     "function": "module/readCaseLawCoverageSourcesQuery/definePublicLawSharedQuery[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/decisions/dev-reparse.ts",
@@ -46,70 +66,88 @@
     "function": "module/listDecisionJudges",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/decisions/lookup-by-identity.ts",
     "function": "module/lookupDecisionsByIdentity",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/decisions/search.ts",
     "function": "module/decisionIdsByIdentityQuery",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/decisions/sitemap.ts",
     "function": "module/listSitemapShardsHandler",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/decisions/slug-backfill.ts",
     "function": "module/backfillCaseLawSlugs",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
+    "function": "module/findExistingDecisionTx",
+    "kind": "constant-limit",
+    "count": 2,
+    "reason": "Lookups of named candidates: at most one row per candidate id (case_law_decisions_source_document_idx in db/schema/case-law.ts). The legacy docket is walked in id pages until a match or an empty page.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.ts",
     "function": "module/selectStaleShortSlices",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
     "function": "module/readSourceReportedTotals",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/source-totals.ts",
     "function": "module/refreshNextSourceStoredTotal",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/supplement-composition.ts",
     "function": "module/selectRulingsUnder",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/supplement-composition.ts",
     "function": "module/selectSupplementsUnder",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/judges/import-cz-us-roster.ts",
@@ -123,126 +161,264 @@
     "function": "module/listMatterLinksHandler",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/case-law/research/column-access.ts",
     "function": "module/selectColumns",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/catalogue/list.ts",
     "function": "module/listCatalogue/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/chat/chat-prompt.ts",
-    "function": "module/buildActiveDecisionSection",
-    "kind": "constant-limit",
+    "function": "module/buildActiveLibraryEditionSection",
+    "kind": "partial-read",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/handlers/chat/chat-prompt.ts",
-    "function": "module/buildActiveStatuteSection",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "The outline is followed by the section count, read apart when it is cut.",
+    "class": "partial-shown"
   },
   {
     "file": "apps/api/src/handlers/chat/chat-prompt.ts",
     "function": "module/loadWorkspacePromptData",
-    "kind": "constant-limit",
+    "kind": "partial-read",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "The prompt says that the matter has more properties and names the tool that lists them.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/handlers/chat/chat-prompt.ts",
+    "function": "module/readPromptAnnotations",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The heading says that older marks exist.",
+    "class": "partial-shown"
   },
   {
     "file": "apps/api/src/handlers/chat/skill-availability/list.ts",
     "function": "module/createListUnavailableChatSkills",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
-    "file": "apps/api/src/handlers/clauses/export.ts",
-    "function": "module/exportHandler",
+    "file": "apps/api/src/handlers/chat/thread-recap-window.ts",
+    "function": "module/loadRecapMessageWindow",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "A recap covers the newest messages; the first message is read apart.",
+    "class": "leading"
+  },
+  {
+    "file": "apps/api/src/handlers/chat/tools/folder-consistency-review-tool.ts",
+    "function": "module/loadFolderReviewSnapshot",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/chat/tools/template-tools.ts",
+    "function": "module/createTemplateTools",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Templates are capped on create in lib/templates/create-template.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/clauses/categories.ts",
+    "function": "module/listCategoriesHandler",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Capped on create in lib/db/category-creation.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/clauses/import.ts",
+    "function": "module/importHandler",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Capped on create in lib/db/category-creation.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/clauses/read.ts",
+    "function": "module/getClauseHandler",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Versions are capped on write in handlers/clauses/update.ts and handlers/clauses/versions/restore.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/handlers/contacts/get.ts",
     "function": "module/readContactById/createSafeRootHandler[1]",
     "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "count": 2,
+    "reason": "The contact page heads both lists with clientMatterCount and partyCount.",
+    "class": "partial-shown"
   },
   {
     "file": "apps/api/src/handlers/contacts/search.ts",
     "function": "module/searchContacts/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/desktop-registry/service.ts",
     "function": "module/loadFormats",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
-    "file": "apps/api/src/handlers/document-reviews/export-run.ts",
-    "function": "module/exportDocumentReviewRun/createSafeHandler[1]",
+    "file": "apps/api/src/handlers/desktop-time-entries/billing-drafts-context.ts",
+    "function": "module/loadBillingDraftContext",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The newest earlier entries are style examples; no total is made of them.",
+    "class": "leading"
+  },
+  {
+    "file": "apps/api/src/handlers/desktop-time-entries/billing-drafts-context.ts",
+    "function": "module/loadBillingDraftMatters",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The most recently active matters are candidates for a draft; the person can pick another.",
+    "class": "leading"
+  },
+  {
+    "file": "apps/api/src/handlers/dictation/desktop-transcript.ts",
+    "function": "module/reserveAudioUpload",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/handlers/document-types/list.ts",
     "function": "module/listDocumentTypes/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/documents/compare.ts",
+    "function": "module/createDocumentCompareGenerator",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Keyed by the requested version ids, at most DOCUMENT_COMPARE_TARGET_LIMIT + 1 (body schema in handlers/documents/compare.ts).",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/entities/copy.ts",
+    "function": "module/copyToWorkspaceHandler",
+    "kind": "constant-limit",
+    "count": 2,
+    "reason": "Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/entities/copy.ts",
+    "function": "module/findCopyReplay",
+    "kind": "constant-limit",
+    "count": 2,
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts. Entities of a matter are capped on create in handlers/entities/upload.ts and handlers/entities/copy-utils.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/entities/copy.ts",
+    "function": "module/readFolderEntities",
+    "kind": "constant-limit",
+    "count": 2,
+    "reason": "Entities of a matter are capped on create in handlers/entities/upload.ts and handlers/entities/copy-utils.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/entities/duplicate.ts",
+    "function": "module/duplicateEntityHandler",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Entities of a matter are capped on create in handlers/entities/upload.ts and handlers/entities/copy-utils.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/entities/duplicate.ts",
+    "function": "module/findDuplicateReplay",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/entities/get.ts",
+    "function": "module/readEntityByIdHandler",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/handlers/entities/read-property-facets.ts",
     "function": "module/readPropertyFacets/createSafeHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/entities/recovery-drafts/eligible.ts",
+    "function": "module/listEligibleDrafts",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "The list is described as the 50 most recent drafts (handlers/entities/recovery-drafts/list.ts).",
+    "class": "leading"
   },
   {
     "file": "apps/api/src/handlers/entities/versions/delete.ts",
     "function": "module/deleteEntityVersionHandler",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/entity-views/create.ts",
     "function": "module/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/entity-views/list.ts",
     "function": "module/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/entity-views/reorder.ts",
     "function": "module/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/external-preview/preview.ts",
@@ -277,49 +453,88 @@
     "function": "module/getFlowRunHandler",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
     "function": "module/replayReceiptInTx",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Related-receipt overflow probe: reads MAX_RELATED_RECEIPTS + 1 and reports selectionStatus \"truncated\" with the first MAX ids; migrate when readBounded can return the kept rows on overflow."
+    "reason": "Related-receipt overflow probe: reads MAX_RELATED_RECEIPTS + 1 and reports selectionStatus \"truncated\" with the first MAX ids; migrate when readBounded can return the kept rows on overflow.",
+    "class": "partial-shown"
   },
   {
     "file": "apps/api/src/handlers/legislation/facets.ts",
     "function": "module/buildLegislationFacetsQuery",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/legislation/shelf.ts",
     "function": "module/readLegislationShelf",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/legislation/sitemap.ts",
     "function": "module/statuteSitemapIndexQuery",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/legislation/sitemap.ts",
     "function": "module/statuteSitemapShardQuery",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/library/collections/list.ts",
+    "function": "module/listLibraryCollections/createSafeRootHandler[1]",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The answer carries truncated.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/handlers/library/editions/sections/citations/list.ts",
+    "function": "module/createListLibrarySectionCitations",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The answer carries truncated.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/handlers/library/get.ts",
+    "function": "module/getLibraryWork/createSafeRootHandler[1]",
+    "kind": "partial-read",
+    "count": 3,
+    "reason": "The answer carries editionsTruncated for editions, revisions and jobs.",
+    "class": "partial-shown"
   },
   {
     "file": "apps/api/src/handlers/lists/generation-candidates/list.ts",
     "function": "module/readGenerationCandidates/createSafeHandler[1]",
     "kind": "fixed-page-size",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/lists/get.ts",
+    "function": "module/readListById/createSafeHandler[1]",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Capped on create in lib/lists/lock-list-capacity.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/handlers/mcp-connectors/icons.ts",
@@ -340,14 +555,16 @@
     "function": "module/listMcpConnections/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/mcp-connectors/list-connectors.ts",
     "function": "module/listMcpConnectors/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/mcp-connectors/probe.ts",
@@ -357,18 +574,68 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
+    "file": "apps/api/src/handlers/organization-settings/business-registry-credentials.ts",
+    "function": "module/readBusinessRegistryCredentials/createSafeRootHandler[1]",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One row per organization and registry (primary key in db/schema/workspace-admin.ts); the limit is the number of registries.",
+    "class": "safe-by-cap"
+  },
+  {
     "file": "apps/api/src/handlers/organization-settings/correspondence/allowed-senders/list.ts",
     "function": "module/listAllowedSenders/createSafeRootHandler[1]",
     "kind": "fixed-page-size",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/add.ts",
     "function": "module/addAllowedSenderMatter/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/playbooks/applicable/run.ts",
+    "function": "module/createAutoRunPlaybooks",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Capped on create in handlers/playbooks/create-shared.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/properties/list.ts",
+    "function": "module/readProperties/createSafeHandler[1]",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/properties/update.ts",
+    "function": "module/updateProperty/createSafeHandler[1]",
+    "kind": "constant-limit",
+    "count": 2,
+    "reason": "Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/reports/build-report-data.ts",
+    "function": "module/buildReportData",
+    "kind": "constant-limit",
+    "count": 2,
+    "reason": "Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts. One justification per field (justifications_field_id_key in db/schema/entities.ts), read in batches of that many fields.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/reports/templates/list.ts",
+    "function": "module/listReportTemplates/createSafeHandler[1]",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Templates are capped on create in lib/templates/create-template.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/handlers/sharepoint/graph-client.ts",
@@ -389,119 +656,216 @@
     "function": "module/listSkillCommands/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/handlers/skills/comments/list.ts",
-    "function": "module/listSkillComments/createSafeRootHandler[1]",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/skills/proposals/list.ts",
     "function": "module/listSkillProposals/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/skills/revisions/list.ts",
     "function": "module/listSkillRevisions/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/tasks/entity-links/access.ts",
+    "function": "module/taskLinkAccess",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Reads two entities by primary key (db/schema/entities.ts).",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/tasks/get.ts",
+    "function": "module/readTaskById/createSafeHandler[1]",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "The description says the most recent events and the task panel shows the newest ten; name the number (100) in the description.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/handlers/template-recipes/recipes.ts",
+    "function": "module/listTemplateRecipesHandler",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Capped on create in the same file, handlers/template-recipes/recipes.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/templates/categories.ts",
+    "function": "module/listTemplateCategoriesHandler",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Capped on create in lib/db/category-creation.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/handlers/templates/lookup-formats/list.ts",
     "function": "module/listLookupFormats/createSafeRootHandler[1]",
     "kind": "fixed-page-size",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/time-entries/summary/get.ts",
     "function": "module/readTimeEntrySummary/createSafeHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/usage/list-seat-assignments.ts",
     "function": "module/listSeatAssignments/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/view-templates/create.ts",
+    "function": "module/createViewTemplate/createSafeHandler[1]",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/handlers/view-templates/list.ts",
     "function": "module/listViewTemplates/createSafeHandler[1]",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/views/list.ts",
     "function": "module/readViews/createSafeHandler[1]",
     "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "count": 2,
+    "reason": "Views are capped on create in handlers/views/create.ts. Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/handlers/workspaces/duplicate.ts",
+    "function": "module/createDuplicateWorkspace",
+    "kind": "constant-limit",
+    "count": 6,
+    "reason": "Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts. Views, members and contacts are capped in handlers/views/create.ts, handlers/workspaces/members/add.ts and handlers/workspaces/contacts/create.ts; entities carry a probe the handler refuses on.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/handlers/workspaces/member-previews/list.ts",
     "function": "module/listWorkspaceMemberPreviews/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/handlers/workspaces/members/remove.ts",
     "function": "module/readMemberWorkToUnassign",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/workspaces/read-overview-agenda.query.ts",
+    "function": "module/readOverviewAgenda",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "The result carries totalCount beside the first items.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/handlers/workspaces/read-overview.ts",
+    "function": "module/readOverviewHandler",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The overview shows the most recent items; its counts are a query of their own in the same handler.",
+    "class": "leading"
   },
   {
     "file": "apps/api/src/handlers/workspaces/read-search-preview.query.ts",
     "function": "module/readSearchPreviewHandler",
     "kind": "constant-limit",
     "count": 3,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/handlers/workspaces/workspace-contacts-read.ts",
+    "function": "module/readWorkspaceContactsHandler",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "The result carries overflow.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/handlers/workspaces/workspace-members-read.ts",
+    "function": "module/readWorkspaceMembersHandler",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Capped on add in handlers/workspaces/members/add.ts and handlers/workspaces/create.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/lib/account-deletion-effect-store.ts",
     "function": "module/listRecoverableAccountDeletionEffectRequestIds",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/account-deletion-effect-store.ts",
     "function": "module/synchronizeParentProjection",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/account-deletion-steps.ts",
     "function": "module/selectActiveTaskAssignments",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
-    "file": "apps/api/src/lib/agent-skills/skills.ts",
-    "function": "module/findInstalledSkills",
-    "kind": "constant-limit",
+    "file": "apps/api/src/lib/agent-skills/citation-backfill.ts",
+    "function": "module/readSkillCitationPage",
+    "kind": "partial-read",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "A page of the backfill; the result carries more, and the walk goes on from its last skill.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/lib/agent-skills/law-proposals.ts",
+    "function": "module/draftAuthor",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "One manager is tried per attempt, and the attempts are fewer than the candidates read.",
+    "class": "leading"
   },
   {
     "file": "apps/api/src/lib/agent-skills/skills.ts",
     "function": "module/listAvailableChatSkillMetadata",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/ai-provider-probe.ts",
@@ -518,32 +882,84 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
+    "file": "apps/api/src/lib/auth/session-history.ts",
+    "function": "module/findOtherSessionDevices",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The newest sessions decide whether a device is known; no list is shown.",
+    "class": "leading"
+  },
+  {
     "file": "apps/api/src/lib/bilingual/run-queue.ts",
     "function": "module/loadRows",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/billing/invoice-arrangements.ts",
     "function": "module/checkInvoiceBillingArrangement",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/billing/time-timers.ts",
+    "function": "module/quickOwnedTimer",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The running timer and at most one more: a second paused row is enough to ask the person to choose.",
+    "class": "leading"
   },
   {
     "file": "apps/api/src/lib/buffer-intent-reconciliation.ts",
     "function": "module/reserveObjectCleanupIntents",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/business-registries/credentials.ts",
+    "function": "module/loadOrganizationRegistryCredentialRows",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One row per organization and registry (primary key in db/schema/workspace-admin.ts); the limit is the number of registries.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/lib/case-law/decision-reviews.ts",
+    "function": "module/readDecisionReviewsWithin/rowsFor",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "Each decision carries reviewedByTruncated and reviewsTruncated, which the page shows.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/lib/case-law/held-decision-attachment-census.ts",
+    "function": "module/sampleOf",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "A sample; the exact size of each finding is counted apart.",
+    "class": "leading"
   },
   {
     "file": "apps/api/src/lib/case-law/language-alternates.ts",
     "function": "module/listPublicDecisionLanguageAlternates",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/case-law/sitemap-shard-render.ts",
+    "function": "module/readSitemapDecisionAlternates",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The result names the groups it cut, and the render logs each. The sitemap itself does not list the versions past the cap; the case-law owner decides how.",
+    "class": "partial-shown"
   },
   {
     "file": "apps/api/src/lib/chat/managed-provider-checks.ts",
@@ -585,112 +1001,200 @@
     "function": "module/sweepClosedChatRunLogs",
     "kind": "constant-limit",
     "count": 3,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/db/account-access-review.ts",
+    "function": "module/readAccessReview",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The review carries historyTruncated and draws no conclusion from a cut history.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/lib/db/account-activity-review.ts",
+    "function": "module/readAccountActivity",
+    "kind": "partial-read",
+    "count": 2,
+    "reason": "The review carries grantsTruncated and usageTruncated.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/lib/db/aggregate-lock.ts",
+    "function": "module/lockMemberDesktopEditPage",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The caller closes each page and reads again until a page is empty (lib/member-assignment-offboarding.ts).",
+    "class": "drained"
+  },
+  {
+    "file": "apps/api/src/lib/document-content-provenance.ts",
+    "function": "module/loadAgentDocumentSources",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/lib/document-content-provenance.ts",
+    "function": "module/resolveCurrentExtractedRowsFromDatabase",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/lib/document-processing-queue.ts",
     "function": "module/persistMissingNativeExtractionRuns",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/document-processing-queue.ts",
     "function": "module/recoverDocumentDeadlineScoutDispatches",
     "kind": "constant-limit",
     "count": 3,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/document-processing-queue.ts",
     "function": "module/recoverFailedOcrSearchIndexes",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/document-processing-queue.ts",
     "function": "module/recoverMissingNativeExtractionRuns",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/document-processing-queue.ts",
     "function": "module/recoverStaleDocumentProcessingRuns",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/document-review/decision-carry-over.ts",
     "function": "module/carryOverDecisions",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/document-review/read-run-detail.ts",
     "function": "module/readDocumentReviewRunDetail",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/document-review/review-suggestion-staging.ts",
     "function": "module/stageReviewFixSuggestions",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/document-review/table-run-create.ts",
+    "function": "module/loadTargetDocuments",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The run states uncoveredCount, and the read is checked against it.",
+    "class": "partial-shown"
   },
   {
     "file": "apps/api/src/lib/document-translation/run-queue.ts",
     "function": "module/reconcileDocumentTranslationRuns",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/email/correspondence/offboarding.ts",
     "function": "module/clearCorrespondenceAssignmentsForOffboarding/clearAssignmentBatch",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/email/correspondence/offboarding.ts",
     "function": "module/eraseCorrespondenceActorDisplays/eraseFilerBatch",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/email/correspondence/offboarding.ts",
     "function": "module/eraseCorrespondenceActorDisplays/eraseSenderBatch",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/email/notification-email-worker.ts",
+    "function": "module/currentDocumentFieldId",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/lib/entities/create-from-buffer.ts",
+    "function": "module/createDocument",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/lib/entity-deletion-effect-store.ts",
     "function": "module/listRecoverableEntityDeletionEffectRequestIds",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/entity-deletion-effect-store.ts",
     "function": "module/synchronizeParentProjection",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/entity-versions/load-entity-version-file-buffer.ts",
+    "function": "module/resolveEntityVersionFile",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/lib/entity-versions/publish-folio-collab-checkpoint.ts",
     "function": "module/loadRoomContributors",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/files/gotenberg.ts",
@@ -711,7 +1215,8 @@
     "function": "module/selectEvidenceVersionRows",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/files/pdf-signing/pki-fetch.ts",
@@ -732,21 +1237,24 @@
     "function": "module/readPriorAiMarkdown",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/flows/flow-executor.ts",
     "function": "module/readRunProgress",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/flows/maybe-start-upload-triggered-flows.ts",
     "function": "module/maybeStartUploadTriggeredFlows",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/health/probe-document-converter.ts",
@@ -756,60 +1264,92 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
+    "file": "apps/api/src/lib/legal-search/corpus-address-holds.ts",
+    "function": "module/reportCorpusAddressHoldAges",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The report carries more, and its count reads as at least that many.",
+    "class": "partial-shown"
+  },
+  {
     "file": "apps/api/src/lib/legal-search/corpus-index-generation-store.ts",
     "function": "module/readServingCorpusIndexGenerationTx",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-generation-store.ts",
     "function": "module/setServingCorpusIndexGenerationTx",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/legal-search/legislation-window-gap.ts",
     "function": "module/selectInconsistentWindowVersions",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/legal-search/legislation-work-names.ts",
     "function": "module/citedKeysQuery",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/legal-search/legislation-work-names.ts",
     "function": "module/ownNameVersionsQuery",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/legal-search/legislation-work-names.ts",
     "function": "module/readNamedLegislationWorks",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/legal-search/soft-law-ingestion-store.ts",
     "function": "module/loadSoftLawAttempts",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/legal-search/soft-law-ingestion-store.ts",
     "function": "module/loadSoftLawCollisions",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/library/library-reads.ts",
+    "function": "module/librarySectionHits",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The answer carries editionsTruncated or, for section hits, truncated.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/lib/library/library-reads.ts",
+    "function": "module/listLibraryWorks",
+    "kind": "partial-read",
+    "count": 2,
+    "reason": "The answer carries editionsTruncated or, for section hits, truncated.",
+    "class": "partial-shown"
   },
   {
     "file": "apps/api/src/lib/lists/sanctions/source-fetch.ts",
@@ -844,14 +1384,16 @@
     "function": "module/readVerificationRun",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/matter-reference.ts",
     "function": "module/allocateMatterReference",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/mcp-upstream/connections.ts",
@@ -872,7 +1414,8 @@
     "function": "module/loadActiveMcpConnectionsForUser",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/mcp-upstream/oauth.ts",
@@ -893,77 +1436,88 @@
     "function": "module/cancelMemberFlowRuns",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap."
+    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/member-assignment-offboarding.ts",
     "function": "module/clearMemberContactAssignments",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap."
+    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/member-assignment-offboarding.ts",
     "function": "module/clearMemberObligationOwners",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap."
+    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/member-assignment-offboarding.ts",
     "function": "module/clearMemberTaskAssignments",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap."
+    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/member-assignment-offboarding.ts",
     "function": "module/clearMemberTimeEntryApprovals",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap."
+    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/member-assignment-offboarding.ts",
     "function": "module/closeMemberExchanges",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap."
+    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/memory/compaction-transcript.ts",
     "function": "module/loadCompactionTranscript",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/notifications/notifications.ts",
     "function": "module/resolveMentionTargets",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/oauth-connections.ts",
     "function": "module/listOAuthConnectionsForUser",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/report-export-notification-recovery.ts",
     "function": "module/listPendingReportExportNotifications",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/report-export-recovery.ts",
     "function": "module/recoverStuckReportExports",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/s3.ts",
@@ -977,49 +1531,88 @@
     "function": "module/createReapOwnerlessChatTurnsTask",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/desktop-edit-session-expiry.ts",
     "function": "module/expireDesktopEditSessions",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/infosoud.ts",
     "function": "module/loadNextTrackedCaseBatch",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/scheduler/tasks/skill-law-watch.ts",
+    "function": "module/processSkillLawChange",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "A partial batch is put back in the queue with a cursor after its last skill.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/lib/scheduler/tasks/skill-law-watch.ts",
+    "function": "module/watchSkillLawChanges",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The next batch of a queue; the task runs again and rows leave the queue only once handled.",
+    "class": "leading"
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/template-deletion-cleanup.ts",
     "function": "module/claimCleanupBatch",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/work-obligation-backfill.ts",
     "function": "module/backfillWorkObligations",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/scouts/document-review.ts",
     "function": "module/emitDocumentReviewSignal",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/search/pg-fts-provider.ts",
     "function": "module/rebuildIndex",
     "kind": "constant-limit",
+    "count": 2,
+    "reason": "Matters are capped on create in handlers/workspaces/create.ts, archived ones included. Entities are read in id pages until an empty one.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/lib/search/process-extraction.ts",
+    "function": "module/readExtractionEntity",
+    "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/lib/skill-blind-tests/store.ts",
+    "function": "module/listSkillBlindTests",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The answer carries truncated.",
+    "class": "partial-shown"
   },
   {
     "file": "apps/api/src/lib/subprocess.ts",
@@ -1036,18 +1629,36 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
-    "file": "apps/api/src/lib/usage/assignment-capacity.ts",
-    "function": "module/trimAssignmentsToCapacity",
+    "file": "apps/api/src/lib/template-clause-links.ts",
+    "function": "module/listTemplateClausesHandler",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Capacity trimming offsets retained assignments; prove the assignment table cap covers every excess row before deleting the selected rows."
+    "reason": "Capped on create in the same file, lib/template-clause-links.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/lib/template-clause-links.ts",
+    "function": "module/syncAllClausesHandler",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Capped on create in the same file, lib/template-clause-links.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/lib/usage/policy-catalog.ts",
     "function": "module/readUsagePolicyCatalog",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/views/template-properties.ts",
+    "function": "module/readExistingProperties",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/lib/web-search/jina.ts",
@@ -1068,14 +1679,16 @@
     "function": "module/ensureLegacyWorkObligation",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/workflow-target-queries.ts",
     "function": "module/fetchFullWorkflowTargetBatch",
     "kind": "constant-limit",
     "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
   },
   {
     "file": "apps/api/src/lib/workflow/decisions/system-one.ts",
@@ -1085,11 +1698,100 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
+    "file": "apps/api/src/lib/workflow/get-execution-plan.ts",
+    "function": "module/getExecutionPlanData",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Properties of a matter are capped on create in handlers/properties/create.ts, handlers/properties/batch/create.ts and lib/views/template-properties.ts.",
+    "class": "safe-by-cap"
+  },
+  {
     "file": "apps/api/src/lib/workflow/route-playbooks.ts",
     "function": "module/resolveApplicablePlaybooks",
     "kind": "constant-limit",
     "count": 2,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
+    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract.",
+    "class": "unjudged"
+  },
+  {
+    "file": "apps/api/src/lib/workflow/route-playbooks.ts",
+    "function": "module/routeClassifiedDocuments",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Capped on create in handlers/playbooks/create-shared.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/lib/workspaces/vocabulary/read.ts",
+    "function": "module/readVocabularyHandler",
+    "kind": "partial-read",
+    "count": 3,
+    "reason": "The newest names help dictation spell them; no list or total is shown.",
+    "class": "leading"
+  },
+  {
+    "file": "apps/api/src/mcp/document-tools.ts",
+    "function": "module/loadDocumentProcessingStates",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One run per kind and processor version of a source (document_processing_runs_source_uidx in db/schema/document-processing.ts).",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/mcp/gateway/external-tools.ts",
+    "function": "module/loadCachedGatewayToolRows",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "The connections settings say that only the first 20 connected services are used (PR 2 follow-up).",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/mcp/matter-tools.ts",
+    "function": "module/readTaskDetail/linksWhere",
+    "kind": "partial-read",
+    "count": 1,
+    "reason": "The answer states linksTotal beside the links.",
+    "class": "partial-shown"
+  },
+  {
+    "file": "apps/api/src/mcp/matter-tools.ts",
+    "function": "module/readTaskDetail",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Assignees are capped on write in lib/tasks/create-task-entity.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/mcp/reformat-into-template-tool.ts",
+    "function": "module/listHouseStyleTemplates",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Templates are capped on create in lib/templates/create-template.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/mcp/reformat-into-template-tool.ts",
+    "function": "module/loadSourceDocument",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/mcp/stella-tools.ts",
+    "function": "module/handleReadContentAcrossMattersTool",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One field per property and version (fields_property_id_entity_version_id_key); properties are capped on create in handlers/properties/create.ts and handlers/properties/batch/create.ts.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/scripts/backfill-corpus-storage.ts",
+    "function": "module/runScriptWithErrorOutput[0]",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "Keyset pages until an empty one.",
+    "class": "drained"
   },
   {
     "file": "apps/api/src/scripts/better-auth-microsoft-identity-map.ts",
@@ -1106,6 +1808,14 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
+    "file": "apps/api/src/scripts/better-auth-sign-in-replay.ts",
+    "function": "module/readRows",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "The replay also reads the session count.",
+    "class": "partial-shown"
+  },
+  {
     "file": "apps/api/src/scripts/citation-probe.ts",
     "function": "module/resolveCredentials",
     "kind": "numeric-timeout",
@@ -1118,6 +1828,22 @@
     "kind": "total-timeout-body",
     "count": 1,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
+  },
+  {
+    "file": "apps/api/src/scripts/corpus-generation.ts",
+    "function": "module/readFamilyRowsTx",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "The registry is capped at REGISTRY_ROWS_MAX: wholeRegistry in apps/api/src/scripts/corpus-generation.ts refuses a longer read.",
+    "class": "safe-by-cap"
+  },
+  {
+    "file": "apps/api/src/scripts/corpus-generation.ts",
+    "function": "module/runStatus",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "The registry is capped at REGISTRY_ROWS_MAX: wholeRegistry in apps/api/src/scripts/corpus-generation.ts refuses a longer read.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/scripts/eu-ecj-formex-refresh.ts",
@@ -1125,6 +1851,14 @@
     "kind": "total-timeout-body",
     "count": 1,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
+  },
+  {
+    "file": "apps/api/src/scripts/eu-ecj-maintenance/quarantine.ts",
+    "function": "module/readFencedQuarantineScope",
+    "kind": "constant-limit",
+    "count": 1,
+    "reason": "One row per source and identity (case_law_decisions_source_document_idx in db/schema/case-law.ts), one identity per language.",
+    "class": "safe-by-cap"
   },
   {
     "file": "apps/api/src/scripts/fetch-ocr-models.ts",
