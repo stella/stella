@@ -167,6 +167,7 @@ mod transcribe_recording;
 mod transcribe_save;
 mod transcribe_window;
 mod tray;
+mod tray_menu;
 mod types;
 mod unanswered_upload;
 mod updater;
@@ -309,6 +310,8 @@ pub fn run() {
     .manage(clipboard_window::ClipboardWindowSession::default())
     .manage(dictation::DictationState::load())
     .manage(app_window::AppWindows::default())
+    .manage(tray::HeldRefresh::default())
+    .manage(tray_menu::TrayMenu::default())
     .manage(transcribe_recording::TranscribeState::default())
     .manage(transcribe_history::TranscribeHistoryState::default())
     .manage(dictation_notice::DictationNotice::default())
