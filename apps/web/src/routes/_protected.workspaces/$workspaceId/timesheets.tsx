@@ -7,6 +7,7 @@ import { Temporal } from "@stll/time";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { routeLoadMode } from "@/lib/query-view.logic";
 import {
   ensureRouteInfiniteQueryData,
@@ -136,23 +137,28 @@ export const Route = createFileRoute(
     if (hasCachedPages && mode === "background") {
       return;
     }
-    const loadExpenses = async () =>
-      await Promise.all(
-        expenseQueries.map(
-          async (options) => await ensureRouteQueryData(queryClient, options),
+    const loadExpenses = async (grant: BillingReadGrant) =>
+      await Promise.all([
+        ensureRouteQueryData(
+          queryClient,
+          draftMatterExpensesOptions({ grant, workspaceId }),
         ),
-      );
+        ensureRouteQueryData(
+          queryClient,
+          approvedMatterExpensesOptions({ grant, workspaceId }),
+        ),
+      ]);
     const load = async () => {
       if (opensApprovals) {
         await Promise.all([
           ensureRouteQueryData(queryClient, submitted),
           ensureRouteQueryData(queryClient, approved),
-          loadExpenses(),
+          expensesGrant === null ? undefined : loadExpenses(expensesGrant),
         ]);
         return;
       }
       if (opensLeadExpenses) {
-        await loadExpenses();
+        await loadExpenses(expensesGrant);
         return;
       }
       await Promise.all([

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -31,6 +31,7 @@ import {
   parseSecondRun,
   uncoveredDomains,
 } from "./core-journeys";
+import { LOCAL_RUN_SUITE, ownSuiteResult } from "./core-journeys-own-suites";
 import {
   attemptsOfParts,
   type JourneyPart,
@@ -49,6 +50,11 @@ const workflow = readFileSync(
   "utf-8",
 );
 
+const passedSuite = {
+  name: LOCAL_RUN_SUITE,
+  passed: true,
+  detail: "passed",
+};
 const onePart: JourneyPart[] = [{ part: 1, attempt: 1, report: "present" }];
 
 type FixtureRun = Parameters<typeof workflowVerdicts>[0][number];
@@ -203,6 +209,7 @@ const judge = (attempts: readonly Attempt[]) => {
           ? { status: "missing" }
           : { status: "read", value: { suites: secondSuites } },
       ),
+      ownSuites: [passedSuite],
       writes,
     });
   } finally {
@@ -246,6 +253,96 @@ test("a journey that passed without its evidence fails the night", () => {
   expect(unproven.headline).toBe(`Failed: ${nameOf(broken)}`);
 });
 
+describe("a suite with its own workflow", () => {
+  const commit = "night-commit";
+  const run = (number: number, change = {}) => ({
+    run_number: number,
+    event: "push",
+    head_branch: "main",
+    head_sha: commit,
+    status: "completed",
+    conclusion: "success",
+    html_url: `run-${String(number)}`,
+    ...change,
+  });
+  const resultOf = (runs: unknown) =>
+    ownSuiteResult({ name: LOCAL_RUN_SUITE, runs, commit });
+  const failed = { conclusion: "failure" };
+  const older = { head_sha: "older-commit" };
+
+  test.each([
+    ["the commit's own run", [run(1)], true, "passed (run-1)"],
+    ["the newest in any order", [run(1), run(2, failed)], false, "run-2"],
+    ["the newest after a failure", [run(2), run(1, failed)], true, "run-2"],
+    [
+      "a timed out run",
+      [run(1, { conclusion: "timed_out" })],
+      false,
+      "timed_out (run-1)",
+    ],
+    [
+      "no earlier commit after a cancelled run",
+      [run(2, { conclusion: "cancelled" }), run(1, older)],
+      false,
+      "unknown, cancelled (run-2)",
+    ],
+    [
+      "no earlier commit after a skipped run",
+      [run(2, { conclusion: "skipped" }), run(1, older)],
+      false,
+      "unknown, skipped (run-2)",
+    ],
+    [
+      "no earlier commit while the run goes on",
+      [run(2, { status: "in_progress", conclusion: null }), run(1, older)],
+      false,
+      "unknown, in_progress (run-2)",
+    ],
+    [
+      "no earlier commit when none started",
+      [run(1, older)],
+      false,
+      "unknown, no run",
+    ],
+    [
+      "main's own pushes only",
+      [run(2, { event: "pull_request" }), run(1, { head_branch: "topic" })],
+      false,
+      "unknown, no run",
+    ],
+    ["no run at all", [], false, "unknown, no run"],
+  ] as const)("counts %s", (_label, runs, passed, detail) => {
+    const result = resultOf({ workflow_runs: runs });
+    expect(result.passed).toBe(passed);
+    expect(result.detail).toContain(detail);
+  });
+
+  test("an unreadable list fails", () => {
+    for (const runs of [undefined, {}, { workflow_runs: [{}] }]) {
+      expect(resultOf(runs)).toMatchObject({
+        passed: false,
+        detail: "unknown, its runs could not be read",
+      });
+    }
+  });
+
+  test("a failed suite fails a night whose journeys all passed", () => {
+    const report = journeyReport({
+      firstRun: parseFirstRun({
+        status: "passed",
+        verdicts: workflowVerdicts([...partRuns(1), ...partRuns(2)]),
+        unregistered: [],
+      }),
+      parts: onePart,
+      secondRun: parseSecondRun({ status: "missing" }),
+      ownSuites: [resultOf({ workflow_runs: [run(1, failed)] })],
+      writes,
+    });
+    expect(report.passed).toBe(false);
+    expect(report.headline).toBe("Local run suite: failure (run-1)");
+  });
+});
+
 test("a second run names a journey flaky and never makes the night green", () => {
   const first = partRuns(1, bothFailed);
   const one = judge([
@@ -282,6 +379,7 @@ test("a second run that cannot be read costs only the flaky label", () => {
       firstRun,
       parts: onePart,
       secondRun,
+      ownSuites: [passedSuite],
       writes,
     });
     expect(report.passed).toBe(false);
@@ -344,6 +442,7 @@ const reportOf = (value: unknown) =>
     firstRun: parseFirstRun(value),
     parts: onePart,
     secondRun: { status: "none" },
+    ownSuites: [passedSuite],
     writes,
   });
 
@@ -508,7 +607,10 @@ test("only the first runs' reports are required for the verdict", () => {
             ...process.env,
             ...env,
             CORE_VERDICT_FILE: path.join(directory, "verdict.json"),
+            GITHUB_REF: "refs/heads/main",
+            GITHUB_SHA: "commit",
             GITHUB_WORKSPACE: directory,
+            LOCAL_RUNS_FILE: path.join(directory, "local-runs.json"),
             SECOND_RUN_FILE: file,
           },
         },

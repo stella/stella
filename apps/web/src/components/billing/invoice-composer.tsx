@@ -66,7 +66,7 @@ import {
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";

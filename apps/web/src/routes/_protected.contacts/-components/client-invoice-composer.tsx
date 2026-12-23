@@ -32,7 +32,7 @@ import { billableCurrencies } from "@/components/billing/invoice-composer.logic"
 import { ContactReadError } from "@/components/contact-read-error";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { detached } from "@/lib/detached";
-import type { InvoicePrefillGrant } from "@/lib/permissions/permission-grant";
+import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { clientInvoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
 
 type ClientInvoiceComposerProps = {

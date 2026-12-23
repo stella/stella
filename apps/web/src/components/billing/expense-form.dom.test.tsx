@@ -33,7 +33,7 @@ const { ExpenseForm } = await import("./expense-form");
 const { useCreateExpense } =
   await import("@/lib/workspaces/mutations/expenses");
 const { ownerGrant } =
-  await import("@/lib/permissions/permission-grant.test-fixtures");
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { expensesOptions } = await import("@/lib/workspaces/queries/expenses");
 const WORKSPACE_ID = "0199a3c4-5b6d-7e8f-9a0b-000000009098";
 const SUBMIT_LABEL = "Record expense";

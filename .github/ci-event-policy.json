@@ -46,6 +46,7 @@
     "nightly-test.yml/web-build-profile": "main",
     "nightly-test.yml/marketing-screenshots": "main",
     "nightly-test.yml/postgres-suites": "main",
+    "nightly-test.yml/matter-search-scale": "main",
     "nightly-test.yml/valkey-suites": "main",
     "nightly-test.yml/smoke-suite": "main",
     "nightly-test.yml/migration-exact-base-upgrade": "main",

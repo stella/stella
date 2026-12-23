@@ -52,8 +52,8 @@ import {
   inboxKeys,
   inboxSignalOptions,
 } from "@/lib/inbox/queries";
-import { INVOICE_PREFILL_PERMISSION } from "@/lib/permissions/permission-grant";
-import { ownerGrant } from "@/lib/permissions/permission-grant.test-fixtures";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
+import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
 import {
   agentSkillsQueryRoot,
   catalogueQueryRoot,

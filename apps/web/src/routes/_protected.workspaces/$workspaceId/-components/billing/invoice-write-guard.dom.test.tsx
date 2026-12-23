@@ -21,7 +21,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { ownerGrant } =
-  await import("@/lib/permissions/permission-grant.test-fixtures");
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { AdvanceDeductionDialog } = await import("./advance-deduction-dialog");
 const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
 const { RecordPaymentDialog } = await import("./invoice-payments");

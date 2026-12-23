@@ -8,7 +8,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import type {
   BillingReadGrant,
   RateCardReadGrant,
-} from "@/lib/permissions/permission-grant";
+} from "@/lib/organization/permissions/permission-grant";
 import { ratesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";

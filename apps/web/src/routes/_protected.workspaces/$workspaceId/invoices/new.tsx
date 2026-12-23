@@ -5,7 +5,7 @@ import {
   ensurePermissionGrant,
 } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
-import { INVOICE_PREFILL_PERMISSION } from "@/lib/permissions/permission-grant";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { invoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
 import { prefetchPendingApprovals } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/new-invoice-loader";

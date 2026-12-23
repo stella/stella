@@ -11,7 +11,7 @@ import {
   ensureMemberPermission,
   ensurePermissionGrant,
 } from "@/lib/auth-queries";
-import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { queryView } from "@/lib/query-view.logic";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";

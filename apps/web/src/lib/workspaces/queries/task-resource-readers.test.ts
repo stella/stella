@@ -10,7 +10,7 @@ import { REALTIME_EVENT_TYPE, RESOURCE_TYPE } from "@stll/api-contract";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { ownerGrant } from "@/lib/permissions/permission-grant.test-fixtures";
+import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
 import {
   getWorkspaceRealtimeQueryActions,
   resourceMutation,

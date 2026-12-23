@@ -3,7 +3,10 @@ import { type ReactNode, Suspense, useState } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
+import {
+  BILLING_MATTER_READ_PERMISSION,
+  RATE_CARD_READ_PERMISSION,
+} from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -34,9 +37,7 @@ const { billingCodesOptions } =
 const { rateTablesOptions, resolvedRateOptions } =
   await import("@/lib/workspaces/queries/rates");
 const { ownerGrant } =
-  await import("@/lib/permissions/permission-grant.test-fixtures");
-const { RATE_CARD_READ_PERMISSION } =
-  await import("@/lib/permissions/permission-grant");
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { activeMemberOptions, roleOptions } = await import("@/lib/auth-queries");
 const { BillingCodesDialog } =
   await import("@/components/billing/billing-codes-dialog");

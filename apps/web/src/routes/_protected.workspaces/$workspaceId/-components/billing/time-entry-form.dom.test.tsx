@@ -28,7 +28,7 @@ const { billingCodesOptions } =
   await import("@/lib/workspaces/queries/billing-codes");
 const { resolvedRateOptions } = await import("@/lib/workspaces/queries/rates");
 const { ownerGrant } =
-  await import("@/lib/permissions/permission-grant.test-fixtures");
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { roleOptions, activeMemberOptions } = await import("@/lib/auth-queries");
 const { detached } = await import("@/lib/detached");
 const { toSafeId } = await import("@/lib/safe-id");

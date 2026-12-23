@@ -2139,7 +2139,7 @@ jobs:
           bun build packages/agent-engine/scripts/mcp-canary-server.ts \
             --target=node \
             --outfile="$RUNNER_TEMP/mcp-canary-server.mjs"
-          docker run --detach \
+          docker run --pull=never --detach \
             --name "$NETWORK_CANARY_CONTAINER" \
             --network "$AGENT_ENGINE_DOCKER_NETWORK" \
             --network-alias stella-agent-network-canary \
@@ -4530,7 +4530,7 @@ jobs:
           STELLA_RUN_CORPUS_ENGINE_TESTS: "true"
           # The service image this job already pulled, for suites whose
           # engine keeps its metastore in Postgres.
-          STELLA_CORPUS_METASTORE_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
+          STELLA_CORPUS_METASTORE_IMAGE: ${{ steps.test-services.outputs.postgres_image }}
         run: bun scripts/run-corpus-engine-suites.ts
 
       - name: Corpus engine diagnostics and cleanup

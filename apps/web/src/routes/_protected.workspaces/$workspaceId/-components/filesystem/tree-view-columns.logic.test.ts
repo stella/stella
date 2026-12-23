@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
 
 import {
   buildGridTemplate,
@@ -15,35 +18,101 @@ const REM_PX = 16;
 /** The grid's column gap (`gap-x-4`) and inline padding (`px-2`). */
 const COLUMN_GAP_PX = 16;
 const ROW_PADDING_PX = 16;
+/** The Name column's floor before the list scrolls, and its preferred width. */
+const NAME_FLOOR_PX = 160;
+const NAME_PREFERRED_PX = 320;
 
-const lengthPx = (length: string): number => {
-  const match = /^(\d+(?:\.\d+)?)(px|rem)$/u.exec(length.trim());
+/** A CSS length of the template in px, for a list `listWidth` px wide. */
+const lengthPx = (length: string, listWidth: number): number => {
+  const clamped =
+    /^clamp\((\S+), calc\(100cqi - (\S+) - (\S+)\), (\S+)\)$/u.exec(length);
+  if (clamped !== null) {
+    const [, floor = "", columns = "", spacing = "", preferred = ""] = clamped;
+    return Math.max(
+      lengthPx(floor, listWidth),
+      Math.min(
+        listWidth - lengthPx(columns, listWidth) - lengthPx(spacing, listWidth),
+        lengthPx(preferred, listWidth),
+      ),
+    );
+  }
+  const match = /^(\d+(?:\.\d+)?)(px|rem)$/u.exec(length);
   if (match === null) {
-    throw new Error(`not a fixed length: ${length}`);
+    throw new Error(`not a length this test resolves: ${length}`);
   }
   const value = Number(match[1]);
   return match[2] === "rem" ? value * REM_PX : value;
 };
 
-/** Tracks as their narrowest and widest, in px; `null` grows without end. */
-const tracksOf = (template: string) =>
-  [...template.matchAll(/minmax\(([^,]+),([^)]+)\)|(\S+)/gu)].map((match) => {
-    const [, min, max, fixed] = match;
-    if (fixed !== undefined) {
-      return { narrowest: lengthPx(fixed), widest: lengthPx(fixed) };
+/** Splits at `separator` outside parentheses. */
+const splitOutsideParentheses = (value: string, separator: string) => {
+  const parts: string[] = [];
+  let depth = 0;
+  let part = "";
+  for (const character of value) {
+    depth += Number(character === "(") - Number(character === ")");
+    if (character === separator && depth === 0) {
+      parts.push(part.trim());
+      part = "";
+    } else {
+      part += character;
     }
+  }
+  return [...parts, part.trim()];
+};
+
+/** Tracks as their narrowest and widest, in px; `null` grows without end. */
+const tracksOf = (template: string, listWidth: number) =>
+  splitOutsideParentheses(template, " ").map((track) => {
+    if (!track.startsWith("minmax(")) {
+      const width = lengthPx(track, listWidth);
+      return { narrowest: width, widest: width };
+    }
+    const [min = "", max = ""] = splitOutsideParentheses(
+      track.slice("minmax(".length, -1),
+      ",",
+    );
     return {
-      narrowest: lengthPx(min ?? ""),
-      widest: max?.trim().endsWith("fr") ? null : lengthPx(max ?? ""),
+      narrowest: lengthPx(min, listWidth),
+      widest: max.endsWith("fr") ? null : lengthPx(max, listWidth),
     };
   });
 
-const narrowest = (template: string) => {
-  const tracks = tracksOf(template);
+const narrowest = (template: string, listWidth: number) => {
+  const tracks = tracksOf(template, listWidth);
   return (
     tracks.reduce((sum, track) => sum + track.narrowest, 0) +
     COLUMN_GAP_PX * (tracks.length - 1) +
     ROW_PADDING_PX
+  );
+};
+
+/**
+ * The widths a grid gives its tracks: every track starts at its narrowest,
+ * the ones with a fixed widest share what is left until they reach it, and
+ * only then does the flexible one take the rest.
+ */
+const resolvedWidths = (template: string, listWidth: number) => {
+  const tracks = tracksOf(template, listWidth);
+  const widths = tracks.map((track) => track.narrowest);
+  let free = listWidth - narrowest(template, listWidth);
+  let growing = tracks.flatMap(({ narrowest: from, widest }, index) =>
+    widest !== null && widest > from ? [{ index, widest }] : [],
+  );
+  while (free > 0.001 && growing.length > 0) {
+    const share = free / growing.length;
+    for (const { index, widest } of growing) {
+      const width = widths[index] ?? 0;
+      const grown = Math.min(share, widest - width);
+      widths[index] = width + grown;
+      free -= grown;
+    }
+    growing = growing.filter(
+      ({ index, widest }) => widest - (widths[index] ?? 0) > 0.001,
+    );
+  }
+  return widths.map((width, index) =>
+    tracks[index]?.widest === null ? width + Math.max(0, free) : width,
   );
 };
 
@@ -59,11 +128,11 @@ describe("buildGridTemplate", () => {
     // 512px leaves the list about 512px. Every column nobody sized yields
     // down to its minimum before the tree scrolls.
     const template = buildGridTemplate(METADATA_COLUMNS, {});
-    expect(narrowest(template)).toBeLessThanOrEqual(512);
+    expect(narrowest(template, 512)).toBeLessThanOrEqual(512);
   });
 
   test("a column nobody sized yields between the minimum and its default width", () => {
-    const tracks = tracksOf(buildGridTemplate(METADATA_COLUMNS, {}));
+    const tracks = tracksOf(buildGridTemplate(METADATA_COLUMNS, {}), 1024);
     for (const track of tracks.slice(1, -1)) {
       expect(track).toEqual({
         narrowest: MIN_COLUMN_WIDTH_PX,
@@ -81,11 +150,52 @@ describe("buildGridTemplate", () => {
         [NAME_COL_ID]: nameWidth,
         [FILESYSTEM_UPDATED_AT_ID]: updatedWidth,
       }),
+      1024,
     );
     expect(tracks.at(0)).toEqual({ narrowest: nameWidth, widest: nameWidth });
     expect(tracks.at(2)).toEqual({
       narrowest: updatedWidth,
       widest: updatedWidth,
     });
+  });
+
+  test("the other columns yield to their minimum before the Name column does", () => {
+    assertProperty(
+      "the other columns yield to their minimum before the Name column does",
+      fc.property(
+        fc.array(fc.option(fc.integer({ min: 80, max: 400 })), {
+          maxLength: 8,
+        }),
+        fc.integer({ min: 240, max: 2400 }),
+        (storedWidths, listWidth) => {
+          const columns = storedWidths.map((_, index) => ({
+            id: `column-${String(index)}`,
+          }));
+          const stored = Object.fromEntries(
+            storedWidths.flatMap((width, index) =>
+              width === null ? [] : [[`column-${String(index)}`, width]],
+            ),
+          );
+          const template = buildGridTemplate(columns, stored);
+          const [name = 0, ...others] = resolvedWidths(template, listWidth);
+          const unsized = others
+            .slice(0, -1)
+            .filter((_, index) => storedWidths[index] === null);
+          const widestUnsized = Math.max(0, ...unsized);
+
+          expect(name).toBeGreaterThanOrEqual(
+            Math.max(NAME_FLOOR_PX, widestUnsized),
+          );
+          if (widestUnsized > MIN_COLUMN_WIDTH_PX + 0.01) {
+            expect(name).toBeGreaterThanOrEqual(NAME_PREFERRED_PX);
+          }
+          // Asking for the preferred width never makes the list scroll: it
+          // does only when even the floor leaves no room.
+          if (narrowest(template, listWidth) > listWidth) {
+            expect(name).toBe(NAME_FLOOR_PX);
+          }
+        },
+      ),
+    );
   });
 });

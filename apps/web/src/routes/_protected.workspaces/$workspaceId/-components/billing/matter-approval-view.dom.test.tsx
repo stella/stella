@@ -310,9 +310,9 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { rootKeys } = await import("@/lib/auth-queries");
 const { ownerGrant } =
-  await import("@/lib/permissions/permission-grant.test-fixtures");
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { INVOICE_PREFILL_PERMISSION } =
-  await import("@/lib/permissions/permission-grant");
+  await import("@/lib/organization/permissions/permission-grant");
 const { invoicePrefillOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { timeEntriesOptions } =

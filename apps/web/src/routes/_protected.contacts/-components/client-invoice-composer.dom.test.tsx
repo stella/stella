@@ -239,9 +239,9 @@ globalThis.fetch = Object.assign(
 );
 
 const { ownerGrant } =
-  await import("@/lib/permissions/permission-grant.test-fixtures");
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { INVOICE_PREFILL_PERMISSION } =
-  await import("@/lib/permissions/permission-grant");
+  await import("@/lib/organization/permissions/permission-grant");
 const { ClientInvoiceComposer } = await import("./client-invoice-composer");
 
 const clients: InstanceType<typeof QueryClient>[] = [];

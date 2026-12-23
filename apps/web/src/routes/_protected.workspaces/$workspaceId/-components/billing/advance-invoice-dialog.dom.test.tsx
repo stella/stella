@@ -22,9 +22,9 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { invoicesInfiniteOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { ownerGrant } =
-  await import("@/lib/permissions/permission-grant.test-fixtures");
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { INVOICE_PREFILL_PERMISSION } =
-  await import("@/lib/permissions/permission-grant");
+  await import("@/lib/organization/permissions/permission-grant");
 const { AdvanceInvoiceDialog } = await import("./advance-invoice-dialog");
 
 const PREFILL_GRANT = ownerGrant(INVOICE_PREFILL_PERMISSION);

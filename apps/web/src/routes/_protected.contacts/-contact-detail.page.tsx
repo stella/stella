@@ -23,7 +23,7 @@ import { useDeleteContact } from "@/lib/contacts/mutations";
 import { contactOptions, contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
 import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { INVOICE_PREFILL_PERMISSION } from "@/lib/permissions/permission-grant";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import { ContactCommunicationEditor } from "@/routes/_protected.contacts/-components/contact-communication-editor";

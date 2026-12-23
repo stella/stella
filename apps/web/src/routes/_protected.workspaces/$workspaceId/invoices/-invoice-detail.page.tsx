@@ -49,7 +49,6 @@ import {
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { DatePickerPopover } from "@/components/date-picker-popover";
-import { PermissionGate } from "@/components/permission-gate";
 import {
   CorrectedInvoiceLink,
   InvoiceRemovalAction,
@@ -73,7 +72,7 @@ import {
 } from "@/lib/organization/feature-access/access";
 import type { FeatureAdmission } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
-import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import {
   schemaFormOptions,
@@ -115,6 +114,7 @@ import {
   InvoiceDocumentTypeBadge,
   InvoiceStatusBadge,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import {
   InfoCell,

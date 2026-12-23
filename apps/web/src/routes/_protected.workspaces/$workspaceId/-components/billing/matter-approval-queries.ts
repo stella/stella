@@ -1,6 +1,6 @@
 import { BILLING_STATUS } from "@stll/api-contract";
 
-import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { expensesOptions } from "@/lib/workspaces/queries/expenses";
 import { timeEntriesOptions } from "@/lib/workspaces/queries/time-entries";
 

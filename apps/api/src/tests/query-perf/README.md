@@ -91,6 +91,21 @@ it before closing the connection.
   transaction's counters), and is measured on its own copy of the seeded
   fixture.
 
+- Matter search scorecard (`global-search-score.test.ts`): the hits, counts,
+  facets and previews an owner, a member and an external user get, measured
+  as whole calls under row security. `global-search-cases.ts` generates the
+  calls: every surface with every kind of query, then every pair of values a
+  caller can combine. The office (`global-search-seed.ts`) starts with 200
+  matters and 10,000 documents and grows one way at a time: documents nobody
+  here may open, open matters, then open documents. Each call's pages, rows
+  and statements may not rise above the committed baseline, and may grow
+  between two sizes only by a fixed ratio (`judgeScoreGrowth`), whatever they
+  cost at either. A growth over its limit is recorded with its owner and may
+  only shrink. What nobody may open must change no hit, count or order.
+  The run up to 100,000 open documents needs `GLOBAL_SEARCH_SCORE_FULL=true`;
+  without it the last step is left out, and the nightly test runs it. `GLOBAL_SEARCH_SCORE_OUTPUT` names a
+  directory for the measured numbers, with the time of each call beside them.
+
 The corpus fixture uses 60,000-row generations and a 120,000-row twin (a 2x
 scale factor); equal reads at both sizes establish the bound independently of
 the total corpus size. The 10-second per-statement execution guard is below

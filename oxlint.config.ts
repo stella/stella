@@ -1382,7 +1382,7 @@ const workspaceUiUseIntlFormattingImport = {
 // A `PermissionGrant` proves the signed-in member's own standing, so only the
 // modules that read that standing may issue one.
 const webPermissionGrantIssuerImport = {
-  name: "@/lib/permissions/permission-grant",
+  name: "@/lib/organization/permissions/permission-grant",
   importNames: ["permissionGrantFor"],
   message:
     "Take the grant from PermissionGate or usePermissionGrant in a component, or from ensurePermissionGrant in a loader.",
@@ -6231,7 +6231,7 @@ const config = {
       files: [
         "apps/web/src/hooks/use-permission-grant.ts",
         "apps/web/src/lib/auth-queries.ts",
-        "apps/web/src/lib/permissions/permission-grant.test-fixtures.ts",
+        "apps/web/src/lib/organization/permissions/permission-grant.test-fixtures.ts",
       ],
       rules: {
         "no-restricted-imports": [

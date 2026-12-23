@@ -23,7 +23,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { ownerGrant } =
-  await import("@/lib/permissions/permission-grant.test-fixtures");
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { MonthlyReportDialog } = await import("./monthly-report-dialog");
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(async () => {

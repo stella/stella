@@ -23,6 +23,7 @@ import {
   localeInputText,
   parseLocaleMinorUnits,
 } from "@stll/money";
+import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
@@ -79,9 +80,8 @@ import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit"
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { localISODate } from "@/lib/local-iso-date";
 import { roleTranslationKeys } from "@/lib/organization/consts";
+import type { RateCardReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { organizationOptions } from "@/lib/organization/queries";
-import { RATE_CARD_READ_PERMISSION } from "@/lib/permissions/permission-grant";
-import type { RateCardReadGrant } from "@/lib/permissions/permission-grant";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import {

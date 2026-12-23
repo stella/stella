@@ -19,7 +19,7 @@ import {
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 import { useUpdateExpense } from "@/lib/workspaces/mutations/expenses";
 import type { expensesOptions } from "@/lib/workspaces/queries/expenses";

@@ -27,7 +27,7 @@ const { viewTemplatesOptions } =
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 const { ownerGrant } =
-  await import("@/lib/permissions/permission-grant.test-fixtures");
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { useComposerSubmit } =
   await import("@/components/billing/invoice-composer");
 const { TemplatePickerDialog } =

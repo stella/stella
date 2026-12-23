@@ -6,11 +6,11 @@ import { Button } from "@stll/ui/button";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { InvoiceComposer } from "@/components/billing/invoice-composer";
-import { PermissionGate } from "@/components/permission-gate";
-import { INVOICE_PREFILL_PERMISSION } from "@/lib/permissions/permission-grant";
-import type { InvoicePrefillGrant } from "@/lib/permissions/permission-grant";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
+import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { invoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
 import { usePendingApprovalCount } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/new-invoice-loader";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import { NewInvoiceBackIcon, NewInvoiceShell } from "./-new.pending";
 

@@ -32,10 +32,14 @@ test("lists the money reads a plain member is refused, with their rights", () =>
 test("refuses a right the role grants do not know", () => {
   expect(() =>
     grantedReads([route("GET", "/v1/x", { money: ["see"] })]),
-  ).toThrow("unknown resource money");
+  ).toThrow(
+    '/v1/x asks for rights the role grants do not know: {"money":["see"]}',
+  );
   expect(() =>
     grantedReads([route("GET", "/v1/x", { billing: ["see"] })]),
-  ).toThrow("unknown right billing:see");
+  ).toThrow(
+    '/v1/x asks for rights the role grants do not know: {"billing":["see"]}',
+  );
 });
 
 test("prints a read beside the reads below it", () => {

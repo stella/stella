@@ -5,7 +5,7 @@ import { panic } from "better-result";
 import type { PermissionInput } from "@stll/permissions";
 
 import { usePageGrant } from "@/hooks/use-permission-grant";
-import type { PermissionGrant } from "@/lib/permissions/permission-grant";
+import type { PermissionGrant } from "@/lib/organization/permissions/permission-grant";
 
 type PermissionGateProps<P> = {
   permissions: P;

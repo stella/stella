@@ -35,6 +35,12 @@ export const BILLING_MATTER_READ_PERMISSION = {
   workspace: ["read"],
 } satisfies PermissionInput;
 
+/** Reading a rate card shows money, so it needs the matter read grant too. */
+export const RATE_CARD_READ_PERMISSION = {
+  rate: ["read"],
+  ...BILLING_MATTER_READ_PERMISSION,
+} satisfies PermissionInput;
+
 export const ac = createAccessControl(statements);
 
 /**

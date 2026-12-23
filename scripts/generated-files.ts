@@ -1371,7 +1371,9 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "granted-read-routes",
     outputKind: "committed",
-    outputs: ["apps/web/src/lib/permissions/granted-read-routes.gen.ts"],
+    outputs: [
+      "apps/web/src/lib/organization/permissions/granted-read-routes.gen.ts",
+    ],
     inputs: [
       "apps/api/package.json",
       "apps/api/src/**",

@@ -10,7 +10,6 @@ import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ChevronLeftIcon, ChevronRightIcon } from "@stll/ui/icons";
 
 import { WeekNavigatorFrame } from "@/components/billing/week-navigator.pending";
-import { PermissionGate } from "@/components/permission-gate";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import {
   CALENDAR_DATE_FORMAT,
@@ -18,6 +17,7 @@ import {
 } from "@/lib/relative-time";
 import { getExpensesWeekRange } from "@/lib/workspaces/queries/expenses";
 import { ExpenseListView } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/expense-list-view";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import { ExpenseListSkeleton, ExpensesShell } from "./-expenses.pending";
 

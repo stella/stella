@@ -7,7 +7,7 @@ import { useTranslations } from "use-intl";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
-import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
 import {

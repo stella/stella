@@ -7,8 +7,8 @@ import {
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { contactsKeys } from "@/lib/contacts/queries";
+import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
 import { sellerProfilesKeys } from "@/lib/organization/seller-profiles";
-import { ownerGrant } from "@/lib/permissions/permission-grant.test-fixtures";
 import { billingCodesOptions } from "@/lib/workspaces/queries/billing-codes";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";

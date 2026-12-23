@@ -526,9 +526,15 @@ const loopbackBinding = (binding: string, what: string) => {
   return binding;
 };
 
+/** In CI, images are pre-pulled; locally a developer run may pull. */
+export const corpusDockerPullPolicy = (
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): "never" | "missing" => (environment["CI"] === "true" ? "never" : "missing");
+
 type StartCorpusMetastoreOptions = {
   apiRoot: string;
   metastoreImage: string;
+  pullPolicy: "never" | "missing";
   signal: AbortSignal;
   suite: CorpusEngineSuite;
   run: (options: CommandOptions) => Promise<string>;
@@ -552,6 +558,7 @@ type EngineTestEnvironment = {
 const startCorpusMetastore = async ({
   apiRoot,
   metastoreImage,
+  pullPolicy,
   signal,
   suite,
   run,
@@ -584,6 +591,8 @@ const startCorpusMetastore = async ({
       await command([
         "docker",
         "run",
+        "--pull",
+        pullPolicy,
         "--detach",
         "--name",
         dockerContainerName(engine.metastoreContainerName),
@@ -639,12 +648,15 @@ const startCorpusMetastore = async ({
 const corpusEngineNodeCommand = (
   { containerName, engine }: CorpusEngineSuite,
   image: string,
+  pullPolicy: "never" | "missing",
 ): string[] => {
   switch (engine.type) {
     case CORPUS_ENGINE_METASTORE.file:
       return [
         "docker",
         "run",
+        "--pull",
+        pullPolicy,
         "--detach",
         "--name",
         dockerContainerName(containerName),
@@ -661,6 +673,8 @@ const corpusEngineNodeCommand = (
         ? [
             "docker",
             "run",
+            "--pull",
+            pullPolicy,
             "--detach",
             "--name",
             dockerContainerName(containerName),
@@ -676,6 +690,8 @@ const corpusEngineNodeCommand = (
         : [
             "docker",
             "run",
+            "--pull",
+            pullPolicy,
             "--detach",
             "--name",
             dockerContainerName(containerName),
@@ -732,6 +748,7 @@ type ExecuteCorpusSuiteOptions = {
   images: Record<CorpusEngineBuild, string>;
   /** Postgres image for a suite whose engine keeps its metastore there. */
   metastoreImage: string;
+  pullPolicy?: "never" | "missing";
   signal: AbortSignal;
   suite: CorpusEngineSuite;
   run?: (options: CommandOptions) => Promise<string>;
@@ -741,6 +758,7 @@ type RunCorpusSuiteStageOptions = {
   apiRoot: string;
   build: CorpusEngineBuild;
   image: string;
+  pullPolicy: "never" | "missing";
   stage: number;
   signal: AbortSignal;
   suite: CorpusEngineSuite;
@@ -779,6 +797,7 @@ const runCorpusSuiteStage = async ({
   apiRoot,
   build,
   image,
+  pullPolicy,
   stage,
   signal,
   suite,
@@ -788,7 +807,7 @@ const runCorpusSuiteStage = async ({
 }: RunCorpusSuiteStageOptions): Promise<void> => {
   const command = async (args: string[]) =>
     await run({ command: args, cwd: apiRoot, signal });
-  await command(corpusEngineNodeCommand(suite, image));
+  await command(corpusEngineNodeCommand(suite, image, pullPolicy));
   const binding = loopbackBinding(
     await command(["docker", "port", suite.containerName, "7280/tcp"]),
     "corpus engine",
@@ -863,6 +882,7 @@ export const executeCorpusSuite = async ({
   apiRoot,
   images,
   metastoreImage,
+  pullPolicy = corpusDockerPullPolicy(),
   signal,
   suite,
   run = runCommand,
@@ -876,6 +896,7 @@ export const executeCorpusSuite = async ({
     const engineEnvironment = await startCorpusMetastore({
       apiRoot,
       metastoreImage,
+      pullPolicy,
       signal,
       suite,
       run,
@@ -894,6 +915,7 @@ export const executeCorpusSuite = async ({
         apiRoot,
         build,
         image: images[build],
+        pullPolicy,
         stage,
         signal,
         suite,

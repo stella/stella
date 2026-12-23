@@ -5,7 +5,7 @@ import type {
   RateTableScope,
 } from "@stll/api-contract/billing";
 
-import type { RateCardReadGrant } from "@/lib/permissions/permission-grant";
+import type { RateCardReadGrant } from "@/lib/organization/permissions/permission-grant";
 
 export const RATE_OWNER_SCOPE = {
   MATTER: "matter",

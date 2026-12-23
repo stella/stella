@@ -4,8 +4,8 @@ import type { OrganizationRoleName } from "@stll/auth-model";
 import type { PermissionInput } from "@stll/permissions";
 
 import { useMemberStanding } from "@/hooks/use-permissions";
-import { permissionGrantFor } from "@/lib/permissions/permission-grant";
-import type { PermissionGrant } from "@/lib/permissions/permission-grant";
+import { permissionGrantFor } from "@/lib/organization/permissions/permission-grant";
+import type { PermissionGrant } from "@/lib/organization/permissions/permission-grant";
 
 export type PermissionGrantState<P> =
   | { type: "pending" }

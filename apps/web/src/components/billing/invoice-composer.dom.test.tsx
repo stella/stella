@@ -27,7 +27,7 @@ const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { toSafeId } = await import("@/lib/safe-id");
 const { ownerGrant } =
-  await import("@/lib/permissions/permission-grant.test-fixtures");
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 

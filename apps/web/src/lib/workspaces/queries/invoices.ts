@@ -8,7 +8,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import type {
   BillingReadGrant,
   InvoicePrefillGrant,
-} from "@/lib/permissions/permission-grant";
+} from "@/lib/organization/permissions/permission-grant";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import {
   allInvoicesQueryRoot,
@@ -88,15 +88,17 @@ type InvoiceByIdOptions = {
 
 export const invoiceByIdOptions = (
   grant: BillingReadGrant,
-  { workspaceId, invoiceId }: InvoiceByIdOptions,
+  invoice: InvoiceByIdOptions,
 ) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: invoicesKeys.byId(workspaceId, invoiceId),
+      queryKey: invoicesKeys.byId(invoice.workspaceId, invoice.invoiceId),
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
       queryFn: async ({ signal }) => {
         const response = await api
-          .invoices({ workspaceId })({ invoiceId })
+          .invoices({ workspaceId: invoice.workspaceId })({
+            invoiceId: invoice.invoiceId,
+          })
           .get({
             grant,
             fetch: { signal },
@@ -107,7 +109,7 @@ export const invoiceByIdOptions = (
     }),
     {
       resources: [RESOURCE_TYPE.INVOICE],
-      scope: { type: "workspace", workspaceId },
+      scope: { type: "workspace", workspaceId: invoice.workspaceId },
     },
   );
 

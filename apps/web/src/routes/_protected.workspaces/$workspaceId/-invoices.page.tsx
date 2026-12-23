@@ -30,11 +30,10 @@ import {
   INVOICE_DOCUMENT_TYPE_LABELS,
   type InvoiceDocumentType,
 } from "@/components/billing/invoice-document-type";
-import { PermissionGate } from "@/components/permission-gate";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { detached } from "@/lib/detached";
-import { INVOICE_PREFILL_PERMISSION } from "@/lib/permissions/permission-grant";
-import type { BillingReadGrant } from "@/lib/permissions/permission-grant";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import {
   INVOICES_PAGE_SIZE,
   invoicesInfiniteOptions,
@@ -46,6 +45,7 @@ import {
   InvoiceDocumentTypeBadge,
   InvoiceStatusBadge,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import {
   INVOICE_COLUMNS,

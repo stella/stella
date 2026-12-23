@@ -3,7 +3,10 @@ import {
   BILLING_MATTER_READ_PERMISSION,
   memberHasPermissions,
 } from "@stll/permissions";
-import type { PermissionInput } from "@stll/permissions";
+import type {
+  PermissionInput,
+  RATE_CARD_READ_PERMISSION,
+} from "@stll/permissions";
 
 const PERMISSION_GRANT: unique symbol = Symbol("permission-grant");
 
@@ -65,10 +68,6 @@ export type BillingReadGrant = PermissionGrant<
 >;
 
 /** Reading the organization's and clients' rate cards and the team's codes. */
-export const RATE_CARD_READ_PERMISSION = {
-  ...BILLING_MATTER_READ_PERMISSION,
-  rate: ["read"],
-} satisfies PermissionInput;
 export type RateCardReadGrant = PermissionGrant<
   typeof RATE_CARD_READ_PERMISSION
 >;

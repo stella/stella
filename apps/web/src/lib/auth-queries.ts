@@ -18,8 +18,8 @@ import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { STALE_TIME } from "@/lib/consts";
 import type { toAuthClientError } from "@/lib/errors/auth";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { permissionGrantFor } from "@/lib/permissions/permission-grant";
-import type { PermissionGrant } from "@/lib/permissions/permission-grant";
+import { permissionGrantFor } from "@/lib/organization/permissions/permission-grant";
+import type { PermissionGrant } from "@/lib/organization/permissions/permission-grant";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 

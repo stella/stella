@@ -14,6 +14,7 @@ import { RESOURCE_TYPE, resourceRef, toResourceName } from "@stll/api-contract";
 import { BILLING_CODE_MAX_LENGTH } from "@stll/api-contract/billing";
 import type { BillingCodeScope } from "@stll/api-contract/billing";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
@@ -48,7 +49,6 @@ import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
-import { RATE_CARD_READ_PERMISSION } from "@/lib/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import {
   requiredTrimmedStringSchema,

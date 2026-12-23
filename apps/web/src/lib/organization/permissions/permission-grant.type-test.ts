@@ -9,7 +9,7 @@ import type {
   InvoicePrefillGrant,
   PermissionGrant,
   RateCardReadGrant,
-} from "@/lib/permissions/permission-grant";
+} from "@/lib/organization/permissions/permission-grant";
 import type { ResolvedRateOptions } from "@/lib/workspaces/queries/rates";
 
 // A lookup without the proof is rejected.
