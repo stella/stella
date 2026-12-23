@@ -7,12 +7,28 @@ import record from "./brand-glass-images.json" with { type: "json" };
 
 const REPOSITORY = path.resolve(import.meta.dir, "..");
 
+/** The designer's pictures the glass was drawn from, for the press to load. */
+const ORIGINAL_ARTWORK = ["stella", "gradient"].join("-");
+
 /** An icon shades a shape or two; a drawing made of this many gradients is a
  *  backdrop of its own. */
 const BACKDROP_GRADIENTS = 4;
 
 test("every picture of the glass is rendered from the one drawing", async () => {
   expect(await readGlassRecord()).toEqual(record);
+});
+
+test("the original artwork is only offered on the press page", async () => {
+  const readers = trackedPaths(REPOSITORY).filter((file) =>
+    /\.(?:astro|css|html|sh|swift|tsx?)$/u.test(file),
+  );
+  const users = await Promise.all(
+    readers.map(async (file) => {
+      const source = await Bun.file(path.join(REPOSITORY, file)).text();
+      return source.includes(ORIGINAL_ARTWORK) ? [file] : [];
+    }),
+  );
+  expect(users.flat()).toEqual(["apps/landing/src/pages/press.astro"]);
 });
 
 test("no app keeps a drawing of the glass of its own", async () => {

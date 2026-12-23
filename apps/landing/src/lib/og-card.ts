@@ -6,6 +6,8 @@
 import { Resvg } from "@resvg/resvg-js";
 import { readFileSync } from "node:fs";
 
+import { flutedGlassSvg } from "@stll/ui/fluted-glass-artwork";
+
 import {
   CARD_FACES,
   type CardDirection,
@@ -76,7 +78,7 @@ const cardSvg = async ({
     )
     .join("\n  ");
 
-  const backgroundImage = await cardBackground();
+  const backgroundImage = cardBackground();
   return String.raw`<svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <style>
@@ -108,33 +110,21 @@ const cardSvg = async ({
 
 const WORDMARK_WIDTH = 236;
 
-let background: Promise<string> | undefined;
+let background: string | undefined;
 
 /**
- * The hero gradient, pre-scaled to card size once. Re-decoding the full-size
- * source per card dominated render time when every page started getting one.
+ * The brand's glass, drawn at card size once: its blur dominates a card's
+ * render time, and every page gets a card.
  */
-const cardBackground = async (): Promise<string> => {
-  background ??= (async () => {
-    Bun.Image.backend = "bun";
-    const source = await new Bun.Image(
-      readFileSync(
-        resolveLandingPath("public", "brand", "stella-gradient-1.webp"),
-      ),
-    )
-      .resize(WIDTH)
-      .png({ compressionLevel: 9 })
-      .toBase64();
-
-    return new Resvg(
-      String.raw`<svg width="${WIDTH}" height="${HEIGHT}" xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,${source}" x="0" y="0" width="${WIDTH}" height="${HEIGHT}" preserveAspectRatio="xMidYMid slice" /></svg>`,
-      { fitTo: { mode: "width", value: WIDTH } },
-    )
-      .render()
-      .asPng()
-      .toBase64();
-  })();
-  return await background;
+const cardBackground = (): string => {
+  background ??= new Resvg(
+    `<svg width="${WIDTH}" height="${HEIGHT}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white" />${flutedGlassSvg()}</svg>`,
+    { fitTo: { mode: "width", value: WIDTH } },
+  )
+    .render()
+    .asPng()
+    .toString("base64");
+  return background;
 };
 
 const logos = new Map<string, string>();

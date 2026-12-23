@@ -1,5 +1,5 @@
 // The pictures that show the brand's glass where no code can draw it: the
-// phone's bundled image and the installers' backgrounds.
+// phone's bundled image, the installers' backgrounds and the shared link card.
 //
 // `fluted-glass.shared.ts` is the only drawing of the glass. The record beside
 // this script says which drawing each picture was rendered from, and
@@ -25,16 +25,19 @@ const PHONE_IMAGE =
 /** A tall phone's shape at 2x; every device covers its screen with it. */
 const PHONE_SIZE = { height: 1688, width: 780 };
 
-const INSTALLER_SCRIPTS = [
-  "apps/desktop/dmg/render-background.sh",
-  "apps/desktop/nsis/render-images.sh",
-];
+/** The pictures whose layout an app owns, each drawn on the glass. */
+const RENDERERS = [
+  ["bash", "apps/desktop/dmg/render-background.sh"],
+  ["bash", "apps/desktop/nsis/render-images.sh"],
+  ["bun", "apps/landing/scripts/render-og-card.ts"],
+] as const;
 
 export const GLASS_IMAGES = [
   PHONE_IMAGE,
   "apps/desktop/dmg/background.png",
   "apps/desktop/dmg/background@2x.png",
   "apps/desktop/nsis/sidebar.bmp",
+  "apps/landing/public/images/og-card.png",
 ] as const;
 
 /** The drawing and the pictures as they are now. */
@@ -71,8 +74,8 @@ const write = async () => {
     ],
     flutedGlassSvg(),
   );
-  for (const script of INSTALLER_SCRIPTS) {
-    run(["bash", script]);
+  for (const renderer of RENDERERS) {
+    run(renderer);
   }
   writeFileSync(
     path.join(REPOSITORY, RECORD),
