@@ -263,7 +263,8 @@ test(
         .getByRole("button", { name: "Disconnect", exact: true })
         .click(ready);
       const confirmDialog = page.getByRole("dialog", {
-        name: new RegExp(fullClientName, "u"),
+        name: `Disconnect ${fullClientName}?`,
+        exact: true,
       });
       await expect(confirmDialog).toBeVisible(ready);
       await confirmDialog

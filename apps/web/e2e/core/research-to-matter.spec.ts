@@ -6,7 +6,10 @@ import { apiGet, apiWrite, E2E_API_ORIGIN } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
-import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import {
+  PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS,
+  PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+} from "../helpers/wait-budgets";
 import { createTestWorkspace } from "../helpers/workspace";
 import { CORE_WORKFLOW } from "./workflows";
 
@@ -147,15 +150,22 @@ test(
     // Return to the case-law table, add a research question column, and run AI cells.
     await page.goto(
       `/law/cases?country=cze&q=${encodeURIComponent(SEARCH_TERM)}`,
-      { waitUntil: "commit" },
+      { waitUntil: "load" },
     );
     await expect(targetRow).toBeVisible(ready);
-    await page
+    const newColumnButton = page
       .getByRole("button", { name: "New column", exact: true })
-      .first()
-      .click(ready);
-    const columnDialog = page.getByRole("dialog", { name: "Add columns" });
-    await expect(columnDialog).toBeVisible(ready);
+      .first();
+    const columnDialog = page.getByRole("dialog", {
+      name: "Add columns",
+      exact: true,
+    });
+    await expect(newColumnButton).toBeVisible(ready);
+    const hydrated = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS };
+    await expect(async () => {
+      await newColumnButton.click(hydrated);
+      await expect(columnDialog).toBeVisible(hydrated);
+    }).toPass(ready);
     await columnDialog.getByRole("textbox").first().fill(RESEARCH_QUESTION);
     await columnDialog
       .getByRole("button", { name: "Add columns", exact: true })
@@ -175,6 +185,7 @@ test(
       .click(ready);
     const confirmDialog = page.getByRole("alertdialog", {
       name: "Answer this page",
+      exact: true,
     });
     await expect(confirmDialog).toBeVisible(ready);
     await confirmDialog
