@@ -264,7 +264,8 @@ test.each(cases)(
       );
       await waitFor(() => expect(fields?.disabled).toBe(false));
       expect(fields?.hasAttribute("inert")).toBe(false);
-      expect(toast).toHaveBeenCalledTimes(1);
+      expect(screen.queryAllByRole("alert")).toHaveLength(1);
+      expect(toast).not.toHaveBeenCalled();
       expect(changes).toEqual([]);
       expect(field).toHaveProperty("value", firstValue);
       await type(nextValue);

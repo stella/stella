@@ -164,11 +164,11 @@ test.each([
       fireEvent.change(firstField, { target: { value: "Receipt 1" } });
       submit();
       await waitFor(() => {
-        expect(toast).toHaveBeenCalledWith(
-          expect.objectContaining({
-            title: labels.unconfirmed,
-          }),
-        );
+        expect(
+          screen
+            .queryByRole("alert")
+            ?.textContent?.includes(labels.unconfirmed),
+        ).toBe(true);
         expect(
           screen
             .getByRole("button", {
@@ -177,6 +177,7 @@ test.each([
             .hasAttribute("disabled"),
         ).toBe(false);
       });
+      expect(toast).not.toHaveBeenCalled();
       expect(changes).toEqual([]);
       expect(calls).toHaveLength(1);
       expect(firstField).toHaveProperty("value", "Receipt 1");

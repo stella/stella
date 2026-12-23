@@ -270,6 +270,11 @@ export type ApiClientOptions = {
   readonly headers?:
     | HeaderValues
     | ((path: string, init: RequestInit) => MaybePromise<HeaderValues>);
+  /**
+   * Runs as a call is made, before any wait. What it returns runs right
+   * before the answer, or the rejection, reaches the caller.
+   */
+  readonly onCall?: () => () => void;
   /** Runs before each request is sent; a returned promise is awaited. */
   readonly onRequest?: (path: string, init: RequestInit) => unknown;
   /**
@@ -714,6 +719,18 @@ const send = async (
   });
 };
 
+const call = async (
+  config: ClientConfig,
+  request: () => Promise<unknown>,
+): Promise<unknown> => {
+  const beforeAnswer = config.options.onCall?.();
+  try {
+    return await request();
+  } finally {
+    beforeAnswer?.();
+  }
+};
+
 /** A path parameter call names one value: `workspaces({ workspaceId })`. */
 const pathSegment = (params: unknown) => {
   if (typeof params !== "object" || params === null) {
@@ -749,14 +766,16 @@ const node = (config: ClientConfig, path: ClientPath): unknown =>
     apply: (_target, _receiver, args: readonly unknown[]) => {
       const last = path.segments.at(-1);
       if (last !== undefined && isMethodName(last)) {
-        return send(
-          config,
-          {
-            segments: path.segments.slice(0, -1),
-            template: path.template.slice(0, -1),
-          },
-          last,
-          args,
+        return call(config, async () =>
+          send(
+            config,
+            {
+              segments: path.segments.slice(0, -1),
+              template: path.template.slice(0, -1),
+            },
+            last,
+            args,
+          ),
         );
       }
       const segment = pathSegment(args.at(0));

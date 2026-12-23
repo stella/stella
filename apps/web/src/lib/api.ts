@@ -6,6 +6,7 @@ import type { ConnectConnectorDecision } from "@stll/api-contract/chat-connector
 import { INTERNAL_UI_TRANSPORT_ROUTES } from "@stll/api-contract/internal-ui-transport";
 import { liveBrowserResponseContract } from "@stll/api-contract/live-browser-operations";
 import { fetchWithTimeout } from "@stll/fetch";
+import { holdDialogWork } from "@stll/ui/lib/dialog-work";
 
 import type { WebRoutes } from "@/generated/api-routes.gen";
 import { getCoreTranslator } from "@/i18n/translator";
@@ -98,6 +99,7 @@ export const webApiClientOptions = {
       : browserSchemaReporting,
   requestReplayRoutes: REPLAY_CAPABLE_ROUTES,
   fetcher: createWebApiFetcher(fetchWithTimeout),
+  onCall: holdDialogWork,
   async onRequest() {
     await waitForSimulatedApiDelay();
   },

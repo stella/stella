@@ -4,7 +4,7 @@ import { CancelledError } from "@tanstack/react-query";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { createDetached, type DetachedOperand } from "@stll/errors";
-import { showDialogFailure } from "@stll/ui/dialog-failure";
+import { showDialogFailure } from "@stll/ui/lib/dialog-work";
 import { stellaToast } from "@stll/ui/toast";
 
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";

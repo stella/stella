@@ -17,6 +17,7 @@ import { BILLING_ACCESS_MEMBER_FIELDS } from "@stll/auth-model";
 import { fetchWithTimeout } from "@stll/fetch";
 import { ac, roles } from "@stll/permissions";
 import { Temporal } from "@stll/time";
+import { holdDialogWork } from "@stll/ui/lib/dialog-work";
 
 import {
   AUTH_REQUEST_TIMEOUT_MS,
@@ -206,13 +207,31 @@ const customFetchImpl = async (
   });
 };
 
+const resumeWork = new WeakMap<object, () => void>();
+
+/** Carries the dialog a request was started from to its answer's handlers. */
+const fetchAsDialogWork = async (
+  input: string | URL | Request,
+  init?: RequestInit,
+): Promise<Response> => {
+  const resume = holdDialogWork();
+  if (init !== undefined) {
+    resumeWork.set(init, resume);
+  }
+  try {
+    return await customFetchImpl(input, init);
+  } finally {
+    resume();
+  }
+};
+
 const createStellaAuthClient = (redirectMode: "automatic" | "manual") =>
   createAuthClient({
     disableDefaultFetchPlugins: redirectMode === "manual",
     baseURL: import.meta.env.SSR ? externalApiOrigin() : browserAuthBaseUrl(),
     plugins: authClientPlugins,
     fetchOptions: {
-      customFetchImpl,
+      customFetchImpl: fetchAsDialogWork,
       headers: {
         get "Accept-Language"() {
           return selectLang(useI18nStore.getState());
@@ -221,7 +240,11 @@ const createStellaAuthClient = (redirectMode: "automatic" | "manual") =>
       ...(redirectMode === "automatic"
         ? { onRequest: withOauthQueryFromHash }
         : {}),
+      onSuccess: ({ request }) => {
+        resumeWork.get(request)?.();
+      },
       onError: (context) => {
+        resumeWork.get(context.request)?.();
         if (
           notifyStepUp(context.error) ||
           restartRefusedOauthRequest(context.error)

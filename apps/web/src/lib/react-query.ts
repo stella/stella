@@ -19,6 +19,7 @@ import type {
 import { isTaggedError, Result, TaggedError } from "better-result";
 
 import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
+import { holdDialogWork } from "@stll/ui/lib/dialog-work";
 
 import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { STALE_TIME } from "@/lib/consts";
@@ -425,9 +426,19 @@ const handleCacheError = (error: unknown, feature: "query" | "mutation") => {
  * each client serves one request, and its reads end with that request.
  */
 export const createAppQueryClient = () => {
+  const resumeWork = new WeakMap<object, () => void>();
   const queryClient = new QueryClient({
     mutationCache: new MutationCache({
+      // Whatever the mutation waits for, its own handlers run as the work of
+      // the dialog it was started from.
+      onMutate: (_variables, mutation) => {
+        resumeWork.set(mutation, holdDialogWork());
+      },
+      onSuccess: (_data, _variables, _onMutateResult, mutation) => {
+        resumeWork.get(mutation)?.();
+      },
       onError: (error, _variables, _onMutateResult, mutation) => {
+        resumeWork.get(mutation)?.();
         if (reportsOwnFailure(mutation.meta)) {
           notifySessionExpired(error);
           return;

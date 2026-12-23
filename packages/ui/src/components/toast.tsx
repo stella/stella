@@ -12,6 +12,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "../icons";
+import { readOpenDialog, subscribeOpenDialog } from "../lib/dialog-work";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { TOAST_MOTION } from "../lib/overlay-motion-toast";
 import { SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME } from "../lib/safe-area";
@@ -200,11 +201,18 @@ const ToastProvider = ({
 
 const Toasts = ({
   closeLabel,
-  position,
+  position: restingPosition,
 }: {
   closeLabel: string;
   position: ToastPosition;
 }) => {
+  // A dialog has its buttons at the bottom; notices stay clear of them.
+  const dialogOpen = React.useSyncExternalStore(
+    subscribeOpenDialog,
+    readOpenDialog,
+    () => false,
+  );
+  const position = dialogOpen ? "top-center" : restingPosition;
   const { toasts } = Toast.useToastManager<ToastData>();
   const isTop = position.startsWith("top");
   const windowFocused = React.useSyncExternalStore(
