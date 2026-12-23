@@ -42,7 +42,10 @@ import { ViesAPIError, ViesRequestError } from "@stll/business-registries/vies";
 import { readFailureBrand } from "@stll/errors";
 import { createTestState } from "@stll/test-state";
 
-import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  withPublisherGateFixture,
+} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -67,6 +70,8 @@ import { outboundRequests } from "@/api/lib/safe-outbound-fetch";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
 import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+
+registerSharedPublisherGate();
 
 const TEST_ORGANIZATION_ID = toSafeId<"organization">("org_1");
 

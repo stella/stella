@@ -3,6 +3,7 @@
 // parser-output-unchanged: every request waits for its slot; what an answer parses to is unchanged.
 // parser-output-unchanged: a process registers its gate explicitly; what an answer parses to is unchanged.
 // parser-output-unchanged: a gate may hold one connection within its hours; what an answer parses to is unchanged.
+// parser-output-unchanged: a registration holds for the entry that made it; what an answer parses to is unchanged.
 
 import { panic, Result, TaggedError } from "better-result";
 
@@ -313,11 +314,35 @@ class RegisteredGate implements PublisherRequestGateImplementation {
   isFor(implementation: PublisherRequestGateImplementation): boolean {
     return this.#implementation === implementation;
   }
+
+  /** Whether its slots are the ones `createSlot` makes. */
+  makesSlotsWith(
+    createSlot: PublisherRequestGateImplementation["createPublisherRequestSlot"],
+  ): boolean {
+    return this.#implementation.createPublisherRequestSlot === createSlot;
+  }
 }
 
 export type RegisteredPublisherGate = RegisteredGate;
 
-let registeredGate: RegisteredPublisherGate | undefined;
+/**
+ * The registration and the entry that made it. A process has one entry, except
+ * `bun test`: it runs many files in one process and moves `Bun.main` to each
+ * before evaluating it, so what one file registered never serves the next.
+ */
+let registration: { gate: RegisteredPublisherGate; entry: string } | undefined;
+
+let testFileGate: RegisteredPublisherGate | undefined;
+
+const gateInForce = (): RegisteredPublisherGate | undefined =>
+  registration?.entry === Bun.main ? registration.gate : testFileGate;
+
+/** The gate every test file starts with. Only a test preload calls this. */
+export const setTestFilePublisherGate = (
+  implementation: PublisherRequestGateImplementation,
+): void => {
+  testFileGate = new RegisteredGate(implementation);
+};
 
 /**
  * Register the gate every publisher request of this process waits on. An entry
@@ -328,15 +353,18 @@ let registeredGate: RegisteredPublisherGate | undefined;
 export const registerPublisherRequestGate = (
   implementation: PublisherRequestGateImplementation,
 ): RegisteredPublisherGate => {
-  if (registeredGate?.isFor(implementation) !== true) {
-    registeredGate = new RegisteredGate(implementation);
+  const inForce = gateInForce();
+  if (inForce?.isFor(implementation) === true) {
+    return inForce;
   }
-  return registeredGate;
+  const gate = new RegisteredGate(implementation);
+  registration = { gate, entry: Bun.main };
+  return gate;
 };
 
 /** The gate in force. There is no default: a request without one stops here. */
 export const getPublisherRequestGate = (): RegisteredPublisherGate =>
-  registeredGate ??
+  gateInForce() ??
   panic(
     "No publisher request gate is registered. Call registerSharedPublisherGate() (apps/api/src/lib/rate-limit/publisher-request-gate.ts) at the start of the process entry point; a test registers an explicit fake",
   );

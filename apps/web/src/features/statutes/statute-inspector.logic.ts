@@ -16,6 +16,8 @@ export type StatuteViewPayload = {
    * holds them.
    */
   citedAnchorIds?: string[] | undefined;
+  /** The day those anchors are read for; today when absent. */
+  wordingDay?: string | undefined;
   /** Jurisdiction, as the act's public address spells it. */
   country: string;
   searchQuery?: string | undefined;
@@ -71,6 +73,7 @@ export const isStatuteViewPayload = (
       isOptionalNonEmptyString(value.findSessionId)) &&
     (!("searchQuery" in value) ||
       isOptionalNonEmptyString(value.searchQuery)) &&
+    (!("wordingDay" in value) || isOptionalNonEmptyString(value.wordingDay)) &&
     (!("anchorId" in value) || isOptionalNonEmptyString(value.anchorId)) &&
     (!("citedAnchorIds" in value) ||
       isOptionalNonEmptyStringArray(value.citedAnchorIds))
@@ -107,6 +110,7 @@ type CreateStatuteViewTabOptions = {
   slug?: string | null | undefined;
   statuteTitle: string;
   versionValidFrom?: string | null | undefined;
+  wordingDay?: string | undefined;
 };
 
 /** The `openView` arguments for the act a citation names. */
@@ -120,6 +124,7 @@ export const createStatuteViewTab = ({
   searchQuery,
   statuteTitle,
   versionValidFrom,
+  wordingDay,
 }: CreateStatuteViewTabOptions): StatuteViewTab => ({
   type: STATUTE_VIEW,
   id: statuteTabId(documentId),
@@ -135,6 +140,7 @@ export const createStatuteViewTab = ({
       ? {}
       : { searchQuery, findSessionId: createUuid() }),
     ...(anchorId === undefined ? {} : { anchorId }),
+    ...(wordingDay === undefined ? {} : { wordingDay }),
     ...(citedAnchorIds.length === 0
       ? {}
       : { citedAnchorIds: [...citedAnchorIds] }),

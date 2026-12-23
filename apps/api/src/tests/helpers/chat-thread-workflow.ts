@@ -138,11 +138,14 @@ const seedThreads = async (fixture: DefinitionFixture) => {
     query: {},
   });
   return {
+    db,
+    organizationId,
     read,
     before,
     target,
     adjacent,
     retained,
+    readerId: fixture.internId,
     input,
     actorUserId,
     pending,

@@ -64,8 +64,7 @@
   {
     "id": "apps/api/src/lib/account-deletion-steps.ts::deletePendingUploads",
     "writes": {
-      "delete:pendingUploads": 1,
-      "update:pendingUploads": 1
+      "delete:pendingUploads": 1
     },
     "reason": "Deletion or retention pipeline step; the deletion request and its effect store own the audit trail."
   },

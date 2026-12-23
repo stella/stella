@@ -95,6 +95,7 @@ const ast = {
   ],
 } satisfies DocumentAst;
 const decision = { ...dockedChatLegalPayloads.decision, documentAst: ast };
+const { decisionDate: decisionDay } = decision;
 const statuteId = toSafeId<"legislationDocument">(
   "00000000-0000-4000-8000-000000000003",
 );
@@ -122,10 +123,11 @@ const seedCitedProvision = (client: InstanceType<typeof QueryClient>) => {
       generation: "0",
     } satisfies LinkingRead,
   );
-  const work = { asOf: decision.decisionDate, country: "CZE", eli: workEli };
+  const work = { asOf: decisionDay, country: "CZE", eli: workEli };
   // The consolidation carries no wording for the card to quote.
   client.setQueryData(
     provisionPreviewOptions({
+      day: decisionDay,
       anchor: "s265b",
       citedAnchor: "s265b",
       documentId: statuteId,

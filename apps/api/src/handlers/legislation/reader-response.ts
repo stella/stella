@@ -8,6 +8,7 @@ import {
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
+import { provisionWordingOnDaySchema } from "@stll/api-contract/provision-wording-on-day";
 import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
 import { statuteChangeCountsSchema } from "@stll/api-contract/statute-version-changes";
 import { documentAstSchema } from "@stll/legal-ast/document-ast";
@@ -634,6 +635,7 @@ const provisionPreviewResponseEntries = {
   language: boundedString(readerTextBytes.language),
   anchorId: boundedString(readerTextBytes.anchor),
   citedAnchorId: nullableBoundedString(readerTextBytes.anchor),
+  wordingOnDay: provisionWordingOnDaySchema,
   headings: v.pipe(
     v.array(v.object(headingFields)),
     v.maxLength(PREVIEW_HEADING_MAX),
@@ -794,6 +796,7 @@ export const projectProvisionPreview = (preview: PreviewProjectionInput) =>
     language: truncateTextBytes(preview.language, readerTextBytes.language),
     anchorId: truncateTextBytes(preview.anchorId, readerTextBytes.anchor),
     citedAnchorId: nullableText(preview.citedAnchorId, readerTextBytes.anchor),
+    wordingOnDay: preview.wordingOnDay,
     headings: preview.headings.slice(0, PREVIEW_HEADING_MAX).map((heading) => ({
       level: heading.level,
       anchorId: truncateTextBytes(heading.anchorId, readerTextBytes.anchor),

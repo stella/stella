@@ -35,6 +35,10 @@ import Tooltip from "@/components/tooltip";
 import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteReaderBody } from "@/features/statutes/components/statute-reader-body";
 import {
+  versionAnchors,
+  wordingToday,
+} from "@/features/statutes/provision-reading";
+import {
   statuteOptions,
   statuteVersionsOptions,
 } from "@/features/statutes/queries/statutes";
@@ -108,6 +112,18 @@ export const StatuteInspectorView = ({
       scheme: statuteAnchorSchemeFor(payload.country),
     },
     payload,
+    versionAnchors({
+      blocks: preparedReader.blocks,
+      version: statute ?? {
+        country: payload.country,
+        versionValidFrom: null,
+        versionValidTo: null,
+      },
+      wording:
+        payload.wordingDay === undefined
+          ? wordingToday(payload.country)
+          : { type: "on_day", day: payload.wordingDay },
+    }),
   );
   // The chat is bound to the consolidation the tab holds, which is the
   // document the full reader binds: a question asked here and one asked there
@@ -270,7 +286,10 @@ const StatuteMainViewAction = ({
           render={
             <Link
               onClick={onNavigate}
-              search={{ q: searchQuery || undefined }}
+              search={{
+                q: searchQuery || undefined,
+                wordingDay: payload.wordingDay,
+              }}
               {...(payload.anchorId === undefined
                 ? {}
                 : { hash: payload.anchorId })}

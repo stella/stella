@@ -69,7 +69,7 @@ import {
   type WordedLink,
 } from "./stated-citations";
 
-export const LIBRARY_CITATION_EXTRACTOR_VERSION = 5;
+export const LIBRARY_CITATION_EXTRACTOR_VERSION = 6;
 
 export type LibraryCitationSectionInput = {
   id: SafeId<"librarySection">;
@@ -480,15 +480,6 @@ const gazetteTargetOf = ({
   const profile = ADMITTED_PROVISION_PROFILES[jurisdiction];
   const windowStart = Math.max(0, match.start - EXPLICIT_PROVISION_LOOKBACK);
   const windowText = text.slice(windowStart, match.end);
-  const resolved = resolveProvisionCitation({
-    text: windowText,
-    profile,
-    citedOn,
-    context: "prose",
-  });
-  if (resolved.status !== "resolved") {
-    return actAlone;
-  }
   const localStart = Math.max(
     windowText.lastIndexOf("§"),
     windowText.toLowerCase().lastIndexOf("čl."),
@@ -496,6 +487,18 @@ const gazetteTargetOf = ({
   const reference = contextsIn(profile).find(
     ({ start }) => start === windowStart + localStart,
   );
+  // Another reference or act before this one leaves the window ambiguous. One
+  // printed directly before the number is cited from it whatever precedes it.
+  const isDirect = reference?.actNumberStart === match.start;
+  const resolved = resolveProvisionCitation({
+    text: isDirect ? windowText.slice(localStart) : windowText,
+    profile,
+    citedOn,
+    context: "prose",
+  });
+  if (resolved.status !== "resolved") {
+    return actAlone;
+  }
   // A number in a later sentence, or one that only says which act amended the
   // reference's own (`ve znění zákona č. …`), is not the act the reference is
   // cited from.

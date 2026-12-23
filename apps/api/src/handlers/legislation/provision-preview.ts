@@ -2,6 +2,11 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { apiDateSchema } from "@stll/api-contract/api-date";
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
+import type { LegalToday } from "@stll/api-contract/public-country-legal-day";
+import { wordingDayOf } from "@stll/api-contract/statute-version";
+
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { provisionAnchorParam } from "@/api/handlers/legislation/provision-history";
 import {
@@ -23,6 +28,7 @@ import {
 } from "@/api/lib/legal-search/legal-answer-basis";
 import {
   buildProvisionPreview,
+  previewedLocation,
   previewVersionColumns,
 } from "@/api/lib/legal-search/legislation-provision-preview";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
@@ -59,12 +65,17 @@ const config = {
   }),
   query: v.object({
     citedAnchor: v.optional(provisionAnchorParam),
+    /** The day the provision is read for; today when the reader names none. */
+    asOf: v.optional(apiDateSchema),
   }),
 } satisfies PublicHandlerConfig;
 
 type ReadDocumentPreviewOptions = {
   documentId: SafeId<"legislationDocument">;
+  /** ISO day the citation is read for, or null for today. */
+  asOf: string | null;
   legislationDb: LegislationReadDb;
+  today?: LegalToday;
 };
 
 type ReadProvisionPreviewOptions = ReadDocumentPreviewOptions & {
@@ -87,7 +98,12 @@ type PreviewAt =
  * list, and the decision's own provision list), not here.
  */
 const readPreviewAt = async (
-  { documentId, legislationDb }: ReadDocumentPreviewOptions,
+  {
+    asOf,
+    documentId,
+    legislationDb,
+    today = legalToday,
+  }: ReadDocumentPreviewOptions,
   at: PreviewAt,
 ) => {
   const [version] = await legislationDb(
@@ -128,11 +144,13 @@ const readPreviewAt = async (
     return status(404, documentMiss(documentId));
   }
   const citedAnchor = at.type === "provision" ? at.citedAnchor : undefined;
+  const day = wordingDayOf(version, asOf ?? today(version.country));
   const preview = buildProvisionPreview({
     version,
     blocks: structure.blocks,
     anchor,
     citedAnchor,
+    day,
   });
 
   if (preview.blocks.length === 0) {
@@ -150,7 +168,7 @@ const readPreviewAt = async (
       eli: version.eli,
       slug: version.slug,
       version: version.versionValidFrom,
-      anchor: citedAnchor ?? anchor,
+      ...previewedLocation(preview, day),
     }),
   });
 };
@@ -159,10 +177,12 @@ export const readProvisionPreviewHandler = async ({
   documentId,
   anchor,
   citedAnchor,
+  asOf,
   legislationDb,
+  today = legalToday,
 }: ReadProvisionPreviewOptions) =>
   await readPreviewAt(
-    { documentId, legislationDb },
+    { asOf, documentId, legislationDb, today },
     { type: "provision", anchor, citedAnchor },
   );
 
@@ -184,6 +204,7 @@ const readProvisionPreview = createSafeBoundedPublicHandler(
             documentId,
             anchor,
             citedAnchor: query.citedAnchor,
+            asOf: query.asOf ?? null,
             legislationDb: legislationPublicReadDb,
           }),
       ),

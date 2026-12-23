@@ -628,6 +628,7 @@
         "@stll/catalogue": "workspace:*",
         "@stll/chat": "workspace:*",
         "@stll/chat-limits": "workspace:*",
+        "@stll/citations": "workspace:*",
         "@stll/clipboard": "workspace:*",
         "@stll/collation": "workspace:*",
         "@stll/collections": "workspace:*",
@@ -1135,6 +1136,24 @@
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
+      },
+    },
+    "packages/citations": {
+      "name": "@stll/citations",
+      "version": "0.0.0",
+      "dependencies": {
+        "@stll/api-contract": "workspace:*",
+        "@stll/collections": "workspace:*",
+        "@stll/legal-ast": "workspace:*",
+        "@stll/locales": "workspace:*",
+        "@stll/time": "0.5.2",
+        "better-result": "catalog:",
+      },
+      "devDependencies": {
+        "@stll/property-testing": "workspace:*",
+        "@stll/typescript-config": "workspace:*",
+        "bun-types": "catalog:",
+        "fast-check": "catalog:",
       },
     },
     "packages/cli": {
@@ -3732,6 +3751,8 @@
     "@stll/chat": ["@stll/chat@workspace:packages/chat"],
 
     "@stll/chat-limits": ["@stll/chat-limits@workspace:packages/chat-limits"],
+
+    "@stll/citations": ["@stll/citations@workspace:packages/citations"],
 
     "@stll/cli": ["@stll/cli@workspace:packages/cli"],
 

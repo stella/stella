@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
+import type { CitedParagraphs } from "@stll/citations/national-decision";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
 
@@ -19,7 +20,6 @@ import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-t
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { openPublicLawChat } from "@/components/public-law-ask";
-import type { CitedParagraphs } from "@/features/case-law/citation-format";
 import { decisionChatKey } from "@/features/chat/legal-document-chat-key";
 import { ensureLegalDocumentChatThread } from "@/features/chat/legal-document-chat-threads";
 import {

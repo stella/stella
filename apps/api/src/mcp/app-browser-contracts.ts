@@ -90,7 +90,7 @@ export { CASE_LAW_COURT_CATALOG_PROJECTION as APP_COURT_CATALOG_SCHEMA } from ".
 
 export {
   openDecisionOutput as APP_OPEN_DECISION_SCHEMA,
-  blocksDecisionOutput as APP_DECISION_BLOCKS_SCHEMA,
+  browserBlocksDecisionOutput as APP_DECISION_BLOCKS_SCHEMA,
   provisionPreviewOutput as APP_PROVISION_PREVIEW_SCHEMA,
 } from "../lib/chat/decision-reader-projections";
 

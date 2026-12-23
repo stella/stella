@@ -211,6 +211,11 @@ launch(
   "Temporary fetch fixture imports the test fetch helper",
   "tests/helpers/test-fetch.ts",
 );
+launch(
+  "tests/publisher-gate-preload.test.ts:64",
+  "Temporary test files run after the publisher gate preload",
+  "tests/publisher-gate-preload.ts",
+);
 
 // These package launchers run platform tools, compiler and fixture commands,
 // or forward argv. Pin every unresolved site, including those outside the API.

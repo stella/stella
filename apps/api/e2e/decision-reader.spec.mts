@@ -15,12 +15,12 @@ import { parseSource, walk } from "@stll/scripts/src/syntax-tree";
 
 import APP_INPUT_SCHEMAS from "../../../packages/mcp-apps/src/shared/generated/input-schemas.json" with { type: "json" };
 import type {
-  blocksDecisionOutput,
+  browserBlocksDecisionOutput,
   openDecisionOutput,
   provisionPreviewOutput,
 } from "../src/lib/chat/decision-reader-projections";
 
-type ReaderPage = v.InferInput<typeof blocksDecisionOutput>;
+type ReaderPage = v.InferInput<typeof browserBlocksDecisionOutput>;
 type ReaderPreview = v.InferInput<typeof provisionPreviewOutput>;
 type ReaderOpen = v.InferInput<typeof openDecisionOutput>;
 type ReaderFixtureHost = {
@@ -144,6 +144,7 @@ const provision = {
   document_id: "00000000-0000-4000-8000-000000000003",
   anchor: "par_1",
   cited_anchor: "par_1-odst_1",
+  as_of: "2024-04-15",
 };
 const linkedText = "Cited decision and cited provision.";
 const linkedBlock = {

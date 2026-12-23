@@ -93,6 +93,7 @@ export const genericPanelFixtures = [
       eli: "eli/cz/sb/2012/89",
       jurisdiction: "cz",
       anchorId: "par_47",
+      wording: { type: "on_day", day: "2024-06-01" },
       provisionLabel: "§ 47",
       statuteTitle: "Občanský zákoník",
       versionValidFrom: "2024-01-01",

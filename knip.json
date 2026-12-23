@@ -68,6 +68,9 @@
     "packages/case-law-parsers": {
       "entry": ["src/**/*.test.ts"]
     },
+    "packages/citations": {
+      "entry": ["src/**/*.test.ts"]
+    },
     "packages/collections": {
       "entry": ["src/**/*.test.ts"]
     },

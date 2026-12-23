@@ -290,6 +290,7 @@
     "./reader-answers": "./src/reader-answers.ts",
     "./legal-citation-links": "./src/legal-citation-links.ts",
     "./legal-resolve": "./src/legal-resolve.ts",
+    "./provision-wording-on-day": "./src/provision-wording-on-day.ts",
     "./statute-version": "./src/statute-version.ts",
     "./statute-version-changes": "./src/statute-version-changes.ts",
     "./legislation-publisher-evidence": "./src/legislation-publisher-evidence.ts",

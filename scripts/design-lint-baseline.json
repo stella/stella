@@ -419,7 +419,7 @@
     "apps/api/src/handlers/workspaces/members/remove.ts": 2,
     "apps/api/src/handlers/workspaces/update.ts": 1,
     "apps/api/src/lib/account-deletion-effect-store.ts": 5,
-    "apps/api/src/lib/account-deletion-steps.ts": 3,
+    "apps/api/src/lib/account-deletion-steps.ts": 2,
     "apps/api/src/lib/agent-auth.ts": 3,
     "apps/api/src/lib/auth-artifacts.ts": 1,
     "apps/api/src/lib/bilingual/run-queue.ts": 5,

@@ -796,6 +796,7 @@
     "partTitlePlaceholder": "عنوان الفصل أو الجزء",
     "partsHeading": "الأجزاء المصدرية",
     "partsOrderHint": "اسحب لتغيير الترتيب",
+    "pdfPage": "الصفحة {page} من ملف PDF",
     "primaryActEliLabel": "معرّف ELI للتشريع الرئيسي",
     "primaryStatuteLabel": "التشريع الرئيسي",
     "privateNoteHint": "ملاحظة خاصة",
