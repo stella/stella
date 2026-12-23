@@ -595,8 +595,21 @@ pub fn window_state() -> SetupWindow {
   }
 }
 
-fn set_window_state(state: SetupWindow) {
-  WINDOW_OPEN.store(state == SetupWindow::Open, Ordering::Release);
+fn set_window_state(app: &AppHandle, state: SetupWindow) {
+  let open = state == SetupWindow::Open;
+  if WINDOW_OPEN.swap(open, Ordering::AcqRel) == open {
+    return;
+  }
+  // The clipboard's welcome waits while setup is open, so its page reads
+  // again. Only that page: nothing in the history changed.
+  crate::logging::best_effort(
+    app.emit_to(
+      crate::clipboard_window::CLIPBOARD_WINDOW_LABEL,
+      crate::clipboard::HISTORY_EVENT,
+      (),
+    ),
+    "clipboard was not told about setup",
+  );
 }
 
 /// What bringing setup forward found.
@@ -661,20 +674,20 @@ pub fn show(app: &AppHandle) {
     .title_bar_style(tauri::TitleBarStyle::Overlay)
     .hidden_title(true);
   // Before the window exists, so nothing comes up over it meanwhile.
-  set_window_state(SetupWindow::Open);
+  set_window_state(app, SetupWindow::Open);
   match builder.build() {
     Ok(window) => {
       // The shortcut may have been paused by the recorder on Try it.
       let handle = app.clone();
       window.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Destroyed) {
-          set_window_state(SetupWindow::Closed);
+          set_window_state(&handle, SetupWindow::Closed);
           crate::clipboard_shortcut::resume_after_window_closed(&handle);
         }
       });
     }
     Err(error) => {
-      set_window_state(SetupWindow::Closed);
+      set_window_state(app, SetupWindow::Closed);
       tracing::error!(error = %error, "onboarding window could not be created")
     }
   }
