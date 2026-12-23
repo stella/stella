@@ -8,9 +8,14 @@ import {
   LIBRARY_EDITION_LABEL_MAX_LENGTH,
   LIBRARY_ELI_MAX_LENGTH,
   LIBRARY_ISBN_MAX_LENGTH,
+  LIBRARY_JURISDICTION_MAX_LENGTH,
+  LIBRARY_UNFILED,
   LIBRARY_WORK_AUTHOR_MAX_LENGTH,
   LIBRARY_WORK_AUTHORS_MAX_COUNT,
   LIBRARY_WORK_KINDS,
+  LIBRARY_WORK_SEARCH_MAX_LENGTH,
+  LIBRARY_WORK_SHELVES,
+  LIBRARY_WORK_SORTS,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
 
@@ -130,8 +135,48 @@ export const updateLibraryWorkBodySchema = v.strictObject({
   primaryActEli: v.exactOptional(nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH)),
 });
 
+const LIBRARY_WORKS_MAX_PAGE_SIZE = 100;
+
 export const listLibraryWorksQuerySchema = v.strictObject({
-  query: v.exactOptional(v.pipe(v.string(), v.maxLength(200), v.trim())),
+  query: v.exactOptional(
+    v.pipe(
+      v.string(),
+      v.maxLength(LIBRARY_WORK_SEARCH_MAX_LENGTH),
+      v.trim(),
+      v.description(
+        "Words that must each stand in the title, the authors, the act or an edition's label",
+      ),
+    ),
+  ),
+  sort: v.exactOptional(
+    v.pipe(
+      v.picklist(LIBRARY_WORK_SORTS),
+      v.description(
+        "updated (default): last changed first; title: from A; year: latest edition first, books without a year last",
+      ),
+    ),
+  ),
+  shelf: v.exactOptional(
+    v.pipe(
+      v.picklist(LIBRARY_WORK_SHELVES),
+      v.description(
+        "commentaries, references (every other kind), or processing (books not read to the end)",
+      ),
+    ),
+  ),
+  jurisdiction: v.exactOptional(trimmedString(LIBRARY_JURISDICTION_MAX_LENGTH)),
+  collection: v.exactOptional(
+    v.union([
+      v.literal(LIBRARY_UNFILED),
+      resourceIdSchema("libraryCollection", {
+        description: "A collection with everything under it",
+      }),
+    ]),
+  ),
+  limit: v.exactOptional(
+    numberFromString(paginationLimitSchema(LIBRARY_WORKS_MAX_PAGE_SIZE)),
+  ),
+  cursor: v.exactOptional(paginationCursorSchema()),
 });
 
 export const libraryCollectionParamsSchema = v.strictObject({

@@ -215,6 +215,7 @@ export { default as indexes_legislation_documents_pack_idx } from "./online-migr
 export { default as indexes_legislation_documents_work_version_lang_idx } from "./online-migration-entries/indexes-legislation-documents-work-version-lang-idx";
 export { default as indexes_legislation_unique_indexes } from "./online-migration-entries/indexes-legislation-unique-indexes";
 export { default as indexes_library_item_organization_keys } from "./online-migration-entries/indexes-library-item-organization-keys";
+export { default as indexes_library_list } from "./online-migration-entries/indexes-library-list";
 export { default as indexes_library_usage_events_uncounted_idx } from "./online-migration-entries/indexes-library-usage-events-uncounted-idx";
 export { default as indexes_monitoring_session_indexes } from "./online-migration-entries/indexes-monitoring-session-indexes";
 export { default as indexes_monthly_invoice_reports } from "./online-migration-entries/indexes-monthly-invoice-reports";

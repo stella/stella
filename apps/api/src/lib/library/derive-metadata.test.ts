@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   cutoffOfNewEdition,
   deriveLibraryFileMetadata,
+  groupLibraryImport,
   planLibraryImport,
 } from "@/api/lib/library/derive-metadata";
 import { validateIsbnChecksum } from "@/api/lib/library/isbn";
@@ -133,24 +134,9 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
       }),
     ];
 
-    const plan = planLibraryImport({
-      files,
-      existingWorks: [
-        {
-          workId: "w-1",
-          title: "Existing Book",
-          authors: [],
-          primaryActEli: null,
-          editions: [
-            {
-              editionId: "e-1",
-              editionLabel: "1st edition",
-              isbn: null,
-              sourceSha256Hex: "a".repeat(64),
-            },
-          ],
-        },
-      ],
+    const plan = planLibraryImport(groupLibraryImport(files), {
+      suggestedTargets: [{ kind: "new_work" }],
+      workTitleBySha256: new Map([["a".repeat(64), "Existing Book"]]),
     });
 
     expect(plan.recommendedMode).toBe("one_book");
@@ -222,9 +208,9 @@ test("states only the year and edition the book states", () => {
       bytes,
       openingText,
     });
-    const [group] = planLibraryImport({
-      files: [file],
-      existingWorks: [],
+    const [group] = planLibraryImport(groupLibraryImport([file]), {
+      suggestedTargets: [{ kind: "new_work" }],
+      workTitleBySha256: new Map(),
     }).groups;
     return {
       year: group?.publicationYear,

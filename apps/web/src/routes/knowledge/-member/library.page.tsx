@@ -16,10 +16,15 @@ import { useTranslations } from "use-intl";
 import {
   LIBRARY_EDITION_LABEL_MAX_LENGTH,
   LIBRARY_JURISDICTION_MAX_LENGTH,
+  LIBRARY_UNFILED,
+  LIBRARY_WORK_SEARCH_MAX_LENGTH,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
+import type {
+  LibraryWorkShelf,
+  LibraryWorkSort,
+} from "@stll/api-contract/library";
 import { compareCodeUnit } from "@stll/collation";
-import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import { TabsFace } from "@stll/ui/control-face";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
@@ -34,6 +39,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import { FileInput } from "@stll/ui/file-input";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
@@ -95,7 +101,6 @@ import {
 import { BookAuthorsField } from "@/features/library/components/book-authors-field";
 import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
 import {
-  collectSubtreeIds,
   LIBRARY_WORK_DRAG_MIME_TYPE,
   type LibraryCollectionItem,
   type LibraryCollectionScope,
@@ -121,17 +126,21 @@ import {
 } from "@/features/library/library-presentation";
 import {
   libraryCollectionsOptions,
+  libraryCountsOptions,
   libraryKeys,
   libraryWorksOptions,
+  type LibraryWorksRequest,
   statedLinkFiles,
 } from "@/features/library/library-queries";
 import {
   type EditionUploadInput,
   useEditionUpload,
 } from "@/features/library/use-edition-upload";
+import type { WebRoutes } from "@/generated/api-routes.gen";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -153,12 +162,16 @@ import {
 } from "@/lib/knowledge/library-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
 import { LibraryPending } from "@/routes/knowledge/-member/library.pending";
 
-type LibraryTab = "all" | "commentaries" | "references" | "processing";
-type LibrarySort = "updated" | "title" | "year";
+type LibraryTab = "all" | LibraryWorkShelf;
+type LibraryCounts =
+  WebRoutes["v1"]["library"]["counts"]["get"]["response"][200];
+
+const SEARCH_DELAY_MS = 200;
 
 const CreateWorkDialog = ({
   open,
@@ -739,7 +752,7 @@ const LibraryWorkRow = ({
 };
 
 const LibraryCatalogueList = ({
-  allWorksCount,
+  isLibraryEmpty,
   filteredWorks,
   collections,
   collectionById,
@@ -758,7 +771,7 @@ const LibraryCatalogueList = ({
   onToggleCollection,
   onDeleteWork,
 }: {
-  allWorksCount: number;
+  isLibraryEmpty: boolean;
   filteredWorks: readonly LibraryInspectorWork[];
   collections: readonly LibraryCollectionItem[];
   collectionById: ReadonlyMap<string, LibraryCollectionItem>;
@@ -793,7 +806,7 @@ const LibraryCatalogueList = ({
     );
   }
 
-  if (allWorksCount === 0) {
+  if (isLibraryEmpty) {
     return (
       <div className="bg-muted/15 mx-auto my-12 flex max-w-xl flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-8 py-14 text-center">
         <div className="bg-muted flex size-11 items-center justify-center rounded-full">
@@ -970,16 +983,16 @@ const LibraryCatalogueHeader = ({
   onSearchChange,
   onSortChange,
 }: {
-  allWorksCount: number;
+  allWorksCount: number | null;
   knowledgeCounts: KnowledgeTabCounts;
   canCreate: boolean;
   isInspecting: boolean;
   searchQuery: string;
-  sortBy: LibrarySort;
+  sortBy: LibraryWorkSort;
   onPickFiles: () => void;
   onOpenCreate: () => void;
   onSearchChange: (value: string) => void;
-  onSortChange: (value: LibrarySort) => void;
+  onSortChange: (value: LibraryWorkSort) => void;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -987,7 +1000,8 @@ const LibraryCatalogueHeader = ({
   const activeSortOption =
     LIBRARY_SORT_OPTIONS.find((option) => option.key === sortBy) ??
     LIBRARY_SORT_OPTIONS[0];
-  const booksCountLabel = format.number(allWorksCount);
+  const booksCountLabel =
+    allWorksCount === null ? null : format.number(allWorksCount);
   const countLabel = (key: "all" | LibraryKind): string | null => {
     const count = knowledgeCounts[key];
     return count === null ? null : format.number(count);
@@ -1103,6 +1117,7 @@ const LibraryCatalogueHeader = ({
           aria-label={t("internalLibrary.searchBooksPlaceholder")}
           clearLabel={t("common.clearSearch")}
           groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
+          maxLength={LIBRARY_WORK_SEARCH_MAX_LENGTH}
           onValueChange={onSearchChange}
           placeholder={t("internalLibrary.searchBooksPlaceholder")}
           size="sm"
@@ -1193,12 +1208,16 @@ const LibraryCatalogueHeader = ({
   );
 };
 
+const SHELF_LABELS = {
+  commentaries: "internalLibrary.commentariesTab",
+  references: "internalLibrary.referencesTab",
+  processing: "internalLibrary.processingTab",
+} as const satisfies Record<LibraryWorkShelf, TranslationKey>;
+
 const LibraryBooksFilterBar = ({
   scopeTitle,
   filteredCount,
-  commentariesCount,
-  referencesCount,
-  processingCount,
+  counts,
   activeTab,
   jurisdictions,
   jurisdictionFilter,
@@ -1206,10 +1225,8 @@ const LibraryBooksFilterBar = ({
   onJurisdictionChange,
 }: {
   scopeTitle: string;
-  filteredCount: number;
-  commentariesCount: number;
-  referencesCount: number;
-  processingCount: number;
+  filteredCount: number | null;
+  counts: LibraryCounts | null;
   activeTab: LibraryTab;
   jurisdictions: readonly string[];
   jurisdictionFilter: string;
@@ -1218,6 +1235,10 @@ const LibraryBooksFilterBar = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
+  const shelfLabel = (shelf: LibraryWorkShelf) => {
+    const name = t(SHELF_LABELS[shelf]);
+    return counts === null ? name : `${name} (${format.number(counts[shelf])})`;
+  };
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
@@ -1226,7 +1247,7 @@ const LibraryBooksFilterBar = ({
           {scopeTitle}
         </TruncatedText>
         <span className="text-muted-foreground text-2xs tabular-nums">
-          {format.number(filteredCount)}
+          {filteredCount === null ? "" : format.number(filteredCount)}
         </span>
       </div>
 
@@ -1251,17 +1272,14 @@ const LibraryBooksFilterBar = ({
             <SelectPopup>
               <SelectItem value="all">{t("common.all")}</SelectItem>
               <SelectItem value="commentaries">
-                {t("internalLibrary.commentariesTab")} (
-                {format.number(commentariesCount)})
+                {shelfLabel("commentaries")}
               </SelectItem>
               <SelectItem value="references">
-                {t("internalLibrary.referencesTab")} (
-                {format.number(referencesCount)})
+                {shelfLabel("references")}
               </SelectItem>
-              {processingCount > 0 ? (
+              {(counts?.processing ?? 0) > 0 || activeTab === "processing" ? (
                 <SelectItem value="processing">
-                  {t("internalLibrary.processingTab")} (
-                  {format.number(processingCount)})
+                  {shelfLabel("processing")}
                 </SelectItem>
               ) : null}
             </SelectPopup>
@@ -1302,90 +1320,58 @@ const LibraryBooksFilterBar = ({
 const readableEditionOf = (work: LibraryInspectorWork) =>
   work.editions.find((edition) => edition.activeRevisionId !== null) ?? null;
 
-const isWorkProcessing = (work: LibraryInspectorWork) =>
-  work.editions.some((ed) => {
-    const rev = ed.latestRevision;
-    if (!rev) {
-      return false;
-    }
-    return rev.parseStatus !== "ready" || rev.citationStatus !== "ready";
-  });
-
-type FilterAndSortWorksOptions<
-  TWork extends LibraryInspectorWork & { updatedAt: string | Date },
-> = {
-  works: readonly TWork[];
-  collections: readonly LibraryCollectionItem[];
+type ListedCountOptions = {
+  listed: number;
+  isListedWhole: boolean;
+  counts: LibraryCounts | null;
   collectionScope: LibraryCollectionScope;
   activeTab: LibraryTab;
-  jurisdictionFilter: string;
-  searchQuery: string;
-  sortBy: LibrarySort;
+  isNarrowed: boolean;
 };
 
-const filterAndSortWorks = <
-  TWork extends LibraryInspectorWork & { updatedAt: string | Date },
->({
-  works,
-  collections,
+/** How many books the list holds, or null while nobody has counted them. */
+const listedCountOf = ({
+  listed,
+  isListedWhole,
+  counts,
   collectionScope,
   activeTab,
-  jurisdictionFilter,
-  searchQuery,
-  sortBy,
-}: FilterAndSortWorksOptions<TWork>) => {
-  const queryMatcher = createSearchQueryMatcher(searchQuery);
-  const scopeCollectionIds =
-    collectionScope.kind === "collection"
-      ? collectSubtreeIds(collectionScope.collectionId, collections)
-      : null;
-  return works
-    .filter((work) => {
-      if (collectionScope.kind === "unfiled" && work.collectionIds.length > 0) {
-        return false;
-      }
-      if (
-        scopeCollectionIds !== null &&
-        !work.collectionIds.some((id) => scopeCollectionIds.has(id))
-      ) {
-        return false;
-      }
-      if (activeTab === "commentaries" && work.workKind !== "commentary") {
-        return false;
-      }
-      if (activeTab === "references" && work.workKind === "commentary") {
-        return false;
-      }
-      if (activeTab === "processing" && !isWorkProcessing(work)) {
-        return false;
-      }
-      if (
-        jurisdictionFilter !== "all" &&
-        work.jurisdiction !== jurisdictionFilter
-      ) {
-        return false;
-      }
-      const statuteChip = formatStatuteEliChip(work.primaryActEli) ?? "";
-      const haystack = [
-        work.title,
-        work.authors.join(" "),
-        work.primaryActEli ?? "",
-        statuteChip,
-        ...work.editions.map((ed) => ed.editionLabel ?? ""),
-      ].join(" ");
-      return queryMatcher(haystack);
-    })
-    .toSorted((a, b) => {
-      if (sortBy === "title") {
-        return compareCodeUnit(a.title, b.title);
-      }
-      if (sortBy === "year") {
-        const yearA = a.editions.at(0)?.publicationYear ?? 0;
-        const yearB = b.editions.at(0)?.publicationYear ?? 0;
-        return yearB - yearA;
-      }
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-    });
+  isNarrowed,
+}: ListedCountOptions): number | null => {
+  if (isListedWhole) {
+    return listed;
+  }
+  if (counts === null || isNarrowed) {
+    return null;
+  }
+  if (collectionScope.kind === "all") {
+    return counts[activeTab];
+  }
+  if (activeTab !== "all") {
+    return null;
+  }
+  return collectionScope.kind === "unfiled"
+    ? counts.unfiled
+    : (counts.collections.find(
+        ({ collectionId }) => collectionId === collectionScope.collectionId,
+      )?.works ?? 0);
+};
+
+const collectionFilterOf = (
+  scope: LibraryCollectionScope,
+): Pick<LibraryWorksRequest, "collection"> => {
+  switch (scope.kind) {
+    case "all":
+      return {};
+    case "unfiled":
+      return { collection: LIBRARY_UNFILED };
+    case "collection":
+      return { collection: toSafeId<"libraryCollection">(scope.collectionId) };
+    default: {
+      scope satisfies never;
+      return panic("Unhandled library collection scope");
+    }
+  }
 };
 
 const scopeTitleFor = ({
@@ -1581,6 +1567,90 @@ const useLibraryCatalogMutations = ({
   };
 };
 
+type LibraryListOptions = {
+  organizationId: string;
+  activeTab: LibraryTab;
+  askedSearch: string;
+  collectionScope: LibraryCollectionScope;
+  jurisdictionFilter: string;
+  sortBy: LibraryWorkSort;
+};
+
+/** The books asked for, as far as they are read, and the library's counts. */
+const useLibraryList = ({
+  organizationId,
+  activeTab,
+  askedSearch,
+  collectionScope,
+  jurisdictionFilter,
+  sortBy,
+}: LibraryListOptions) => {
+  const countsView = queryView(useQuery(libraryCountsOptions(organizationId)));
+  useQueryViewError(countsView, "MemberLibraryPage:counts");
+  const counts = countsView.type === "items" ? countsView.items : null;
+  const worksQuery = useInfiniteQuery(
+    libraryWorksOptions(organizationId, {
+      sort: sortBy,
+      ...(askedSearch === "" ? {} : { search: askedSearch }),
+      ...(activeTab === "all" ? {} : { shelf: activeTab }),
+      ...(jurisdictionFilter === "all"
+        ? {}
+        : { jurisdiction: jurisdictionFilter }),
+      ...collectionFilterOf(collectionScope),
+    }),
+  );
+  const worksView = queryView(worksQuery);
+  const works =
+    worksView.type === "items"
+      ? worksView.items.pages.flatMap(({ items }) => items)
+      : [];
+  return {
+    counts,
+    isOpening: worksView.type === "pending" && countsView.type === "pending",
+    listedCount: listedCountOf({
+      listed: works.length,
+      isListedWhole:
+        worksView.type === "items" &&
+        !worksQuery.hasNextPage &&
+        !worksQuery.isPlaceholderData,
+      counts,
+      collectionScope,
+      activeTab,
+      isNarrowed: askedSearch !== "" || jurisdictionFilter !== "all",
+    }),
+    works,
+    worksQuery,
+    worksView,
+  };
+};
+
+const LoadMoreWorks = ({
+  query: { fetchNextPage, hasNextPage, isFetchingNextPage },
+}: {
+  query: Pick<
+    ReturnType<typeof useLibraryList>["worksQuery"],
+    "fetchNextPage" | "hasNextPage" | "isFetchingNextPage"
+  >;
+}) => {
+  const t = useTranslations();
+  if (!hasNextPage) {
+    return null;
+  }
+  return (
+    <div className="flex justify-center border-t p-3">
+      <Button
+        disabled={isFetchingNextPage}
+        disabledReason={t("common.loading")}
+        onClick={() => detached(fetchNextPage(), "knowledge-library.load-more")}
+        size="sm"
+        variant="ghost"
+      >
+        {t("common.loadMore")}
+      </Button>
+    </div>
+  );
+};
+
 const MemberLibraryPage = () => {
   const t = useTranslations();
   const navigate = useNavigate();
@@ -1588,9 +1658,7 @@ const MemberLibraryPage = () => {
   const organizationId = user.activeOrganizationId;
   const queryClient = useQueryClient();
 
-  const worksQuery = useQuery(libraryWorksOptions(organizationId));
   const collectionsQuery = useQuery(libraryCollectionsOptions(organizationId));
-  const worksView = queryView(worksQuery);
   const collectionsView = queryView(collectionsQuery);
   const canCreate = usePermissions({ libraryWork: ["create"] });
   const canDelete = usePermissions({ libraryWork: ["delete"] });
@@ -1605,8 +1673,19 @@ const MemberLibraryPage = () => {
     useState<LibraryCollectionScope>({ kind: "all" });
   const [activeTab, setActiveTab] = useState<LibraryTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [askedSearch, setAskedSearch] = useState("");
+  const askLater = useDebouncedCallback(setAskedSearch, SEARCH_DELAY_MS);
   const [jurisdictionFilter, setJurisdictionFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<LibrarySort>("updated");
+  const [sortBy, setSortBy] = useState<LibraryWorkSort>("updated");
+  const { counts, isOpening, listedCount, works, worksQuery, worksView } =
+    useLibraryList({
+      organizationId,
+      activeTab,
+      askedSearch,
+      collectionScope,
+      jurisdictionFilter,
+      sortBy,
+    });
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -1665,45 +1744,22 @@ const MemberLibraryPage = () => {
     });
   };
 
-  if (worksQuery.isLoading) {
+  if (isOpening) {
     return <LibraryPending />;
   }
 
-  const allWorks = optionalArray(worksQuery.data?.items);
   const allCollections =
     collectionsView.type === "items"
       ? optionalArray(collectionsQuery.data?.items)
       : [];
   const collectionById = new Map(allCollections.map((col) => [col.id, col]));
-  const jurisdictions = [
-    ...new Set(
-      allWorks
-        .map((w) => w.jurisdiction)
-        .filter((j): j is string => j !== null && j.length > 0),
-    ),
-  ].toSorted(compareCodeUnit);
-
-  const processingCount = allWorks.filter(isWorkProcessing).length;
-  const commentariesCount = allWorks.filter(
-    (w) => w.workKind === "commentary",
-  ).length;
-  const referencesCount = allWorks.filter(
-    (w) => w.workKind !== "commentary",
-  ).length;
-
-  const filteredWorks = filterAndSortWorks({
-    works: allWorks,
-    collections: allCollections,
-    collectionScope,
-    activeTab,
-    jurisdictionFilter,
-    searchQuery,
-    sortBy,
-  });
+  const jurisdictions = optionalArray(counts?.jurisdictions).toSorted(
+    compareCodeUnit,
+  );
 
   const selectedWork =
     selectedWorkId !== null
-      ? (allWorks.find((w) => w.id === selectedWorkId) ?? null)
+      ? (works.find((w) => w.id === selectedWorkId) ?? null)
       : null;
   const activeCollection =
     collectionScope.kind === "collection"
@@ -1732,13 +1788,16 @@ const MemberLibraryPage = () => {
       ) : null}
 
       <LibraryCatalogueHeader
-        allWorksCount={allWorks.length}
+        allWorksCount={counts?.all ?? null}
         canCreate={canCreate}
         isInspecting={inspectDropMutation.isPending}
         knowledgeCounts={knowledgeCounts}
         onOpenCreate={() => setCreateOpen(true)}
         onPickFiles={handlePickFiles}
-        onSearchChange={setSearchQuery}
+        onSearchChange={(value) => {
+          setSearchQuery(value);
+          askLater(value.trim());
+        }}
         onSortChange={setSortBy}
         searchQuery={searchQuery}
         sortBy={sortBy}
@@ -1755,7 +1814,7 @@ const MemberLibraryPage = () => {
             inspectDropMutation.mutate(files);
           }}
           onDropWork={(workId, targetCollectionId, { move }) => {
-            const dragged = allWorks.find((w) => w.id === workId);
+            const dragged = works.find((w) => w.id === workId);
             if (!dragged) {
               return;
             }
@@ -1769,20 +1828,18 @@ const MemberLibraryPage = () => {
           onMutated={invalidate}
           onScopeChange={setCollectionScope}
           scope={collectionScope}
-          works={allWorks}
+          counts={counts}
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
           <LibraryBooksFilterBar
             activeTab={activeTab}
-            commentariesCount={commentariesCount}
-            filteredCount={filteredWorks.length}
+            counts={counts}
+            filteredCount={listedCount}
             jurisdictionFilter={jurisdictionFilter}
             jurisdictions={jurisdictions}
             onJurisdictionChange={setJurisdictionFilter}
             onTabChange={setActiveTab}
-            processingCount={processingCount}
-            referencesCount={referencesCount}
             scopeTitle={scopeTitleFor({
               scope: collectionScope,
               collectionById,
@@ -1794,12 +1851,12 @@ const MemberLibraryPage = () => {
           <ScrollArea className="min-h-0 flex-1">
             <LibraryCatalogueList
               activeCollection={activeCollection}
-              allWorksCount={allWorks.length}
+              isLibraryEmpty={counts?.all === 0}
               canCreate={canCreate}
               canDelete={canDelete}
               collectionById={collectionById}
               collections={allCollections}
-              filteredWorks={filteredWorks}
+              filteredWorks={works}
               onClearSelection={() => setSelectedWorkId(null)}
               onDeleteWork={(work) => setDeleteTarget(work)}
               onOpenCreate={() => setCreateOpen(true)}
@@ -1823,6 +1880,7 @@ const MemberLibraryPage = () => {
               showJurisdiction={jurisdictions.length > 1}
               worksView={worksView}
             />
+            <LoadMoreWorks query={worksQuery} />
           </ScrollArea>
         </div>
 
@@ -1846,7 +1904,7 @@ const MemberLibraryPage = () => {
             ? stagedImport.files.map((f) => f.name).join(",")
             : "empty"
         }
-        existingWorks={allWorks}
+        isLibraryEmpty={counts?.all === 0}
         organizationId={organizationId}
         onClose={() => {
           setStagedImport(null);

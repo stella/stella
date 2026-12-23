@@ -8,6 +8,27 @@ export const LIBRARY_WORK_KINDS = [
 ] as const;
 export type LibraryWorkKind = (typeof LIBRARY_WORK_KINDS)[number];
 
+/**
+ * Orders of the book list: last changed first, title from A, or the year of a
+ * book's latest edition from the newest, books without a year last.
+ */
+/** Longest search of the book list. */
+export const LIBRARY_WORK_SEARCH_MAX_LENGTH = 200;
+
+export const LIBRARY_WORK_SORTS = ["updated", "title", "year"] as const;
+export type LibraryWorkSort = (typeof LIBRARY_WORK_SORTS)[number];
+
+/** Parts of the book list; `processing` holds books not read to the end. */
+export const LIBRARY_WORK_SHELVES = [
+  "commentaries",
+  "references",
+  "processing",
+] as const;
+export type LibraryWorkShelf = (typeof LIBRARY_WORK_SHELVES)[number];
+
+/** In place of a collection: the books that are in none. */
+export const LIBRARY_UNFILED = "unfiled";
+
 /** Parse lifecycle of one immutable library processing revision. */
 export const LIBRARY_PARSE_STATUSES = [
   "queued",

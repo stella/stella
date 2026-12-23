@@ -347,6 +347,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `library.collections.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library collections-delete` |
 | `library.collections.list` | read | stella:read | — | generic invoke → `stella capability library collections-list` |
 | `library.collections.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library collections-update` |
+| `library.counts.get` | read | stella:read | — | generic invoke → `stella capability library counts-get` |
 | `library.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library create` |
 | `library.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library delete` |
 | `library.editions.annotations.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-create` |
