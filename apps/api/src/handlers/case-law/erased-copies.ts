@@ -15,7 +15,6 @@ import {
   caseLawSavedStates,
 } from "@/api/db/schema";
 import { eraseDecisionFromSave } from "@/api/handlers/case-law/ingestion/bulk-load/erase-save";
-import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -29,7 +28,13 @@ import {
   deleteRawKeys,
   isLegacyCaseLawRawKey,
 } from "@/api/lib/legal-search/raw-source-storage";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+
+const removalFailed = failureSink({
+  event: "case_law.erased_copy_removal_failed",
+  expected: [],
+});
 
 const MINUTE_MS = 60 * 1000;
 
@@ -393,12 +398,7 @@ export const removeErasedCaseLawCopies = async ({
       signal.throwIfAborted();
       result.failed += 1;
       result.overdue += overdue ? 1 : 0;
-      captureError(
-        done.error,
-        handlerErrorContext("caselaw.removeErasedCopies.removal_error", {
-          step: "removeErasedCaseLawCopies.remove",
-        }),
-      );
+      observeFailure(done.error, { sink: removalFailed });
       return;
     }
     switch (done.value) {

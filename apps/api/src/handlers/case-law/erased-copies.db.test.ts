@@ -1083,11 +1083,13 @@ const stepArbitrary = fc.oneof(
   { weight: 1, arbitrary: fc.record({ type: fc.constant("remove" as const) }) },
 );
 
+// Whatever was replaced, restored and erased before, an erased decision leaves
+// nothing readable and no other loses anything.
 test(
-  "whatever was replaced, restored and erased before, an erased decision leaves nothing readable and no other loses anything",
+  "case-law-copies.erasure-leaves-nothing-readable",
   async () => {
     await assertProperty(
-      "case-law-erased-copies",
+      "case-law-copies.erasure-leaves-nothing-readable",
       fc.asyncProperty(
         corpusArbitrary(DECISIONS),
         fc.array(stepArbitrary, { minLength: 1, maxLength: 6 }),

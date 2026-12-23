@@ -25,15 +25,14 @@ export const runIndependentSteps = async ({
   signal,
   steps,
 }: RunIndependentStepsOptions): Promise<void> => {
-  const failed: { attempt: Promise<void>; reason: unknown }[] = [];
+  const failed: unknown[] = [];
   for (const { name, run } of steps) {
     signal.throwIfAborted();
-    const attempt = run();
-    const [step] = await Promise.allSettled([attempt]);
+    const [step] = await Promise.allSettled([run()]);
     // An abort is the scheduler's own doing, and ends the task.
     signal.throwIfAborted();
     if (step.status === "rejected") {
-      failed.push({ attempt, reason: step.reason });
+      failed.push(step.reason);
       const fingerprint = errorFingerprint(step.reason);
       const attributes = { "scheduler.step": name, ...fingerprint };
       if (fingerprint["failure.shadow_grade"] === "defect") {
@@ -43,18 +42,13 @@ export const runIndependentSteps = async ({
       }
     }
   }
-  const [first, ...others] = failed;
-  if (first === undefined) {
+  if (failed.length === 0) {
     return;
   }
-  if (others.length === 0) {
-    await first.attempt;
-    return;
-  }
+  const [first] = failed;
   await Promise.reject(
-    new AggregateError(
-      failed.map(({ reason }) => reason),
-      "Several steps of the task failed",
-    ),
+    failed.length === 1 && first instanceof Error
+      ? first
+      : new AggregateError(failed, "Steps of the task failed"),
   );
 };

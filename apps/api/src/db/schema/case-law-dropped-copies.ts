@@ -57,7 +57,6 @@ export const caseLawDroppedCopies = p.pgTable(
       .varchar({ length: 16, enum: CASE_LAW_DROPPED_COPY_KINDS })
       .notNull(),
     address: p.varchar({ length: 512 }).notNull(),
-    droppedAt: timestamptz("dropped_at").defaultNow().notNull(),
     ...removalOwed,
   },
   (t) => [

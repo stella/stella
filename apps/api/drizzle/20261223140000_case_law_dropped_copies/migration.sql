@@ -13,7 +13,6 @@ CREATE TABLE "case_law_dropped_copies" (
   "host_source_id" uuid,
   "kind" varchar(16) NOT NULL,
   "address" varchar(512) NOT NULL,
-  "dropped_at" timestamptz DEFAULT now() NOT NULL,
   "owed_since" timestamptz,
   "next_attempt_at" timestamptz,
   "attempt_count" integer DEFAULT 0 NOT NULL,
