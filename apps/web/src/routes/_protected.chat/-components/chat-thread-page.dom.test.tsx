@@ -1593,6 +1593,14 @@ test("a reader whose share ends is told so in place of the chat", async () => {
   await ui.findByText(messages.chat.share.noLongerShared);
   expect(ui.queryAllByRole("textbox").length).toBe(0);
   expect(ui.queryByText(ANSWER)).toBeNull();
+
+  // Reloading the same tab (fresh QueryClient, same sessionStorage) still
+  // announces that sharing ended instead of opening an empty draft.
+  testing.cleanup();
+  const reloadedUi = await openThreadPage(createClient(), { ready: "reader" });
+  await reloadedUi.findByText(messages.chat.share.noLongerShared);
+  expect(reloadedUi.queryAllByRole("textbox").length).toBe(0);
+  expect(reloadedUi.queryByText(ANSWER)).toBeNull();
   expect(unexpected).toEqual([]);
 });
 

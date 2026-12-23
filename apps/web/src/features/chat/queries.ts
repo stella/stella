@@ -25,6 +25,8 @@ import {
 } from "@stll/api-contract/chat-send-intent";
 import {
   CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_PARTICIPANT_ROLE,
+  CHAT_THREAD_SHARE_TARGET,
   CHAT_THREAD_SHARING,
   type ChatThreadAccess,
   type ChatThreadAuthorship,
@@ -33,6 +35,7 @@ import {
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
+import { browserStateStorage } from "@/lib/account/browser-storage";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
@@ -1080,6 +1083,39 @@ const heldChatThreadRead = (
 ): ChatThreadFetched | undefined =>
   client.getQueryData(chatThreadOptions(args).queryKey);
 
+const SHARED_THREAD_ACCESS_STORAGE_PREFIX = "stella.chat.sharedThreadAccess:";
+
+const sharedThreadAccessKey = (
+  activeOrganizationId: string,
+  threadId: ChatThreadId,
+): string =>
+  `${SHARED_THREAD_ACCESS_STORAGE_PREFIX}${activeOrganizationId}:${threadId}`;
+
+const rememberSharedThreadAccess = (
+  activeOrganizationId: string,
+  threadId: ChatThreadId,
+): void => {
+  browserStateStorage("session").setItem(
+    sharedThreadAccessKey(activeOrganizationId, threadId),
+    "1",
+  );
+};
+
+const hasRememberedSharedThreadAccess = (
+  activeOrganizationId: string,
+  threadId: ChatThreadId,
+): boolean =>
+  browserStateStorage("session").getItem(
+    sharedThreadAccessKey(activeOrganizationId, threadId),
+  ) === "1";
+
+const ENDED_SHARED_THREAD_ACCESS: ChatThreadAccess = {
+  type: CHAT_THREAD_ACCESS_TYPE.participant,
+  role: CHAT_THREAD_PARTICIPANT_ROLE.view,
+  owner: { type: "former-member" },
+  via: CHAT_THREAD_SHARE_TARGET.member,
+};
+
 export const chatThreadOptions = ({
   activeOrganizationId,
   key,
@@ -1124,19 +1160,31 @@ export const chatThreadOptions = ({
         signal,
         allowMissingThread: context.allowMissingThread,
       });
+      if (
+        fetched.threadExists &&
+        fetched.access.type === CHAT_THREAD_ACCESS_TYPE.participant
+      ) {
+        rememberSharedThreadAccess(activeOrganizationId, key.threadId);
+      }
       // A chat the reader read through a share and can no longer find was
-      // not an empty draft of theirs: the share ended. The read keeps the
-      // access it was last reached through, so the page can say so.
+      // not an empty draft of theirs: the share ended. Keep the participant
+      // marker in memory and sessionStorage so both live revocation and a
+      // reload of the same tab announce that sharing ended.
       const previous = heldChatThreadRead(client, {
         activeOrganizationId,
         context,
         key,
       });
-      const sharedAccess =
-        !fetched.threadExists &&
-        previous?.access.type === CHAT_THREAD_ACCESS_TYPE.participant
-          ? { access: previous.access }
-          : {};
+      let sharedAccess: { access?: ChatThreadAccess } = {};
+      if (!fetched.threadExists) {
+        if (previous?.access.type === CHAT_THREAD_ACCESS_TYPE.participant) {
+          sharedAccess = { access: previous.access };
+        } else if (
+          hasRememberedSharedThreadAccess(activeOrganizationId, key.threadId)
+        ) {
+          sharedAccess = { access: ENDED_SHARED_THREAD_ACCESS };
+        }
+      }
 
       return {
         ...fetched,
