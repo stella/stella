@@ -110,7 +110,9 @@ export const FileTreeRootDrop = ({
       dropTargetForElements({
         element,
         canDrop: ({ source }) =>
-          source.data["type"] === dragType && canMoveToRoot(source.data),
+          store.getSnapshot().status === "dragging" &&
+          source.data["type"] === dragType &&
+          canMoveToRoot(source.data),
         getData: () =>
           withDropAnnouncementData({}, { type: "container", name }),
         onDragEnter: () =>
@@ -126,7 +128,11 @@ export const FileTreeRootDrop = ({
               : IDLE_DRAG,
           ),
         onDrop: ({ source }) => {
+          const wasDragging = store.getSnapshot().status === "dragging";
           store.set(IDLE_DRAG);
+          if (!wasDragging) {
+            return;
+          }
           const ids = fileTreeDragIds(source.data);
           if (ids) {
             move(ids, null);
