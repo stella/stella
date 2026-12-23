@@ -4,6 +4,7 @@ import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { loadAnonymizationAllowlistCanonicalsByWorkspace } from "@/api/lib/anonymization-allowlist";
 import { loadAnonymizationGazetteerEntriesByWorkspace } from "@/api/lib/anonymization-blacklist";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { hasVisibleMoney } from "@/api/lib/billing/money-response";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -18,14 +19,20 @@ import {
 } from "@/api/mcp/compat-contract";
 import type { McpMode } from "@/api/mcp/constants";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
-import { hasIssues, refusalIssues } from "@/api/mcp/error-codes";
+import { hasIssues } from "@/api/mcp/error-codes";
 import type { AnonymizedFieldBoundaryError } from "@/api/mcp/field-markers";
+import {
+  REFUSAL_SENTENCES,
+  REFUSAL_WITHOUT_CODE_SENTENCE,
+  REFUSED_ARGUMENT_SENTENCE,
+} from "@/api/mcp/refusal-sentences";
 import {
   runTextFieldSpecs,
   textUnit,
   textUnitTextFieldSpec,
 } from "@/api/mcp/text-field-spec";
 import type {
+  InternalToolError,
   InternalToolErrorResult,
   InternalToolResult,
   McpAnonymizedPolicy,
@@ -80,6 +87,8 @@ type FinalizeToolEgressOptions<TResponse extends McpToolResponse> = {
   mode: McpMode;
   /** The tool's own policy; a caller that names none gets the strict one. */
   exposure?: McpAnonymizedPolicy["exposure"] | undefined;
+  /** The call's arguments: a refusal is held to the terms of their matter. */
+  args?: Readonly<Record<string, unknown>> | undefined;
   response: TResponse;
   outputSchema: unknown;
 };
@@ -130,6 +139,7 @@ export async function finalizeToolEgress(
     context,
     mode,
     exposure = "anonymize",
+    args = {},
     response,
     outputSchema,
   }: FinalizeToolEgressOptions<McpToolResponse>,
@@ -162,7 +172,12 @@ export async function finalizeToolEgress(
       return response;
     }
     return response.status === "error"
-      ? await anonymizeErrorResult({ anonymizer, context, result: response })
+      ? await anonymizeErrorResult({
+          anonymizer,
+          context,
+          result: response,
+          scopeId: refusalScope(context, args),
+        })
       : panic("A tool that anonymizes must answer with an egress plan");
   }
 
@@ -378,52 +393,61 @@ const anonymizationFailedResult = (): InternalToolResult =>
     hint: MCP_INTERNAL_ERROR_HINT,
   });
 
+/** The one matter the arguments name, else the organization. */
+const refusalScope = (
+  { accessibleWorkspaceIdSet, organizationId }: AuthorizedMcpRequestContext,
+  args: Readonly<Record<string, unknown>>,
+): string => {
+  const named = new Set(
+    Object.values(args)
+      .flat()
+      .filter(
+        (value) =>
+          typeof value === "string" && accessibleWorkspaceIdSet.has(value),
+      ),
+  );
+  const [matterId] = named;
+  return named.size === 1 && typeof matterId === "string"
+    ? matterId
+    : organizationId;
+};
+
+const withFixedWords = (error: InternalToolError): InternalToolError => {
+  if (error.type === "text") {
+    return { ...error, message: REFUSAL_WITHOUT_CODE_SENTENCE };
+  }
+  const { hint: _ownWords, ...rest } = error;
+  return { ...rest, message: REFUSAL_SENTENCES[error.code] };
+};
+
 /**
  * A refusal can repeat stored text (the name a lookup matched, the value a
- * check refused), so its words leave under the same rules as a payload's. An
- * error names no matter, so the organization is its scope. A file the caller
- * must choose keeps its id and is called by its position.
+ * check refused), so its words leave under the same rules as a payload's. A
+ * file the caller must choose keeps its id and is called by its position.
+ *
+ * The refusal itself always leaves: when its words cannot be masked, a fixed
+ * sentence per code stands for them, so a caller never reads a server failure
+ * where the item is missing or not theirs.
  */
 const anonymizeErrorResult = async ({
   anonymizer,
   context,
   result,
+  scopeId,
 }: {
   anonymizer: EgressAnonymizer;
   context: AuthorizedMcpRequestContext;
   result: InternalToolErrorResult;
-}): Promise<InternalToolResult> => {
+  scopeId: string;
+}): Promise<InternalToolErrorResult> => {
   const error = { ...result.error };
-  const texts = [
-    textUnit(
-      () => error.message,
-      (value) => {
-        error.message = value;
-      },
-    ),
-  ];
+  const issues =
+    error.type === "structured"
+      ? arrayOrEmpty(error.issues).map((issue) => ({ ...issue }))
+      : [];
   if (error.type === "structured") {
-    texts.push(
-      textUnit(
-        () => error.hint,
-        (value) => {
-          error.hint = value;
-        },
-      ),
-    );
-    if (error.issues !== undefined && hasIssues(error.issues)) {
-      const issues = error.issues.map((issue) => ({ ...issue }));
-      error.issues = refusalIssues(issues);
-      for (const issue of issues) {
-        texts.push(
-          textUnit(
-            () => issue.message,
-            (value) => {
-              issue.message = value;
-            },
-          ),
-        );
-      }
+    if (hasIssues(issues)) {
+      error.issues = issues;
     }
     if (error.attachments !== undefined) {
       error.attachments = error.attachments.map(({ attachmentId }, index) => ({
@@ -432,23 +456,64 @@ const anonymizeErrorResult = async ({
       }));
     }
   }
-  const anonymized = await anonymizeTextFieldsByWorkspace({
-    anonymizer,
-    context,
-    fields: runTextFieldSpecs(
-      [
-        textUnitTextFieldSpec({
-          path: "error",
-          scopeId: context.organizationId,
-          units: () => texts,
-        }),
-      ],
-      error,
+  const words = [
+    textUnit(
+      () => error.message,
+      (value) => {
+        error.message = value;
+      },
     ),
+    ...(error.type === "structured"
+      ? [
+          textUnit(
+            () => error.hint,
+            (value) => {
+              error.hint = value;
+            },
+          ),
+        ]
+      : []),
+    ...issues.map((issue) =>
+      textUnit(
+        () => issue.message,
+        (value) => {
+          issue.message = value;
+        },
+      ),
+    ),
+  ];
+  const anonymized = await Result.tryPromise({
+    try: async () =>
+      await anonymizeTextFieldsByWorkspace({
+        anonymizer,
+        context,
+        fields: runTextFieldSpecs(
+          [
+            textUnitTextFieldSpec({
+              path: "error",
+              scopeId,
+              units: () => words,
+            }),
+          ],
+          error,
+        ),
+      }),
+    catch: (cause) =>
+      new EgressAnonymizerFailedError({
+        cause,
+        message: "The terms to mask a refusal with could not be read",
+      }),
   });
-  return Result.isError(anonymized)
-    ? anonymizationFailedResult()
-    : { status: "error", error };
+  if (Result.isError(anonymized)) {
+    observeFailure(anonymized.error, { sink: EGRESS_ANONYMIZER_FAILED_SINK });
+  }
+  if (Result.isOk(anonymized) && Result.isOk(anonymized.value)) {
+    return { status: "error", error };
+  }
+  for (const issue of issues) {
+    issue.message = REFUSED_ARGUMENT_SENTENCE;
+  }
+  return { status: "error", error: withFixedWords(error) };
 };
 
 const finalizeStructured = async ({

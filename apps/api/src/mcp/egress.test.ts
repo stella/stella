@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -22,8 +23,14 @@ import { currentReadWork } from "@/api/lib/observability/request-work";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import { anonymizeTextFieldsWithDependencies } from "@/api/mcp/anonymization-core";
 import type { AnonymizeTextFieldsInput } from "@/api/mcp/anonymization-core";
+import type { McpErrorCode } from "@/api/mcp/error-codes";
+import { MCP_ERROR_CODES } from "@/api/mcp/error-codes";
+import { REFUSAL_SENTENCES } from "@/api/mcp/refusal-sentences";
 import type { McpEgressPlan } from "@/api/mcp/tool-types";
-import { serializeToolResult } from "@/api/mcp/tool-utils";
+import {
+  serializeToolResult,
+  structuredErrorResult,
+} from "@/api/mcp/tool-utils";
 import { windowAnonymizationCache } from "@/api/mcp/window-anonymization-cache";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import {
@@ -855,6 +862,104 @@ describe("an anonymizer failure at egress", () => {
       ]);
     });
   }
+});
+
+describe("a refusal of a tool that anonymizes", () => {
+  const refusalOf = (code: McpErrorCode) => {
+    const words = {
+      message: "No single match for John Smith",
+      hint: "Pass the id of John Smith",
+      retryable: false,
+    };
+    return code === "validation_error"
+      ? structuredErrorResult({
+          ...words,
+          code,
+          issues: [
+            {
+              path: "name",
+              message: "John Smith is not a name here",
+              reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+            },
+          ],
+        })
+      : structuredErrorResult({ ...words, code });
+  };
+
+  const FAILURES = {
+    "the anonymizer fails": () => {
+      anonymizeTextFieldsMock.mockRejectedValue(new TypeError("down"));
+    },
+    "its terms cannot be read": () => {
+      loadGazetteerByWorkspaceMock.mockRejectedValue(new TypeError("down"));
+    },
+    "its exceptions cannot be read": () => {
+      loadAllowlistByWorkspaceMock.mockRejectedValue(new TypeError("down"));
+    },
+  };
+
+  beforeEach(() => {
+    anonymizeTextFieldsMock.mockImplementation(redactGazetteerTerms);
+    loadGazetteerByWorkspaceMock.mockImplementation(emptyCatalogsByWorkspace);
+    loadAllowlistByWorkspaceMock.mockImplementation(emptyCatalogsByWorkspace);
+  });
+
+  for (const [when, fail] of Object.entries(FAILURES)) {
+    test(`keeps its code and says a fixed sentence when ${when}`, async () => {
+      fail();
+      for (const code of MCP_ERROR_CODES) {
+        const refusal = refusalOf(code);
+        const finished = await finalizeToolEgress(
+          {
+            outputSchema: undefined,
+            context: createContext(),
+            mode: "anonymized",
+            response: refusal,
+          },
+          {
+            anonymizeTextFields: anonymizeTextFieldsForTest,
+            loadAnonymizationAllowlistCanonicalsByWorkspace:
+              loadAllowlistByWorkspaceMock,
+            loadAnonymizationGazetteerEntriesByWorkspace:
+              loadGazetteerByWorkspaceMock,
+          },
+        );
+        expect(finished).toMatchObject({
+          status: "error",
+          error: { code, message: REFUSAL_SENTENCES[code], retryable: false },
+        });
+        expect(JSON.stringify(finished)).not.toContain("John Smith");
+        expect(JSON.stringify(refusal)).toContain("John Smith");
+      }
+    });
+  }
+
+  const NAMED = [
+    [{ matter_id: "ws_2" }, "[ORG_1]"],
+    [{ ids: ["ws_2"], detail: "full" }, "[ORG_1]"],
+    [{ query: "a" }, WORKSPACE_TERM],
+    [{ matter_id: "ws_3" }, WORKSPACE_TERM],
+  ] as const;
+
+  test.each(NAMED)(
+    "is held to the terms of the matter the call names (%j)",
+    async (args, expected) => {
+      givenWorkspaceScopedTerm();
+      const result = await finalizeMcpEgress({
+        args,
+        context: {
+          ...createContext(),
+          accessibleWorkspaceIdSet: new Set(["ws_1", "ws_2"]),
+        },
+        mode: "anonymized",
+        response: structuredErrorResult({
+          code: "conflict",
+          message: `${WORKSPACE_TERM} is closed`,
+        }),
+      });
+      expect(JSON.stringify(result)).toContain(`${expected} is closed`);
+    },
+  );
 });
 
 describe("egress whose anonymization output lost its field structure", () => {
