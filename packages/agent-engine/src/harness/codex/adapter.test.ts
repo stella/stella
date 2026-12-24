@@ -65,6 +65,14 @@ import {
   FAKE_STELLA_SERVER,
   FAKE_STELLA_STEPS,
 } from "../../../scripts/fake-stella-turn";
+import {
+  codexOnPath as codex,
+  codexRequired,
+  installedForTests,
+  LOCAL_MODEL,
+  LOOPBACK_ONLY,
+  writeLocalCodexConfig,
+} from "../../../scripts/real-codex";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import {
@@ -2997,29 +3005,23 @@ describe("Codex background terminals after a turn", () => {
  * says so in `STELLA_REAL_HARNESS_CLIS`, which makes the suite required.
  */
 
-const codex = Bun.which("codex");
-
 const PINS_PATH = path.join(
   import.meta.dir,
   "../../../../../apps/desktop/src-tauri/harness/pins.json",
 );
-const installedForTests = process.env["STELLA_REAL_HARNESS_CLIS"] ?? "";
 
-describe.skipIf(!installedForTests.includes("codex@"))(
-  "the codex CLI CI installed",
-  () => {
-    test("is on PATH at the pinned version, so the installed-CLI suite runs", async () => {
-      const pins = v.parse(
-        v.looseObject({ codex: v.string() }),
-        await Bun.file(PINS_PATH).json(),
-      );
-      expect(installedForTests).toContain(`codex@${pins.codex}`);
-      expect(codex).not.toBeNull();
-      const version = Bun.spawnSync([codex ?? "", "--version"]);
-      expect(version.stdout.toString().trim()).toBe(`codex-cli ${pins.codex}`);
-    });
-  },
-);
+describe.skipIf(!codexRequired)("the codex CLI CI installed", () => {
+  test("is on PATH at the pinned version, so the installed-CLI suite runs", async () => {
+    const pins = v.parse(
+      v.looseObject({ codex: v.string() }),
+      await Bun.file(PINS_PATH).json(),
+    );
+    expect(installedForTests).toContain(`codex@${pins.codex}`);
+    expect(codex).not.toBeNull();
+    const version = Bun.spawnSync([codex ?? "", "--version"]);
+    expect(version.stdout.toString().trim()).toBe(`codex-cli ${pins.codex}`);
+  });
+});
 
 /** Client methods the adapter calls. */
 const CLIENT_METHODS = [
@@ -3651,17 +3653,9 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
     const workspaceDir = path.join(root, "interrupt-workspace");
     mkdirSync(codexHome);
     mkdirSync(workspaceDir);
-    writeFileSync(
-      path.join(codexHome, "config.toml"),
-      [
-        'model = "stella-stub"',
-        'model_provider = "stub"',
-        "[model_providers.stub]",
-        'name = "stub"',
-        `base_url = "http://127.0.0.1:${String(provider.port)}/v1"`,
-        'wire_api = "responses"',
-        "requires_openai_auth = false",
-      ].join("\n"),
+    writeLocalCodexConfig(
+      codexHome,
+      `http://127.0.0.1:${String(provider.port)}/v1`,
     );
     const session = new CodexTurnSession({
       workspaceDir: "/tmp/chat",
@@ -3699,10 +3693,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           PATH: process.env["PATH"] ?? "",
           HOME: root,
           CODEX_HOME: codexHome,
-          // Any host but the local provider is refused.
-          HTTPS_PROXY: "http://127.0.0.1:9",
-          HTTP_PROXY: "http://127.0.0.1:9",
-          NO_PROXY: "127.0.0.1,localhost",
+          ...LOOPBACK_ONLY,
         },
         handlers: {
           ...session.handlers,
@@ -3761,7 +3752,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       const cacheDir = path.join(root, "interrupt-cache");
       mkdirSync(cacheDir);
       const input = turnInput(workspaceDir, {
-        model: "stella-stub",
+        model: LOCAL_MODEL,
         cacheDir,
         unreadablePaths: [root],
         mcp: {
@@ -3884,17 +3875,9 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
     const workspaceDir = path.join(root, "mismatch-workspace");
     mkdirSync(codexHome);
     mkdirSync(workspaceDir);
-    writeFileSync(
-      path.join(codexHome, "config.toml"),
-      [
-        'model = "stella-stub"',
-        'model_provider = "stub"',
-        "[model_providers.stub]",
-        'name = "stub"',
-        `base_url = "http://127.0.0.1:${String(provider.port)}/v1"`,
-        'wire_api = "responses"',
-        "requires_openai_auth = false",
-      ].join("\n"),
+    writeLocalCodexConfig(
+      codexHome,
+      `http://127.0.0.1:${String(provider.port)}/v1`,
     );
     const turnStartedSignal = Promise.withResolvers<undefined>();
     const started = startAppServer({
@@ -3909,9 +3892,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         PATH: process.env["PATH"] ?? "",
         HOME: process.env["HOME"] ?? "",
         CODEX_HOME: codexHome,
-        HTTPS_PROXY: "http://127.0.0.1:9",
-        HTTP_PROXY: "http://127.0.0.1:9",
-        NO_PROXY: "127.0.0.1,localhost",
+        ...LOOPBACK_ONLY,
       },
       handlers: {
         notification: (method) => {

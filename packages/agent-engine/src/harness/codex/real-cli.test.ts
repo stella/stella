@@ -1,0 +1,741 @@
+import { panic, Result } from "better-result";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import * as v from "valibot";
+
+import { deferred, settledWithin, withFakeServer } from "@stll/test-kit";
+
+import { FAKE_FUTURE_RESET } from "../../../scripts/fake-codex-app-server";
+import {
+  FAKE_STELLA_SERVER,
+  type FakeStellaCall,
+} from "../../../scripts/fake-stella-turn";
+import {
+  type LocalProvider,
+  type ProviderReply,
+  type ProviderRequest,
+  withLocalProvider,
+} from "../../../scripts/local-provider";
+import {
+  codexOnPath,
+  codexRequired,
+  LOCAL_MODEL,
+  LOOPBACK_ONLY,
+  writeLocalCodexConfig,
+} from "../../../scripts/real-codex";
+import { PROTOCOL_LOG_OFF } from "../../protocol-log";
+import type { HarnessTurn, HarnessTurnInput } from "../adapter";
+import {
+  approvalMessage,
+  type HarnessApprovalRequest,
+  type HarnessEvent,
+} from "../events";
+import { HARNESS_TOOL_NAMES } from "../tool-parts";
+import { createCodexHarnessAdapter } from "./adapter";
+
+/**
+ * Whole turns of the pinned Codex through the adapter, with a scripted model
+ * on 127.0.0.1 (`scripts/local-provider.ts`). They show that this release
+ * still does what the adapter counts on: only the model's choices are
+ * scripted, and each test reads what the adapter reports and what became of
+ * the run's folder. Nothing signs in, every home is a new empty folder, and
+ * any other host is out of reach.
+ *
+ * CI installs the pinned release and the suite fails there without it.
+ * Anywhere else it runs when that release is on PATH, and is skipped, saying
+ * why, when it is not.
+ */
+
+const PINS_PATH = path.join(
+  import.meta.dir,
+  "../../../../../apps/desktop/src-tauri/harness/pins.json",
+);
+
+type PinnedCodex =
+  | { status: "installed"; executable: string }
+  | { status: "missing"; reason: string };
+
+const findPinnedCodex = (): PinnedCodex => {
+  const pinned = v.parse(
+    v.looseObject({ codex: v.string() }),
+    JSON.parse(readFileSync(PINS_PATH, "utf-8")),
+  ).codex;
+  if (codexOnPath === null) {
+    return { status: "missing", reason: `Codex ${pinned} is not on PATH` };
+  }
+  // Codex writes to its home whatever it is asked.
+  const home = mkdtempSync(path.join(tmpdir(), "stella-codex-version-"));
+  const asked = Bun.spawnSync([codexOnPath, "--version"], {
+    env: { HOME: home, CODEX_HOME: home },
+  });
+  rmSync(home, { recursive: true, force: true });
+  const reported = asked.stdout.toString().trim();
+  return reported === `codex-cli ${pinned}`
+    ? { status: "installed", executable: codexOnPath }
+    : {
+        status: "missing",
+        reason: `PATH has ${reported}, the pinned release is ${pinned}`,
+      };
+};
+
+const pinnedCodex = findPinnedCodex();
+const skipReason =
+  pinnedCodex.status === "missing" && !codexRequired
+    ? pinnedCodex.reason
+    : null;
+
+// timeout: Each test starts a real Codex process, which takes seconds on a busy computer.
+setDefaultTimeout(60_000);
+/** Below the test's own budget, so a hang is reported by what was awaited. */
+const HANG_GUARD_MS = 30_000;
+
+const MCP_TOKEN = "run-token-123";
+/** The namespace Codex offers the stella server's tools in. */
+const STELLA_NAMESPACE = `mcp__${FAKE_STELLA_SERVER}`;
+
+const LEASE = "Rent: 900 EUR\nTerm: 2 years\n";
+const RAISED_LEASE = "Rent: 950 EUR\nTerm: 2 years\n";
+const OTHER_CHAT = "Settlement: 12000 EUR\n";
+const DONE = {
+  type: "answer",
+  text: "That is everything for these leases.",
+} as const satisfies ProviderReply;
+
+const running: HarnessTurn[] = [];
+const roots: string[] = [];
+const backgroundErrors: unknown[] = [];
+afterEach(async () => {
+  for (const turn of running.splice(0)) {
+    await turn.dispose();
+  }
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true, force: true });
+  }
+  expect(backgroundErrors.splice(0)).toEqual([]);
+});
+
+const listMatters = {
+  id: "call-list-matters",
+  tool: "list_matters",
+  arguments: { query: "lease" },
+  output: { items: [{ ref: "matter-1", name: "Lease dispute" }] },
+} as const satisfies FakeStellaCall;
+
+const RpcSchema = v.looseObject({
+  id: v.optional(v.union([v.string(), v.number()])),
+  method: v.string(),
+  params: v.optional(
+    v.looseObject({ protocolVersion: v.optional(v.string()) }),
+  ),
+});
+
+/** The run's stella server: one tool that only reads, behind the run's token. */
+const stellaServer = (calls: unknown[]) => async (request: Request) => {
+  if (request.headers.get("authorization") !== `Bearer ${MCP_TOKEN}`) {
+    return new Response(null, { status: 401 });
+  }
+  if (request.method !== "POST") {
+    return new Response(null, { status: 405 });
+  }
+  const { id, method, params } = v.parse(RpcSchema, await request.json());
+  if (id === undefined) {
+    return new Response(null, { status: 202 });
+  }
+  const answer = (result: object) =>
+    Response.json({ jsonrpc: "2.0", id, result });
+  switch (method) {
+    case "initialize":
+      return answer({
+        protocolVersion: params?.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: FAKE_STELLA_SERVER, version: "1.0.0" },
+      });
+    case "tools/list":
+      return answer({
+        tools: [
+          {
+            name: listMatters.tool,
+            description: "List the matters the member may open.",
+            inputSchema: {
+              type: "object",
+              properties: { query: { type: "string" } },
+            },
+            annotations: { readOnlyHint: true },
+          },
+        ],
+      });
+    case "tools/call":
+      calls.push(params);
+      return answer({
+        content: [{ type: "text", text: JSON.stringify(listMatters.output) }],
+      });
+    default:
+      return Response.json({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32_601, message: `No ${method} here` },
+      });
+  }
+};
+
+/**
+ * Codex's Linux sandbox starts Codex again inside itself, so the run must be
+ * able to read its program; those of macOS and Windows, for which stella
+ * installs Codex, do not.
+ */
+const sandboxTools = (executable: string) =>
+  process.platform === "linux" ? [path.dirname(executable)] : [];
+
+type Computer = {
+  provider: LocalProvider;
+  /** The run's folder, holding the lease. */
+  workspaceDir: string;
+  /** Another chat's folder, which the run may neither read nor write. */
+  otherChatDir: string;
+  /** What the run asked of the stella server's tools. */
+  stellaCalls: readonly unknown[];
+  startTurn: (overrides?: Partial<HarnessTurnInput>) => Promise<HarnessTurn>;
+};
+
+type Script =
+  | readonly ProviderReply[]
+  | ((folders: { otherChatDir: string }) => readonly ProviderReply[]);
+
+/** A computer with the pinned Codex, new homes and `script` as its model. */
+const onComputer = async (
+  script: Script,
+  body: (computer: Computer) => Promise<void>,
+) => {
+  const { executable } =
+    pinnedCodex.status === "installed"
+      ? pinnedCodex
+      : panic(`CI installs the pinned Codex, but ${pinnedCodex.reason}`);
+  const root = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "stella-real-codex-")),
+  );
+  roots.push(root);
+  const folder = (name: string) => {
+    const created = path.join(root, name);
+    mkdirSync(created);
+    return created;
+  };
+  const home = folder("home");
+  const codexHome = folder("codex-home");
+  const workspaceDir = folder("chat");
+  const otherChatDir = folder("other-chat");
+  const cacheDir = folder("cache");
+  writeFileSync(path.join(workspaceDir, "lease.md"), LEASE);
+  writeFileSync(path.join(otherChatDir, "settlement.md"), OTHER_CHAT);
+  const stellaCalls: unknown[] = [];
+
+  await withFakeServer(stellaServer(stellaCalls), async (stella) => {
+    await withLocalProvider(
+      typeof script === "function" ? script({ otherChatDir }) : script,
+      async (provider) => {
+        writeLocalCodexConfig(codexHome, provider.baseUrl);
+        const adapter = createCodexHarnessAdapter({
+          launch: { executable, args: ["app-server"] },
+          protocolLog: PROTOCOL_LOG_OFF,
+          codexHome,
+          environment: {
+            HOME: home,
+            PATH: process.env["PATH"] ?? "",
+            ...LOOPBACK_ONLY,
+          },
+          clientVersion: "0.0.1",
+          gracePeriodMs: 5000,
+          requestTimeoutMs: HANG_GUARD_MS,
+          onBackgroundError: (error) => {
+            backgroundErrors.push(error);
+          },
+        });
+        await body({
+          provider,
+          workspaceDir,
+          otherChatDir,
+          stellaCalls,
+          startTurn: async (overrides) => {
+            const started = await adapter.startTurn({
+              runId: "run-1",
+              threadId: "stella-thread-1",
+              workspaceDir,
+              cacheDir,
+              // As the desktop names them: everything but the run's own.
+              unreadablePaths: [root],
+              model: LOCAL_MODEL,
+              reasoningEffort: null,
+              instructions: "Use the stella MCP server.",
+              policy: { network: "open", fs: "workspace", approvals: "ask" },
+              mcp: {
+                serverName: FAKE_STELLA_SERVER,
+                url: `${stella.baseUrl}/mcp`,
+                token: MCP_TOKEN,
+              },
+              stellaTools: async () =>
+                Result.ok({ all: new Set(), reads: new Set() }),
+              browser: null,
+              transcript: [{ role: "user", content: "Find the leases." }],
+              inputFiles: [],
+              continuation: { type: "fresh" },
+              skillFolders: [],
+              networkHosts: [],
+              toolPath: sandboxTools(executable),
+              ...overrides,
+            });
+            if (Result.isError(started)) {
+              throw started.error;
+            }
+            running.push(started.value);
+            return started.value;
+          },
+        });
+      },
+    );
+  });
+};
+
+type Attended = {
+  onText?: (delta: string) => Promise<void> | void;
+  onApproval?: (request: HarnessApprovalRequest) => Promise<void>;
+};
+
+/**
+ * The turn's events to its end. A request nobody is there to answer fails the
+ * test by what it asked, as the turn would wait on it for ever.
+ */
+const eventsOf = async (
+  turn: HarnessTurn,
+  { onText, onApproval }: Attended = {},
+) => {
+  const events: HarnessEvent[] = [];
+  for await (const event of turn.events) {
+    events.push(event);
+    if (event.type === "text.delta") {
+      await onText?.(event.delta);
+    }
+    if (event.type === "approval.requested") {
+      await (onApproval?.(event.request) ??
+        panic(`The turn asked for ${approvalMessage(event.request)}`));
+    }
+  }
+  await turn.dispose();
+  return events;
+};
+
+const ofType = <TType extends HarnessEvent["type"]>(
+  events: readonly HarnessEvent[],
+  type: TType,
+) =>
+  events.filter(
+    (event): event is Extract<HarnessEvent, { type: TType }> =>
+      event.type === type,
+  );
+
+const COMPLETED = {
+  type: "turn.completed" as const,
+  usage: expect.objectContaining({
+    inputTokens: expect.any(Number),
+    outputTokens: expect.any(Number),
+  }),
+  boundary: expect.any(String),
+};
+
+/** Every text of a model request's conversation, in order. */
+const textsOf = (request: ProviderRequest | undefined) =>
+  (request?.input ?? []).flatMap((item) => {
+    const parsed = v.safeParse(
+      v.looseObject({
+        content: v.array(v.looseObject({ text: v.optional(v.string()) })),
+      }),
+      item,
+    );
+    return parsed.success
+      ? parsed.output.content.map(({ text }) => text ?? "")
+      : [];
+  });
+
+const command = (cmd: string) =>
+  ({
+    type: "call",
+    tool: { namespace: null, name: "exec_command" },
+    input: { cmd },
+  }) as const satisfies ProviderReply;
+
+/** Codex applies a patch a command asks for itself, as a file change. */
+const raiseRent = command(
+  [
+    "apply_patch <<'PATCH'",
+    "*** Begin Patch",
+    "*** Update File: lease.md",
+    "@@",
+    "-Rent: 900 EUR",
+    "+Rent: 950 EUR",
+    "*** End Patch",
+    "PATCH",
+  ].join("\n"),
+);
+
+const FULL_AUTO = {
+  policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+} as const satisfies Partial<HarnessTurnInput>;
+
+describe.skipIf(skipReason !== null)(
+  `the pinned Codex on a local provider${skipReason === null ? "" : ` (skipped: ${skipReason})`}`,
+  () => {
+    test("streams its answer while the model still writes it, to the turn's end", async () => {
+      const answer = "The lease of the garage ends in March.";
+      const rest = deferred();
+      await onComputer(
+        [{ type: "answer", text: answer, heldUntil: rest.promise }],
+        async ({ provider, startTurn }) => {
+          const turn = await startTurn();
+          const firstWord = deferred<string>();
+          const collected = eventsOf(turn, { onText: firstWord.resolve });
+          // The reply goes on only once its first word came through.
+          expect(
+            await settledWithin(firstWord.promise, {
+              description: "the first word of a reply still being written",
+              timeoutMs: HANG_GUARD_MS,
+            }),
+          ).toBe("The ");
+          rest.resolve();
+          const events = await collected;
+
+          expect(events[0]).toEqual({
+            type: "session.started",
+            sessionId: expect.any(String),
+            continuation: { type: "fresh" },
+          });
+          expect(
+            ofType(events, "text.delta")
+              .map(({ delta }) => delta)
+              .join(""),
+          ).toBe(answer);
+          expect(ofType(events, "text.completed")).toEqual([
+            expect.objectContaining({ text: answer }),
+          ]);
+          expect(events.at(-1)).toEqual(COMPLETED);
+          expect(textsOf(provider.requests[0])).toEqual(
+            expect.arrayContaining([
+              expect.stringContaining("Use the stella MCP server."),
+              expect.stringContaining("Find the leases."),
+            ]),
+          );
+        },
+      );
+    });
+
+    test("edits a file in the run's folder and reports the change", async () => {
+      await onComputer(
+        [raiseRent, DONE],
+        async ({ workspaceDir, startTurn }) => {
+          const events = await eventsOf(await startTurn(FULL_AUTO));
+
+          expect(ofType(events, "tool.completed")).toEqual([
+            expect.objectContaining({
+              toolCall: expect.objectContaining({
+                name: HARNESS_TOOL_NAMES.fileChange,
+                input: {
+                  changes: [
+                    {
+                      path: path.join(workspaceDir, "lease.md"),
+                      kind: "update",
+                    },
+                  ],
+                },
+              }),
+              result: expect.objectContaining({
+                status: "succeeded",
+                localOutput: {
+                  type: "diff",
+                  files: [
+                    {
+                      path: path.join(workspaceDir, "lease.md"),
+                      diff: expect.stringContaining(
+                        "-Rent: 900 EUR\n+Rent: 950 EUR\n",
+                      ),
+                    },
+                  ],
+                },
+              }),
+            }),
+          ]);
+          expect(events.at(-1)).toEqual(COMPLETED);
+          expect(readdirSync(workspaceDir)).toEqual(["lease.md"]);
+          expect(
+            readFileSync(path.join(workspaceDir, "lease.md"), "utf-8"),
+          ).toBe(RAISED_LEASE);
+        },
+      );
+    });
+
+    test("runs a command in the run's folder, out of reach of another chat's", async () => {
+      await onComputer(
+        ({ otherChatDir }) => [
+          command(
+            [
+              `cat '${otherChatDir}/settlement.md'`,
+              `cp lease.md '${otherChatDir}/lease.md'`,
+              "cp lease.md copy.md",
+              // Last, as Codex drops the output of a command that fails.
+              "cat lease.md",
+            ].join("\n"),
+          ),
+          DONE,
+        ],
+        async ({ workspaceDir, otherChatDir, startTurn }) => {
+          const events = await eventsOf(await startTurn(FULL_AUTO));
+
+          const [step, ...others] = ofType(events, "tool.completed");
+          expect(others).toEqual([]);
+          expect(step?.toolCall.name).toBe(HARNESS_TOOL_NAMES.commandExecution);
+          expect(JSON.parse(step?.result.content ?? "")).toEqual({
+            status: "completed",
+            exit_code: 0,
+          });
+          const output =
+            step?.result.localOutput?.type === "command"
+              ? step.result.localOutput.output
+              : panic("The command reported no output");
+          expect(output).toContain(LEASE);
+          expect(output).not.toContain(OTHER_CHAT.trim());
+          expect(events.at(-1)).toEqual(COMPLETED);
+          expect(readdirSync(workspaceDir).toSorted()).toEqual([
+            "copy.md",
+            "lease.md",
+          ]);
+          expect(readdirSync(otherChatDir)).toEqual(["settlement.md"]);
+        },
+      );
+    });
+
+    describe.each([
+      {
+        action: "a command",
+        call: command("rm lease.md"),
+        kind: "command",
+        changed: null,
+      },
+      {
+        action: "a file change",
+        call: raiseRent,
+        kind: "file_change",
+        changed: RAISED_LEASE,
+      },
+    ] as const)("asks before $action", ({ call, kind, changed }) => {
+      test.each([
+        { decision: "approve", after: changed, status: "succeeded" },
+        { decision: "deny", after: LEASE, status: "failed" },
+      ] as const)(
+        "and does as told: $decision",
+        async ({ decision, after, status }) => {
+          await onComputer(
+            [call, DONE],
+            async ({ workspaceDir, startTurn }) => {
+              const lease = () =>
+                readdirSync(workspaceDir).includes("lease.md")
+                  ? readFileSync(path.join(workspaceDir, "lease.md"), "utf-8")
+                  : null;
+              const turn = await startTurn();
+              const whenAsked: (string | null)[] = [];
+              const events = await eventsOf(turn, {
+                onApproval: async ({ requestId }) => {
+                  whenAsked.push(lease());
+                  const answered = await turn.respond({
+                    type: "approval",
+                    requestId,
+                    decision,
+                  });
+                  expect(Result.isOk(answered)).toBe(true);
+                },
+              });
+
+              // Asked once, with nothing done yet.
+              expect(whenAsked).toEqual([LEASE]);
+              expect(
+                ofType(events, "approval.requested").map(
+                  ({ request }) => request.kind,
+                ),
+              ).toEqual([kind]);
+              expect(lease()).toBe(after);
+              expect(
+                ofType(events, "tool.completed").map(
+                  ({ result }) => result.status,
+                ),
+              ).toEqual([status]);
+              // A refusal ends the step, not the turn.
+              expect(events.at(-1)).toEqual(COMPLETED);
+            },
+          );
+        },
+      );
+    });
+
+    test("calls a stella tool with the model's arguments and hands back its result", async () => {
+      await onComputer(
+        [
+          {
+            type: "call",
+            tool: { namespace: STELLA_NAMESPACE, name: listMatters.tool },
+            input: listMatters.arguments,
+          },
+          DONE,
+        ],
+        async ({ provider, stellaCalls, startTurn }) => {
+          const events = await eventsOf(await startTurn());
+
+          expect(stellaCalls).toEqual([
+            expect.objectContaining({
+              name: listMatters.tool,
+              arguments: listMatters.arguments,
+            }),
+          ]);
+          expect(ofType(events, "tool.completed")).toEqual([
+            {
+              type: "tool.completed",
+              toolCall: expect.objectContaining({
+                name: listMatters.tool,
+                input: listMatters.arguments,
+                servedBy: "stella",
+              }),
+              result: {
+                content: JSON.stringify(listMatters.output),
+                status: "succeeded",
+              },
+            },
+          ]);
+          expect(events.at(-1)).toEqual(COMPLETED);
+          // The model reads the result before it answers.
+          expect(JSON.stringify(provider.requests[1]?.input.at(-1))).toContain(
+            "Lease dispute",
+          );
+        },
+      );
+    });
+
+    test("a resumed session still holds what the earlier turn said in it", async () => {
+      const first = "Two leases, both for the garage.";
+      await onComputer(
+        [{ type: "answer", text: first }, DONE],
+        async ({ provider, startTurn }) => {
+          const before = await eventsOf(await startTurn());
+          const sessionId =
+            ofType(before, "session.started").at(0)?.sessionId ??
+            panic("The first turn started no session");
+          const after = await eventsOf(
+            await startTurn({
+              continuation: { type: "resume", sessionId },
+              transcript: [
+                { role: "user", content: "Find the leases." },
+                // Worded otherwise: only the session holds the answer.
+                { role: "assistant", content: "(the chat's own record)" },
+                { role: "user", content: "Which ends first?" },
+              ],
+            }),
+          );
+
+          expect(ofType(after, "session.started")).toEqual([
+            {
+              type: "session.started",
+              sessionId,
+              continuation: { type: "resumed" },
+            },
+          ]);
+          expect(after.at(-1)).toEqual(COMPLETED);
+          const read = textsOf(provider.requests[1]);
+          expect(read).toContain(first);
+          expect(read.at(-1)).toBe("Which ends first?");
+          expect(read.join("\n")).not.toContain("(the chat's own record)");
+        },
+      );
+    });
+
+    test("a message steers the running turn, which answers it before it ends", async () => {
+      const rest = deferred();
+      await onComputer(
+        [
+          {
+            type: "answer",
+            text: "Reading every lease.",
+            heldUntil: rest.promise,
+          },
+          DONE,
+        ],
+        async ({ provider, startTurn }) => {
+          const turn = await startTurn();
+          const events = await eventsOf(turn, {
+            onText: async () => {
+              if (rest.settled()) {
+                return;
+              }
+              const steered = await turn.steer({
+                inputId: "input-1",
+                text: "Only the garage.",
+              });
+              expect(Result.isOk(steered)).toBe(true);
+              rest.resolve();
+            },
+          });
+
+          expect(ofType(events, "input.settled")).toEqual([
+            { type: "input.settled", inputId: "input-1", status: "accepted" },
+          ]);
+          expect(textsOf(provider.requests[0])).not.toContain(
+            "Only the garage.",
+          );
+          expect(textsOf(provider.requests[1]).at(-1)).toBe("Only the garage.");
+          // Codex may drop the reply it was steered in or let it end first; the
+          // answer to the message is the turn's last word either way.
+          expect(ofType(events, "text.completed").at(-1)?.text).toBe(DONE.text);
+          expect(events.at(-1)).toEqual(COMPLETED);
+        },
+      );
+    });
+
+    test("a used-up plan ends the turn as a usage limit with its reset", async () => {
+      await onComputer(
+        [{ type: "usage_limit", resetsAt: FAKE_FUTURE_RESET }],
+        async ({ startTurn }) => {
+          const events = await eventsOf(await startTurn());
+          expect(events.at(-1)).toEqual({
+            type: "turn.failed",
+            failure: {
+              type: "usage_limit",
+              message: expect.stringContaining("usage limit"),
+              resetsAt: new Date(FAKE_FUTURE_RESET * 1000).toISOString(),
+            },
+          });
+        },
+      );
+    });
+
+    test("a reply cut off midway fails the turn after the words that came", async () => {
+      await onComputer(
+        [{ type: "cut_off", text: "The first lease ends" }],
+        async ({ startTurn }) => {
+          const events = await eventsOf(await startTurn());
+          expect(
+            ofType(events, "text.delta")
+              .map(({ delta }) => delta)
+              .join(""),
+          ).toBe("The first lease ends");
+          expect(ofType(events, "text.completed")).toEqual([]);
+          expect(events.at(-1)).toEqual({
+            type: "turn.failed",
+            failure: expect.objectContaining({ type: "provider_error" }),
+          });
+        },
+      );
+    });
+  },
+);
