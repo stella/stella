@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 
 import {
@@ -11,7 +12,9 @@ import { CORE_WORKFLOW } from "../core/workflows";
 import { API_REQUEST_TIMEOUT_MS, apiGet } from "../helpers/api";
 import { enterMailedCode, requestCode } from "../helpers/auth-pages";
 import { createUploadedDocumentRoute } from "../helpers/document";
+import { findFileFieldForProperty, readEntity } from "../helpers/docx";
 import { readOrganizationSession } from "../helpers/member-test";
+import { storedObjectStatus } from "../helpers/object-storage";
 import { readOrganizations } from "../helpers/organization";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
@@ -25,6 +28,8 @@ import { createTestWorkspace } from "../helpers/workspace";
 const SECURITY_PAGE = "/settings/account/security";
 const ORGANIZATION_PAGE = "/settings/organization/general";
 const AGREEMENT = "Sluice repair agreement.docx";
+// The address and bucket of the store that `apps/api/.env.example` names.
+const LOCAL_BUCKET = "http://localhost:9000/stella";
 
 /** The files of an archive, downloaded the way a person does. */
 const downloadArchive = async (page: Page, timeout: number) => {
@@ -71,10 +76,27 @@ test(
       request,
       `/files/${matter.id}/url/${fieldId}?purpose=download`,
     );
-    const storedFileStatus = async () =>
+    // A link of the API: it stops with the document's records and says nothing
+    // about the stored bytes. The store itself is asked for those.
+    const linkStatus = async () =>
       (
         await request.get(presignedUrl, { timeout: API_REQUEST_TIMEOUT_MS })
       ).status();
+    const { content } =
+      findFileFieldForProperty(
+        await readEntity(request, matter.id, entityId),
+        matter.filePropertyId,
+      ) ?? panic("The uploaded document has no file");
+    const fileId =
+      content.type === "file" ? content.id : panic("The field holds no file");
+    const storedFileStatus = async () =>
+      await storedObjectStatus(
+        request,
+        new URL(
+          `${LOCAL_BUCKET}/${organizationId}/${matter.id}/${fileId}.docx`,
+        ),
+      );
+    expect(await linkStatus()).toBe(200);
     expect(await storedFileStatus()).toBe(200);
 
     // Their own data: asked for, left alone through a reload, downloaded.
@@ -152,8 +174,8 @@ test(
 
     expect(await readOrganizations(request)).toEqual([]);
 
-    // Nobody reaches what was in it, and the file itself is erased. An expired
-    // link would answer 403, so only 404 says the file is gone.
+    // Nobody reaches what was in it, not even by a link given out before.
+    expect(await linkStatus()).toBe(404);
     for (const api of [request, colleague.api]) {
       for (const kept of [
         `/workspaces/${matter.id}`,
@@ -169,7 +191,13 @@ test(
       }
     }
     expect(await readOrganizations(colleague.api)).toEqual([]);
-    await expect.poll(storedFileStatus, prepared).toBe(404);
+    // A background job erases the file from the store.
+    await expect
+      .poll(storedFileStatus, {
+        ...prepared,
+        message: "the deleted organization's file leaves the store",
+      })
+      .toBe(404);
 
     // A new sign-in finds no trace of it either.
     const elsewhere = await openBrowserOf({
