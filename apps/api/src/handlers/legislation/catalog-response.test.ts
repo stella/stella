@@ -158,6 +158,7 @@ test("statute resolver bounds serialized Unicode matches and echoes", () => {
               versionValidTo: text,
               expressionKind: "consolidation",
               windowDisposition: "effective",
+              windowDispositionBasis: null,
             },
             unresolvedReason: null,
           },

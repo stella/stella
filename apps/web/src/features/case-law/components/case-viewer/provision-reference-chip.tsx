@@ -37,7 +37,13 @@ import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format
 
 type ProvisionDocument = Pick<
   ResolvedCitedStatute,
-  "country" | "eli" | "id" | "slug" | "versionValidFrom" | "versionValidTo"
+  | "country"
+  | "eli"
+  | "id"
+  | "slug"
+  | "versionValidFrom"
+  | "versionValidTo"
+  | "windowDispositionBasis"
 > & {
   /** The day the reference is read for, which the consolidation covers. */
   day: string;
@@ -203,14 +209,9 @@ export const ProvisionReferenceChip = ({
             : [
                 {
                   part: "date",
-                  // A cited wording covers its day, so its end is a stated
-                  // day or still open.
                   text: validityRange({
                     validFrom: document.versionValidFrom,
-                    end: legislationWindowEnd({
-                      versionValidTo: document.versionValidTo,
-                      windowDispositionBasis: null,
-                    }),
+                    end: legislationWindowEnd(document),
                   }),
                 },
               ],
