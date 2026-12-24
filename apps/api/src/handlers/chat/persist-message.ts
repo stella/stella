@@ -11,6 +11,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 
 type PlanMessagePersistenceProps = {
   message: PersistableChatMessage;
+  /** Where the message has its content from, if it is stored as a new row. */
+  source: InsertedMessageSource;
   storedMessages: {
     id: SafeId<"chatMessage">;
     role: ChatMessageRole;
@@ -25,9 +27,26 @@ type PlanMessagePersistenceProps = {
   incomingMessageExists?: boolean;
 };
 
+/**
+ * Where a message that becomes a new row has its content from. A copy keeps
+ * what its stored message allowed: turning memory on later never makes
+ * content eligible that was stored while it was off.
+ */
+export type InsertedMessageSource =
+  | { type: "new" }
+  | { type: "stored-message"; memoryExtractionEligible: boolean };
+
+export const NEW_MESSAGE = {
+  type: "new",
+} as const satisfies InsertedMessageSource;
+
 export type MessagePersistencePlan =
   | { type: "none" }
-  | { type: "insert"; message: PersistableChatMessage }
+  | {
+      message: PersistableChatMessage;
+      source: InsertedMessageSource;
+      type: "insert";
+    }
   | {
       message: PersistableChatMessage;
       messageId: SafeId<"chatMessage">;
@@ -42,6 +61,7 @@ type PlanMessagePersistenceResult = {
 
 export const planMessagePersistence = ({
   message,
+  source,
   storedMessages,
   incomingMessageExists = false,
 }: PlanMessagePersistenceProps): PlanMessagePersistenceResult => {
@@ -75,7 +95,7 @@ export const planMessagePersistence = ({
     return {
       messages,
       existingIds,
-      persistencePlan: { type: "insert", message },
+      persistencePlan: { type: "insert", message, source },
     };
   }
 
@@ -111,7 +131,7 @@ export const planMessagePersistence = ({
   return {
     messages,
     existingIds,
-    persistencePlan: { type: "insert", message },
+    persistencePlan: { type: "insert", message, source },
   };
 };
 
@@ -146,7 +166,7 @@ export const planAssistantFinishPersistence = ({
     case "paused":
       return existingIds.has(message.id)
         ? { type: "update", messageId: message.id, message }
-        : { type: "insert", message };
+        : { type: "insert", message, source: NEW_MESSAGE };
     default:
       finishOutcome satisfies never;
       return panic(`Unhandled finish outcome: ${String(finishOutcome)}`);

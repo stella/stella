@@ -220,7 +220,11 @@ import {
 } from "@/api/handlers/chat/mentioned-entities";
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
-import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
+import {
+  NEW_MESSAGE,
+  planMessagePersistence,
+} from "@/api/handlers/chat/persist-message";
+import type { InsertedMessageSource } from "@/api/handlers/chat/persist-message";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
   chatSkillUseOperationKey,
@@ -1833,10 +1837,12 @@ const acceptIncomingTurn = async ({
     let plannedOnHistory = thread.data.historySnapshot;
     let deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[] = [];
     let incomingMessageExists = false;
+    let messageSource: InsertedMessageSource = NEW_MESSAGE;
     if (answerAgain !== null) {
       messagesForPersistence = answerAgain.retainedMessages;
       plannedOnHistory = answerAgain.snapshot;
       deleteMessageIdsBeforeLatest = answerAgain.removedMessageIds;
+      messageSource = answerAgain.source;
     } else if (replayTargetMessageId !== undefined) {
       if (
         parsedMessage.message.role !== "user" ||
@@ -1890,6 +1896,7 @@ const acceptIncomingTurn = async ({
 
     const baseLatestMessagePlan = planMessagePersistence({
       message: parsedMessage.message,
+      source: messageSource,
       storedMessages: messagesForPersistence,
       incomingMessageExists,
     });

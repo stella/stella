@@ -868,6 +868,9 @@ const hasUserMessage = (
     (message) => message.role === "user" && message.id === messageId,
   );
 
+const answersAgain = (options: ChatSendMessageOptions | undefined): boolean =>
+  options?.body?.turnIntent === CHAT_TURN_INTENT.answerAgain;
+
 export const createChatRuntime = ({
   activeTurnId,
   activeTurnSteering = CHAT_TURN_STEERING.notSteerable,
@@ -1000,13 +1003,19 @@ export const createChatRuntime = ({
   let postedCommandRunId: string | undefined;
   /** TanStack's delivery of the page's latest send, until it has finished. */
   let clientDelivery: Promise<void> | undefined;
-  /** A new message starts a new turn. Stop waits for its response headers
-   *  to name the turn; a stop of the previous turn is over. */
+  /** While `postAnswerAgain` takes the card out of the client's list to
+   *  append it answered; the page keeps showing it. */
+  let takesCardOut = false;
+  /** A new message starts a new turn, and so does every rewrite of the
+   *  stored history (`ChatTurnIntent`). Stop waits for its response headers
+   *  to name the turn; a stop of the previous turn is over, also for the
+   *  browser commands of a user message the new turn answers again. */
   const startTurn = (): void => {
     turnId = null;
     stoppedTurnId = null;
     settledTurnRefused = false;
     stopBeforeHeaders = "none";
+    browserTool.resume();
     setSnapshot({
       turnSentAt: performance.now(),
       turnSteering: CHAT_TURN_STEERING.notSteerable,
@@ -1823,6 +1832,9 @@ export const createChatRuntime = ({
       });
     },
     onMessagesChange: (messages) => {
+      if (takesCardOut) {
+        return;
+      }
       // Not on the client's own first read, which changes nothing shown: no
       // turn is running then.
       if (snapshot.isLoading) {
@@ -2293,6 +2305,38 @@ export const createChatRuntime = ({
   };
 
   /**
+   * Posts the last message with its card answered as the start of a turn.
+   * TanStack drops a tool result added after a stop as one for the stopped
+   * stream, so the message is appended with its answer, as a new one is.
+   */
+  const postAnswerAgain = async ({
+    output,
+    toolCallId,
+  }: ChatToolResultInput): Promise<void> => {
+    const card =
+      snapshot.messages.at(-1) ?? panic("An answer given again has no card");
+    takesCardOut = true;
+    client.setMessagesManually(snapshot.messages.slice(0, -1));
+    takesCardOut = false;
+    await client.append({
+      ...card,
+      parts: [
+        ...card.parts.map((part) =>
+          part.type === "tool-call" && part.id === toolCallId
+            ? { ...part, output, state: "complete" as const }
+            : part,
+        ),
+        {
+          content: JSON.stringify(output),
+          state: "complete",
+          toolCallId,
+          type: "tool-result",
+        },
+      ],
+    });
+  };
+
+  /**
    * Adds a client tool's result and continues the turn with it. `carrier`
    * hears what became of the result once a request took it to the server, or
    * once none will.
@@ -2334,15 +2378,19 @@ export const createChatRuntime = ({
           await withBody(options, async () => {
             try {
               const resumingBefore = client.getInterruptState().resuming;
-              const continued = client.addToolResult({
-                tool: result.tool,
-                toolCallId: result.toolCallId,
-                output: result.output,
-                ...(result.state === undefined ? {} : { state: result.state }),
-                ...(result.errorText === undefined
-                  ? {}
-                  : { errorText: result.errorText }),
-              });
+              const continued = answersAgain(options)
+                ? postAnswerAgain(result)
+                : client.addToolResult({
+                    tool: result.tool,
+                    toolCallId: result.toolCallId,
+                    output: result.output,
+                    ...(result.state === undefined
+                      ? {}
+                      : { state: result.state }),
+                    ...(result.errorText === undefined
+                      ? {}
+                      : { errorText: result.errorText }),
+                  });
               // A result the turn paused on resolves its interrupt, and
               // TanStack posts the continuation on its own: the call above
               // returns before the server answered it. The result is added
@@ -2783,7 +2831,6 @@ export const createChatRuntime = ({
     options: ChatSendMessageOptions,
   ): Promise<void> => {
     startTurn();
-    browserTool.resume();
     await withBody(options, async () => {
       await client.reload();
     });
@@ -2845,13 +2892,19 @@ export const createChatRuntime = ({
       await questionAnswers.send({
         content: JSON.stringify(output),
         deliver: async (progress) => {
+          const startsTurn = answersAgain(options);
           // A message holds its question while it is prepared, and the
           // question may have closed by then.
           if (
-            !isStoppedTurn() &&
+            (startsTurn || !isStoppedTurn()) &&
             !awaitsCardAnswer(snapshot.messages, toolCallId)
           ) {
             return "closed";
+          }
+          // A first answer continues the turn that asked; an answer given
+          // again starts one.
+          if (startsTurn) {
+            startTurn();
           }
           const settled = Promise.withResolvers<ChatAnswerDelivery>();
           // Settled as soon as the server says it has the answer; the turn's

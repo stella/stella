@@ -1117,7 +1117,9 @@ export const ChatThreadMessages = ({
           );
           if (turn.type === "orphan") {
             return (
-              <ConsultDisclosureScope key={turn.body.at(0)?.message.id}>
+              <ConsultDisclosureScope
+                key={first && chatMessageRowKey(first.id)}
+              >
                 {body}
                 {live.afterTurn}
               </ConsultDisclosureScope>

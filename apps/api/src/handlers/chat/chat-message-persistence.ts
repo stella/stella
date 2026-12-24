@@ -72,8 +72,14 @@ import {
 import type { UnstartedApprovals } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
 import type { ChatHistorySnapshot } from "@/api/handlers/chat/history-window";
-import { planAssistantFinishPersistence } from "@/api/handlers/chat/persist-message";
-import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
+import {
+  NEW_MESSAGE,
+  planAssistantFinishPersistence,
+} from "@/api/handlers/chat/persist-message";
+import type {
+  InsertedMessageSource,
+  MessagePersistencePlan,
+} from "@/api/handlers/chat/persist-message";
 import { reconcileChatCompactionChainOnTx } from "@/api/handlers/chat/persistent-compaction";
 import type { CheckpointRestore } from "@/api/handlers/chat/resumed-answers";
 import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-anonymization";
@@ -420,6 +426,19 @@ const applyHistoryRewriteOnTx = async ({
   });
 };
 
+/** Whether the content may still become memory, by where it came from. */
+const sourceAllowsMemory = (source: InsertedMessageSource): boolean => {
+  switch (source.type) {
+    case "new":
+      return true;
+    case "stored-message":
+      return source.memoryExtractionEligible;
+    default:
+      source satisfies never;
+      return panic("Unhandled source of an inserted message");
+  }
+};
+
 const insertMessages = async ({
   acceptedSendMode,
   dataScopeExpansion,
@@ -435,7 +454,7 @@ const insertMessages = async ({
   userId,
   workspaceId,
 }: InsertMessagesProps) => {
-  const { message } = persistencePlan;
+  const { message, source } = persistencePlan;
   const marksUsedAnonymization = shouldMarkThreadUsedAnonymization({
     messages: [message],
     sendMode: acceptedSendMode,
@@ -484,7 +503,7 @@ const insertMessages = async ({
         userId,
         role: message.role,
         content: chatMessageContentFromMessage(message),
-        memoryExtractionEligible: memoryEnabled,
+        memoryExtractionEligible: memoryEnabled && sourceAllowsMemory(source),
       },
     ]);
     await tx
@@ -945,7 +964,11 @@ const storeTerminalAssistantTurn = async ({
       indexThread,
       persistencePlan:
         owningAssistantMessage === undefined
-          ? { type: "insert", message: settlement.message }
+          ? {
+              type: "insert",
+              message: settlement.message,
+              source: NEW_MESSAGE,
+            }
           : {
               type: "update",
               messageId: settlement.message.id,
@@ -1037,7 +1060,7 @@ export const persistHandedOverChatTurn = async ({
 }) => {
   const planOf = (message: PersistableChatMessage) =>
     owningAssistantMessage === undefined
-      ? ({ type: "insert", message } as const)
+      ? ({ type: "insert", message, source: NEW_MESSAGE } as const)
       : ({ type: "update", messageId: message.id, message } as const);
   return await settleHonouringStop(async (stopped) => {
     if (stopped) {

@@ -25,6 +25,7 @@ import { canAcceptChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence
 import type { ChatTurnRefusal } from "@/api/handlers/chat/chat-turn-persistence";
 import { resolveTruncationTarget } from "@/api/handlers/chat/history-window";
 import type { TruncationTarget } from "@/api/handlers/chat/history-window";
+import type { InsertedMessageSource } from "@/api/handlers/chat/persist-message";
 import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import type {
@@ -52,6 +53,8 @@ import { brandPersistedChatMessageId } from "@/api/lib/safe-id-boundaries";
  */
 export type AnswerAgain = {
   message: PersistableChatMessage;
+  /** The stored message `message` is cut from. */
+  source: Extract<InsertedMessageSource, { type: "stored-message" }>;
   toolCallId: string;
   /** The user message whose turn asked, which the new turn answers. */
   userMessageId: SafeId<"chatMessage">;
@@ -354,6 +357,10 @@ export const authorizeRequestedAnswerAgain = async ({
       removedMessageIds: [messageId, ...history.deleteMessageIdsBeforeLatest],
       retainedMessages,
       snapshot: history.snapshot,
+      source: {
+        type: "stored-message" as const,
+        memoryExtractionEligible: stored.memoryExtractionEligible,
+      },
       toolCallId,
       userMessageId,
     });

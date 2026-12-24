@@ -169,6 +169,7 @@ const CHAIN_CASES: readonly ChainCase[] = [
           parts: [{ content: "appended", type: "text" }],
           role: "user",
         }),
+        source: { type: "new" },
         type: "insert",
       },
     }),

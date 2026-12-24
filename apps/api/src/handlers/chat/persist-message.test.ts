@@ -9,6 +9,7 @@ import {
   toPersistedChatMessageContentV3,
 } from "./chat-message-parts";
 import {
+  NEW_MESSAGE,
   planAssistantFinishPersistence,
   planMessagePersistence,
 } from "./persist-message";
@@ -158,6 +159,7 @@ describe("chat approval persistence", () => {
   test("updates an approved create-document assistant message with the final output and text", () => {
     const incomingPlan = planMessagePersistence({
       message: createDocumentApprovalRespondedMessage,
+      source: NEW_MESSAGE,
       storedMessages: [stored(createDocumentApprovalRespondedMessage)],
     });
 
@@ -177,6 +179,7 @@ describe("chat approval persistence", () => {
   test("updates an approved update-entity-fields assistant message with the final output and text", () => {
     const incomingPlan = planMessagePersistence({
       message: updateFieldsApprovalRespondedMessage,
+      source: NEW_MESSAGE,
       storedMessages: [stored(updateFieldsApprovalRespondedMessage)],
     });
 
@@ -202,6 +205,7 @@ describe("chat approval persistence", () => {
 
     const incomingPlan = planMessagePersistence({
       message: userMessage,
+      source: NEW_MESSAGE,
       storedMessages: [],
     });
 
@@ -214,6 +218,7 @@ describe("chat approval persistence", () => {
     expect(finishPlan).toEqual({
       type: "insert",
       message: createDocumentFinishedMessage,
+      source: NEW_MESSAGE,
     });
   });
 
@@ -285,6 +290,7 @@ describe("chat finish persistence on client disconnect", () => {
   test("inserts a completed assistant message even when the client disconnected", () => {
     const incomingPlan = planMessagePersistence({
       message: userMessage,
+      source: NEW_MESSAGE,
       storedMessages: [stored(userMessage)],
     });
 
@@ -297,6 +303,7 @@ describe("chat finish persistence on client disconnect", () => {
     expect(finishPlan).toEqual({
       type: "insert",
       message: completedAssistantMessage,
+      source: NEW_MESSAGE,
     });
   });
 
@@ -310,6 +317,7 @@ describe("chat finish persistence on client disconnect", () => {
     expect(finishPlan).toEqual({
       type: "insert",
       message: completedAssistantMessage,
+      source: NEW_MESSAGE,
     });
   });
 
@@ -351,6 +359,7 @@ describe("chat user-message persistence", () => {
   test("does not append a re-sent message already present in the loaded window", () => {
     const result = planMessagePersistence({
       message: userMessage,
+      source: NEW_MESSAGE,
       storedMessages: [stored(userMessage)],
     });
 
@@ -362,6 +371,7 @@ describe("chat user-message persistence", () => {
   test("does not insert an existing message that falls outside the loaded window", () => {
     const result = planMessagePersistence({
       message: userMessage,
+      source: NEW_MESSAGE,
       storedMessages: [],
       incomingMessageExists: true,
     });

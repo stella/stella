@@ -48,6 +48,8 @@ const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { ChatThreadMessages } =
   await import("@/components/chat/chat-thread-messages");
+const { takeChatMessageRow } =
+  await import("@/features/chat/chat-message-row-keys");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -210,6 +212,18 @@ test("a run of steps the member opened stays open while the parts around it chan
   });
   view.rerender(transcript(STORED_ANSWER));
   expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("false");
+});
+
+test("a run of steps stays open when its answer takes a new id, also as the page's first message", async () => {
+  const view = render(transcript(STORED_ANSWER));
+  await act(async () => {
+    fireEvent.click(stepsTrigger(view));
+  });
+
+  const messageId = "018f0000-0000-7000-8000-0000000000d1";
+  takeChatMessageRow({ messageId, replacedId: STORED_ANSWER.id });
+  view.rerender(transcript({ ...STORED_ANSWER, id: messageId }));
+  expect(stepsTrigger(view).getAttribute("aria-expanded")).toBe("true");
 });
 
 const REASONING = {

@@ -4,9 +4,17 @@ import { eq } from "drizzle-orm";
 
 import { CHAT_ANSWER_AGAIN_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
+import { stableStringify } from "@stll/stable-stringify";
+import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
-import { chatMessageRevisions, chatThreads, legalHolds } from "@/api/db/schema";
+import { user } from "@/api/db/auth-schema";
+import {
+  chatMessageRevisions,
+  chatThreads,
+  legalHolds,
+  organizationSettings,
+} from "@/api/db/schema";
 import { env } from "@/api/env";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -22,7 +30,7 @@ import {
   says,
   SIDE,
 } from "@/api/tests/helpers/answer-again-chats";
-import type { Shown } from "@/api/tests/helpers/answer-again-chats";
+import type { Question, Shown } from "@/api/tests/helpers/answer-again-chats";
 import {
   PLAIN_TOOL_ARGUMENTS,
   PLAIN_TOOL_NAME,
@@ -31,6 +39,28 @@ import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 const chats = createAnswerAgainChats(testState);
+const clock = createTestClock();
+
+/** The organization's own switch, on a deployment that has memory. */
+const setMemory = async (enabled: boolean) => {
+  testState.setConfig("FEATURE_AI_MEMORY", true);
+  // The feature admits verified addresses only.
+  await chats.testDb
+    .update(user)
+    .set({ emailVerified: enabled })
+    .where(eq(user.id, chats.ids.userA1));
+  const memory = {
+    memoryExtractionEnabled: enabled,
+    memoryExtractionEnabledAt: enabled ? new Date(clock.now()) : null,
+  };
+  await chats.testDb
+    .insert(organizationSettings)
+    .values({ organizationId: chats.ids.orgA, ...memory })
+    .onConflictDoUpdate({
+      target: organizationSettings.organizationId,
+      set: memory,
+    });
+};
 
 describe("answering a question of the chat again", () => {
   test("the first answer drops the second question and the reply", async () => {
@@ -200,6 +230,59 @@ describe("answering a question of the chat again", () => {
     });
   });
 
+  // A thread names each call once, so an id a replaced question had is not
+  // given to the next one.
+  test.each([
+    { given: LAW.callId, kept: `${LAW.callId}_2`, named: "the same id" },
+    { given: "call-law-anew", kept: "call-law-anew", named: "a new id" },
+  ])(
+    "a later question asked anew under $named reads its own answer last",
+    async ({ given, kept }) => {
+      await chats.inHarness(chats.ids.userA1, async (harness) => {
+        const { threadId } = await chats.answeredThread(harness);
+        const page = await harness.openWebClient(threadId);
+        try {
+          harness.script(threadId, [asks({ ...LAW, callId: given })]);
+          expect(
+            await page.answerAgain(SIDE.callId, answerTo(SIDE, "The seller")),
+          ).toEqual({ delivery: "sent", error: undefined });
+          harness.script(threadId, [says("Here is the seller's draft.")]);
+          await page.answer(kept, answerTo(LAW, "Austrian law"));
+
+          const asked = (id: string): unknown =>
+            expect.objectContaining({
+              role: "assistant",
+              toolCalls: [expect.objectContaining({ id })],
+            });
+          const answered = (question: Question, answer: string): unknown =>
+            expect.objectContaining({
+              content: stableStringify(
+                stableStringify(answerTo(question, answer)),
+              ),
+              role: "tool",
+              toolCallId: question.callId,
+            });
+          const prompt = harness.promptsOf(threadId).at(-1) ?? [];
+          expect(prompt.map((message): unknown => JSON.parse(message))).toEqual(
+            [
+              expect.objectContaining({ role: "user" }),
+              asked(SIDE.callId),
+              answered(SIDE, "The seller"),
+              asked(kept),
+              answered({ ...LAW, callId: kept }, "Austrian law"),
+            ],
+          );
+          expect((await chats.latestReply(threadId)).parts.at(-1)).toEqual({
+            text: "Here is the seller's draft.",
+          });
+          await harness.expectSoundWebClient({ client: page, threadId });
+        } finally {
+          page.dispose();
+        }
+      });
+    },
+  );
+
   test("of two answers sent at once one is stored and the other refused", async () => {
     await chats.inHarness(chats.ids.userA1, async (harness) => {
       const { asked, threadId } = await chats.answeredThread(harness);
@@ -232,6 +315,56 @@ describe("answering a question of the chat again", () => {
       expect(await chats.storedTurns(threadId)).toHaveLength(1);
     });
   });
+
+  test.each([
+    { stored: "off", now: "on", eligible: false },
+    { stored: "on", now: "on", eligible: true },
+    { stored: "on", now: "off", eligible: false },
+  ])(
+    "content stored with memory $stored and answered again with it $now may become memory: $eligible",
+    async ({ eligible, now, stored }) => {
+      await chats.inHarness(chats.ids.userA1, async (harness) => {
+        const eligibility = async (threadId: SafeId<"chatThread">) =>
+          (await chats.storedRows(threadId)).map(
+            ({ memoryExtractionEligible, role }) => ({
+              memoryExtractionEligible,
+              role,
+            }),
+          );
+        try {
+          await setMemory(stored === "on");
+          const { asked, threadId } = await chats.answeredThread(harness);
+          const question = {
+            memoryExtractionEligible: stored === "on",
+            role: "user" as const,
+          };
+          expect(await eligibility(threadId)).toEqual([
+            question,
+            { memoryExtractionEligible: stored === "on", role: "assistant" },
+          ]);
+
+          await setMemory(now === "on");
+          harness.script(threadId, [says("Here is the seller's draft.")]);
+          expect(
+            await harness.send(
+              answerAgainContext(harness, {
+                answer: "The seller",
+                messageId: asked.id,
+                question: SIDE,
+                threadId,
+              }),
+            ),
+          ).toEqual({ status: "streamed" });
+          expect(await eligibility(threadId)).toEqual([
+            question,
+            { memoryExtractionEligible: eligible, role: "assistant" },
+          ]);
+        } finally {
+          await setMemory(false);
+        }
+      });
+    },
+  );
 
   test("a chat a legal hold retains keeps the reply it replaces", async () => {
     await chats.inHarness(chats.ids.userA1, async (harness) => {
@@ -374,6 +507,57 @@ describe("the page answers a question again", () => {
       expect(first.live.parts).toEqual([
         { call: SIDE.callId, output: answerTo(SIDE, "Neither") },
         { text: "Here is a neutral draft." },
+      ]);
+      page.dispose();
+    });
+  });
+
+  test("a question is answered again after the reply to it was stopped", async () => {
+    await chats.inHarness(chats.ids.userA1, async (harness) => {
+      const { threadId } = await chats.answeredThread(harness);
+      const page = await harness.openWebClient(threadId);
+      const toolCallId = "call-stopped";
+      harness.streamLive(threadId);
+      try {
+        harness.script(threadId, [
+          {
+            quietUntilAborted: "after-tool-end",
+            text: "Checking the templates",
+            toolCalls: [
+              {
+                arguments: PLAIN_TOOL_ARGUMENTS,
+                toolCallId,
+                toolName: PLAIN_TOOL_NAME,
+              },
+            ],
+            type: "step",
+          },
+        ]);
+        await page.startAnswerAgain(
+          SIDE.callId,
+          answerTo(SIDE, "Neither"),
+          (messages) =>
+            messages.some(({ parts }) =>
+              parts.some(
+                (part) => part.type === "tool-call" && part.id === toolCallId,
+              ),
+            ),
+        );
+        await page.stop();
+      } finally {
+        harness.streamWhole(threadId);
+      }
+
+      harness.script(threadId, [says("Here is the seller's draft.")]);
+      expect(
+        await page.answerAgain(SIDE.callId, answerTo(SIDE, "The seller")),
+      ).toEqual({ delivery: "sent", error: undefined });
+      await harness.expectSoundWebClient({ client: page, threadId });
+      const { live, reloaded } = await liveAndReloaded(harness, page, threadId);
+      expect(live).toEqual(reloaded);
+      expect(live.parts).toEqual([
+        { call: SIDE.callId, output: answerTo(SIDE, "The seller") },
+        { text: "Here is the seller's draft." },
       ]);
       page.dispose();
     });
