@@ -3674,6 +3674,9 @@ export const createAuth = (
               await getAuthoritativeSessionFromCtx({ ...ctx, path, request }),
           }),
         );
+        // The endpoint goes by the session just read from storage, whose
+        // organization can be newer than the browser's snapshot.
+        valueOrThrow(await requirePageMember(ctx));
         if (authoritative) {
           return authoritative;
         }
@@ -4137,8 +4140,29 @@ export type CallerOutcome<TCaller> =
       >;
     };
 
+/** The organization open in the session of an account route's caller. */
+export type ActiveOrganizationScope = {
+  readonly type: "active-organization";
+  readonly sessionId: string;
+  /** Null for an account outside any organization. */
+  readonly organizationId: SafeId<"organization"> | null;
+};
+
 export type SessionCaller = {
   readonly user: { readonly id: SafeId<"user">; readonly email: string };
+  /** Only for a route whose config declares it: such a route is held to the
+   *  organization its page shows, any other to the account alone. */
+  readonly sessionScope?: ActiveOrganizationScope | undefined;
+};
+
+/** The scope of a route whose config declares it. */
+export const declaredOrganizationScope = (
+  scope: SessionCaller["sessionScope"],
+): ActiveOrganizationScope =>
+  scope ?? panic("The route does not declare the active organization");
+
+export type SessionRouteAccess = HandoffAccessMetadata & {
+  readonly sessionScope?: ActiveOrganizationScope["type"] | undefined;
 };
 
 /**
@@ -4147,7 +4171,7 @@ export type SessionCaller = {
  * session itself; one indexed read checks the row behind it, instead of a
  * full uncached session load. A failed read rejects.
  */
-export const readLiveSession = async ({
+const readLiveSession = async ({
   request,
   set,
 }: Pick<RequestContext, "request" | "set">) => {
@@ -4169,7 +4193,7 @@ export const readLiveSession = async ({
 
 export const authenticateSession = async (
   ctx: Pick<RequestContext, "request" | "routeEntry" | "set">,
-  access: HandoffAccessMetadata,
+  access: SessionRouteAccess,
 ): Promise<CallerOutcome<SessionCaller>> => {
   const { request, set } = ctx;
   const sessionResult = await Result.tryPromise(
@@ -4183,7 +4207,26 @@ export const authenticateSession = async (
   }
   const { session, user } = sessionResult.value;
   const userId = toSafeId<"user">(user.id);
-  if (pageShowsAnotherUser(request.headers, { userId })) {
+  const activeOrganizationId = getSessionActiveOrganizationId(session);
+  const sessionScope: SessionCaller["sessionScope"] =
+    access.sessionScope === undefined
+      ? undefined
+      : {
+          type: access.sessionScope,
+          sessionId: session.id,
+          organizationId:
+            activeOrganizationId === undefined
+              ? null
+              : brandPersistedOrganizationId(activeOrganizationId),
+        };
+  const isPageElsewhere =
+    sessionScope === undefined
+      ? pageShowsAnotherUser(request.headers, { userId })
+      : pageShowsAnotherMember(request.headers, {
+          userId,
+          organizationId: sessionScope.organizationId,
+        });
+  if (isPageElsewhere) {
     return { ok: false, answer: refusePageMember(ctx) };
   }
 
@@ -4207,6 +4250,7 @@ export const authenticateSession = async (
         id: userId,
         email: user.email,
       },
+      sessionScope,
     },
   };
 };
@@ -4508,6 +4552,27 @@ export const readAccountProfessionalUse = async (
 ): Promise<UserProfessionalUseState> =>
   await readUserProfessionalUse(rootDb, userId);
 
+type ActiveOrganizationCaller = {
+  userId: SafeId<"user">;
+  scope: ActiveOrganizationScope;
+};
+
+/** The caller's membership of the organization their session has open. */
+const readActiveOrganizationMember = async ({
+  userId,
+  scope: { organizationId, sessionId },
+}: ActiveOrganizationCaller): Promise<MemberAuthorization | null> =>
+  organizationId === null
+    ? null
+    : await resolveMemberAuthorization(
+        {
+          organizationId,
+          userId,
+          authentication: { kind: "browser_session", sessionId },
+        },
+        rootDb,
+      );
+
 /**
  * How the active organization's two-factor requirement applies to this
  * session, the same decision its organization routes get. A session with no
@@ -4515,81 +4580,36 @@ export const readAccountProfessionalUse = async (
  * Read by the account's own status route, which no organization gates, so
  * a refused member can always learn what to do next.
  */
-export const readActiveOrganizationTwoFactorAccess = async ({
-  headers,
-  responseHeaders,
-}: {
-  headers: Headers;
-  responseHeaders: ResponseHeaders;
-}): Promise<
-  Result<
-    TwoFactorAccess & {
-      professionalUse?: UserProfessionalUseState | undefined;
-      role?: MemberRole | undefined;
-    },
-    unknown
-  >
+export const readActiveOrganizationTwoFactorAccess = async (
+  caller: ActiveOrganizationCaller,
+): Promise<
+  TwoFactorAccess & {
+    professionalUse?: UserProfessionalUseState | undefined;
+    role?: MemberRole | undefined;
+  }
 > => {
-  const { sessionResult, memberAuthorizationResult } =
-    await getSessionAndMemberAuthorization({
-      headers,
-      responseHeaders,
-    });
-  if (Result.isError(sessionResult)) {
-    return Result.err(sessionResult.error);
-  }
-  if (Result.isError(memberAuthorizationResult)) {
-    return Result.err(memberAuthorizationResult.error);
-  }
-  const authorization = memberAuthorizationResult.value;
-  if (authorization === null) {
-    return Result.ok({ status: TWO_FACTOR_ACCESS_STATUS.notRequired });
-  }
-  return Result.ok({
-    ...authorization.twoFactorAccess,
-    professionalUse: authorization.professionalUse,
-    role: authorization.role,
-  });
+  const authorization = await readActiveOrganizationMember(caller);
+  return authorization === null || !isMemberRole(authorization.role)
+    ? { status: TWO_FACTOR_ACCESS_STATUS.notRequired }
+    : {
+        ...authorization.twoFactorAccess,
+        professionalUse: authorization.professionalUse,
+        role: authorization.role,
+      };
 };
 
 /**
  * Whether the caller still belongs to the organization their session is
  * scoped to. A session with no active organization answers `true`: an account
- * still in onboarding belongs to none yet. Session handlers receive only
- * `user.id`, so the organization is resolved and branded here, at the same
- * boundary the rest of the session identity crosses.
+ * still in onboarding belongs to none yet. Membership alone answers this; the
+ * SSO requirement is read but refuses only organization routes, which resolve
+ * it themselves.
  */
-export const isActiveOrganizationMember = async ({
-  headers,
-  responseHeaders,
-  userId,
-}: {
-  headers: Headers;
-  responseHeaders: ResponseHeaders;
-  userId: SafeId<"user">;
-}): Promise<boolean> => {
-  const resolved = await getAuth().api.getSession({
-    headers,
-    returnHeaders: true,
-  });
-  appendSetCookieHeaders(responseHeaders, resolved.headers);
-  const activeSession = resolved.response?.session;
-  const activeOrganizationId = getSessionActiveOrganizationId(activeSession);
-  if (activeSession === undefined || activeOrganizationId === undefined) {
-    return true;
-  }
-  // Membership alone answers this; the SSO requirement is read but refuses
-  // only organization routes, which resolve it themselves.
-  const authorization = await resolveMemberAuthorization(
-    {
-      organizationId: brandPersistedOrganizationId(activeOrganizationId),
-      userId,
-      authentication: { kind: "browser_session", sessionId: activeSession.id },
-    },
-    rootDb,
-  );
-  return authorization !== null;
-};
+export const isActiveOrganizationMember = async (
+  caller: ActiveOrganizationCaller,
+): Promise<boolean> =>
+  caller.scope.organizationId === null ||
+  (await readActiveOrganizationMember(caller)) !== null;
 
 /**
  * Whether a user's user-channel SSE streams may still receive events: the

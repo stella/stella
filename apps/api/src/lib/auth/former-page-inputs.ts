@@ -84,7 +84,7 @@ export const checkFormerLeaveBody = ({
   organizationId,
 }: FormerLeaveBody): Result<void, HandlerError> => {
   if (body === undefined) {
-    return headers.has(PAGE_ORGANIZATION_HEADER)
+    return headers.get(PAGE_ORGANIZATION_HEADER) === organizationId
       ? Result.ok()
       : Result.err(
           new HandlerError({

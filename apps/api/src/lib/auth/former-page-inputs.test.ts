@@ -71,5 +71,8 @@ describe("a caller from before pages named their member by header", () => {
     expect(
       leaveAnswer(undefined, { [PAGE_ORGANIZATION_HEADER]: organizationId }),
     ).toBe("runs");
+    expect(
+      leaveAnswer(undefined, { [PAGE_ORGANIZATION_HEADER]: "org_2" }),
+    ).toBe("validation");
   });
 });

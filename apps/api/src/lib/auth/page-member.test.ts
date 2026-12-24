@@ -16,7 +16,13 @@ import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const BASE_URL = "http://localhost:3001";
 
-/** An organization endpoint that reads no session of its own. */
+/** One endpoint of each comparison; none reads a session of its own. */
+const PROBES = {
+  "an organization": "/organization/probe",
+  "a consent": "/oauth2/consent",
+  "the account": "/update-session",
+} as const;
+
 const createCountedAuth = async () => {
   let sessionReads = 0;
   const stored = memoryAdapter({
@@ -53,8 +59,18 @@ const createCountedAuth = async () => {
       {
         id: "page-member-reads",
         endpoints: {
-          probe: createAuthEndpoint(
-            "/organization/probe",
+          organizationProbe: createAuthEndpoint(
+            PROBES["an organization"],
+            { method: "GET" },
+            async (ctx) => await ctx.json({ served: true }),
+          ),
+          consentProbe: createAuthEndpoint(
+            PROBES["a consent"],
+            { method: "GET" },
+            async (ctx) => await ctx.json({ served: true }),
+          ),
+          accountProbe: createAuthEndpoint(
+            PROBES["the account"],
             { method: "GET" },
             async (ctx) => await ctx.json({ served: true }),
           ),
@@ -80,11 +96,14 @@ const createCountedAuth = async () => {
     .map((value) => value.split(";", 1).at(0))
     .join("; ");
 
-  const probe = async (page: Record<string, string>) => {
+  const probe = async (
+    path: (typeof PROBES)[keyof typeof PROBES],
+    page: Record<string, string>,
+  ) => {
     const before = sessionReads;
     const response = await sendAuthRequest(
       auth,
-      new Request(`${BASE_URL}/api/auth/organization/probe`, {
+      new Request(`${BASE_URL}/api/auth${path}`, {
         headers: { cookie, ...page },
       }),
     );
@@ -93,16 +112,25 @@ const createCountedAuth = async () => {
   return { probe };
 };
 
-test("a request that names no member reads no session for the comparison", async () => {
-  const { probe } = await createCountedAuth();
-  expect(await probe({})).toEqual({ status: 200, reads: 0 });
-});
-
-test.each([PAGE_USER_HEADER, PAGE_ORGANIZATION_HEADER])(
-  "a request that names another member by %s is read once and refused",
-  async (header) => {
+test.each(Object.entries(PROBES))(
+  "a request on %s that names no member reads no session for the comparison",
+  async (_, path) => {
     const { probe } = await createCountedAuth();
-    expect(await probe({ [header]: "another" })).toEqual({
+    expect(await probe(path, {})).toEqual({ status: 200, reads: 0 });
+  },
+);
+
+test.each([
+  { path: PROBES["an organization"], header: PAGE_USER_HEADER },
+  { path: PROBES["an organization"], header: PAGE_ORGANIZATION_HEADER },
+  { path: PROBES["a consent"], header: PAGE_USER_HEADER },
+  { path: PROBES["a consent"], header: PAGE_ORGANIZATION_HEADER },
+  { path: PROBES["the account"], header: PAGE_USER_HEADER },
+])(
+  "$path is read once and refused when $header names another member",
+  async ({ path, header }) => {
+    const { probe } = await createCountedAuth();
+    expect(await probe(path, { [header]: "another" })).toEqual({
       status: 412,
       reads: 1,
     });
