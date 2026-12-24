@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Usunąć tę wersję roboczą faktury?",
       "dueDate": "Termin płatności",
       "editInvoice": "Edytuj fakturę",
+      "emptyDescription": "Zamień czas zapisany w tej sprawie w fakturę.",
       "export": {
         "accounting": "Import do księgowości",
         "eBilling": "E-fakturowanie",
@@ -286,7 +287,6 @@
       "markSent": "Oznacz jako wysłaną",
       "newAdvance": "Nowa faktura zaliczkowa",
       "noEntries": "Brak wpisów powiązanych z tą fakturą",
-      "noInvoices": "Brak faktur",
       "paidAt": "Zapłacono",
       "payments": {
         "amountTooHigh": "Kwota przekracza pozostałą do zapłaty kwotę {amount}.",
@@ -720,7 +720,7 @@
       "personal": "Prywatny",
       "work": "Służbowy"
     },
-    "emptyDescription": "Utwórz kontakty raz, a potem używaj ich ponownie w sprawach, stronach i danych rozliczeniowych.",
+    "emptyDescription": "Osoby i firmy, z którymi pracujesz. Wpisz je raz, a potem dodawaj do spraw i faktur.",
     "emptyTitle": "Utwórz pierwszy kontakt",
     "emptyVideoLabel": "Przegląd kontaktów",
     "exportFailed": "Nie udało się wyeksportować kontaktów.",

@@ -66,13 +66,6 @@ const visualLoaders = {
       return { default: TaskMetadataPlayground };
     },
   },
-  "overview-stat-cards": {
-    load: async () => {
-      const { OverviewStatCardsPlayground } =
-        await import("./-components/overview-stat-cards-playground");
-      return { default: OverviewStatCardsPlayground };
-    },
-  },
   "column-composer": {
     load: async () => {
       const { ColumnComposerPlayground } =
@@ -399,6 +392,13 @@ const visualLoaders = {
       const { PublicLawToolbarPlayground } =
         await import("./-components/public-law-toolbar-playground");
       return { default: PublicLawToolbarPlayground };
+    },
+  },
+  "empty-screens": {
+    load: async () => {
+      const { EmptyScreensPlayground } =
+        await import("./-components/empty-screens-playground");
+      return { default: EmptyScreensPlayground };
     },
   },
 } as const satisfies Record<VisualName, VisualLoader>;

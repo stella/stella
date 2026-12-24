@@ -728,14 +728,18 @@
     "duplicatingRow": "Duplication de la ligne…",
     "duplicatingWorkspace": "Duplication du dossier",
     "duplicatingWorkspaceDescription": "Cela peut prendre plusieurs minutes pour un dossier contenant de nombreux fichiers. Vous pouvez continuer à travailler.",
+    "emptyAgenda": {
+      "allMattersDescription": "Les tâches et les échéances de tous vos dossiers au même endroit, pour ne rien oublier.",
+      "description": "Gardez ensemble les tâches et les échéances de ce dossier, pour ne rien oublier."
+    },
     "emptyArchivedMatters": "Aucun dossier archivé",
     "emptyDocuments": {
-      "description": "Importez des documents pour activer l’extraction de tableaux, l’organisation des documents, la modification dans le navigateur et la recherche dans ce dossier.",
+      "description": "Déposez ici les documents de ce dossier pour y faire des recherches, les comparer et les examiner ensemble.",
       "title": "Importez vos premiers documents"
     },
     "emptyGroup": "Ce groupe ne contient aucune ligne.",
     "emptyMatters": {
-      "description": "Créez un dossier pour organiser les documents, contacts, tâches et l’activité de l’équipe au même endroit.",
+      "description": "Tout ce qui concerne l’affaire d’un client au même endroit : documents, échéances, temps et factures.",
       "title": "Créez votre premier dossier"
     },
     "entitiesCount": "{count, plural, one {# élément} other {# éléments} many {# éléments}}",

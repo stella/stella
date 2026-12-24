@@ -30,6 +30,9 @@ import {
   INVOICE_DOCUMENT_TYPE_LABELS,
   type InvoiceDocumentType,
 } from "@/components/billing/invoice-document-type";
+import { CollectionEmpty } from "@/components/collection-empty";
+import { EmptyScreen } from "@/components/empty-screen";
+import { InvoicesPreview } from "@/components/empty-screen-scenes";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { detached } from "@/lib/detached";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
@@ -106,22 +109,22 @@ const InvoiceListPage = ({
   });
   const navigate = useNavigate();
   const [advanceOpen, setAdvanceOpen] = useState(false);
+  const changeDocumentType = (next: InvoiceDocumentType | null) =>
+    detached(
+      navigate({
+        to: "/workspaces/$workspaceId/invoices",
+        params: { workspaceId },
+        search: next === null ? {} : { documentType: next },
+      }),
+      "invoices.filter-document-type",
+    );
 
   return (
     <InvoicesShell
       actions={
         <>
           <DocumentTypeFilter
-            onChange={(next) => {
-              detached(
-                navigate({
-                  to: "/workspaces/$workspaceId/invoices",
-                  params: { workspaceId },
-                  search: next === null ? {} : { documentType: next },
-                }),
-                "invoices.filter-document-type",
-              );
-            }}
+            onChange={changeDocumentType}
             value={documentType}
           />
           <InvoiceExportMenu grant={grant} workspaceId={workspaceId} />
@@ -155,8 +158,10 @@ const InvoiceListPage = ({
     >
       <Suspense fallback={<InvoicesTableSkeleton />}>
         <InvoicesList
+          canCreateInvoice={canCreateInvoice}
           documentType={documentType}
           grant={grant}
+          onClearFilter={() => changeDocumentType(null)}
           workspaceId={workspaceId}
         />
       </Suspense>
@@ -217,10 +222,14 @@ type InvoiceListItem = Awaited<
 >["items"][number];
 
 const InvoicesList = ({
+  canCreateInvoice,
   grant,
+  onClearFilter,
   workspaceId,
   documentType,
 }: {
+  canCreateInvoice: boolean;
+  onClearFilter: () => void;
   grant: BillingReadGrant;
   workspaceId: string;
   documentType: InvoiceDocumentType | null;
@@ -271,9 +280,32 @@ const InvoicesList = ({
 
   if (invoices.length === 0) {
     return (
-      <div className="text-muted-foreground py-16 text-center text-sm">
-        {t("billing.invoices.noInvoices")}
-      </div>
+      <CollectionEmpty
+        elsewhere={null}
+        filters={{ active: documentType !== null, onClear: onClearFilter }}
+        layout="page"
+        noRecords={
+          <EmptyScreen
+            description={t("billing.invoices.emptyDescription")}
+            disabledReason={
+              canCreateInvoice ? undefined : t("errors.api.forbidden")
+            }
+            icon={PlusIcon}
+            label={t("billing.invoices.createInvoice")}
+            onClick={() =>
+              detached(
+                navigate({
+                  to: "/workspaces/$workspaceId/invoices/new",
+                  params: { workspaceId },
+                }),
+                "invoices.create-first",
+              )
+            }
+            preview={<InvoicesPreview />}
+          />
+        }
+        search={null}
+      />
     );
   }
 

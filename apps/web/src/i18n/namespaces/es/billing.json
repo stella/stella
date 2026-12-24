@@ -259,6 +259,7 @@
       "deleteDraftTitle": "¿Eliminar este borrador de factura?",
       "dueDate": "Fecha de vencimiento",
       "editInvoice": "Editar factura",
+      "emptyDescription": "Convierte en factura el tiempo registrado en este asunto.",
       "export": {
         "accounting": "Importación contable",
         "eBilling": "Facturación electrónica",
@@ -286,7 +287,6 @@
       "markSent": "Marcar como enviada",
       "newAdvance": "Nueva factura de anticipo",
       "noEntries": "No hay registros vinculados a esta factura",
-      "noInvoices": "Aún no hay facturas",
       "paidAt": "Pagada el",
       "payments": {
         "amountTooHigh": "El importe supera el pendiente de {amount}.",
@@ -720,7 +720,7 @@
       "personal": "Personal",
       "work": "Trabajo"
     },
-    "emptyDescription": "Cree contactos una vez y reutilícelos en asuntos, partes y datos de facturación.",
+    "emptyDescription": "Las personas y empresas con las que trabaja. Introdúzcalas una sola vez y úselas en sus asuntos y facturas.",
     "emptyTitle": "Cree su primer contacto",
     "emptyVideoLabel": "Vista general de contactos",
     "exportFailed": "No se pudieron exportar los contactos.",

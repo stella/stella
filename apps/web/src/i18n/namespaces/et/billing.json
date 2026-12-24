@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Kas kustutada see arvemustand?",
       "dueDate": "Tähtaeg",
       "editInvoice": "Muuda arvet",
+      "emptyDescription": "Tehke selles toimikus kirja pandud ajast arve.",
       "export": {
         "accounting": "Raamatupidamise import",
         "eBilling": "E-arveldus",
@@ -286,7 +287,6 @@
       "markSent": "Märgi saadetuks",
       "newAdvance": "Uus ettemaksuarve",
       "noEntries": "Selle arvega pole kirjeid seotud",
-      "noInvoices": "Arveid pole veel",
       "paidAt": "Tasutud",
       "payments": {
         "amountTooHigh": "Summa ületab tasumata jäägi {amount}.",
@@ -720,7 +720,7 @@
       "personal": "Isiklik",
       "work": "Töö"
     },
-    "emptyDescription": "Looge kontaktid üks kord ja kasutage neid seejärel toimikutes, osapooltes ja arveldusandmetes.",
+    "emptyDescription": "Inimesed ja ettevõtted, kellega töötate. Sisestage andmed üks kord ning kasutage neid seejärel toimikutes ja arvetel.",
     "emptyTitle": "Looge esimene kontakt",
     "emptyVideoLabel": "Kontaktide ülevaade",
     "exportFailed": "Kontaktide eksportimine ebaõnnestus.",

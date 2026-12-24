@@ -728,14 +728,18 @@
     "duplicatingRow": "Dubliuojama eilutė…",
     "duplicatingWorkspace": "Byla dubliuojama",
     "duplicatingWorkspaceDescription": "Jei byloje daug failų, tai gali užtrukti kelias minutes. Galite dirbti toliau.",
+    "emptyAgenda": {
+      "allMattersDescription": "Visų jūsų bylų užduotys ir terminai vienoje vietoje, kad nieko nepraleistumėte.",
+      "description": "Laikykite šios bylos užduotis ir terminus kartu, kad nieko nepraleistumėte."
+    },
     "emptyArchivedMatters": "Archyvuotų bylų nėra",
     "emptyDocuments": {
-      "description": "Įkelkite dokumentus, kad galėtumėte išgauti lenteles, tvarkyti dokumentus, redaguoti naršyklėje ir ieškoti šioje byloje.",
+      "description": "Sudėkite čia šios bylos dokumentus, kad galėtumėte juose ieškoti, juos palyginti ir peržiūrėti kartu.",
       "title": "Įkelkite pirmuosius dokumentus"
     },
     "emptyGroup": "Šioje grupėje nėra eilučių.",
     "emptyMatters": {
-      "description": "Sukurkite bylą, kad vienoje vietoje tvarkytumėte dokumentus, kontaktus, užduotis ir komandos veiklą.",
+      "description": "Viskas apie vieno kliento bylą vienoje vietoje: dokumentai, terminai, laikas ir sąskaitos.",
       "title": "Sukurkite pirmąją bylą"
     },
     "entitiesCount": "{count, plural, one {# elementas} few {# elementai} many {# elemento} other {# elementų}}",

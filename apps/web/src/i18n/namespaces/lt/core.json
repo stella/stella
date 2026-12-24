@@ -212,8 +212,79 @@
     "email": "El. paštas",
     "empty": "Tuščia",
     "emptyScreen": {
-      "letUsKnowAt": "Parašykite mums adresu",
-      "needHelp": "Reikia pagalbos?"
+      "example": "Pavyzdys",
+      "scenes": {
+        "agenda": {
+          "appeal": "Pateikti apeliacinį skundą",
+          "clear": "Šios savaitės darbai atlikti",
+          "draft": "Nusiųsti projektą klientui",
+          "hearing": "Posėdis apygardos teisme"
+        },
+        "clauses": {
+          "before": "Tiekėjas pristato prekes per 30 dienų nuo užsakymo.",
+          "courts": {
+            "name": "Teismingumas",
+            "text": "Visus ginčus sprendžia Brno teismai."
+          },
+          "liability": {
+            "text": "Bendra tiekėjo atsakomybė ribojama iki 15 % kainos."
+          },
+          "secrecy": {
+            "name": "Konfidencialumas",
+            "text": "Kiekviena šalis penkerius metus saugo kitos šalies informacijos konfidencialumą."
+          }
+        },
+        "contacts": {
+          "amira": "Priešingos šalies advokatė byloje „Vltava“",
+          "eva": "Klientė bylose „Meridian“ ir „Harbour“, taip pat 3 sąskaitose",
+          "lukas": "Liudytojas byloje „Atlas“"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "Bendra tiekėjo <hit>atsakomybė ribojama</hit> iki 15 % kainos.",
+            "notice": "Bet kuri šalis gali nutraukti sutartį, <hit>įspėjusi prieš tris mėnesius</hit>."
+          },
+          "cap": "Atsakomybės riba",
+          "nda": {
+            "cap": "Pažeidus konfidencialumą, <hit>atsakomybė neribojama</hit>.",
+            "notice": "Konfidencialumo susitarimą galima nutraukti <hit>įspėjus prieš 30 dienų</hit>."
+          },
+          "notice": "Įspėjimo terminas",
+          "search": "Ieškoti dokumentuose"
+        },
+        "invoices": {
+          "call": "Skambutis klientui",
+          "draft": "Apeliacinio skundo rengimas",
+          "number": "Sąskaita {number}",
+          "review": "Sutarties peržiūra"
+        },
+        "matters": {
+          "deadline": "Pateikti apeliacinį skundą",
+          "deadlineWhen": "Terminas: {date}",
+          "documentsMore": "ir dar {count, plural, one {# dokumentas} few {# dokumentai} many {# dokumento} other {# dokumentų}}",
+          "invoicePaid": "Apmokėta {date}",
+          "invoices": "Sąskaitos",
+          "time": "Laikas",
+          "timeThisMonth": "Užregistruota šį mėnesį"
+        },
+        "templates": {
+          "client": "Kas yra klientas?",
+          "fee": "Koks atlygis?",
+          "feeFixed": "Fiksuotas",
+          "feeHourly": "Valandinis",
+          "fixed": "Klientas moka fiksuotą <amount></amount> atlygį.",
+          "hourly": "Klientas moka <amount></amount> už kiekvieną darbo valandą.",
+          "parties": "Ši sutartis sudaryta su klientu <client></client>.",
+          "title": "Paslaugų sutartis"
+        },
+        "workflows": {
+          "approve": "Patvirtinti",
+          "compare": "3 sąlygos skiriasi nuo jūsų standarto",
+          "read": "Konfidencialumo susitarimas perskaitytas",
+          "saved": "Išsaugota byloje",
+          "yourTurn": "Jūsų patvirtinimas"
+        }
+      }
     },
     "enterConfirmationPhrase": "Įveskite patvirtinimo frazę.",
     "enterContactMethod": "Įveskite kontaktinius duomenis.",

@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Supprimer ce brouillon de facture ?",
       "dueDate": "Date d'échéance",
       "editInvoice": "Modifier la facture",
+      "emptyDescription": "Transformez en facture le temps saisi dans ce dossier.",
       "export": {
         "accounting": "Import comptable",
         "eBilling": "Facturation électronique",
@@ -286,7 +287,6 @@
       "markSent": "Marquer comme envoyée",
       "newAdvance": "Nouvelle facture d'acompte",
       "noEntries": "Aucune entrée liée à cette facture",
-      "noInvoices": "Aucune facture",
       "paidAt": "Payée le",
       "payments": {
         "amountTooHigh": "Le montant dépasse le reste dû de {amount}.",
@@ -720,7 +720,7 @@
       "personal": "Personnel",
       "work": "Professionnel"
     },
-    "emptyDescription": "Créez les contacts une fois, puis réutilisez-les dans les dossiers, les parties et les informations de facturation.",
+    "emptyDescription": "Les personnes et les entreprises avec lesquelles vous travaillez. Saisissez-les une fois, puis utilisez-les dans vos dossiers et vos factures.",
     "emptyTitle": "Créer votre premier contact",
     "emptyVideoLabel": "Vue d’ensemble des contacts",
     "exportFailed": "Impossible d’exporter les contacts.",

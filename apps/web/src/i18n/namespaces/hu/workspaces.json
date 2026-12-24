@@ -728,14 +728,18 @@
     "duplicatingRow": "Sor másolása…",
     "duplicatingWorkspace": "Ügy másolása folyamatban",
     "duplicatingWorkspaceDescription": "Sok fájlt tartalmazó ügynél ez több percig is tarthat. Közben tovább dolgozhat.",
+    "emptyAgenda": {
+      "allMattersDescription": "Az összes ügyének feladatai és határidői egy helyen, hogy semmi ne maradjon ki.",
+      "description": "Tartsa együtt az ügy feladatait és határidőit, hogy semmi ne maradjon ki."
+    },
     "emptyArchivedMatters": "Nincsenek archivált ügyek",
     "emptyDocuments": {
-      "description": "Töltsön fel dokumentumokat a táblázatok kinyeréséhez, a dokumentumok rendszerezéséhez, a böngészőn belüli szerkesztéshez és az ügyön belüli kereséshez.",
+      "description": "Tegye ide az ügy dokumentumait, hogy együtt kereshessen bennük, összevethesse és átnézhesse őket.",
       "title": "Töltse fel az első dokumentumokat"
     },
     "emptyGroup": "Ebben a csoportban nincsenek sorok.",
     "emptyMatters": {
-      "description": "Hozzon létre egy ügyet, hogy egy helyen rendezze a dokumentumokat, kapcsolattartókat, feladatokat és a csapat tevékenységét.",
+      "description": "Minden egy ügyfél ügyéről egy helyen: dokumentumok, határidők, idő és számlák.",
       "title": "Hozza létre az első ügyét"
     },
     "entitiesCount": "{count, plural, one {# elem} other {# elem}}",

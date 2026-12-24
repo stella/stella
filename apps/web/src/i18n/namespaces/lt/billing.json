@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Ištrinti šį sąskaitos juodraštį?",
       "dueDate": "Mokėjimo terminas",
       "editInvoice": "Redaguoti sąskaitą",
+      "emptyDescription": "Paverskite šioje byloje įrašytą laiką sąskaita.",
       "export": {
         "accounting": "Importas į apskaitą",
         "eBilling": "El. sąskaitos",
@@ -286,7 +287,6 @@
       "markSent": "Pažymėti kaip išsiųstą",
       "newAdvance": "Nauja išankstinė sąskaita",
       "noEntries": "Nėra įrašų, susietų su šia sąskaita",
-      "noInvoices": "Sąskaitų dar nėra",
       "paidAt": "Apmokėta",
       "payments": {
         "amountTooHigh": "Suma viršija likusią mokėti sumą {amount}.",
@@ -720,7 +720,7 @@
       "personal": "Asmeninis",
       "work": "Darbinis"
     },
-    "emptyDescription": "Sukurkite kontaktus vieną kartą ir pakartotinai naudokite juos bylose, šalyse ir atsiskaitymo duomenyse.",
+    "emptyDescription": "Žmonės ir įmonės, su kuriais dirbate. Įveskite jų duomenis vieną kartą, o paskui naudokite bylose ir sąskaitose.",
     "emptyTitle": "Sukurkite pirmąjį kontaktą",
     "emptyVideoLabel": "Kontaktų apžvalga",
     "exportFailed": "Nepavyko eksportuoti kontaktų.",

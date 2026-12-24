@@ -21,8 +21,12 @@ import { EntityActions } from "@stll/ui/entity-actions";
 import { PlusIcon } from "@stll/ui/icons";
 
 import { CollectionEmpty } from "@/components/collection-empty";
-import { toSearchQuery } from "@/components/collection-empty.logic";
+import {
+  collectionEmptyReason,
+  toSearchQuery,
+} from "@/components/collection-empty.logic";
 import { EmptyScreen } from "@/components/empty-screen";
+import { MattersPreview } from "@/components/empty-screen-scenes";
 import { isPageEscape } from "@/components/page-escape";
 import {
   SEARCH_MISS_PER_GROUP,
@@ -173,12 +177,27 @@ const MattersContent = ({
       ? WORKSPACE_STATUS.archived
       : WORKSPACE_STATUS.active;
   const searchMissed = query !== "" && searched.length === 0;
+  const noActiveMatters =
+    status === WORKSPACE_STATUS.active &&
+    workspaces.length === 0 &&
+    collectionEmptyReason(
+      { query },
+      { active: isMattersFiltersActive(filters) },
+    ).kind === "no-records";
   const otherStatusView = queryView(
     useQuery({
       ...workspacesRouteOptions(activeOrganizationId, otherStatus),
-      enabled: searchMissed,
+      enabled: searchMissed || noActiveMatters,
     }),
   );
+  // The status menu is the way to the archived matters, so the toolbar leaves
+  // only once there are known to be none of those either.
+  const noMattersYet =
+    noActiveMatters &&
+    otherStatusView.type === "items" &&
+    !otherStatusView.items.workspaces.some((matter) =>
+      isMatterInStatusView(matter.status, otherStatus),
+    );
   const otherStatusMatters =
     otherStatusView.type === "items"
       ? filterWorkspacesBySearch(
@@ -283,19 +302,24 @@ const MattersContent = ({
         notices={<ActiveFilterChips workspaces={workspaces} />}
         scrollRef={scrollRef}
         toolbar={
-          <MattersToolbar
-            status={status}
-            onStatusChange={(nextStatus) => {
-              setFocusIndex(-1);
-              detached(
-                navigate({ to: "/workspaces", search: { status: nextStatus } }),
-                "workspaces.status",
-              );
-            }}
-            onSearchChange={setSearch}
-            search={search}
-            searchRef={searchRef}
-          />
+          noMattersYet ? null : (
+            <MattersToolbar
+              status={status}
+              onStatusChange={(nextStatus) => {
+                setFocusIndex(-1);
+                detached(
+                  navigate({
+                    to: "/workspaces",
+                    search: { status: nextStatus },
+                  }),
+                  "workspaces.status",
+                );
+              }}
+              onSearchChange={setSearch}
+              search={search}
+              searchRef={searchRef}
+            />
+          )
         }
       >
         {(() => {
@@ -367,6 +391,7 @@ const MattersContent = ({
                     onClick={(event) =>
                       openCreateMatter({ opener: event.currentTarget })
                     }
+                    preview={<MattersPreview />}
                   />
                 ) : (
                   t("workspaces.emptyArchivedMatters")

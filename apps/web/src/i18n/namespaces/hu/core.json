@@ -212,8 +212,79 @@
     "email": "E-mail",
     "empty": "Üres",
     "emptyScreen": {
-      "letUsKnowAt": "Írjon nekünk ide:",
-      "needHelp": "Segítségre van szüksége?"
+      "example": "Példa",
+      "scenes": {
+        "agenda": {
+          "appeal": "Fellebbezés benyújtása",
+          "clear": "Erre a hétre minden kész",
+          "draft": "Tervezet elküldése az ügyfélnek",
+          "hearing": "Tárgyalás a törvényszéken"
+        },
+        "clauses": {
+          "before": "A szállító a megrendeléstől számított 30 napon belül leszállítja az árut.",
+          "courts": {
+            "name": "Illetékesség",
+            "text": "A jogvitákban a brnói bíróságok döntenek."
+          },
+          "liability": {
+            "text": "A szállító teljes felelőssége korlátozott: legfeljebb a vételár 15%-a."
+          },
+          "secrecy": {
+            "name": "Titoktartás",
+            "text": "Mindkét fél öt évig titokban tartja a másik fél információit."
+          }
+        },
+        "contacts": {
+          "amira": "Az ellenérdekű fél ügyvédje a Vltava ügyben",
+          "eva": "Ügyfél a Meridian és a Harbour ügyben, valamint 3 számlán",
+          "lukas": "Tanú az Atlas ügyben"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "A szállító teljes <hit>felelőssége korlátozott</hit>: legfeljebb a vételár 15%-a.",
+            "notice": "A szerződést bármelyik fél <hit>három hónapos felmondási idővel</hit> megszüntetheti."
+          },
+          "cap": "Felelősségi korlát",
+          "nda": {
+            "cap": "A titoktartás megszegése esetén <hit>a felelősség nem korlátozott</hit>.",
+            "notice": "A titoktartási megállapodás <hit>30 napos felmondási idővel</hit> megszüntethető."
+          },
+          "notice": "Felmondási idő",
+          "search": "Keresés a dokumentumokban"
+        },
+        "invoices": {
+          "call": "Telefonhívás az ügyféllel",
+          "draft": "Fellebbezés megírása",
+          "number": "Számla: {number}",
+          "review": "Szerződés ellenőrzése"
+        },
+        "matters": {
+          "deadline": "Fellebbezés benyújtása",
+          "deadlineWhen": "Határidő: {date}",
+          "documentsMore": "és további {count, plural, one {# dokumentum} other {# dokumentum}}",
+          "invoicePaid": "Fizetve: {date}",
+          "invoices": "Számlák",
+          "time": "Idő",
+          "timeThisMonth": "Ebben a hónapban rögzítve"
+        },
+        "templates": {
+          "client": "Ki az ügyfél?",
+          "fee": "Hogyan fizet az ügyfél?",
+          "feeFixed": "Átalánydíj",
+          "feeHourly": "Óradíj",
+          "fixed": "Az ügyfél <amount></amount> átalánydíjat fizet.",
+          "hourly": "Az ügyfél óránként <amount></amount> díjat fizet.",
+          "parties": "A szerződés a következő ügyféllel jön létre: <client></client>.",
+          "title": "Szolgáltatási szerződés"
+        },
+        "workflows": {
+          "approve": "Jóváhagyás",
+          "compare": "3 kikötés eltér az Ön mintaszövegétől",
+          "read": "Titoktartási megállapodás elolvasva",
+          "saved": "Mentve az ügybe",
+          "yourTurn": "Az Ön jóváhagyása"
+        }
+      }
     },
     "enterConfirmationPhrase": "Írja be a megerősítő szöveget.",
     "enterContactMethod": "Adja meg az elérhetőséget.",

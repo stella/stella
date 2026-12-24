@@ -259,6 +259,7 @@
       "deleteDraftTitle": "Odstrániť tento koncept faktúry?",
       "dueDate": "Dátum splatnosti",
       "editInvoice": "Upraviť faktúru",
+      "emptyDescription": "Z času zaznamenaného v tomto spise vytvorte faktúru.",
       "export": {
         "accounting": "Import do účtovníctva",
         "eBilling": "Elektronická fakturácia",
@@ -286,7 +287,6 @@
       "markSent": "Označiť ako odoslanú",
       "newAdvance": "Nová zálohová faktúra",
       "noEntries": "K tejto faktúre nie sú pripojené žiadne záznamy",
-      "noInvoices": "Zatiaľ žiadne faktúry",
       "paidAt": "Uhradená",
       "payments": {
         "amountTooHigh": "Čiastka prevyšuje zostávajúcu dlžnú čiastku {amount}.",
@@ -720,7 +720,7 @@
       "personal": "Osobný",
       "work": "Pracovný"
     },
-    "emptyDescription": "Vytvorte kontakty raz a potom ich opakovane používajte v spisoch, stranách a fakturačných údajoch.",
+    "emptyDescription": "Ľudia a spoločnosti, s ktorými pracujete. Zadajte ich raz a potom ich pridávajte do spisov aj faktúr.",
     "emptyTitle": "Vytvorte prvý kontakt",
     "emptyVideoLabel": "Prehľad kontaktov",
     "exportFailed": "Kontakty sa nepodarilo exportovať.",

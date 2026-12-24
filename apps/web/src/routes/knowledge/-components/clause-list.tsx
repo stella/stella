@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -15,6 +15,10 @@ import {
 } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { toSearchQuery } from "@/components/collection-empty.logic";
+import { EmptyScreen } from "@/components/empty-screen";
+import { ClausesPreview } from "@/components/empty-screen-scenes";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
@@ -93,6 +97,7 @@ export const ClauseList = ({
   const t = useTranslations();
   const canCreateClause = usePermissions({ clause: ["create"] });
   const [searchInput, setSearchInput] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
   const categoryLabels = useClauseCategoryLabels();
@@ -209,6 +214,7 @@ export const ClauseList = ({
             className="max-sm:h-11 max-sm:leading-11"
             onChange={handleSearchChange}
             placeholder={t("clauses.searchPlaceholder")}
+            ref={searchFieldRef}
             size="sm"
             type="search"
             value={searchInput}
@@ -236,11 +242,35 @@ export const ClauseList = ({
 
       <div className="flex-1 overflow-y-auto" data-slot="clause-list-body">
         {clauses.length === 0 && !loading && (
-          <div className="flex items-center justify-center p-8">
-            <p className="text-muted-foreground text-sm">
-              {t("clauses.noResults")}
-            </p>
-          </div>
+          <CollectionEmpty
+            elsewhere={null}
+            filters={{
+              active: selectedCategoryId !== null,
+              onClear: () => onCategorySelect(null),
+            }}
+            layout="page"
+            noRecords={
+              canCreateClause ? (
+                <EmptyScreen
+                  description={t("clauses.emptyDescription")}
+                  icon={PlusIcon}
+                  label={t("clauses.createClause")}
+                  onClick={onNewClause}
+                  preview={<ClausesPreview />}
+                />
+              ) : (
+                t("clauses.noResults")
+              )
+            }
+            search={{
+              field: searchFieldRef,
+              onClear: () => {
+                setSearchInput("");
+                debouncedSearch("");
+              },
+              query: toSearchQuery(searchInput),
+            }}
+          />
         )}
 
         <ul className="divide-y">

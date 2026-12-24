@@ -212,8 +212,79 @@
     "email": "E-mail",
     "empty": "Puste",
     "emptyScreen": {
-      "letUsKnowAt": "Napisz do nas na",
-      "needHelp": "Potrzebujesz pomocy?"
+      "example": "Przykład",
+      "scenes": {
+        "agenda": {
+          "appeal": "Wnieść apelację",
+          "clear": "Na ten tydzień to wszystko",
+          "draft": "Wysłać projekt klientowi",
+          "hearing": "Rozprawa w sądzie okręgowym"
+        },
+        "clauses": {
+          "before": "Dostawca dostarczy towar w ciągu 30 dni od złożenia zamówienia.",
+          "courts": {
+            "name": "Właściwość sądu",
+            "text": "Wszelkie spory rozstrzygają sądy w Brnie."
+          },
+          "liability": {
+            "text": "Łączna odpowiedzialność dostawcy jest ograniczona do 15% ceny."
+          },
+          "secrecy": {
+            "name": "Poufność",
+            "text": "Każda ze stron zachowa w poufności informacje drugiej strony przez pięć lat."
+          }
+        },
+        "contacts": {
+          "amira": "Pełnomocnik strony przeciwnej w sprawie Vltava",
+          "eva": "Klientka w sprawach Meridian i Harbour oraz na 3 fakturach",
+          "lukas": "Świadek w sprawie Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "Łączna <hit>odpowiedzialność dostawcy jest ograniczona</hit> do 15% ceny.",
+            "notice": "Każda ze stron może wypowiedzieć umowę <hit>z zachowaniem trzymiesięcznego okresu wypowiedzenia</hit>."
+          },
+          "cap": "Limit odpowiedzialności",
+          "nda": {
+            "cap": "Za naruszenie poufności <hit>odpowiedzialność nie jest ograniczona</hit>.",
+            "notice": "Umowę o zachowaniu poufności można rozwiązać <hit>za 30-dniowym wypowiedzeniem</hit>."
+          },
+          "notice": "Okres wypowiedzenia",
+          "search": "Szukaj w dokumentach"
+        },
+        "invoices": {
+          "call": "Rozmowa z klientem",
+          "draft": "Sporządzenie apelacji",
+          "number": "Faktura {number}",
+          "review": "Weryfikacja umowy"
+        },
+        "matters": {
+          "deadline": "Wnieść apelację",
+          "deadlineWhen": "Termin: {date}",
+          "documentsMore": "i jeszcze {count, plural, one {# dokument} few {# dokumenty} many {# dokumentów} other {# dokumentu}}",
+          "invoicePaid": "Zapłacono {date}",
+          "invoices": "Faktury",
+          "time": "Czas",
+          "timeThisMonth": "Zarejestrowano w tym miesiącu"
+        },
+        "templates": {
+          "client": "Kto jest klientem?",
+          "fee": "Jak klient płaci?",
+          "feeFixed": "Ryczałtem",
+          "feeHourly": "Godzinowo",
+          "fixed": "Klient płaci wynagrodzenie ryczałtowe w wysokości <amount></amount>.",
+          "hourly": "Klient płaci <amount></amount> za każdą godzinę pracy.",
+          "parties": "Stroną niniejszej umowy jest klient <client></client>.",
+          "title": "Umowa o świadczenie usług"
+        },
+        "workflows": {
+          "approve": "Zatwierdź",
+          "compare": "3 klauzule odbiegają od Twojego standardu",
+          "read": "Przeczytano umowę NDA",
+          "saved": "Zapisano w sprawie",
+          "yourTurn": "Twoje zatwierdzenie"
+        }
+      }
     },
     "enterConfirmationPhrase": "Wpisz tekst potwierdzenia.",
     "enterContactMethod": "Wprowadź dane kontaktowe.",

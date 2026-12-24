@@ -8,7 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { VIEW_SORTS_MAX } from "@stll/api-contract";
+import { TASK_STATUS, VIEW_SORTS_MAX } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -20,6 +20,9 @@ import { ViewChromeBar, ViewToolbarSelectTrigger } from "@stll/ui/view-toolbar";
 import { SortChips } from "@stll/workspace-ui/sorts";
 import { WorkspaceViewSwitcher } from "@stll/workspace-ui/view-switcher";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import { EmptyScreenShell } from "@/components/empty-screen";
+import { AgendaPreview } from "@/components/empty-screen-scenes";
 import { InlineEdit } from "@/components/inline-edit";
 import { sortDirectionLabels } from "@/components/workspaces/properties/sort-property.logic";
 import {
@@ -81,6 +84,7 @@ import {
 } from "./entity-views.pending";
 import { EntityViewKanban } from "./kanban";
 import { toEntityViewRow } from "./model";
+import { NewEntityViewTask } from "./new-task";
 import {
   EntityViewColumnToggle,
   EntityViewTable,
@@ -620,6 +624,7 @@ const EntityViewContent = ({
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
   const userId = useAuthenticatedUser().id;
+  const canCreate = usePermissions({ entity: ["create"] });
   const records = useInfiniteQuery(
     entityViewRowsOptions({
       organizationId,
@@ -687,6 +692,51 @@ const EntityViewContent = ({
     );
   }
   const error = records.error;
+  const filtersActive = view.layout.filters.some(
+    (filter) => !isDefaultEntityViewFilter(filter),
+  );
+  if (
+    records.isSuccess &&
+    rows.length === 0 &&
+    !hasNextPage &&
+    proposalView === "open" &&
+    canCreate
+  ) {
+    return (
+      <CollectionEmpty
+        elsewhere={null}
+        filters={{
+          active: filtersActive,
+          onClear: () =>
+            onLayoutChange(
+              mergeLayout(view.layout, {
+                filters: view.layout.filters.filter(isDefaultEntityViewFilter),
+              }),
+            ),
+        }}
+        layout="page"
+        noRecords={
+          <EmptyScreenShell
+            description={
+              scope.type === "matter"
+                ? t("workspaces.emptyAgenda.description")
+                : t("workspaces.emptyAgenda.allMattersDescription")
+            }
+            preview={<AgendaPreview />}
+          >
+            <NewEntityViewTask
+              onChanged={refresh}
+              organizationId={organizationId}
+              placement="page"
+              status={TASK_STATUS.OPEN}
+              workspaceId={scope.type === "matter" ? scope.matterId : null}
+            />
+          </EmptyScreenShell>
+        }
+        search={null}
+      />
+    );
+  }
   let content = null;
   if (isTableView(view)) {
     content = (

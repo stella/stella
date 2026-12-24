@@ -87,10 +87,6 @@ export const visualRegistry = {
   },
   "notification-panel": { label: "Notification panel", layout: "plain" },
   "task-metadata": { label: "Task metadata alignment", layout: "plain" },
-  "overview-stat-cards": {
-    label: "Matter overview stat cards",
-    layout: "plain",
-  },
   "column-composer": { label: "Column composer alignment", layout: "plain" },
   "handoff-confirmation": {
     label: "Connector sign-in confirmation",
@@ -159,6 +155,7 @@ export const visualRegistry = {
   "workspace-table": { label: "Workspace table", layout: "workspace-table" },
   "public-law-toolbar": { label: "Public law toolbar", layout: "plain" },
   "chat-history-decision": { label: "Chat history decision", layout: "plain" },
+  "empty-screens": { label: "Pages before the first entry", layout: "plain" },
   "browser-extension-chip": {
     label: "Browser extension chip",
     layout: "plain",

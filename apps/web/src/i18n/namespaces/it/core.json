@@ -212,8 +212,79 @@
     "email": "Email",
     "empty": "Vuoto",
     "emptyScreen": {
-      "letUsKnowAt": "Faccelo sapere a",
-      "needHelp": "Hai bisogno di aiuto?"
+      "example": "Esempio",
+      "scenes": {
+        "agenda": {
+          "appeal": "Depositare l’appello",
+          "clear": "Per questa settimana è tutto",
+          "draft": "Inviare la bozza al cliente",
+          "hearing": "Udienza in tribunale"
+        },
+        "clauses": {
+          "before": "Il fornitore consegna la merce entro 30 giorni dall’ordine.",
+          "courts": {
+            "name": "Foro competente",
+            "text": "Per ogni controversia è competente il foro di Brno."
+          },
+          "liability": {
+            "text": "La responsabilità complessiva del fornitore è limitata al 15% del prezzo."
+          },
+          "secrecy": {
+            "name": "Riservatezza",
+            "text": "Ciascuna parte mantiene riservate le informazioni dell’altra per cinque anni."
+          }
+        },
+        "contacts": {
+          "amira": "Avvocata della controparte nella pratica Vltava",
+          "eva": "Cliente nelle pratiche Meridian e Harbour e in 3 fatture",
+          "lukas": "Testimone nella pratica Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "La <hit>responsabilità complessiva del fornitore è limitata</hit> al 15% del prezzo.",
+            "notice": "Ciascuna parte può recedere dal contratto <hit>con un preavviso di tre mesi</hit>."
+          },
+          "cap": "Limite di responsabilità",
+          "nda": {
+            "cap": "In caso di violazione della riservatezza, <hit>la responsabilità non è limitata</hit>.",
+            "notice": "Dall’accordo di riservatezza si può recedere <hit>con un preavviso di 30 giorni</hit>."
+          },
+          "notice": "Preavviso",
+          "search": "Cerca nei documenti"
+        },
+        "invoices": {
+          "call": "Telefonata con il cliente",
+          "draft": "Redazione dell’appello",
+          "number": "Fattura {number}",
+          "review": "Esame del contratto"
+        },
+        "matters": {
+          "deadline": "Depositare l’appello",
+          "deadlineWhen": "Scade il {date}",
+          "documentsMore": "e {count, plural, one {# altro documento} many {altri # documenti} other {altri # documenti}}",
+          "invoicePaid": "Pagata il {date}",
+          "invoices": "Fatture",
+          "time": "Tempo",
+          "timeThisMonth": "Registrato questo mese"
+        },
+        "templates": {
+          "client": "Chi è il cliente?",
+          "fee": "Come paga il cliente?",
+          "feeFixed": "A forfait",
+          "feeHourly": "A ore",
+          "fixed": "Il cliente paga un compenso forfettario di <amount></amount>.",
+          "hourly": "Il cliente paga <amount></amount> per ogni ora di lavoro.",
+          "parties": "Il presente contratto è stipulato con <client></client>.",
+          "title": "Contratto di servizi"
+        },
+        "workflows": {
+          "approve": "Approva",
+          "compare": "3 clausole si discostano dal tuo standard",
+          "read": "NDA letto",
+          "saved": "Salvato nella pratica",
+          "yourTurn": "La tua approvazione"
+        }
+      }
     },
     "enterConfirmationPhrase": "Digita la frase di conferma.",
     "enterContactMethod": "Inserisci i dati di contatto.",

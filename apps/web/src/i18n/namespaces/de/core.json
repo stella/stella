@@ -212,8 +212,79 @@
     "email": "E-Mail",
     "empty": "Leer",
     "emptyScreen": {
-      "letUsKnowAt": "Schreiben Sie uns an",
-      "needHelp": "Brauchen Sie Hilfe?"
+      "example": "Beispiel",
+      "scenes": {
+        "agenda": {
+          "appeal": "Berufung einlegen",
+          "clear": "Für diese Woche ist alles erledigt",
+          "draft": "Entwurf an den Mandanten senden",
+          "hearing": "Verhandlung am Landgericht"
+        },
+        "clauses": {
+          "before": "Der Lieferant liefert die Ware innerhalb von 30 Tagen nach der Bestellung.",
+          "courts": {
+            "name": "Gerichtsstand",
+            "text": "Für alle Streitigkeiten sind die Gerichte in Brno zuständig."
+          },
+          "liability": {
+            "text": "Insgesamt ist die Haftung des Lieferanten auf 15 % des Kaufpreises begrenzt."
+          },
+          "secrecy": {
+            "name": "Vertraulichkeit",
+            "text": "Jede Partei behandelt die Informationen der anderen fünf Jahre lang vertraulich."
+          }
+        },
+        "contacts": {
+          "amira": "Anwältin der Gegenpartei in der Akte Vltava",
+          "eva": "Mandantin in den Akten Meridian und Harbour und auf 3 Rechnungen",
+          "lukas": "Zeuge in der Akte Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "Insgesamt ist die <hit>Haftung des Lieferanten auf 15 % des Kaufpreises begrenzt</hit>.",
+            "notice": "Jede Partei kann diesen Vertrag <hit>mit einer Frist von drei Monaten kündigen</hit>."
+          },
+          "cap": "Haftungsbegrenzung",
+          "nda": {
+            "cap": "Bei einem Verstoß gegen die Vertraulichkeit ist die <hit>Haftung nicht begrenzt</hit>.",
+            "notice": "Die Geheimhaltungsvereinbarung ist <hit>mit einer Frist von 30 Tagen kündbar</hit>."
+          },
+          "notice": "Kündigungsfrist",
+          "search": "Dokumente durchsuchen"
+        },
+        "invoices": {
+          "call": "Telefonat mit dem Mandanten",
+          "draft": "Entwurf der Berufung",
+          "number": "Rechnung {number}",
+          "review": "Vertragsprüfung"
+        },
+        "matters": {
+          "deadline": "Berufung einlegen",
+          "deadlineWhen": "Frist bis {date}",
+          "documentsMore": "und {count, plural, one {# weiteres Dokument} other {# weitere Dokumente}}",
+          "invoicePaid": "Bezahlt am {date}",
+          "invoices": "Rechnungen",
+          "time": "Zeit",
+          "timeThisMonth": "Diesen Monat erfasst"
+        },
+        "templates": {
+          "client": "Wer ist der Mandant?",
+          "fee": "Wie wird abgerechnet?",
+          "feeFixed": "Pauschal",
+          "feeHourly": "Nach Stunden",
+          "fixed": "Der Mandant zahlt ein Pauschalhonorar von <amount></amount>.",
+          "hourly": "Der Mandant zahlt <amount></amount> für jede Arbeitsstunde.",
+          "parties": "Dieser Vertrag wird mit <client></client> geschlossen.",
+          "title": "Dienstleistungsvertrag"
+        },
+        "workflows": {
+          "approve": "Genehmigen",
+          "compare": "3 Klauseln weichen von Ihrem Standard ab",
+          "read": "Die NDA wurde gelesen",
+          "saved": "In der Akte gespeichert",
+          "yourTurn": "Ihre Genehmigung"
+        }
+      }
     },
     "enterConfirmationPhrase": "Geben Sie den Bestätigungstext ein.",
     "enterContactMethod": "Geben Sie die Kontaktdaten ein.",

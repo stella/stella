@@ -1,10 +1,13 @@
 import { useRef, useState } from "react";
+import type { ComponentProps } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { TaskStatus } from "@stll/api-contract";
+import { Button } from "@stll/ui/button";
+import { PlusIcon } from "@stll/ui/icons";
 import { KanbanCellAction } from "@stll/ui/kanban";
 import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
@@ -31,7 +34,25 @@ type NewEntityViewTaskProps = {
   agendaKind?: "task" | "deadline";
   assigneeUserId?: string | null | undefined;
   onChanged: () => Promise<void>;
+  /** `row` ends a column or a table; `page` is a page's one action. */
+  placement?: "row" | "page";
 };
+
+const NewTaskTrigger = ({
+  children,
+  placement,
+  ...props
+}: ComponentProps<typeof KanbanCellAction> & {
+  placement: NonNullable<NewEntityViewTaskProps["placement"]>;
+}) =>
+  placement === "page" ? (
+    <Button {...props}>
+      <PlusIcon />
+      {children}
+    </Button>
+  ) : (
+    <KanbanCellAction {...props}>{children}</KanbanCellAction>
+  );
 
 export const NewEntityViewTask = ({
   organizationId,
@@ -40,6 +61,7 @@ export const NewEntityViewTask = ({
   onChanged,
   agendaKind = "task",
   assigneeUserId,
+  placement = "row",
 }: NewEntityViewTaskProps) => {
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
@@ -122,17 +144,20 @@ export const NewEntityViewTask = ({
   );
   if (workspaceId) {
     return (
-      <KanbanCellAction
+      <NewTaskTrigger
         disabled={pending}
         onClick={() => detached(create(workspaceId), "entity-view.create-task")}
+        placement={placement}
       >
         {label}
-      </KanbanCellAction>
+      </NewTaskTrigger>
     );
   }
   return (
     <Menu>
-      <MenuTrigger render={<KanbanCellAction disabled={pending} />}>
+      <MenuTrigger
+        render={<NewTaskTrigger disabled={pending} placement={placement} />}
+      >
         {label}
       </MenuTrigger>
       <MenuPopup>

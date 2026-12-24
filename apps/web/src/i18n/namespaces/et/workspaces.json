@@ -728,14 +728,18 @@
     "duplicatingRow": "Rida dubleeritakse…",
     "duplicatingWorkspace": "Toimiku dubleerimine",
     "duplicatingWorkspaceDescription": "Paljude failidega toimiku puhul võib see võtta mitu minutit. Võid samal ajal edasi töötada.",
+    "emptyAgenda": {
+      "allMattersDescription": "Kõigi teie toimikute ülesanded ja tähtajad ühes kohas, et midagi ei ununeks.",
+      "description": "Hoidke selle toimiku ülesanded ja tähtajad koos, et midagi ei ununeks."
+    },
     "emptyArchivedMatters": "Arhiveeritud toimikuid pole",
     "emptyDocuments": {
-      "description": "Laadige dokumendid üles, et võimaldada tabelite eraldamist, dokumentide korrastamist, brauseris redigeerimist ja otsingut selles toimikus.",
+      "description": "Pange selle toimiku dokumendid siia, et neis koos otsida, neid võrrelda ja üle vaadata.",
       "title": "Laadige üles esimesed dokumendid"
     },
     "emptyGroup": "Selles rühmas pole ridu.",
     "emptyMatters": {
-      "description": "Looge toimik, et korraldada dokumendid, kontaktid, ülesanded ja tiimi tegevus ühes kohas.",
+      "description": "Kõik ühe kliendi juhtumi kohta ühes kohas: dokumendid, tähtajad, aeg ja arved.",
       "title": "Looge esimene toimik"
     },
     "entitiesCount": "{count, plural, one {# element} other {# elementi}}",
