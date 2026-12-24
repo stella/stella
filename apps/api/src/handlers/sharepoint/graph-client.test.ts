@@ -582,8 +582,10 @@ describe("listing through Graph", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.status).toBe(429);
-      expect(result.error.retryAfterMs).toBe(4000);
+      expect(HandlerError.is(result.error) && result.error).toMatchObject({
+        status: 429,
+        retryAfterMs: 4000,
+      });
     }
   });
 
@@ -601,7 +603,7 @@ describe("listing through Graph", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.status).toBe(502);
+      expect(HandlerError.is(result.error) && result.error.status).toBe(502);
     }
   });
 });

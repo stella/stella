@@ -86,7 +86,7 @@ const capabilityRefused = (
 };
 
 /** Columns `ensureSharepointAccessToken` needs from a connection row. */
-export type SharepointConnectionTokens = {
+type SharepointConnectionTokens = {
   id: SafeId<"sharepointConnection">;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
