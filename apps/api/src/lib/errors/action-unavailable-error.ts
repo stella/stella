@@ -143,7 +143,10 @@ const COMPUTER_ANSWERS = {
       "The answer from your computer had an unexpected format. Try again.",
   },
 } as const satisfies Record<
-  Exclude<ComputerGap["type"], CloudOnlyGap | "organization_off">,
+  Exclude<
+    ComputerGap["type"],
+    CloudOnlyGap | "organization_off" | "feature_off"
+  >,
   ComputerAnswer
 >;
 
@@ -197,6 +200,19 @@ export const refusedByComputer = (
             "Your organization keeps AI off members' computers and has no " +
             "cloud AI model set up. Ask an organization admin to allow AI on " +
             "computers or to add an AI key.",
+          cause: cloudRefusal,
+        }),
+        "access_denied",
+      );
+    case "feature_off":
+      return classifyFailure(
+        new ActionUnavailableError(gap, {
+          code: CHAT_LOCAL_RUN_REFUSAL.unavailable,
+          status: 403,
+          message:
+            "Agents on your computer is off, and your organization has no " +
+            "cloud AI model set up. Turn it on in Settings, or ask an " +
+            "organization admin to add an AI key.",
           cause: cloudRefusal,
         }),
         "access_denied",

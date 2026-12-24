@@ -169,7 +169,7 @@ const deps = (
     reads: () => reads,
     deps: {
       control,
-      readPolicy: async () => await Promise.resolve("preferred" as const),
+      readAccess: async () => await Promise.resolve("allowed" as const),
       ...overrides,
     },
   };
@@ -194,19 +194,24 @@ describe("the computer side of an action", () => {
     ).toBeNull();
   });
 
-  test("an organization that keeps AI off computers is asked for no computer", async () => {
-    const off = deps({ readPolicy: async () => await Promise.resolve("off") });
-    expect(await readComputerSide(off.deps, OWNER)).toEqual(
-      gap({ type: "organization_off" }),
-    );
-    expect(off.reads()).toBe(0);
-  });
+  test.each(["organization_off", "feature_off"] as const)(
+    "no computer is asked when it is %s",
+    async (access) => {
+      const off = deps({
+        readAccess: async () => await Promise.resolve(access),
+      });
+      expect(await readComputerSide(off.deps, OWNER)).toEqual(
+        gap({ type: access }),
+      );
+      expect(off.reads()).toBe(0);
+    },
+  );
 
   test("a failed read is told apart from an absent computer", async () => {
-    const policy = deps({
-      readPolicy: async () => await Promise.resolve("unreadable"),
+    const access = deps({
+      readAccess: async () => await Promise.resolve("unreadable"),
     });
-    expect(await readComputerSide(policy.deps, OWNER)).toEqual(
+    expect(await readComputerSide(access.deps, OWNER)).toEqual(
       gap({ type: "policy_unreadable" }),
     );
     const { deps: working } = deps();

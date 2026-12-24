@@ -150,7 +150,7 @@ const finalText = (messages: readonly unknown[]) => {
  */
 export type CustomerCompletionDeps = Pick<
   ActionPlaceDeps,
-  "readPolicy" | "readCloud"
+  "readAccess" | "readCloud"
 > & {
   control: Pick<
     DesktopRunnerControl,

@@ -109,7 +109,7 @@ const start = async ({ steps, runners, orgAIConfigStatus }: StartOptions) => {
       },
       countOpenCompletionRuns: async () => await Promise.resolve(Result.ok(0)),
     }),
-    readPolicy: async () => await Promise.resolve("preferred" as const),
+    readAccess: async () => await Promise.resolve("allowed" as const),
     readCloud: readCloudSide,
   }));
   const answered = await Result.tryPromise({

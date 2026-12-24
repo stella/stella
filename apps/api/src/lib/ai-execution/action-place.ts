@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 
 import type { ModelTask } from "@stll/ai-catalog";
-import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
 import { Temporal } from "@stll/time";
 
@@ -58,6 +57,7 @@ export type ComputerGap =
   | { type: "no_acting_member" }
   | { type: "not_text" }
   | { type: "organization_off" }
+  | { type: "feature_off" }
   | { type: "policy_unreadable" }
   // What the member's computers report now.
   | { type: "computers_unreadable" }
@@ -82,6 +82,7 @@ const RECORDED_REASON = {
   no_acting_member: "no_acting_member",
   not_text: "harness_unavailable",
   organization_off: "organization_disallows",
+  feature_off: "member_disallows",
   policy_unreadable: "organization_disallows",
   computers_unreadable: "desktop_not_connected",
   not_connected: "desktop_not_connected",
@@ -316,17 +317,51 @@ export const chooseComputer = ({
   });
 };
 
-/** The organization's stored policy, or that it could not be read. */
-type PolicyRead = DesktopAIActionPolicy | "unreadable";
+/**
+ * Whether AI actions may use a member's computers, as the organization and
+ * the member set it now, or that it could not be read.
+ */
+export type ComputerAccess =
+  "allowed" | "organization_off" | "feature_off" | "unreadable";
 
 export type ComputerSideDeps = {
   control: Pick<
     DesktopRunnerControl,
     "readMemberRunners" | "countOpenCompletionRuns"
   >;
-  readPolicy: (
-    organizationId: RunOwner["organizationId"],
-  ) => Promise<PolicyRead>;
+  readAccess: (owner: RunOwner) => Promise<ComputerAccess>;
+};
+
+/**
+ * What keeps AI actions off the member's computers, whatever these report; a
+ * computer stays connected for a while after its member turned agents off.
+ */
+type AccessGap = Extract<
+  ComputerGap,
+  { type: "organization_off" | "feature_off" | "policy_unreadable" }
+>;
+
+/**
+ * The one answer to whether the member's computers may be used, for an action
+ * and for what clients are told; null when they may.
+ */
+export const readAccessGap = async (
+  { readAccess }: Pick<ComputerSideDeps, "readAccess">,
+  owner: RunOwner,
+): Promise<AccessGap | null> => {
+  const access = await readAccess(owner);
+  switch (access) {
+    case "allowed":
+      return null;
+    case "organization_off":
+    case "feature_off":
+      return { type: access };
+    case "unreadable":
+      return { type: "policy_unreadable" };
+    default:
+      access satisfies never;
+      return panic("Unknown access to a member's computers");
+  }
 };
 
 /** The computer side for one member of one organization, read now. */
@@ -334,17 +369,9 @@ export const readComputerSide = async (
   deps: ComputerSideDeps,
   owner: RunOwner,
 ): Promise<ComputerSide> => {
-  const policy = await deps.readPolicy(owner.organizationId);
-  switch (policy) {
-    case "unreadable":
-      return gapSide({ type: "policy_unreadable" });
-    case "off":
-      return gapSide({ type: "organization_off" });
-    case "preferred":
-      break;
-    default:
-      policy satisfies never;
-      return panic("Unknown desktop AI action policy");
+  const accessGap = await readAccessGap(deps, owner);
+  if (accessGap !== null) {
+    return gapSide(accessGap);
   }
   const [runners, open] = await Promise.all([
     deps.control.readMemberRunners({ owner }),

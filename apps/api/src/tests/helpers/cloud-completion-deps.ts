@@ -9,7 +9,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 export const cloudOnlyCompletionDeps = (): CustomerCompletionDeps => ({
   control: asTestRaw<CustomerCompletionDeps["control"]>({}),
   runBell: asTestRaw<CustomerCompletionDeps["runBell"]>({}),
-  readPolicy: async () => await Promise.resolve("off"),
+  readAccess: async () => await Promise.resolve("organization_off"),
   readCloud: () => ({ type: "usable" }),
   now: () => 0,
   answerMs: 60_000,

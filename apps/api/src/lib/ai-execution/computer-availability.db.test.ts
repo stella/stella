@@ -18,14 +18,12 @@ import {
   ORG_AI_CONFIG_STATUS,
   type OrgAIConfigStatus,
 } from "@/api/lib/ai-config-loader-core";
+import { actionPlaceDeps } from "@/api/lib/ai-execution/action-place-deps";
 import {
   readComputerAvailability,
   reportedAvailability,
 } from "@/api/lib/ai-execution/computer-availability";
-import {
-  readDesktopAIActionPolicy,
-  updateDesktopAIActionPolicy,
-} from "@/api/lib/ai-execution/desktop-ai-actions";
+import { updateDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import type { MemberRunner } from "@/api/lib/desktop-runner/store";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
@@ -168,10 +166,7 @@ describe("whether the member's computers may be used at all", () => {
             return await Promise.resolve(runners);
           },
         },
-        readPolicy: async (organizationId) =>
-          (await readDesktopAIActionPolicy(safeDb, organizationId)).unwrapOr(
-            "unreadable",
-          ),
+        readAccess: actionPlaceDeps(safeDb).readAccess,
       }),
     });
     return { answer, reads };
@@ -183,7 +178,7 @@ describe("whether the member's computers may be used at all", () => {
       reads: 1,
     });
     await turnAgentsOn();
-    expect(await read()).toEqual({ answer: { status: "ready" }, reads: 3 });
+    expect(await read()).toEqual({ answer: { status: "ready" }, reads: 2 });
     for (const orgAIConfigStatus of [
       ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
       ORG_AI_CONFIG_STATUS.unreadable,

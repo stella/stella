@@ -28,6 +28,7 @@ const RESETS_AT = "2026-12-01T02:00:00.000Z";
 /** What the member's computer says for itself, by gap. */
 const COMPUTER_GAPS = {
   organization_off: { type: "organization_off" },
+  feature_off: { type: "feature_off" },
   policy_unreadable: { type: "policy_unreadable" },
   computers_unreadable: { type: "computers_unreadable" },
   not_connected: { type: "not_connected" },
@@ -101,12 +102,19 @@ describe("what a member reads when nothing can run an AI action", () => {
     expect(unknown.hint).toBeUndefined();
   });
 
-  test("an organization that keeps AI off computers is named as the reason", () => {
+  test("whoever keeps AI off the computer is named as the reason", () => {
     expect(
       refusedByComputer(COMPUTER_GAPS.organization_off, CLOUD_REFUSAL, NOW),
     ).toMatchObject({
       status: 403,
       code: CHAT_LOCAL_RUN_REFUSAL.organizationOff,
+    });
+    expect(
+      refusedByComputer(COMPUTER_GAPS.feature_off, CLOUD_REFUSAL, NOW),
+    ).toMatchObject({
+      status: 403,
+      code: CHAT_LOCAL_RUN_REFUSAL.unavailable,
+      message: expect.stringContaining("Turn it on in Settings"),
     });
   });
 

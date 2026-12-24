@@ -4,10 +4,10 @@ import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { CHAT_LOCAL_RUN_LIMIT_METADATA_KEY } from "@stll/api-contract/chat-run-target";
-import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import type { ComputerAccess } from "@/api/lib/ai-execution/action-place";
 import {
   CompletionCancelledError,
   createCompletionSession,
@@ -70,11 +70,11 @@ type FakeRun = {
 
 /** A computer that answers each completion as `answer` says, run by run. */
 const fakeDeps = ({
-  policy = "preferred",
+  access = "allowed",
   cloud = { type: "usable" },
   answers,
 }: {
-  policy?: DesktopAIActionPolicy;
+  access?: ComputerAccess;
   cloud?: ReturnType<CustomerTextDeps["readCloud"]>;
   answers: readonly (
     | { type: "text"; text: string }
@@ -222,7 +222,7 @@ const fakeDeps = ({
         close: () => undefined,
       }),
     },
-    readPolicy: async () => await Promise.resolve(policy),
+    readAccess: async () => await Promise.resolve(access),
     readCloud: () => cloud,
     generateText: async () => {
       cloudCalls.push("text");
@@ -275,20 +275,26 @@ describe("a customer completion on the member's computer", () => {
     expect(cloudCalls).toEqual([]);
   });
 
-  test("answers from the cloud at once when the organization keeps actions off computers", async () => {
-    const { deps, started, cloudCalls } = fakeDeps({
-      policy: "off",
-      answers: [{ type: "text", text: "never" }],
-    });
-    const result = await generateCustomerText(textOptions(), deps);
-    expect(result.text).toBe("cloud text");
-    expect(result.execution).toMatchObject({
-      target: "cloud",
-      fallbackReason: "organization_disallows",
-    });
-    expect(started).toEqual([]);
-    expect(cloudCalls).toEqual(["text"]);
-  });
+  test.each([
+    ["organization_off", "organization_disallows"],
+    ["feature_off", "member_disallows"],
+  ] as const)(
+    "answers from the cloud at once when computers are %s",
+    async (access, fallbackReason) => {
+      const { deps, started, cloudCalls } = fakeDeps({
+        access,
+        answers: [{ type: "text", text: "never" }],
+      });
+      const result = await generateCustomerText(textOptions(), deps);
+      expect(result.text).toBe("cloud text");
+      expect(result.execution).toMatchObject({
+        target: "cloud",
+        fallbackReason,
+      });
+      expect(started).toEqual([]);
+      expect(cloudCalls).toEqual(["text"]);
+    },
+  );
 
   test("falls back to the cloud when the harness reached its limit", async () => {
     const { deps } = fakeDeps({
@@ -386,9 +392,9 @@ describe("a customer completion on the member's computer", () => {
     const { deps, cancelled } = fakeDeps({ answers: [{ type: "silent" }] });
     const now = deps.now;
     let selectionMs = 0;
-    deps.readPolicy = async () => {
+    deps.readAccess = async () => {
       selectionMs = 300;
-      return await Promise.resolve("preferred");
+      return await Promise.resolve("allowed");
     };
     deps.now = () => now() + selectionMs;
     deps.generateText = async ({ deadlineMs }) => {

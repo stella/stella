@@ -31,7 +31,7 @@ const cloudCompletion = (
       cancelRun: unused,
     },
     runBell: { listen: unused },
-    readPolicy: async () => await Promise.resolve("off"),
+    readAccess: async () => await Promise.resolve("organization_off"),
     readCloud: () => ({ type: "usable" }),
     generateObject: async () => await Promise.reject(fail()),
     now: () => 0,

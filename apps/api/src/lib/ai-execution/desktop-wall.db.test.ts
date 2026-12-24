@@ -11,6 +11,7 @@ import { type AIRanOn, aiRanOnSchema } from "@stll/api-contract/ai-execution";
 import { CHAT_PROMPT_IMPROVEMENT_STRATEGY } from "@stll/api-contract/chat-prompt-improvement";
 import { CHAT_LOCAL_RUN_LIMIT_METADATA_KEY } from "@stll/api-contract/chat-run-target";
 import {
+  DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_PROTOCOL,
   DESKTOP_RUNNER_TIMING,
@@ -95,7 +96,6 @@ import {
   generateCustomerObject,
   generateCustomerText,
 } from "@/api/lib/ai-execution/customer-completion";
-import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import {
   AI_EXECUTION_RECORD_RETENTION_MS,
   pruneAIExecutionRecords,
@@ -188,6 +188,7 @@ testState.beforeAll(async () => {
       featureId: TIME_BILLING,
     })
     .onConflictDoNothing();
+  await setAgents("on");
   // The file the description is asked of, as processing left it.
   await seedProcessedFile();
 }, 60_000);
@@ -609,8 +610,6 @@ const proofDeps = (
     ...customerCompletionDeps(safeDb),
     control,
     runBell,
-    readPolicy: async (organizationId) =>
-      (await readDesktopAIActionPolicy(safeDb, organizationId)).unwrap(),
     generateText: async () => {
       cloud.dispatches += 1;
       return await Promise.resolve("Cloud narrative.");
@@ -1542,6 +1541,31 @@ const setPolicy = async (policy: "preferred" | "off") => {
     });
 };
 
+/** The member's own "Agents on your computer" switch. */
+const setAgents = async (agents: "on" | "off") => {
+  const enrolment = {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    featureId: DESKTOP_RUNNER_FEATURE_ID,
+  };
+  if (agents === "on") {
+    await testDb
+      .insert(featureEnrolments)
+      .values(enrolment)
+      .onConflictDoNothing();
+    return;
+  }
+  await testDb
+    .delete(featureEnrolments)
+    .where(
+      and(
+        eq(featureEnrolments.organizationId, enrolment.organizationId),
+        eq(featureEnrolments.userId, enrolment.userId),
+        eq(featureEnrolments.featureId, enrolment.featureId),
+      ),
+    );
+};
+
 describe("every owned completion kind runs on the member's computer", () => {
   test("the drivers cover exactly the owned kinds, each declared a completion", () => {
     expect(Object.keys(OWNED_KIND_DRIVERS).toSorted()).toEqual(
@@ -1588,9 +1612,10 @@ describe("every owned completion kind runs on the member's computer", () => {
       await disconnect(binding.desktopId);
     });
 
-    test(`${kind}: a harness at its limit, an empty answer, or an organization that keeps actions off answers from the cloud`, async () => {
+    test(`${kind}: a harness at its limit, an empty answer, or an organization or member that keeps actions off answers from the cloud`, async () => {
       const cases: {
         policy: "preferred" | "off";
+        agents?: "off";
         behaviour: Behaviour;
         starts: number;
       }[] = [
@@ -1609,9 +1634,17 @@ describe("every owned completion kind runs on the member's computer", () => {
           behaviour: { type: "answer", text: "never asked" },
           starts: 0,
         },
+        // Its computer stays connected for a while after the switch.
+        {
+          policy: "preferred",
+          agents: "off",
+          behaviour: { type: "answer", text: "never asked" },
+          starts: 0,
+        },
       ];
-      for (const { policy, behaviour, starts } of cases) {
+      for (const { policy, agents, behaviour, starts } of cases) {
         await setPolicy(policy);
+        await setAgents(agents ?? "on");
         const runBell = createLocalRunBell();
         const binding = await connectComputer();
         const bell = createComputerBell();
@@ -1621,14 +1654,18 @@ describe("every owned completion kind runs on the member's computer", () => {
           computer,
           OWNED_KIND_DRIVERS[kind](deps),
         );
-        expect({ policy, behaviour, starts: computer.received.length }).toEqual(
-          { policy, behaviour, starts },
-        );
+        expect({
+          policy,
+          agents,
+          behaviour,
+          starts: computer.received.length,
+        }).toEqual({ policy, agents, behaviour, starts });
         expect(result.ranOn).toEqual({ target: "cloud" });
         expect(cloud.dispatches).toBe(1);
         await disconnect(binding.desktopId);
       }
       await setPolicy("preferred");
+      await setAgents("on");
     });
 
     test(`${kind}: a member at the open completion limit answers from the cloud as desktop_busy, even when the owner's own count raced below it`, async () => {
@@ -1703,6 +1740,7 @@ const COMPUTER_FAILURES: Record<
   {
     harness?: DesktopRunnerHarnessReport;
     policy?: "off";
+    agents?: "off";
     /** What the computer does with the runs it gets; it gets none otherwise. */
     behaviour?: Behaviour;
     /** The computer leaves when its run is bound, after it was chosen. */
@@ -1755,6 +1793,10 @@ const COMPUTER_FAILURES: Record<
   "switched off by the organization": {
     policy: "off",
     code: CHAT_LOCAL_RUN_REFUSAL.organizationOff,
+  },
+  "switched off by the member, still connected": {
+    agents: "off",
+    code: CHAT_LOCAL_RUN_REFUSAL.unavailable,
   },
 };
 
@@ -1810,6 +1852,7 @@ describe("without an organization key, the member's computer alone answers", () 
       const expected: Record<string, string | null> = {};
       for (const [name, failure] of Object.entries(COMPUTER_FAILURES)) {
         await setPolicy(failure.policy ?? "preferred");
+        await setAgents(failure.agents ?? "on");
         const runBell = createLocalRunBell();
         const binding = await connectComputer(failure.harness);
         if (failure.neverConnected === true) {
@@ -1856,6 +1899,7 @@ describe("without an organization key, the member's computer alone answers", () 
         await disconnect(binding.desktopId);
       }
       await setPolicy("preferred");
+      await setAgents("on");
       expect(told).toEqual(expected);
     });
 
