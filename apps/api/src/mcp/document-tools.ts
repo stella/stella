@@ -1155,7 +1155,7 @@ const projectMcpDocumentCitations = (
       page,
       resolution,
       decisionId,
-      legislationDocumentId,
+      eli,
       readerPath,
     }) => ({
       kind,
@@ -1165,7 +1165,7 @@ const projectMcpDocumentCitations = (
       page,
       resolution,
       decisionId,
-      legislationDocumentId,
+      eli,
       readerPath,
     }),
   );

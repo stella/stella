@@ -8258,7 +8258,7 @@
               "decisionId": {
                 "type": ["string", "null"]
               },
-              "legislationDocumentId": {
+              "eli": {
                 "type": ["string", "null"]
               },
               "readerPath": {
@@ -8273,7 +8273,7 @@
               "page",
               "resolution",
               "decisionId",
-              "legislationDocumentId",
+              "eli",
               "readerPath"
             ]
           }

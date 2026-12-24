@@ -34,7 +34,7 @@ import {
 } from "@/api/lib/library/corpus-act-links";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
-export type StoredDocumentCitationRow = {
+type StoredDocumentCitationRow = {
   ordinal: number;
   kind: "decision" | "provision";
   rawText: string;
@@ -59,7 +59,8 @@ export type LinkedDocumentCitation = {
   jurisdiction: string | null;
   resolution: "resolved" | "unresolved" | "ambiguous" | "not_checked";
   decisionId: SafeId<"caseLawDecision"> | null;
-  legislationDocumentId: SafeId<"legislationDocument"> | null;
+  /** The cited act's identifier, under which its text is read. */
+  eli: string | null;
   readerPath: string | null;
 };
 
@@ -90,7 +91,7 @@ const unlinkedCitation = (
   jurisdiction: row.jurisdiction,
   resolution,
   decisionId: null,
-  legislationDocumentId: null,
+  eli: null,
   readerPath: null,
 });
 
@@ -125,7 +126,7 @@ const linkCitationRow = (
       jurisdiction: row.jurisdiction,
       resolution: "resolved",
       decisionId: hit.id,
-      legislationDocumentId: null,
+      eli: null,
       readerPath: createCaseLawDecisionPath(
         createCaseLawDecisionRouteParams({
           country: hit.country,
@@ -178,7 +179,7 @@ const linkCitationRow = (
     jurisdiction: row.jurisdiction,
     resolution: "resolved",
     decisionId: null,
-    legislationDocumentId: link.documentId,
+    eli: link.eli,
     readerPath:
       headingAnchor === null
         ? basePath

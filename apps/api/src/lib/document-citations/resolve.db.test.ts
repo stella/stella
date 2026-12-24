@@ -178,7 +178,7 @@ beforeAll(async () => {
       eli,
       country: "CZE",
       language: "cs",
-      slug: "obcansky-zakonik",
+      slug: "obcansky-zakonik-drivejsi-zneni",
       title: "Zákon č. 89/2012 Sb., občanský zákoník",
       fulltext: "§ 1 Ustanovení soukromého práva.",
       documentType: "act",
@@ -412,7 +412,7 @@ test("resolves published act from Postgres even when AST is in object storage, a
     anchor: "par_1-odst_2",
   });
 
-  // At read time, links open the current wording (newerStatuteId / canonical slug) plus heading anchor.
+  // At read time, links open the current wording (the newer statute's slug) plus heading anchor.
   const linked = await attachDocumentCitationLinks(
     resolved.map((row, ordinal) => ({
       ordinal,
@@ -432,7 +432,7 @@ test("resolves published act from Postgres even when AST is in object storage, a
   );
   expect(linked.at(0)).toMatchObject({
     resolution: "resolved",
-    legislationDocumentId: newerStatuteId,
+    eli,
     readerPath: "/law/cze/statutes/obcansky-zakonik#par_1",
   });
 });
