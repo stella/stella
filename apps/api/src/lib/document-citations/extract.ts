@@ -21,10 +21,7 @@ import {
   US_CITATION_WORK_LIMIT,
 } from "@stll/case-law-parsers/us-citation-scanner";
 import { pushEach } from "@stll/collections";
-import {
-  createEventLoopSlicer,
-  nextMacrotask,
-} from "@stll/concurrency/event-loop";
+import { nextMacrotask } from "@stll/concurrency/event-loop";
 import {
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifier,
@@ -648,9 +645,6 @@ export const extractDocumentCitations = (
   return step.value;
 };
 
-/** One for the process: readers with a pause each would add up their slices. */
-const giveWay = createEventLoopSlicer();
-
 /**
  * `extractDocumentCitations` for a process that serves requests as well: a
  * text of 2,000,000 characters takes 0.2 to 0.7 s of CPU time, so other work
@@ -662,7 +656,6 @@ export const extractDocumentCitationsInSlices = async (
   const scan = scanDocumentCitations(options);
   await nextMacrotask();
   for (;;) {
-    await giveWay();
     const step = scan.next();
     if (step.done === true) {
       return step.value;
