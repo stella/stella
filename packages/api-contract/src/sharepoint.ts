@@ -1,6 +1,7 @@
 /**
- * The refusals Microsoft Graph answers one read with. Writing a file back
- * answers with the write refusals as well.
+ * The refusals one read can end with while the connection holds: Microsoft
+ * Graph's own, and this API's for a cursor or an item it does not take.
+ * Writing a file back answers with the write refusals as well.
  */
 export const SHAREPOINT_GRAPH_REFUSAL_CODE = {
   /** Microsoft refused the caller access to the requested site, drive or item. */
@@ -154,7 +155,10 @@ export const SHAREPOINT_WRITE_REFUSAL = {
   reconnectRequired: "reconnect_required",
   /** Graph asked to wait before writing again. */
   throttled: "throttled",
-  /** Graph failed in a way the write cannot name. */
+  /**
+   * Graph failed in a way the write cannot name, or the connection gave the
+   * write no access for another reason than its grant.
+   */
   upstream: "upstream",
   /** A new file was to be created, and the folder holds one of that name. */
   nameTaken: "name_taken",

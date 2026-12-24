@@ -593,8 +593,8 @@ const knownRevisionForPull = (link: PullableLink, target: DocumentTarget) =>
     : link.remoteEtag;
 
 /**
- * Pulls one link. A revoked grant or throttling ends the caller's batch as
- * an error; anything else is this link's outcome.
+ * Pulls one link. Lost access or throttling ends the caller's batch as an
+ * error; anything else is this link's outcome.
  */
 export const pullLink = async ({
   graphAccess,

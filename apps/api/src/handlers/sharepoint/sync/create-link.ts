@@ -31,6 +31,7 @@ import {
   type DriveChild,
   getSharepointChildByName,
   type GraphAccess,
+  GraphAccessRefused,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import {
@@ -385,7 +386,8 @@ const findOwnFile = async ({
     ...attempt.destination,
   });
   if (Result.isError(child)) {
-    return child.error.code === SHAREPOINT_REFUSAL_CODE.notFound
+    return !GraphAccessRefused.is(child.error) &&
+      child.error.code === SHAREPOINT_REFUSAL_CODE.notFound
       ? Result.ok({ type: FOUND.missing })
       : Result.err(child.error);
   }
@@ -410,7 +412,8 @@ const findOwnFile = async ({
   });
   if (Result.isError(bytes)) {
     // The file grew past the limit after it was listed.
-    return bytes.error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge
+    return !GraphAccessRefused.is(bytes.error) &&
+      bytes.error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge
       ? Result.ok({ type: FOUND.other })
       : Result.err(bytes.error);
   }

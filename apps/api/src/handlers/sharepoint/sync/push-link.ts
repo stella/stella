@@ -39,6 +39,7 @@ import {
   getSharepointDriveItem,
   getSharepointDriveItemIfChanged,
   type GraphAccess,
+  GraphAccessRefused,
   type SharepointDriveFile,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
@@ -993,7 +994,15 @@ const resolveUnknownOutcome = async ({
   const item = await readItem({ graphAccess, link });
   if (Result.isError(item) || item.value.eTag === null) {
     // The attempt stays started; its lease decides when a push looks again.
-    return Result.ok({ type: RESOLUTION.unknown, outcome: refused(refusal) });
+    // Lost access is the answer then: every later request would meet it too.
+    return Result.ok({
+      type: RESOLUTION.unknown,
+      outcome: refused(
+        Result.isError(item) && GraphAccessRefused.is(item.error)
+          ? { kind: ACCESS_REFUSED, refused: item.error }
+          : refusal,
+      ),
+    });
   }
   const as = (type: Resolution["type"]) => (outcome: PushOutcome) => ({
     type,
