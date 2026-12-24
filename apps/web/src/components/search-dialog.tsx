@@ -1279,10 +1279,6 @@ export const SearchDialog = ({
   // "Ask about these results" chat (POST /search/summary/chat) both
   // require chat:create; hide the AI summary control for roles that
   // lack it instead of surfacing a 403 on click.
-  const { ai: summarizeCapability } = useActionCapabilities({
-    capability: "ai",
-    actionKind: "search.summarize",
-  }).capabilities;
   const { ai: askCapability } = useActionCapabilities({
     capability: "ai",
     actionKind: "chat.send",
@@ -1449,11 +1445,7 @@ export const SearchDialog = ({
 
   const handleSummarizeResults = () => {
     const trimmedQuery = matterSearchQuery.trim();
-    if (
-      summarizeCapability.type !== "available" ||
-      !trimmedQuery ||
-      summarizeSearchMutation.isPending
-    ) {
+    if (!trimmedQuery || summarizeSearchMutation.isPending) {
       return;
     }
 
