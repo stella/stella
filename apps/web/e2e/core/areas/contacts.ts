@@ -3,6 +3,7 @@ import { responseId, type WorkflowArea } from "./area";
 
 const tags = {
   contactToMatter: "@core-contact-to-matter",
+  searchFollowsWork: "@core-search-follows-work",
   contactsImport: "@core-contacts-import",
   listCheck: "@core-list-check",
   libraryImport: "@core-library-import",
@@ -10,6 +11,11 @@ const tags = {
 
 export const contactsArea = {
   tags,
+  covers: {
+    [tags.searchFollowsWork]: {
+      screens: ["/contacts", "/contacts/$contactId"],
+    },
+  },
   required: {
     [tags.contactToMatter]: [
       "create-contact",
@@ -25,6 +31,22 @@ export const contactsArea = {
       "invoice",
       "navigation",
       "contact",
+    ],
+    [tags.searchFollowsWork]: [
+      "create-contact",
+      "contacts",
+      "create-matter",
+      "search",
+      "update-contact",
+      "update-matter",
+      "update-task",
+      "task",
+      "search",
+      "delete-matter",
+      "search",
+      "delete-contact",
+      "contacts",
+      "navigation",
     ],
     [tags.contactsImport]: [
       "import-contacts",
@@ -62,6 +84,10 @@ export const contactsArea = {
     },
     "update-contact": {
       pattern: /^POST \/v1\/contacts\/(?<contactId>[^/]+)$/u,
+      domain: "contacts",
+    },
+    "delete-contact": {
+      pattern: /^DELETE \/v1\/contacts\/(?<contactId>[^/]+)$/u,
       domain: "contacts",
     },
     "import-contacts": {

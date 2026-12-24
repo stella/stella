@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import { Temporal } from "@stll/time";
@@ -12,6 +11,7 @@ import {
   HOURLY_RATE,
   setUpBilling,
 } from "../helpers/billing";
+import { editContactRow } from "../helpers/contact-page";
 import { e2eEnv } from "../helpers/env";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -30,40 +30,6 @@ const UPDATED_VAT_ID = "CZ27641905";
 const UPDATED_REGISTRATION_NUMBER = "27641905";
 const MATTER_NAME = "Quarry easement dispute";
 const TIME_NARRATIVE = "Drafted easement notice for quarry access";
-
-const editInlineRow = async ({
-  page,
-  label,
-  value,
-  contactId,
-}: {
-  page: Page;
-  label: string;
-  value: string;
-  contactId: string;
-}) => {
-  const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-  const row = page
-    .locator("span", { hasText: new RegExp(`^${label}$`, "u") })
-    .first()
-    .locator("xpath=..");
-  await row.getByRole("button").click(ready);
-  const input = row.getByRole("textbox");
-  await expect(input).toBeVisible(ready);
-  await input.fill(value);
-  const [saved] = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname.replace(/\/$/u, "") ===
-          `/v1/contacts/${contactId}`,
-      ready,
-    ),
-    input.press("Enter"),
-  ]);
-  expect(saved.ok()).toBe(true);
-  await expect(row.getByRole("button")).toContainText(value, ready);
-};
 
 test(
   "a contact becomes a matter client, keeps concurrent edits onto the next invoice, and refuses deletion while used",
@@ -168,19 +134,19 @@ test(
         colleague.getByRole("heading", { name: INITIAL_ORG_NAME, exact: true }),
       ).toBeVisible(ready);
 
-      await editInlineRow({
+      await editContactRow({
         page,
         label: "Display name",
         value: UPDATED_DISPLAY_NAME,
         contactId,
       });
-      await editInlineRow({
+      await editContactRow({
         page,
         label: "VAT ID",
         value: UPDATED_VAT_ID,
         contactId,
       });
-      await editInlineRow({
+      await editContactRow({
         page: colleague,
         label: "Registration number",
         value: UPDATED_REGISTRATION_NUMBER,
