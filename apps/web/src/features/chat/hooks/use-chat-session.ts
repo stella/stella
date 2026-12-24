@@ -48,7 +48,6 @@ import type {
   ApprovalToolName,
   AskUserOutput,
   ChatUITools,
-  PersistedChatMessage,
   PlaybookSaveTarget,
 } from "@/components/chat/chat-ui-tools";
 import {
@@ -69,7 +68,10 @@ import {
   sanitizeRunningToolCalls,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/components/chat/chat-ui-tools";
-import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
+import {
+  answerAgainRefusalKey,
+  isChatTurnGenerating,
+} from "@/components/chat/chat-user-actions";
 import {
   beginCreateDocumentDraftPersistence,
   completeCreateDocumentDraft,
@@ -186,10 +188,10 @@ import {
 } from "@/features/chat/chat-tool-grants";
 import { LazyChatTableChart } from "@/features/chat/components/lazy-chat-table-chart";
 import {
-  planTruncatedReplay,
+  answerAskUserAgain,
+  replayFromTruncation,
   userMessageEditFailure,
 } from "@/features/chat/hooks/edit-user-message";
-import type { TruncatedReplayTarget } from "@/features/chat/hooks/edit-user-message";
 import {
   invalidateCreatedDocumentQueries,
   promoteCreateDocumentDraftInspectorTab,
@@ -1957,67 +1959,34 @@ export const useChatSession = ({
   );
 
   /**
-   * The one truncate-and-replay path. TanStack ChatClient has no rewind
-   * primitive, so the page drops every message after the target
-   * (`planTruncatedReplay`) and the replay request names the same target
-   * (`truncateAfterMessageId`), so the server drops the same persisted turns
-   * before the model runs again.
-   *
-   * The plan reads the runtime's messages when the replay starts, not the
-   * rendered ones, so the callbacks built on it keep their identity while a
-   * turn streams and the transcript's edit actions do not re-render.
-   */
-  const replayFromTruncation = useCallback(
-    async <TReplayed>(
-      target: TruncatedReplayTarget,
-      replay: (
-        options: ChatSendMessageOptions | undefined,
-        /** The page's messages before the replay rewound them. */
-        rewoundFrom: PersistedChatMessage[],
-      ) => Promise<TReplayed>,
-    ): Promise<TReplayed | null> => {
-      const live = liveChat();
-      const rewoundFrom = projectCanonicalChatUIMessages(
-        live.getSnapshot().messages,
-      );
-      const plan = planTruncatedReplay(rewoundFrom, target);
-      if (plan === null) {
-        return null;
-      }
-      showLocalChatMessages(live, () => plan.messages);
-      return await replay(
-        snapshotChatRequestOptions({
-          docxEditRepresentation: undefined,
-          editApplyMode: undefined,
-          options: { body: plan.body },
-          sendMode: getSendMode?.(),
-        }),
-        rewoundFrom,
-      );
-    },
-    [getSendMode, liveChat],
-  );
-
-  /**
-   * Answer an answered ask-user card again: its card goes back to awaiting
-   * the answer, and `answerAskUser` writes the new one, which drives the
-   * next turn.
+   * Answer an answered ask-user card again and run the assistant from there.
+   * The card hears whether the server took the answer; why it did not is told
+   * here, over the thread as the server stores it. The messages are the
+   * runtime's when the replay starts, not the rendered ones, so the callback
+   * keeps its identity while a turn streams.
    */
   const handleAskUserEditAndRerun = useCallback(
     async (
       toolCallId: string,
       output: AskUserOutput,
     ): Promise<ChatAnswerDelivery> => {
-      const delivery = await replayFromTruncation(
-        { type: "ask-user-answer", toolCallId },
-        async (options) =>
-          // The runtime the replay just rewound: nothing awaited since.
-          await liveChat().answerAskUser({ toolCallId, output }, options),
-      );
-      // Nothing to replay from: the call left the transcript.
-      return delivery ?? "not_sent";
+      const { delivery, error: refused } = await answerAskUserAgain({
+        chat: liveChat(),
+        output,
+        sendMode: getSendMode?.(),
+        toolCallId,
+      });
+      if (refused !== undefined) {
+        const copy = answerAgainRefusalKey(refused);
+        if (copy === undefined) {
+          notifySendRefused(refused);
+        } else {
+          notifyUserProblem("chat-send", t(copy));
+        }
+      }
+      return delivery;
     },
-    [liveChat, replayFromTruncation],
+    [getSendMode, liveChat, notifySendRefused, t],
   );
 
   /**
@@ -2132,11 +2101,13 @@ export const useChatSession = ({
       messageId: string,
       edit: UserMessageEdit,
     ): Promise<UserMessageEditOutcome> => {
-      const replayed = await replayFromTruncation(
-        { type: "user-message", messageId },
-        async (options, rewoundFrom): Promise<UserMessageEditOutcome> => {
-          // The runtime the replay just rewound: nothing awaited since.
-          const sender = liveChat();
+      const sender = liveChat();
+      const replayed = await replayFromTruncation({
+        chat: sender,
+        replay: async (
+          options,
+          rewoundFrom,
+        ): Promise<UserMessageEditOutcome> => {
           const acceptance = await sendThreadChatMessageUntilAccepted(
             sender,
             buildEditedUserMessage({ edit, messageId }),
@@ -2150,7 +2121,9 @@ export const useChatSession = ({
           await showStoredChatThread(sender, rewoundFrom);
           return userMessageEditFailure(acceptance.error);
         },
-      );
+        sendMode: getSendMode?.(),
+        target: { type: "user-message", messageId },
+      });
       // A message the page no longer holds cannot be edited from it.
       return (
         replayed ?? {
@@ -2159,7 +2132,7 @@ export const useChatSession = ({
         }
       );
     },
-    [liveChat, replayFromTruncation, timingSurface],
+    [getSendMode, liveChat, timingSurface],
   );
 
   const createDocumentMattersView = queryView(

@@ -13,6 +13,7 @@ import type {
   TanStackAIProvider,
   TanStackDeploymentAIProvider,
 } from "@stll/ai-catalog";
+import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
 import { Temporal } from "@stll/time";
 
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -39,7 +40,6 @@ import {
 } from "@/api/lib/chat/provider-stop-reasons";
 import type { StopReasonSource } from "@/api/lib/chat/provider-stop-reasons";
 import { reasoningProvenanceForSignature } from "@/api/lib/chat/reasoning-provenance";
-import { TOOL_CALL_STEP_METADATA_KEY } from "@/api/lib/chat/tool-call-step";
 import { withUniqueToolCallIds } from "@/api/lib/chat/unique-tool-call-ids";
 import type { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
 import { isRecord } from "@/api/lib/type-guards";
