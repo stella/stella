@@ -40,6 +40,9 @@ test(
   "search finds a client, its matter and its task by their present names, and only for those who may open them",
   { tag: CORE_WORKFLOW.searchFollowsWork },
   async ({ browser, browserErrors, colleague: member, page, request }) => {
+    // timeout: a name whose write did not repair the index waits for the job
+    // that runs every minute, and the names change twice.
+    test.setTimeout(300_000);
     // The colleague finds this one by the same word, so an empty answer about
     // the others is about access and not about a search that finds nothing.
     const shared = await createTestWorkspace(request, `${OLD_WORD} archive`, {
