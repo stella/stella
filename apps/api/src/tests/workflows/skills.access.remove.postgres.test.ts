@@ -34,6 +34,19 @@ testPostgresWriteWorkflow(
         grant,
         everyone,
       }) => {
+        const give = async (
+          granteeUserId: typeof readerId,
+          tier: "edit" | "admin",
+        ) =>
+          await updateAccess.handler(
+            createTestHandlerContext<
+              Parameters<typeof updateAccess.handler>[0]
+            >({
+              ...context(secondAdminId),
+              audit: auditRecorderDouble(),
+              body: { ...personal(granteeUserId), tier },
+            }),
+          );
         const take = (
           ...[userId, granteeUserId, safeDb]: [
             typeof readerId,
@@ -45,13 +58,7 @@ testPostgresWriteWorkflow(
             ...context(userId, safeDb),
             body: personal(granteeUserId),
           });
-        await updateAccess.handler(
-          createTestHandlerContext<Parameters<typeof updateAccess.handler>[0]>({
-            ...context(firstAdminId),
-            audit: auditRecorderDouble(),
-            body: { ...personal(colleagueId), tier: "edit" },
-          }),
-        );
+        await give(colleagueId, "edit");
         const before = await read();
         const kept = new Set([
           everyone,
@@ -129,6 +136,43 @@ testPostgresWriteWorkflow(
           new Set([everyone, grant(secondAdminId, "admin")]),
         );
         expect(events).toHaveLength(2);
+
+        // Whoever loses their administration while waiting changes nothing.
+        await give(firstAdminId, "admin");
+        await give(colleagueId, "edit");
+        const late = await race(async ({ block }) => {
+          await createScopedDb(
+            markRlsDatabase(holder.db),
+            [],
+            organizationId,
+            secondAdminId,
+          )(async (tx) => {
+            await removeAccess.handler(
+              take(
+                secondAdminId,
+                firstAdminId,
+                safeDbFromScoped(async (run) => await run(tx)),
+              ),
+            );
+            await block(
+              async () =>
+                await removeAccess.handler(take(firstAdminId, colleagueId)),
+            );
+          });
+        });
+        expect(unwrapStatus(late)).toMatchObject({
+          code: 403,
+          value: { code: SKILL_ACCESS_ERROR.forbidden },
+        });
+        const settled = await read();
+        expect(settled.grants).toEqual(
+          new Set([
+            everyone,
+            grant(secondAdminId, "admin"),
+            grant(colleagueId, "edit"),
+          ]),
+        );
+        expect(settled.events).toHaveLength(3);
       },
     );
   },
