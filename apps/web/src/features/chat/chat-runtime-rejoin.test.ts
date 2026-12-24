@@ -182,11 +182,13 @@ const STORED_SEARCH_RESULT = {
   until: "2027-04-30",
 };
 
+const SEARCH_TOOL_NAME = "mcp__test__search_matters";
+
 /** A running turn whose stream replays a finished search and the text after
  *  it, then ends. */
 const installRunningSearchServer = () => {
   const RUN_ID = "run-search";
-  const call = { toolCallId: "search", toolCallName: "search_matters" };
+  const call = { toolCallId: "search", toolCallName: SEARCH_TOOL_NAME };
   const events = [
     { type: "RUN_STARTED", runId: RUN_ID, threadId: "thread-rejoin" },
     { type: "TEXT_MESSAGE_START", messageId: "partial", role: "assistant" },
@@ -247,7 +249,7 @@ test("a page opened in the middle of a turn shows the text that follows a result
       {
         type: "tool-call",
         id: "search",
-        name: "search_matters",
+        name: SEARCH_TOOL_NAME,
         arguments: '{"query":"lease"}',
         input: { query: "lease" },
         output: STORED_SEARCH_RESULT,
