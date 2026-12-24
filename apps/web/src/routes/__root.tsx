@@ -32,6 +32,7 @@ import {
 import { documentBootSessionPlaceholder } from "@/boot/session-read-attributes";
 import { documentBootSessionScript } from "@/boot/session-read-script";
 import { ApiVersionMismatchProvider } from "@/components/api-version-mismatch-refresh";
+import { OpenWorkQuestion } from "@/components/open-work-question";
 import {
   DefaultErrorComponent,
   DefaultNotFoundComponent,
@@ -405,6 +406,7 @@ function RootApp() {
         <AppFrameHost>
           <Outlet />
         </AppFrameHost>
+        <OpenWorkQuestion />
         <StrayFileDropGuard />
         <TextSelectionDragGuard />
         {DevRoot ? (

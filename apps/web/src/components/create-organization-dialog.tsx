@@ -27,11 +27,12 @@ import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { changeActiveOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { authClient } from "@/lib/auth-client";
 import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -113,29 +114,34 @@ export const CreateOrganizationDialog = ({
       organization: NonNullable<ReturnType<typeof owner.beginSwitch>>,
     ) => {
       const location = router.state.location.href;
-      const selected = await Result.tryPromise({
-        try: async () =>
-          await authClient.organization.setActive({
-            organizationId: organization.organizationId,
-          }),
-        catch: transformUnknownError,
-      });
-      const result = await selected.andThenAsync(async ({ error }) => {
-        if (error) {
-          return Result.err(toAuthClientError(error));
-        }
-        return await Result.tryPromise({
-          try: async () => {
-            await invalidateSession.mutateAsync();
-            const navigateHome = router.state.location.href === location;
-            if (navigateHome) {
-              await navigate({ to: "/", replace: true });
-            }
-            return navigateHome;
-          },
+      const outcome = await settleBeforeSessionChange(async (left) => {
+        const selected = await Result.tryPromise({
+          try: async () =>
+            await changeActiveOrganization(left, organization.organizationId),
           catch: transformUnknownError,
         });
+        return await selected.andThenAsync(async ({ error }) => {
+          if (error) {
+            return Result.err(toAuthClientError(error));
+          }
+          return await Result.tryPromise({
+            try: async () => {
+              await invalidateSession.mutateAsync();
+              const navigateHome = router.state.location.href === location;
+              if (navigateHome) {
+                await navigate({ to: "/", replace: true });
+              }
+              return navigateHome;
+            },
+            catch: transformUnknownError,
+          });
+        });
       });
+      if (outcome.type === "stayed") {
+        owner.switchCancelled();
+        return false;
+      }
+      const { result } = outcome;
       if (result.isErr()) {
         owner.switchFailed();
         analytics.captureError(result.error, {

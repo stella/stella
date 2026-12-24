@@ -10,10 +10,7 @@ import {
   inboxSignalTabId,
 } from "@/features/inbox/signal-inspector.logic";
 import { api } from "@/lib/api";
-import {
-  createChatDraftState,
-  useChatDraftStore,
-} from "@/lib/chat-draft-store";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
 import { createChatThreadId, getChatThreadKey } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -130,10 +127,7 @@ export const openSignalChat = (signal: InboxSignal, prompt: string): void => {
     : { scope: "global", threadId };
   useChatDraftStore
     .getState()
-    .setDraft(
-      getChatThreadKey(scope),
-      createChatDraftState({ doc: createChatComposerDocument(prompt) }),
-    );
+    .fillDraft(getChatThreadKey(scope), createChatComposerDocument(prompt));
   useInspectorTabsStore.getState().openChat({
     id: threadId,
     label: signal.title,

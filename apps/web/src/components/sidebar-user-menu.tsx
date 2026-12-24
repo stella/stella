@@ -47,6 +47,7 @@ import {
 import { PALETTES, THEMES, useTheme } from "@/components/theme-provider";
 import Tooltip from "@/components/tooltip";
 import { UserIdentity, UserIdentityAvatar } from "@/components/user-avatar";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
 import { useSignOut } from "@/hooks/use-sign-out";
@@ -57,8 +58,8 @@ import {
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
+import { changeActiveOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { authClient } from "@/lib/auth-client";
 import type { Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
@@ -355,18 +356,20 @@ const OrganizationMenuSection = ({
 
   const { isPending: isSwitchPending, mutate: switchOrganization } =
     useMutation({
-      mutationFn: async (organizationId: string) => {
-        const { error } = await authClient.organization.setActive({
-          organizationId,
-        });
+      mutationFn: async (organizationId: string) =>
+        await settleBeforeSessionChange(async (left) => {
+          const { error } = await changeActiveOrganization(
+            left,
+            organizationId,
+          );
 
-        if (error) {
-          throw toAuthClientError(error);
-        }
+          if (error) {
+            throw toAuthClientError(error);
+          }
 
-        await invalidateSession.mutateAsync();
-        await navigate({ to: "/", replace: true });
-      },
+          await invalidateSession.mutateAsync();
+          await navigate({ to: "/", replace: true });
+        }),
       onError: (error) => {
         notifyUserError(error, t("errors.actionFailed"));
         analytics.captureError(error, {

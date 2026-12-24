@@ -214,6 +214,21 @@ const createOrganizationCreationOwner = () => {
           return panic("Unhandled organization switch state");
       }
     },
+    /** The person stayed with other open work before anything was sent. */
+    switchCancelled: () => {
+      const current = state.getState();
+      if (current.status !== "switching") {
+        panic("Organization switch cancelled without a pending switch");
+      }
+      state.setState(
+        {
+          status: "created",
+          intent: current.intent,
+          organization: current.organization,
+        },
+        true,
+      );
+    },
     switchFailed: () => {
       const current = state.getState();
       if (current.status !== "switching") {

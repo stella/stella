@@ -1,0 +1,216 @@
+import { panic, Result } from "better-result";
+
+import { withTimeout } from "@stll/concurrency/with-timeout";
+
+import { getAnalytics } from "@/lib/analytics/provider";
+
+// A sign-out or another organization replaces the whole page, whichever route
+// it shows, so whoever changes the session asks here first. `useUnsavedWork`
+// registers every open editor.
+
+/** How long a save may go unanswered before the person decides without it. */
+export const SAVE_ANSWER_WAIT_MS = 10_000;
+
+/** "leave" drops nothing: the work goes with the page, once the session has
+ *  changed. */
+export type LeaveAnswer = "leave" | "stay";
+
+export type OpenWork =
+  /** The editor has a dialog of its own; it answers at once when nothing is
+   *  unsaved. */
+  | { asks: "itself"; ask: () => Promise<LeaveAnswer> }
+  /** The editor saves without asking; true once nothing is left unsaved. */
+  | {
+      asks: "when-not-saved";
+      isUnsaved: () => boolean;
+      save: () => Promise<boolean>;
+    }
+  | { asks: "with-the-rest"; isUnsaved: () => boolean };
+
+const openWork = new Set<OpenWork>();
+
+/** Has the work asked about before the session changes, until the returned
+ *  function is called. */
+export const registerOpenWork = (work: OpenWork): (() => void) => {
+  openWork.add(work);
+  prepareQuestion();
+  return () => {
+    openWork.delete(work);
+  };
+};
+
+type OpenWorkQuestion = {
+  /** Editors tell what they saved through their next render, so whoever asks
+   *  reads `isUnsaved` again after it. */
+  ask: (isUnsaved: () => boolean) => Promise<LeaveAnswer>;
+  /** Loads what asking needs, while the server still has this release. */
+  prepare: () => void;
+};
+
+const questions = new Set<OpenWorkQuestion>();
+
+const prepareQuestion = () => {
+  if ([...openWork].some(({ asks }) => asks !== "itself")) {
+    for (const { prepare } of questions) {
+      prepare();
+    }
+  }
+};
+
+/** Mounts the one question for all work that has no dialog of its own. */
+export const registerOpenWorkQuestion = (
+  question: OpenWorkQuestion,
+): (() => void) => {
+  questions.add(question);
+  prepareQuestion();
+  return () => {
+    questions.delete(question);
+  };
+};
+
+const captureFailure = (error: unknown, step: "ask" | "save") => {
+  getAnalytics().captureError(error, {
+    fingerprintKey: `settle-open-work:${step}`,
+    scope: { type: "handler", handlerId: `settle-open-work.${step}` },
+  });
+};
+
+/** A save that fails or does not answer never keeps the person in. */
+const isSaved = async (save: () => Promise<boolean>): Promise<boolean> => {
+  const saved = await Result.tryPromise({
+    try: async () =>
+      await withTimeout(save, {
+        label: "Saving open work",
+        timeoutMs: SAVE_ANSWER_WAIT_MS,
+      }),
+    catch: (error) => error,
+  });
+  if (saved.isErr()) {
+    captureFailure(saved.error, "save");
+    return false;
+  }
+  return saved.value;
+};
+
+const askAboutTheRest = async (
+  isUnsaved: () => boolean,
+): Promise<LeaveAnswer> => {
+  const answer = await Result.tryPromise({
+    try: async () => {
+      const [question] = questions;
+      return question === undefined
+        ? panic("The question about open work is not mounted")
+        : await question.ask(isUnsaved);
+    },
+    catch: (error) => error,
+  });
+  if (answer.isErr()) {
+    // A page that cannot ask must still let the person sign out.
+    captureFailure(answer.error, "ask");
+    return "leave";
+  }
+  return answer.value;
+};
+
+/** Every answer comes before any effect of leaving. Editors with a dialog go
+ *  first, so staying in one leaves the others as they are. */
+const askOpenWork = async (): Promise<LeaveAnswer> => {
+  for (const work of [...openWork]) {
+    // One dialog at a time, and none once the person stays.
+    // oxlint-disable-next-line no-await-in-loop
+    if (work.asks === "itself" && (await work.ask()) === "stay") {
+      return "stay";
+    }
+  }
+  const saved = await Promise.all(
+    [...openWork].map(async (work) =>
+      work.asks === "when-not-saved" && work.isUnsaved()
+        ? await isSaved(work.save)
+        : true,
+    ),
+  );
+  const isUnsaved = () =>
+    saved.includes(false) ||
+    [...openWork].some(
+      (work) => work.asks === "with-the-rest" && work.isUnsaved(),
+    );
+  return isUnsaved() ? await askAboutTheRest(isUnsaved) : "leave";
+};
+
+const SETTLED: unique symbol = Symbol("settled-work");
+
+/** Shows that the open work was asked about: only this module makes one, and
+ *  it holds for the one change it was made for. */
+export type SettledWork = {
+  readonly [SETTLED]: true;
+  readonly isCurrent: () => boolean;
+  /** The page goes with the session, so nothing on it asks again. */
+  readonly endPage: () => void;
+};
+
+type Phase = "idle" | "asking" | "changing" | "page-ends";
+
+const current: { phase: Phase } = { phase: "idle" };
+
+/** Whether the person has left the open work: neither a navigation nor the
+ *  browser asks about it a second time. */
+export const isOpenWorkLeft = (): boolean =>
+  current.phase === "changing" || current.phase === "page-ends";
+
+type SessionChange<T> = (left: SettledWork) => Promise<T>;
+
+const runChange = async <T>(change: SessionChange<T>): Promise<T> => {
+  const state = { isCurrent: true, pageEnds: false };
+  current.phase = "changing";
+  try {
+    return await change({
+      [SETTLED]: true,
+      isCurrent: () => state.isCurrent,
+      endPage: () => {
+        state.pageEnds = true;
+      },
+    });
+  } finally {
+    state.isCurrent = false;
+    // After a change that failed, the page and the work are still there.
+    current.phase = state.pageEnds ? "page-ends" : "idle";
+  }
+};
+
+export type SessionChangeOutcome<T> =
+  /** Nothing was sent. */
+  { type: "stayed" } | { type: "ran"; result: T };
+
+/**
+ * Asks about all open work, and runs the change once nothing holds it back.
+ * While one is asked about or runs, another one is not started.
+ */
+export const settleBeforeSessionChange = async <T>(
+  change: SessionChange<T>,
+): Promise<SessionChangeOutcome<T>> => {
+  if (current.phase === "asking" || current.phase === "changing") {
+    return { type: "stayed" };
+  }
+  current.phase = "asking";
+  let answer: LeaveAnswer;
+  try {
+    answer = await askOpenWork();
+  } finally {
+    // `leaveOpenWork` can have ended the session while the question was open.
+    if (!isOpenWorkLeft()) {
+      current.phase = "idle";
+    }
+  }
+  return answer === "stay" || isOpenWorkLeft()
+    ? { type: "stayed" }
+    : { type: "ran", result: await runChange(change) };
+};
+
+/** For a session that is over already, with nothing left to save to: nobody is
+ *  asked. */
+export const leaveOpenWork = async <T>(
+  change: SessionChange<T>,
+): Promise<SessionChangeOutcome<T>> => ({
+  type: "ran",
+  result: await runChange(change),
+});

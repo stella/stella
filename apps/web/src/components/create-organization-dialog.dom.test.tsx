@@ -49,6 +49,7 @@ const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { organizationListOptions } = await import("@/lib/organization/queries");
+const { registerOpenWork } = await import("@/hooks/settle-open-work");
 
 type CreatedOrganization =
   WebApiRoutes["organizations"]["post"]["response"][200];
@@ -531,6 +532,29 @@ test("a refused explicit switch can be retried without creating again", async ()
   expect(creationKeys).toHaveLength(1);
   expect(serverReceipts.size).toBe(1);
   expect(switchRequests()).toHaveLength(2);
+});
+
+test("staying with other open work leaves the created organization for a later switch", async () => {
+  let choice: "stay" | "leave" = "stay";
+  const close = registerOpenWork({
+    asks: "itself",
+    ask: async () => await Promise.resolve(choice),
+  });
+  const { messages, openDialog } = await renderCreationSurface();
+  await openDialog();
+  fillName(messages);
+  createOrganization(messages);
+  await switchOrganization(await expectCreated(messages));
+  const switchAgain = await expectCreated(messages);
+  expect(switchRequests()).toHaveLength(0);
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  choice = "leave";
+  await switchOrganization(switchAgain);
+  expect(await screen.findByText(messages.common.done)).toBeTruthy();
+  expect(creationKeys).toHaveLength(1);
+  expect(switchRequests()).toHaveLength(1);
+  close();
 });
 
 test("the real sidebar organization switcher opens the creation dialog", async () => {
