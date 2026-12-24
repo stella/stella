@@ -94,7 +94,7 @@ const join = async (
 
 const leave = async (
   browser: HumanBrowser,
-  { shown, body = {} }: { shown: string; body?: Record<string, string> },
+  { shown, body = {} }: { shown?: string; body?: Record<string, string> },
 ) =>
   await server.fetch(
     new Request("http://localhost/organizations/leave", {
@@ -102,7 +102,7 @@ const leave = async (
       headers: {
         "content-type": "application/json",
         cookie: browser.cookieHeader(),
-        [PAGE_ORGANIZATION_HEADER]: shown,
+        ...(shown === undefined ? {} : { [PAGE_ORGANIZATION_HEADER]: shown }),
       },
       body: JSON.stringify(body),
     }),
@@ -490,6 +490,14 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
     expect(response.status).toBe(412);
     expect(await response.json()).toMatchObject({
       code: PAGE_MEMBER_CHANGED_CODE,
+    });
+    // A page from before the header confirms the organization in the body.
+    const former = await leave(leaver, {
+      body: { expectedOrganizationId: shown },
+    });
+    expect(former.status).toBe(409);
+    expect(await former.json()).toMatchObject({
+      code: ORGANIZATION_LEAVE_REFUSAL_CODE.organizationChanged,
     });
     expect(await membersOf(shown)).toContain(leaver.userId);
     expect(await membersOf(active)).toContain(leaver.userId);
