@@ -168,7 +168,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "third-party",
     reason:
       "Requests identity assertions from the configured identity service.",
-    transports: ["module:@stll/fetch", "module:jose"],
+    transports: ["module:jose"],
   },
 
   {
@@ -1109,6 +1109,11 @@ export type OutboundPermitGrantOwner = {
 
 /** Direct request boundaries allowed to create outbound permits. */
 export const OUTBOUND_PERMIT_GRANT_OWNERS = [
+  {
+    path: "apps/api/src/agent-auth/id-jag.ts",
+    reason:
+      "Reads the signing keys of a trusted issuer for an assertion presented to the token endpoint.",
+  },
   {
     path: "apps/api/src/lib/auth.ts",
     reason:
