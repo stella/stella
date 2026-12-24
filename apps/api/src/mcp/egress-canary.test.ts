@@ -1264,6 +1264,7 @@ describe("MCP anonymization canary corpus", () => {
         pdfFileId: "00000000-0000-4000-8000-0000000f0002",
         pdfDerivative: {
           status: "failed",
+          reason: "processing",
           conversionRefusal: { kind: "unsupported_field", fieldType: seed() },
         },
         thumbnailFileId: "00000000-0000-4000-8000-0000000f0003",
