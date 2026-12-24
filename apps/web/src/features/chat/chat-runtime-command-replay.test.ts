@@ -213,15 +213,15 @@ describe("a send whose response was lost and whose repeat is refused", () => {
     },
   );
 
-  test("is a new command once the server said that it holds no receipt", async () => {
+  // The lost attempt may still be on its way through the server.
+  test("goes out as the same command after a server that held no receipt of it", async () => {
     const posted = installServer([lost, refusedWithoutReceipt, replayed]);
     const { close, send } = openSender();
     try {
       expect(await send(WORDS, MESSAGE_ID)).toBe("failed");
       expect(await send(WORDS)).toBe("accepted");
-      const [first, repeat, again] = posted.map(({ commandId }) => commandId);
-      expect(repeat).toBe(first ?? "");
-      expect(again).not.toBe(first);
+      expect(posted).toHaveLength(3);
+      expect(new Set(posted.map(({ commandId }) => commandId)).size).toBe(1);
     } finally {
       close();
     }
@@ -262,14 +262,16 @@ describe("a send whose response was lost and whose repeat is refused", () => {
     }
   });
 
-  test("is another message once the server took a later one", async () => {
+  test("goes out as the same command after the server took a later one", async () => {
     const posted = installServer([lost, refusedEarly(503), replayed, replayed]);
     const { close, send } = openSender();
     try {
       expect(await send(WORDS, MESSAGE_ID)).toBe("failed");
       expect(await send("Summarise the annex")).toBe("accepted");
       expect(await send(WORDS, LAST_MESSAGE_ID)).toBe("accepted");
-      expect(posted.at(-1)?.commandId).not.toBe(posted[0]?.commandId);
+      const [first, , later, again] = posted.map(({ commandId }) => commandId);
+      expect(later).not.toBe(first);
+      expect(again).toBe(first ?? "");
     } finally {
       close();
     }

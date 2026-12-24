@@ -21,6 +21,7 @@ import type { ChatSendRequest } from "@stll/api-contract";
 import { askUserOutputSchema } from "@stll/api-contract/chat-ask-user";
 import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
+import type { ChatUndelivered } from "@stll/api-contract/chat-command";
 import {
   isSameLocalRunQuestionPause,
   type LocalRunQuestionPause,
@@ -172,11 +173,7 @@ import {
   postChatRequest,
   toError,
 } from "./chat-fetch";
-import type {
-  ChatCommand,
-  ChatPostAnswer,
-  ChatUndelivered,
-} from "./chat-fetch";
+import type { ChatCommand, ChatPostAnswer } from "./chat-fetch";
 import {
   localRunLimitResetsAtFromThrown,
   withLocalRunLimitResetsAt,

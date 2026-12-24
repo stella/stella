@@ -334,6 +334,10 @@ describe("a member's command sent through the chat transport", () => {
     Response.json({ message: "Too many requests" }, { status: 429 });
   const refusedWithoutReceipt: Attempt = (init) =>
     commandRefusal(init, { code: "forbidden", message: "Not allowed" }, 403);
+  const failedWithoutReceipt: Attempt = (init) =>
+    commandRefusal(init, { code: "internal", message: "Failed" }, 500);
+  const gatewayTimeout: Attempt = () =>
+    new Response("Gateway timeout", { status: 504 });
   const refusedInTurn =
     (status: number): Attempt =>
     () =>
@@ -398,14 +402,26 @@ describe("a member's command sent through the chat transport", () => {
       next: "another",
     },
     {
-      name: "lost, then refused by a server that holds no receipt",
-      attempts: [lost, refusedWithoutReceipt],
+      name: "refused before anything looked",
+      attempts: [refusedEarly],
       delivery: "not_sent",
       next: "another",
     },
     {
-      name: "refused before anything looked",
-      attempts: [refusedEarly],
+      name: "answered by a gateway that gave up on the server",
+      attempts: [gatewayTimeout],
+      delivery: "unknown",
+      next: "the same",
+    },
+    {
+      name: "refused with a server error by a server that holds no receipt",
+      attempts: [failedWithoutReceipt],
+      delivery: "not_sent",
+      next: "another",
+    },
+    {
+      name: "lost, then refused by a server that holds no receipt yet",
+      attempts: [lost, refusedWithoutReceipt],
       delivery: "unknown",
       next: "the same",
     },
@@ -516,12 +532,15 @@ describe("a member's command sent through the chat transport", () => {
     }
   });
 
-  test("was not sent once every attempt on its way is refused or lost", async () => {
+  test("was not sent once every attempt on its way is refused", async () => {
     jest.useFakeTimers();
     try {
-      const preparing = Promise.withResolvers<Response>();
+      const preparing = Promise.withResolvers<undefined>();
       const commandIds = serve([
-        async () => await preparing.promise,
+        async (init) => {
+          await preparing.promise;
+          return await refusedWithoutReceipt(init);
+        },
         refusedWithoutReceipt,
         refusedWithoutReceipt,
         replayed,
@@ -530,10 +549,13 @@ describe("a member's command sent through the chat transport", () => {
       const first = sendAgain();
       jest.advanceTimersByTime(CHAT_COMMAND_CONFIRMATION_MS);
       expect(await first).toMatchObject({ delivery: "unknown" });
-      restoreRealTimers();
-      preparing.reject(new TypeError("Failed to fetch"));
-      // The page sees the loss before the member tries again.
-      await setImmediate();
+      // The first attempt's own deadline is still to come.
+      restoreRealTimers({ advanceMs: 0 });
+      preparing.resolve(undefined);
+      // The page reads the refusal before the member tries again.
+      for (let turn = 0; turn < 16; turn += 1) {
+        await setImmediate();
+      }
       expect(await sendAgain()).toMatchObject({ delivery: "not_sent" });
       expect(await sendAgain()).toMatchObject({ type: "replayed" });
       expect(new Set(commandIds.slice(0, 3)).size).toBe(1);

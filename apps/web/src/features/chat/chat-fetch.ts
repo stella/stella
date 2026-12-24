@@ -5,14 +5,16 @@ import {
   CHAT_COMMAND_CONFIRMATION_MS,
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
+  chatRequestEndOf,
   chatRequestOutcomeOf,
 } from "@stll/api-contract/chat-command";
-import type { ChatCommandReceiptState } from "@stll/api-contract/chat-command";
-import {
-  CHAT_RESPONSE_HEADER,
-  INTERRUPTS_COMMITTED_EVENT,
-  parseCommittedInterruptsHeader,
-} from "@stll/api-contract/chat-response-headers";
+import type {
+  ChatRequestEnd,
+  ChatRequestOutcome,
+  ChatUndelivered,
+} from "@stll/api-contract/chat-command";
+import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
+import { INTERRUPTS_COMMITTED_EVENT } from "@stll/api-contract/chat-response-headers";
 import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 import { hedgedAttempts } from "@stll/concurrency/hedged-attempts";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -210,20 +212,11 @@ const resumedInterruptIdsOf = (
 };
 
 /** What a response that arrived says of the request it answers. */
-type ChatAnswer =
-  | { type: "accepted" }
-  /**
-   * The server stored the request in a turn that failed before its stream
-   * opened, and keeps the answers `interruptIds` names.
-   */
-  | { type: "taken"; error: APIError; interruptIds: readonly string[] }
-  /**
-   * The same of a continuation whose turn waits for its member again: the
-   * server keeps none of the answers the request gave.
-   */
-  | { type: "given_back"; error: APIError }
-  | { type: "replayed"; turnId: string }
-  | { type: "refused"; error: APIError; receipt: ChatCommandReceiptState };
+type ChatAnswer = {
+  /** The refusal, or null for a stream. */
+  error: APIError | null;
+  outcome: ChatRequestOutcome;
+};
 
 type ReadChatAnswerOptions = {
   /** The id the request went out under; null for one that is no command. */
@@ -231,49 +224,29 @@ type ReadChatAnswerOptions = {
   init: RequestInit | undefined;
 };
 
-/**
- * Reads `response`, the answer to the request `init`: the one place the page
- * tells a request the server took from one it refused, for commands and every
- * other chat request alike. Only answers the request gave count as kept: a
- * header naming any other is not believed.
- */
+/** Reads `response`, the answer to the request `init`, a command or not. */
 const readChatAnswer = async (
   response: Response,
   { commandId, init }: ReadChatAnswerOptions,
 ): Promise<ChatAnswer> => {
-  if (response.ok) {
-    return { type: "accepted" };
-  }
-  const { headers, status } = response;
-  const error = await chatResponseError(response);
-  const outcome = chatRequestOutcomeOf({
-    code: error.code,
-    commandId,
-    notAccepted: headers.get(CHAT_RESPONSE_HEADER.commandNotAccepted),
-    status,
-    turnId: headers.get(CHAT_RESPONSE_HEADER.turnId),
-  });
-  switch (outcome.type) {
-    case "accepted":
-      return panic("A refused chat request reads as accepted");
-    case "replayed":
-      return outcome;
-    case "taken": {
-      const given = resumedInterruptIdsOf(init);
-      const interruptIds = parseCommittedInterruptsHeader(
-        headers.get(CHAT_RESPONSE_HEADER.interruptsCommitted),
-        given,
-      );
-      return given.size > 0 && interruptIds.length === 0
-        ? { type: "given_back", error }
-        : { type: "taken", error, interruptIds };
-    }
-    case "refused":
-      return { type: "refused", error, receipt: outcome.receipt };
-    default:
-      outcome satisfies never;
-      return panic("Unhandled chat request outcome");
-  }
+  const { headers, ok, status } = response;
+  const error = ok ? null : await chatResponseError(response);
+  return {
+    error,
+    outcome: chatRequestOutcomeOf({
+      code: error?.code,
+      commandId,
+      headers,
+      resumed: resumedInterruptIdsOf(init),
+      status,
+    }),
+  };
+};
+
+type FailedTurn = {
+  error: APIError;
+  /** The answers the request gave that the server keeps. */
+  interruptIds: readonly string[];
 };
 
 /**
@@ -285,7 +258,7 @@ const readChatAnswer = async (
  */
 const failedTurnStream = (
   { headers: refusalHeaders }: Response,
-  { error, interruptIds }: Extract<ChatAnswer, { type: "taken" }>,
+  { error, interruptIds }: FailedTurn,
 ): Response => {
   const kept =
     interruptIds.length === 0
@@ -315,12 +288,6 @@ const failedTurnStream = (
   );
 };
 
-/**
- * Whether the server may have what a request that failed carried: `not_sent`
- * once it is known not to, `unknown` for everything else.
- */
-export type ChatUndelivered = "not_sent" | "unknown";
-
 /** What became of a chat request the page posted. */
 export type ChatPostAnswer =
   /**
@@ -341,46 +308,40 @@ export const toError = (error: unknown): Error =>
 
 type ChatPostAnswerOfOptions = {
   answer: ChatAnswer;
-  /** Whether the answer, if a refusal, speaks for all that was sent of it. */
-  isEveryAttemptRefused: boolean;
+  /** What the request came to by that answer. */
+  end: ChatRequestEnd;
   response: Response;
   signal: AbortSignal | null | undefined;
 };
 
 /** What `answer`, read from `response`, makes of the request for the page. */
 const chatPostAnswerOf = ({
-  answer,
-  isEveryAttemptRefused,
+  answer: { error },
+  end,
   response,
   signal,
 }: ChatPostAnswerOfOptions): ChatPostAnswer => {
-  switch (answer.type) {
+  if (error === null) {
+    return { type: "answered", response: boundedChatStream(response, signal) };
+  }
+  switch (end.type) {
     case "accepted":
+      return panic("A refused chat request reads as accepted");
+    case "taken":
       return {
         type: "answered",
-        response: boundedChatStream(response, signal),
+        response: failedTurnStream(response, {
+          error,
+          interruptIds: end.interruptIds,
+        }),
       };
-    case "taken":
-      return { type: "answered", response: failedTurnStream(response, answer) };
     case "replayed":
-      return {
-        type: "replayed",
-        turnId: toSafeId<"chatTurn">(answer.turnId),
-      };
-    case "given_back":
-      return { type: "failed", delivery: "not_sent", error: answer.error };
-    case "refused":
-      return {
-        type: "failed",
-        delivery:
-          answer.receipt === "none" && isEveryAttemptRefused
-            ? "not_sent"
-            : "unknown",
-        error: answer.error,
-      };
+      return { type: "replayed", turnId: toSafeId<"chatTurn">(end.turnId) };
+    case "failed":
+      return { type: "failed", delivery: end.delivery, error };
     default:
-      answer satisfies never;
-      return panic("Unhandled chat answer");
+      end satisfies never;
+      return panic("Unhandled chat request end");
   }
 };
 
@@ -401,9 +362,10 @@ export const postChatRequest = async (
     return { type: "failed", delivery: "unknown", error: received.error };
   }
   const response = received.value;
+  const answer = await readChatAnswer(response, { commandId: null, init });
   return chatPostAnswerOf({
-    answer: await readChatAnswer(response, { commandId: null, init }),
-    isEveryAttemptRefused: true,
+    answer,
+    end: chatRequestEndOf(answer.outcome),
     response,
     signal: requestSignalOf(input, init),
   });
@@ -411,36 +373,10 @@ export const postChatRequest = async (
 
 /** A member's command (a send, an answer) as the page posts it. */
 export type ChatCommand = {
-  /** What it says. The same again, while nothing says what became of it, is
-   *  another try of the same command. */
+  /** What it says (`ChatCommandLedger`). */
   content: string;
   /** The message it adds to the thread; null for one that adds none. */
   newMessageId: SafeId<"chatMessage"> | null;
-};
-
-/** An attempt of a command the server may have: it is on its way, its
- *  connection was lost, or its answer said that the server took it. */
-type ChatCommandAttempt = { status: "open" | "lost" | "taken" };
-
-/** A command over all the member's tries of it. */
-type SentChatCommand = {
-  readonly id: string;
-  /** The messages its tries add to the thread, which stores one of them. */
-  readonly newMessageIds: Set<string>;
-  /**
-   * The attempts the server may have, whichever try made them. One leaves
-   * when it is refused, or once lost, when the server holds no receipt of the
-   * command for an attempt that started after the loss.
-   */
-  readonly attempts: Set<ChatCommandAttempt>;
-};
-
-/** An attempt that was answered. */
-type AnsweredChatCommandAttempt = {
-  attempt: ChatCommandAttempt;
-  /** The attempts lost before it started, which its answer speaks for too. */
-  lostBefore: readonly ChatCommandAttempt[];
-  response: Response;
 };
 
 type ChatCommandClientOptions = {
@@ -449,8 +385,7 @@ type ChatCommandClientOptions = {
 };
 
 /**
- * The client a thread's page posts its member's commands with, and the one
- * place that decides whether the server may have one that failed.
+ * The client a thread's page posts its member's commands with.
  *
  * Each command goes out under an id of its own and is sent again under it
  * when its response is lost: at once after a connection error, or after
@@ -458,87 +393,33 @@ type ChatCommandClientOptions = {
  * running, since abandoning a request the server is still preparing would
  * stop the turn it accepted. The first response that arrives is the
  * command's; the server's receipt makes every other attempt a replay of it.
- *
- * A command that failed was `not_sent` only when the server said that it
- * holds no receipt of it, and said so of every attempt, from this try of the
- * member's or an earlier one: none is still on its way, and none was lost
- * after the server was asked. A refusal that does not say so (a
- * sign-in or a rate limit refuses before anything looks) says nothing about
- * the attempts before it, so the command is `unknown` and keeps its id: the
- * member's next try of the same goes out under it, and is a replay if an
- * earlier one was accepted after all. It keeps the id for as long as one of
- * its attempts is on its way, whatever else the server takes meanwhile.
+ * Whether the server may have one that failed, and what the member's next try
+ * of it goes out under, is the ledger's to say
+ * (`@stll/api-contract/chat-command-ledger`).
  */
 export const createChatCommandClient = ({
   wait,
 }: ChatCommandClientOptions = {}) => {
-  /** The commands nothing said the outcome of, by what they say. */
-  const unconfirmed = new Map<string, SentChatCommand>();
-
-  /** The server took a command, so what the thread holds of the others is
-   *  known again, but for those with an attempt on its way. */
-  const forgetAnswered = (): void => {
-    for (const [content, { attempts }] of unconfirmed) {
-      if (![...attempts].some(({ status }) => status === "open")) {
-        unconfirmed.delete(content);
-      }
-    }
-  };
+  const ledger = createChatCommandLedger(createRandomUuid);
 
   const post = async (
-    command: ChatCommand,
+    { content, newMessageId }: ChatCommand,
     input: RequestInfo | URL,
     init?: RequestInit,
   ): Promise<ChatPostAnswer> => {
-    const sent: SentChatCommand = unconfirmed.get(command.content) ?? {
-      id: createRandomUuid(),
-      newMessageIds: new Set(),
-      attempts: new Set(),
-    };
-    if (command.newMessageId !== null) {
-      sent.newMessageIds.add(command.newMessageId);
+    const said = ledger.say(content);
+    if (newMessageId !== null) {
+      said.adds(newMessageId);
     }
     const headers = new Headers(init?.headers);
-    headers.set(CHAT_COMMAND_ID_HEADER, sent.id);
+    headers.set(CHAT_COMMAND_ID_HEADER, said.id);
     const commandInit = { ...init, headers };
-    /** Reads what an attempt's answer says of the command's attempts. */
-    const read = async ({
-      attempt,
-      lostBefore,
-      response,
-    }: AnsweredChatCommandAttempt): Promise<ChatAnswer> => {
-      const answer = await readChatAnswer(response, {
-        commandId: sent.id,
-        init: commandInit,
-      });
-      if (answer.type !== "refused") {
-        attempt.status = "taken";
-        return answer;
-      }
-      sent.attempts.delete(attempt);
-      if (answer.receipt === "none") {
-        for (const lost of lostBefore) {
-          sent.attempts.delete(lost);
-        }
-      }
-      return answer;
-    };
+    const read = async (response: Response) =>
+      await readChatAnswer(response, { commandId: said.id, init: commandInit });
     const answered = await hedgedAttempts({
-      attempt: async (): Promise<AnsweredChatCommandAttempt> => {
-        const attempt: ChatCommandAttempt = { status: "open" };
-        const lostBefore = [...sent.attempts].filter(
-          ({ status }) => status === "lost",
-        );
-        sent.attempts.add(attempt);
-        const received = await Result.tryPromise({
-          try: async () => await fetchChatResponse(input, commandInit),
-          catch: (cause) => cause,
-        });
-        if (Result.isError(received)) {
-          attempt.status = "lost";
-          throw received.error;
-        }
-        return { attempt, lostBefore, response: received.value };
+      attempt: async () => {
+        said.attempted();
+        return await fetchChatResponse(input, commandInit);
       },
       hedgeAfterMs: CHAT_COMMAND_CONFIRMATION_MS,
       isLost: (error) => ChatRequestError.is(error),
@@ -546,10 +427,11 @@ export const createChatCommandClient = ({
       onLateAnswer: (late) => {
         detached(
           (async () => {
-            const { type } = await read(late);
+            const { error, outcome } = await read(late);
+            said.alsoAnswered(outcome);
             // A refusal is read to its end; a stream nobody follows is not.
-            if (type === "accepted") {
-              await late.response.body?.cancel();
+            if (error === null) {
+              await late.body?.cancel();
             }
           })(),
           "chat-fetch.release-late-command-answer",
@@ -558,61 +440,21 @@ export const createChatCommandClient = ({
       wait,
     });
     if (Result.isError(answered)) {
-      unconfirmed.set(command.content, sent);
       return {
         type: "failed",
-        delivery: "unknown",
+        delivery: said.unanswered(),
         error: toError(answered.error.error),
       };
     }
-    const { response } = answered.value;
-    const answer = await read(answered.value);
-    const isEveryAttemptRefused = sent.attempts.size === 0;
-    switch (answer.type) {
-      case "accepted":
-      case "taken":
-      case "replayed":
-        unconfirmed.delete(command.content);
-        forgetAnswered();
-        break;
-      case "given_back":
-        // The turn took this id, and the next answer needs another.
-        unconfirmed.delete(command.content);
-        break;
-      case "refused":
-        if (
-          answer.receipt === "used" ||
-          (answer.receipt === "none" && isEveryAttemptRefused)
-        ) {
-          unconfirmed.delete(command.content);
-        } else {
-          unconfirmed.set(command.content, sent);
-        }
-        break;
-      default:
-        answer satisfies never;
-        return panic("Unhandled chat answer");
-    }
+    const response = answered.value;
+    const answer = await read(response);
     return chatPostAnswerOf({
       answer,
-      isEveryAttemptRefused,
+      end: said.conclude(answer.outcome),
       response,
       signal: requestSignalOf(input, init),
     });
   };
 
-  /**
-   * Tells the client that the server stores the thread's messages
-   * `messageIds`: the commands that added them were accepted, and the same
-   * words from now on are a message of their own.
-   */
-  const stored = (messageIds: ReadonlySet<string>): void => {
-    for (const [content, { newMessageIds }] of unconfirmed) {
-      if ([...newMessageIds].some((id) => messageIds.has(id))) {
-        unconfirmed.delete(content);
-      }
-    }
-  };
-
-  return { post, stored };
+  return { post, stored: ledger.stored };
 };

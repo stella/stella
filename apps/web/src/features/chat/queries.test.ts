@@ -3798,8 +3798,13 @@ describe("chat runtime", () => {
       "not_sent",
       1,
     ],
-    "refused before the server looked for them may have arrived": [
+    "refused before the server looked for them are not sent": [
       () => Response.json({ message: "Too many requests" }, { status: 429 }),
+      "not_sent",
+      1,
+    ],
+    "that a gateway gave up on may have arrived": [
+      () => new Response("Gateway timeout", { status: 504 }),
       "unknown",
       1,
     ],

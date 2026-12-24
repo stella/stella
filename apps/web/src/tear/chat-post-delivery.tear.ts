@@ -20,13 +20,17 @@ import { toSafeId } from "@/lib/safe-id";
 
 // A member posts chat requests, one at a time, and tries again when told that
 // one failed. Attempts start, stall, are stored, refused or lost, and their
-// answers arrive in any order, also after the member's next try. The client is
+// answers arrive in any order, also after the member's next try. An attempt
+// whose connection is gone runs on at the server, which may take it after it
+// refused a later one. The page reads the thread when it likes. The client is
 // the production one; the server and the network are the model's.
 
 const REQUEST_NAMES = {
   /** Two messages, each a command. */
   message: "message",
   other: "other",
+  /** An answer to a question: a command that adds no message. */
+  reply: "reply",
   /** An edit, a regeneration: a request that is no command. */
   rewrite: "rewrite",
 } as const;
@@ -43,8 +47,18 @@ type Stage =
   /** Refused once the server had looked for the command's receipt. */
   | "refused"
   /** Refused before anything looked. */
-  | "turned_away"
-  | "over";
+  | "turned_away";
+
+/** What the page's end of an attempt's connection stands at. */
+type Line =
+  | "open"
+  /** Gone without the server's answer, which goes on with the attempt. */
+  | "lost"
+  | "answered";
+
+/** How the page loses an attempt: with its connection, or to something before
+ *  the server that gave up on it and answered in its place. */
+type Loss = "connection" | "gateway";
 
 type Act =
   | { op: "post"; request: RequestName }
@@ -57,13 +71,16 @@ type Act =
     }
   /** The answer arrives; a turn it took may have failed before its stream. */
   | { op: "answer"; attempt: number; turn: "streams" | "failed" }
-  | { op: "lose"; attempt: number };
+  | { op: "lose"; attempt: number; by: Loss }
+  /** The page shows the thread as stored. */
+  | { op: "read" };
 
 type Told = "taken" | "not_sent" | "unknown";
 
 type Try = {
   readonly request: RequestName;
-  /** Tries of one thing the member said, until they hear what became of it. */
+  /** Tries of one thing the member said, until told or shown that it is in
+   *  the thread. */
   readonly saying: number;
   /** Whether the first answer to arrive named a turn. */
   heard: "a turn" | "no turn" | null;
@@ -76,6 +93,7 @@ type AttemptSnap = {
    *  its attempts. */
   readonly identity: number;
   readonly isTaken: boolean;
+  readonly line: Line;
   readonly stage: Stage;
 };
 
@@ -91,6 +109,7 @@ type Attempt = {
   readonly identity: number;
   readonly messageId: string;
   isTaken: boolean;
+  line: Line;
   stage: Stage;
   readonly answer: (response: Response) => void;
   readonly fail: (error: Error) => void;
@@ -145,7 +164,7 @@ const openApp = (): App => {
     leaveNetwork: () => {
       globalThis.fetch = previousFetch;
     },
-    sayings: { message: 0, other: 0, rewrite: 0 },
+    sayings: { message: 0, other: 0, reply: 0, rewrite: 0 },
     tries: [],
     waits,
   };
@@ -167,6 +186,7 @@ const openApp = (): App => {
         fail: answered.reject,
         identity,
         isTaken: false,
+        line: "open",
         messageId,
         stage: "preparing",
       });
@@ -190,17 +210,32 @@ const toldOf = (answer: ChatPostAnswer): Told => {
   }
 };
 
-/** The page reads the thread, and the member sees what they said in it. */
-const readThread = ({ attempts, client, sayings, tries }: App) => {
-  const taken = attempts.filter(({ isTaken }) => isTaken);
-  client.stored(new Set(taken.map(({ messageId }) => messageId)));
-  for (const { by } of taken) {
-    const { request, saying } = tries[by] ?? panic("An attempt of no try");
-    if (sayings[request] === saying) {
-      sayings[request] += 1;
-    }
+/** The member knows that the thread holds what they said: the same words from
+ *  now on say it once more. */
+const markSaid = ({ sayings }: App, { request, saying }: Try) => {
+  if (sayings[request] === saying) {
+    sayings[request] += 1;
   }
 };
+
+/** The page reads the thread, and the member sees what they said in it. */
+const readThread = (app: App) => {
+  const taken = app.attempts.filter(({ isTaken }) => isTaken);
+  app.client.stored(new Set(taken.map(({ messageId }) => messageId)));
+  for (const { by } of taken) {
+    markSaid(app, app.tries[by] ?? panic("An attempt of no try"));
+  }
+};
+
+/** What the command that posts `request` says, and the message it adds. */
+const commandOf = (
+  { request, saying }: Try,
+  messageId: string,
+): Parameters<App["client"]["post"]>[0] =>
+  request === "reply"
+    ? // Each question is asked, and so answered, once.
+      { content: `${request} ${String(saying)}`, newMessageId: null }
+    : { content: request, newMessageId: toSafeId<"chatMessage">(messageId) };
 
 const post = async (app: App, request: RequestName) => {
   const posted: Try = {
@@ -219,22 +254,11 @@ const post = async (app: App, request: RequestName) => {
   const answer =
     request === "rewrite"
       ? await postChatRequest(CHAT_URL, init)
-      : await app.client.post(
-          {
-            content: request,
-            newMessageId: toSafeId<"chatMessage">(messageId),
-          },
-          CHAT_URL,
-          init,
-        );
+      : await app.client.post(commandOf(posted, messageId), CHAT_URL, init);
   posted.told = toldOf(answer);
   app.activity += 1;
   if (posted.told === "taken") {
-    readThread(app);
-  }
-  // Told what became of it, the member says anything more anew.
-  if (posted.told !== "unknown" && app.sayings[request] === posted.saying) {
-    app.sayings[request] += 1;
+    markSaid(app, posted);
   }
 };
 
@@ -270,7 +294,6 @@ const responseOf = (
     case "turned_away":
       return Response.json({ message: "Refused" }, { status: 429 });
     case "preparing":
-    case "over":
       return panic("The server has no answer to this attempt");
     default:
       stage satisfies never;
@@ -317,16 +340,32 @@ const chat = host<App, Act, Act["op"], Snap>({
         posted.heard ??= response.headers.has(CHAT_RESPONSE_HEADER.turnId)
           ? "a turn"
           : "no turn";
-        attempt.stage = "over";
+        attempt.line = "answered";
         attempt.answer(response);
         break;
       }
       case "lose": {
         const attempt = attemptAt(action.attempt);
-        attempt.stage = "over";
-        attempt.fail(new TypeError("Failed to fetch"));
+        attempt.line = "lost";
+        switch (action.by) {
+          case "connection":
+            attempt.fail(new TypeError("Failed to fetch"));
+            break;
+          case "gateway": {
+            const posted = tries[attempt.by] ?? panic("An attempt of no try");
+            posted.heard ??= "no turn";
+            attempt.answer(new Response("Gateway timeout", { status: 504 }));
+            break;
+          }
+          default:
+            action.by satisfies never;
+            return panic("Unknown loss");
+        }
         break;
       }
+      case "read":
+        readThread(app);
+        break;
       default:
         action satisfies never;
         return panic("Unknown action");
@@ -335,10 +374,11 @@ const chat = host<App, Act, Act["op"], Snap>({
     return action.op;
   },
   observe: ({ attempts, tries, waits }) => ({
-    attempts: attempts.map(({ by, identity, isTaken, stage }) => ({
+    attempts: attempts.map(({ by, identity, isTaken, line, stage }) => ({
       by,
       identity,
       isTaken,
+      line,
       stage,
     })),
     isWaiting: waits.size > 0,
@@ -372,37 +412,35 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
       const isFirst = attempts[newest]?.by !== attempts[newest - 1]?.by;
       out.push(choice<Act>({ op: "stall" }, isFirst ? 12 : 2));
     }
-    for (const [attempt, { stage }] of attempts.entries()) {
+    if (attempts.some(({ isTaken }) => isTaken)) {
+      out.push(choice<Act>({ op: "read" }, 1));
+    }
+    for (const [attempt, { line, stage }] of attempts.entries()) {
       // The network is slow to settle an attempt once another has started.
       const pace = attempt === newest ? 4 : 1;
-      switch (stage) {
-        case "over":
-          break;
-        case "preparing":
-          out.push(
-            choice<Act>({ op: "decide", attempt, stage: "taken" }, pace),
-            choice<Act>({ op: "decide", attempt, stage: "refused" }, 2 * pace),
-            choice<Act>({ op: "decide", attempt, stage: "turned_away" }, 1),
-            choice<Act>({ op: "lose", attempt }, 1),
-          );
-          break;
-        case "taken":
-        case "replay":
-        case "refused":
-        case "turned_away":
-          out.push(
-            choice<Act>({ op: "answer", attempt, turn: "streams" }, 2 * pace),
-            choice<Act>({ op: "lose", attempt }, 1),
-          );
-          if (stage === "taken") {
-            out.push(
-              choice<Act>({ op: "answer", attempt, turn: "failed" }, 2 * pace),
-            );
-          }
-          break;
-        default:
-          stage satisfies never;
-          return panic("Unknown stage");
+      if (stage === "preparing") {
+        out.push(
+          choice<Act>({ op: "decide", attempt, stage: "taken" }, pace),
+          choice<Act>({ op: "decide", attempt, stage: "refused" }, 2 * pace),
+          choice<Act>({ op: "decide", attempt, stage: "turned_away" }, 1),
+        );
+      }
+      if (line !== "open") {
+        continue;
+      }
+      out.push(
+        choice<Act>({ op: "lose", attempt, by: "connection" }, 1),
+        choice<Act>({ op: "lose", attempt, by: "gateway" }, 1),
+      );
+      if (stage !== "preparing") {
+        out.push(
+          choice<Act>({ op: "answer", attempt, turn: "streams" }, 2 * pace),
+        );
+      }
+      if (stage === "taken") {
+        out.push(
+          choice<Act>({ op: "answer", attempt, turn: "failed" }, 2 * pace),
+        );
       }
     }
     return out;
@@ -437,7 +475,7 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
       );
       assert(
         told !== null ||
-          attempts.some(({ by, stage }) => by === index && stage !== "over"),
+          attempts.some(({ by, line }) => by === index && line === "open"),
         "every-try-ends",
         `${said}, and none of its attempts is on its way`,
       );
@@ -449,6 +487,11 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
             ? [identity]
             : [],
         ),
+      );
+      assert(
+        told !== "taken" || takenFor.size > 0,
+        "told-taken-only-when-this-saying-was-taken",
+        `${said}, and the server took only what was said before it`,
       );
       assert(
         request === "rewrite" || takenFor.size <= 1,
