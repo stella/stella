@@ -168,6 +168,7 @@
     "deletedCount": "{count, plural, one {# üksus} other {# üksust}} kustutatud",
     "deleting": "Kustutamine…",
     "description": "Kirjeldus",
+    "desktopApp": "Töölauarakendus",
     "details": "Üksikasjad",
     "detailsHiddenFeatureUnavailable": "Üksikasjad on peidetud: funktsioon pole lubatud",
     "detailsHiddenUnrecognizedResource": "Muudatused salvestati ressursitüübi kohta, mida see versioon ei tunne.",
@@ -311,6 +312,7 @@
     "lastUpdated": "Viimati uuendatud",
     "layoutResetAfterProblem": "Pärast tõrget taastati vaikimisi paigutus.",
     "legalDatabase": "Õigusandmebaas",
+    "legislation": "Õigusaktid",
     "letterhead": {
       "description": "Valige päiste või jalustega DOCX-fail, mis sisaldab ka esimese lehe päist või jalust, kui see on erinev. Olemasolevad dokumendid ei muutu.",
       "remove": "Kas eemaldada kirjaplank tulevastelt dokumentidelt ja mallidelt?",
@@ -448,6 +450,7 @@
     "showSecretValue": "Kuva salajane väärtus",
     "signOut": "Logi välja",
     "signingOut": "Väljalogimine…",
+    "skip": "Jäta vahele",
     "skipToContent": "Mine sisu juurde",
     "somethingWentWrong": "Midagi läks valesti. Proovige uuesti või laadige leht uuesti, kui see kordub.",
     "sort": "Sorteeri",
@@ -503,6 +506,7 @@
     "whenToUse": "Millal kasutada",
     "workflow": "Töövoog",
     "workflows": "Töövood",
+    "you": "Teie",
     "zoomIn": "Suumi sisse",
     "zoomOut": "Suumi välja"
   },
@@ -734,8 +738,6 @@
   "feedback": {
     "area": "Valdkond",
     "areas": {
-      "desktop": "Töölauarakendus",
-      "legislation": "Õigusaktid",
       "mcpCli": "MCP ja CLI",
       "other": "Midagi muud",
       "webApp": "Veebirakendus"

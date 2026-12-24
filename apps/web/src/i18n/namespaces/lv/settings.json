@@ -216,7 +216,6 @@
       "endpointDescription": "Izmantojiet Azure OpenAI vai Azure Foundry /openai/v1 galamērķi. stella saglabā normalizēto galamērķi.",
       "googleApiNotEnabled": "Iespējojiet Generative Language API Google Cloud projektā, kuram pieder šī atslēga, un mēģiniet vēlreiz.",
       "googleKeyRestricted": "Pārbaudiet šīs atslēgas API, IP adrešu un novirzošo vietņu ierobežojumus Google Cloud. Atļaujiet nepieciešamo API un sava servera pieprasījumus, pēc tam mēģiniet vēlreiz.",
-      "keepSavedKey": "Paturēt saglabāto atslēgu",
       "keyFormatHint": "Šai atslēgai ir neparasts formāts pakalpojuma sniedzējam {provider}. Saglabājiet to, lai sniedzējs to pārbaudītu.",
       "keyNeed": {
         "builtIn": "Nav obligāti. Bez savas atslēgas šīs organizācijas AI izmanto stella nodrošinātos modeļus.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Katrai AI kategorijai izvēlieties pakalpojumu sniedzēju un vienu piedāvāto multimodālo modeli.",
       "modelsPanel": "Režīmi",
       "newApiKey": "Jauna API atslēga",
-      "newApiKeyDescription": "Saglabājot izmaiņas, tā aizstās saglabāto atslēgu.",
       "noModelResults": "Nav atbilstošu piedāvāto modeļu",
       "noProviders": "Pakalpojumu sniedzēju atslēgas vēl nav pievienotas.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Noņemt pakalpojumu sniedzēju",
       "removeProviderConfirm": "Noņemt {provider} un saglabātos autentifikācijas datus?",
       "replaceKey": "Aizstāt atslēgu",
-      "requireProvider": "Paturiet vismaz vienu konfigurētu pakalpojumu sniedzēju.",
       "resolveErrorsBeforeSaving": "Pirms saglabāšanas izlabojiet atzīmētās iestatījumu kļūdas.",
       "roleUnavailable": "{provider} neatbalsta šo lomu.",
       "roles": {

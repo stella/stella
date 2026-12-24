@@ -127,7 +127,6 @@
     "elsewhereReview": "Review the proposed changes in the document editor. Then return here and refresh the chat.",
     "elsewhereSecret": "This step needs a key. For safety, keys are added in stella on your computer, not in the app.",
     "elsewhereUnreadable": "The app couldn’t load the next step. Refresh the chat or open it on the web to continue.",
-    "emptyDescription": "New conversations and recent threads will appear here.",
     "emptyTitle": "No conversations yet",
     "failure": {
       "aiDeadlineExceeded": "The AI did not answer in time. Try again in a moment.",
@@ -1252,8 +1251,9 @@
     "continueWithEmail": "Continue with email",
     "continueWithGoogle": "Continue with Google",
     "continueWithMicrosoft": "Continue with Microsoft",
-    "continueWithSso": "Single sign-on (SSO)",
+    "continueWithSso": "Continue with SSO",
     "done": "Done",
+    "email": "Email",
     "errors": {
       "address": "Enter an https address, such as stella.example.com.",
       "denied": "The sign-in was not approved.",
@@ -1261,14 +1261,21 @@
       "unreachable": "No stella server answered at this address."
     },
     "options": "Sign-in options",
+    "reason": "Read, scan and ask about any document.",
+    "scene": {
+      "matter": "Riverside lease renewal",
+      "saved": "Saved to the matter",
+      "scan": "Signed lease",
+      "scanDetail": "Scan, 4 pages"
+    },
     "serverDescription": "The app signs in to stella. Name another server only if your organisation runs its own.",
     "serverLabel": "Server address",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Server",
     "sessionEnded": "Your session ended. Sign in again.",
     "submit": "Sign in",
-    "subtitle": "Documents, case law, and review under control. Powered by AI.",
     "terms": "By continuing, you agree to our <terms>Terms of Service</terms>.",
+    "title": "Your matters, wherever you are",
     "useStella": "Use stella"
   },
   "signedFile": {

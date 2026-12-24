@@ -177,6 +177,7 @@ export const ROUTE_CACHE_CLASSES = {
   "/contacts/import": "private-no-store",
   "/verify/$code": "private-no-store",
   "/auth/accept-invitation/$invitationId": "private-no-store",
+  "/auth/joined": "private-no-store",
   "/knowledge/playbooks/catalogue": "public-indexable",
   "/knowledge/templates/catalogue": "public-indexable",
   "/knowledge/templates/catalogue/": "public-indexable",

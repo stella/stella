@@ -5,6 +5,18 @@
 
 import { MENU_ROW_CLASS_NAME } from "../lib/list-row-metric";
 
+/** The label of a `choice-card`: the radio and what the choice says. */
+export const CHOICE_CARD_LABEL_CLASS_NAME =
+  "flex min-h-11 cursor-pointer items-start gap-3 p-3 has-disabled:cursor-not-allowed has-disabled:opacity-50";
+
+/**
+ * The card of a `choice-card` around its label, where controls that belong to
+ * the choice sit in the same card (./setup-choice.tsx): a press on them is no
+ * press on the choice, and the card rings for its radio alone.
+ */
+export const CHOICE_CARD_BOX_CLASS_NAME =
+  "data-checked:bg-muted/50 has-[>label_:focus-visible]:ring-ring has-[>label_:focus-visible]:ring-offset-background relative rounded-md border has-[>label_:focus-visible]:ring-2 has-[>label_:focus-visible]:ring-offset-2 data-checked:after:pointer-events-none data-checked:after:absolute data-checked:after:-inset-px data-checked:after:rounded-[inherit] data-checked:after:border-2 data-checked:after:border-(--choice-border)";
+
 /**
  * - `default`: the caption above or beside a control.
  * - `choice`: one row of a list of choices, wrapping its radio or checkbox so
@@ -28,8 +40,7 @@ export const LABEL_VARIANT_CLASS_NAME = {
   choice:
     "hover:bg-muted/60 has-focus-visible:ring-ring flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-1 py-1.5 text-sm has-focus-visible:ring-2 has-disabled:cursor-not-allowed has-disabled:opacity-64",
   "choice-row": `${MENU_ROW_CLASS_NAME} hover:bg-accent has-focus-visible:ring-ring flex cursor-pointer items-center rounded-sm has-focus-visible:ring-2 has-disabled:cursor-not-allowed has-disabled:opacity-64`,
-  "choice-card":
-    "has-checked:bg-muted/50 has-focus-visible:ring-ring has-focus-visible:ring-offset-background relative flex min-h-11 cursor-pointer items-start gap-3 rounded-md border p-3 has-checked:after:pointer-events-none has-checked:after:absolute has-checked:after:-inset-px has-checked:after:rounded-[inherit] has-checked:after:border-2 has-checked:after:border-(--choice-border) has-focus-visible:ring-2 has-focus-visible:ring-offset-2 has-disabled:cursor-not-allowed has-disabled:opacity-50",
+  "choice-card": `${CHOICE_CARD_LABEL_CLASS_NAME} has-checked:bg-muted/50 has-focus-visible:ring-ring has-focus-visible:ring-offset-background relative rounded-md border has-checked:after:pointer-events-none has-checked:after:absolute has-checked:after:-inset-px has-checked:after:rounded-[inherit] has-checked:after:border-2 has-checked:after:border-(--choice-border) has-focus-visible:ring-2 has-focus-visible:ring-offset-2`,
   muted:
     "text-muted-foreground inline-flex items-center gap-2 text-xs/4 font-medium",
 } as const;

@@ -216,7 +216,6 @@
       "endpointDescription": "Použite Azure OpenAI alebo Azure Foundry endpoint /openai/v1. stella uloží normalizovaný endpoint.",
       "googleApiNotEnabled": "V projekte Google Cloud, ktorému tento kľúč patrí, povoľte Generative Language API a skúste to znova.",
       "googleKeyRestricted": "V Google Cloud skontrolujte obmedzenia kľúča podľa API, IP adries a odkazujúcich webov. Povoľte potrebné API a požiadavky svojho servera a skúste to znova.",
-      "keepSavedKey": "Ponechať uložený kľúč",
       "keyFormatHint": "Tento kľúč má pre {provider} nezvyčajný formát. Uložením ho overíte u poskytovateľa.",
       "keyNeed": {
         "builtIn": "Nepovinné. Bez vlastného kľúča beží AI v tejto organizácii na modeloch, ktoré poskytuje stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Pre každú kategóriu AI vyberte poskytovateľa a jeden ponúkaný multimodálny model.",
       "modelsPanel": "Módy",
       "newApiKey": "Nový API kľúč",
-      "newApiKeyDescription": "Po uložení zmien nahradí uložený kľúč.",
       "noModelResults": "Žiadne zodpovedajúce ponúkané modely",
       "noProviders": "Zatiaľ nie sú pridané žiadne kľúče poskytovateľov.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Odstrániť poskytovateľa",
       "removeProviderConfirm": "Odstrániť {provider} aj uložené prihlasovacie údaje?",
       "replaceKey": "Nahradiť kľúč",
-      "requireProvider": "Ponechajte nastaveného aspoň jedného poskytovateľa.",
       "resolveErrorsBeforeSaving": "Pred uložením opravte zvýraznené chyby v nastaveniach.",
       "roleUnavailable": "{provider} túto rolu nepodporuje.",
       "roles": {

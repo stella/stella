@@ -3600,6 +3600,7 @@ jobs:
             .github/actions/setup-playwright \
             .github/workflows/ci.yml \
             apps/desktop \
+            apps/outlook \
             apps/web \
             packages \
             scripts/ci-service-images.ts \
@@ -3672,13 +3673,13 @@ jobs:
           echo "required=false" >> "$GITHUB_OUTPUT"
 
       - name: Setup Bun
-        if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
+        if: &browser_tests_required steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
 
       - name: Turbo remote cache
-        if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
+        if: *browser_tests_required
         uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
@@ -3687,7 +3688,7 @@ jobs:
           use-relative-cache-path: "true"
 
       - name: Install dependencies
-        if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
+        if: *browser_tests_required
         uses: $/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
@@ -3697,7 +3698,7 @@ jobs:
           NPM_TOKEN: ""
 
       - name: Prepare environment
-        if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
+        if: *browser_tests_required
         # `cp`, not `mv`: renaming the tracked .env.example would dirty the
         # working tree in apps/api and apps/web. .env is gitignored.
         run: |
@@ -3716,7 +3717,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Pull pinned browser runtime
-        if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
+        if: *browser_tests_required
         timeout-minutes: 10
         env:
           CI_PLAYWRIGHT_IMAGE: ${{ needs.ci-plan.outputs.playwright_image }}
@@ -3725,7 +3726,7 @@ jobs:
       - name: Install UI browser test runtime
         id: browser-runtime
         timeout-minutes: 10
-        if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
+        if: *browser_tests_required
         uses: ./.github/actions/setup-playwright
         with:
           # The pinned image includes both desktop engines and screenshot fonts.
@@ -3737,7 +3738,7 @@ jobs:
 
       - name: Test UI browser interactions
         # On a pull request the UI leg runs only the changed component specs.
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.browser-runtime.outcome == 'success' && (matrix.suite == 'ui' && steps.ui-browser-tests.outputs.required == 'true') }}
+        if: &ui_leg_required ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.browser-runtime.outcome == 'success' && (matrix.suite == 'ui' && steps.ui-browser-tests.outputs.required == 'true') }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-ui-browser-interactions.json
           EVENT_NAME: ${{ github.event_name }}
@@ -3752,6 +3753,24 @@ jobs:
           [[ -n "$listed" ]] || { echo "No changed specs in this suite."; exit 0; }
           mapfile -t specs <<< "$listed"
           bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/ui test:browser -- "${specs[@]}"
+
+      - name: Test Outlook task pane
+        # On a pull request the UI leg runs only the changed add-in specs.
+        if: *ui_leg_required
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/test-outlook-task-pane.json
+          EVENT_NAME: ${{ github.event_name }}
+          LEG_SPECS: ${{ toJSON(matrix.specs) }}
+          LEG: ${{ matrix.suite }}
+        run: |
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/outlook test:browser
+            exit 0
+          fi
+          listed=$(bun scripts/ci-browser-suites.ts specs outlook)
+          [[ -n "$listed" ]] || { echo "No changed specs in this suite."; exit 0; }
+          mapfile -t specs <<< "$listed"
+          bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/outlook test:browser -- "${specs[@]}"
 
       - name: Test desktop browser interactions
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.browser-runtime.outcome == 'success' && (startsWith(matrix.suite, 'desktop-') && steps.desktop-browser-tests.outputs.required == 'true') }}

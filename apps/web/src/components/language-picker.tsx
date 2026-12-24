@@ -24,7 +24,6 @@ import {
 import { detached } from "@/lib/detached";
 
 export const LanguagePicker = () => {
-  const queryClient = useQueryClient();
   const lang = useI18nStore(selectLang);
 
   return (
@@ -34,20 +33,29 @@ export const LanguagePicker = () => {
         {LANG_ENDONYMS[lang]}
       </MenuTrigger>
       <MenuPopup side="bottom">
-        <MenuRadioGroup value={lang}>
-          {supportedLanguages.map((code) => (
-            <MenuRadioItem
-              key={code}
-              onClick={() =>
-                detached(setLang(queryClient, code), "language-picker.set-lang")
-              }
-              value={code}
-            >
-              {LANG_ENDONYMS[code]}
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
+        <LanguageMenuItems />
       </MenuPopup>
     </Menu>
+  );
+};
+
+/** The app's languages, as the choices of an open menu. */
+export const LanguageMenuItems = () => {
+  const queryClient = useQueryClient();
+  const lang = useI18nStore(selectLang);
+  return (
+    <MenuRadioGroup value={lang}>
+      {supportedLanguages.map((code) => (
+        <MenuRadioItem
+          key={code}
+          onClick={() =>
+            detached(setLang(queryClient, code), "language-picker.set-lang")
+          }
+          value={code}
+        >
+          {LANG_ENDONYMS[code]}
+        </MenuRadioItem>
+      ))}
+    </MenuRadioGroup>
   );
 };

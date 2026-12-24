@@ -168,6 +168,7 @@
     "deletedCount": "{count, plural, one {# elemento eliminato} many {# elementi eliminati} other {# elementi eliminati}}",
     "deleting": "Eliminazione in corso…",
     "description": "Descrizione",
+    "desktopApp": "App desktop",
     "details": "Dettagli",
     "detailsHiddenFeatureUnavailable": "Dettagli nascosti: funzione non attiva",
     "detailsHiddenUnrecognizedResource": "Modifiche registrate per un tipo di risorsa che questa versione non riconosce.",
@@ -311,6 +312,7 @@
     "lastUpdated": "Ultimo aggiornamento",
     "layoutResetAfterProblem": "Il layout è stato reimpostato dopo un problema.",
     "legalDatabase": "Banca dati giuridica",
+    "legislation": "Normativa",
     "letterhead": {
       "description": "Scegli un file DOCX con intestazioni o piè di pagina, inclusi quelli della prima pagina. I documenti esistenti non cambieranno.",
       "remove": "Rimuovere la carta intestata per i nuovi documenti e modelli?",
@@ -448,6 +450,7 @@
     "showSecretValue": "Mostra valore segreto",
     "signOut": "Esci",
     "signingOut": "Uscita in corso…",
+    "skip": "Salta",
     "skipToContent": "Vai al contenuto",
     "somethingWentWrong": "Qualcosa è andato storto. Riprova o ricarica la pagina se il problema persiste.",
     "sort": "Ordina",
@@ -503,6 +506,7 @@
     "whenToUse": "Quando usarlo",
     "workflow": "Flusso di lavoro",
     "workflows": "Flussi di lavoro",
+    "you": "Tu",
     "zoomIn": "Ingrandisci",
     "zoomOut": "Riduci"
   },
@@ -734,8 +738,6 @@
   "feedback": {
     "area": "Area",
     "areas": {
-      "desktop": "App desktop",
-      "legislation": "Normativa",
       "mcpCli": "MCP e CLI",
       "other": "Altro",
       "webApp": "App web"

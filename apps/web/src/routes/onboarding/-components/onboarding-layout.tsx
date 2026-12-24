@@ -1,15 +1,15 @@
-import { Fragment, ViewTransition } from "react";
+import { Fragment, useRef, ViewTransition } from "react";
 import type { FragmentInstance, ReactNode } from "react";
 
-import { useTranslations } from "use-intl";
+import { useLayoutSyncEffect } from "@stll/ui/effects";
 
-import { Button } from "@stll/ui/button";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ArrowLeftIcon } from "@stll/ui/icons";
-
+import { OnboardingLayoutShell } from "@/components/setup/onboarding-layout.pending";
+import {
+  onboardingGlass,
+  onboardingStepIndex,
+} from "@/components/setup/onboarding-steps.logic";
+import type { OnboardingStep } from "@/components/setup/onboarding-steps.logic";
 import { OnboardingProgress } from "@/routes/onboarding/-components/onboarding-progress";
-
-import { OnboardingLayoutShell } from "./onboarding-layout.pending";
 
 import "./onboarding-layout.css";
 
@@ -30,40 +30,31 @@ const STEP_TRANSITION_CLASS = {
 
 type OnboardingLayoutProps = {
   children: ReactNode;
-  preview: ReactNode;
-  currentStep: number;
-  onBack?: () => void;
+  picture: ReactNode;
+  step: OnboardingStep;
 };
 
-/**
- * Split layout for onboarding wizard steps.
- * Left half: form content with progress bar and optional back.
- * Right half: bg-muted with sidebar preview (hidden on mobile).
- */
+/** One step of the wizard, moving in the direction the person goes. */
 export const OnboardingLayout = ({
   children,
-  preview,
-  currentStep,
-  onBack,
+  picture,
+  step,
 }: OnboardingLayoutProps) => {
-  const t = useTranslations();
+  const scrolled = useRef<HTMLDivElement>(null);
+
+  // A step starts at its top, wherever the last one was left.
+  useLayoutSyncEffect(() => {
+    scrolled.current?.scrollTo({ top: 0 });
+  }, [step]);
 
   return (
-    <OnboardingLayoutShell preview={preview}>
-      {onBack && (
-        <Button
-          aria-label={t("common.goBack")}
-          className="absolute -top-12"
-          onClick={onBack}
-          size="icon-sm"
-          style={{ insetInlineStart: "-12px" }}
-          variant="muted"
-        >
-          <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
-        </Button>
-      )}
-      <Fragment key={currentStep} ref={focusStep}>
-        <OnboardingProgress currentStep={currentStep} />
+    <OnboardingLayoutShell
+      glass={onboardingGlass(step)}
+      header={<OnboardingProgress currentStep={onboardingStepIndex(step)} />}
+      picture={picture}
+      scrolledRef={scrolled}
+    >
+      <Fragment key={step} ref={focusStep}>
         <ViewTransition
           default="none"
           enter={STEP_TRANSITION_CLASS}

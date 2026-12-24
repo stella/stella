@@ -310,7 +310,7 @@ export const useReaderAnnotations = (
       ),
     rows: () =>
       guestAnnotationRows({
-        authorName: t("legalReader.annotations.guestAuthor"),
+        authorName: t("common.you"),
         store: currentGuestStore(),
         target: targetKey,
       }),
@@ -344,7 +344,7 @@ export const useReaderAnnotations = (
 
   return {
     annotations: guestAnnotationRows({
-      authorName: t("legalReader.annotations.guestAuthor"),
+      authorName: t("common.you"),
       store: guestStore,
       target: targetKey,
     }),

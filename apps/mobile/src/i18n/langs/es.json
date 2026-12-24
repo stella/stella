@@ -127,7 +127,6 @@
     "elsewhereReview": "Revisa los cambios propuestos en el editor de documentos. Luego vuelve aquí y actualiza el chat.",
     "elsewhereSecret": "Este paso necesita una clave. Por seguridad, las claves se añaden en stella en tu ordenador, no en la app.",
     "elsewhereUnreadable": "La aplicación no pudo cargar el siguiente paso. Actualiza el chat o ábrelo en la web para continuar.",
-    "emptyDescription": "Aquí aparecerán las conversaciones nuevas y los hilos recientes.",
     "emptyTitle": "Aún no hay conversaciones",
     "failure": {
       "aiDeadlineExceeded": "La IA no respondió a tiempo. Inténtalo de nuevo en un momento.",
@@ -1252,8 +1251,9 @@
     "continueWithEmail": "Continuar con correo electrónico",
     "continueWithGoogle": "Continuar con Google",
     "continueWithMicrosoft": "Continuar con Microsoft",
-    "continueWithSso": "Inicio de sesión único (SSO)",
+    "continueWithSso": "Continuar con SSO",
     "done": "Listo",
+    "email": "Correo",
     "errors": {
       "address": "Introduce una dirección https, por ejemplo stella.example.com.",
       "denied": "No se aprobó el inicio de sesión.",
@@ -1261,14 +1261,21 @@
       "unreachable": "Ningún servidor stella respondió en esta dirección."
     },
     "options": "Opciones de inicio de sesión",
+    "reason": "Lee y escanea documentos, y pregunta a stella sobre cualquiera de ellos.",
+    "scene": {
+      "matter": "Renovación del arrendamiento de Riverside",
+      "saved": "Guardado en el asunto",
+      "scan": "Contrato firmado",
+      "scanDetail": "Escaneo, 4 páginas"
+    },
     "serverDescription": "La aplicación inicia sesión en stella. Indica otro servidor solo si tu organización tiene uno propio.",
     "serverLabel": "Dirección del servidor",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Servidor",
     "sessionEnded": "Tu sesión ha terminado. Vuelve a iniciar sesión.",
     "submit": "Iniciar sesión",
-    "subtitle": "Documentos, jurisprudencia y revisión bajo control. Con ayuda de la IA.",
     "terms": "Al continuar, aceptas nuestros <terms>Términos de servicio</terms>.",
+    "title": "Tus asuntos, estés donde estés",
     "useStella": "Usar stella"
   },
   "signedFile": {

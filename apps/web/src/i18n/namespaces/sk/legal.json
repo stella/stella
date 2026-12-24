@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Spustiť znova",
-      "skip": "Preskočiť"
+      "replay": "Spustiť znova"
     },
     "checklist": {
       "activeTour": "Najprv dokončite alebo ukončite aktuálneho sprievodcu.",
@@ -1703,7 +1702,6 @@
       "editComment": "Upraviť komentár",
       "editedAt": "Upravené {time}",
       "explainPassagePrompt": "Vysvetli túto pasáž z {citation}:\n\n„{quote}“",
-      "guestAuthor": "Vy",
       "guestLimitReached": "Táto karta môže obsahovať najviac {count, plural, one {# zvýraznenie alebo poznámku} few {# zvýraznenia a poznámky} many {# zvýraznení a poznámok} other {# zvýraznení a poznámok}}. Ak chcete uložiť viac, vytvorte si účet.",
       "guestMigrationComplete": "Zvýraznenia a poznámky boli uložené.",
       "guestMigrationFailed": "Niektoré zvýraznenia a poznámky sa nepodarilo uložiť. Zostanú na tejto karte na ďalší pokus.",

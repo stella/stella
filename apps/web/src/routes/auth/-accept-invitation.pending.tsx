@@ -1,67 +1,26 @@
-import type { ReactNode } from "react";
+import { ButtonFace } from "@stll/ui/control-face";
+import { SetupFooterRow, SetupHeading } from "@stll/ui/setup-frame";
 
-import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
-import {
-  Frame,
-  FrameDescription,
-  FrameHeader,
-  FramePanel,
-  FrameTitle,
-} from "@stll/ui/frame";
-
-import { PendingText } from "@/components/pending-text";
+import { PendingTextBar } from "@/components/pending-text";
+import { SetupPageShell } from "@/components/setup/onboarding-layout.pending";
+import type { SetupPageShellProps } from "@/components/setup/onboarding-layout.pending";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
-type InvitationShellProps = {
-  title: ReactNode;
-  description: ReactNode;
-  guidance?: ReactNode;
-  primaryAction: ReactNode;
-  secondaryAction: ReactNode;
-};
-
-export const InvitationShell = ({
-  title,
-  description,
-  guidance,
-  primaryAction,
-  secondaryAction,
-}: InvitationShellProps) => (
-  <Frame className="w-full max-w-sm">
-    <FrameHeader>
-      <FrameTitle>{title}</FrameTitle>
-      <FrameDescription className="min-h-[2lh]">{description}</FrameDescription>
-    </FrameHeader>
-    <FramePanel className="flex flex-col gap-4">
-      {guidance}
-      <div className="flex flex-col gap-2">
-        {primaryAction}
-        {secondaryAction}
-      </div>
-    </FramePanel>
-  </Frame>
+export const InvitationShell = (props: Omit<SetupPageShellProps, "light">) => (
+  <SetupPageShell {...props} light="organization" />
 );
 
-const InvitationDescriptionPending = () => (
-  <span aria-hidden="true" className="grid">
-    <FaceLabelPending className="w-11/12" />
-    <FaceLabelPending className="w-3/5" />
-  </span>
-);
-
+/** The invitation's answer decides every word, so none is shown before it. */
 export const InvitationPending = framePendingView(() => (
-  <InvitationShell
-    title={<PendingText id="auth.invitation.title" barClassName="w-40" />}
-    description={<InvitationDescriptionPending />}
-    primaryAction={
-      <ButtonFace className="w-full" size="default" variant="default">
-        <PendingText id="common.accept" barClassName="w-11" />
+  <InvitationShell picture={null}>
+    <SetupHeading
+      reason={<PendingTextBar className="w-52" />}
+      title={<PendingTextBar className="w-48" />}
+    />
+    <SetupFooterRow>
+      <ButtonFace size="default" variant="default">
+        <PendingTextBar className="w-11" />
       </ButtonFace>
-    }
-    secondaryAction={
-      <ButtonFace className="w-full" size="default" variant="outline">
-        <PendingText id="common.decline" barClassName="w-12" />
-      </ButtonFace>
-    }
-  />
+    </SetupFooterRow>
+  </InvitationShell>
 ));

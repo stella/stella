@@ -168,6 +168,7 @@
     "deletedCount": "{count, plural, zero {# vienumu dzēsts} one {# vienums dzēsts} other {# vienumi dzēsti}}",
     "deleting": "Notiek dzēšana…",
     "description": "Apraksts",
+    "desktopApp": "Darbvirsmas lietotne",
     "details": "Detaļas",
     "detailsHiddenFeatureUnavailable": "Detalizēta informācija ir paslēpta: funkcija nav iespējota",
     "detailsHiddenUnrecognizedResource": "Reģistrētas izmaiņas resursa veidam, ko šī versija neatpazīst.",
@@ -311,6 +312,7 @@
     "lastUpdated": "Pēdējoreiz atjaunināts",
     "layoutResetAfterProblem": "Pēc kļūmes tika atjaunots noklusējuma izkārtojums.",
     "legalDatabase": "Juridiskā datubāze",
+    "legislation": "Normatīvie akti",
     "letterhead": {
       "description": "Izvēlieties DOCX failu ar galvenēm vai kājenēm, tostarp pirmajai lappusei. Esošie dokumenti nemainīsies.",
       "remove": "Vai noņemt veidlapu turpmākajiem dokumentiem un veidnēm?",
@@ -448,6 +450,7 @@
     "showSecretValue": "Rādīt slepeno vērtību",
     "signOut": "Atslēgties",
     "signingOut": "Notiek izrakstīšanās…",
+    "skip": "Izlaist",
     "skipToContent": "Pāriet uz saturu",
     "somethingWentWrong": "Kaut kas nogāja greizi. Mēģiniet vēlreiz vai, ja tas atkārtojas, pārlādējiet lapu.",
     "sort": "Kārtot",
@@ -503,6 +506,7 @@
     "whenToUse": "Kad izmantot",
     "workflow": "Darbplūsma",
     "workflows": "Darbplūsmas",
+    "you": "Jūs",
     "zoomIn": "Tuvināt",
     "zoomOut": "Tālināt"
   },
@@ -734,8 +738,6 @@
   "feedback": {
     "area": "Joma",
     "areas": {
-      "desktop": "Darbvirsmas lietotne",
-      "legislation": "Normatīvie akti",
       "mcpCli": "MCP un CLI",
       "other": "Kaut kas cits",
       "webApp": "Tīmekļa lietotne"

@@ -216,7 +216,6 @@
       "endpointDescription": "Kasuta Azure OpenAI või Azure Foundry /openai/v1 endpointi. stella salvestab normaliseeritud endpointi.",
       "googleApiNotEnabled": "Lubage Generative Language API selles Google Cloudi projektis, millele võti kuulub, ja proovige uuesti.",
       "googleKeyRestricted": "Kontrollige Google Cloudis selle võtme API-, IP-aadressi- ja viitavate veebisaitide piiranguid. Lubage vajalik API ja oma serveri päringud ning proovige uuesti.",
-      "keepSavedKey": "Hoia salvestatud võti alles",
       "keyFormatHint": "Selle võtme vorming on teenusepakkuja {provider} puhul ebatavaline. Salvestage võti, et seda teenusepakkujaga kontrollida.",
       "keyNeed": {
         "builtIn": "Valikuline. Oma võtmeta kasutab selle organisatsiooni tehisintellekt stella pakutavaid mudeleid.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Vali iga AI-kategooria jaoks teenusepakkuja ja üks pakutud multimodaalne mudel.",
       "modelsPanel": "Režiimid",
       "newApiKey": "Uus API võti",
-      "newApiKeyDescription": "See asendab salvestatud võtme muudatuste salvestamisel.",
       "noModelResults": "Sobivaid pakutud mudeleid ei leitud",
       "noProviders": "Teenusepakkujate võtmeid pole veel lisatud.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Eemalda teenusepakkuja",
       "removeProviderConfirm": "Kas eemaldada {provider} ja salvestatud autentimisandmed?",
       "replaceKey": "Asenda võti",
-      "requireProvider": "Jätke vähemalt üks teenusepakkuja seadistatuks.",
       "resolveErrorsBeforeSaving": "Parandage enne salvestamist esile tõstetud seadistusvead.",
       "roleUnavailable": "{provider} ei toeta seda rolli.",
       "roles": {

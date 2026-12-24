@@ -168,6 +168,7 @@
     "deletedCount": "{count, plural, one {# item excluído} many {# itens excluídos} other {# itens excluídos}}",
     "deleting": "Excluindo…",
     "description": "Descrição",
+    "desktopApp": "Aplicativo de desktop",
     "details": "Detalhes",
     "detailsHiddenFeatureUnavailable": "Detalhes ocultos: recurso não ativado",
     "detailsHiddenUnrecognizedResource": "Foram registradas alterações em um tipo de recurso que esta versão não reconhece.",
@@ -311,6 +312,7 @@
     "lastUpdated": "Última atualização",
     "layoutResetAfterProblem": "O layout foi redefinido após um problema.",
     "legalDatabase": "Base de dados jurídica",
+    "legislation": "Legislação",
     "letterhead": {
       "description": "Escolha um arquivo DOCX com cabeçalhos ou rodapés, incluindo os da primeira página. Os documentos existentes não serão alterados.",
       "remove": "Remover o papel timbrado dos próximos documentos e modelos?",
@@ -448,6 +450,7 @@
     "showSecretValue": "Mostrar valor secreto",
     "signOut": "Sair",
     "signingOut": "Saindo da conta…",
+    "skip": "Pular",
     "skipToContent": "Pular para o conteúdo",
     "somethingWentWrong": "Algo deu errado. Tente novamente ou recarregue a página se isso continuar acontecendo.",
     "sort": "Classificar",
@@ -503,6 +506,7 @@
     "whenToUse": "Quando usar",
     "workflow": "Fluxo de trabalho",
     "workflows": "Fluxos de trabalho",
+    "you": "Você",
     "zoomIn": "Ampliar",
     "zoomOut": "Diminuir zoom"
   },
@@ -734,8 +738,6 @@
   "feedback": {
     "area": "Área",
     "areas": {
-      "desktop": "Aplicativo de desktop",
-      "legislation": "Legislação",
       "mcpCli": "MCP e CLI",
       "other": "Outra coisa",
       "webApp": "Aplicativo web"

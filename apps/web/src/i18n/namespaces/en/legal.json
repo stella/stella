@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Start again",
-      "skip": "Skip"
+      "replay": "Start again"
     },
     "checklist": {
       "activeTour": "Finish or exit the current guide first.",
@@ -1703,7 +1702,6 @@
       "editComment": "Edit comment",
       "editedAt": "Edited {time}",
       "explainPassagePrompt": "Explain this passage of {citation}:\n\n“{quote}”",
-      "guestAuthor": "You",
       "guestLimitReached": "This tab can hold up to {count, plural, one {# highlight or note} other {# highlights and notes}}. Create an account to save more.",
       "guestMigrationComplete": "Highlights and notes saved.",
       "guestMigrationFailed": "Some highlights and notes could not be saved. They will stay in this tab for another attempt.",

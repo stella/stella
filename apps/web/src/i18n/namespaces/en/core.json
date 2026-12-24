@@ -168,6 +168,7 @@
     "deletedCount": "{count, plural, one {# item} other {# items}} deleted",
     "deleting": "Deleting…",
     "description": "Description",
+    "desktopApp": "Desktop app",
     "details": "Details",
     "detailsHiddenFeatureUnavailable": "Details hidden: feature not enabled",
     "detailsHiddenUnrecognizedResource": "Changes recorded for a resource type this version does not recognize.",
@@ -311,6 +312,7 @@
     "lastUpdated": "Last updated",
     "layoutResetAfterProblem": "The layout was reset after a problem.",
     "legalDatabase": "Legal database",
+    "legislation": "Legislation",
     "letterhead": {
       "description": "Choose a DOCX file with headers or footers, including any for the first page. Existing documents stay unchanged.",
       "remove": "Remove the letterhead for future documents and templates?",
@@ -448,6 +450,7 @@
     "showSecretValue": "Show secret value",
     "signOut": "Sign out",
     "signingOut": "Signing out…",
+    "skip": "Skip",
     "skipToContent": "Skip to content",
     "somethingWentWrong": "Something went wrong. Try again, or reload the page if it keeps happening.",
     "sort": "Sort",
@@ -503,6 +506,7 @@
     "whenToUse": "When to use",
     "workflow": "Workflow",
     "workflows": "Workflows",
+    "you": "You",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out"
   },
@@ -734,8 +738,6 @@
   "feedback": {
     "area": "Area",
     "areas": {
-      "desktop": "Desktop app",
-      "legislation": "Legislation",
       "mcpCli": "MCP and CLI",
       "other": "Something else",
       "webApp": "Web app"

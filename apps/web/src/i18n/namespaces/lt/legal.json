@@ -521,8 +521,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Pradėti iš naujo",
-      "skip": "Praleisti"
+      "replay": "Pradėti iš naujo"
     },
     "checklist": {
       "activeTour": "Pirmiausia užbaikite dabartinį vadovą arba iš jo išeikite.",
@@ -1703,7 +1702,6 @@
       "editComment": "Redaguoti komentarą",
       "editedAt": "Redaguota {time}",
       "explainPassagePrompt": "Paaiškink šią {citation} ištrauką:\n\n„{quote}“",
-      "guestAuthor": "Jūs",
       "guestLimitReached": "Šiame skirtuke galima laikyti iki {count, plural, one {# paryškinimo ar pastabos} few {# paryškinimų ir pastabų} many {# paryškinimo ir pastabos} other {# paryškinimų ir pastabų}}. Norėdami išsaugoti daugiau, sukurkite paskyrą.",
       "guestMigrationComplete": "Paryškinimai ir pastabos išsaugoti.",
       "guestMigrationFailed": "Kai kurių paryškinimų ir pastabų nepavyko išsaugoti. Jie liks šiame skirtuke kitam bandymui.",

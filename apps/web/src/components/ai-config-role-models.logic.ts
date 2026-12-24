@@ -64,6 +64,17 @@ export const ORGANIZATION_PROVIDER_KEYS = [
 ] as const;
 
 /**
+ * The providers one row can hold: a pasted key, or an OpenAI-compatible
+ * server with its base URL and models beside it. An Azure AI Foundry row
+ * needs its deployment families, which the organization's AI settings page
+ * edits; a stored Azure row still shows under its own name.
+ */
+export const KEY_ROW_PROVIDER_KEYS = [
+  ...PROVIDER_KEYS,
+  "openai_compatible",
+] as const satisfies readonly ProviderValue[];
+
+/**
  * How a provider is named: by its brand, which no locale translates, or by a
  * message for a provider named by what it is.
  */
@@ -140,13 +151,6 @@ type RegionValue = Extract<
   { configured: true }
 >["providers"][number]["region"];
 export type RoleValue = (typeof ROLE_KEYS)[number];
-
-export type ProviderValidationStatus = "checking" | "valid" | "invalid";
-
-export type ProviderPreview = {
-  provider: ProviderValue;
-  status: ProviderValidationStatus;
-};
 
 type ProviderCredentialFields = {
   apiKey: string;

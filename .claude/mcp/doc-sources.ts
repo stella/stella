@@ -574,14 +574,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "cobe",
-    explanation:
-      "https://raw.githubusercontent.com/shuding/cobe/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "diff",
     explanation:
       "https://raw.githubusercontent.com/kpdecker/jsdiff/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
