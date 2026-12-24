@@ -10,7 +10,10 @@ import {
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
-import { createCaseLawReadBrake } from "@/api/lib/case-law/read-brake";
+import {
+  caseLawReadKindOf,
+  createCaseLawReadBrake,
+} from "@/api/lib/case-law/read-brake";
 import { zstdCompress } from "@/api/lib/compression";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
@@ -63,7 +66,8 @@ test("a run waits out a hold of more than a minute and then reads the payload", 
     maintenanceLane,
     "openCaseLawReadOnlySession",
   ).mockImplementation(async (options) => {
-    if (options.reads === "self-governed") {
+    const kind = caseLawReadKindOf(options.reads);
+    if (kind === "self-governed") {
       return expect.unreachable();
     }
     return await openSession({
@@ -73,12 +77,12 @@ test("a run waits out a hold of more than a minute and then reads the payload", 
         ingestionDb: scopedDb,
       },
       brake: createCaseLawReadBrake({
-        reads: options.reads,
+        reads: kind,
         config: defaultConfig,
         clock: () => now,
         readVerdict: async () => {
-          const kind: VerdictKind = now < HELD_MS ? "stop" : "normal";
-          return await Promise.resolve({ kind, signals: [] });
+          const verdict: VerdictKind = now < HELD_MS ? "stop" : "normal";
+          return await Promise.resolve({ kind: verdict, signals: [] });
         },
         sleep: async (milliseconds) => {
           now += milliseconds;
@@ -97,6 +101,7 @@ test("a run waits out a hold of more than a minute and then reads the payload", 
       pack.bytes,
     );
     const read = createStoredRawCliReader(readAdmittedCaseLawPayload, {
+      reads: { listedFor: "src/scripts/replay-case-law-source.ts" },
       scheduleTimeout: () => {
         deadlinesStartedAt.push(now);
         return () => undefined;
@@ -115,7 +120,7 @@ test("a run waits out a hold of more than a minute and then reads the payload", 
 
 test("a dry run reads as a walk, and a session that did not open is opened again", async () => {
   const failure = new TypeError("the session did not open");
-  const opened: string[] = [];
+  const opened: unknown[] = [];
   const session = spyOn(
     maintenanceLane,
     "openCaseLawReadOnlySession",
@@ -137,7 +142,10 @@ test("a dry run reads as a walk, and a session that did not open is opened again
     sha256: "a".repeat(64),
   });
   try {
-    for (const reads of ["write-paced", "paged"] as const) {
+    for (const reads of [
+      { listedFor: "src/scripts/replay-case-law-source.ts" },
+      "paged",
+    ] as const) {
       opened.length = 0;
       const read = createStoredRawCliReader(readAdmittedCaseLawPayload, {
         reads,

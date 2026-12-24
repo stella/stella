@@ -51,7 +51,9 @@ await runScriptWithErrorOutput(async () => {
     panic(USAGE);
   }
   const { rootDb } = dryRun
-    ? await openCaseLawReadOnlySession({ reads: "whole-table" })
+    ? await openCaseLawReadOnlySession({
+        reads: { listedFor: "src/scripts/link-republished-decisions.ts" },
+      })
     : await enterCaseLawMaintenanceLane();
 
   // The page's one transaction: the graph is admitted in it before the

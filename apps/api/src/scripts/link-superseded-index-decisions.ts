@@ -112,11 +112,13 @@ await runScriptWithErrorOutput(async () => {
     // The read-only handle leaves pooled connections open.
     process.exit(0);
   }
-  const stop = openScriptStop();
+  using stop = openScriptStop();
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   const config = schedulerBackfillConfig();
   // The plan's session waits for the load itself; the verdict must not.
-  const verdicts = await openCaseLawReadOnlySession({ reads: "self-governed" });
+  const verdicts = await openCaseLawReadOnlySession({
+    reads: { listedFor: "src/scripts/link-superseded-index-decisions.ts" },
+  });
   const readVerdict = createDatabaseLoadVerdictReader({
     db: { transaction: async (work) => await verdicts.ingestionDb(work) },
     tableName: "case_law_decisions",

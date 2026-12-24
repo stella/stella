@@ -179,7 +179,7 @@ const RUN_MARK_LOCK_TIMEOUT_MS = 5000;
 const LANE_WAIT_MS = 10 * 60_000;
 
 await runScriptWithErrorOutput(async () => {
-  const stop = openScriptStop();
+  using stop = openScriptStop();
   const { url, ebs } = resolveMaintenanceDatabase();
   // A load marks its run for the whole process, so no index rebuild starts
   // beside it; the session stays open until the process exits, which
@@ -197,7 +197,9 @@ await runScriptWithErrorOutput(async () => {
       "An index rebuild is running, so the load did not start. Run the part again once db:drain-pending-online --maintenance-unit=space-reclaim has stopped.",
     );
   }
-  const reads = await openCaseLawReadOnlySession({ reads: "self-governed" });
+  const reads = await openCaseLawReadOnlySession({
+    reads: { listedFor: "src/scripts/load-bulk-case-law-part.ts" },
+  });
   const s3 = s3BulkPartObjects({
     bucket,
     extractPrefix,
