@@ -45,6 +45,7 @@ import {
 } from "@/api/lib/chat/prompt-parts";
 import type { PromptPart } from "@/api/lib/chat/prompt-parts";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
+import { headOf } from "@/api/lib/chat/text-head";
 import { sanitizeForPrompt, untrustedText } from "@/api/lib/prompt-safety";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
@@ -875,9 +876,7 @@ const buildActivitySnapshotChunk = ({
 });
 
 const clipAnswer = (text: string): string =>
-  text.length > CHAT_CONSULT_MAX_ANSWER_CHARS
-    ? text.slice(0, CHAT_CONSULT_MAX_ANSWER_CHARS)
-    : text;
+  headOf(text, CHAT_CONSULT_MAX_ANSWER_CHARS);
 
 const classifySubagentFailureCode = ({
   result,

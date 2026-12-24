@@ -376,6 +376,36 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
 });
 
 describe("runConsultWorkers", () => {
+  test("ends a long answer before a character that would not fit whole", async () => {
+    const fitting = "a".repeat(CHAT_CONSULT_MAX_ANSWER_CHARS - 1);
+    const gen = runConsultWorkers({
+      plan: makePlan(),
+      runId: "run-long-answer",
+      history: SAMPLE_HISTORY,
+      abortSignal: new AbortController().signal,
+      executeWorker: async () => ({
+        outcome: "completed",
+        transcript: [],
+        // Two UTF-16 units, the second one past the limit.
+        text: `${fitting}\u{20BB7} and more`,
+        usage: undefined,
+      }),
+    });
+
+    let next = await gen.next();
+    while (!next.done) {
+      next = await gen.next();
+    }
+
+    expect(
+      next.value.snapshot.workers.map((worker) =>
+        worker.status === CHAT_CONSULT_WORKER_STATUS.done
+          ? worker.answer === fitting
+          : worker.status,
+      ),
+    ).toEqual([true, true]);
+  });
+
   test("streams progressive snapshots and synthesizes on partial failure", async () => {
     const chunks: PublicStreamChunk[] = [];
     const gen = runConsultWorkers({

@@ -1,10 +1,11 @@
 import { EventType } from "@tanstack/ai";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import {
   CHAT_CONSULT_ERROR_CODE,
+  CHAT_CONSULT_MAX_ANSWER_CHARS,
   CHAT_CONSULT_STATUS,
   CHAT_CONSULT_WORKER_STATUS,
   parseChatConsultActivityContent,
@@ -348,6 +349,61 @@ describe("local-only multi-model consult", () => {
             CHAT_CONSULT_STATUS.completed,
       ),
     ).toBe(true);
+  });
+
+  test("ends a long local answer before a character that would not fit whole", async () => {
+    const fitting = "a".repeat(CHAT_CONSULT_MAX_ANSWER_CHARS - 1);
+    // Two UTF-16 units, the second one past the limit.
+    const answer = `${fitting}\u{20BB7} and more`;
+    const localDeps = makeLocalDeps({
+      harnesses: ["claude-code", "codex"],
+      answersByHarness: { "claude-code": answer, codex: answer },
+    });
+    const plan = await resolveChatConsultPlan({
+      consult: {
+        workers: [
+          {
+            kind: "local",
+            harness: "claude-code",
+            modelId: "claude-sonnet-4-6",
+          },
+          { kind: "local", harness: "codex", modelId: "gpt-5.4" },
+        ],
+      },
+      isLocalRunRequested: false,
+      thirdPartyBoundary: RAW_BOUNDARY,
+      admission: testModelAdmission(ORG_ID),
+      cloud: undefined,
+      modelTier: MANAGED_MODEL_TIER.standard,
+      organizationId: ORG_ID,
+      safeDb: passthroughSafeDb,
+      localAgentsEnabled: true,
+      readDesktopAIActionPolicy: async () => Result.ok("on"),
+    });
+    if (Result.isError(plan)) {
+      panic(plan.error.message);
+    }
+
+    const gen = runConsultWorkers({
+      plan: plan.value,
+      runId: "local-long-answer",
+      history: SAMPLE_HISTORY,
+      abortSignal: new AbortController().signal,
+      executeWorker: async () => panic("Unexpected cloud call"),
+      localDeps,
+    });
+    let step = await gen.next();
+    while (!step.done) {
+      step = await gen.next();
+    }
+
+    expect(
+      step.value.snapshot.workers.map((worker) =>
+        worker.status === CHAT_CONSULT_WORKER_STATUS.done
+          ? worker.answer === fitting
+          : worker.status,
+      ),
+    ).toEqual([true, true]);
   });
 
   test("refuses image attachments explicitly on local consult without silently dropping", async () => {
