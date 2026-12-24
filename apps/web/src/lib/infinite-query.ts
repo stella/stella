@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 /**
  * Seeds for a cursor-based `initialPageParam` in `infiniteQueryOptions`.
  *
@@ -28,17 +30,28 @@ type IterateCursorPagesOptions<TCursor, TPage> = {
   getNextCursor: (page: TPage) => TCursor | null;
 };
 
-/** Each successor is fetched only when the consumer asks for another page. */
+/**
+ * Each successor is fetched only when the consumer asks for another page.
+ *
+ * Only `null` ends a walk. A response without a cursor, or with one already
+ * read, fails it: continuing would read the same pages forever, and stopping
+ * would pass a partial list off as a whole one.
+ */
 export async function* iterateCursorPages<TCursor, TPage>({
   initialCursor,
   getPage,
   getNextCursor,
 }: IterateCursorPagesOptions<TCursor, TPage>): AsyncGenerator<TPage> {
+  const read = new Set<TCursor>();
   let cursor: TCursor | null = initialCursor;
   while (cursor !== null) {
+    read.add(cursor);
     const page = await getPage(cursor);
     yield page;
     cursor = getNextCursor(page);
+    if (cursor === undefined || (cursor !== null && read.has(cursor))) {
+      panic("Cursor page did not advance");
+    }
   }
 }
 
