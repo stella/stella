@@ -3,11 +3,12 @@
  *
  * A section whose content can be long is a fitted part: it renders itself for
  * the room it is given, in whole units, and says in its own words what it
- * leaves out. Text that must be whole is a plain string.
+ * leaves out. Text that must be whole is a plain string, inside a section
+ * whose least length is stated (`PROMPT_SECTION_LEAST_CHARS`).
  */
 export type PromptPart = string | FittedPromptPart;
 
-type FittedPromptPart = {
+export type FittedPromptPart = {
   type: "fitted";
   /** At most `maxChars` long, or what the section is without its content. */
   fit: (maxChars: number) => string;

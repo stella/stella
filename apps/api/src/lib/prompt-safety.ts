@@ -335,10 +335,12 @@ export const promptJson = (value: unknown): string =>
  * An untrusted name in double quotes, for a sentence that shows it in them.
  * Written as a JSON string, so a double quote or a backslash in the name is
  * escaped and cannot close it. The quotation marks of other conventions
- * (`„…“`, `«…»`) do not close a double quote and stay as they are.
+ * (`„…“`, `«…»`) do not close a double quote and stay as they are. The quoted
+ * name has at most twice `maxLength` characters and its two quotes: half of a
+ * surrogate pair, which JSON writes in six, becomes a replacement character.
  */
 export const quotedPromptName = (options: SanitizePromptLineOptions): string =>
-  promptJson(sanitizePromptLine(options));
+  promptJson(sanitizePromptLine(options).toWellFormed());
 
 /**
  * Untrusted text with everything stripped that could act on the prompt around

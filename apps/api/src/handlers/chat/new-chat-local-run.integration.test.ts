@@ -46,6 +46,7 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import { fitChatUntrustedPrompt } from "@/api/handlers/chat/chat-prompt";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
+import { fixedPromptSection } from "@/api/handlers/chat/prompt-sections";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import {
   rollbackUnpersistedChatSideEffects,
@@ -804,8 +805,14 @@ const sendThroughStream = async (
           : fitChatUntrustedPrompt({
               maxChars: Number.POSITIVE_INFINITY,
               parts: [
-                props.systemUntrusted.trimStart(),
-                `The matter with id ${alsoNamed}.`,
+                fixedPromptSection(
+                  "requestedSkills",
+                  props.systemUntrusted.trimStart(),
+                ),
+                fixedPromptSection(
+                  "matterScope",
+                  `The matter with id ${alsoNamed}.`,
+                ),
               ],
               safeLayers: props.systemSafe,
             });

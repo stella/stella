@@ -370,9 +370,26 @@ describe("a quoted name", () => {
         expect(quoted).toMatch(/^"(?:[^"\\]|\\.)*"$/u);
         expect(quoted).not.toMatch(LINE_BREAK);
         expect(JSON.parse(quoted)).toBe(
-          sanitizePromptLine({ maxLength, text }),
+          sanitizePromptLine({ maxLength, text }).toWellFormed(),
         );
       }),
+    );
+  });
+
+  test("is at most twice its room, in its two quotes", () => {
+    assertProperty(
+      "a quoted prompt name has a known greatest length",
+      fc.property(
+        fc.array(fc.constantFrom('"', "\\", "\ud83d", "\ude00", "\u2028", "a")),
+        fc.nat({ max: 20 }),
+        (characters, maxLength) => {
+          const quoted = quotedPromptName({
+            maxLength,
+            text: characters.join(""),
+          });
+          expect(quoted.length).toBeLessThanOrEqual(2 * maxLength + 2);
+        },
+      ),
     );
   });
 });

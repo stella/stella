@@ -208,6 +208,8 @@ import {
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
+import { promptSection } from "@/api/handlers/chat/prompt-sections";
+import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
   chatSkillUseOperationKey,
@@ -375,8 +377,6 @@ import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credenti
 import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
-import { fittedPart } from "@/api/lib/chat/prompt-parts";
-import type { PromptPart } from "@/api/lib/chat/prompt-parts";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   CHAT_REF_INPUT_STATE,
@@ -2607,7 +2607,7 @@ type AssembleTurnSystemPromptOptions = {
   /** Offered only when the turn registers `connect_connector`. */
   connectableConnectors: ConnectableMcpConnectorCatalog | undefined;
   reader: SystemPromptReader;
-  requestedSkillsPrompt: PromptPart;
+  requestedSkillsPrompt: PromptSection;
   sendMode: ChatSendMode;
 };
 
@@ -2635,10 +2635,15 @@ const assembleTurnSystemPrompt = ({
       maxChars: systemPromptMaxChars(reader),
       parts: [
         ...chatContext.systemUntrusted,
-        fittedPart((maxChars) =>
+        promptSection("connectors", (maxChars) =>
           buildExternalMcpSystemHint(externalMcpConnectors, maxChars),
         ),
-        buildConnectableMcpConnectorsSystemHint(connectableConnectors),
+        promptSection("connectableConnectors", (maxChars) =>
+          buildConnectableMcpConnectorsSystemHint(
+            connectableConnectors,
+            maxChars,
+          ),
+        ),
         requestedSkillsPrompt,
       ],
       safeLayers: systemSafe,
@@ -3851,6 +3856,10 @@ export const createSendMessage = (
           return Result.err(promptTargetResult.error);
         }
         const promptTarget = promptTargetResult.value;
+        const promptReader = systemPromptReaderOf({
+          consult: body.consult,
+          runsOnComputer: promptTarget.type === "local_run",
+        });
         const chatContextResult = await prepareChatContext({
           caseLawDb: dependencies.caseLawDb,
           legislationDb: dependencies.legislationDb,
@@ -3859,6 +3868,7 @@ export const createSendMessage = (
             hasLocalConsultTargets(body.consult) &&
             body.sendMode !== CHAT_SEND_MODE.anonymized,
           promptTarget,
+          promptReader,
           recordAuditEvent,
           featureAccessSnapshot,
           activeDecision: body.activeDecision,
@@ -4112,10 +4122,7 @@ export const createSendMessage = (
             sourceScopes,
             externalConnectors,
           ),
-          reader: systemPromptReaderOf({
-            consult: body.consult,
-            runsOnComputer: promptTarget.type === "local_run",
-          }),
+          reader: promptReader,
           requestedSkillsPrompt: promptSources.value.requestedSkills.section,
           sendMode: body.sendMode,
         });
@@ -4535,6 +4542,7 @@ type PrepareChatContextProps = {
   copiesFilesToComputer: boolean;
   readsLocalConsultAttachments?: boolean;
   promptTarget: ChatPromptTarget;
+  promptReader: SystemPromptReader;
   recordAuditEvent: AuditRecorder;
   featureAccessSnapshot: FeatureAccessSnapshot;
   activeDecision: IncomingActiveDecision | undefined;
@@ -4638,6 +4646,7 @@ const prepareChatContext = async ({
   copiesFilesToComputer,
   readsLocalConsultAttachments = false,
   promptTarget,
+  promptReader,
   recordAuditEvent,
   featureAccessSnapshot,
   activeDecision,
@@ -4741,6 +4750,7 @@ const prepareChatContext = async ({
           promptTarget.type === "local_run"
             ? { ...promptTarget, openFile }
             : promptTarget,
+        reader: promptReader,
         browserExtension,
         userContext,
         userId,

@@ -446,11 +446,16 @@ test("a first passage longer than the room is cut between characters", async () 
     panic("Open fixture missing");
   // One code unit first, so that a cut at an even place falls inside a pair.
   const text = `§${"😀".repeat(9000)}`;
-  const [, paragraph] = NUMBERED_AST.blocks;
   await setDecisionAst(open.decisionId, {
     ...NUMBERED_AST,
     blocks: [
-      { ...paragraph, inlines: [{ type: "text", text }], plainText: text },
+      {
+        id: "p-3",
+        anchorId: "p-3",
+        type: "paragraph",
+        inlines: [{ type: "text", text }],
+        plainText: text,
+      },
     ],
   });
   const { parts } = (

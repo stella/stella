@@ -8,6 +8,11 @@ import {
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
+import {
+  fixedPromptSection,
+  promptSection,
+} from "@/api/handlers/chat/prompt-sections";
+import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   fitPromptParts,
@@ -122,33 +127,73 @@ export const buildLocalRunWorkspaceSections = ({
   tools,
   workspaceId,
   workspaceName,
-}: LocalRunWorkspaceOptions): string[] => {
+}: LocalRunWorkspaceOptions): PromptSection[] => {
   const connected = `Connected to matter ${quotedPromptName({
     maxLength: 200,
     text: workspaceName,
   })} (matter id: ${workspaceId}, ${entityCount.toLocaleString()} entities). Default any matter-scoped reads to this matter unless the user asks otherwise. Its documents are NOT pre-listed: find them with stella's tools when needed.`;
   const readDocument = servedTool(tools, "read_document");
   if (extractedProperties.length === 0 || readDocument === null) {
-    return [connected];
+    return [fixedPromptSection("connectedMatter", connected)];
   }
-  const propertyList = extractedProperties
-    .map(
-      ({ name, valueType }) =>
-        `${quotedPromptName({ maxLength: 120, text: name })} (${valueType})`,
-    )
-    .join(", ");
   const listProperties = servedTool(tools, "list_properties");
-  const unlisted = moreExtractedProperties
-    ? ` These are the first ${String(extractedProperties.length)}; the matter has more. Before you conclude that no property covers a question, ${
+  return [
+    fixedPromptSection("connectedMatter", connected),
+    extractedPropertiesSection({
+      howToList:
         listProperties === null
           ? "say that you know only these"
-          : `list them all with ${listProperties} (paginated)`
-      }.`
-    : "";
-  return [
-    connected,
-    `Extracted properties on this matter (its tabular-review columns): ${propertyList}.${unlisted} EXTRACTED DATA FIRST: when the question is answerable from an extracted property (clause presence, parties, dates, amounts, statuses), read the documents' property values with ${readDocument} instead of searching document content; the extracted values are the human-reviewed source of truth. Use content search only when no extracted property covers the question.`,
+          : `list them all with ${listProperties} (paginated)`,
+      moreExist: moreExtractedProperties,
+      properties: extractedProperties.map(({ name, valueType }) => ({
+        details: valueType,
+        name,
+      })),
+      rule: `EXTRACTED DATA FIRST: when the question is answerable from an extracted property (clause presence, parties, dates, amounts, statuses), read the documents' property values with ${readDocument} instead of searching document content; the extracted values are the human-reviewed source of truth. Use content search only when no extracted property covers the question.`,
+    }),
   ];
+};
+
+type ExtractedPropertiesOptions = {
+  /** How the reader learns the properties that are not listed here. */
+  howToList: string;
+  /** The matter has properties beyond `properties`. */
+  moreExist: boolean;
+  properties: readonly { details: string; name: string }[];
+  /** When to read property values, in the reader's own tools. */
+  rule: string;
+};
+
+/** The matter's extracted properties by name, as many as fit. */
+export const extractedPropertiesSection = ({
+  howToList,
+  moreExist,
+  properties,
+  rule,
+}: ExtractedPropertiesOptions): PromptSection => {
+  const names = properties.map(
+    ({ details, name }) =>
+      `${quotedPromptName({ maxLength: 120, text: name })} (${details})`,
+  );
+  const listed = (shown: number): string => {
+    const missing = `Before you conclude that no property covers a question, ${howToList}.`;
+    if (shown === 0) {
+      return `the matter has some, and their names did not fit here. ${missing}`;
+    }
+    return `${names.slice(0, shown).join(", ")}.${
+      moreExist || shown < names.length
+        ? ` These are the first ${String(shown)}; the matter has more. ${missing}`
+        : ""
+    }`;
+  };
+  return promptSection("matterProperties", (maxChars) =>
+    fitUnits({
+      maxChars,
+      render: (shown) =>
+        `Extracted properties on this matter (its tabular-review columns): ${listed(shown)} ${rule}`,
+      size: names.length,
+    }),
+  );
 };
 
 /** The text of an open DOCX as the editor held it when the message was sent. */
@@ -220,6 +265,49 @@ const openTextPart = ({
       size: blocks.length,
     }),
   );
+
+type DocumentToReadOptions = {
+  /** The citation sections of an open e-mail or Office file. */
+  citationParts?: readonly PromptPart[] | undefined;
+  /** What is open, and what the reader does with it. */
+  intro: string;
+  maxChars: number;
+  noun: string;
+  /** Null when no editor sent its text. */
+  openText: LocalRunOpenText | null;
+};
+
+/**
+ * An open document for a reader on the computer that has the prompt and no
+ * tool, as a consult's synthesizer: as much of the text as fits, without the
+ * rules of tools it cannot call.
+ */
+export const buildDocumentToRead = ({
+  citationParts = [],
+  intro,
+  maxChars,
+  noun,
+  openText,
+}: DocumentToReadOptions): string =>
+  fitPromptParts({
+    maxChars,
+    parts: [
+      intro,
+      `CHANGING IT: ${NO_EDITING_TOOL} ${WORDING_IN_ANSWER}`,
+      ...citationParts,
+      openText === null
+        ? `The text of the ${noun} is not in this prompt: say so when it could matter, and ask the user for the part they mean.`
+        : openTextPart({
+            heading: "OPEN DOCUMENT TEXT",
+            listLabel: "Open document blocks",
+            noun,
+            rest: unseenRest(noun),
+            rules: [CITE_OPEN_DOCUMENT],
+            text: openText,
+          }),
+    ],
+    separator: "\n",
+  });
 
 const CITE_OPEN_DOCUMENT =
   "CITE THE OPEN DOCUMENT: When you quote or refer to a paragraph of it, wrap a short meaningful phrase in a Markdown link whose href is `#folio:<blockId>`, copying the blockId verbatim from the list. Never invent one, never show the href as the link text, and cite only the few paragraphs a user would want to verify.";
@@ -397,6 +485,9 @@ export const buildLocalRunActiveDraftPrompt = ({
     separator: "\n",
   });
 
+export const TEMPLATE_MARKERS_RULE =
+  "TEMPLATE MARKERS: `{{field.path}}` placeholders, `{% if ... %}` / `{% for item in ... %}` ... `{% endif %}` / `{% endfor %}` blocks, and `{{ clause('...') }}` slots are template directives. Keep them intact unless the user explicitly asks to change them.";
+
 type LocalRunActiveTemplateOptions = {
   fileName: string;
   maxChars: number;
@@ -416,7 +507,7 @@ export const buildLocalRunActiveTemplatePrompt = ({
           ? "Its text did not come with this message: when you need it, ask the user to paste the part they mean."
           : "OPEN TEMPLATE TEXT below is what you see of it."
       } Plain questions about the template get a normal text answer.`,
-      "TEMPLATE MARKERS: `{{field.path}}` placeholders, `{% if ... %}` / `{% for item in ... %}` ... `{% endif %}` / `{% endfor %}` blocks, and `{{ clause('...') }}` slots are template directives. Keep them intact unless the user explicitly asks to change them.",
+      TEMPLATE_MARKERS_RULE,
       `CHANGING THE OPEN TEMPLATE: ${NO_EDITING_TOOL} ${WORDING_IN_ANSWER}`,
       "FIELD SUGGESTIONS: When the user asks which literal values should become fillable fields, list each one as the exact literal text and the `{{fieldPath}}` marker to replace it with (e.g. `{{company.name}}`). Reuse the same fieldPath for every occurrence of the same value.",
       openText === null
