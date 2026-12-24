@@ -101,7 +101,7 @@ const flatOptions = (schema: Schema): Schema[] =>
         .flatMap((option) => (isUnion(option) ? flatOptions(option) : [option]))
     : panic("A union without options");
 
-const areDistinct = (labels: readonly (string | null)[]): boolean =>
+const areDistinct = (labels: (string | null)[]): labels is string[] =>
   !labels.includes(null) && new Set(labels).size === labels.length;
 
 /**
