@@ -42,6 +42,7 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 
+import { LeaveConfirmDialog } from "@/features/knowledge/leave-confirm-dialog";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { TemplateRecipeDefinition } from "@/lib/api-contract";
@@ -277,6 +278,10 @@ type MarkerProjectionResult =
   | { status: "noEditor" }
   | { status: "writeFailed" };
 
+/** The template an address of the library opens. */
+const openTemplateOf = (search: object) =>
+  "template" in search ? search.template : undefined;
+
 /**
  * Template Studio page: the document (Folio) fills the surface, with a slim
  * action bar above it. The whole-template / per-field settings live in a single
@@ -455,7 +460,16 @@ const TemplateStudioSurface = ({
   }, [showDirectives]);
 
   const isDirty = useTemplateStudioState((s) => s.isDirty);
-  useUnsavedWork({ surface: "template-studio", guard: "unload", isDirty });
+  const leaveBlocker = useUnsavedWork({
+    surface: "template-studio",
+    guard: "confirm-navigation",
+    leavesWork: ({ current, next }) =>
+      current.pathname !== next.pathname ||
+      openTemplateOf(current.search) !== openTemplateOf(next.search),
+    isDirty,
+    // The editor tells of a change a moment after it is made.
+    isDirtyNow: () => hasUnsavedEditorChanges(editorRef.current),
+  });
 
   // Folio defers creating the ProseMirror view until first interaction, so
   // onEditorViewReady never fires and the selection->inspector binding can't
@@ -1103,6 +1117,11 @@ const TemplateStudioSurface = ({
       if (!save.isCurrent()) {
         return false;
       }
+      // The editor calls its changes saved once it has written the bytes; the
+      // template stays unsaved until the server has stored them.
+      if (hasUnsavedEditorChanges(editor)) {
+        studio.getState().markDirty();
+      }
       const bytes = await editor.save();
       if (!bytes) {
         notifyUserProblem("template-save", t("templates.saveFailed"));
@@ -1183,7 +1202,10 @@ const TemplateStudioSurface = ({
   // dialog never appears in the Studio; with nothing to save it does nothing,
   // which is what the header's Save affordance does by disappearing.
   useHotkey("Mod+S", () => {
-    if (!studio.getState().isDirty) {
+    if (
+      !studio.getState().isDirty &&
+      !hasUnsavedEditorChanges(editorRef.current)
+    ) {
       return;
     }
     detached(handleSave(), "template-studio.save");
@@ -1784,6 +1806,12 @@ const TemplateStudioSurface = ({
           write={write}
         />
       </div>
+      <LeaveConfirmDialog
+        blocker={leaveBlocker}
+        discardLabel={t("folio.discardChanges")}
+        save={handleSave}
+        saveFailedTitle={t("templates.saveFailed")}
+      />
     </div>
   );
 };
