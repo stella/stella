@@ -80,8 +80,11 @@ const toolRefusal = (answer: unknown): Refusal | null => {
 };
 
 const SOURCE_ROOT = path.resolve(import.meta.dirname, "../..");
-const FACTORY = "/lib/api-handlers.ts";
 
+const OWN_FRAMES =
+  /\/tests\/helpers\/refusal-(?:oracle|watch)\.ts|\/http\/safe-handler-probe\.ts|\/lib\/api-handlers\.ts/u;
+
+/** The nearest source line of a stack that `holds`, relative to `src`. */
 const sourceFrame = (
   stack: string | undefined,
   holds: (line: string) => boolean,
@@ -90,14 +93,13 @@ const sourceFrame = (
     ?.split("\n")
     .find(
       (line) =>
-        line.includes(SOURCE_ROOT) &&
-        !line.includes("/tests/helpers/refusal-") &&
-        !line.includes("/http/safe-handler-probe.ts") &&
-        !line.includes(FACTORY) &&
-        holds(line),
+        line.includes(SOURCE_ROOT) && !OWN_FRAMES.test(line) && holds(line),
     )
     ?.replace(/^.*\/apps\/api\/src\//u, "")
     .replace(/\)?$/u, "");
+
+const isTestLine = (line: string) =>
+  line.includes(".test.ts") || line.includes("/tests/");
 
 type VerdictCounts = Record<RefusalVerdict["status"], number>;
 
@@ -245,7 +247,10 @@ export const installRefusalOracle = (): void => {
       if (typeof handler !== "function") {
         return handler;
       }
-      const operation = sourceFrame(new Error("defined").stack, () => true);
+      const { stack } = new Error("defined");
+      const operation =
+        sourceFrame(stack, (line) => !isTestLine(line)) ??
+        sourceFrame(stack, () => true);
       return new Proxy(handler, {
         apply: async (target, self, args: unknown[]): Promise<unknown> =>
           await watchOperation({

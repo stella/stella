@@ -202,6 +202,13 @@ const normalizeSql = (query: string): string =>
     .trim()
     .toLowerCase();
 
+/**
+ * Where the running query was built, nearest frame first, while its database
+ * is instrumented; an enclosing transaction's place comes before " -> ".
+ */
+export const currentQueryOrigin = (): string | undefined =>
+  queryOriginStore.getStore();
+
 const CALLSITE_FRAME_LIMIT = 64;
 
 const queryCallsite = (): string | undefined => {

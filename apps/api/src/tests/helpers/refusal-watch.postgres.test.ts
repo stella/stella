@@ -28,6 +28,9 @@ if (!databaseUrl || !runPostgresTests) {
             commitAlone: async (statement: string) => {
               await sql.unsafe(statement);
             },
+            commitUnnamed: async (statement: string) => {
+              await sql.unsafe(`WITH nothing AS (SELECT 1) ${statement}`);
+            },
             rollBack: async (statement: string) => {
               await Result.tryPromise(
                 async () =>

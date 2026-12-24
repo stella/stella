@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { PGlite, Results, Transaction } from "@electric-sql/pglite";
 import type { SQL } from "bun";
 
 import { contextStore } from "@/api/lib/async-context/context-stores";
@@ -6,8 +6,8 @@ import { contextStore } from "@/api/lib/async-context/context-stores";
 import { committedSnapshot } from "./committed-writes";
 import type { DatabaseRead, WatchedDatabase } from "./committed-writes";
 import {
+  isWriteStatement,
   openListener,
-  tellStatement,
   tellWrites,
 } from "./observed-transactions";
 
@@ -54,9 +54,11 @@ export const observePglite = (client: PGlite): void => {
   const transaction = client.transaction.bind(client);
   const exec = client.exec.bind(client);
   const close = client.close.bind(client);
-  client.transaction = async (run) => {
-    const told = openListener();
-    return await transaction(
+  const observed = async <T>(
+    told: ReturnType<typeof openListener>,
+    run: (tx: Transaction) => Promise<T>,
+  ): Promise<T> =>
+    await transaction(
       async (tx) =>
         await enclosing.run(
           [...(enclosing.getStore() ?? []), client],
@@ -67,13 +69,21 @@ export const observePglite = (client: PGlite): void => {
           },
         ),
     );
-  };
-  client.query = async (statement, ...rest) => {
-    tellStatement(statement);
-    return await query(statement, ...rest);
+  client.transaction = async (run) =>
+    await observed(openListener("transaction"), run);
+  client.query = async <T>(
+    ...args: Parameters<typeof client.query>
+  ): Promise<Results<T>> => {
+    const told = isWriteStatement(args[0]) ? openListener("statement") : null;
+    // In a transaction of its own a statement can name what it wrote.
+    return told === null
+      ? await query<T>(...args)
+      : await observed(told, async (tx) => await tx.query<T>(...args));
   };
   client.exec = async (statements, ...rest) => {
-    tellStatement(statements);
+    if (isWriteStatement(statements)) {
+      openListener("statement")?.unnamed();
+    }
     return await exec(statements, ...rest);
   };
   client.close = async () => {

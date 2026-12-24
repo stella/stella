@@ -1,11 +1,12 @@
 import { contextStore } from "@/api/lib/async-context/context-stores";
+import { currentQueryOrigin } from "@/api/lib/db-query-counter";
 
 import { committedSnapshot, watchCommittedWrites } from "./committed-writes";
 import type { TableWrites } from "./committed-writes";
 import { observedDatabases } from "./observed-database";
 import type { ObservedDatabase } from "./observed-database";
 import { listenToTransactions } from "./observed-transactions";
-import type { ObservedTransaction } from "./observed-transactions";
+import type { ObservedTransaction, WriteKind } from "./observed-transactions";
 
 type Watch = Awaited<ReturnType<typeof watchCommittedWrites>>;
 
@@ -18,15 +19,17 @@ type Actor =
   | { type: "rival"; parent: Actor | undefined }
   | { type: RequestKind; parent: Actor | undefined };
 
+/** `uncertain`: a test's code opened the transaction, as itself or in passing. */
+type Author = "others" | "own" | "uncertain";
+
 /** One request under way, from before its handler runs to its judgement. */
 type WatchedRequest = {
   actor: Actor;
   /** Detached work it started that has not ended. */
   detached: Set<Promise<unknown>>;
-  own: ObservedTransaction[];
-  others: ObservedTransaction[];
-  /** Whether it, or someone else, wrote outside a transaction. */
-  unnamed: { own: boolean; others: boolean };
+  written: Record<Author, ObservedTransaction[]>;
+  /** Who else than `own` wrote without naming a table. */
+  unnamed: Set<Author>;
 };
 
 /**
@@ -64,22 +67,59 @@ const actsFor = (actor: Actor | undefined, request: Actor): boolean =>
   (actor === request ||
     (!standsAlone(actor) && actsFor(actor.parent, request)));
 
-listenToTransactions(() => {
+const TEST_FRAME = /\/tests\/|\.test\.tsx?:/u;
+/** The handles every transaction passes through, whoever asked for it. */
+const HANDLE_FRAME = /src\/(?:lib\/)?db\/|node_modules|\(bun:|\(native/u;
+
+/** Whether a test's own code built the running query. */
+const isBuiltByTest = (): boolean => {
+  const nearest = currentQueryOrigin()
+    ?.split(" -> ")
+    .at(-1)
+    ?.split(" <- ")
+    .find((frame) => !HANDLE_FRAME.test(frame));
+  return nearest !== undefined && TEST_FRAME.test(nearest);
+};
+
+/**
+ * Who writes here for `request`. A test stands in for someone else by writing
+ * from a dependency it hands the request; a statement it builds is that. A
+ * transaction it opens may instead pass a handler's work through.
+ */
+const authorHere = (
+  kind: WriteKind,
+  actor: Actor | undefined,
+  request: Actor,
+  builtByTest: boolean,
+): Author => {
+  if (!actsFor(actor, request)) {
+    return "others";
+  }
+  if (!builtByTest) {
+    return "own";
+  }
+  return kind === "statement" ? "others" : "uncertain";
+};
+
+listenToTransactions((kind) => {
   if (running.size === 0) {
     return null;
   }
   const actor = current.getStore();
+  const builtByTest = isBuiltByTest();
+  const authored = [...running].map((request) => ({
+    author: authorHere(kind, actor, request.actor, builtByTest),
+    request,
+  }));
   return {
     committing: (transaction) => {
-      for (const request of running) {
-        (actsFor(actor, request.actor) ? request.own : request.others).push(
-          transaction,
-        );
+      for (const { author, request } of authored) {
+        request.written[author].push(transaction);
       }
     },
     unnamed: () => {
-      for (const { actor: requester, unnamed } of running) {
-        unnamed[actsFor(actor, requester) ? "own" : "others"] = true;
+      for (const { author, request } of authored) {
+        request.unnamed.add(author);
       }
     },
   };
@@ -127,29 +167,36 @@ const settleDetached = async (
 const tablesOf = (transactions: readonly ObservedTransaction[]) =>
   new Set(transactions.flatMap(({ tables }) => tables));
 
-type Author = "others" | "own" | "uncertain";
-
 /** Who changed `table`, by what each transaction says it wrote. */
 const authorOf = async (
   table: string,
-  { others, own, unnamed }: WatchedRequest,
+  { unnamed, written }: WatchedRequest,
   watch: Watch,
 ): Promise<Author> => {
-  if (others.length === 0 && !unnamed.others) {
+  const { others, own, uncertain } = written;
+  if (
+    others.length + uncertain.length === 0 &&
+    !unnamed.has("others") &&
+    !unnamed.has("uncertain")
+  ) {
     return "own";
   }
-  const isOthers = tablesOf(others).has(table);
+  const isElsewhere = tablesOf([...others, ...uncertain]).has(table);
   if (tablesOf(own).has(table)) {
     // Its transaction may have written there in a savepoint it rolled back.
-    return !isOthers ||
+    return !isElsewhere ||
       (await watch.holdsRowsOf(
         table,
-        own.map(({ xid }) => xid),
+        own.flatMap(({ xid }) => (xid === null ? [] : [xid])),
       ))
       ? "own"
       : "uncertain";
   }
-  return isOthers && !unnamed.own ? "others" : "uncertain";
+  return tablesOf(others).has(table) &&
+    !tablesOf(uncertain).has(table) &&
+    !unnamed.has("own")
+    ? "others"
+    : "uncertain";
 };
 
 const judge = async (
@@ -233,9 +280,8 @@ export const watchRequest = async <Answer>({
   const request: WatchedRequest = {
     actor,
     detached: new Set(),
-    others: [],
-    own: [],
-    unnamed: { others: false, own: false },
+    unnamed: new Set(),
+    written: { others: [], own: [], uncertain: [] },
   };
   detachedWork.set(actor, request.detached);
   running.add(request);

@@ -4,7 +4,7 @@ import type { SQL } from "bun";
 /** A transaction about to commit, as it names itself. */
 export type ObservedTransaction = {
   /** The top-level ID its rows carry; a savepoint's rows carry their own. */
-  xid: string;
+  xid: string | null;
   /** Every table it tried to write to, rolled-back savepoints included. */
   tables: readonly string[];
 };
@@ -16,11 +16,13 @@ type TransactionListener = {
   unnamed: () => void;
 };
 
-let listener: (() => TransactionListener | null) | undefined;
+let listener: ((kind: WriteKind) => TransactionListener | null) | undefined;
 
-/** `open` runs in the context that starts a transaction; null looks away. */
+export type WriteKind = "statement" | "transaction";
+
+/** `open` runs in the context that starts the write; null looks away. */
 export const listenToTransactions = (
-  open: () => TransactionListener | null,
+  open: (kind: WriteKind) => TransactionListener | null,
 ): void => {
   listener = open;
 };
@@ -65,15 +67,30 @@ export const tellWrites = async (
   });
 };
 
-export const openListener = (): TransactionListener | null =>
-  listener?.() ?? null;
+export const openListener = (kind: WriteKind): TransactionListener | null =>
+  listener?.(kind) ?? null;
 
 const WRITES = /^\s*(?:insert|update|delete|merge|truncate|with)\b/iu;
 
-export const tellStatement = (statement: unknown): void => {
-  if (typeof statement === "string" && WRITES.test(statement)) {
-    openListener()?.unnamed();
+export const isWriteStatement = (statement: unknown): statement is string =>
+  typeof statement === "string" && WRITES.test(statement);
+
+const WRITTEN_TABLE =
+  /^\s*(?:insert\s+into|update|delete\s+from)\s+(?:"?(\w+)"?\.)?"?(\w+)"?/iu;
+
+/** Tells of a single statement by its text: the table it names, if one. */
+const tellStatement = (statement: unknown): void => {
+  if (!isWriteStatement(statement)) {
+    return;
   }
+  const told = openListener("statement");
+  const [, schema = "public", table] = WRITTEN_TABLE.exec(statement) ?? [];
+  if (table === undefined) {
+    told?.unnamed();
+    return;
+  }
+  // Without its own ID, no row can be told to be its.
+  told?.committing({ tables: [`${schema}.${table}`], xid: null });
 };
 
 /** A client whose transactions and single statements are listened to. */
@@ -84,7 +101,7 @@ export const observeSqlTransactions = (client: SQL): SQL => {
       | [callback: SQL.TransactionContextCallback<T>]
       | [options: string, callback: SQL.TransactionContextCallback<T>]
   ): Promise<SQL.ContextCallbackResult<T>> => {
-    const told = openListener();
+    const told = openListener("transaction");
     const observed =
       (run: SQL.TransactionContextCallback<T>) =>
       async (transaction: SQL.TransactionSQL) => {

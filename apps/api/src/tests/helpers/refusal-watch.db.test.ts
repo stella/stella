@@ -16,6 +16,9 @@ testRefusalWatch({
           await client.query(statement);
         },
         commitElsewhere: commit,
+        commitUnnamed: async (statement) => {
+          await client.exec(statement);
+        },
         rollBack: async (statement) => {
           await client.transaction(async (tx) => {
             await tx.exec(statement);

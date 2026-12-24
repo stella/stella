@@ -19,6 +19,8 @@ type ProbeDatabase = {
   commitElsewhere: (statement: string) => Promise<void>;
   /** One statement outside any transaction. */
   commitAlone: (statement: string) => Promise<void>;
+  /** One statement outside any transaction that names no table. */
+  commitUnnamed: (statement: string) => Promise<void>;
   /** One transaction that ends in a rollback. */
   rollBack: (statement: string) => Promise<void>;
 };
