@@ -706,6 +706,11 @@ describe("model-run-failure-projection coverage", () => {
 
 const RENEWAL_OWNER = "apps/api/src/lib/business-registries/desktop/renewal.ts";
 const RENEWAL_SPECIFIER = "@/api/lib/business-registries/desktop/renewal";
+const RENEWAL_OPERATIONS = [
+  "probeDesktopCredential",
+  "renewDesktopCredential",
+  "verifyDesktopCredentialKey",
+] as const;
 
 const renewalDoor = () => {
   const door = ROOT_CONNECTION_DOORS.find(
@@ -751,7 +756,7 @@ const assertRenewalExports = (text: string) => {
       continue;
     }
     if (declaration.type !== "VariableDeclaration") {
-      throw new TypeError("Renewal exports only its two bounded operations");
+      throw new TypeError("Renewal exports only its bounded operations");
     }
     for (const declarator of declaration.declarations) {
       if (declarator.id.type !== "Identifier") {
@@ -762,12 +767,9 @@ const assertRenewalExports = (text: string) => {
       names.push(declarator.id.name);
     }
   }
-  if (
-    names.toSorted().join(",") !==
-    "probeDesktopCredential,renewDesktopCredential"
-  ) {
+  if (names.toSorted().join(",") !== RENEWAL_OPERATIONS.join(",")) {
     throw new TypeError(
-      "Renewal exports only probeDesktopCredential and renewDesktopCredential",
+      `Renewal exports only ${RENEWAL_OPERATIONS.join(", ")}`,
     );
   }
 };
@@ -885,7 +887,7 @@ describe("desktop renewal root connection door", () => {
     ).toEqual([1, 2, 3, 4, 5]);
   }, 60_000);
 
-  test("exposes bounded renewal and probe operations without exposing the root connection", () => {
+  test("exposes bounded check, renewal and probe operations without exposing the root connection", () => {
     const source = readFileSync(
       new URL(RENEWAL_OWNER, new URL("../", import.meta.url)),
       "utf-8",

@@ -156,7 +156,6 @@ import {
   authenticateApiAccessToken,
   readAccessTokenBearer,
 } from "@/api/lib/auth/api-access-token";
-import { verifyApiKeyOutcome } from "@/api/lib/auth/api-key-verification";
 import { withAppleFormPostOrigin } from "@/api/lib/auth/apple-callback";
 import {
   createAppleClientSecretSource,
@@ -5613,10 +5612,6 @@ export const issueDesktopAccountGrant = async (
 export const claimDesktopAccountGrant = async (
   options: Omit<ConsumeDesktopLinkGrantOptions, "db">,
 ) => await consumeDesktopLinkGrant({ ...options, db: rootDb });
-
-export const verifyStoredApiKey = async (
-  options: Omit<Parameters<typeof verifyApiKeyOutcome>[0], "db">,
-) => await verifyApiKeyOutcome({ ...options, db: rootDb });
 
 type SetMemberBillingAccessOptions = {
   organizationId: SafeId<"organization">;
