@@ -77,8 +77,10 @@ import {
   addDraftSuggestion,
   asReviewEdit,
   noteDraftApply,
+  noteDraftRevert,
   removeDraftSuggestions,
 } from "@/components/docx/docx-draft-suggestions";
+import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
 import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
 import { useDocxReviewViewGuidance } from "@/components/docx/use-docx-editor-mode";
 import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
@@ -122,6 +124,13 @@ export type ReviewActions = {
 };
 
 type ReviewFeedback = DocxWriteResult | SkippedApplyFeedback;
+
+/** One change as the editor just applied it. */
+type AppliedChange = {
+  outcomes: MemberApplyOutcomes;
+  /** Its place in the open edit session; undefined outside one. */
+  draftApply: DraftApply | undefined;
+};
 
 /** One toast for a batch: the one with the lowest rank. */
 type ReviewNotice = { rank: number; show: () => void };
@@ -360,20 +369,27 @@ export const useReviewActions = ({
     });
   };
 
-  const applyByReview = (...change: Parameters<typeof applyMembers>) =>
-    asReviewEdit(docxEditorRef.current, () => applyMembers(...change));
+  // Noted at once: the newest undo step is this change's only until the next.
+  const applyByReview = (
+    ...change: Parameters<typeof applyMembers>
+  ): AppliedChange => {
+    const outcomes = asReviewEdit(docxEditorRef.current, () =>
+      applyMembers(...change),
+    );
+    return {
+      outcomes,
+      draftApply: outcomes.some(({ outcome }) => outcome.status === "accepted")
+        ? noteDraftApply(docxEditorRef.current)
+        : undefined,
+    };
+  };
 
-  const recordOutcomes = (outcomes: MemberApplyOutcomes) => {
+  const recordOutcomes = ({ outcomes, draftApply }: AppliedChange) => {
     // Keep `pendingOperation` even after a successful accept so a later
     // "Revert" can put the suggestion back into review without losing
     // the original operation spec. The lifecycle's source of truth is
     // `status`, not the presence of `pendingOperation`.
     const readAppliedEditor = captureReviewEditor(docxEditorRef);
-    const draftApply = outcomes.some(
-      ({ outcome }) => outcome.status === "accepted",
-    )
-      ? noteDraftApply(docxEditorRef.current)
-      : undefined;
     for (const { member, outcome } of outcomes) {
       updateSuggestion(entityId, member.id, {
         status: outcome.status,
@@ -388,7 +404,7 @@ export const useReviewActions = ({
         }),
       });
     }
-    return { readEditor: readAppliedEditor, draftApply };
+    return readAppliedEditor;
   };
 
   // --- Persistence (audit trail) -----------------------------------------
@@ -521,16 +537,19 @@ export const useReviewActions = ({
 
   // Undo the editor ops an accept landed and put every member back to pending.
   const rollbackAcceptedChange = (
-    outcomes: MemberApplyOutcomes,
+    { outcomes, draftApply }: AppliedChange,
     readEditor: ReturnType<typeof captureReviewEditor>,
   ) => {
     const editor = readEditor();
-    asReviewEdit(editor, () =>
+    const isUndone = asReviewEdit(editor, () =>
       undoAcceptedMembers(
         editor,
         outcomes.map(({ outcome }) => outcome),
       ),
     );
+    if (isUndone) {
+      noteDraftRevert([draftApply]);
+    }
     for (const { member } of outcomes) {
       updateSuggestion(entityId, member.id, {
         status: "pending",
@@ -545,9 +564,10 @@ export const useReviewActions = ({
   };
 
   const persistAccepted = async (
-    outcomes: MemberApplyOutcomes,
-    { readEditor, draftApply }: ReturnType<typeof recordOutcomes>,
+    applied: AppliedChange,
+    readEditor: ReturnType<typeof captureReviewEditor>,
   ): Promise<readonly DocxWriteResult[]> => {
+    const { outcomes, draftApply } = applied;
     const resolutions = outcomes
       .filter(({ member }) => member.persisted === true)
       .map(({ member, outcome }): MemberResolution => ({
@@ -570,22 +590,23 @@ export const useReviewActions = ({
     return await persistChange({
       context: "accept",
       resolutions,
-      rollback: () => rollbackAcceptedChange(outcomes, readEditor),
+      rollback: () => rollbackAcceptedChange(applied, readEditor),
     });
   };
 
   const finishApplies = async (
-    changes: readonly MemberApplyOutcomes[],
+    changes: readonly AppliedChange[],
     earlierWrites: Promise<void>,
   ) => {
     const skipped: MemberApplyOutcomes[] = [];
     const persisting: Promise<readonly ReviewFeedback[]>[] = [];
-    for (const outcomes of changes) {
+    for (const applied of changes) {
+      const { outcomes } = applied;
       if (outcomes.some(({ outcome }) => outcome.status === "skipped")) {
         skipped.push(outcomes);
       } else {
-        const recorded = recordOutcomes(outcomes);
-        persisting.push(persistAccepted(outcomes, recorded));
+        const readEditor = recordOutcomes(applied);
+        persisting.push(persistAccepted(applied, readEditor));
       }
     }
     if (skipped.length > 0) {
@@ -656,11 +677,11 @@ export const useReviewActions = ({
           releaseClaim(live ?? change.members, "applying");
           return;
         }
-        const outcomes = applyByReview(live);
+        const applied = applyByReview(live);
         detached(
           trackReviewSessionWrite(
             entityId,
-            finishApplies([outcomes], earlierWrites),
+            finishApplies([applied], earlierWrites),
           ),
           "use-review-actions.persist-accept",
         );
@@ -691,7 +712,7 @@ export const useReviewActions = ({
         return;
       }
       const earlierWrites = earlierReviewSessionWrites(entityId);
-      const applied: MemberApplyOutcomes[] = [];
+      const applied: AppliedChange[] = [];
       for (const change of changes) {
         // Claim each change from the LIVE store as we reach it: the captured
         // array is stale after the unlock await (a concurrent Accept-all from
@@ -845,6 +866,7 @@ export const useReviewActions = ({
       }
     }
     const drafted = members.some(({ draftApply }) => draftApply !== undefined);
+    noteDraftRevert(members.map(({ draftApply }) => draftApply));
     removeDraftSuggestions(members.map(({ id }) => id));
     // Keep every member claimed through compensation. A second decision
     // must not race a partial revert and then be overwritten by its rollback.
@@ -871,23 +893,29 @@ export const useReviewActions = ({
         }): MemberResolution => ({
           member,
           resolve: revertRequest(member),
-          undo: async () =>
-            previousStatus === "accepted" || previousStatus === "rejected"
-              ? await resolveDocxSuggestionRequest({
-                  queryClient,
-                  workspaceId: persistedWorkspaceId(),
-                  entityId,
-                  suggestionId: member.id,
-                  status: previousStatus,
-                  appliedMode:
-                    previousStatus === "accepted"
-                      ? (previousMode ?? "tracked-changes")
-                      : null,
-                  // Joins the open edit session again; the rollback below
-                  // names it once its text is back.
-                  draftApply: undefined,
-                })
-              : "synced",
+          undo: async () => {
+            const draftApply = readLive(member.id)?.draftApply;
+            if (
+              previousStatus === "rejected" ||
+              // Without its text in the draft again it stays open.
+              (previousStatus === "accepted" &&
+                (!drafted || draftApply !== undefined))
+            ) {
+              return await resolveDocxSuggestionRequest({
+                queryClient,
+                workspaceId: persistedWorkspaceId(),
+                entityId,
+                suggestionId: member.id,
+                status: previousStatus,
+                appliedMode:
+                  previousStatus === "accepted"
+                    ? (previousMode ?? "tracked-changes")
+                    : null,
+                draftApply,
+              });
+            }
+            return "synced";
+          },
         }),
       );
     if (resolutions.length === 0) {
@@ -899,6 +927,7 @@ export const useReviewActions = ({
         (async () => {
           // Compensate every successful server write even if the original
           // view is gone and the local editor transaction cannot be replayed.
+          const editorUndo = { hasPutBack: false };
           const { results, refused, undone } = await settleChangeResolutions({
             resolutions,
             stands: revertStands,
@@ -906,17 +935,20 @@ export const useReviewActions = ({
             rollback: () => {
               const live = readLiveMembers(change, "applying");
               if (live === null) {
+                editorUndo.hasPutBack =
+                  readLiveMembers(change, "accepted") !== null;
                 return;
               }
               if (status === "accepted" && readEditor() !== null) {
-                const outcomes = applyByReview(
+                const applied = applyByReview(
                   live,
                   members[0].applyMode ?? undefined,
                 );
+                const { outcomes, draftApply } = applied;
                 if (
                   outcomes.every(({ outcome }) => outcome.status === "accepted")
                 ) {
-                  const { draftApply } = recordOutcomes(outcomes);
+                  recordOutcomes(applied);
                   if (drafted && draftApply !== undefined) {
                     for (const { member, outcome } of outcomes) {
                       addDraftSuggestion(
@@ -927,6 +959,10 @@ export const useReviewActions = ({
                   }
                   return;
                 }
+              }
+              if (drafted) {
+                releaseClaim(members, "applying");
+                return;
               }
               // Match a server-loaded resolution when the view is gone.
               // The old undo handle was consumed by the local revert.
@@ -940,6 +976,10 @@ export const useReviewActions = ({
               }
             },
           });
+          // The change is accepted again, so there is nothing left to say.
+          if (editorUndo.hasPutBack) {
+            return;
+          }
           if (results.every(revertStands)) {
             releaseClaim(members, "applying");
             settleRefusedSuggestions(entityId, refused);

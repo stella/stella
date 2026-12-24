@@ -357,7 +357,7 @@ test("an acceptance recorded during a save goes out with the next one", async ()
   jest.useFakeTimers();
   openDocxDraft({ sessionId: "session-1", entityId: "document", held: [] });
   const accepted = { id: "suggestion", appliedMode: "direct" } as const;
-  const apply = { sessionId: "session-1", undone: false };
+  const apply = { sessionId: "session-1", takenOut: null };
   const serializing = Promise.withResolvers<ArrayBuffer>();
   const save = mock(async () => new ArrayBuffer(4)).mockImplementationOnce(
     async () => await serializing.promise,

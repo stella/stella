@@ -16,22 +16,34 @@ import type {
   FolioAIEditApplyMode,
 } from "@stll/folio-react";
 
-import { useReviewStore } from "@/components/ai-suggestions/review-store";
-
-/** One accepted change in the editor's undo history. */
-export type DraftApply = {
-  sessionId: string;
-  undone: boolean;
-};
+import {
+  findLiveSuggestion,
+  useReviewStore,
+} from "@/components/ai-suggestions/review-store";
+import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 
 export type DraftSuggestion = {
   id: string;
   appliedMode: FolioAIEditApplyMode;
 };
 
+/** One accepted change in the editor's undo history. */
+export type DraftApply = {
+  readonly sessionId: string;
+  /** What its text took along when it left the document, to come back with
+   *  it; null while the text is in. */
+  takenOut: TakenOut | null;
+};
+
 type DraftEntry = DraftSuggestion & {
   /** Absent for a change an earlier editor of this draft applied. */
   apply?: DraftApply;
+};
+
+type TakenOut = {
+  entries: readonly DraftEntry[];
+  /** The rows as the review list showed them accepted. */
+  rows: readonly ReviewSuggestion[];
 };
 
 type Draft = {
@@ -64,9 +76,7 @@ type OwnEdits = {
   /** The version up to which changes are counted. */
   seen: { load: string; changes: number } | null;
   made: number;
-  /** `made` when the last save started reading the document. */
-  captured: number;
-  /** `made` in the copy the server confirmed. */
+  /** `made` in the newest copy the server confirmed. */
   stored: number;
 };
 
@@ -121,14 +131,6 @@ export const followOwnEdits = (sessionId: string, readVersion: ReadVersion) => {
   };
 };
 
-/** The server confirmed the save whose reading began last. */
-export const noteOwnEditsStored = (sessionId: string) => {
-  const edits = ownEdits.get(sessionId);
-  if (edits !== undefined) {
-    edits.stored = edits.captured;
-  }
-};
-
 /** Whether the document may hold text of the person's own the server lacks. */
 export const hasUnstoredOwnEdits = (sessionId: string): boolean => {
   const edits = countOwnEdits(sessionId);
@@ -160,11 +162,17 @@ export const addDraftSuggestion = (
   { id, appliedMode }: DraftSuggestion,
   apply: DraftApply,
 ) => {
-  if (!apply.undone) {
+  const entry = { id, appliedMode, apply };
+  if (apply.takenOut === null) {
     changeEntries(apply.sessionId, (entries) => {
-      entries.set(id, { id, appliedMode, apply });
+      entries.set(id, entry);
     });
+    return;
   }
+  apply.takenOut = {
+    ...apply.takenOut,
+    entries: [...apply.takenOut.entries, entry],
+  };
 };
 
 export const removeDraftSuggestions = (ids: readonly string[]) => {
@@ -302,23 +310,35 @@ export const readDraftSuggestions = (
       }));
 };
 
+/** What the copy of the document about to be written holds. */
+export type DraftCapture = {
+  readSuggestions: () => readonly DraftSuggestion[];
+  /** The server confirmed that very copy. */
+  noteStored: () => void;
+};
+
 /**
  * Reads the set around a serialization. A change that came or went meanwhile
  * may or may not be in the bytes, so it waits for the next save.
  */
-export const captureDraftSuggestions = (sessionId: string) => {
+export const captureDraft = (sessionId: string): DraftCapture => {
   const before = readDraftSuggestions(sessionId);
-  const edits = countOwnEdits(sessionId);
-  if (edits !== undefined) {
-    edits.captured = edits.made;
-  }
-  return (): readonly DraftSuggestion[] => {
-    const after = new Map(
-      readDraftSuggestions(sessionId).map((item) => [item.id, item]),
-    );
-    return before.filter(
-      ({ id, appliedMode }) => after.get(id)?.appliedMode === appliedMode,
-    );
+  const made = countOwnEdits(sessionId)?.made;
+  return {
+    readSuggestions: () => {
+      const after = new Map(
+        readDraftSuggestions(sessionId).map((item) => [item.id, item]),
+      );
+      return before.filter(
+        ({ id, appliedMode }) => after.get(id)?.appliedMode === appliedMode,
+      );
+    },
+    noteStored: () => {
+      const edits = ownEdits.get(sessionId);
+      if (edits !== undefined && made !== undefined) {
+        edits.stored = Math.max(edits.stored, made);
+      }
+    },
   };
 };
 
@@ -433,7 +453,6 @@ export const openDocxDraft = ({
   ownEdits.set(sessionId, {
     seen: readSeen(sessionId),
     made: 0,
-    captured: 0,
     stored: 0,
   });
   useDocxDraftStore.setState((state) => ({
@@ -475,7 +494,7 @@ type HistoryEffect = Parameters<
   NonNullable<DocxEditorProps["onCanonicalHistory"]>
 >[0];
 
-/** The accepted changes one undo step takes back. */
+/** The accepted changes whose text one step puts in or takes out. */
 type HistoryStep = Set<DraftApply>;
 
 /**
@@ -486,11 +505,12 @@ export const createDraftHistory = () => {
   const done: HistoryStep[] = [];
   const undone: HistoryStep[] = [];
   return {
-    /** Ties an accepted change to the step that holds it. */
+    /** Ties a change to the edit that just put its text in or took it out. */
     note: (apply: DraftApply) => {
       done.at(-1)?.add(apply);
     },
-    /** Follows one edit; returns the accepted changes it took back. */
+    /** Follows one edit; returns the changes whose text it moved, the other
+     *  way than the step before it on the same text. */
     follow: (effect: HistoryEffect): readonly DraftApply[] => {
       switch (effect) {
         case "opened":
@@ -501,17 +521,15 @@ export const createDraftHistory = () => {
           undone.length = 0;
           return [];
         case "undo": {
-          const applies = [...(done.pop() ?? new Set<DraftApply>())];
-          // Redone text is an ordinary edit, so the step forgets them.
-          undone.push(new Set());
-          for (const apply of applies) {
-            apply.undone = true;
-          }
-          return applies;
+          const step: HistoryStep = done.pop() ?? new Set();
+          undone.push(step);
+          return [...step];
         }
-        case "redo":
-          done.push(undone.pop() ?? new Set());
-          return [];
+        case "redo": {
+          const step: HistoryStep = undone.pop() ?? new Set();
+          done.push(step);
+          return [...step];
+        }
         case "remote":
           // Only a shared room has these, and a room has no edit session.
           return [];
@@ -530,6 +548,8 @@ type EditorHistory = {
 
 /** The undo history behind each editor view. */
 const editorHistories = new WeakMap<object, EditorHistory>();
+/** The history that holds each accepted change. */
+const applyHistories = new WeakMap<DraftApply, EditorHistory["history"]>();
 
 /**
  * Runs an edit the review list makes. It is not the person's own text: the
@@ -563,40 +583,112 @@ export const noteDraftApply = (
   if (owner === undefined || sessionId === null) {
     return undefined;
   }
-  const apply: DraftApply = { sessionId, undone: false };
+  const apply: DraftApply = { sessionId, takenOut: null };
   owner.history.note(apply);
+  applyHistories.set(apply, owner.history);
   return apply;
 };
 
-/**
- * An undone acceptance is open again, exactly as if it had been taken back in
- * the review list.
- */
-const reopenUndone = (undone: readonly DraftApply[]) => {
-  const applies = new Set(undone);
-  for (const { sessionId } of undone) {
-    const draft = useDocxDraftStore.getState().drafts[sessionId];
-    if (draft === undefined) {
+/** The text left the document, so its suggestions are open again. */
+const takeOut = (apply: DraftApply) => {
+  const draft = useDocxDraftStore.getState().drafts[apply.sessionId];
+  if (draft === undefined) {
+    apply.takenOut = { entries: [], rows: [] };
+    return;
+  }
+  const { replaceSuggestions, sessions } = useReviewStore.getState();
+  const entries = [...draft.entries.values()].filter(
+    (entry) => entry.apply === apply,
+  );
+  apply.takenOut = {
+    entries,
+    rows: (sessions[draft.entityId] ?? []).filter(
+      ({ draftApply }) => draftApply === apply,
+    ),
+  };
+  removeDraftSuggestions(entries.map(({ id }) => id));
+  replaceSuggestions(draft.entityId, (row) =>
+    row.draftApply === apply
+      ? {
+          ...row,
+          status: "pending",
+          revisionIds: null,
+          undoHandle: null,
+          readAppliedEditor: undefined,
+          applyMode: null,
+          draftApply: undefined,
+        }
+      : row,
+  );
+};
+
+/** The text is back in the document, and its suggestions are accepted again,
+ *  except one that was decided otherwise meanwhile. */
+const bringBack = (apply: DraftApply, { entries, rows }: TakenOut) => {
+  apply.takenOut = null;
+  const draft = useDocxDraftStore.getState().drafts[apply.sessionId];
+  if (draft === undefined) {
+    return;
+  }
+  const { replaceSuggestions, sessions } = useReviewStore.getState();
+  const returning = new Map(entries.map((entry) => [entry.id, entry]));
+  const accepted = new Map<string, ReviewSuggestion>();
+  for (const row of rows) {
+    const live = findLiveSuggestion(sessions[draft.entityId], row.id);
+    // A new chat thread clears the list, not the draft.
+    if (live === undefined) {
       continue;
     }
-    removeDraftSuggestions(
-      [...draft.entries.values()].flatMap(({ id, apply }) =>
-        apply !== undefined && applies.has(apply) ? [id] : [],
-      ),
-    );
-    useReviewStore.getState().replaceSuggestions(draft.entityId, (row) =>
-      row.draftApply !== undefined && applies.has(row.draftApply)
-        ? {
-            ...row,
-            status: "pending",
-            revisionIds: null,
-            undoHandle: null,
-            readAppliedEditor: undefined,
-            applyMode: null,
-            draftApply: undefined,
-          }
-        : row,
-    );
+    // One still being taken back in the review list is accepted after all.
+    if (live.status !== "pending" && live.status !== "applying") {
+      returning.delete(live.id);
+      continue;
+    }
+    accepted.set(live.id, row);
+    if (live.persisted === true) {
+      returning.set(live.id, {
+        id: live.id,
+        appliedMode: row.applyMode ?? "tracked-changes",
+        apply,
+      });
+    }
+  }
+  if (returning.size > 0) {
+    changeEntries(apply.sessionId, (next) => {
+      for (const [id, entry] of returning) {
+        next.set(id, entry);
+      }
+    });
+  }
+  replaceSuggestions(draft.entityId, (row) => {
+    const before = accepted.get(row.id);
+    return before === undefined
+      ? row
+      : {
+          ...row,
+          status: "accepted",
+          revisionIds: before.revisionIds,
+          undoHandle: before.undoHandle,
+          readAppliedEditor: before.readAppliedEditor,
+          applyMode: before.applyMode,
+          draftApply: apply,
+        };
+  });
+};
+
+/**
+ * Notes the edit that just took accepted changes out for the review list, so
+ * that undoing it accepts them again. When that edit was itself an undo, the
+ * history has already said so.
+ */
+export const noteDraftRevert = (
+  applies: readonly (DraftApply | undefined)[],
+) => {
+  for (const apply of new Set(applies)) {
+    if (apply?.takenOut === null) {
+      applyHistories.get(apply)?.note(apply);
+      takeOut(apply);
+    }
   }
 };
 
@@ -615,9 +707,12 @@ export const createDraftHistoryFollower = (
       },
     }),
     onCanonicalHistory: (effect: HistoryEffect) => {
-      const undone = history.follow(effect);
-      if (undone.length > 0) {
-        reopenUndone(undone);
+      for (const apply of history.follow(effect)) {
+        if (apply.takenOut === null) {
+          takeOut(apply);
+        } else {
+          bringBack(apply, apply.takenOut);
+        }
       }
     },
   };

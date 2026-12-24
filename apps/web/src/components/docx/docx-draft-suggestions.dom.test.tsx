@@ -27,7 +27,7 @@ const { releaseUserStorage } =
 const { DocxEditor } = await import("./app-docx-editor");
 const {
   addDraftSuggestion,
-  captureDraftSuggestions,
+  captureDraft,
   asReviewEdit,
   closeDocxDraft,
   hasUnstoredOwnEdits,
@@ -37,7 +37,6 @@ const {
   noteDraftSaved,
   noteDraftSaveFailed,
   noteDraftSent,
-  noteOwnEditsStored,
   openDocxDraft,
   readDraftSuggestions,
 } = await import("./docx-draft-suggestions");
@@ -169,7 +168,7 @@ test("undoing an accepted change opens it again and leaves the saved set", async
   expect(status()).toBe("accepted");
   expect(readDraftSuggestions(SESSION_ID)).toHaveLength(1);
 
-  const readCaptured = captureDraftSuggestions(SESSION_ID);
+  const { readSuggestions } = captureDraft(SESSION_ID);
   act(() => {
     expect(editor().undo()).toBe(true);
   });
@@ -177,15 +176,17 @@ test("undoing an accepted change opens it again and leaves the saved set", async
   expect(status()).toBe("pending");
   expect(readDraftSuggestions(SESSION_ID)).toEqual([]);
   // A save that was serializing across the undo does not name it either.
-  expect(readCaptured()).toEqual([]);
+  expect(readSuggestions()).toEqual([]);
 
-  // Redone text is an ordinary edit: the suggestion stays open.
+  // Redone text is the suggestion's again, and so is the entry.
   act(() => {
     expect(editor().redo()).toBe(true);
   });
   expect(text()).toContain("45");
-  expect(status()).toBe("pending");
-  expect(readDraftSuggestions(SESSION_ID)).toEqual([]);
+  expect(status()).toBe("accepted");
+  expect(readDraftSuggestions(SESSION_ID)).toEqual([
+    { id: "term", appliedMode: "direct" },
+  ]);
 });
 
 test("only the person's own edits count as text to keep", async () => {
@@ -203,8 +204,7 @@ test("only the person's own edits count as text to keep", async () => {
 });
 
 const storeOwnEdits = () => {
-  captureDraftSuggestions(SESSION_ID);
-  noteOwnEditsStored(SESSION_ID);
+  captureDraft(SESSION_ID).noteStored();
 };
 
 const addComment = (editor: DocxEditorRef) => {
@@ -275,22 +275,45 @@ test("every kind of change a person makes counts at once", async () => {
   }
 });
 
-test("an undone step takes back only its own changes, once", () => {
+test("an answer confirms the copy it was sent with, not a newer one", async () => {
+  const { replace } = await mountEditor();
+  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+  replace("Pay", "Settle");
+  const first = captureDraft(SESSION_ID);
+  replace("30", "45");
+  const second = captureDraft(SESSION_ID);
+  first.noteStored();
+  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(true);
+  second.noteStored();
+  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
+  // An older answer that arrives late takes nothing back.
+  first.noteStored();
+  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
+});
+
+test("a step moves its own changes only, back and forth", () => {
   const history = createDraftHistory();
-  const first = { sessionId: SESSION_ID, undone: false };
-  const second = { sessionId: SESSION_ID, undone: false };
+  const first = { sessionId: SESSION_ID, takenOut: null };
+  const second = { sessionId: SESSION_ID, takenOut: null };
   history.follow("opened");
   history.note(first);
   history.follow("opened");
   history.note(second);
   // Typing that joins the step goes back with it.
   history.follow("joined");
-  expect(history.follow("undo")).toEqual([second]);
-  expect(first.undone).toBe(false);
-  expect(second.undone).toBe(true);
-  history.follow("redo");
-  expect(history.follow("undo")).toEqual([]);
-  expect(history.follow("undo")).toEqual([first]);
+  const moved = (effect: "undo" | "redo", change: typeof first) => {
+    const [only, ...others] = history.follow(effect);
+    expect(only).toBe(change);
+    expect(others).toEqual([]);
+  };
+  moved("undo", second);
+  moved("redo", second);
+  moved("undo", second);
+  moved("undo", first);
+  moved("redo", first);
+  // A new edit leaves nothing to redo.
+  history.follow("opened");
+  expect(history.follow("redo")).toEqual([]);
 });
 
 test("another decision waits until no saved draft holds the suggestion", async () => {

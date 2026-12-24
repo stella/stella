@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import type { DraftSuggestion } from "./docx-draft-suggestions";
+import type { DraftCapture, DraftSuggestion } from "./docx-draft-suggestions";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { storeEditorDocument } from "./editor-snapshot";
 import type {
@@ -27,8 +27,8 @@ type CheckpointWriterOptions = {
   connection: { readonly current: CheckpointConnection | null };
   changeRevision: { readonly current: number };
   record: SnapshotRecord;
-  /** Starts reading which suggestions the snapshot about to be taken holds. */
-  captureSuggestions: () => () => readonly DraftSuggestion[];
+  /** Starts reading what the snapshot about to be taken holds. */
+  captureContent: () => DraftCapture;
   saveCheckpoint: (
     buffer: ArrayBuffer,
     suggestions: readonly DraftSuggestion[],
@@ -44,13 +44,13 @@ export const prepareSnapshot = ({
   connection,
   changeRevision,
   record,
-  captureSuggestions,
+  captureContent,
   saveCheckpoint,
   setAutosaveStatus,
 }: CheckpointWriterOptions): CheckpointSnapshot => {
   const generation = owner.generation;
   const revision = changeRevision.current;
-  const readSuggestions = captureSuggestions();
+  const { noteStored, readSuggestions } = captureContent();
   // A close can stop before it has bytes to upload. Preserve any armed
   // retry until the upload actually starts.
   if (mode === "autosave") {
@@ -71,6 +71,9 @@ export const prepareSnapshot = ({
         }
         owner.retryAfter = null;
         const checkpoint = await saveCheckpoint(buffer, suggestions);
+        if (checkpoint.type === "saved") {
+          noteStored();
+        }
         if (owner !== connection.current) {
           return null;
         }

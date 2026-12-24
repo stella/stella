@@ -526,7 +526,7 @@ test("an acceptance refused for its ended session is reported to that session", 
       suggestionId: "11111111-1111-4111-8111-111111111111",
       status: "accepted",
       appliedMode: "direct",
-      draftApply: { sessionId, undone: false },
+      draftApply: { sessionId, takenOut: null },
     });
     expect(result).toBe("session_ended");
     expect(reports()).toBe(1);

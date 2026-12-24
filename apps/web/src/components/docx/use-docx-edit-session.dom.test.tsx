@@ -54,7 +54,7 @@ const { useReviewStore } =
   await import("@/components/ai-suggestions/review-store");
 const {
   addDraftSuggestion,
-  captureDraftSuggestions,
+  captureDraft,
   followOwnEdits,
   readDraftSuggestions,
   reportSessionEnded,
@@ -1162,7 +1162,7 @@ const showRows = (...rows: ReviewSuggestion[]) => {
   useReviewStore.setState({ sessions: { [ENTITY_ID]: rows } });
 };
 const accept = (id: string) => {
-  const apply = { sessionId: SESSION_ID, undone: false };
+  const apply = { sessionId: SESSION_ID, takenOut: null };
   showRows(reviewRow(id, { status: "accepted", draftApply: apply }));
   addDraftSuggestion(accepted(id), apply);
 };
@@ -1216,6 +1216,47 @@ test("a resumed draft shows what it holds as accepted, also a suggestion being a
     { id: OTHER_SUGGESTION_ID, status: "pending" },
   ]);
   expect(readDraftSuggestions(SESSION_ID)).toEqual([accepted(SUGGESTION_ID)]);
+});
+
+test("a server that names no suggestions opens the document and stores a save", async () => {
+  const server = mount(FINALIZED, {
+    resumedFromCheckpoint: true,
+    read: async () => new Response(new Uint8Array([80, 75, 3, 4])),
+  });
+  const answer = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (...request: Parameters<typeof fetch>) => {
+      const response = await answer(...request);
+      if (!response.headers.get("content-type")?.includes("json")) {
+        return response;
+      }
+      const named: object = await response.json();
+      return Response.json(
+        Object.fromEntries(
+          Object.entries(named).filter(
+            ([key]) => key !== "heldSuggestions" && key !== "suggestions",
+          ),
+        ),
+        { status: response.status },
+      );
+    },
+    { preconnect: answer.preconnect },
+  );
+  const session = await server.opened();
+  expect(session().state.status).toBe("editing");
+  accept(SUGGESTION_ID);
+  await act(async () => {
+    expect(
+      await session().saveCheckpoint(new ArrayBuffer(4), [
+        accepted(SUGGESTION_ID),
+      ]),
+    ).toEqual({ type: "saved" });
+  });
+  expect(readDraftSuggestions(SESSION_ID)).toEqual([accepted(SUGGESTION_ID)]);
+  expect(session().state).toMatchObject({
+    status: "editing",
+    sessionToken: "renewed",
+  });
 });
 
 test("a refused suggestion leaves the next save, and the text stays saved", async () => {
@@ -1293,11 +1334,12 @@ test("an ended session keeps text only this tab has, every time it is reported",
   let version = 0;
   const unfollow = followOwnEdits(SESSION_ID, () => `1:${version}`);
   version += 1;
-  captureDraftSuggestions(SESSION_ID);
+  const early = captureDraft(SESSION_ID);
   // Typed while the save was on its way.
   version += 1;
   await act(async () => {
     await session().saveCheckpoint(new ArrayBuffer(4), []);
+    early.noteStored();
   });
   for (const reports of [1, 2]) {
     act(() => reportSessionEnded(SESSION_ID));
@@ -1319,9 +1361,10 @@ test("an ended session keeps text only this tab has, every time it is reported",
   await act(async () => await Promise.resolve());
   expect(server.leave).toHaveBeenCalledTimes(2);
 
-  captureDraftSuggestions(SESSION_ID);
+  const late = captureDraft(SESSION_ID);
   await act(async () => {
     await session().saveCheckpoint(new ArrayBuffer(8), []);
+    late.noteStored();
     reportSessionEnded(SESSION_ID);
   });
   await waitFor(() => expect(session().state.status).toBe("released"));

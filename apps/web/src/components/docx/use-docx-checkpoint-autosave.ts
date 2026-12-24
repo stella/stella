@@ -21,10 +21,8 @@ import {
   type FinishAfterDrain,
   prepareSnapshot,
 } from "./checkpoint-protocol";
-import {
-  captureDraftSuggestions,
-  useDocxDraftStore,
-} from "./docx-draft-suggestions";
+import { captureDraft, useDocxDraftStore } from "./docx-draft-suggestions";
+import type { DraftCapture } from "./docx-draft-suggestions";
 import {
   createTrailingSingleFlight,
   resolveCheckpointAutosaveStatus,
@@ -36,6 +34,11 @@ import type { EditSession } from "./use-edit-session";
 
 const CHANGE_CHECKPOINT_DELAY = 2000;
 const MAX_CHECKPOINT_WAIT_MS = 10_000;
+/** Without an edit session nothing is saved, so nothing is held either. */
+const EMPTY_CAPTURE: DraftCapture = {
+  readSuggestions: () => [],
+  noteStored: () => undefined,
+};
 
 type UseDocxCheckpointAutosaveOptions = {
   editorRef: RefObject<SnapshotEditor | null>;
@@ -123,8 +126,8 @@ const useCheckpointWriter = ({
       connection,
       changeRevision,
       record: { ...record, markUnsaved },
-      captureSuggestions: () =>
-        sessionId === null ? () => [] : captureDraftSuggestions(sessionId),
+      captureContent: () =>
+        sessionId === null ? EMPTY_CAPTURE : captureDraft(sessionId),
       saveCheckpoint,
       setAutosaveStatus,
     });

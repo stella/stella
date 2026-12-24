@@ -41,7 +41,6 @@ import {
   noteDraftSaved,
   noteDraftSaveFailed,
   noteDraftSent,
-  noteOwnEditsStored,
   openDocxDraft,
   removeDraftSuggestions,
 } from "./docx-draft-suggestions";
@@ -81,6 +80,26 @@ const DIVERGED_DRAFT = "desktop_edit_session_draft_diverged";
 /** One save: the document, and the AI suggestions its bytes contain. */
 type Upload = { file: File; suggestions: readonly DraftSuggestion[] };
 type SessionCredentials = { sessionId: string; sessionToken: string };
+
+type HeldSuggestions = Parameters<typeof openDocxDraft>[0]["held"];
+type RecordedSuggestions =
+  | { type: "absent" }
+  | { type: "unreadable" }
+  | { type: "recorded"; refusedIds: readonly string[] };
+
+// While a release rolls out, a server of the version before suggestions were
+// tied to a draft may answer, and it names none. Drop both defaults in the
+// release after that one: every server names them then.
+const heldIn = ({
+  heldSuggestions = [],
+}: {
+  heldSuggestions?: HeldSuggestions;
+}) => heldSuggestions;
+const recordedIn = ({
+  suggestions = { type: "recorded", refusedIds: [] },
+}: {
+  suggestions?: RecordedSuggestions;
+}) => suggestions;
 
 // Always settle the exact session that was opened. A release by entity and
 // property could cancel a newer session that another tab has already resumed.
@@ -206,8 +225,8 @@ export const useEditSession = ({
       downloadUrl,
       fileName,
       resumedFromCheckpoint,
-      heldSuggestions,
     } = response.data;
+    const held = heldIn(response.data);
     hasDraft.current = resumedFromCheckpoint;
     unanswered.current = null;
     finishing.current = false;
@@ -254,7 +273,7 @@ export const useEditSession = ({
     // preview bytes while the authoritative draft is still downloading.
     sessionRef.current = { fileName, sessionId, sessionToken };
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
-    if (openDocxDraft({ sessionId, entityId, held: heldSuggestions })) {
+    if (openDocxDraft({ sessionId, entityId, held })) {
       readSuggestionsAgain();
     }
     record.begin();
@@ -386,10 +405,8 @@ export const useEditSession = ({
       sessionId: session.sessionId,
       sessionToken,
     };
-    const refused =
-      response.data.suggestions.type === "recorded"
-        ? response.data.suggestions.refusedIds
-        : listed;
+    const recorded = recordedIn(response.data);
+    const refused = recorded.type === "recorded" ? recorded.refusedIds : listed;
     const refusedSet = new Set<string>(refused);
     noteDraftSaved(
       session.sessionId,
@@ -440,7 +457,6 @@ export const useEditSession = ({
     if (outcome.type !== "stored") {
       return outcome;
     }
-    noteOwnEditsStored(session.sessionId);
     latestDraft.current = docxBuffer;
     hasDraft.current = true;
     return { type: "saved" };

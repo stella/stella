@@ -250,7 +250,7 @@ describe("a suggestion accepted in another person's draft", () => {
   });
 
   test("is told apart from an acceptance a version holds", () => {
-    const apply = { sessionId: "session", undone: false };
+    const apply = { sessionId: "session", takenOut: null };
     expect(
       [
         stub("a", "accepted-by-other"),
