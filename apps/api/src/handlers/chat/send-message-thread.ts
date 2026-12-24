@@ -509,10 +509,7 @@ const loadThreadAttempt = async ({
       // the window, so window length === 0 iff the thread is empty. What the
       // first message decides is the owner's: a co-worker's first send runs
       // with the thread as its owner stored it.
-      if (
-        state.data.messages.length > 0 ||
-        state.data.writeAccess.writer.type !== "owner"
-      ) {
+      if (state.data.messages.length > 0) {
         return;
       }
       const storedFields = storedSendThreadFieldsOf(existing);
