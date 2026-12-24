@@ -263,7 +263,7 @@ type LocalRunStreamInput = {
    */
   handOverSignal: AbortSignal;
   /** Whether the send already left earlier history out of `messages`. */
-  historyTrimmed?: boolean;
+  historyTrimmed: boolean;
   /**
    * Called when the answer's session starts from `messages` (`fresh` or
    * `lost`) and they leave earlier history out: the send's own cut, or the
@@ -2891,7 +2891,7 @@ async function* startLocalRun({
     return;
   }
   if (
-    (bounded.trimmed || input.historyTrimmed === true) &&
+    (bounded.trimmed || input.historyTrimmed) &&
     (session.value.type === "fresh" || session.value.type === "lost")
   ) {
     input.onHistoryTrimmed?.();
