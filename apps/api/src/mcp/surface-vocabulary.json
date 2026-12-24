@@ -1041,7 +1041,6 @@
       "read_capability.input.query (open object)": "a capability's own request part, described by describe_capability",
       "read_capability.result (any value)": "a capability's own response, shaped by the capability called",
       "read_case_law_decision.items.decision.metadata (any value)": "a decision's metadata as its court publishes it, which differs by court",
-      "read_document.contentState.remediation.arguments (any value)": "the arguments of a suggested next call, which differ by tool",
       "template-recipes.create.body.definition (any value)": "a recipe definition stored as its author wrote it",
       "write_capability.input.body (any value)": "a capability's own request part, described by describe_capability",
       "write_capability.input.body (open object)": "a capability's own request part, described by describe_capability",

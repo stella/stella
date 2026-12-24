@@ -10,6 +10,7 @@ import {
   agentInputNormalizationMetadata,
 } from "@stll/agent-input";
 
+import { isStrippedObject } from "@/api/lib/chat/projection-fields";
 import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { isUnknownArray } from "@/api/lib/type-guards";
 import type { NullAsAbsentInputSchema } from "@/api/mcp/input-schemas";
@@ -315,6 +316,46 @@ type McpOutputSchemaOptions = {
   objectUnionDisposition?: "compact" | "preserve";
 };
 
+type RenderedOutputOptions = Required<McpOutputSchemaOptions> & {
+  /** A `strippedObject` as a client reads it, or with the parts it declares. */
+  strippedObjects: "any value" | "as declared";
+};
+
+const renderOutputSchema = (
+  schema: v.GenericSchema,
+  {
+    customSchemaProjection,
+    compaction,
+    objectUnionDisposition,
+    strippedObjects,
+  }: RenderedOutputOptions,
+): Record<string, unknown> => {
+  const { $schema: _dialect, ...jsonSchema } = toJsonSchema(schema, {
+    ...VALIBOT_MCP_JSON_SCHEMA_CONFIG,
+    overrideSchema: ({ valibotSchema }) => {
+      if (strippedObjects === "any value" && isStrippedObject(valibotSchema)) {
+        return {};
+      }
+      if (
+        customSchemaProjection === "none" ||
+        valibotSchema.type !== "custom"
+      ) {
+        return undefined;
+      }
+      const message =
+        "message" in valibotSchema ? valibotSchema.message : undefined;
+      return typeof message === "string" &&
+        CHAT_STRING_ID_CUSTOM_SCHEMA_MESSAGES.has(message)
+        ? { type: "string" }
+        : undefined;
+    },
+  });
+  return simplifyMcpOutputSchema(projectSchemaKeywords(jsonSchema), {
+    compaction,
+    objectUnionDisposition,
+  });
+};
+
 export const deriveMcpOutputSchema = (
   schema: v.GenericSchema,
   {
@@ -323,30 +364,15 @@ export const deriveMcpOutputSchema = (
     objectUnionDisposition = "compact",
   }: McpOutputSchemaOptions = {},
 ): McpToolOutputSchema => {
-  const { $schema: _dialect, ...jsonSchema } = toJsonSchema(
-    schema,
-    customSchemaProjection === "none"
-      ? VALIBOT_MCP_JSON_SCHEMA_CONFIG
-      : {
-          ...VALIBOT_MCP_JSON_SCHEMA_CONFIG,
-          overrideSchema: ({ valibotSchema }) => {
-            if (valibotSchema.type !== "custom") {
-              return undefined;
-            }
-            const message =
-              "message" in valibotSchema ? valibotSchema.message : undefined;
-            return typeof message === "string" &&
-              CHAT_STRING_ID_CUSTOM_SCHEMA_MESSAGES.has(message)
-              ? { type: "string" }
-              : undefined;
-          },
-        },
-  );
-  const source = simplifyMcpOutputSchema(projectSchemaKeywords(jsonSchema), {
+  const options = {
+    customSchemaProjection,
     compaction,
     objectUnionDisposition,
-  });
-  const projected = compactMcpOutputSchema(source, { objectUnionDisposition });
+  };
+  const projected = compactMcpOutputSchema(
+    renderOutputSchema(schema, { ...options, strippedObjects: "any value" }),
+    { objectUnionDisposition },
+  );
   const acceptsObject =
     projected["type"] === "object" ||
     ["anyOf", "allOf"].some((keyword) => {
@@ -365,19 +391,26 @@ export const deriveMcpOutputSchema = (
   const published = tolerateOutputWidening(
     compaction === "equivalent" ? nullableAsTypeArray(projected) : projected,
   );
-  outputSchemaSources.set(published, source);
+  outputSchemaSources.set(published, () =>
+    renderOutputSchema(schema, { ...options, strippedObjects: "as declared" }),
+  );
   return published;
 };
 
-const outputSchemaSources = new WeakMap<object, Record<string, unknown>>();
+const outputSchemaSources = new WeakMap<
+  object,
+  () => Record<string, unknown>
+>();
 
 /**
- * The schema a published output schema was compacted from: every nested
- * field, where the published one widens what lies deep.
+ * The schema a published output schema stands for: every nested field, where
+ * the published one widens what lies deep and leaves a stripped object's parts
+ * unsaid.
  */
 export const mcpOutputSchemaSource = (
   published: object,
-): Record<string, unknown> | undefined => outputSchemaSources.get(published);
+): Record<string, unknown> | undefined =>
+  outputSchemaSources.get(published)?.();
 
 /**
  * A part of an output schema's source, published as it would be `depth`
