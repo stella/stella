@@ -60,6 +60,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { answerChatQueueDoorbell } from "@/api/lib/chat/chat-queue-doorbell";
 import { storedChatRunTarget } from "@/api/lib/chat/run-target";
+import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member";
 import {
   lockChatThreadForTurnOnTx,
   withAggregateTransaction,
@@ -696,6 +697,7 @@ if (!databaseUrl || !enabled) {
       const stopBell = answerChatQueueDoorbell((threadId) => {
         rung.push(threadId);
       });
+      let drainPromise: Promise<void> | undefined;
       try {
         await db.insert(user).values({
           id: coworkerId,
@@ -735,7 +737,6 @@ if (!databaseUrl || !enabled) {
 
         // Hold the thread lock while drain reads the owner's head and resolves
         // the owner, then cancel the owner's head before releasing the lock.
-        let drainPromise: Promise<void> | undefined;
         await withAggregateTransaction(db, async (tx) => {
           expect(
             await lockChatThreadForTurnOnTx({
@@ -771,6 +772,7 @@ if (!databaseUrl || !enabled) {
         expect(sent).toEqual([coworkerMessageId]);
         expect(sentSenders).toEqual([coworkerId]);
       } finally {
+        await drainPromise;
         stopBell();
         await fixture.cleanUp();
         await db.delete(user).where(eq(user.id, coworkerId));
@@ -788,13 +790,34 @@ if (!databaseUrl || !enabled) {
           CHAT_QUEUE_HOLD_REASON.computerAway,
         );
 
-        await withAggregateTransaction(db, async (tx) => {
+        const resolved = await resolveServerStartedMember({
+          organizationId: fixture.organizationId,
+          userId: fixture.userId,
+          work: {
+            type: "queued-send",
+            threadId: fixture.threadId,
+            queuedMessageId: createSafeId<"chatMessage">(),
+          },
+          signal: new AbortController().signal,
+        });
+        expect(resolved.isOk()).toBe(true);
+        if (resolved.isErr() || resolved.value.type !== "member") {
+          return;
+        }
+        const paused = await resolved.value.caller.safeDb(async (tx) => {
+          expect(
+            await lockChatThreadForTurnOnTx({
+              threadId: fixture.threadId,
+              tx,
+            }),
+          ).toBe(true);
           await holdChatQueueOnTx({
             hold: { reason: CHAT_QUEUE_HOLD_REASON.member },
             threadId: fixture.threadId,
             tx,
           });
         });
+        expect(paused.isOk()).toBe(true);
         expect(await holdOf(fixture.threadId)).toBe(
           CHAT_QUEUE_HOLD_REASON.member,
         );

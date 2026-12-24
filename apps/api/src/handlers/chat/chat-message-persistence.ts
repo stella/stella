@@ -109,6 +109,7 @@ import {
   expandThreadDataScopeOnTx,
   replaceThreadDataScopeOnTx,
 } from "@/api/lib/chat/data-scope";
+import { chatRunTargetOf } from "@/api/lib/chat/run-target";
 import { lockedChatThreadContextModeOnTx } from "@/api/lib/chat/thread-access";
 import {
   type ChatThreadNamesAdded,
@@ -1759,6 +1760,26 @@ export const persistAcceptedMessageWithClaim = async ({
           return Result.err(
             (await receipted()) ?? refuseTurn("history-changed"),
           );
+        }
+        // A server-started turn that took its place from the thread must still
+        // match where the thread runs under the lock: if the member moved it
+        // since preparation, leave the message queued and let the drain try
+        // again with the new place.
+        if (turnAcceptance.source.type !== "member") {
+          const lockedThread = await tx.query.chatThreads.findFirst({
+            where: { id: { eq: turnAcceptance.threadId } },
+            columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
+          });
+          if (lockedThread === undefined) {
+            return Result.err(chatThreadNotFound());
+          }
+          if (
+            !turnAcceptance.source.placement.matchesThread(
+              chatRunTargetOf(lockedThread),
+            )
+          ) {
+            return Result.err(serverStartedTurnNotDue());
+          }
         }
         const taken = await takeTurnSourceOnTx({
           placement: placement.type,

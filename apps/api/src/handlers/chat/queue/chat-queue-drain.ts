@@ -458,7 +458,7 @@ const sendNextQueuedChatMessage = async ({
   const refusal = queueDispositionOfRefusal(answer);
   switch (refusal.type) {
     case "not-due":
-      return { type: "not-due" };
+      return { type: "not-due", ringAgain: true };
     case "retry-later":
       return { type: "retry-later" };
     case "hold-usage":
@@ -502,7 +502,11 @@ export const createChatQueueDrainer = (
       });
       return;
     }
-    if (sent.value.type === "not-due" && sent.value.ringAgain === true) {
+    if (
+      !dependencies.signal.aborted &&
+      sent.value.type === "not-due" &&
+      sent.value.ringAgain === true
+    ) {
       ringChatQueue(threadId);
     }
   };
@@ -511,6 +515,9 @@ export const createChatQueueDrainer = (
       items: threads,
       limit: SWEEP_CONCURRENCY,
       operation: async (threadId) => {
+        if (dependencies.signal.aborted) {
+          return 0;
+        }
         await drain(threadId);
         return 1;
       },
