@@ -45,6 +45,7 @@ import {
   CHAT_LOCAL_RUN_STEER_EVENT,
   CHAT_LOWEST_APPROVAL_CEILING,
   CHAT_RUN_TARGET_KIND,
+  chatCloudRunTarget,
   chatLocalRunComputerEventSchema,
   type ChatLocalRunQuestionReply,
   type ChatLocalRunSteerEvent,
@@ -66,7 +67,10 @@ import {
 import { createChatTurnTimingObserver } from "@stll/api-contract/chat-turn-duration";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
-import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+  type DesktopRunnerApprovalMode,
+} from "@stll/api-contract/desktop-runner";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import { mayHaveReachedServer } from "@stll/api-contract/request-delivery";
 import {
@@ -1603,8 +1607,9 @@ export const createChatRuntime = ({
       const requestBody = readQueryResult(prepared);
       // The turn's browser steps run at the level it was last sent with: the
       // member's message sets it, an answer only lowers it. A send that names
-      // no target runs where the thread runs, a consult as `consultRunTarget`
-      // says.
+      // no target runs where the thread runs. A consult that names none counts
+      // as Ask at most: the page may not have read the thread's latest level,
+      // and asking once more than the server's rule needs is safe.
       const threadRunsOn = threadRunTarget.read();
       postedRun = {
         requested: requestBody.runTarget,
@@ -1612,7 +1617,12 @@ export const createChatRuntime = ({
           requestBody.runTarget ??
           (requestBody.consult === undefined
             ? threadRunsOn
-            : consultRunTarget(threadRunsOn)),
+            : chatCloudRunTarget(
+                approvalModeWithin({
+                  mode: threadRunsOn.approvals,
+                  ceiling: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+                }),
+              )),
       };
       if (turnMessageId !== undefined) {
         recordBrowserTurnLevel(

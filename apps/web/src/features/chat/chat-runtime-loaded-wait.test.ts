@@ -712,8 +712,8 @@ const consultWithComputerPicked = async (
 test.each([
   { kind: "cloud", stored: "plan", runs: "plan" },
   { kind: "cloud", stored: "ask", runs: "ask" },
-  { kind: "cloud", stored: "auto", runs: "auto" },
-  { kind: "cloud", stored: "full_auto", runs: "full_auto" },
+  { kind: "cloud", stored: "auto", runs: "ask" },
+  { kind: "cloud", stored: "full_auto", runs: "ask" },
   { kind: "local", stored: "plan", runs: "plan" },
   { kind: "local", stored: "ask", runs: "ask" },
   { kind: "local", stored: "auto", runs: "ask" },
@@ -753,8 +753,8 @@ const SEND_OUTCOMES = {
 
 test.each([
   { stored: "auto", sentAt: "plan", outcome: "accepted", runs: "plan" },
-  { stored: "plan", sentAt: "auto", outcome: "accepted", runs: "auto" },
-  { stored: "auto", sentAt: "plan", outcome: "refused", runs: "auto" },
+  { stored: "plan", sentAt: "auto", outcome: "accepted", runs: "ask" },
+  { stored: "auto", sentAt: "plan", outcome: "refused", runs: "ask" },
   { stored: "plan", sentAt: "auto", outcome: "refused", runs: "plan" },
 ] as const)(
   "a consult runs at $runs on a page opened at $stored after its send at $sentAt was $outcome",
