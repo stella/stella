@@ -39,6 +39,10 @@ const isSkillPatch = (skillId: string) => (response: Response) =>
   response.request().method() === "PATCH" &&
   new URL(response.url()).pathname.endsWith(`/v1/skills/${skillId}`);
 
+// The recipient a new team skill is shared with, in the gallery and in the
+// skill's list of who has access.
+const EVERYONE = "Everyone in the organization";
+
 type CreateFromBlueprintOptions = {
   blueprint: string;
   page: Page;
@@ -73,8 +77,8 @@ const createSkillFromBlueprint = async ({
   const visibility = gallery.getByRole("combobox", { name: "Visibility" });
   if (scope === "team") {
     await visibility.click();
-    await page.getByRole("option", { name: "Everyone in the team" }).click();
-    await expect(visibility).toContainText("Everyone in the team");
+    await page.getByRole("option", { name: EVERYONE }).click();
+    await expect(visibility).toContainText(EVERYONE);
   }
   await gallery
     .getByRole("button", { name: new RegExp(blueprint, "u") })
@@ -169,7 +173,14 @@ test(
       });
       await publish.click();
       await expect(publish).toHaveCount(0);
-      await expect(page.getByText("Everyone in the team")).toBeVisible();
+      // The owner administers the skill: everyone reads it, and the owner may
+      // change that.
+      await expect(
+        page.getByRole("combobox", { name: EVERYONE, exact: true }),
+      ).toContainText("Can view");
+      await expect(
+        page.getByRole("button", { name: `Remove ${EVERYONE}`, exact: true }),
+      ).toBeVisible();
       await expect(disableSkill).toBeVisible();
 
       const expectedSkill = {
@@ -303,11 +314,23 @@ test(
           expectedSkill,
         );
         await openSkillSettings(memberPage);
-        await expect(memberName).toHaveValue(teamSkillName);
-        await expect(memberName).not.toBeEditable();
+        // Whoever cannot edit reads the settings as text, with the list of who
+        // has access but nothing to change it with.
+        const memberAccess = memberPage
+          .getByRole("listitem")
+          .filter({ hasText: EVERYONE });
+        await expect(memberAccess).toContainText("Can view");
+        await expect(memberAccess.getByRole("combobox")).toHaveCount(0);
+        await expect(memberAccess.getByRole("button")).toHaveCount(0);
         await expect(
-          memberPage.getByText("Everyone in the team"),
-        ).toBeVisible();
+          memberPage.getByRole("combobox", { name: "Add people or groups" }),
+        ).toHaveCount(0);
+        await expect(
+          memberPage
+            .getByText("Name", { exact: true })
+            .locator("xpath=following-sibling::div[1]"),
+        ).toHaveText(teamSkillName);
+        await expect(memberName).toHaveCount(0);
         await expect(
           memberPage.getByRole("button", { name: /^(Enable|Disable) skill$/u }),
         ).toHaveCount(0);
@@ -336,13 +359,19 @@ test(
         await expect(privateName).toBeEditable({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
-        // The visibility badge and the availability summary both say "Only me"
-        // for a private, unbound skill; assert the summary itself.
+        // A private skill is marked as the member's own and has no access list;
+        // unbound, it is used in all matters.
+        await expect(
+          memberPage.getByText("Only me", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          memberPage.getByText("Who has access", { exact: true }),
+        ).toHaveCount(0);
         await expect(
           memberPage
-            .getByText("Available in", { exact: true })
+            .getByText("Used in", { exact: true })
             .locator("xpath=following-sibling::div[1]"),
-        ).toContainText("Only me");
+        ).toContainText("All matters");
         await commitSkillField({
           field: privateName,
           page: memberPage,
