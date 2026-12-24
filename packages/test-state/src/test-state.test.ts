@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -558,33 +558,35 @@ test("a second guard is refused", () => {
   expect(child.exitCode).toBe(0);
 });
 
-describe("a scope whose run outlives its test", () => {
-  const config = { mode: "original" };
-  const ended = Promise.withResolvers<undefined>();
-  let outliving: Promise<unknown> = Promise.resolve();
+test("a scope whose run outlives its test leaves the next one its configuration", () => {
+  const child = runLifecycleFixture(`
+const config = { mode: "original" };
+const other = { status: "closed" };
+const ended = Promise.withResolvers();
+let outliving;
+test("holds as long as the test runs", () => {
+  outliving = withTestConfig(config, async (outer) => {
+    outer.setConfig("mode", "outer");
+    outer.forConfig(other).setConfig("status", "open");
+    await withTestConfig(config, async (inner) => {
+      inner.setConfig("mode", "inner");
+      await ended.promise;
+    });
+    outer.setConfig("mode", "late");
+  }).catch((error) => error);
+  expect([config.mode, other.status]).toEqual(["inner", "open"]);
+});
+test("the next one", async () => {
+  expect([config.mode, other.status]).toEqual(["original", "closed"]);
+  config.mode = "of the next test";
+  ended.resolve();
+  expect(String(await outliving)).toContain("its scope closed");
+  expect(config.mode).toBe("of the next test");
+});
+`);
 
-  test("holds as long as the test runs", () => {
-    outliving = withTestConfig(config, async (outer) => {
-      outer.setConfig("mode", "outer");
-      await withTestConfig(config, async (inner) => {
-        inner.setConfig("mode", "inner");
-        await ended.promise;
-      });
-      outer.setConfig("mode", "late");
-    }).catch((error: unknown) => error);
-
-    expect(config.mode).toBe("inner");
-  });
-
-  test("leaves the next test its configuration", async () => {
-    expect(config.mode).toBe("original");
-    config.mode = "of the next test";
-
-    ended.resolve(undefined);
-
-    expect(String(await outliving)).toContain("its scope closed");
-    expect(config.mode).toBe("of the next test");
-  });
+  expect(child.exitCode, child.output).toBe(0);
+  expect(child.output).toContain("2 pass");
 });
 
 test("a time limit closes the scopes of its test before the fixture restores", () => {

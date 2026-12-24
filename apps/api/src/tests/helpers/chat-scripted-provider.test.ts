@@ -41,6 +41,17 @@ const servedBy = (): string | undefined => {
 };
 
 describe("a provider its test left behind", () => {
+  test("leaves the next test neither its flag nor itself", async () => {
+    const late = await leftBehind();
+    expect(env.USE_MOCK_AI).toBe(configured);
+    expect(servedBy()).toBeUndefined();
+    testState.setConfig("USE_MOCK_AI", true);
+
+    late.restore();
+
+    expect(env.USE_MOCK_AI).toBe(true);
+  });
+
   test("restored late, leaves the one installed after it in place", async () => {
     const late = await leftBehind();
     const current = install("current");
@@ -73,32 +84,6 @@ describe("a provider its test left behind", () => {
     late.restore();
 
     expect(env.USE_MOCK_AI).toBe(false);
-  });
-});
-
-describe("a provider whose run outlives its test", () => {
-  const ended = Promise.withResolvers<undefined>();
-  let outliving: Promise<void> = Promise.resolve();
-
-  test("serves as long as the test runs", () => {
-    outliving = withTestConfig(env, async (scope) => {
-      const provider = install("outliving", scope);
-      await ended.promise;
-      provider.restore();
-    });
-
-    expect(env.USE_MOCK_AI).toBe("force");
-  });
-
-  test("leaves the next test neither its flag nor itself", async () => {
-    expect(env.USE_MOCK_AI).toBe(configured);
-    expect(servedBy()).toBeUndefined();
-    testState.setConfig("USE_MOCK_AI", true);
-
-    ended.resolve(undefined);
-    await outliving;
-
-    expect(env.USE_MOCK_AI).toBe(true);
   });
 });
 
