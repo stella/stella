@@ -4,16 +4,23 @@ import * as v from "valibot";
 
 import { CHAT_CONTINUATION_REJECTED_ERROR_CODE } from "@stll/api-contract";
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_REFUSAL,
+  chatCloudRunTarget,
   type ChatLocalRunTarget,
   type ChatRunTarget,
+  isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
-import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_APPROVAL_MODES,
+  type DesktopRunnerApprovalMode,
+} from "@stll/api-contract/desktop-runner";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { setChatConsult } from "@/features/chat/chat-consult-store";
 import {
   createChatRuntime,
   resetChatRequestStateForTests,
@@ -676,6 +683,55 @@ test.each(SINCE_FULL_AUTO)(
       expect(runtime.browserGate.levelFor(FIRST_CALL_ID)).toBe(sent.approvals);
     } finally {
       unsubscribe();
+    }
+  },
+);
+
+const CONSULT: ChatConsultRequest = {
+  workers: [
+    { kind: "local", harness: "claude-code", modelId: "claude-sonnet-4-6" },
+    { kind: "local", harness: "codex", modelId: LOCAL_TARGET.model },
+  ],
+};
+
+test.each(
+  DESKTOP_RUNNER_APPROVAL_MODES.flatMap((approvals) => [
+    { stored: chatCloudRunTarget(approvals) },
+    { stored: { ...LOCAL_TARGET, approvals } },
+  ]),
+)(
+  "a consult sent with a computer picked stays within its thread's level ($stored.kind, $stored.approvals)",
+  async ({ stored }) => {
+    const page = await openTwoCards(false, finishedRun, {
+      targets: { picked: LOCAL_TARGET, stored, ceiling: "full_auto" },
+    });
+    try {
+      setChatConsult({ scope: "global", threadId: THREAD_ID }, CONSULT);
+      const id = toSafeId<"chatMessage">(
+        "018f0000-0000-7000-8000-0000000000e2",
+      );
+      await sendThreadChatMessage(page.runtime, {
+        content: "Something else",
+        id,
+      });
+      showLocalChatMessages(page.runtime, () => [
+        { ...question, id },
+        { id: ANSWER_ID, parts: [askCall(FIRST_CALL_ID)], role: "assistant" },
+      ]);
+      const level = page.runtime.browserGate.levelFor(FIRST_CALL_ID);
+      expect(isApprovalModeWithin(level, stored.approvals)).toBe(true);
+      // A level picked for a computer allows stella's models no more than Ask.
+      expect(
+        stored.kind === "cloud" || isApprovalModeWithin(level, "ask"),
+      ).toBe(true);
+      expect(await page.answer(FIRST_CALL_ID, "Buyer words").delivery).toBe(
+        "sent",
+      );
+      expect(runTargetsOf(page.posted.slice(1))).toEqual([
+        chatCloudRunTarget(level),
+      ]);
+    } finally {
+      page.unsubscribe();
     }
   },
 );

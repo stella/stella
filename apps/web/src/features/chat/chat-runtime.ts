@@ -39,7 +39,6 @@ import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   answerRunTarget,
   approvalModeWithin,
-  CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
   CHAT_LOCAL_RUN_REFUSAL,
   CHAT_LOCAL_RUN_STEER_EVENT,
@@ -54,6 +53,7 @@ import {
   type ChatLocalRunSteerSource,
   type ChatRunTarget,
   chatRunTargetSchema,
+  consultRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -949,10 +949,6 @@ export const createChatRuntime = ({
     turnSentAt: null,
     turnsStarted,
   };
-  // The level of the thread's turns as the server stored it: a send naming no
-  // target runs at it.
-  const storedApprovals =
-    storedRunTarget?.approvals ?? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE;
   const browserGate: ChatBrowserGate = {
     threadId: key.threadId,
     levelFor: (toolCallId) => {
@@ -1577,13 +1573,18 @@ export const createChatRuntime = ({
       const requestBody = readQueryResult(prepared);
       // The turn's browser steps run at the level it was last sent with: the
       // member's message sets it, an answer only lowers it. A send that names
-      // no target runs where the thread runs.
-      postedRunTarget = requestBody.runTarget ?? storedRunTarget;
+      // no target runs where the thread runs, a consult as `consultRunTarget`
+      // says.
+      postedRunTarget =
+        requestBody.runTarget ??
+        (requestBody.consult === undefined || storedRunTarget === undefined
+          ? storedRunTarget
+          : consultRunTarget(storedRunTarget));
       if (turnMessageId !== undefined) {
         recordBrowserTurnLevel(
           key.threadId,
           turnMessageId,
-          requestBody.runTarget?.approvals ?? storedApprovals,
+          postedRunTarget?.approvals ?? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
         );
       }
       const send = () => {
@@ -3425,12 +3426,10 @@ const applyConsultAndRunTarget = ({
   const runTarget = requestedTarget ?? context?.getRunTarget?.();
   if (pendingConsult !== null) {
     body.consult = pendingConsult;
-    // One-shot consult cannot combine with a single local runTarget, so
-    // override only local targets while preserving any cloud target's
-    // existing approval level.
-    if (runTarget?.kind === "local") {
-      body.runTarget = CHAT_CLOUD_RUN_TARGET;
-    } else if (runTarget !== undefined) {
+    // A consult names its own participants, so it names no computer to run on.
+    // Without a level picked for stella's models it names no target at all: the
+    // server then runs it within the thread's level (`consultRunTarget`).
+    if (runTarget?.kind === CHAT_RUN_TARGET_KIND.cloud) {
       body.runTarget = runTarget;
     }
     return;
