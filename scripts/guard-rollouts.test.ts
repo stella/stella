@@ -132,6 +132,33 @@ test("fixture scope does not include similarly named directories", () => {
   ).toBe(false);
 });
 
+test("the owner of every changed-lines rollout asks which lines changed", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  // A confined owner hands its rollout's id to the plugin that asks.
+  const asking = execFileSync(
+    "git",
+    [
+      "grep",
+      "-lE",
+      'guardEnforces(Line|File)\\(|rollout: "',
+      "--",
+      "*.ts",
+      ":!scripts/guard-rollouts*.ts",
+    ],
+    { cwd: root, encoding: "utf-8" },
+  )
+    .trim()
+    .split("\n")
+    .map((file) => readFileSync(path.join(root, file), "utf-8"));
+  const judgesEveryLine = GUARD_ROLLOUTS.filter(
+    ({ id, type }) =>
+      type === "changed-lines" &&
+      !asking.some((source) => source.includes(`"${id}"`)),
+  );
+  // Such a guard is in force everywhere already: its rollout is "full".
+  expect(judgesEveryLine.map(({ id }) => id)).toEqual([]);
+});
+
 test("a rollout past its deadline still enforces only changed lines", () => {
   const options = {
     guard: "fixture-guard",

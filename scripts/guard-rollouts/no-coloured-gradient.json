@@ -1,8 +1,7 @@
 {
   "id": "no-coloured-gradient",
   "rules": ["no-coloured-gradient/no-coloured-gradient"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",
