@@ -289,6 +289,7 @@ const DialogPopup = ({
             <DialogPrimitive.Close
               aria-label={labels.close}
               className="absolute end-2 top-2"
+              data-slot="dialog-corner-close"
               render={<Button size="icon" variant="ghost" />}
             >
               <XIcon />
@@ -348,6 +349,8 @@ const DialogTitle = ({
     className={cn(
       "font-semibold",
       DIALOG_TITLE_SIZE_CLASS_NAMES[size],
+      // Keeps every line of the title clear of the close button in the corner.
+      "in-[[data-slot=dialog-popup]:has(>[data-slot=dialog-corner-close])]:me-6",
       className,
     )}
     data-slot="dialog-title"
