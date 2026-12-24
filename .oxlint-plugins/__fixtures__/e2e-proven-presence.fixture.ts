@@ -1,5 +1,6 @@
-// Passive regression fixture for `e2e-proven-presence/no-absence-before-render`
-// and `e2e-proven-presence/no-assertion-behind-visibility`.
+// Passive regression fixture for the rules of `e2e-proven-presence`:
+// `no-absence-before-render`, `no-assertion-behind-visibility` and
+// `no-unnamed-refusal`.
 
 type Locator = { isVisible: () => Promise<boolean> };
 type Matchers = {
@@ -11,7 +12,14 @@ declare const page: {
 };
 declare const heading: Locator;
 declare const row: Locator;
-declare const expect: (locator: Locator) => Matchers;
+declare const response: { ok: () => boolean; status: () => number };
+declare const expect: {
+  (locator: Locator): Matchers;
+  (value: boolean | number): {
+    toBe: (expected: boolean | number) => void;
+    toBeGreaterThanOrEqual: (expected: number) => void;
+  };
+};
 
 export const absentOnAnEmptyPage = async (): Promise<void> => {
   await page.reload({ waitUntil: "commit" });
@@ -38,4 +46,18 @@ export const skippedAssertion = async (): Promise<void> => {
 export const assertedAlways = async (): Promise<void> => {
   // expect-clean: e2e-proven-presence/no-assertion-behind-visibility
   await expect(row).toHaveCount(1);
+};
+
+export const refusedByAnything = (): void => {
+  // MUST flag: a failing server answers like this too.
+  // oxlint-disable-next-line e2e-proven-presence/no-unnamed-refusal -- fixture: any failure passes
+  expect(response.ok()).toBe(false);
+  // oxlint-disable-next-line e2e-proven-presence/no-unnamed-refusal -- fixture: any failure passes
+  expect(response.status()).toBeGreaterThanOrEqual(400);
+};
+
+export const refusedByName = (): void => {
+  // expect-clean: e2e-proven-presence/no-unnamed-refusal
+  expect(response.status()).toBe(403);
+  expect(response.ok()).toBe(true);
 };
