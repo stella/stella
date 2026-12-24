@@ -126,21 +126,6 @@ const cellText = (
 const cellTextList = (values: string[]): TextUnit[] =>
   listTextUnits(values).map((unit) => cellText(unit));
 
-const recordTextUnits = (record: StoredRecord): TextUnit[] =>
-  Object.keys(record).map((key) =>
-    cellText(
-      textUnit(
-        () => {
-          const value = record[key];
-          return typeof value === "string" ? value : null;
-        },
-        (value) => {
-          record[key] = value;
-        },
-      ),
-    ),
-  );
-
 const withholdRecordNumbers = (record: StoredRecord): void => {
   for (const [key, value] of Object.entries(record)) {
     if (typeof value === "number" && mayBeIdentifier(String(value))) {
@@ -168,21 +153,91 @@ const recordsOf = (state: RecordCellState): StoredRecord[] => {
   }
 };
 
-const recordStateTextUnits = (state: RecordCellState): TextUnit[] => [
-  ...recordsOf(state).flatMap(recordTextUnits),
-  ...(state.status === "input-needs-review"
-    ? state.issues.map((issue) =>
-        cellText(
-          textUnit(
-            () => issue.message,
-            (value) => {
-              issue.message = value;
-            },
-          ),
+/**
+ * A camelCase key as words. The first letter is raised: a name written as a
+ * key loses the capital the anonymizer knows it by.
+ */
+const keyWords = (key: string): string =>
+  key
+    .replaceAll(/(?<=[\p{Ll}\p{Nd}])(?=\p{Lu})/gu, " ")
+    .replace(/^\p{Ll}/u, (first) => first.toUpperCase());
+
+const renameKey = (record: StoredRecord, from: string, to: string): void => {
+  for (const [key, value] of Object.entries(record)) {
+    Reflect.deleteProperty(record, key);
+    record[key === from ? to : key] = value;
+  }
+};
+
+/**
+ * Every text of a record cell. The keys are texts too: a column's schema names
+ * its fields in words of the organization. A key has one name in the whole
+ * cell, and no two keys share one, so a new name neither parts a record from
+ * its issues nor drops a value.
+ */
+const recordStateTextUnits = (state: RecordCellState): TextUnit[] => {
+  const records = recordsOf(state);
+  const issues = state.status === "input-needs-review" ? state.issues : [];
+  /** What each stored key is called now. */
+  const names = new Map(
+    [...records.flatMap(Object.keys), ...issues.map(({ key }) => key)].map(
+      (key) => [key, key],
+    ),
+  );
+  const nameOf = (stored: string): string =>
+    names.get(stored) ?? panic("Expected a key of the cell");
+  const rename = (stored: string, name: string): void => {
+    const current = nameOf(stored);
+    const others = new Set(names.values());
+    others.delete(current);
+    let next = name;
+    for (let count = 2; others.has(next); count += 1) {
+      next = `${name} ${count}`;
+    }
+    for (const record of new Set(records)) {
+      renameKey(record, current, next);
+    }
+    for (const issue of issues) {
+      if (issue.key === current) {
+        issue.key = next;
+      }
+    }
+    names.set(stored, next);
+  };
+  return [
+    ...records.flatMap((record) =>
+      Object.keys(record).map((stored) =>
+        textUnit(
+          () => {
+            const value = record[nameOf(stored)];
+            return typeof value === "string" ? value : null;
+          },
+          (value) => {
+            record[nameOf(stored)] = value;
+          },
         ),
-      )
-    : []),
-];
+      ),
+    ),
+    ...[...names.keys()].map((stored) =>
+      textUnit(
+        () => keyWords(stored),
+        (masked) => {
+          if (masked !== keyWords(stored)) {
+            rename(stored, masked);
+          }
+        },
+      ),
+    ),
+    ...issues.map((issue) =>
+      textUnit(
+        () => issue.message,
+        (value) => {
+          issue.message = value;
+        },
+      ),
+    ),
+  ].map((unit) => cellText(unit));
+};
 
 /** A source's stamp is free text; a point in time says nothing else. */
 const isPointInTime = (stamp: string): boolean =>

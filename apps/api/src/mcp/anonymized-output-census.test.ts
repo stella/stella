@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, mock, test } from "bun:test";
+import * as v from "valibot";
 
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
@@ -20,7 +21,7 @@ import { handleMcpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import {
-  emptyLists,
+  emptyParts,
   heldTexts,
   namesPlace,
   textPlaces,
@@ -75,7 +76,6 @@ const OPAQUE = "an opaque id, position or digest stella computed";
 const OWN_NUMBER = "a number or amount, or the firm's own invoice numbering";
 const PUBLIC_LAW = "published law, or a link to stella itself";
 const UUID = "an id the stored schema holds to a UUID";
-const COLUMN_KEY = "the key of a column's schema, as the tool names it";
 
 /** The content of a question, wherever a position asks one. */
 const QUESTION_CONTENTS = [
@@ -185,7 +185,6 @@ const HARMLESS: Readonly<
         ".state.result.kind",
       ]),
     ],
-    [COLUMN_KEY]: inEveryCell([".state.issues[].key"]),
     [FORMAT]: inEveryCell([
       ".mimeType",
       "<type=int>.currency",
@@ -405,10 +404,10 @@ const FILLED_ANSWERS_FILE = "src/tests/helpers/filled-answers.ts";
  * leaves out the parts in angle brackets unless several branches have the path.
  */
 const REPAIRS = {
-  emptyList: (tool: string) =>
-    `${tool}: give each of these lists an item in FILLED_ANSWERS.${tool} (${FILLED_ANSWERS_FILE})`,
+  emptyPart: (tool: string) =>
+    `${tool}: give each of these lists and records an entry in FILLED_ANSWERS.${tool} (${FILLED_ANSWERS_FILE})`,
   kept: (tool: string) =>
-    `${tool}: these texts are still in the masked answer. Declare each in the tool's anonymized.textFields, or withhold it in its redactInAnonymized; if it never holds stored text, add its path to HARMLESS.${tool} in this file, under the reason`,
+    `${tool}: these texts are still in the masked answer. Read and write each in the tool's text-field specs, the list its handler passes to runTextFieldSpecs (declaring a path in anonymized.textFields masks nothing), or withhold it in its redactInAnonymized; if it never holds stored text, add its path to HARMLESS.${tool} in this file, under the reason`,
   stale: (tool: string) =>
     `${tool}: these paths name no text of the output schema. Correct or remove them where they are written: HARMLESS.${tool} or REDACTED.${tool} in this file, or the tool's anonymized.textFields`,
   undecided: (tool: string) =>
@@ -418,12 +417,12 @@ const REPAIRS = {
 describe("every text of the anonymized surface is decided", () => {
   test.each(anonymizing)("$name", ({ name, masked }) => {
     const places = textPlaces(outputSchema(name));
-    // A list without an item would leave what it can hold unseen.
+    // A list or a record without an entry would leave what it can hold unseen.
     expect(
       (decisionsOf(FILLED_ANSWERS, name)?.() ?? []).flatMap(({ payload }) =>
-        emptyLists(payload),
+        emptyParts(payload),
       ),
-      REPAIRS.emptyList(name),
+      REPAIRS.emptyPart(name),
     ).toEqual([]);
     const shown = shownTexts(name);
     const paths = new Set([...places, ...shown].map(({ path }) => path));
@@ -467,6 +466,48 @@ describe("every text of the anonymized surface is decided", () => {
       ),
       REPAIRS.stale(name),
     ).toEqual([]);
+  });
+
+  test("a key an answer leaves open is a text of its own", () => {
+    const parts = v.record(v.string(), v.object({ note: v.string() }));
+    const answer = { parts: { "Text of a key": { note: "Text of a value" } } };
+    const paths = ["parts{key}", "parts{}.note"];
+    expect(textPlaces(v.object({ parts })).map(({ path }) => path)).toEqual(
+      paths,
+    );
+    // The same answer, whether the schema tells its shape or not.
+    for (const schema of [v.object({ parts }), v.unknown()]) {
+      expect(
+        heldTexts(schema, answer).map(({ path, text }) => [path, text]),
+      ).toEqual([
+        ["parts{key}", "Text of a key"],
+        ["parts{}.note", "Text of a value"],
+      ]);
+    }
+    for (const open of [
+      v.looseObject({ id: v.number() }),
+      v.objectWithRest({ id: v.number() }, v.string()),
+    ]) {
+      expect(textPlaces(open).map(({ path }) => path)).toEqual(["{key}", "{}"]);
+      expect(
+        heldTexts(open, { id: 1, "Text of a key": "a" }).map(
+          ({ text }) => text,
+        ),
+      ).toEqual(["Text of a key", "a"]);
+    }
+    expect(textPlaces(v.record(v.picklist(["a"]), v.number()))).toEqual([]);
+  });
+
+  test("a record without an entry shows nothing, like a list", () => {
+    expect(emptyParts({ list: [], record: {}, held: [{ a: {} }] })).toEqual([
+      "list",
+      "record",
+      "held[].a",
+    ]);
+  });
+
+  test("a text masking left is repaired where it is masked", () => {
+    expect(REPAIRS.kept("read_document")).toContain("text-field specs");
   });
 
   test("a tool served unmasked reads public data only or is named here", () => {

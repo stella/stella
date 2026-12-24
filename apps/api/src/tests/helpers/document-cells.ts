@@ -3,9 +3,10 @@ import type {
   RecordProvenance,
   RecordResult,
 } from "@stll/api-contract/record-cell";
+import type { RecordScalar } from "@stll/api-contract/record-schema";
 
 import type { FieldContent } from "@/api/db/schema-validators";
-import type { Filled } from "@/api/tests/helpers/filled";
+import { type Filled, filledRecord } from "@/api/tests/helpers/filled";
 
 /**
  * One cell of every column type, record state and record result, with all it
@@ -21,11 +22,12 @@ export const cellsOfEveryType = (seed: () => string): FieldContent[] => {
       sourceDataAsOf: seed(),
     }) satisfies Filled<RecordProvenance>;
   const records = () =>
-    [{ name: seed(), count: 2 }, { name: seed() }] satisfies Filled<
-      Extract<RecordResult, { kind: "many" }>["records"]
-    >;
+    [
+      filledRecord<RecordScalar>(seed, seed(), 2),
+      filledRecord<RecordScalar>(seed, seed()),
+    ] satisfies Filled<Extract<RecordResult, { kind: "many" }>["records"]>;
   const results = {
-    one: { kind: "one", record: { name: seed() } },
+    one: { kind: "one", record: filledRecord(seed, seed()) },
     many: { kind: "many", records: records(), selected: 0 },
     candidates: { kind: "candidates", records: records(), selected: 1 },
   } satisfies {
@@ -36,17 +38,17 @@ export const cellsOfEveryType = (seed: () => string): FieldContent[] => {
   const states = {
     "input-needs-review": {
       status: "input-needs-review",
-      input: { query: seed() },
-      issues: [{ key: "query", code: "invalid", message: seed() }],
+      input: filledRecord(seed, seed()),
+      issues: [{ key: seed(), code: "invalid", message: seed() }],
     },
     "not-found": {
       status: "not-found",
-      input: { query: seed() },
+      input: filledRecord(seed, seed()),
       provenance: provenance(),
     },
     resolved: {
       status: "resolved",
-      input: { query: seed() },
+      input: filledRecord(seed, seed()),
       provenance: provenance(),
       result: results.one,
     },

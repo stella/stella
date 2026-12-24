@@ -11,7 +11,8 @@ import { isRecord } from "@/api/lib/type-guards";
  * Where a tool's answer can hold text, read from its output schema, and what
  * one given answer holds there. A path names each branch of a union it passes
  * by what tells that branch apart (`content<type=date>.value`), so two
- * branches with a field of one name stay two places.
+ * branches with a field of one name stay two places. A record with open keys
+ * holds text at its keys (`byName{key}`) and at its values (`byName{}`).
  */
 export type TextPlace = { path: string; kind: "text" | "open" };
 
@@ -51,11 +52,33 @@ const annotatedRole = (schema: Schema): string | undefined => {
   return undefined;
 };
 
+const OBJECT_TYPES: ReadonlySet<string> = new Set([
+  "loose_object",
+  "object",
+  "object_with_rest",
+  "strict_object",
+]);
+
 const objectEntries = (schema: Schema): [string, unknown][] | null =>
-  (schema.type === "object" || schema.type === "strict_object") &&
-  isRecord(schema["entries"])
+  OBJECT_TYPES.has(schema.type) && isRecord(schema["entries"])
     ? Object.entries(schema["entries"])
     : null;
+
+/** What a schema admits under keys it does not name. */
+type OpenEntries = { key: unknown; value: unknown };
+
+const openEntries = (schema: Schema): OpenEntries | null => {
+  switch (schema.type) {
+    case "record":
+      return { key: schema["key"], value: schema["value"] };
+    case "object_with_rest":
+      return { key: v.string(), value: schema["rest"] };
+    case "loose_object":
+      return { key: v.string(), value: v.unknown() };
+    default:
+      return null;
+  }
+};
 
 /** The words a literal or a picklist admits, as one label. */
 const closedWords = (value: unknown): string | null => {
@@ -140,13 +163,20 @@ const unionBranches = (schema: Schema): Branch[] => {
 const memberPath = (path: string, key: string): string =>
   path === "" ? key : `${path}.${key}`;
 
+const openKeyPath = (path: string): string => `${path}{key}`;
+const openValuePath = (path: string): string => `${path}{}`;
+
 type SchemaNode =
   | { type: "nothing" }
   | { type: "place"; kind: TextPlace["kind"] }
   | { type: "wrapped"; schema: unknown }
   | { type: "list"; item: unknown }
   | { type: "union"; branches: Branch[] }
-  | { type: "object"; entries: [string, unknown][] };
+  | {
+      type: "object";
+      entries: [string, unknown][];
+      open: OpenEntries | null;
+    };
 
 const readNode = (schema: Schema): SchemaNode => {
   const role = annotatedRole(schema);
@@ -154,8 +184,9 @@ const readNode = (schema: Schema): SchemaNode => {
     return { type: "nothing" };
   }
   const entries = objectEntries(schema);
-  if (entries !== null) {
-    return { type: "object", entries };
+  const open = openEntries(schema);
+  if (entries !== null || open !== null) {
+    return { type: "object", entries: entries ?? [], open };
   }
   if (role !== undefined) {
     return { type: "place", kind: role === "json" ? "open" : "text" };
@@ -213,9 +244,17 @@ export const textPlaces = (
         textPlaces(branch.schema, `${path}${branch.label}`, inside),
       );
     case "object":
-      return node.entries.flatMap(([key, entry]) =>
-        textPlaces(entry, memberPath(path, key), inside),
-      );
+      return [
+        ...node.entries.flatMap(([key, entry]) =>
+          textPlaces(entry, memberPath(path, key), inside),
+        ),
+        ...(node.open === null
+          ? []
+          : [
+              ...textPlaces(node.open.key, openKeyPath(path), inside),
+              ...textPlaces(node.open.value, openValuePath(path), inside),
+            ]),
+      ];
     default:
       node satisfies never;
       return panic("Unhandled schema node");
@@ -230,6 +269,9 @@ export type HeldText = {
   text: string;
 };
 
+/** Inside an open part only the name of a field is not a text itself. */
+const isFieldName = (key: string): boolean => /^[a-z][A-Za-z0-9]*$/u.test(key);
+
 const jsonTexts = (value: unknown, place: string, path: string): HeldText[] => {
   if (typeof value === "string") {
     return [{ place, path, text: value }];
@@ -239,7 +281,12 @@ const jsonTexts = (value: unknown, place: string, path: string): HeldText[] => {
   }
   return isRecord(value)
     ? Object.entries(value).flatMap(([key, member]) =>
-        jsonTexts(member, place, memberPath(path, key)),
+        isFieldName(key)
+          ? jsonTexts(member, place, memberPath(path, key))
+          : [
+              { place, path: openKeyPath(path), text: key },
+              ...jsonTexts(member, place, openValuePath(path)),
+            ],
       )
     : [];
 };
@@ -273,30 +320,48 @@ export const heldTexts = (
         panic(`${path} fits no branch of its union`);
       return heldTexts(branch.schema, value, `${path}${branch.label}`);
     }
-    case "object":
-      return isRecord(value)
-        ? node.entries.flatMap(([key, entry]) =>
-            heldTexts(entry, value[key], memberPath(path, key)),
-          )
-        : panic(`${path} is not an object`);
+    case "object": {
+      if (!isRecord(value)) {
+        return panic(`${path} is not an object`);
+      }
+      const { entries, open } = node;
+      const named = new Set(entries.map(([key]) => key));
+      return [
+        ...entries.flatMap(([key, entry]) =>
+          heldTexts(entry, value[key], memberPath(path, key)),
+        ),
+        ...(open === null
+          ? []
+          : Object.entries(value)
+              .filter(([key]) => !named.has(key))
+              .flatMap(([key, member]) => [
+                ...heldTexts(open.key, key, openKeyPath(path)),
+                ...heldTexts(open.value, member, openValuePath(path)),
+              ])),
+      ];
+    }
     default:
       node satisfies never;
       return panic("Unhandled schema node");
   }
 };
 
-/** Where `value` holds a list without an item, which shows nothing. */
-export const emptyLists = (value: unknown, path = ""): string[] => {
+/** Where `value` holds a list or a record without an entry: it shows nothing. */
+export const emptyParts = (value: unknown, path = ""): string[] => {
   if (Array.isArray(value)) {
     return value.length === 0
       ? [path]
-      : value.flatMap((item) => emptyLists(item, `${path}[]`));
+      : value.flatMap((item) => emptyParts(item, `${path}[]`));
   }
-  return isRecord(value)
-    ? Object.entries(value).flatMap(([key, member]) =>
-        emptyLists(member, memberPath(path, key)),
-      )
-    : [];
+  if (!isRecord(value)) {
+    return [];
+  }
+  const members = Object.entries(value);
+  return members.length === 0
+    ? [path]
+    : members.flatMap(([key, member]) =>
+        emptyParts(member, memberPath(path, key)),
+      );
 };
 
 const segmentsOf = (path: string): string[] => path.split(/\.|(?=<)/u);
