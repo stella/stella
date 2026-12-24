@@ -190,6 +190,15 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     await close("onboarding_dismiss");
   };
 
+  if (flow.status === "loading") {
+    // The opening or a step comes next, and only the native flow knows which.
+    // Half of either would flash before it.
+    return (
+      <div className="bg-background h-dvh">
+        <WindowDragRegion />
+      </div>
+    );
+  }
   const shown = flow.status === "ready" ? flow.snapshot : null;
   return (
     <SetupStageProvider value={stage}>
