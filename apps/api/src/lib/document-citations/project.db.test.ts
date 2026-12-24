@@ -8,14 +8,23 @@ import {
   extractedContent,
   fields,
   searchDocuments,
+  searchProjectionRepairQueue,
 } from "@/api/db/schema";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
 import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
 import {
   type IndexEntityDependencies,
+  repairSearchDocument,
   upsertSearchDocument,
 } from "@/api/lib/search/index-entity";
+import type { SearchProjectionRepairFence } from "@/api/lib/search/projection-repair-fence";
+import {
+  enqueueEntitySearchRepairs,
+  flushSearchRepairs,
+  SEARCH_PROJECTION_KIND,
+  type SearchProjectionRepairDeps,
+} from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -43,6 +52,7 @@ const projectionDatabase = (): ProjectionDatabase =>
           await run({
             execute: async (query: SQL) => (await tx.execute(query)).rows,
             insert: tx.insert.bind(tx),
+            select: tx.select.bind(tx),
           }),
       ),
   });
@@ -263,6 +273,64 @@ test("failed corpus lookup marks citations not_checked, short-circuits further l
   const stored = await readMentions();
   expect(stored).toHaveLength(210);
   expect(stored.every((row) => row.resolution === "not_checked")).toBe(true);
+});
+
+test("a failed lookup is repeated from the repair queue until it is stored", async () => {
+  await replaceText("ECLI:EU:C:2022:97", "2026-03-01T10:00:00.000005Z");
+  const lookup = { isAvailable: false };
+  const deps = asTestRaw<SearchProjectionRepairDeps>({
+    db,
+    repair: {
+      entity: async (claim: SearchProjectionRepairFence<"entity">) => {
+        await repairSearchDocument(claim, {
+          database: projectionDatabase(),
+          syncActivity: async () => undefined,
+          notifyEntityIndexed: () => undefined,
+          prepareCitations: async (jurisdictions, source, token) =>
+            await prepareDocumentCitations(jurisdictions, source, token, {
+              caseLawDb: asTestRaw(async () => {
+                if (!lookup.isAvailable) {
+                  throw new Error("corpus offline");
+                }
+                return [];
+              }),
+            }),
+        });
+      },
+    },
+  });
+  const flush = async () =>
+    await flushSearchRepairs({
+      deps,
+      kind: SEARCH_PROJECTION_KIND.entity,
+      sourceIds: [ids.entityA1],
+    });
+  const queued = async () =>
+    await db
+      .select({
+        attempts: searchProjectionRepairQueue.attempts,
+        isDue: sql<boolean>`${searchProjectionRepairQueue.nextAttemptAt} <= now()`,
+      })
+      .from(searchProjectionRepairQueue)
+      .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
+
+  await db.transaction(async (tx) => {
+    await enqueueEntitySearchRepairs(asTestRaw(tx), [ids.entityA1]);
+  });
+  expect(await flush()).toEqual({ failed: 1, repaired: 0 });
+  // The text is found meanwhile, and the document still waits for its lookup.
+  expect(await readText()).toContain("ECLI:EU:C:2022:97");
+  expect(await readCitationsStatus()).toBe("failed");
+  expect(await queued()).toEqual([{ attempts: 1, isDue: false }]);
+
+  lookup.isAvailable = true;
+  await db
+    .update(searchProjectionRepairQueue)
+    .set({ nextAttemptAt: sql`now()` })
+    .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
+  expect(await flush()).toEqual({ failed: 0, repaired: 1 });
+  expect(await readCitationsStatus()).toBe("indexed");
+  expect(await queued()).toEqual([]);
 });
 
 test("ambiguous provision plus failed lookup keeps ambiguous row valid and leaves document searchable", async () => {

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
@@ -460,6 +460,11 @@ const prepareCitationsSafely = async ({
   return { rows: [], citationsState: "failed" };
 };
 
+/**
+ * Publishes the search text of an entity and the citations of its document.
+ * Answers how the citations were stored, or null when nothing was published
+ * or the entity has none to store.
+ */
 export const upsertSearchDocument = async (
   entityId: SafeId<"entity">,
   {
@@ -469,10 +474,10 @@ export const upsertSearchDocument = async (
     notifyEntityIndexed = defaultNotifyEntityIndexed,
   }: IndexEntityDependencies = {},
   publication: EntityProjectionPublication = DIRECT_PUBLICATION,
-): Promise<void> => {
+): Promise<DocumentCitationStatus | null> => {
   const built = await buildSearchDocument(entityId, database);
   if (!built) {
-    return;
+    return null;
   }
   const doc = {
     ...built,
@@ -661,19 +666,36 @@ export const upsertSearchDocument = async (
     return true;
   });
 
-  if (committed && doc.kind === "document" && citationsOutcome !== null) {
-    notifyEntityIndexed(doc.workspaceId, doc.entityId);
+  if (!committed || citationsOutcome === null) {
+    return null;
   }
+  notifyEntityIndexed(doc.workspaceId, doc.entityId);
+  return citationsOutcome;
 };
 
+export class DocumentCitationLookupError extends TaggedError(
+  "DocumentCitationLookupError",
+)<{ message: string }> {}
+
+/**
+ * Publishes the document under its queued mark. A citation lookup that failed
+ * keeps the mark, although the text is published: the queue then repeats the
+ * repair on its own schedule.
+ */
 export const repairSearchDocument = async (
   fence: SearchProjectionRepairFence<"entity">,
   dependencies: IndexEntityDependencies = {},
 ): Promise<void> => {
-  await upsertSearchDocument(toSafeId<"entity">(fence.sourceId), dependencies, {
-    fence,
-    type: "repair",
-  });
+  const citations = await upsertSearchDocument(
+    toSafeId<"entity">(fence.sourceId),
+    dependencies,
+    { fence, type: "repair" },
+  );
+  if (citations === "failed") {
+    throw new DocumentCitationLookupError({
+      message: "The document's citations could not be looked up",
+    });
+  }
 };
 
 export type IndexEntityDependencies = {

@@ -928,6 +928,7 @@ describe("bounded search-index replay", () => {
       await rejectionOf(
         indexDocumentProjectionAtJobBoundary({
           indexEntity: async () => await Promise.reject(providerFailure),
+          queueCitationLookup: async () => undefined,
         }),
       ),
     ).toMatchObject({
@@ -946,6 +947,26 @@ describe("bounded search-index replay", () => {
     ).toHaveLength(2);
     expect(processSource).not.toContain("await indexDocumentProjection({");
   });
+
+  test.each([
+    ["failed", 1],
+    ["indexed", 0],
+    ["maximum_reached", 0],
+    ["none_found", 0],
+    [null, 0],
+  ] as const)(
+    "a run whose citations are stored as %s completes and queues %d lookups",
+    async (stored, expected) => {
+      let queued = 0;
+      await indexDocumentProjectionAtJobBoundary({
+        indexEntity: async () => stored,
+        queueCitationLookup: async () => {
+          queued += 1;
+        },
+      });
+      expect(queued).toBe(expected);
+    },
+  );
 
   test("recovers from the current projection rather than the failed run source", () => {
     const replayStart = queueSource.indexOf(

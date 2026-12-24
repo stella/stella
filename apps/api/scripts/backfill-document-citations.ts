@@ -87,7 +87,7 @@ const readUnfinished = async ({
 
 type BackfillDependencies = {
   read?: ReadPage;
-  refresh?: (id: SafeId<"entity">) => Promise<void>;
+  refresh?: (id: SafeId<"entity">) => Promise<unknown>;
   readLoadVerdict?: () => Promise<Verdict>;
 };
 
