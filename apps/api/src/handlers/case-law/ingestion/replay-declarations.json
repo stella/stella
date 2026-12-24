@@ -1825,5 +1825,11 @@
     "parserVersion": 10,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "sk-nss-index",
+    "parserVersion": 2,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
   }
 ]
