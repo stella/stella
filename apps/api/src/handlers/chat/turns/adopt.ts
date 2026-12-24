@@ -11,6 +11,7 @@ import {
   type AnswerQuoteChecker,
   createTurnAnswerQuoteChecker,
 } from "@/api/handlers/chat/answer-quote-checks";
+import type { FlushChatSearchRepairs } from "@/api/handlers/chat/chat-message-persistence";
 import { extractTitle } from "@/api/handlers/chat/chat-prompt";
 import { createChatTurnBudget } from "@/api/handlers/chat/chat-turn-budget";
 import { adoptHandedOverChatTurn } from "@/api/handlers/chat/chat-turn-persistence";
@@ -58,7 +59,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 
 /** Turns one sweep visits; a larger backlog continues on the next sweep. */
 const SWEEP_BATCH_SIZE = 25;
@@ -90,7 +91,7 @@ const ADOPTED_TURN_FOLLOW_UPS_FAILED = failureSink({
 type ChatTurnAdoptionDependencies = {
   /** Ends adoption when this process stops: a stopping task adopts nothing. */
   signal: AbortSignal;
-  indexThread: typeof upsertChatThreadSearchDocument;
+  flushSearchRepairs: FlushChatSearchRepairs;
   /** Who tracks the adopted runs; the process by default. */
   ownership?: ChatTurnOwnership | undefined;
   /** The gateway control; the process's own by default. */
@@ -128,7 +129,7 @@ const runAdoptedTurnFollowUps = async ({
   caller,
   context,
   followUps: { messagesAfterAssistantPersist, resolvedResponseMessage },
-  indexThread,
+  flushSearchRepairs,
   modelTier,
   run,
   steps,
@@ -136,7 +137,7 @@ const runAdoptedTurnFollowUps = async ({
   caller: SessionMemberCaller;
   context: StreamedTurnSettlementContext;
   followUps: CompletedTurnFollowUps;
-  indexThread: ChatTurnAdoptionDependencies["indexThread"];
+  flushSearchRepairs: ChatTurnAdoptionDependencies["flushSearchRepairs"];
   modelTier: Parameters<typeof markChatCompactionDue>[0]["modelTier"];
   run: ChatTurnRun;
   steps: AdoptedTurnFollowUpSteps;
@@ -202,7 +203,7 @@ const runAdoptedTurnFollowUps = async ({
   }
   const title = async () =>
     await steps.generateTitle({
-      indexThread,
+      flushSearchRepairs,
       initialTitle: extractTitle(opening.parts),
       messages: [opening, resolvedResponseMessage],
       organizationId: caller.session.activeOrganizationId,
@@ -464,7 +465,7 @@ const adoptChatTurn = async ({
     checkpointMessageId: adopted.checkpointMessageId,
     createRefRegistry: createChatRefRegistry,
     execution: adopted.execution,
-    indexThread: dependencies.indexThread,
+    flushSearchRepairs: dependencies.flushSearchRepairs,
     member: caller,
     threadId,
   });
@@ -526,7 +527,7 @@ const adoptChatTurn = async ({
     // A turn on a computer is never sent anonymized.
     mode: CHAT_TURN_BOUNDARY_MODE.rawOverride,
     owner: {
-      indexThread: dependencies.indexThread,
+      flushSearchRepairs: dependencies.flushSearchRepairs,
       execution: adopted.execution,
       owningAssistantMessage: checkpoint,
       recordAuditEvent: caller.recordAuditEvent,
@@ -605,7 +606,7 @@ const adoptChatTurn = async ({
             caller,
             context,
             followUps,
-            indexThread: dependencies.indexThread,
+            flushSearchRepairs: dependencies.flushSearchRepairs,
             modelTier: admission.modelAdmission.modelTier,
             run,
             steps: dependencies.followUps ?? ADOPTED_TURN_FOLLOW_UP_STEPS,
@@ -679,7 +680,7 @@ export const startChatTurnAdopter = (): (() => void) => {
   const stopping = new AbortController();
   const adopter = createChatTurnAdopter({
     signal: stopping.signal,
-    indexThread: upsertChatThreadSearchDocument,
+    flushSearchRepairs: flushChatThreadSearchRepairs,
   });
   let sweeping = false;
   const timer = setInterval(() => {

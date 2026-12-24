@@ -79,6 +79,37 @@ const isRetainedProjection = ({
   );
 };
 
+/**
+ * Whether a settled result's replayed text says what the shown one does. The
+ * two are compared as JSON values: the page reads a stored result back from
+ * its call's output, whose keys the database orders its own way, while the
+ * stream replays the text as the tool wrote it.
+ */
+const hasCaughtUpSettledResult = ({
+  replayed,
+  shown,
+  toolName,
+}: {
+  replayed: string;
+  shown: string;
+  toolName: string | undefined;
+}): boolean => {
+  const shownValue = parseJsonContent(shown);
+  // Two texts that are not JSON have no values to compare.
+  if (shownValue === undefined) {
+    return false;
+  }
+  const replayedValue = parseJsonContent(replayed);
+  return (
+    sameJsonValue(shownValue, replayedValue) ||
+    isRetainedProjection({
+      replayed: replayedValue,
+      shown: shownValue,
+      toolName,
+    })
+  );
+};
+
 type RejoinPartComparison<Part = MessagePart> = { shown: Part; replayed: Part };
 
 /** The tool each call id in one message's parts names, for results whose
@@ -174,9 +205,9 @@ const hasCaughtUpPart = ({
           ? typeof replayed.content === "string" &&
             (replayed.content.startsWith(shown.content) ||
               (shown.state !== "streaming" &&
-                isRetainedProjection({
-                  replayed: parseJsonContent(replayed.content),
-                  shown: parseJsonContent(shown.content),
+                hasCaughtUpSettledResult({
+                  replayed: replayed.content,
+                  shown: shown.content,
                   toolName: shown.name ?? toolNames.get(shown.toolCallId),
                 })))
           : sameJsonValue(shown.content, replayed.content))

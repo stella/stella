@@ -13,6 +13,7 @@ import type { Identity as ChatOwnerStoredContentEgressIdentity } from "./chatOwn
 import type { Identity as ChatSecretIdentity } from "./chatSecret";
 import type { Identity as ChatStoredContentEgressIdentity } from "./chatStoredContentEgress";
 import type { Identity as ChatThreadIdentity } from "./chatThread";
+import type { Identity as ChatThreadSearchRebuildIdentity } from "./chatThreadSearchRebuild";
 import type { Identity as ChatToolGrantsIdentity } from "./chatToolGrants";
 import type { Identity as ChatTurnIdentity } from "./chatTurn";
 import type { Identity as ContactIdentity } from "./contact";
@@ -84,6 +85,7 @@ export type AggregateIdentities = {
   "chatSecret": ChatSecretIdentity;
   "chatStoredContentEgress": ChatStoredContentEgressIdentity;
   "chatThread": ChatThreadIdentity;
+  "chatThreadSearchRebuild": ChatThreadSearchRebuildIdentity;
   "chatToolGrants": ChatToolGrantsIdentity;
   "chatTurn": ChatTurnIdentity;
   "contact": ContactIdentity;

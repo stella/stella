@@ -205,6 +205,8 @@ test("API sub-shards cover every discovered file exactly once, including new fil
 const FULL_API_SUITE_EXEMPTIONS = {
   ".github/workflows/api-test-memory.yml/measure/Measure every test in this shard":
     "The memory profiler uses a dedicated numeric matrix to measure every API file serially.",
+  ".github/workflows/api-test-memory.yml/measure-outdated/Measure outdated files":
+    "The memory profiler measures the selected API files serially in one job.",
 } as const;
 
 const WorkflowCensusSchema = v.object({

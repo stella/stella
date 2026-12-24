@@ -59,7 +59,7 @@ describe("chat composer dock", () => {
                   scope: "global",
                   threadId: toChatThreadId("thread-1"),
                 },
-                state,
+                state: { type: state },
                 selectedModel: null,
                 selectedReasoningEffort: null,
                 selectModel: () => undefined,

@@ -14,7 +14,7 @@ import {
   DRIVE_ITEM_READ,
   getSharepointDriveItemIfChanged,
   type GraphAccess,
-  type SharepointGraphError,
+  GraphAccessRefused,
 } from "@/api/handlers/sharepoint/graph-client";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -91,13 +91,10 @@ type ReadRemoteItemsOptions = {
   signal: AbortSignal;
 };
 
-/**
- * Reads a batch of items as one member. A revoked grant fails the whole
- * batch, so the Graph session marks the connection for reconnect.
- */
+/** Reads a batch of items as one member; losing the access fails it whole. */
 export type RemoteItemReader = (
   options: ReadRemoteItemsOptions,
-) => Promise<Result<RemoteReadBatch, SharepointGraphError>>;
+) => Promise<Result<RemoteReadBatch, GraphAccessRefused>>;
 
 const SHAREPOINT_GRAPH_REFUSAL_CODES: ReadonlySet<string> = new Set(
   Object.values(SHAREPOINT_GRAPH_REFUSAL_CODE),
@@ -137,22 +134,23 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
       );
       continue;
     }
-    const { code } = read.error;
+    const { error } = read;
+    if (GraphAccessRefused.is(error)) {
+      return Result.err(error);
+    }
+    const { code } = error;
     if (!isSharepointGraphRefusal(code)) {
-      reads.push({ type: REMOTE_ITEM_READ.failed, linkId, error: read.error });
+      reads.push({ type: REMOTE_ITEM_READ.failed, linkId, error });
       continue;
     }
     switch (code) {
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.reconnectRequired:
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.accountRefused:
-        return Result.err(read.error);
       case SHAREPOINT_GRAPH_REFUSAL_CODE.throttled:
         return Result.ok({
           reads,
           end: {
             type: REMOTE_READ_END.throttled,
             retryAfterMs:
-              read.error.retryAfterMs ??
+              error.retryAfterMs ??
               panic("A throttling refusal carries its Retry-After"),
           },
         });
@@ -170,15 +168,10 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
           observation: { type: REMOTE_OBSERVATION.accessLost },
         });
         break;
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.notConnected:
       case SHAREPOINT_GRAPH_REFUSAL_CODE.invalidCursor:
       case SHAREPOINT_GRAPH_REFUSAL_CODE.notAFile:
       case SHAREPOINT_GRAPH_REFUSAL_CODE.fileTooLarge:
-        reads.push({
-          type: REMOTE_ITEM_READ.failed,
-          linkId,
-          error: read.error,
-        });
+        reads.push({ type: REMOTE_ITEM_READ.failed, linkId, error });
         break;
       default:
         code satisfies never;

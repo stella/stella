@@ -79,6 +79,7 @@ import { holdChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { isRecord } from "@/api/lib/type-guards";
 
 /** Maximum time a metered provider call may run before the server aborts it. */
@@ -402,6 +403,7 @@ const storeServerEndedMessageOnTx = async ({
     .where(
       and(eq(chatMessages.id, message.id), eq(chatMessages.threadId, threadId)),
     );
+  await enqueueChatThreadSearchRepairs(tx, [threadId]);
 };
 
 /**

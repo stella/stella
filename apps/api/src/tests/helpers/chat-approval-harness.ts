@@ -506,7 +506,7 @@ export const createApprovalHarness = ({
       await race?.();
       return await startExecutionAdmission(options);
     },
-    indexThread: async () => await Promise.resolve(undefined),
+    flushSearchRepairs: async () => await Promise.resolve(undefined),
     // A new thread's title is generated in the cloud, not on a computer.
     titleCompletionDeps: cloudOnlyCompletionDeps,
     // Delayed tools rebuild live authority from this test's database, not the
@@ -2016,7 +2016,7 @@ export const createApprovalHarness = ({
         const rootPoolConnections = rootPoolConnectionCount();
         if (rootPoolConnections !== rootPoolConnectionsAtStart) {
           panic(
-            "A chat turn connected to the shared database pools instead of the test database; inject that side path (as `indexThread` is) so it uses the test's database",
+            "A chat turn connected to the shared database pools instead of the test database; inject that side path (as `flushSearchRepairs` is) so it uses the test's database",
           );
         }
       }),

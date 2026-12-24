@@ -3,8 +3,10 @@ import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 
 import type { rootDb, Transaction } from "@/api/db/root";
 import {
+  chatThreads,
   contacts,
   entities,
+  SEARCH_PROJECTION_KINDS,
   searchProjectionRepairQueue,
   workspaceContacts,
   workspaces,
@@ -18,6 +20,7 @@ import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scop
 import { errorTag } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
+import { repairChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { repairSearchDocument } from "@/api/lib/search/index-entity";
 import {
   repairContactSearchDocument,
@@ -26,8 +29,8 @@ import {
 import { lockCurrentSearchProjectionRepair } from "@/api/lib/search/projection-repair-fence";
 
 /**
- * The one path by which an entity, contact, or matter search projection is
- * brought up to date.
+ * The one path by which the search projection of an edited entity, contact,
+ * matter, or chat is brought up to date.
  *
  * A mutation marks its source dirty inside its own transaction, so the mark
  * commits or rolls back with the edit. After the commit the caller flushes
@@ -63,6 +66,7 @@ const RELATED_WORKSPACE_REPAIR_BATCH_SIZE = 100;
 const REPAIR_MAX_ATTEMPTS = 8;
 
 export const SEARCH_PROJECTION_KIND = {
+  "chat-thread": "chat-thread",
   contact: "contact",
   entity: "entity",
   workspace: "workspace",
@@ -212,6 +216,8 @@ export const createSearchProjectionRepairDeps = (
 ): SearchProjectionRepairDeps => ({
   db: database,
   repair: {
+    "chat-thread": async (claim) =>
+      await repairChatThreadSearchDocument(claim, database),
     contact: async (claim) => await repairContactProjection(claim, database),
     entity: async (claim) => await repairSearchDocument(claim, { database }),
     workspace: async (claim) => {
@@ -286,6 +292,46 @@ export const enqueueEntitySearchRepairs = async (
     .onConflictDoUpdate(onRepeatedMark);
 };
 
+const markChatThreads = (
+  tx: Transaction,
+  ids: readonly SafeId<"chatThread">[],
+) =>
+  // audit: skip - a work mark; the edit in the same transaction is audited
+  tx
+    .insert(searchProjectionRepairQueue)
+    .select(
+      tx
+        .select({
+          ...markedFrom(SEARCH_PROJECTION_KIND["chat-thread"]),
+          organizationId: chatThreads.organizationId,
+          sourceId: chatThreads.id,
+        })
+        .from(chatThreads)
+        .where(inArray(chatThreads.id, ids)),
+    )
+    .onConflictDoUpdate(onRepeatedMark);
+
+/** For a chat's title and for the text of its messages. */
+export const enqueueChatThreadSearchRepairs = async (
+  tx: Transaction,
+  threadIds: readonly SafeId<"chatThread">[],
+): Promise<void> => {
+  const ids = uniqueIds(threadIds);
+  if (ids.length > 0) {
+    await markChatThreads(tx, ids);
+  }
+};
+
+/**
+ * The same mark inside the statement that writes the chat, for the paths that
+ * run on every message: `tx.with(mark).update(chatThreads)`. It needs no
+ * reference in that statement: PostgreSQL always completes it.
+ */
+export const chatThreadSearchRepairMark = (
+  tx: Transaction,
+  threadId: SafeId<"chatThread">,
+) => tx.$with("marked_chat_thread").as(markChatThreads(tx, [threadId]));
+
 export const enqueueContactSearchRepairs = async (
   tx: Transaction,
   contactIds: readonly SafeId<"contact">[],
@@ -347,6 +393,7 @@ type ClaimedRepairRow = Pick<
 
 const claimedRepairFromRow = (row: ClaimedRepairRow): ClaimedRepair => {
   switch (row.kind) {
+    case SEARCH_PROJECTION_KIND["chat-thread"]:
     case SEARCH_PROJECTION_KIND.contact:
     case SEARCH_PROJECTION_KIND.entity:
     case SEARCH_PROJECTION_KIND.workspace:
@@ -362,6 +409,13 @@ const claimedRepairFromRow = (row: ClaimedRepairRow): ClaimedRepair => {
 // A delayed post-commit flush can arrive after a worker already backed off.
 const repairDue = () =>
   lte(searchProjectionRepairQueue.nextAttemptAt, sql`now()`);
+
+/**
+ * Servers of two versions share the queue, so a row can carry a kind that only
+ * the other one repairs. It stays queued for that version.
+ */
+const repairKnown = () =>
+  inArray(searchProjectionRepairQueue.kind, [...SEARCH_PROJECTION_KINDS]);
 
 const claimQueuedRepairs = async ({
   db,
@@ -387,9 +441,11 @@ const claimQueuedRepairs = async ({
   ).map(claimedRepairFromRow);
 
 /**
- * Due rows, oldest dirt first. A row the repair could not fix carries a
- * retry time in the future and is skipped until it arrives, so one
- * unrepairable source cannot hold the head of every batch.
+ * Due rows, one of each kind in turn and the oldest of a kind first, so a kind
+ * with many due rows holds up no other, and what a kind leaves of its share
+ * goes to the rest. A row the repair could not fix carries a retry time in the
+ * future and is skipped until it arrives, so one unrepairable source cannot
+ * hold the head of every batch.
  */
 const claimDueRepairs = async ({
   db,
@@ -397,19 +453,33 @@ const claimDueRepairs = async ({
 }: {
   db: SearchProjectionRepairDb;
   limit: number;
-}): Promise<ClaimedRepair[]> =>
-  (
-    await db
-      .select(claimedColumns)
-      .from(searchProjectionRepairQueue)
-      .where(repairDue())
-      .orderBy(
-        asc(searchProjectionRepairQueue.enqueuedAt),
-        asc(searchProjectionRepairQueue.kind),
-        asc(searchProjectionRepairQueue.sourceId),
-      )
-      .limit(limit)
-  ).map(claimedRepairFromRow);
+}): Promise<ClaimedRepair[]> => {
+  const due = db
+    .select({
+      ...claimedColumns,
+      enqueuedAt: searchProjectionRepairQueue.enqueuedAt,
+      turn: sql<number>`row_number() OVER (
+        PARTITION BY ${searchProjectionRepairQueue.kind}
+        ORDER BY ${searchProjectionRepairQueue.enqueuedAt},
+          ${searchProjectionRepairQueue.sourceId}
+      )`.as("turn"),
+    })
+    .from(searchProjectionRepairQueue)
+    .where(and(repairDue(), repairKnown()))
+    .as("due");
+  const rows = await db
+    .select({
+      attempts: due.attempts,
+      kind: due.kind,
+      organizationId: due.organizationId,
+      revision: due.revision,
+      sourceId: due.sourceId,
+    })
+    .from(due)
+    .orderBy(asc(due.turn), asc(due.enqueuedAt), asc(due.kind))
+    .limit(limit);
+  return rows.map(claimedRepairFromRow);
+};
 
 /**
  * Both settlements match on the revision that was claimed. A mutation that
@@ -487,6 +557,9 @@ const repairClaim = async ({
   const attempt = await Result.tryPromise({
     try: async () => {
       switch (claim.kind) {
+        case SEARCH_PROJECTION_KIND["chat-thread"]:
+          await deps.repair["chat-thread"](claim);
+          return;
         case SEARCH_PROJECTION_KIND.contact:
           await deps.repair.contact(claim);
           return;

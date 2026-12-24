@@ -360,8 +360,6 @@ const createSharepointLink = createSafeHandler(
       if (Result.isError(saved)) {
         return Result.err(saved.error);
       }
-      // A refusal fails the Graph call, so a revoked grant marks the
-      // connection for reconnect.
       return saved.value.type === CREATE_OUTCOME.refused
         ? Result.err(createRefusalError(saved.value.refusal))
         : Result.ok(saved.value);
