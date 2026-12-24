@@ -208,7 +208,7 @@ describe.each(["with Web Locks", "on plain HTTP"])(
     test("every write arrives once when the same member's session was replaced", async () => {
       prepare();
       await assertProperty(
-        `a write in flight survives a replaced session ${origin}`,
+        "every write arrives once when the same member's session was replaced",
         fc.asyncProperty(
           fc.scheduler(),
           fc.integer({ min: 1, max: 4 }),
@@ -240,7 +240,7 @@ describe.each(["with Web Locks", "on plain HTTP"])(
     test("no write is sent again for anyone else, and a refusal stands", async () => {
       prepare();
       await assertProperty(
-        `a refused write is sent again for its member only ${origin}`,
+        "no write is sent again for anyone else, and a refusal stands",
         fc.asyncProperty(
           fc.scheduler(),
           fc.integer({ min: 1, max: 4 }),
