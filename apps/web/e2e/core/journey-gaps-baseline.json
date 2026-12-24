@@ -196,6 +196,7 @@
   "write:library.collections": "legal",
   "write:library.editions": "legal",
   "write:library.editions.coverages": "legal",
+  "write:library.editions.readings": "legal",
   "write:library.imports.previews": "legal",
   "write:library.imports.uploads": "legal",
   "write:library.imports.uploads.commits": "legal",
