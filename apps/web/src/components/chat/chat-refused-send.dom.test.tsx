@@ -10,8 +10,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
+import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatQueueItem } from "@/features/chat/chat-queue";
-import translations from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
@@ -46,7 +46,6 @@ const { toSafeId } = await import("@/lib/safe-id");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { EditorContent } = await import("@tiptap/react");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
-const { stellaToast } = await import("@stll/ui/toast");
 
 afterEach(async () => {
   mock.restore();
@@ -410,6 +409,13 @@ test("a turn the session starts from what the thread holds waits for the send ga
           .handleAskUserEditAndRerun("call-1", { answers: [] }),
       ).toBe("not_sent");
     },
+    async () => {
+      expect(
+        await live
+          .session()
+          .editUserMessage(FIRST_ID, { attachments: [], html: "Edited" }),
+      ).toEqual({ type: "ai-unavailable" });
+    },
   ];
   for (const [index, start] of starts.entries()) {
     await act(start);
@@ -430,56 +436,94 @@ test("a turn the session starts from what the thread holds waits for the send ga
 
 type Session = Pick<
   ReturnType<Awaited<ReturnType<typeof openChatThreadDomPage>>["session"]>,
-  "continuePausedTurn" | "handleAskUserEditAndRerun" | "resendLatestMessage"
+  "continuePausedTurn" | "resendLatestMessage"
 >;
 
-test.each([
+/** The turns that go on from the thread's end. The ones that rewind it have
+ *  their cases in "user-message-edit-session.dom.test.tsx". */
+const TURNS_FROM_THE_END = [
   {
     start: async (session: Session) => await session.resendLatestMessage(),
-    told: [],
     turn: "an answer again",
   },
   {
     start: async (session: Session) => await session.continuePausedTurn(),
-    told: [],
     turn: "a paused turn's next step",
   },
+];
+/** What another tab, person or computer adds to the thread meanwhile. */
+const MEANWHILE: {
+  came: string;
+  shown: string[];
+  withIt: (messages: PersistedChatMessage[]) => PersistedChatMessage[];
+}[] = [
   {
-    start: async (session: Session) =>
-      await session.handleAskUserEditAndRerun("call-1", { answers: [] }),
-    told: [translations.chat.askUser.rerunRefusedHistoryChanged],
-    turn: "a changed answer",
-  },
-])(
-  "$turn does not start over a message that came while the send gate was asked",
-  async ({ start, told }) => {
-    const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
-    const server = serve([
-      stored(FIRST_ID, "user", "First question"),
-      stored(FIRST_ANSWER_ID, "assistant", "First answer."),
-    ]);
-    const gate = Promise.withResolvers<boolean>();
-    const live = await openChatThreadDomPage({
-      organizationId: ORGANIZATION_ID,
-      sendGate: {
-        ...OPEN_CHAT_SEND_GATE,
-        ensureAvailable: async () => await gate.promise,
+    came: "a message",
+    shown: [FIRST_ID, FIRST_ANSWER_ID, REFUSED_ID],
+    withIt: (messages) => [
+      ...messages,
+      {
+        id: REFUSED_ID,
+        parts: [{ content: REFUSED_TEXT, type: "text" }],
+        role: "user",
       },
-      threadId: THREAD_ID,
-    });
+    ],
+  },
+  {
+    came: "more of the last answer",
+    shown: [FIRST_ID, FIRST_ANSWER_ID],
+    withIt: (messages) =>
+      messages.map((message) =>
+        message.id === FIRST_ANSWER_ID
+          ? {
+              ...message,
+              parts: [
+                ...message.parts,
+                {
+                  arguments: "",
+                  id: "call-2",
+                  name: "mcp__salvia__search_decisions",
+                  state: "input-streaming",
+                  type: "tool-call",
+                },
+              ],
+            }
+          : message,
+      ),
+  },
+];
+
+const openBehindGate = async () => {
+  const server = serve([
+    stored(FIRST_ID, "user", "First question"),
+    stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+  ]);
+  const gate = Promise.withResolvers<boolean>();
+  const live = await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    sendGate: {
+      ...OPEN_CHAT_SEND_GATE,
+      ensureAvailable: async () => await gate.promise,
+    },
+    threadId: THREAD_ID,
+  });
+  return { gate, live, server };
+};
+
+test.each(
+  TURNS_FROM_THE_END.flatMap((turn) =>
+    MEANWHILE.map((meanwhile) => ({ ...turn, ...meanwhile })),
+  ),
+)(
+  "$turn does not start over $came that came while the send gate was asked",
+  async ({ shown, start, withIt }) => {
+    const { gate, live, server } = await openBehindGate();
     await act(async () => {
       const started = start(live.session());
       const chat = currentChatRuntime(live.session().activitySession);
       showReadChatMessages(
         chat,
-        [
-          ...chat.getSnapshot().messages,
-          {
-            id: REFUSED_ID,
-            parts: [{ content: REFUSED_TEXT, type: "text" }],
-            role: "user",
-          },
-        ],
+        withIt(chat.getSnapshot().messages),
         nextChatThreadTick(),
       );
       gate.resolve(true);
@@ -487,17 +531,47 @@ test.each([
     });
 
     expect(server.posted).toEqual([]);
-    expect(live.session().messages.map(({ id }) => id)).toEqual([
-      FIRST_ID,
-      FIRST_ANSWER_ID,
-      REFUSED_ID,
-    ]);
-    expect(toast).toHaveBeenCalledTimes(told.length);
-    for (const title of told) {
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title }));
-    }
+    expect(live.session().messages.map(({ id }) => id)).toEqual(shown);
   },
 );
+
+test.each(TURNS_FROM_THE_END)(
+  "$turn starts once however often it is asked for while the gate is",
+  async ({ start }) => {
+    const { gate, live, server } = await openBehindGate();
+    await act(async () => {
+      const clicks = [start(live.session()), start(live.session())];
+      gate.resolve(true);
+      await Promise.all(clicks);
+    });
+    expect(server.posted).toHaveLength(1);
+    expect(server.queued).toEqual([]);
+  },
+);
+
+test("a send gate that failed is asked again by the next retry", async () => {
+  const server = serve([
+    stored(FIRST_ID, "user", "First question"),
+    stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+  ]);
+  const ensureAvailable = mock(async () => await Promise.resolve(true));
+  ensureAvailable.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const live = await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    sendGate: { ...OPEN_CHAT_SEND_GATE, ensureAvailable },
+    threadId: THREAD_ID,
+  });
+  const retry = async () => await live.session().resendLatestMessage();
+  await act(async () => {
+    expect(await Promise.allSettled([retry()])).toMatchObject([
+      { status: "rejected" },
+    ]);
+  });
+  expect(server.posted).toEqual([]);
+
+  await act(retry);
+  expect(server.posted.map(intentOf)).toEqual([CHAT_TURN_INTENT.regenerate]);
+});
 
 test("a send the page's client was still too busy to start is queued, not failed", async () => {
   const server = serve([

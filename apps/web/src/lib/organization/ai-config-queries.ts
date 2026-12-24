@@ -103,7 +103,8 @@ type ComputerAnswer = Pick<
 /**
  * The answer as the endpoint gives it. What it says of the member's computers
  * is optional while API and web revisions overlap during a rolling deploy.
- * Remove once `computer` is part of the minimum supported API contract.
+ * Remove once `computer` and `computerActionKinds` are part of the minimum
+ * supported API contract.
  */
 type AIAvailabilityAnswer = Omit<
   OrganizationAIAvailability,

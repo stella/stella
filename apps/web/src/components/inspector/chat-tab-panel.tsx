@@ -397,7 +397,6 @@ const LoadedChatTabPanel = ({
   });
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage,
-    sendGate,
     holdQueueForMessageEdit,
     messages,
     startUserMessageEdit,

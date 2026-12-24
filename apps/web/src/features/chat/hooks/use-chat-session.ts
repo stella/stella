@@ -318,8 +318,9 @@ type UseChatSessionOptions = {
   playbookPane: PlaybookPaneMode;
   /**
    * Asked before every turn the session starts from what the thread already
-   * holds: an answer again, a paused turn's next step, a changed answer. A
-   * message the page prepares asks before its uploads, and the page does.
+   * holds: an answer again, a paused turn's next step, a changed answer, an
+   * edited message. A message the page prepares asks before its uploads, and
+   * the page does.
    */
   sendGate: Pick<ChatSendGate, "ensureAvailable">;
   threadRef: ChatThreadRef;
@@ -511,8 +512,9 @@ const EMPTY_CHAT_QUEUE: ChatQueue = { hold: null, items: [] };
 
 const actsOnEveryTurn = () => true;
 
-/** Whether a turn may start from the thread its member saw, or why not. */
-type SendPermission = "open" | "refused" | "moved_on";
+/** Whether a turn may start from the thread its member saw, or why not:
+ *  `asked` is a second ask while the first one still waits. */
+type SendPermission = "open" | "asked" | "refused" | "moved_on";
 
 const latestMessageId = (chat: ChatRuntime): string | undefined =>
   projectCanonicalChatUIMessages(chat.getSnapshot().messages).at(-1)?.id;
@@ -1749,13 +1751,25 @@ export const useChatSession = ({
 
   // The gate may have to read the server, so it is asked about the thread the
   // member saw: a turn that rewinds the thread or answers it again must not do
-  // so over a message that came while the gate was asked.
+  // so over a message or a running turn that came while the gate was asked,
+  // and a second click in that time is the same ask.
+  const isAskingToSendRef = useRef(false);
   const askToSend = useLatestCallback(async (): Promise<SendPermission> => {
+    if (isAskingToSendRef.current) {
+      return "asked";
+    }
     const seen = latestMessageId(liveChat());
-    if (!(await sendGate.ensureAvailable())) {
+    const wasRunning = turnRuns();
+    isAskingToSendRef.current = true;
+    const available = await sendGate.ensureAvailable().finally(() => {
+      isAskingToSendRef.current = false;
+    });
+    if (!available) {
       return "refused";
     }
-    return latestMessageId(liveChat()) === seen ? "open" : "moved_on";
+    const hasMovedOn =
+      latestMessageId(liveChat()) !== seen || (turnRuns() && !wasRunning);
+    return hasMovedOn ? "moved_on" : "open";
   });
 
   // A turn paused on its budget runs its next step only on the user's word:
@@ -2003,6 +2017,9 @@ export const useChatSession = ({
       switch (permission) {
         case "open":
           break;
+        case "asked":
+          notifyUserProblem("chat-send", t(ANSWER_AGAIN_UNSENT_KEYS.not_sent));
+          return "not_sent";
         case "refused":
           return "not_sent";
         case "moved_on":
@@ -2136,7 +2153,8 @@ export const useChatSession = ({
    * there: the message and every later turn leave the thread, and the edited
    * message is sent under the same id. Resolves once the server accepted the
    * edit's turn or did not; when it did not, the page shows the thread as the
-   * server stores it again. Should that thread no longer hold the edited
+   * server stores it again. A thread that moved on before the edit could be
+   * sent reads as the server's refusal of a changed history. Should that thread no longer hold the edited
    * message, the page's edit sessions hand the edit on, as they do for a
    * message that leaves the thread any other way.
    */
@@ -2145,6 +2163,23 @@ export const useChatSession = ({
       messageId: string,
       edit: UserMessageEdit,
     ): Promise<UserMessageEditOutcome> => {
+      const permission = await askToSend();
+      switch (permission) {
+        case "open":
+          break;
+        case "asked":
+          return { type: "request-failed", kind: "not_started" };
+        case "refused":
+          return { type: "ai-unavailable" };
+        case "moved_on":
+          return {
+            type: "edit-refused",
+            code: CHAT_MESSAGE_EDIT_ERROR_CODE.historyChanged,
+          };
+        default:
+          permission satisfies never;
+          return panic("Unknown send permission");
+      }
       const sender = liveChat();
       const replayed = await replayFromTruncation({
         chat: sender,
@@ -2176,7 +2211,7 @@ export const useChatSession = ({
         }
       );
     },
-    [getSendMode, liveChat, timingSurface],
+    [askToSend, getSendMode, liveChat, timingSurface],
   );
 
   const createDocumentMattersView = queryView(

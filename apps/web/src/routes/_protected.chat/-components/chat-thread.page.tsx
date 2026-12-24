@@ -437,7 +437,6 @@ export const ChatThreadPage = ({
   ]);
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage,
-    sendGate,
     holdQueueForMessageEdit,
     messages,
     startUserMessageEdit,

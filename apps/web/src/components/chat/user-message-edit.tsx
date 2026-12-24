@@ -37,7 +37,6 @@ import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { containsCredentialCandidate } from "@/components/chat-secret-candidate.logic";
 import { AttachmentChip } from "@/components/chat/attachment-chip";
 import { ChatThumbnailCard } from "@/components/chat/chat-image-attachment";
-import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools-types";
 import {
   createUserMessageEditDraft,
@@ -115,7 +114,7 @@ export type UserMessageEditActions = {
 /**
  * The edit actions a page hands its transcript, built from its chat session:
  * one stable object, so the transcript's edit actions do not re-render while
- * a turn streams. An edit is a send, so it passes the page's AI check first.
+ * a turn streams. An edit is a send, so the session asks its send gate first.
  *
  * It owns the page's edit sessions, and with them the one path for an edit
  * whose message leaves the thread, whatever removed it (a refused edit's
@@ -126,7 +125,6 @@ export type UserMessageEditActions = {
  */
 export const useUserMessageEditActions = ({
   editUserMessage,
-  sendGate,
   holdQueueForMessageEdit,
   messages,
   startUserMessageEdit,
@@ -137,7 +135,6 @@ export const useUserMessageEditActions = ({
     edit: UserMessageEdit,
     sessionId: string,
   ) => Promise<UserMessageEditOutcome>;
-  sendGate: ChatSendGate;
   holdQueueForMessageEdit: UserMessageEditActions["holdQueue"];
   messages: readonly Pick<PersistedChatMessage, "id">[];
   startUserMessageEdit: UserMessageEditActions["onStart"];
@@ -196,9 +193,6 @@ export const useUserMessageEditActions = ({
       edit: UserMessageEdit,
       session: UserMessageEditSession,
     ): Promise<UserMessageEditOutcome> => {
-      if (!(await sendGate.ensureAvailable())) {
-        return { type: "ai-unavailable" };
-      }
       // While the request is out the page shows a rewound thread; once the
       // server answered, the thread it shows decides whether the message
       // is still there.

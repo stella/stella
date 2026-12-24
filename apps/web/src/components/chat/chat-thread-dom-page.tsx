@@ -148,7 +148,6 @@ const ChatThreadDomPage = ({
   // Wired as the thread page wires it.
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage: session.editUserMessage,
-    sendGate,
     holdQueueForMessageEdit: session.holdQueueForMessageEdit,
     messages: session.messages,
     startUserMessageEdit: session.startUserMessageEdit,
