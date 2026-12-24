@@ -26,6 +26,7 @@ import {
   resolveCheckpointAutosaveStatus,
 } from "./docx-edit-mode.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
+import { holdsUnwrittenChanges } from "./editor-snapshot";
 import type { SnapshotEditor } from "./editor-snapshot";
 import type { EditSession } from "./use-edit-session";
 
@@ -302,7 +303,8 @@ const useCheckpointWriter = ({
 export const useDocxCheckpointAutosave = (
   options: UseDocxCheckpointAutosaveOptions,
 ) => {
-  const { isCollaborativeEditing, isUnlocked, setAutosaveStatus } = options;
+  const { editorRef, isCollaborativeEditing, isUnlocked, setAutosaveStatus } =
+    options;
   const {
     markChanged,
     needsRetry,
@@ -384,7 +386,8 @@ export const useDocxCheckpointAutosave = (
         document.visibilityState === "hidden" &&
         (needsRetry() ||
           queueChangeCheckpointSave.isPending() ||
-          cancelChangeCheckpointRef.current)
+          cancelChangeCheckpointRef.current ||
+          holdsUnwrittenChanges(editorRef.current))
       ) {
         clearQueuedChangeCheckpoint();
         saveChangeCheckpoint();
@@ -400,6 +403,7 @@ export const useDocxCheckpointAutosave = (
     };
   }, [
     clearQueuedChangeCheckpoint,
+    editorRef,
     isUnlocked,
     needsRetry,
     onReconnect,

@@ -9,7 +9,8 @@ export default {
     "calls its changes saved once it has written them. " +
     "`takeEditorSnapshot` notes the changes the editor still holds before it " +
     "writes the document, so the document counts as changed until the caller " +
-    "learns that the bytes were stored.",
+    "learns that the bytes were stored. `holdsUnwrittenChanges` tells whether " +
+    "the editor holds any.",
   enforcement: {
     kind: "member-call",
     method: "save",

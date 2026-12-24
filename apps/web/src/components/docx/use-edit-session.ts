@@ -6,6 +6,7 @@
  */
 
 import { useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
@@ -31,6 +32,8 @@ import { filesKeys } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
+import { holdsUnwrittenChanges } from "./editor-snapshot";
+import type { SnapshotEditor } from "./editor-snapshot";
 import {
   resolveCheckpointFailure,
   resolveEditSessionFailure,
@@ -52,6 +55,7 @@ type FinalizeEditSessionResult =
   | { outcome: "no_changes" };
 
 type UseEditSessionOptions = {
+  editorRef: RefObject<SnapshotEditor | null>;
   workspaceId: string;
   entityId: string;
   fieldId: string;
@@ -106,6 +110,7 @@ const finishDetachedSession = async (session: SessionCredentials) => {
 };
 
 export const useEditSession = ({
+  editorRef,
   workspaceId,
   entityId,
   fieldId,
@@ -138,7 +143,16 @@ export const useEditSession = ({
   const isMountedRef = useRef(true);
   const isMounted = () => isMountedRef.current;
 
-  useUnsavedWork({ surface: "docx-edit-session", guard: "unload", isDirty });
+  /** Whether the document holds something the server does not have. */
+  const holdsUnsavedWork = () =>
+    unsaved.current || holdsUnwrittenChanges(editorRef.current);
+
+  useUnsavedWork({
+    surface: "docx-edit-session",
+    guard: "unload",
+    isDirty,
+    ...(state.status === "editing" && { isDirtyNow: holdsUnsavedWork }),
+  });
 
   const open = async (force?: boolean) => {
     if (localOnly.current) {
@@ -401,7 +415,7 @@ export const useEditSession = ({
         event.persisted ||
         !session ||
         finishing.current ||
-        unsaved.current ||
+        holdsUnsavedWork() ||
         pendingWrites.current > 0
       ) {
         return;

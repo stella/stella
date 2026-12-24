@@ -23,6 +23,7 @@ import type {
   PreservedLoadedBuffer,
 } from "./docx-browser-editor.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
+import { holdsUnwrittenChanges } from "./editor-snapshot";
 import type { SnapshotEditor } from "./editor-snapshot";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useEditSession } from "./use-edit-session";
@@ -60,6 +61,7 @@ const notifySaveUnavailable = (reason: DocxSaveUnavailableError["reason"]) => {
 };
 
 type UseDocxEditSessionOptions = {
+  editorRef: RefObject<SnapshotEditor | null>;
   entityId: string;
   fieldId: string;
   finalizedBufferRef: RefObject<ArrayBuffer | null>;
@@ -84,6 +86,7 @@ type UseDocxEditSessionOptions = {
  * showing them while the preview refetches.
  */
 export const useDocxEditSession = ({
+  editorRef,
   entityId,
   fieldId,
   finalizedBufferRef,
@@ -97,6 +100,7 @@ export const useDocxEditSession = ({
   workspaceId,
 }: UseDocxEditSessionOptions) =>
   useEditSession({
+    editorRef,
     workspaceId,
     entityId,
     fieldId,
@@ -232,7 +236,7 @@ export const useDocxSessionFinish = ({
       !shouldFinalizeEditSession({
         isDirty,
         hasSessionChanges: hasSessionChangesRef.current,
-        hasPendingEditorChanges: ref?.hasPendingChanges() ?? false,
+        hasPendingEditorChanges: holdsUnwrittenChanges(ref),
       })
     ) {
       return await commit();

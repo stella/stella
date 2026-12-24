@@ -21,18 +21,17 @@ registerDomEnvironment({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
 
-// The history blocker needs a router; the unload guard is not under test.
-const router = await import("@tanstack/react-router");
-await mock.module("@tanstack/react-router", () => ({
-  ...router,
-  useBlocker: () => undefined,
-}));
-
 const originalFetch = globalThis.fetch;
 const { act, cleanup, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const {
+  createBrowserHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
@@ -52,7 +51,10 @@ afterEach(async () => {
   await act(async () => cleanup());
   globalThis.fetch = originalFetch;
 });
+/** The page's history, which asks before the tab closes. */
+const history = createBrowserHistory();
 afterAll(async () => {
+  history.destroy();
   await unregisterDomEnvironment();
 });
 
@@ -94,6 +96,7 @@ const Editor = ({
     entityId: ENTITY_ID,
   });
   const editSession = useDocxEditSession({
+    editorRef,
     entityId: ENTITY_ID,
     fieldId: "019a0000-0000-7000-8000-000000000006",
     finalizedBufferRef: { current: null },
@@ -319,6 +322,7 @@ const mount = (
   });
   queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   const onClose = mock(() => {});
+  const router = createRouter({ history, routeTree: createRootRoute() });
   const sessionRef: { current: EditSession | null } = { current: null };
   const editor = render(
     <QueryClientProvider client={queryClient}>
@@ -332,11 +336,13 @@ const mount = (
             wordEditShortcut: null,
           }}
         >
-          <Editor
-            editorRef={editorRef}
-            onClose={onClose}
-            sessionRef={sessionRef}
-          />
+          <RouterContextProvider router={router}>
+            <Editor
+              editorRef={editorRef}
+              onClose={onClose}
+              sessionRef={sessionRef}
+            />
+          </RouterContextProvider>
         </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -796,6 +802,63 @@ type LateEditor = Awaited<ReturnType<typeof openLateEditor>>;
 const EARLIER = "Earlier. ";
 const LATE = "Typed just now.";
 
+/** Closes the tab: true when the page asks first. */
+const asksBeforeClosing = () =>
+  !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+const hidePage = () => {
+  window.dispatchEvent(new Event("pagehide"));
+};
+
+test("typing without a pause is asked about on closing the tab, and never sealed", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  expect(asksBeforeClosing()).toBe(false);
+  expect(hasUnsavedWork()).toBe(false);
+
+  type(LATE);
+  expect(asksBeforeClosing()).toBe(true);
+  // The silent refresh of an old page waits for it as well.
+  expect(hasUnsavedWork()).toBe(true);
+  act(hidePage);
+  await settled(server);
+  expect(server.finalizedRequests).toHaveLength(0);
+
+  await act(async () => await session().flushPendingChanges());
+  expect(await sentTexts()).toEqual([LATE]);
+  expect(asksBeforeClosing()).toBe(false);
+  expect(hasUnsavedWork()).toBe(false);
+  act(hidePage);
+  await waitFor(() => expect(server.finalizedRequests).toHaveLength(1));
+});
+
+test("hiding the page checkpoints typing the editor has not told of", async () => {
+  const { sentTexts, server, type } = await openLateEditor();
+  const hide = () => {
+    const visibility = jest
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    visibility.mockRestore();
+  };
+  await act(async () => hide());
+  expect(server.checkpoints).toHaveLength(0);
+
+  type(LATE);
+  await act(async () => hide());
+  await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+  expect(await sentTexts()).toEqual([LATE]);
+});
+
+test("a document that is not being edited is never asked about", async () => {
+  mount(FINALIZED, undefined, {
+    current: {
+      hasPendingChanges: () => true,
+      save: async () => panic("Nothing is stored"),
+    },
+  });
+  expect(asksBeforeClosing()).toBe(false);
+  expect(hasUnsavedWork()).toBe(false);
+});
+
 /** Everything that checkpoints a document. */
 const CHECKPOINT_STARTS = {
   "the save shortcut": async ({ session }: LateEditor) => {
@@ -846,9 +909,8 @@ for (const [name, start] of Object.entries(CHECKPOINT_STARTS)) {
       const { server } = await openAfterFailedCheckpoint();
 
       expect(hasUnsavedWork()).toBe(true);
-      act(() => {
-        window.dispatchEvent(new Event("pagehide"));
-      });
+      expect(asksBeforeClosing()).toBe(true);
+      act(hidePage);
       server.editor.unmount();
       await settled(server);
       expect(server.finalizedRequests).toHaveLength(0);

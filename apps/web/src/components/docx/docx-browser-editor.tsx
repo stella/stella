@@ -259,6 +259,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     collaborationRuntime;
 
   const editSession = useDocxEditSession({
+    editorRef,
     entityId,
     fieldId,
     finalizedBufferRef,
