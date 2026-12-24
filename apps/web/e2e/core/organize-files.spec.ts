@@ -322,9 +322,8 @@ test(
       const download = await downloading;
       expect(download.suggestedFilename()).toBe(`${FOLDER}.zip`);
       const zip = await ZipArchive.read(await readFile(await download.path()));
-      expect(zip.paths().toSorted()).toEqual(
-        [`${FOLDER}/`, `${FOLDER}/${SUBFOLDER}/`, ...kept].toSorted(),
-      );
+      // The reader lists files; their paths carry the folders.
+      expect(zip.paths().toSorted()).toEqual(kept.toSorted());
       const planPath = `${FOLDER}/${SUBFOLDER}/${PLAN}`;
       for (const file of kept) {
         const bytes = await zip.entry(file)?.bytes();
