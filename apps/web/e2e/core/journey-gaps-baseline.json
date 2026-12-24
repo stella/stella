@@ -122,7 +122,6 @@
   "write:clauses.categories": "documents",
   "write:clauses.variants": "documents",
   "write:clauses.versions": "documents",
-  "write:client-invoices": "money",
   "write:conflict-checks": "contacts",
   "write:contacts.bulk": "contacts",
   "write:contacts.sanctions.monitoring": "contacts",
