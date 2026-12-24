@@ -615,6 +615,12 @@ const RESULT_BETWEEN_MESSAGES: Move[] = [
   word("next"),
 ];
 const TWO_MESSAGES: Move[] = [word("next"), word("next")];
+const RESULT_AND_ONE_MESSAGE: Move[] = [
+  { type: "call_starts" },
+  word("next"),
+  { type: "calls_end" },
+  word("next"),
+];
 const RESULT_BEFORE_TWO_MESSAGES: Move[] = [
   { type: "call_starts" },
   word("next"),
@@ -624,6 +630,22 @@ const RESULT_BEFORE_TWO_MESSAGES: Move[] = [
 ];
 
 describe("the web app's chat page during a turn", () => {
+  test.each([
+    { turn: "a cloud turn", read: async (moves: Move[]) => cloudTurn(moves) },
+    { turn: "a local turn", read: localTurn },
+  ])(
+    "an open page shows the message before a call's result once, and the one after it, in $turn",
+    async ({ read }) => {
+      const turn = await read(RESULT_AND_ONE_MESSAGE);
+      expect(
+        turn.stored.parts.map((part) =>
+          part.type === "text" ? part.content : part.type,
+        ),
+      ).toEqual(["tool-call", "word1. ", "tool-result", "word3. "]);
+      await expectPageToFollow(turn, RESULT_AND_ONE_MESSAGE);
+    },
+  );
+
   test(
     "an open page follows a cloud turn as the store holds it",
     async () => {

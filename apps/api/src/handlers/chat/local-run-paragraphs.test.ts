@@ -553,7 +553,7 @@ describe("the messages of a local turn", () => {
     return { events, sent, words };
   };
 
-  test("keep their words, each once and in order, with one blank line between two in one text", async () => {
+  test("a local turn's messages are the paragraphs of its answer", async () => {
     await assertProperty(
       "a local turn's messages are the paragraphs of its answer",
       fc.asyncProperty(
