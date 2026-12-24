@@ -44,8 +44,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A part takes about 35 journeys in its ten minutes.
-        part: [1, 2, 3, 4]
+        # A part takes about 25 journeys, so that none runs over seven minutes.
+        part: [1, 2, 3, 4, 5]
     env:
       CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
     steps:
@@ -85,7 +85,7 @@ jobs:
         id: e2e-stack
         uses: ./.github/actions/setup-e2e-stack
         with:
-          journey-services: mail features legal
+          journey-services: mail features legal ocr
 
       - name: Login to GitHub Container Registry for browser images
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
