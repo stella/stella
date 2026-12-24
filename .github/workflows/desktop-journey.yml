@@ -114,7 +114,7 @@ jobs:
         working-directory: apps/desktop
         env:
           STELLA_DESKTOP_EXECUTABLE: src-tauri/target/${{ env.TARGET }}/release/stella-desktop.exe
-        run: bun run test:native-app
+        run: bun run journey:app
 
       - name: Collect the app's log
         if: ${{ !cancelled() }}

@@ -23,6 +23,9 @@ const LOG_FILE = "logs/desktop.log";
  * owns it, never what it holds. A program may open it without a window, as
  * stella does; "in use" with "no window" means exactly that.
  */
+/** Far more than a clipboard text or a list of windows. */
+const MAX_OUTPUT_BYTES = 1024 * 1024;
+
 const COPY_SCRIPT = String.raw`
 Add-Type -Namespace Clip -Name User32 -MemberDefinition '
 [DllImport("user32.dll")] public static extern IntPtr GetOpenClipboardWindow();
@@ -101,6 +104,7 @@ class Computer {
       {
         encoding: "utf-8",
         env: { ...this.#environment, ...values },
+        maxBuffer: MAX_OUTPUT_BYTES,
         timeout: 30_000,
         windowsHide: true,
       },
@@ -310,7 +314,9 @@ class DesktopApp {
         running.process.once("exit", resolve);
       });
       const killed = Result.try(() =>
-        execFileSync("taskkill.exe", ["/F", "/T", "/PID", String(pid)]),
+        execFileSync("taskkill.exe", ["/F", "/T", "/PID", String(pid)], {
+          maxBuffer: MAX_OUTPUT_BYTES,
+        }),
       );
       // It may have ended by itself in between; then there is nothing to end.
       if (Result.isError(killed) && existsProcess(pid)) {
