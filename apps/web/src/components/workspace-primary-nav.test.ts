@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   getWorkspacePrimaryNavItems,
-  memberSidebarLayout,
+  primaryNavLayout,
 } from "@/components/workspace-primary-nav";
 
 const ALL_GATES_OPEN = {
@@ -30,7 +30,7 @@ describe("workspace primary nav", () => {
         ...ALL_GATES_OPEN,
         includeInbox,
       });
-      const rows = memberSidebarLayout(items).groups.flatMap(
+      const rows = primaryNavLayout(items).groups.flatMap(
         (group) => group.rows,
       );
       expect(rows.map(({ digit, id }) => [id, digit])).toEqual(
@@ -45,7 +45,7 @@ describe("workspace primary nav", () => {
   });
 
   test("leads with what the member does, then where they go", () => {
-    const [actions, places] = memberSidebarLayout(
+    const [actions, places] = primaryNavLayout(
       getWorkspacePrimaryNavItems(ALL_GATES_OPEN),
     ).groups;
     expect(actions.rows.map(({ id }) => id)).toEqual(["search", "chat"]);
@@ -55,7 +55,7 @@ describe("workspace primary nav", () => {
   test("shows the bell only beside an inbox", () => {
     for (const includeInbox of [true, false]) {
       expect(
-        memberSidebarLayout(
+        primaryNavLayout(
           getWorkspacePrimaryNavItems({ ...ALL_GATES_OPEN, includeInbox }),
         ).hasBell,
       ).toBe(includeInbox);

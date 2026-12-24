@@ -42,7 +42,11 @@ import {
   useSidebarLayout,
 } from "@/components/sidebar";
 import Tooltip from "@/components/tooltip";
-import { getWorkspacePrimaryNavItems } from "@/components/workspace-primary-nav";
+import {
+  getWorkspacePrimaryNavItems,
+  primaryNavLayout,
+  SIDEBAR_GROUPS_CLASS,
+} from "@/components/workspace-primary-nav";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
@@ -292,79 +296,82 @@ const PublicSidebar = ({
     >
       <AppSidebarHeader />
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu>
-            {primaryNavItems.map((item) => {
-              const Icon = item.icon;
-              const label = t(item.labelKey);
+        <SidebarGroup className={SIDEBAR_GROUPS_CLASS}>
+          {primaryNavLayout(primaryNavItems).groups.map(({ id, rows }) => (
+            <SidebarMenu key={id}>
+              {rows.map((item) => {
+                const Icon = item.icon;
+                const label = t(item.labelKey);
 
-              if (item.kind === "action") {
+                if (item.kind === "action") {
+                  return (
+                    <SidebarMenuItem key={item.id}>
+                      <SidebarMenuButton
+                        aria-label={label}
+                        disabled={authStatus.status === "checking"}
+                        onClick={openSearch}
+                        tooltip={label}
+                      >
+                        <Icon />
+                        <span>{label}</span>
+                      </SidebarMenuButton>
+                      <SidebarMenuBadge>
+                        <kbd className="text-muted-foreground text-3xs">
+                          {searchHotkeyLabel}
+                        </kbd>
+                      </SidebarMenuBadge>
+                    </SidebarMenuItem>
+                  );
+                }
+
+                if (item.audience === "public") {
+                  return (
+                    <SidebarMenuItem key={item.id}>
+                      <SidebarMenuButton asChild tooltip={label}>
+                        <Link
+                          activeProps={{ "data-active": true }}
+                          aria-label={label}
+                          to={item.to}
+                        >
+                          <Icon />
+                          <span>{label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                }
+
                 return (
                   <SidebarMenuItem key={item.id}>
                     <SidebarMenuButton
                       aria-label={label}
                       disabled={authStatus.status === "checking"}
-                      onClick={openSearch}
+                      onClick={() => {
+                        if (authStatus.isAuthenticated) {
+                          navigate({ to: item.to }).catch((error: unknown) => {
+                            getAnalytics().captureError(error, {
+                              fingerprintKey: "PublicSidebar:failure",
+                              scope: {
+                                type: "handler",
+                                handlerId: "PublicSidebar:failure",
+                              },
+                            });
+                          });
+                          return;
+                        }
+                        requestPrivateFeature(item.to);
+                      }}
                       tooltip={label}
+                      variant={item.id === "chat" ? "outline" : "default"}
                     >
                       <Icon />
                       <span>{label}</span>
                     </SidebarMenuButton>
-                    <SidebarMenuBadge>
-                      <kbd className="text-muted-foreground text-3xs">
-                        {searchHotkeyLabel}
-                      </kbd>
-                    </SidebarMenuBadge>
                   </SidebarMenuItem>
                 );
-              }
-
-              if (item.audience === "public") {
-                return (
-                  <SidebarMenuItem key={item.id}>
-                    <SidebarMenuButton asChild tooltip={label}>
-                      <Link
-                        activeProps={{ "data-active": true }}
-                        aria-label={label}
-                        to={item.to}
-                      >
-                        <Icon />
-                        <span>{label}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              }
-
-              return (
-                <SidebarMenuItem key={item.id}>
-                  <SidebarMenuButton
-                    aria-label={label}
-                    disabled={authStatus.status === "checking"}
-                    onClick={() => {
-                      if (authStatus.isAuthenticated) {
-                        navigate({ to: item.to }).catch((error: unknown) => {
-                          getAnalytics().captureError(error, {
-                            fingerprintKey: "PublicSidebar:failure",
-                            scope: {
-                              type: "handler",
-                              handlerId: "PublicSidebar:failure",
-                            },
-                          });
-                        });
-                        return;
-                      }
-                      requestPrivateFeature(item.to);
-                    }}
-                    tooltip={label}
-                  >
-                    <Icon />
-                    <span>{label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
+              })}
+            </SidebarMenu>
+          ))}
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>

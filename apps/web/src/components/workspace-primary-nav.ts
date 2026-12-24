@@ -193,12 +193,12 @@ const numberedRow = (item: WorkspacePrimaryNavEntry, index: number) => {
 export const SIDEBAR_GROUPS_CLASS = "flex flex-col gap-3";
 
 /**
- * The member sidebar, top to bottom: what the member does (search, a new
- * chat), then where they go. The rail, the open sidebar and both loading views
- * draw this one layout, so opening the sidebar never moves an icon: none has an
+ * The sidebar's entries, top to bottom: what a person does (search, a new
+ * chat), then where they go. The rail, the open sidebar, both loading views and
+ * a visitor's sidebar draw this one layout, so opening the sidebar never moves an icon: none has an
  * order of its own. The digits number the rows across both groups.
  */
-export const memberSidebarLayout = (
+export const primaryNavLayout = (
   items: readonly WorkspacePrimaryNavEntry[],
 ) => {
   const rows = items.map(numberedRow);

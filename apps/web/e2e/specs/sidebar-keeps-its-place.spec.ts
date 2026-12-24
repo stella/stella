@@ -1,21 +1,29 @@
 import type { Page } from "@playwright/test";
 
-import { sidebarToggle } from "../helpers/sidebar-state";
+import { SIDEBAR_STATE_VALUES } from "../../src/components/sidebar/sidebar-state-cookie";
+import { waitForFiniteAnimations } from "../helpers/phone-layout";
+import { seedSidebarState, sidebarToggle } from "../helpers/sidebar-state";
+import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 
 /** Sub-pixel layout, never a visible step. */
 const STILL_PX = 1;
+/** The open sidebar is 208px wider than the rail. */
+const OPENING_PX = 200;
+
+const matters = (page: Page) =>
+  page.locator('[data-slot="sidebar-inner"] [data-entity-kind="matter"]');
 
 /**
- * Presses the toggle and reads, on every frame until its transitions have
- * ended, how wide the sidebar is and how far each row's icon stands from the sidebar's start and top edge, and
+ * Reads, on every frame until it is told to stop, how wide the sidebar is and
+ * how far each row's icon stands from the sidebar's start and top edge, and
  * the toggle from its far edge, which the toggle rides. An icon is the row's
  * mark nearest the start edge.
  */
 const watchIcons = async (page: Page) =>
-  await page.evaluate(async () => {
+  await page.evaluateHandle(() => {
     const sidebar = document.querySelector<HTMLElement>(
       '[data-slot="sidebar-inner"]',
     );
@@ -58,27 +66,20 @@ const watchIcons = async (page: Page) =>
       };
     };
     const frames = [read()];
-    let settled = false;
+    let watching = true;
     const readEveryFrame = () => {
-      frames.push(read());
-      if (!settled) {
+      if (watching) {
+        frames.push(read());
         requestAnimationFrame(readEveryFrame);
       }
     };
-    toggle.click();
-    await new Promise((resolve) => {
-      requestAnimationFrame(resolve);
-    });
-    readEveryFrame();
-    await Promise.allSettled(
-      document
-        .getAnimations()
-        .filter((animation) => animation instanceof CSSTransition)
-        .map(async ({ finished }) => await finished),
-    );
-    settled = true;
-    frames.push(read());
-    return frames;
+    requestAnimationFrame(readEveryFrame);
+    return {
+      stop: () => {
+        watching = false;
+        return [...frames, read()];
+      },
+    };
   });
 
 for (const direction of ["ltr", "rtl"] as const) {
@@ -88,13 +89,17 @@ for (const direction of ["ltr", "rtl"] as const) {
   }, testInfo) => {
     const workspace = await createTestWorkspace(request, "sidebar-place");
     try {
-      // Visiting the matter lists it under the sidebar's recent matters.
+      // Visiting the matter lists it under the sidebar's recent matters. The
+      // list of matters then has none open, whose own entries only the open
+      // sidebar shows.
       await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
         waitUntil: "commit",
       });
-      await expect(
-        page.locator('[data-slot="sidebar-inner"] [data-entity-kind="matter"]'),
-      ).not.toHaveCount(0, {
+      await expect(matters(page)).not.toHaveCount(0, {
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      });
+      await page.goto("/workspaces", { waitUntil: "commit" });
+      await expect(matters(page)).not.toHaveCount(0, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       await expect(sidebarToggle(page)).toBeEnabled();
@@ -102,16 +107,24 @@ for (const direction of ["ltr", "rtl"] as const) {
         document.documentElement.dir = dir;
       }, direction);
 
-      for (const step of ["first press", "second press"]) {
-        const [before, ...frames] = await watchIcons(page);
+      const sidebar = page.locator('[data-slot="sidebar"]');
+      const { collapsed, expanded } = SIDEBAR_STATE_VALUES;
+      const opened = (await sidebar.getAttribute("data-state")) === expanded;
+      for (const state of opened
+        ? [collapsed, expanded]
+        : [expanded, collapsed]) {
+        const watch = await watchIcons(page);
+        await sidebarToggle(page).click();
+        await expect(sidebar).toHaveAttribute("data-state", state);
+        await waitForFiniteAnimations(page);
+        const [before, ...frames] = await watch.evaluate(({ stop }) => stop());
         expect(before?.icons.length ?? 0).toBeGreaterThan(5);
-        // The sidebar did open or close while it was watched.
         expect(
           Math.abs((frames.at(-1)?.width ?? 0) - (before?.width ?? 0)),
-          `${step}: width`,
-        ).toBeGreaterThan(100);
+          `${state}: the sidebar's width changed while it was watched`,
+        ).toBeGreaterThan(OPENING_PX);
         for (const [index, { icons }] of frames.entries()) {
-          expect(icons, `${step}, frame ${index}: rows`).toHaveLength(
+          expect(icons, `${state}, frame ${index}: rows`).toHaveLength(
             before?.icons.length ?? 0,
           );
           for (const [row, icon] of icons.entries()) {
@@ -122,7 +135,7 @@ for (const direction of ["ltr", "rtl"] as const) {
                 : Number.POSITIVE_INFINITY;
             expect(
               moved,
-              `${step}, frame ${index}: row ${row}`,
+              `${state}, frame ${index}: row ${row}`,
             ).toBeLessThanOrEqual(STILL_PX);
           }
         }
@@ -131,6 +144,83 @@ for (const direction of ["ltr", "rtl"] as const) {
       await deleteTestWorkspace(request, workspace.id, {
         leave: { page, testInfo },
       });
+    }
+  });
+}
+
+type SidebarPlaces = {
+  /** What holds the sidebar. */
+  root: string;
+  /** The toggle's glyph, then every row, top to bottom. */
+  places: readonly string[];
+};
+
+const REAL_SIDEBAR = {
+  root: '[data-slot="sidebar-inner"]',
+  places: [
+    '[data-slot="sidebar-header"] [data-sidebar="trigger"] svg',
+    '[data-slot="sidebar-group"]:first-child [data-slot="sidebar-menu-item"]',
+    '[data-slot="sidebar-separator"]',
+    '[data-slot="sidebar-footer"] [data-slot="sidebar-menu-item"]',
+  ],
+} as const satisfies SidebarPlaces;
+
+const LOADING_SIDEBAR = {
+  root: '[data-slot="pending-sidebar"]',
+  places: [
+    '[data-pending-place="toggle"] svg',
+    "[data-nav-item]",
+    '[data-pending-place="separator"]',
+    '[data-pending-place="foot"] > *',
+  ],
+} as const satisfies SidebarPlaces;
+
+const readPlaces = async (page: Page, sidebar: SidebarPlaces) =>
+  await page.evaluate(({ places, root }) => {
+    const frame = document.querySelector(root)?.getBoundingClientRect();
+    if (!frame) {
+      throw new TypeError(`${root} is missing`);
+    }
+    return places.map((place) =>
+      [...document.querySelectorAll(`${root} ${place}`)].map((element) => {
+        const box = element.getBoundingClientRect();
+        return {
+          end: Math.round(frame.right - box.right),
+          height: Math.round(box.height),
+          top: Math.round(box.top - frame.top),
+        };
+      }),
+    );
+  }, sidebar);
+
+for (const state of Object.values(SIDEBAR_STATE_VALUES)) {
+  test(`the ${state} sidebar stands where its loading view did`, async ({
+    baseURL,
+    browser,
+    page,
+  }) => {
+    await seedSidebarState({ baseURL, context: page.context(), state });
+    await page.goto("/workspaces", { waitUntil: "commit" });
+    await expect(sidebarToggle(page)).toBeEnabled({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await waitForFiniteAnimations(page);
+    const real = await readPlaces(page, REAL_SIDEBAR);
+    expect(real.at(1)?.length ?? 0).toBeGreaterThan(3);
+
+    // Without JavaScript the page stays the server's paint: the loading view.
+    const serverContext = await newWatchedContext(browser, {
+      ...(baseURL === undefined ? {} : { baseURL }),
+      javaScriptEnabled: false,
+      storageState: await page.context().storageState(),
+      viewport: page.viewportSize(),
+    });
+    try {
+      const serverPage = await serverContext.newPage();
+      await serverPage.goto("/workspaces", { waitUntil: "load" });
+      expect(await readPlaces(serverPage, LOADING_SIDEBAR)).toEqual(real);
+    } finally {
+      await serverContext.close();
     }
   });
 }

@@ -366,9 +366,9 @@ backgrounds get a subtle `outline: 1px solid rgb(0 0 0 / 0.06)` edge.
   packages/ui/src/lib/native-context-menu.dom.test.ts]
 - **Opening a panel never moves what is already on screen.** A sidebar's
   rail and its open form draw the same entries in the same order and the same
-  places; opening it only adds the names beside the icons, and the button that
-  opened it stays under the pointer, so a second press closes it again. An
-  entry never changes its look or its order between the two.
+  places; opening it only adds the names beside the icons. The button that
+  opens it keeps to the panel's far edge and rides along with it. An entry
+  never changes its look or its order between the two.
   [test: apps/web/e2e/specs/sidebar-keeps-its-place.spec.ts]
 - **Interruptible animations:** use CSS `transition` for
   interactive state changes (hover, press) so the browser can

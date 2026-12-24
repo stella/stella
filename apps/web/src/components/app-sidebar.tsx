@@ -118,7 +118,7 @@ import { SidebarUserMenu } from "@/components/sidebar-user-menu";
 import Tooltip from "@/components/tooltip";
 import {
   getWorkspacePrimaryNavItems,
-  memberSidebarLayout,
+  primaryNavLayout,
   SIDEBAR_GROUPS_CLASS,
   type WorkspacePrimaryNavId,
 } from "@/components/workspace-primary-nav";
@@ -654,7 +654,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     },
   } satisfies Record<WorkspacePrimaryNavId, FixedNavTarget>;
 
-  const { groups, hasBell } = memberSidebarLayout(primaryNavItems);
+  const { groups, hasBell } = primaryNavLayout(primaryNavItems);
   const searchTooltip = (
     <>
       {t("navigation.search")} <kbd>{formatHotkey(searchHotkey)}</kbd>

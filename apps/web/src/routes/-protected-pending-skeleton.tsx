@@ -38,7 +38,7 @@ import {
 import { StellaWordmarkArabic } from "@/components/stella-wordmark";
 import {
   getWorkspacePrimaryNavItems,
-  memberSidebarLayout,
+  primaryNavLayout,
   SIDEBAR_BELL,
   SIDEBAR_GROUPS_CLASS,
 } from "@/components/workspace-primary-nav";
@@ -221,7 +221,7 @@ function ProtectedPendingSkeletonContent({
       inspectorPaneOpen: paneRequested,
       viewportWidth,
     });
-  const { groups, hasBell } = memberSidebarLayout(navItems);
+  const { groups, hasBell } = primaryNavLayout(navItems);
   const BellIcon = SIDEBAR_BELL.icon;
   const paneSize = {
     desiredWidth: prefs.inspectorWidth,
@@ -254,8 +254,7 @@ function ProtectedPendingSkeletonContent({
       >
         <div
           className={cn(
-            "flex shrink-0 items-center border-b pe-2",
-            sidebarOpen ? "ps-3.5" : "ps-2",
+            "relative flex shrink-0 items-center border-b ps-3.5",
             TOOLBAR_ROW_HEIGHT,
           )}
         >
@@ -265,7 +264,10 @@ function ProtectedPendingSkeletonContent({
               <StellaWordmarkArabic className="hidden h-5 w-auto rtl:block" />
             </>
           ) : null}
-          <span className="text-muted-foreground ms-auto grid size-8 shrink-0 place-items-center">
+          <span
+            className="text-muted-foreground absolute inset-y-0 end-1.75 grid w-8 place-items-center"
+            data-pending-place="toggle"
+          >
             <PanelLeftIcon className="size-4" />
           </span>
         </div>
@@ -298,7 +300,12 @@ function ProtectedPendingSkeletonContent({
             </div>
           ))}
         </div>
-        <div className="flex flex-col border-t p-2">
+        {/* The 8px the sidebar's content keeps on both sides of its line. */}
+        <div
+          className="bg-sidebar-border my-2 h-px shrink-0"
+          data-pending-place="separator"
+        />
+        <div className="flex flex-col p-2">
           <div className="flex h-8 items-center px-2">
             {sidebarOpen && <Skeleton className="h-3 w-20" />}
           </div>
@@ -317,7 +324,7 @@ function ProtectedPendingSkeletonContent({
           </div>
         </div>
         <div className="flex-1" />
-        <div className="flex flex-col gap-1 p-2">
+        <div className="flex flex-col gap-1 p-2" data-pending-place="foot">
           {hasBell && (
             <div className="flex h-7 items-center gap-2 px-2 text-xs">
               <BellIcon className="size-4 shrink-0" />

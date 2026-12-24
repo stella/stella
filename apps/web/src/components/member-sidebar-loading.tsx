@@ -27,7 +27,7 @@ import {
 } from "@/components/sidebar";
 import {
   getWorkspacePrimaryNavItems,
-  memberSidebarLayout,
+  primaryNavLayout,
   SIDEBAR_BELL,
   SIDEBAR_GROUPS_CLASS,
 } from "@/components/workspace-primary-nav";
@@ -73,7 +73,7 @@ export const MemberSidebarLoading = () => {
     includeTimesheets: prefs.timeBillingHint,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
-  const { groups, hasBell } = memberSidebarLayout(items);
+  const { groups, hasBell } = primaryNavLayout(items);
 
   return (
     <Sidebar
