@@ -70,12 +70,17 @@ struct StartupTrace {
   spans: StartupSpans,
 }
 
+/// A request for the window: the moment somebody starts to wait for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct OpenRequest {
+  at: Instant,
+  kind: ClipboardOpenKind,
+}
+
 /// Which spans of the window's creation are still to be reported, and as what.
 struct StartupSpans {
   open_kind: ClipboardOpenKind,
   snapshot_claimed: bool,
-  /// Whether the page reported the paint after its first focus.
-  first_focus_claimed: bool,
 }
 
 impl StartupSpans {
@@ -83,19 +88,11 @@ impl StartupSpans {
     Self {
       open_kind,
       snapshot_claimed: false,
-      first_focus_claimed: false,
     }
   }
 
   fn claim_snapshot(&mut self) -> Option<ClipboardOpenKind> {
     (!std::mem::replace(&mut self.snapshot_claimed, true)).then_some(self.open_kind)
-  }
-
-  fn claim_focus_paint(&mut self) -> Option<ClipboardOpenKind> {
-    if std::mem::replace(&mut self.first_focus_claimed, true) {
-      return Some(ClipboardOpenKind::Reopen);
-    }
-    (self.open_kind == ClipboardOpenKind::Prepared).then_some(self.open_kind)
   }
 }
 
@@ -120,27 +117,12 @@ impl ClipboardStartupTrace {
     }
   }
 
-  /// Open kind for a paint the page measured from its window's focus. The
-  /// first focus of a window created on demand belongs to the open its first
-  /// paint already covers: `None`.
-  pub fn focus_paint_kind(&self) -> Option<ClipboardOpenKind> {
-    self
-      .0
-      .lock()
-      .ok()?
-      .as_mut()
-      .map_or(Some(ClipboardOpenKind::Reopen), |trace| {
-        trace.spans.claim_focus_paint()
-      })
-  }
-
-  fn elapsed(&self) -> Option<(Duration, ClipboardOpenKind)> {
-    self
-      .0
-      .lock()
-      .ok()?
-      .as_ref()
-      .map(|trace| (trace.started.elapsed(), trace.spans.open_kind))
+  /// The request the window is created for.
+  fn request(&self) -> Option<OpenRequest> {
+    self.0.lock().ok()?.as_ref().map(|trace| OpenRequest {
+      at: trace.started,
+      kind: trace.spans.open_kind,
+    })
   }
 
   pub fn open_kind(&self) -> Option<ClipboardOpenKind> {
@@ -189,7 +171,7 @@ enum WindowStage {
   NotCreated,
   /// Created hidden ahead of its first open; its page is loading.
   Preparing,
-  /// Hidden with its page loaded, not opened yet.
+  /// Out of sight with its page loaded, not opened yet.
   Prepared,
   /// Asked for; its page is loading and shows it once done.
   Opening(AskedBy),
@@ -206,6 +188,17 @@ enum OpenStep {
   /// Already asked for: its page is about to show it.
   Wait,
   Present(ClipboardOpenKind),
+}
+
+/// What a loaded page means for its window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LoadedStep {
+  /// Somebody waits for the window.
+  Present,
+  /// Nobody does yet: it is kept ready out of sight.
+  KeepReady,
+  /// The page loaded again: its window stays as it is.
+  Leave,
 }
 
 impl WindowStage {
@@ -238,21 +231,19 @@ impl WindowStage {
     true
   }
 
-  /// The page loaded. True when somebody waits for the window; a reload
-  /// never brings it up, and what a start opens by itself stays away from an
-  /// open setup.
-  fn page_loaded(&mut self, setup: SetupWindow) -> bool {
-    match *self {
-      Self::Preparing => {
-        *self = Self::Prepared;
-        false
+  /// The page loaded. A reload never brings the window up, and what a start
+  /// opens by itself stays away from an open setup.
+  fn page_loaded(&mut self, setup: SetupWindow) -> LoadedStep {
+    let step = match *self {
+      Self::Preparing => LoadedStep::KeepReady,
+      Self::Opening(AskedBy::Launch) if setup == SetupWindow::Open => {
+        LoadedStep::KeepReady
       }
-      Self::Opening(asked_by) => {
-        *self = Self::Prepared;
-        asked_by == AskedBy::Person || setup == SetupWindow::Closed
-      }
-      Self::NotCreated | Self::Prepared | Self::Opened => false,
-    }
+      Self::Opening(AskedBy::Launch | AskedBy::Person) => LoadedStep::Present,
+      Self::NotCreated | Self::Prepared | Self::Opened => return LoadedStep::Leave,
+    };
+    *self = Self::Prepared;
+    step
   }
 
   /// The window is up.
@@ -305,16 +296,32 @@ pub const WINDOW_SESSION_EVENT: &str = "clipboard-window-session";
 enum WindowPresence {
   #[default]
   Hidden,
-  Presented,
+  Presented {
+    /// The request that brought the window up, until its page says that the
+    /// clips are painted.
+    unpainted: Option<OpenRequest>,
+  },
 }
 
 impl WindowPresence {
   /// `Opened` only when the window was hidden: showing a window that is
   /// already up (the tray while it is open) keeps its session.
-  fn open(&mut self) -> Option<WindowSessionEvent> {
-    match std::mem::replace(self, Self::Presented) {
-      Self::Hidden => Some(WindowSessionEvent::Opened),
-      Self::Presented => None,
+  fn open(&mut self, request: Option<OpenRequest>) -> Option<WindowSessionEvent> {
+    match *self {
+      Self::Hidden => {
+        *self = Self::Presented { unpainted: request };
+        Some(WindowSessionEvent::Opened)
+      }
+      Self::Presented { .. } => None,
+    }
+  }
+
+  /// The request whose wait ends with this paint. A page also paints while
+  /// nobody looks, and again after the first frame: neither ends a wait.
+  fn painted(&mut self) -> Option<OpenRequest> {
+    match self {
+      Self::Presented { unpainted } => unpainted.take(),
+      Self::Hidden => None,
     }
   }
 
@@ -323,7 +330,7 @@ impl WindowPresence {
   /// hide can all report the same dismissal.
   fn hide(&mut self, reason: HideReason) -> Option<WindowSessionEvent> {
     match std::mem::replace(self, Self::Hidden) {
-      Self::Presented => Some(WindowSessionEvent::Hidden { reason }),
+      Self::Presented { .. } => Some(WindowSessionEvent::Hidden { reason }),
       Self::Hidden => None,
     }
   }
@@ -335,10 +342,7 @@ impl WindowPresence {
 pub struct ClipboardWindowSession(Mutex<WindowPresence>);
 
 impl ClipboardWindowSession {
-  fn transition(
-    &self,
-    change: impl FnOnce(&mut WindowPresence) -> Option<WindowSessionEvent>,
-  ) -> Option<WindowSessionEvent> {
+  fn change<T>(&self, change: impl FnOnce(&mut WindowPresence) -> T) -> T {
     // The presence is a plain value, so a panic elsewhere cannot leave it
     // half-written.
     change(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
@@ -349,7 +353,7 @@ fn change_window_session(
   app: &AppHandle,
   change: impl FnOnce(&mut WindowPresence) -> Option<WindowSessionEvent>,
 ) {
-  let Some(event) = app.state::<ClipboardWindowSession>().transition(change) else {
+  let Some(event) = app.state::<ClipboardWindowSession>().change(change) else {
     return;
   };
   if app
@@ -367,8 +371,25 @@ fn change_window_session(
   capture_window_error(app, operation, DesktopTelemetryWindow::Clipboard);
 }
 
-fn begin_window_session(app: &AppHandle) {
-  change_window_session(app, WindowPresence::open);
+fn begin_window_session(app: &AppHandle, request: Option<OpenRequest>) {
+  change_window_session(app, |presence| presence.open(request));
+}
+
+/// The page painted its clips. The first time after each open this reports how
+/// long the person waited, from the request in this process: a page that has
+/// to wake up first cannot measure that itself.
+pub fn clips_painted(app: &AppHandle) {
+  let painted = app
+    .state::<ClipboardWindowSession>()
+    .change(WindowPresence::painted);
+  if let Some(request) = painted {
+    capture_window_timing(
+      app,
+      DesktopTelemetrySpan::ClipboardOpenPaint,
+      request.at.elapsed(),
+      request.kind,
+    );
+  }
 }
 
 fn end_window_session(app: &AppHandle, reason: HideReason) {
@@ -506,10 +527,9 @@ fn present(window: &WebviewWindow) -> tauri::Result<()> {
 /// A first open presents once the editor page has loaded, detached from the
 /// click. Activating at the click instead, before the window can be shown,
 /// would make stella active with no key window of its own: AppKit could then
-/// make the parked (transparent) clipboard panel key, or bring an open main
-/// window over the app the person is in. The system may decline the detached
-/// request; the person's first click or keystroke in the editor then asks
-/// again from inside that event (`install_input_activation`).
+/// bring an open main window over the app the person is in. The system may
+/// decline the detached request; the person's first click or keystroke in the
+/// editor then asks again from inside that event (`install_input_activation`).
 #[cfg(target_os = "macos")]
 fn present_editor(window: &WebviewWindow) -> tauri::Result<()> {
   use stella_desktop_macos::{ActivationRequest, EditingWindow};
@@ -676,6 +696,24 @@ fn park(window: &WebviewWindow) -> bool {
   on_main_thread(window, false, stella_desktop_macos::park_window)
 }
 
+/// Keeps a loaded window that nobody asked for yet ready to open. WebKit
+/// suspends the page of a window that is not on screen, and the first open
+/// would show an empty window until that page is awake again. Parked, the page
+/// stays awake with its last frame, as it does between two opens.
+#[cfg(target_os = "macos")]
+fn keep_ready(window: &WebviewWindow) {
+  if !on_main_thread(window, false, stella_desktop_macos::park_unshown_window) {
+    tracing::warn!("the clipboard window could not be kept ready");
+    return;
+  }
+  // The page of a window built out of sight is not its first responder, and
+  // presenting restores the responder it finds: without this the first open
+  // would swallow every keystroke. It neither activates the app nor makes the
+  // window key.
+  let page: &tauri::Webview = window.as_ref();
+  best_effort(page.set_focus(), "the clipboard page did not take the keys");
+}
+
 /// Whether the clipboard windows are kept out of screenshots and screen
 /// recordings. Hidden is the safe default whenever the preference cannot be
 /// read.
@@ -713,21 +751,20 @@ pub fn apply_screen_capture(
 }
 
 pub fn show(app: &AppHandle) {
-  show_as(app, ClipboardOpenKind::FirstOpen);
+  show_as(app, Instant::now(), ClipboardOpenKind::FirstOpen);
 }
 
 pub fn show_on_launch(app: &AppHandle) {
-  show_as(app, ClipboardOpenKind::Launch);
+  show_as(app, Instant::now(), ClipboardOpenKind::Launch);
 }
 
 /// `created_kind` labels the trace when the window has to be created; an
 /// existing window is always a reopen.
-fn show_as(app: &AppHandle, created_kind: ClipboardOpenKind) {
+fn show_as(app: &AppHandle, requested: Instant, created_kind: ClipboardOpenKind) {
   // Every way in (tray, shortcut, links, launch) ends here.
   if crate::managed_policy::current().clipboard_disabled {
     return;
   }
-  let requested = Instant::now();
   // Starting the app also shows the window; only asking for it is use.
   if created_kind != ClipboardOpenKind::Launch {
     note_clips_opened();
@@ -746,7 +783,15 @@ fn show_as(app: &AppHandle, created_kind: ClipboardOpenKind) {
   match step {
     OpenStep::Create => create_requested(app, requested, created_kind),
     OpenStep::TakeOver | OpenStep::Wait => {}
-    OpenStep::Present(open_kind) => present_existing(app, requested, open_kind),
+    OpenStep::Present(kind) => {
+      present_existing(
+        app,
+        OpenRequest {
+          at: requested,
+          kind,
+        },
+      );
+    }
   }
 }
 
@@ -766,16 +811,17 @@ fn create_requested(
   }
 }
 
-fn present_existing(app: &AppHandle, requested: Instant, open_kind: ClipboardOpenKind) {
-  let first_open = open_kind == ClipboardOpenKind::Prepared;
+fn present_existing(app: &AppHandle, request: OpenRequest) {
+  let first_open = request.kind == ClipboardOpenKind::Prepared;
   let presented =
     app
       .get_webview_window(CLIPBOARD_WINDOW_LABEL)
       .is_some_and(|window| {
-        // A window that was never shown keeps WebKit's scrolling layers at the
-        // old size when it is resized hidden, so it moves to another screen only
-        // once it is up. On the same screen it already has its frame.
-        if first_open {
+        // A window that was never on screen keeps WebKit's scrolling layers at
+        // the old size when it is resized hidden, so it moves to another screen
+        // only once it is up. On the same screen it already has its frame. A
+        // parked window is on screen, only unseen: it moves before it shows.
+        if first_open && !window.is_visible().unwrap_or(false) {
           let presented = present(&window).is_ok();
           position_window(app, &window);
           return presented;
@@ -792,12 +838,12 @@ fn present_existing(app: &AppHandle, requested: Instant, open_kind: ClipboardOpe
     return;
   }
   change_stage(app, WindowStage::presented);
-  begin_window_session(app);
+  begin_window_session(app, Some(request));
   capture_window_timing(
     app,
     DesktopTelemetrySpan::ClipboardWindowShow,
-    requested.elapsed(),
-    open_kind,
+    request.at.elapsed(),
+    request.kind,
   );
   if first_open {
     prewarm_editor(app);
@@ -828,8 +874,8 @@ fn used_recently(last_opened: Option<&str>, today: chrono::NaiveDate) -> bool {
     .is_some_and(|day| (0..=RECENT_USE_DAYS).contains(&(today - day).num_days()))
 }
 
-/// Creates the clipboard window hidden a while after launch, so its first
-/// open finds the page loaded. Only where it was opened lately: the page
+/// Creates the clipboard window out of sight a while after launch, so its
+/// first open finds the page loaded. Only where it was opened lately: the page
 /// takes memory that nobody else should pay for.
 pub fn prepare_after_launch(app: &AppHandle) {
   if crate::managed_policy::current().clipboard_disabled {
@@ -910,9 +956,19 @@ fn create_window(
         return;
       }
       let app = window.app_handle();
+      // A parked window (alpha 0) may be reported occluded, which would put
+      // WebKit back to sleep and defeat the parking.
+      #[cfg(target_os = "macos")]
+      stella_desktop_macos::disable_occlusion_detection(&window);
       let setup = crate::onboarding::window_state();
-      if !change_stage(app, |stage| stage.page_loaded(setup)) {
-        return;
+      match change_stage(app, |stage| stage.page_loaded(setup)) {
+        LoadedStep::Present => {}
+        LoadedStep::KeepReady => {
+          #[cfg(target_os = "macos")]
+          keep_ready(&window);
+          return;
+        }
+        LoadedStep::Leave => return,
       }
       position_window(app, &window);
       if present(&window).is_err() {
@@ -924,17 +980,15 @@ fn create_window(
         return;
       }
       change_stage(app, WindowStage::presented);
+      let request = app.state::<ClipboardStartupTrace>().request();
       // The page may not listen yet; it starts in a fresh session anyway.
-      begin_window_session(app);
-      if let Some((elapsed, open_kind)) = app
-        .try_state::<ClipboardStartupTrace>()
-        .and_then(|trace| trace.elapsed())
-      {
+      begin_window_session(app, request);
+      if let Some(request) = request {
         capture_window_timing(
           app,
           DesktopTelemetrySpan::ClipboardPageLoad,
-          elapsed,
-          open_kind,
+          request.at.elapsed(),
+          request.kind,
         );
       }
       prewarm_editor(app);
@@ -963,10 +1017,6 @@ fn create_window(
         created_kind,
       );
       position_window(app, &window);
-      // A parked window (alpha 0) may be reported occluded, which would put
-      // WebKit back to sleep and defeat the parking.
-      #[cfg(target_os = "macos")]
-      stella_desktop_macos::disable_occlusion_detection(&window);
       // The panel parks itself when it resigns key status, and the framework
       // focus event is not guaranteed for its runtime class.
       #[cfg(target_os = "macos")]
@@ -1006,8 +1056,9 @@ fn create_window(
 }
 
 pub fn toggle(app: &AppHandle) {
+  let requested = Instant::now();
   let Some(window) = app.get_webview_window(CLIPBOARD_WINDOW_LABEL) else {
-    show(app);
+    show_as(app, requested, ClipboardOpenKind::FirstOpen);
     return;
   };
   #[cfg(target_os = "macos")]
@@ -1026,7 +1077,7 @@ pub fn toggle(app: &AppHandle) {
     }
     return;
   }
-  show(app);
+  show_as(app, requested, ClipboardOpenKind::FirstOpen);
 }
 
 /// Another stella window opened from the clipboard window takes key status
@@ -1442,9 +1493,12 @@ mod tests {
   fn a_prepared_window_stays_hidden_until_it_is_asked_for() {
     let mut stage = WindowStage::default();
     assert!(stage.prepare());
-    assert!(!stage.page_loaded(SetupWindow::Closed));
+    assert_eq!(
+      stage.page_loaded(SetupWindow::Closed),
+      LoadedStep::KeepReady
+    );
     // A reload while hidden does not show it either.
-    assert!(!stage.page_loaded(SetupWindow::Closed));
+    assert_eq!(stage.page_loaded(SetupWindow::Closed), LoadedStep::Leave);
     // A first open that failed is tried again as one.
     assert_eq!(
       stage.open(AskedBy::Person),
@@ -1468,10 +1522,10 @@ mod tests {
     assert_eq!(stage.open(AskedBy::Person), OpenStep::TakeOver);
     // Impatient presses neither show it blank nor create a second one.
     assert_eq!(stage.open(AskedBy::Person), OpenStep::Wait);
-    assert!(stage.page_loaded(SetupWindow::Closed));
+    assert_eq!(stage.page_loaded(SetupWindow::Closed), LoadedStep::Present);
     stage.presented();
     // A reload never brings a hidden window up.
-    assert!(!stage.page_loaded(SetupWindow::Closed));
+    assert_eq!(stage.page_loaded(SetupWindow::Closed), LoadedStep::Leave);
     assert_eq!(
       stage.open(AskedBy::Person),
       OpenStep::Present(ClipboardOpenKind::Reopen)
@@ -1482,8 +1536,8 @@ mod tests {
   fn a_start_never_brings_the_window_over_an_open_setup() {
     let mut stage = WindowStage::default();
     assert_eq!(stage.open(AskedBy::Launch), OpenStep::Create);
-    assert!(!stage.page_loaded(SetupWindow::Open));
-    // It waits, loaded, for the person's own request.
+    // It waits, ready, for the person's own request.
+    assert_eq!(stage.page_loaded(SetupWindow::Open), LoadedStep::KeepReady);
     assert_eq!(
       stage.open(AskedBy::Person),
       OpenStep::Present(ClipboardOpenKind::Prepared)
@@ -1491,20 +1545,20 @@ mod tests {
 
     let mut stage = WindowStage::default();
     assert_eq!(stage.open(AskedBy::Launch), OpenStep::Create);
-    assert!(stage.page_loaded(SetupWindow::Closed));
+    assert_eq!(stage.page_loaded(SetupWindow::Closed), LoadedStep::Present);
   }
 
   #[test]
   fn the_person_asking_brings_the_window_over_an_open_setup() {
     let mut stage = WindowStage::default();
     assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
-    assert!(stage.page_loaded(SetupWindow::Open));
+    assert_eq!(stage.page_loaded(SetupWindow::Open), LoadedStep::Present);
 
     // Asked for while the start was still opening it.
     let mut stage = WindowStage::default();
     assert_eq!(stage.open(AskedBy::Launch), OpenStep::Create);
     assert_eq!(stage.open(AskedBy::Person), OpenStep::Wait);
-    assert!(stage.page_loaded(SetupWindow::Open));
+    assert_eq!(stage.page_loaded(SetupWindow::Open), LoadedStep::Present);
   }
 
   #[test]
@@ -1513,7 +1567,7 @@ mod tests {
     assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
     assert!(!stage.prepare());
     assert_eq!(stage.open(AskedBy::Person), OpenStep::Wait);
-    assert!(stage.page_loaded(SetupWindow::Closed));
+    assert_eq!(stage.page_loaded(SetupWindow::Closed), LoadedStep::Present);
     assert!(!stage.prepare());
   }
 
@@ -1521,11 +1575,11 @@ mod tests {
   fn a_destroyed_window_is_created_again() {
     let mut stage = WindowStage::default();
     assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
-    assert!(stage.page_loaded(SetupWindow::Closed));
+    assert_eq!(stage.page_loaded(SetupWindow::Closed), LoadedStep::Present);
     stage.presented();
     assert!(!stage.gone());
     // Its page answering late does not count as a window.
-    assert!(!stage.page_loaded(SetupWindow::Closed));
+    assert_eq!(stage.page_loaded(SetupWindow::Closed), LoadedStep::Leave);
     assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
   }
 
@@ -1541,16 +1595,31 @@ mod tests {
   }
 
   #[test]
-  fn the_first_focus_is_an_open_of_its_own_only_when_prepared() {
-    let mut prepared = StartupSpans::new(ClipboardOpenKind::Prepared);
-    let first = prepared.claim_focus_paint();
-    assert_eq!(first, Some(ClipboardOpenKind::Prepared));
-    let second = prepared.claim_focus_paint();
-    assert_eq!(second, Some(ClipboardOpenKind::Reopen));
+  fn a_wait_ends_with_the_first_paint_of_the_window_it_brought_up() {
+    let request = OpenRequest {
+      at: Instant::now(),
+      kind: ClipboardOpenKind::Prepared,
+    };
+    let later = OpenRequest {
+      at: request.at + Duration::from_secs(1),
+      kind: ClipboardOpenKind::Reopen,
+    };
+    let mut presence = WindowPresence::default();
+    // A page kept ready paints while nobody waits for it.
+    assert_eq!(presence.painted(), None);
+    presence.open(Some(request));
+    // Asked for again while it is up: the first request is still the wait.
+    presence.open(Some(later));
+    assert_eq!(presence.painted(), Some(request));
+    assert_eq!(presence.painted(), None);
 
-    let mut created = StartupSpans::new(ClipboardOpenKind::FirstOpen);
-    assert_eq!(created.claim_focus_paint(), None);
-    assert_eq!(created.claim_focus_paint(), Some(ClipboardOpenKind::Reopen));
+    // An open given up before its first frame leaves nothing behind.
+    presence.hide(HideReason::Requested);
+    presence.open(Some(request));
+    presence.hide(HideReason::Requested);
+    assert_eq!(presence.painted(), None);
+    presence.open(Some(later));
+    assert_eq!(presence.painted(), Some(later));
   }
 
   #[test]
@@ -1758,14 +1827,14 @@ mod tests {
       for second in reasons {
         let mut presence = WindowPresence::default();
         assert_eq!(presence.hide(first), None, "nothing to end before an open");
-        assert_eq!(presence.open(), Some(WindowSessionEvent::Opened));
-        assert_eq!(presence.open(), None, "showing an open window keeps it");
+        assert_eq!(presence.open(None), Some(WindowSessionEvent::Opened));
+        assert_eq!(presence.open(None), None, "showing an open window keeps it");
         assert_eq!(
           presence.hide(first),
           Some(WindowSessionEvent::Hidden { reason: first })
         );
         assert_eq!(presence.hide(second), None);
-        assert_eq!(presence.open(), Some(WindowSessionEvent::Opened));
+        assert_eq!(presence.open(None), Some(WindowSessionEvent::Opened));
       }
     }
   }

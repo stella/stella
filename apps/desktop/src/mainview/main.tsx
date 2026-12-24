@@ -1,5 +1,6 @@
 import { StrictMode, useRef, useState } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Root as ReactRoot } from "react-dom/client";
 
@@ -11,7 +12,7 @@ import { withTimeout } from "@stll/concurrency/with-timeout";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { TooltipProvider } from "@stll/ui/tooltip";
 
-import { CLIPBOARD_WINDOW_CLASS } from "../clipboard/clipboard-window-class";
+import { ClipboardWindowOutline } from "../clipboard/ClipboardWindowOutline";
 import { installClipsCopyRouting } from "../clipboard/clips-copy-routing";
 import {
   applyDocumentLanguage,
@@ -45,12 +46,12 @@ import type { NamedWindow } from "./named-windows";
 import "./index.css";
 
 const REACT_ROOT_KEY = Symbol.for("legal.stella.desktop.react-root");
-const PAGE_FRAME = "bg-background min-h-dvh";
+const PAGE_FRAME = <main className="bg-background min-h-dvh" />;
 
 type WindowScreen = {
   load: () => Promise<{ default: ComponentType }>;
-  /** The class of the empty page shown while the screen's code loads. */
-  frame: string | null;
+  /** Shown while the screen's code loads. */
+  frame: ReactNode;
 };
 
 const SETTINGS_SCREEN: WindowScreen = {
@@ -61,12 +62,11 @@ const SETTINGS_SCREEN: WindowScreen = {
 const NAMED_WINDOW_SCREENS: Record<NamedWindow, WindowScreen> = {
   clipboard: {
     load: async () => import("../clipboard/ClipboardApp"),
-    // The mark keeps the window's own material on show.
-    frame: `${CLIPBOARD_WINDOW_CLASS} min-h-dvh`,
+    frame: <ClipboardWindowOutline />,
   },
   "clipboard-editor": {
     load: async () => import("../clipboard/ClipboardEditor"),
-    frame: `clipboard-editor-window ${PAGE_FRAME}`,
+    frame: <main className="clipboard-editor-window bg-background min-h-dvh" />,
   },
   activity: {
     load: async () => import("../activity/ActivityApp"),
@@ -258,15 +258,6 @@ const removeClipsCopyRouting = installClipsCopyRouting({
 const windowScreen =
   WINDOW_SCREENS.get(getCurrentWindow().label) ?? SETTINGS_SCREEN;
 const existingRoot: unknown = Reflect.get(rootElement, REACT_ROOT_KEY);
-if (!isReactRoot(existingRoot) && windowScreen.frame !== null) {
-  // React clears it with its first render.
-  const frame = document.createElement("main");
-  frame.className = windowScreen.frame;
-  rootElement.replaceChildren(frame);
-}
-// The pre-paint background stands in for the stylesheet, loaded by now, and
-// would cover a window that shows its own material.
-document.documentElement.style.removeProperty("background-color");
 const reactRoot = isReactRoot(existingRoot)
   ? existingRoot
   : createRoot(rootElement, {
@@ -296,6 +287,16 @@ const reactRoot = isReactRoot(existingRoot)
       },
     });
 Reflect.set(rootElement, REACT_ROOT_KEY, reactRoot);
+if (!isReactRoot(existingRoot) && windowScreen.frame !== null) {
+  // The frame already runs in the direction its screen will.
+  applyDocumentLanguage(getPreferredLanguage());
+  // Drawn before anything else loads: the native side may show the window as
+  // soon as the page itself has.
+  flushSync(() => reactRoot.render(windowScreen.frame));
+}
+// The pre-paint background stands in for the stylesheet, loaded by now, and
+// would cover a window that shows its own material.
+document.documentElement.style.removeProperty("background-color");
 const reportStart = (error: unknown) => {
   reportDesktopError({
     code: DESKTOP_TELEMETRY_ERROR_CODES.reactUncaught,
@@ -331,7 +332,13 @@ const openScreen = async () => {
     />,
   );
 };
-void openScreen().catch(reportStart);
+void openScreen().catch((error: unknown) => {
+  reportStart(error);
+  if (windowScreen === NAMED_WINDOW_SCREENS.clipboard) {
+    // Its outline promises clips that no longer come.
+    reactRoot.render(null);
+  }
+});
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
