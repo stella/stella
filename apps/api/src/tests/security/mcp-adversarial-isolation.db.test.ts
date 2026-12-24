@@ -62,7 +62,6 @@ import { envBase } from "@/api/env-base";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
-import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { cents } from "@/api/lib/money";
 import { isRecord } from "@/api/lib/type-guards";
@@ -1251,8 +1250,6 @@ describe("MCP adversarial runtime isolation", () => {
 
   describe("3. Token-scoped workspace narrowing (tokenWorkspaceIds)", () => {
     test("a file delivery text read requires a live upload owned by the caller and visible source matter", async () => {
-      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-      onTestFinished(() => resetWorkAdmissionForTesting());
       const {
         ownerA,
         ownerB,
@@ -1350,8 +1347,6 @@ describe("MCP adversarial runtime isolation", () => {
     });
 
     test("save_document refuses a delivery URL it did not issue to the caller before reading storage", async () => {
-      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-      onTestFinished(() => resetWorkAdmissionForTesting());
       const { ownerA, ownerB, matterA_accessible } = fx;
       const bytes = await minimalDocx(
         "<w:p><w:r><w:t>Delivered agreement</w:t></w:r></w:p>",
@@ -1418,8 +1413,6 @@ describe("MCP adversarial runtime isolation", () => {
     });
 
     test("save_document saves a delivered file as a new version only where the caller may write that document", async () => {
-      resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
-      onTestFinished(() => resetWorkAdmissionForTesting());
       const { ownerA, ownerB, collabA, matterA_accessible, docA_arch } = fx;
       const store = startFakeS3();
       const uploadIds: SafeId<"fileComparisonUpload">[] = [];

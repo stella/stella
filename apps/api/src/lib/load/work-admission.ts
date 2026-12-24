@@ -13,7 +13,10 @@ import { createMemoryPressureGate } from "@/api/lib/memory-pressure";
 import { logger } from "@/api/lib/observability/logger";
 import { readProcessMemoryLimit } from "@/api/lib/observability/process-memory-limit";
 
-import { registerWorkAdmissionTestReset } from "./work-admission-test-state";
+import {
+  readAdmissionRssBytes,
+  registerWorkAdmissionTestReset,
+} from "./work-admission-test-state";
 import { createWorkBudget, type WorkBudget } from "./work-budget";
 import { WORK_POOL_LIMITS, type WorkPool } from "./work-pools";
 
@@ -69,7 +72,7 @@ export type AdmittedWork<T> = (
 ) => Promise<T extends GeneratorResult ? never : T>;
 
 export const createWorkAdmission = ({
-  readRssBytes = () => process.memoryUsage.rss(),
+  readRssBytes = readAdmissionRssBytes,
 }: CreateWorkAdmissionOptions = {}) => {
   const memoryLimit = readProcessMemoryLimit();
   const processMemoryBytes =
