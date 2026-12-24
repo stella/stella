@@ -609,11 +609,20 @@ test.each(Object.values(CHAT_TURN_INTENT))(
     );
     const required: readonly string[] =
       REQUIRED_EVIDENCE[CHAT_REWRITE_JOURNEY[intent]];
-    const count = (kind: string) =>
-      required.filter((evidence) => evidence === kind).length;
-    for (let turn = 0; turn < count("send"); turn += 1) {
-      send({ threadId: "first", id: `question ${String(turn)}` });
-    }
+    const rewrites = required.flatMap((kind, index) =>
+      kind === chatRewriteKind(intent) ? [index] : [],
+    );
+    let sent = 0;
+    // The messages the journey sends before the rewrite that follows `run`.
+    const sendAfter = (run: number) => {
+      const due = required
+        .slice(0, rewrites.at(run))
+        .filter((kind) => kind === "send").length;
+      for (; sent < due; sent += 1) {
+        send({ threadId: "first", id: `question ${String(sent)}` });
+      }
+    };
+    sendAfter(0);
     // Another conversation's, another kind and a turn of its own.
     rewrite({ intent, runId: "elsewhere", threadId: "other" });
     for (const other of others) {
@@ -625,12 +634,13 @@ test.each(Object.values(CHAT_TURN_INTENT))(
     await read("first");
     expect(failures()).toHaveLength(1);
 
-    const runs = count(chatRewriteKind(intent));
+    const runs = rewrites.length;
     for (let run = 1; run <= runs; run += 1) {
       // The same run a second time is the same rewrite.
       for (let delivery = 0; delivery < 2; delivery += 1) {
         rewrite({ intent, runId: `run ${String(run)}`, threadId: "first" });
         await read("first");
+        sendAfter(run);
       }
       reload();
       await read("first");
