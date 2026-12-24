@@ -13,6 +13,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawRemovalSource } from "@/api/lib/db/aggregate-lock";
 import {
   REMOVAL_PENDING_REASON,
@@ -35,6 +36,8 @@ const RETRY_DELAYS_MS = [
   DAY_IN_MS,
   7 * DAY_IN_MS,
 ] as const;
+
+const INVALID_PAYLOAD_REASON = "invalid-payload";
 
 export type RemovalRetryItem = {
   id: SafeId<"caseLawRemovalReconciliationItem">;
@@ -69,6 +72,86 @@ const acceptedErasure = (tx: Pick<Transaction, "select">) =>
       ),
   );
 
+type RemovalRetryRevision = Pick<RemovalRetryItem, "id" | "attempts">;
+
+/** When a retry comes again should its attempt number `attempts + 1` fail. */
+const timeAfterNextAttempt = (now: Date) =>
+  sql`${now.toISOString()}::timestamptz + (${sql.raw(
+    `ARRAY[${RETRY_DELAYS_MS.join(", ")}]::bigint[]`,
+  )})[LEAST(${caseLawRemovalReconciliationItems.attempts} + 1, ${RETRY_DELAYS_MS.length})] * interval '1 millisecond'`;
+
+/** Still due, at the revision that was read. */
+const dueAtRevision = ({ id, attempts }: RemovalRetryRevision, now: Date) =>
+  sql`(${eq(caseLawRemovalReconciliationItems.id, id)}
+    AND ${eq(caseLawRemovalReconciliationItems.attempts, attempts)}
+    AND ${caseLawRemovalReconciliationItems.nextAttemptAt} <= ${now.toISOString()}::timestamptz)`;
+
+/**
+ * Move a retry's time on as its attempt starts; false when it is no longer
+ * due at the revision that was read. Committed before the attempt, so an
+ * attempt that ends without a recorded outcome (a throw, a timeout, a stopped
+ * process) is behind the other due retries, never in front of them. The
+ * revision stays: the attempt settles at it.
+ */
+export const startRemovalRetryTx = async (
+  tx: Pick<Transaction, "update">,
+  { item, now }: { item: RemovalRetryRevision; now: Date },
+): Promise<boolean> => {
+  const write = replayWrite(caseLawRemovalReconciliationItems, {
+    nextAttemptAt: timeAfterNextAttempt(now),
+    lastAttemptAt: now,
+  });
+  // audit: skip — retry schedule only; the erasure's own outcome is audited.
+  const started = await tx
+    .update(caseLawRemovalReconciliationItems)
+    .set(write.set)
+    .where(and(write.setWhere, dueAtRevision(item, now)))
+    .returning({ id: caseLawRemovalReconciliationItems.id });
+  return started.length > 0;
+};
+
+/**
+ * Move the retries whose payload is invalid behind the others, in one
+ * statement. The rows stay, payload included, and stay counted as pending.
+ */
+export const moveBackInvalidRetriesTx = async (
+  tx: Pick<Transaction, "update">,
+  { items, now }: { items: readonly RemovalRetryRevision[]; now: Date },
+): Promise<number> => {
+  if (items.length === 0) {
+    return 0;
+  }
+  const write = replayWrite(caseLawRemovalReconciliationItems, {
+    nextAttemptAt: timeAfterNextAttempt(now),
+    lastAttemptAt: now,
+    attempts: sql`${caseLawRemovalReconciliationItems.attempts} + 1`,
+    lastError: INVALID_PAYLOAD_REASON,
+  });
+  const read = sql.join(
+    items.map((item) => dueAtRevision(item, now)),
+    sql` OR `,
+  );
+  // audit: skip — retry schedule only; the erasure's own outcome is audited.
+  const moved = await tx
+    .update(caseLawRemovalReconciliationItems)
+    .set(write.set)
+    .where(and(write.setWhere, sql`(${read})`))
+    .returning({ id: caseLawRemovalReconciliationItems.id });
+  return moved.length;
+};
+
+/** A due row whose payload is not one this version can work on. */
+type InvalidRemovalRetry = RemovalRetryRevision &
+  Pick<RemovalRetryItem, "decisionId"> & {
+    reason: typeof INVALID_PAYLOAD_REASON;
+  };
+
+export type DueRemovalRetries = {
+  items: RemovalRetryItem[];
+  /** For the caller to move back and report. */
+  invalid: InvalidRemovalRetry[];
+};
+
 /** Each kind uses a bounded, ordered range of the same reconciliation lane. */
 export const selectDueRemovalRetries = async ({
   scopedDb,
@@ -77,8 +160,9 @@ export const selectDueRemovalRetries = async ({
   perKindLimit,
   kinds = REMOVAL_RETRY_KINDS,
   acceptedOnly = false,
-}: SelectRemovalRetriesOptions): Promise<RemovalRetryItem[]> => {
-  const items: RemovalRetryItem[] = [];
+}: SelectRemovalRetriesOptions): Promise<DueRemovalRetries> => {
+  const items: DueRemovalRetries["items"] = [];
+  const invalid: DueRemovalRetries["invalid"] = [];
   for (const kind of kinds) {
     // db-await-in-loop: fixed kind ranges each have their own indexed limit.
     const rows = await scopedDb(
@@ -112,7 +196,13 @@ export const selectDueRemovalRetries = async ({
         removalRetryKind(parsed.output) !== kind ||
         parsed.output.decisionId !== row.decisionId
       ) {
-        return panic("Invalid publisher-removal retry item");
+        invalid.push({
+          reason: "invalid-payload",
+          id: row.id,
+          attempts: row.attempts,
+          decisionId: row.decisionId,
+        });
+        continue;
       }
       items.push({
         payload: parsed.output,
@@ -122,7 +212,7 @@ export const selectDueRemovalRetries = async ({
       });
     }
   }
-  return items;
+  return { items, invalid };
 };
 
 type RetainClaimedErasureOptions = {
@@ -163,6 +253,11 @@ export const retainClaimedErasureTx = async (
   }: RetainClaimedErasureOptions,
 ): Promise<ClaimedErasureRecovery> => {
   await lockCaseLawRemovalSource({ tx, sourceId });
+  // The worker's own attempt already moved the retry's next time on.
+  const isOwnAttempt =
+    retryItem === undefined
+      ? sql`false`
+      : sql`(${caseLawRemovalReconciliationItems.id} = ${retryItem.id} AND ${caseLawRemovalReconciliationItems.attempts} = ${retryItem.attempts})`;
   const payload = {
     type: "pending",
     operation: "erase",
@@ -193,11 +288,8 @@ export const retainClaimedErasureTx = async (
       set: {
         kind: REMOVAL_RETRY_KIND.ERASURE,
         payload,
-        attempts:
-          retryItem === undefined
-            ? sql`${caseLawRemovalReconciliationItems.attempts} + 1`
-            : sql`CASE WHEN ${caseLawRemovalReconciliationItems.id} = ${retryItem.id} AND ${caseLawRemovalReconciliationItems.attempts} = ${retryItem.attempts} THEN ${caseLawRemovalReconciliationItems.attempts} ELSE ${caseLawRemovalReconciliationItems.attempts} + 1 END`,
-        nextAttemptAt: sql`LEAST(${caseLawRemovalReconciliationItems.nextAttemptAt}, excluded.next_attempt_at)`,
+        attempts: sql`CASE WHEN ${isOwnAttempt} THEN ${caseLawRemovalReconciliationItems.attempts} ELSE ${caseLawRemovalReconciliationItems.attempts} + 1 END`,
+        nextAttemptAt: sql`CASE WHEN ${isOwnAttempt} THEN ${caseLawRemovalReconciliationItems.nextAttemptAt} ELSE LEAST(${caseLawRemovalReconciliationItems.nextAttemptAt}, excluded.next_attempt_at) END`,
         lastError: payload.reason,
       },
     })
