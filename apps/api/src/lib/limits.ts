@@ -1167,8 +1167,9 @@ export const LIMITS = {
   /** Max inflated size of all footers, with their relationships, that one
    *  stamp operation parses. The largest in 4,385 public documents hold 82 KB. */
   docxStampFootersMaxBytes: 4 * 1024 * 1024,
-  /** Max inflated size of the parts beside the document and its footers that
-   *  are searched for bookmark numbers. Real ones hold up to 0.9 MB. */
+  /** Max inflated size of the parts one stamp operation only looks through:
+   *  all footers, for a stamp, and the parts beside the document and its
+   *  footers, for bookmark numbers. Real ones hold up to 0.9 MB. */
   docxStampSearchedPartsMaxBytes: 16 * 1024 * 1024,
   /** Stored document bytes the whole-file work of one API process may hold
    *  at once: upload finalization, which reads, scans and may rewrite the

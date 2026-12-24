@@ -1433,6 +1433,16 @@ type StampLineOptions = {
 
 const TAB = "<w:r><w:tab/></w:r>";
 
+const NEW_PARAGRAPH = "</w:p><w:p>";
+/** What ends a line a person typed; nothing when none was typed. */
+const LINE_ENDS = [
+  null,
+  "<w:r><w:br/></w:r>",
+  "<w:r><w:cr/></w:r>",
+  NEW_PARAGRAPH,
+] as const;
+const TYPED = "<w:r><w:t>Confidential</w:t></w:r>";
+
 const stampLine = ({
   reference: written,
   before = "",
@@ -1507,6 +1517,10 @@ describe("content beside the stamp", () => {
           place: fc.constantFrom(...PLACE_NAMES),
           outside: fc.tuple(pieces, pieces),
           inside: fc.tuple(pieces, pieces),
+          lineEnds: fc.tuple(
+            fc.constantFrom(...LINE_ENDS),
+            fc.constantFrom(...LINE_ENDS),
+          ),
           reference: fc.constantFrom("2026/001/015.v3", "Smith & Co/001.v12"),
           split: fc.nat({ max: 12 }),
           linkId: fc.constantFrom("rId_stella_vcode", "rId3"),
@@ -1519,6 +1533,7 @@ describe("content beside the stamp", () => {
           place,
           outside,
           inside,
+          lineEnds: [endBefore, endAfter],
           reference: written,
           split,
           linkId,
@@ -1526,9 +1541,13 @@ describe("content beside the stamp", () => {
           isNamed: isNameKept,
         }) => {
           // Without its name a line is told by its form alone, so words
-          // beside it in the bookmark and a space in it need the name.
-          const isNamed = isNameKept || inside[0] !== "" || /\s/u.test(written);
-          const [before, after] = inside;
+          // beside it in its line and a space in it need the name.
+          const isNamed =
+            isNameKept ||
+            (inside[0] !== "" && endBefore === null) ||
+            /\s/u.test(written);
+          const before = `${inside[0]}${endBefore === null ? "" : `${TYPED}${endBefore}`}`;
+          const after = `${endAfter === null ? "" : `${endAfter}${TYPED}`}${inside[1]}`;
           const contentWith = (line: string) =>
             `${ahead}${PLACES[place](`${outside[0]}${line}${outside[1]}`)}${behind}`;
           const docx = await footerDocx({
@@ -1545,14 +1564,26 @@ describe("content beside the stamp", () => {
             named: isNamed ? written : null,
             linkId,
           });
-          const own = [...outside, ...inside].join("");
-          const isLineAlone = place === "paragraph" && own === "";
+          const head = `${outside[0]}${before}`;
+          const tail = `${after}${outside[1]}`;
+          const isLineAlone =
+            place === "paragraph" &&
+            (head === "" || head.endsWith(NEW_PARAGRAPH)) &&
+            (tail === "" || tail.startsWith(NEW_PARAGRAPH));
+          const above =
+            head === ""
+              ? ahead
+              : `${ahead}<w:p>${head.slice(0, -NEW_PARAGRAPH.length)}</w:p>`;
+          const below =
+            tail === ""
+              ? behind
+              : `<w:p>${tail.slice(NEW_PARAGRAPH.length)}</w:p>${behind}`;
           const isParagraphNeeded =
             isLineAlone &&
-            (`${ahead}${behind}` === "" ||
-              `${ahead}${behind}`.endsWith("</w:tbl>"));
+            (`${above}${below}` === "" ||
+              `${above}${below}`.endsWith("</w:tbl>"));
           const kept = isLineAlone
-            ? `${ahead}${isParagraphNeeded ? "<w:p/>" : ""}${behind}`
+            ? `${above}${isParagraphNeeded ? "<w:p/>" : ""}${below}`
             : contentWith(`${before}${after}`);
 
           const stripped =
@@ -1838,6 +1869,48 @@ describe("content beside the stamp", () => {
     expect(await leftOf(4)).toBe("");
   });
 
+  test("a text box before a line stays when the file names no reference", async () => {
+    const before =
+      "<w:r><w:txbxContent><w:p><w:r><w:t>Confidential</w:t></w:r></w:p></w:txbxContent></w:r>";
+    expect(
+      await strippedFooterOf(
+        await footerDocx({
+          content: `<w:p>${stampLine({ reference: "2026/001/015.v3", before })}</w:p>`,
+          named: null,
+        }),
+      ),
+    ).toBe(footerOf(`<w:p>${before}</w:p>`));
+  });
+
+  test.each([
+    ["a picture", "<w:drawing/>"],
+    ["a hyphen", "<w:noBreakHyphen/>"],
+  ])(
+    "a word with %s stays when the file names no reference",
+    async (_kind, content) => {
+      const before = `<w:r><w:t>Confidential</w:t>${content}</w:r>`;
+      const footer = await strippedFooterOf(
+        await footerDocx({
+          content: `<w:p>${stampLine({ reference: "2026/001/015.v3", before })}</w:p>`,
+          named: null,
+        }),
+      );
+      expect(footer).toContain(before);
+      expect(footer).not.toMatch(/stl:|stella/u);
+    },
+  );
+
+  test("the reference is read from its own line", async () => {
+    const docx = await footerDocx({
+      content: `<w:p>${stampLine({ reference: "2026/001/015.v3", before: `${TYPED}${NEW_PARAGRAPH}` })}</w:p>`,
+      named: null,
+    });
+    expect(await extractStamp(docx)).toEqual({
+      stamp: "2026/001/015.v3",
+      verificationCode: "abcdefghjk",
+    });
+  });
+
   test("the footers of a file share one size limit", async () => {
     const share = Math.floor(LIMITS.docxStampFootersMaxBytes / 3);
     const numbers = ["1", "2", "3", "4"];
@@ -2044,6 +2117,59 @@ describe("parts that cannot be read", () => {
     expect(JSON.stringify(logs.records)).not.toMatch(
       /Private|2026\/001|kx8mq2n4p3/u,
     );
+  });
+
+  test("footers that are only looked through have a limit of their own", async () => {
+    const size = 3 * 1024 * 1024;
+    const fitting = Math.floor(LIMITS.docxStampSearchedPartsMaxBytes / size);
+    // Ahead of the stamp, more than the limit of the footers that are parsed.
+    const ahead = 2;
+    expect(ahead * size).toBeGreaterThan(LIMITS.docxStampFootersMaxBytes);
+    const plain = footerOf(" ".repeat(size - footerOf("").length));
+    const stamped = footerOf(
+      `<w:p>${stampLine({ reference: "2026/001/015.v3" })}</w:p>`,
+    );
+    const past = 4;
+    const docx = await makeDocx({
+      additionalFiles: Object.fromEntries(
+        Array.from({ length: fitting + past + 1 }, (_, index) => [
+          `word/footer${String(index)}.xml`,
+          index === ahead ? stamped : plain,
+        ]),
+      ),
+    });
+
+    let opened = 0;
+    const decode = TextDecoder.prototype.decode;
+    const spy = spyOn(TextDecoder.prototype, "decode").mockImplementation(
+      function (this: TextDecoder, input, options) {
+        opened += input?.byteLength === size ? 1 : 0;
+        return Reflect.apply(decode, this, [input, options]);
+      },
+    );
+    let stripped: ArrayBuffer | null;
+    try {
+      stripped = await stripStamp(docx);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(opened).toBe(fitting);
+    expect(
+      await partText(
+        stripped ?? panic("Nothing was stripped"),
+        `word/footer${String(ahead)}.xml`,
+      ),
+    ).not.toContain("stella");
+    expect(skippedParts()).toEqual([
+      {
+        message: "files.document_reference_parts_skipped",
+        severityText: "WARN",
+        operation: "strip",
+        reason: "part-too-large",
+        parts: past,
+      },
+    ]);
   });
 
   test("properties whose declarations cannot be read lose only the reference", async () => {

@@ -119,8 +119,10 @@ const FOOTER_FILE_RE = /^word\/footer\d+\.xml$/u;
 const WHITESPACE_RE = /\s/u;
 /** One token that ends as every reference does: see `toDocumentReference`. */
 const REFERENCE_TOKEN_RE = /^[^\s\uFFFC]+\/\d+\.v\d+$/u;
-/** A field among text runs: what it shows is never part of a stamp. */
-const FIELD_TEXT = "\uFFFC";
+/** Among text runs, what is no text (a field, a picture): never ours. */
+const OBJECT_TEXT = "\uFFFC";
+/** Among text runs, where a paragraph or a line begins or ends. */
+const LINE_END = "\u2028";
 const VERIFY_PATH = "/verify/";
 
 const VERIFICATION_CODE_PREFIX = "stl:";
@@ -866,11 +868,90 @@ const isStampBookmark = (element: PartElement): boolean => {
   );
 };
 
+/** An element with the one that holds it; null for the footer itself. */
+type FooterNode = {
+  element: PartElement;
+  parent: FooterNode | null;
+};
+
+const footerNodes = (elements: readonly PartElement[]): FooterNode[] => {
+  const open: FooterNode[] = [];
+  return elements.map((element) => {
+    while ((open.at(-1)?.element.end ?? Infinity) <= element.start) {
+      open.pop();
+    }
+    const node = { element, parent: open.at(-1) ?? null };
+    open.push(node);
+    return node;
+  });
+};
+
+/** A place in what a footer reads. */
+type TextPiece = { start: number } & (
+  | { element: PartElement; mark: null }
+  /** What stands for a tab, or with no element for what is no text. */
+  | { element: PartElement | null; mark: string }
+);
+
+/**
+ * What a node is in the text; null when it only wraps or describes it. In a
+ * run, and beside the runs of a paragraph when it is not Word's own, anything
+ * this does not know is content.
+ */
+const textPieceOf = ({ element, parent }: FooterNode): TextPiece | null => {
+  const { start } = element;
+  if (isWordElement(element, "t")) {
+    return { start, element, mark: null };
+  }
+  if (isOneOf(element, ["p", "br", "cr"])) {
+    return { start, element: null, mark: LINE_END };
+  }
+  const isInRun = parent !== null && isWordElement(parent.element, "r");
+  if (isInRun && isWordElement(element, "tab")) {
+    return { start, element, mark: "\t" };
+  }
+  const isForeign =
+    parent !== null &&
+    isWordElement(parent.element, "p") &&
+    element.namespace !== parent.element.namespace;
+  return isWordElement(element, "fldSimple") ||
+    isForeign ||
+    (isInRun && !isOneOf(element, TEXT_PROPERTIES))
+    ? { start, element: null, mark: OBJECT_TEXT }
+    : null;
+};
+
+const textPieces = (nodes: readonly FooterNode[]): TextPiece[] => {
+  const pieces: TextPiece[] = [];
+  const open: PartElement[] = [];
+  for (const node of nodes) {
+    const { element } = node;
+    // Text goes on behind a paragraph that a text box holds.
+    let last = open.at(-1);
+    while (last !== undefined && last.end <= element.start) {
+      pieces.push({ start: last.end, element: null, mark: LINE_END });
+      open.pop();
+      last = open.at(-1);
+    }
+    const piece = textPieceOf(node);
+    if (piece !== null) {
+      pieces.push(piece);
+    }
+    if (isWordElement(element, "p")) {
+      open.push(element);
+    }
+  }
+  return pieces;
+};
+
 type FooterPart = {
   xml: string;
   root: PartElement;
   /** Everything inside the root, in document order. */
   elements: readonly PartElement[];
+  nodes: readonly FooterNode[];
+  /** What the footer reads, in document order. */
+  pieces: readonly TextPiece[];
 };
 
 const readFooterPart = (xml: string): Result<FooterPart, StampPartError> => {
@@ -879,9 +960,11 @@ const readFooterPart = (xml: string): Result<FooterPart, StampPartError> => {
     return Result.err(unreadablePart("footer"));
   }
   const [root, ...elements] = all;
-  return root === undefined || !isWordElement(root, "ftr")
-    ? Result.err(unreadablePart("footer"))
-    : Result.ok({ xml, root, elements });
+  if (root === undefined || !isWordElement(root, "ftr")) {
+    return Result.err(unreadablePart("footer"));
+  }
+  const nodes = footerNodes(elements);
+  return Result.ok({ xml, root, elements, nodes, pieces: textPieces(nodes) });
 };
 
 type FooterFile = {
@@ -937,14 +1020,19 @@ const stampedFooters = async function* (
   archive: DocxArchive,
   { paths, budget, skipped }: StampedFootersOptions,
 ): AsyncGenerator<FooterFile, void> {
+  // Apart from `budget`, so that footers without a stamp use up none of it.
+  const searched: ByteBudget = { left: LIMITS.docxStampSearchedPartsMaxBytes };
   for (const path of paths) {
     // Looked through first: only a footer with a stamp is parsed.
+    const parsable = spend(
+      { left: budget.left },
+      archive.zip.entry(path)?.size ?? 0,
+      "footer",
+    );
     const xml = openedPart(
-      await readPart(archive, {
-        path,
-        part: "footer",
-        budget: { left: budget.left },
-      }),
+      Result.isError(parsable)
+        ? parsable
+        : await readPart(archive, { path, part: "footer", budget: searched }),
       skipped,
     );
     if (xml?.includes(STAMP_BOOKMARK) !== true) {
@@ -1005,11 +1093,11 @@ const findStamps = ({ elements }: FooterPart): FooterStamps => {
 };
 
 /** The elements that begin in each of `ranges`, which do not overlap. */
-const elementsIn = (
-  elements: readonly PartElement[],
+const elementsIn = <T extends { readonly start: number }>(
+  elements: readonly T[],
   ranges: readonly TextRange[],
-): PartElement[][] => {
-  const found = ranges.map((): PartElement[] => []);
+): T[][] => {
+  const found = ranges.map((): T[] => []);
   let index = 0;
   for (const element of elements) {
     let range = ranges[index];
@@ -1025,33 +1113,22 @@ const elementsIn = (
 };
 
 type TextRun = {
-  element: PartElement;
+  /** Null for what is no text of its own. */
+  element: PartElement | null;
   text: string;
-};
-
-/** What an element is among text runs; null when it is none. */
-const runText = (xml: string, element: PartElement): string | null => {
-  if (isWordElement(element, "t")) {
-    return partElementText(xml, element);
-  }
-  if (isOneOf(element, ["fldChar", "fldSimple"])) {
-    return FIELD_TEXT;
-  }
-  // A tab stop of a paragraph has the same name, and a kind.
-  return isWordElement(element, "tab") &&
-    wordAttributeOf(element, "val") === undefined
-    ? "\t"
-    : null;
 };
 
 /** The text runs in each of `ranges`. */
 const textRunsIn = (
-  { xml, elements }: FooterPart,
+  { xml, pieces }: FooterPart,
   ranges: readonly TextRange[],
 ): TextRun[][] =>
-  elementsIn(elements, ranges).map((inRange) =>
-    inRange.flatMap((element) => {
-      const text = runText(xml, element);
+  elementsIn(pieces, ranges).map((inRange) =>
+    inRange.flatMap(({ element, mark }) => {
+      if (mark !== null) {
+        return [{ element, text: mark }];
+      }
+      const text = partElementText(xml, element);
       return text === null ? [] : [{ element, text }];
     }),
   );
@@ -1076,10 +1153,13 @@ const findVerificationCodes = (text: string): TextRange[] => {
   }
 };
 
+const lastLineOf = (text: string): string =>
+  text.slice(text.lastIndexOf(LINE_END) + 1).trim();
+
 /**
  * The lines of a file that no longer names its reference: a single token in
  * the form of one, then the code, however an editor split or spaced them. A
- * word or a field before it may be a person's, so such a line is none.
+ * word or a field before it in its line may be a person's, so that is none.
  */
 const findUnnamedLines = (
   text: string,
@@ -1088,13 +1168,13 @@ const findUnnamedLines = (
   const lines: TextRange[] = [];
   let cursor = 0;
   for (const { start: codeStart, end } of codes) {
-    const before = text.slice(cursor, codeStart);
-    const token = before.trim();
+    const before = text.slice(cursor, codeStart).trimEnd();
+    const token = lastLineOf(before);
     if (
       token.length <= 2 * DOCUMENT_REFERENCE_MAX_LENGTH &&
       REFERENCE_TOKEN_RE.test(token)
     ) {
-      lines.push({ start: cursor + before.indexOf(token), end });
+      lines.push({ start: cursor + before.length - token.length, end });
     }
     cursor = end;
   }
@@ -1130,7 +1210,7 @@ const findStampLines = (
   return lines.length > 0 ? lines : findUnnamedLines(text, codes);
 };
 
-type TextCut = TextRange & { run: TextRun };
+type TextCut = TextRange & { element: PartElement; text: string };
 
 /** What `ranges` of the joined text of `runs` are of each run's own text. */
 const cutsOf = (
@@ -1140,15 +1220,18 @@ const cutsOf = (
   const cuts: TextCut[] = [];
   let runStart = 0;
   let index = 0;
-  for (const run of runs) {
-    const runEnd = runStart + run.text.length;
+  for (const { element, text } of runs) {
+    const runEnd = runStart + text.length;
     let range = ranges[index];
     while (range !== undefined && range.start < runEnd) {
-      cuts.push({
-        run,
-        start: Math.max(range.start - runStart, 0),
-        end: Math.min(range.end - runStart, run.text.length),
-      });
+      if (element !== null) {
+        cuts.push({
+          element,
+          text,
+          start: Math.max(range.start - runStart, 0),
+          end: Math.min(range.end - runStart, text.length),
+        });
+      }
       if (range.end > runEnd) {
         break;
       }
@@ -1284,28 +1367,10 @@ const textsWithoutStamps = (
     ),
   ];
   const texts = new Map<PartElement, string>();
-  for (const [element, own] of Map.groupBy(cuts, ({ run }) => run.element)) {
-    texts.set(element, withoutRanges(own[0]?.run.text ?? "", own));
+  for (const [element, own] of Map.groupBy(cuts, (cut) => cut.element)) {
+    texts.set(element, withoutRanges(own[0]?.text ?? "", own));
   }
   return texts;
-};
-
-/** An element with the one that holds it; null for the footer itself. */
-type FooterNode = {
-  element: PartElement;
-  parent: FooterNode | null;
-};
-
-const footerNodes = ({ elements }: FooterPart): FooterNode[] => {
-  const open: FooterNode[] = [];
-  return elements.map((element) => {
-    while ((open.at(-1)?.element.end ?? Infinity) <= element.start) {
-      open.pop();
-    }
-    const node = { element, parent: open.at(-1) ?? null };
-    open.push(node);
-    return node;
-  });
 };
 
 /** Elements that are there for their text: an emptied one goes with it. */
@@ -1412,7 +1477,7 @@ const replaceStamps = (
   footer: FooterPart,
   { reference, relationships, line }: ReplaceStampsOptions,
 ): ReplacedStamps => {
-  const { xml, root } = footer;
+  const { xml, root, nodes } = footer;
   const { bookmarks, regions } = findStamps(footer);
   const { links, relationshipIds } = findStampLinks(
     footer,
@@ -1420,7 +1485,6 @@ const replaceStamps = (
     relationships,
   );
   const texts = textsWithoutStamps(footer, { regions, links, reference });
-  const nodes = footerNodes(footer);
   const stamps = findStampNodes(nodes, { bookmarks, links, texts });
 
   const edits: PartEdit[] = [];
@@ -1949,7 +2013,7 @@ const readFooterStamp = async (
 const enclosedStamp = (footer: FooterPart): ExtractedStamp | null => {
   const { regions } = findStamps(footer);
   const text = textRunsIn(footer, regions)
-    .map((runs) => joinedText(runs).replaceAll(FIELD_TEXT, "").trim())
+    .map((runs) => joinedText(runs).replaceAll(OBJECT_TEXT, "").trim())
     .find((enclosed) => enclosed !== "");
   if (text === undefined) {
     return null;
@@ -1960,7 +2024,7 @@ const enclosedStamp = (footer: FooterPart): ExtractedStamp | null => {
       code === undefined
         ? null
         : text.slice(code.start + VERIFICATION_CODE_PREFIX.length, code.end),
-    stamp: withoutVerificationCode(text) || null,
+    stamp: withoutVerificationCode(text).replaceAll(LINE_END, " ") || null,
   };
 };
 
@@ -1975,7 +2039,7 @@ const withoutVerificationCode = (text: string): string => {
     Array.from(code).every((character) =>
       VERIFICATION_CODE_CHARACTERS.has(character),
     )
-    ? text.slice(0, prefixStart).trim()
+    ? lastLineOf(text.slice(0, prefixStart).trimEnd())
     : text;
 };
 
