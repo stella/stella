@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -29,7 +29,7 @@ globalThis.fetch = Object.assign(
         case start:
           return await connect.promise;
         case connections:
-          return await save.promise;
+          return (await save.promise).clone();
         default:
           return Response.json(null, { status: 404 });
       }
@@ -49,8 +49,12 @@ const client = new QueryClient({
   defaultOptions: { mutations: { retry: false } },
 });
 
-afterAll(async () => {
+afterEach(() => {
   cleanup();
+  requests.length = 0;
+});
+
+afterAll(async () => {
   client.clear();
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
@@ -114,4 +118,33 @@ test("footer submits protect URL and token through creation, connection and savi
   save.resolve(Response.json({}));
   await waitFor(() => expect(changes).toEqual([false]));
   expect(requests).toEqual([connectors, start, connections]);
+});
+
+test("a service already added asks only for the viewer's token", async () => {
+  const changes: boolean[] = [];
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <QueryClientProvider client={client}>
+        <AddMcpServerSheet
+          connector={{ displayName: "Court records", slug }}
+          open
+          organizationId="org-1"
+          onOpenChange={(open) => {
+            changes.push(open);
+          }}
+        />
+      </QueryClientProvider>
+    </IntlProvider>,
+  );
+
+  const mcp = messages.knowledge.mcp;
+  await screen.findByRole("heading", { name: "Court records" });
+  expect(screen.queryByLabelText(mcp.urlLabel)).toBeNull();
+  fireEvent.change(await screen.findByLabelText(mcp.tokenLabel), {
+    target: { value: "sample" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: mcp.saveToken }));
+  save.resolve(Response.json({}));
+  await waitFor(() => expect(changes).toEqual([false]));
+  expect(requests).toEqual([connections]);
 });

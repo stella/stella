@@ -96,7 +96,6 @@
     "apps/web/src/features/knowledge/views/playbooks/playbooks-page-view.tsx": 4,
     "apps/web/src/features/knowledge/views/templates/template-list-view.tsx": 1,
     "apps/web/src/features/knowledge/views/templates/template-row-view.tsx": 2,
-    "apps/web/src/features/knowledge/views/tools/tools-catalogue-view.tsx": 1,
     "apps/web/src/features/my-week/week-strip.tsx": 1,
     "apps/web/src/features/sharepoint/sharepoint-browser.tsx": 1,
     "apps/web/src/features/statutes/components/provision-version-menu.tsx": 2,

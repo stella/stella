@@ -462,9 +462,12 @@
       "nativeTools": "Integruoti įrankiai",
       "skills": "Įgūdžiai"
     },
-    "filterHint": "Filtruota: {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "Sukurta stella komandos",
+    "firstWords": {
+      "connection": "Su „{name}“: ",
+      "lookup": "Ieškok šaltinyje „{name}“: "
+    },
     "installFailed": "Įdiegti nepavyko",
     "installPack": "{count, plural, one {Įdiegti # įrankį} few {Įdiegti # įrankius} other {Įdiegti # įrankių} many {Įdiegti # įrankių}}",
     "installed": "{name} įdiegta",
@@ -477,7 +480,6 @@
     "packInstalled": "{count, plural, one {Įdiegta # įrankis} few {Įdiegti # įrankiai} other {Įdiegta # įrankių} many {Įdiegta # įrankių}}",
     "packPartial": "Įdiegta {installed}, {failed} nepavyko",
     "removed": "Šis įrankis nebepasiekiamas.",
-    "sectionOthers": "Kiti",
     "settings": {
       "packTitle": "Rekomenduojamas paketas"
     },
@@ -488,35 +490,50 @@
     },
     "skillNeedsUnavailableTools": "Pokalbyje nesiūloma. Reikia įrankio, kuris ten nepasiekiamas: {tools}",
     "toolDescriptions": {
-      "anonymize": "Paslepia klientų vardus, sąskaitų numerius, adresus ir kitus asmens duomenis prieš bendrinant bylos turinį su DI paslaugų teikėjais. Grįžtama kliento pusėje; atviras tekstas niekada nepalieka jūsų darbo vietos.",
-      "ares": "Čekijos įmonių paieška pagal IČO arba pavadinimą viešajame ARES registre (ūkio subjektų administracinis registras, Čekijos juridinių asmenų registro atitikmuo).",
-      "boe": "Ispanijos konsoliduoti teisės aktai, kasdienis oficialus leidinys ir BORME (prekybos registro leidinys) iš oficialios Boletín Oficial del Estado atvirųjų duomenų API.",
-      "brreg": "Norvegijos įmonių paieška pagal organisasjonsnummer arba pavadinimą viešoje atviroje Brreg Enhetsregisteret API.",
-      "companiesHouse": "JK įmonių paieška pagal Companies House registracijos numerį arba pavadinimą Companies House viešųjų duomenų API. Reikalingas nemokamas API raktas.",
-      "createDocx": "Kuria „Word“ dokumentus iš pokalbio su formatavimu, lentelėmis, antraštėmis ir įterptais stiliais. Rezultatą galima atsisiųsti ir redaguoti „Word“, „LibreOffice“ ir „Pages“ programose.",
-      "denue": "Meksikos veiklos vietų ir ūkio vienetų paieška pagal DENUE veiklos vietos ID, pavadinimą arba teisinį pavadinimą oficialioje INEGI DENUE API. DENUE yra veiklos vietų katalogas, o ne bendrovių teisės registras Registro Público de Comercio. Reikalingas nemokamas INEGI API žetonas.",
-      "edgar": "JAV biržinių bendrovių paieška pagal Central Index Key (CIK) SEC EDGAR pateikčių API.",
-      "eru": "Čekijos energetikos licencijų paieška pagal licencijos numerį, turėtojo IČO ar pavadinimą arba licencijuoto objekto vietą Čekijos energetikos reguliavimo tarnybos viešajame licencijų registre (informacinis išrašas).",
-      "gcis": "Taivano įmonių paieška pagal 統一編號 (tongbian, mokesčių identifikatorius) arba pavadinimą Ekonomikos reikalų ministerijos (MoEA) portalo Commerce Industrial Services atvirųjų duomenų API.",
-      "infosoud": "Čekijos teismo bylų paieška ir posėdžių kalendorius iš infosoud.gov.cz. Ieškokite pagal bylos numerį, teismą arba šalį ir sužinokite posėdžių datas bei bylos būseną.",
-      "krs": "Lenkijos įmonių paieška pagal KRS numerį Teisingumo ministerijos Krajowy Rejestr Sądowy (KRS) atviroje API. Apima Rejestr Przedsiębiorców (komercinės bendrovės) ir Rejestr Stowarzyszeń (asociacijos ir fondai).",
-      "normattiva": "Italijos konsoliduoti teisės aktai iš oficialios Normattiva atvirųjų duomenų API: paieška, pasirinktą dieną galiojusi straipsnio redakcija ir teisės aktų rūšys.",
-      "orsr": "Slovakijos įmonių paieška pagal IČO arba pavadinimą Teisingumo ministerijos tvarkomo Obchodný register Slovenskej republiky JSON API.",
-      "prh": "Suomijos įmonių paieška pagal Y-tunnus arba pavadinimą Patentti- ja rekisterihallitus (PRH) atviroje API AvoinData v3.",
-      "rechercheEntreprises": "Prancūzijos įmonių paieška pagal SIREN, SIRET arba pavadinimą atviroje API recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Slovakijos paieška pagal IČO arba pavadinimą registre Register právnických osôb, podnikateľov a orgánov verejnej moci (RPO), kurį tvarko Slovakijos Respublikos statistikos biuras. Apima visus juridinius asmenis ir verslininkus, įskaitant individualią veiklą vykdančius asmenis, asociacijas, fondus ir viešąsias įstaigas, nepatenkančias į prekybos registrą.",
-      "vies": "PVM mokėtojų kodų tikrinimas visoje ES per Europos Komisijos PVM informacijos mainų sistemos (VIES) REST API. Patvirtina, ar kodas registruotas tiekėjo valstybėje narėje, ir grąžina registruoto prekiautojo pavadinimą bei adresą, jei valstybė narė juos atskleidžia.",
-      "webSearch": "Ieško viešajame internete ir skaito atskirus puslapius. Kai nustatyta jurisdikcija, užklausos pirmiausia nukreipiamos į pirminius šaltinius (teismus, teisės aktų portalus), kitu atveju į atvirą internetą. Įjungiama kiekvienam pokalbiui atskirai."
+      "anonymize": "Prieš ką nors išsiunčiant DI paslaugų teikėjui, paslepia klientų vardus, sąskaitų numerius ir adresus, o jums juos atkuria.",
+      "ares": "Raskite Čekijos įmonę valstybės registre pagal pavadinimą arba kodą (IČO).",
+      "boe": "Raskite galiojančius Ispanijos įstatymus, kasdienius oficialaus valstybės leidinio numerius ir jame skelbiamus įmonių pranešimus.",
+      "brreg": "Raskite Norvegijos įmonę valstybės registre pagal pavadinimą arba kodą (organisasjonsnummer).",
+      "companiesHouse": "Raskite JK įmonę Companies House registre pagal pavadinimą arba numerį. Reikia nemokamo rakto, kurį išduoda pats registras.",
+      "createDocx": "Paverčia atsakymą parengtu „Word“ dokumentu su antraštėmis ir lentelėmis, kurį galite toliau redaguoti.",
+      "denue": "Raskite Meksikos įmonę nacionaliniame įmonių kataloge pagal pavadinimą arba DENUE numerį. Reikia nemokamo rakto, kurį išduoda INEGI.",
+      "edgar": "Raskite JAV biržinę bendrovę Vertybinių popierių ir biržos komisijos (SEC) duomenyse pagal numerį (CIK).",
+      "eru": "Sužinokite, kas turi Čekijos energetikos licenciją: ieškokite pagal pavadinimą, įmonės kodą arba vietą.",
+      "gcis": "Raskite Taivano įmonę valstybės registre pagal pavadinimą arba mokesčių mokėtojo kodą (統一編號).",
+      "infosoud": "Sužinokite, kokia Čekijos teismo bylos eiga ir kada vyks posėdis: ieškokite pagal bylos numerį, teismą arba proceso šalį.",
+      "krs": "Raskite Lenkijos įmonę, asociaciją ar fondą valstybės registre pagal KRS numerį.",
+      "normattiva": "Raskite Italijos įstatymus ir skaitykite bet kurį straipsnį tokį, koks jis galiojo pasirinktą dieną.",
+      "orsr": "Raskite Slovakijos įmonę prekybos registre pagal pavadinimą arba kodą (IČO).",
+      "prh": "Raskite Suomijos įmonę valstybės registre pagal pavadinimą arba kodą (Y-tunnus).",
+      "rechercheEntreprises": "Raskite Prancūzijos įmonę valstybės registre pagal pavadinimą arba kodą (SIREN ar SIRET).",
+      "rpo": "Raskite bet kurią Slovakijos įmonę, individualią veiklą vykdantį asmenį, asociaciją ar valdžios instituciją pagal pavadinimą arba kodą (IČO).",
+      "vies": "Patikrinkite, ar įmonės ES PVM mokėtojo kodas galioja ir, jei šalis tai skelbia, kam jis priklauso.",
+      "webSearch": "Ieško atsakymo į jūsų klausimą viešajame internete, pirmiausia teismų svetainėse ir oficialiuose teisės aktų rinkiniuose."
     },
     "toolNames": {
       "anonymize": "Anonimizuoti",
-      "createDocx": "Sukurti DOCX",
-      "eru": "ERÚ licencijų registras",
-      "gcis": "GCIS įmonių registras",
-      "vies": "ES PVM kodo tikrinimas (VIES)",
-      "webSearch": "Žiniatinklio paieška"
+      "createDocx": "Sukurti „Word“ dokumentą",
+      "eru": "Energetikos licencijos (ERÚ)",
+      "gcis": "Įmonių registras (GCIS)",
+      "vies": "ES PVM mokėtojų kodai (VIES)",
+      "webSearch": "Paieška internete"
     },
-    "unavailable": "Dar neprieinama"
+    "unavailable": "Dar neprieinama",
+    "useInChat": "Naudoti pokalbyje",
+    "uses": {
+      "connection": {
+        "description": "Paslaugos, kuriomis stella gali naudotis pokalbyje, kai jas prijungsite.",
+        "title": "Kitos jūsų programos"
+      },
+      "document": {
+        "description": "Paruoštos užduotys sutarčiai, raštui ar bet kuriam kitam dokumentui.",
+        "title": "Darbas su dokumentu"
+      },
+      "lookup": {
+        "description": "Oficialūs registrai ir šaltiniai, kuriuose stella ieško už jus. Pasakykite, ko ieškote.",
+        "title": "Informacijos paieška"
+      }
+    }
   },
   "guides": {
     "action": {

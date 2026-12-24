@@ -11,6 +11,7 @@ import {
   SIDE_PANEL_CHAT_READY_MS,
   SIDE_PANEL_CHAT_STATUS,
 } from "@/components/chat/side-panel-chat-status.logic";
+import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { createEmptyChatDraftDoc } from "@/lib/chat-draft-store";
@@ -26,6 +27,8 @@ export type InspectorChatRequest = {
   mentions?: readonly ChatMentionOption[] | undefined;
   /** A quotation to start the composer with, after any mentions. */
   quote?: PastedTextAttrs | undefined;
+  /** The skill the chat starts with. */
+  skill?: ActiveSkillChatContext | undefined;
   /** Words to start the composer with; the reader finishes and sends them. */
   text?: string | undefined;
   /** An existing thread (a fork) to open; absent opens a fresh one. */
@@ -63,6 +66,7 @@ export const useOpenChatInInspector = () => {
     contextMatterIds,
     mentions = [],
     quote,
+    skill,
     text,
     threadId = createChatThreadId(),
     workspaceId,
@@ -72,6 +76,7 @@ export const useOpenChatInInspector = () => {
       id: threadId,
       workspaceId,
       contextMatterIds: [...contextMatterIds],
+      ...(skill === undefined ? {} : { activeSkill: skill }),
       focus: INSPECTOR_FOCUS_INTENT.claim,
     });
     flashTab(threadId);

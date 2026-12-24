@@ -371,7 +371,8 @@ test(
       await expect(teamSkillRow).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
-      await teamSkillRow.getByRole("button", { name: "Remove" }).click();
+      await teamSkillRow.getByRole("button", { name: "Actions" }).click();
+      await page.getByRole("menuitem", { name: "Remove" }).click();
       const confirmation = page.getByRole("alertdialog");
       await expect(confirmation).toContainText(teamSkillName);
       await confirmation.getByRole("button", { name: "Remove" }).click();

@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "normattiva",
   "displayName": "Normattiva",
-  "description": "Italian consolidated legislation from the official Normattiva open-data API: search, article text as in force on a chosen date, and act types.",
+  "description": "Find Italian laws, and read any article as it stood on a chosen date.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",

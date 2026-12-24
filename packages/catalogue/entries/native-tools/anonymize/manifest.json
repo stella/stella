@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "anonymize",
   "displayName": "Anonymise",
-  "description": "Mask client names, account numbers, addresses, and other PII before sharing matter content with AI providers. Reversible on the client side; cleartext never leaves your workspace.",
+  "description": "Hides client names, account numbers and addresses before anything goes to an AI provider, and puts them back for you.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",

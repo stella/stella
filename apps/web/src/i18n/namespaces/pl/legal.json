@@ -462,9 +462,12 @@
       "nativeTools": "Wbudowane narzędzia",
       "skills": "Umiejętności"
     },
-    "filterHint": "Filtrowane do: {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "Stworzone przez zespół stella",
+    "firstWords": {
+      "connection": "Za pomocą usługi {name}: ",
+      "lookup": "Wyszukaj w źródle {name}: "
+    },
     "installFailed": "Instalacja nie powiodła się",
     "installPack": "{count, plural, one {Zainstaluj # narzędzie} few {Zainstaluj # narzędzia} many {Zainstaluj # narzędzi} other {Zainstaluj # narzędzi}}",
     "installed": "Zainstalowano: {name}",
@@ -477,7 +480,6 @@
     "packInstalled": "{count, plural, one {Zainstalowano # narzędzie} few {Zainstalowano # narzędzia} many {Zainstalowano # narzędzi} other {Zainstalowano # narzędzi}}",
     "packPartial": "Zainstalowano {installed}, {failed} nieudane",
     "removed": "To narzędzie nie jest już dostępne.",
-    "sectionOthers": "Pozostałe",
     "settings": {
       "packTitle": "Polecany pakiet"
     },
@@ -488,35 +490,50 @@
     },
     "skillNeedsUnavailableTools": "Niedostępna w czacie. Wymaga narzędzia, które nie jest tam dostępne: {tools}",
     "toolDescriptions": {
-      "anonymize": "Ukrywa nazwiska klientów, numery rachunków, adresy i inne dane osobowe przed udostępnieniem zawartości sprawy dostawcom AI. Działanie odwracalne po stronie klienta; tekst jawny nigdy nie opuszcza Twojego obszaru roboczego.",
-      "ares": "Wyszukiwanie czeskich firm po numerze IČO lub nazwie w publicznym rejestrze ARES (administracyjny rejestr podmiotów gospodarczych, czeski odpowiednik rejestru handlowego).",
-      "boe": "Hiszpańskie skonsolidowane akty prawne, dziennik urzędowy i BORME (biuletyn rejestru handlowego) z oficjalnego otwartego API Boletín Oficial del Estado.",
-      "brreg": "Wyszukiwanie norweskich firm po organisasjonsnummer lub nazwie w publicznym otwartym API Enhetsregisteret (Brreg).",
-      "companiesHouse": "Wyszukiwanie brytyjskich firm po numerze rejestracyjnym Companies House lub nazwie w publicznym API danych Companies House. Wymaga bezpłatnego klucza API.",
-      "createDocx": "Tworzy dokumenty Word z poziomu czatu, z formatowaniem, tabelami, nagłówkami i osadzonymi stylami. Wynik można pobrać i edytować w Wordzie, LibreOffice i Pages.",
-      "denue": "Wyszukiwanie meksykańskich zakładów i jednostek gospodarczych po identyfikatorze zakładu DENUE, nazwie lub firmie w oficjalnym API DENUE instytutu INEGI. DENUE to katalog zakładów, a nie rejestr spółek Registro Público de Comercio. Wymaga bezpłatnego tokenu API INEGI.",
-      "edgar": "Wyszukiwanie amerykańskich spółek publicznych po Central Index Key (CIK) w API zgłoszeń EDGAR komisji SEC.",
-      "eru": "Wyszukiwanie czeskich licencji energetycznych po numerze licencji, IČO lub nazwie posiadacza albo lokalizacji licencjonowanej instalacji w publicznym rejestrze licencji czeskiego Urzędu Regulacji Energetyki (wyciąg informacyjny).",
-      "gcis": "Wyszukiwanie tajwańskich firm po 統一編號 (tongbian, identyfikator podatkowy) lub nazwie w otwartym API portalu Commerce Industrial Services Ministerstwa Gospodarki (MoEA).",
-      "infosoud": "Wyszukiwanie czeskich spraw sądowych i kalendarz rozpraw z infosoud.gov.cz. Szukaj po sygnaturze, sądzie lub stronie, aby poznać terminy rozpraw i stan sprawy.",
-      "krs": "Wyszukiwanie polskich firm po numerze KRS w otwartym API Krajowego Rejestru Sądowego (KRS) Ministerstwa Sprawiedliwości. Obejmuje Rejestr Przedsiębiorców oraz Rejestr Stowarzyszeń (stowarzyszenia i fundacje).",
-      "normattiva": "Włoskie skonsolidowane akty prawne z oficjalnego API otwartych danych Normattiva: wyszukiwanie, tekst artykułu obowiązujący w wybranym dniu oraz rodzaje aktów.",
-      "orsr": "Wyszukiwanie słowackich firm po numerze IČO lub nazwie w API JSON Obchodný register Slovenskej republiky prowadzonym przez Ministerstwo Sprawiedliwości.",
-      "prh": "Wyszukiwanie fińskich firm po Y-tunnus lub nazwie w otwartym API AvoinData v3 urzędu Patentti- ja rekisterihallitus (PRH).",
-      "rechercheEntreprises": "Wyszukiwanie francuskich firm po SIREN, SIRET lub nazwie w otwartym API recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Słowackie wyszukiwanie po IČO lub nazwie w Register právnických osôb, podnikateľov a orgánov verejnej moci (RPO) prowadzonym przez Urząd Statystyczny Republiki Słowackiej. Obejmuje wszystkie osoby prawne i przedsiębiorców, w tym jednoosobowe działalności, stowarzyszenia, fundacje i organy publiczne spoza rejestru handlowego.",
-      "vies": "Weryfikacja numerów VAT w całej UE przez API REST systemu wymiany informacji o VAT (VIES) Komisji Europejskiej. Potwierdza, czy numer VAT jest zarejestrowany w państwie członkowskim dostawcy, i zwraca nazwę oraz adres podmiotu, jeśli państwo członkowskie je ujawnia.",
-      "webSearch": "Wyszukiwanie w publicznej sieci i czytanie poszczególnych stron. Gdy ustawiono jurysdykcję, zapytania trafiają najpierw do źródeł pierwotnych (sądy, portale prawne), w przeciwnym razie do otwartej sieci. Włączane dla każdej rozmowy osobno."
+      "anonymize": "Ukrywa nazwiska klientów, numery rachunków i adresy, zanim cokolwiek trafi do dostawcy AI, a w odpowiedzi przywraca je dla Ciebie.",
+      "ares": "Wyszukaj czeską firmę po nazwie lub numerze (IČO) w państwowym rejestrze.",
+      "boe": "Znajdź w hiszpańskim dzienniku urzędowym obowiązujące przepisy, codzienne wydania i ogłoszenia o spółkach.",
+      "brreg": "Wyszukaj norweską firmę po nazwie lub numerze (organisasjonsnummer) w państwowym rejestrze.",
+      "companiesHouse": "Wyszukaj brytyjską firmę po nazwie lub numerze w rejestrze Companies House. Potrzebny jest klucz, który Companies House wydaje bezpłatnie.",
+      "createDocx": "Zamienia odpowiedź w gotowy dokument Word z nagłówkami i tabelami, który możesz dalej edytować.",
+      "denue": "Wyszukaj meksykańską firmę po nazwie lub numerze DENUE w krajowym spisie firm. Potrzebny jest klucz, który INEGI wydaje bezpłatnie.",
+      "edgar": "Wyszukaj amerykańską spółkę giełdową po jej numerze (CIK) w bazie komisji SEC.",
+      "eru": "Sprawdź, kto ma czeską licencję energetyczną: szukaj po nazwie, numerze IČO lub miejscu.",
+      "gcis": "Wyszukaj tajwańską firmę po nazwie lub numerze podatkowym (統一編號) w państwowym rejestrze.",
+      "infosoud": "Sprawdź, na jakim etapie jest sprawa w czeskim sądzie i kiedy odbędzie się rozprawa: szukaj po sygnaturze, sądzie lub stronie.",
+      "krs": "Wyszukaj polską spółkę, stowarzyszenie lub fundację po numerze KRS w państwowym rejestrze.",
+      "normattiva": "Znajdź włoskie przepisy i przeczytaj dowolny artykuł w brzmieniu obowiązującym w wybranym dniu.",
+      "orsr": "Wyszukaj słowacką firmę po nazwie lub numerze (IČO) w rejestrze handlowym.",
+      "prh": "Wyszukaj fińską firmę po nazwie lub numerze (Y-tunnus) w państwowym rejestrze.",
+      "rechercheEntreprises": "Wyszukaj francuską firmę po nazwie lub numerze (SIREN lub SIRET) w państwowym rejestrze.",
+      "rpo": "Wyszukaj dowolną słowacką spółkę, jednoosobową działalność gospodarczą, stowarzyszenie lub instytucję publiczną po nazwie lub numerze (IČO).",
+      "vies": "Sprawdź, czy numer VAT UE firmy jest ważny, a jeśli dany kraj to udostępnia, także do kogo należy.",
+      "webSearch": "Szuka odpowiedzi na Twoje pytanie w publicznym internecie, zaczynając od stron sądów i oficjalnych zbiorów przepisów."
     },
     "toolNames": {
       "anonymize": "Anonimizuj",
-      "createDocx": "Utwórz DOCX",
-      "eru": "Rejestr licencji ERÚ",
-      "gcis": "Rejestr spółek GCIS",
-      "vies": "Weryfikacja VAT UE (VIES)",
+      "createDocx": "Utwórz dokument Word",
+      "eru": "Licencje energetyczne (ERÚ)",
+      "gcis": "Rejestr spółek (GCIS)",
+      "vies": "Numery VAT UE (VIES)",
       "webSearch": "Wyszukiwanie w sieci"
     },
-    "unavailable": "Jeszcze niedostępne"
+    "unavailable": "Jeszcze niedostępne",
+    "useInChat": "Użyj w czacie",
+    "uses": {
+      "connection": {
+        "description": "Usługi, z których stella może korzystać w czacie, gdy je połączysz.",
+        "title": "Twoje inne programy"
+      },
+      "document": {
+        "description": "Gotowe zadania do umów, pism i wszelkich innych dokumentów.",
+        "title": "Pracuj nad dokumentem"
+      },
+      "lookup": {
+        "description": "Urzędowe rejestry i źródła, które stella sprawdza za Ciebie. Napisz, kogo lub czego szukasz.",
+        "title": "Wyszukaj informacje"
+      }
+    }
   },
   "guides": {
     "action": {
