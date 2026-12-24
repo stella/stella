@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 
-import { member, user } from "@/api/db/auth-schema";
+import { member, session, user } from "@/api/db/auth-schema";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
 
@@ -49,4 +49,20 @@ export const seedOrganizationMembers = async (
   })();
   seeded.set(fixture, seeding);
   await seeding;
+};
+
+/** A live browser session of the fixture's user, for a member lookup to read. */
+export const seedMemberSession = async (
+  fixture: ReadFixture,
+): Promise<string> => {
+  const sessionId = Bun.randomUUIDv7();
+  await fixture.db.insert(session).values({
+    id: sessionId,
+    token: sessionId,
+    userId: fixture.userId,
+    activeOrganizationId: fixture.organizationId,
+    updatedAt: sql`now()`,
+    expiresAt: sql`now() + interval '1 day'`,
+  });
+  return sessionId;
 };

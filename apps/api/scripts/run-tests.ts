@@ -40,6 +40,7 @@ import {
   type TestBatchKind,
   testRssArtifact,
   type TestRssMeasurement,
+  testRssTableMeasuredAt,
 } from "./test-batch-plan";
 import {
   acquireCurrentSnapshot,
@@ -116,7 +117,7 @@ if (shard !== null) {
 // One annotation per run: the first shard speaks for all of them.
 if (rssMode.mode === "batched" && (shard === null || shard.index === 1)) {
   const staleTable = staleTestRssTableAnnotation(
-    measuredTestRssTable().measuredAt,
+    testRssTableMeasuredAt(measuredTestRssTable()),
     new Date(),
   );
   if (staleTable !== undefined) {
@@ -673,8 +674,9 @@ if (rssMode.mode === "measure-rss") {
       baselineMb,
       environment: rssMode.environment,
       source: rssMode.source,
+      commit: rssMode.commit,
       shard: shard ?? { index: 1, count: 1 },
-      plannedFiles: testPaths.length,
+      plannedFiles: testPaths,
     }),
   );
   print(

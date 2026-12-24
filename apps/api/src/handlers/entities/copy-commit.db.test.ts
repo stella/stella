@@ -137,6 +137,8 @@ const copyWithFault = async ({
         flushed.push(...entityIds);
         return await Promise.resolve({ failed: 0, repaired: 0 });
       },
+      enqueueWorkspaceSearchRepairs: async () => undefined,
+      flushWorkspaceSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       requestNativeExtractionRuns: async () => [],
     };
     const recordAuditEvent: AuditRecorder = async () => undefined;
@@ -158,7 +160,6 @@ const copyWithFault = async ({
             await copyFileObjects({ ...options, fileUsageDb }),
           enqueueImageThumbnailOrMarkFailed: async () => undefined,
           enqueuePdfDerivativeOrMarkFailed: async () => undefined,
-          syncWorkspaceSearchActivity: async () => undefined,
         });
         return await endpoint.handler(
           asTestRaw<Parameters<typeof endpoint.handler>[0]>({

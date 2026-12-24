@@ -3,6 +3,7 @@ import { useReducer, useRef } from "react";
 import { useMountEffect } from "@stll/ui/effects";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
+import type { ChatDraftFileAttachment } from "@/components/chat-editor-provider";
 import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import type { PastedTextAttrs } from "@/components/chat-pasted-text-extension";
 import {
@@ -12,16 +13,21 @@ import {
 } from "@/components/chat/side-panel-chat-status.logic";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { createEmptyChatDraftDoc } from "@/lib/chat-draft-store";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
+import { createChatThreadId, getChatThreadKey } from "@/lib/chat-thread-ref";
 
 export type InspectorChatRequest = {
   /** The matters the chat is scoped to. */
   contextMatterIds: readonly string[];
+  /** Files the message starts with, as `takeChatFiles` accepted them. */
+  attachments?: readonly ChatDraftFileAttachment[] | undefined;
   /** Chips to start the composer with. */
   mentions?: readonly ChatMentionOption[] | undefined;
   /** A quotation to start the composer with, after any mentions. */
   quote?: PastedTextAttrs | undefined;
+  /** Words to start the composer with; the reader finishes and sends them. */
+  text?: string | undefined;
   /** An existing thread (a fork) to open; absent opens a fresh one. */
   threadId?: ChatThreadId | undefined;
   /** The matter the chat belongs to; absent, it is a global chat. */
@@ -41,16 +47,23 @@ export type InspectorChatRequest = {
  * after the pre-filled content. The chat's rail tab flashes, so the eye finds
  * where it opened even when the pane was already showing.
  */
-const useOpenChatInInspector = () => {
-  const { focusThread, insertMentionIntoThread, insertPastedTextIntoThread } =
-    useChatEditorManager();
+export const useOpenChatInInspector = () => {
+  const {
+    appendParagraphToThread,
+    focusThread,
+    insertMentionIntoThread,
+    insertPastedTextIntoThread,
+    restoreUnsentDraftIntoThread,
+  } = useChatEditorManager();
   const openChat = useInspectorTabsStore((s) => s.openChat);
   const flashTab = useInspectorTabsStore((s) => s.flashTab);
 
   return ({
+    attachments = [],
     contextMatterIds,
     mentions = [],
     quote,
+    text,
     threadId = createChatThreadId(),
     workspaceId,
   }: InspectorChatRequest): ChatThreadRef => {
@@ -68,6 +81,15 @@ const useOpenChatInInspector = () => {
         ? { scope: "global", threadId }
         : { scope: "workspace", threadId, workspaceId };
 
+    if (attachments.length > 0) {
+      restoreUnsentDraftIntoThread(getChatThreadKey(threadRef), {
+        attachments: [...attachments],
+        doc: createEmptyChatDraftDoc(),
+      });
+    }
+    if (text !== undefined) {
+      appendParagraphToThread(threadRef, text);
+    }
     for (const mention of mentions) {
       insertMentionIntoThread(threadRef, mention);
     }

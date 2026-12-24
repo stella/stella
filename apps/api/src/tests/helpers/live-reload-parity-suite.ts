@@ -880,7 +880,7 @@ const forkFrom = async (turn: number, model: Model, real: Real) => {
     answers.at(turn - 1) ?? expect.unreachable(`No answer for turn ${turn}`);
   const forkThreadId = newThread();
   const forked = await createForkThread({
-    indexChatThread: async () => undefined,
+    flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
   }).handler(
     asTestRaw<Parameters<ReturnType<typeof createForkThread>["handler"]>[0]>({
       body: { newThreadId: forkThreadId, upToMessageId },

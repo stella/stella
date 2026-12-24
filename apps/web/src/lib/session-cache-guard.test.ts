@@ -577,6 +577,41 @@ describe("state kept per key beside the cache", () => {
     expect(drafts(queryClient, key).written).toBe(false);
   });
 
+  /** Whether the next visitor finds the state of a page kept for member-a. */
+  const foundAfterKeptPage = async (next: {
+    member: string;
+    organization: string;
+  }) => {
+    const { queryClient } = await clientWithMemberA("/chat");
+    const leavePage = showMemberPage(queryClient, {
+      userId: "member-a",
+      organizationId: "org-x",
+    });
+    drafts(queryClient, key).written = true;
+    signedIn = null;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    expect(drafts(queryClient, key).written).toBe(true);
+
+    signedIn = next.member;
+    activeOrganizationId = next.organization;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    const found = drafts(queryClient, key).written;
+    leavePage();
+    return found;
+  };
+
+  test("another member after a page kept for its member does not find it", async () => {
+    expect(
+      await foundAfterKeptPage({ member: "member-b", organization: "org-x" }),
+    ).toBe(false);
+  });
+
+  test("the same member in another organization after a kept page does not find it", async () => {
+    expect(
+      await foundAfterKeptPage({ member: "member-a", organization: "org-y" }),
+    ).toBe(false);
+  });
+
   test("a sign-out takes it with the page still on screen", async () => {
     const { queryClient } = await clientWithMemberA("/chat");
     const leavePage = showMemberPage(queryClient, {

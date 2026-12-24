@@ -23,6 +23,7 @@ import {
   DRIVE_ITEM_READ,
   fetchAccountLabel,
   getSharepointDriveItemIfChanged,
+  GraphAccessRefused,
   type GraphDriveItem,
   graphRefusal,
   listSharepointChildren,
@@ -34,6 +35,7 @@ import {
 } from "@/api/handlers/sharepoint/graph-client";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import {
   testGraphAccess,
@@ -200,16 +202,13 @@ describe("next-page cursor", () => {
   });
 });
 
-const pick = ({
-  status,
-  code,
-}: {
-  status: number;
-  code?: string | undefined;
-}) => ({
-  status,
-  code,
-});
+type Refusal = { status: number; code?: string | undefined };
+
+/** What a refusal answers with, the owner's own included. */
+const pick = (error: Refusal | GraphAccessRefused) => {
+  const { status, code } = GraphAccessRefused.is(error) ? error.refusal : error;
+  return { status, code };
+};
 
 describe("replaying a cursor", () => {
   test("keeps the continuation token but not a page size or selection the cursor tries to set", () => {
@@ -245,7 +244,6 @@ describe("Graph refusals", () => {
 
   test("each Graph status maps to the client outcome it stands for", () => {
     const cases = [
-      [401, 409, SHAREPOINT_REFUSAL_CODE.reconnectRequired],
       [403, 403, SHAREPOINT_REFUSAL_CODE.accessDenied],
       [404, 404, SHAREPOINT_REFUSAL_CODE.notFound],
       [410, 404, SHAREPOINT_REFUSAL_CODE.notFound],
@@ -270,48 +268,57 @@ describe("Graph refusals", () => {
     });
   });
 
-  test("a 401 with a non-token Graph error code reports account refusal instead of reconnect", () => {
-    for (const graphErrorCode of [
-      "unauthenticated",
-      "accessDenied",
-      "generalException",
-    ]) {
-      expect(
-        pick(
-          graphRefusal({
-            status: 401,
-            retryAfter: null,
-            retryAfterMaxMs: REQUEST_MAX_MS,
-            cursorSent: false,
-            graphErrorCode,
-          }),
-        ),
-      ).toEqual({
+  /** Graph refuses "first-token" with `graphErrorCode` and takes any other. */
+  const readSites = async (graphErrorCode: string | null) => {
+    const requests: RecordedRequest[] = [];
+    const result = await withOutboundTestFetch(
+      graphFetch(
+        () =>
+          requests.at(-1)?.authorization === "Bearer first-token"
+            ? Response.json(
+                graphErrorCode === null
+                  ? {}
+                  : { error: { code: graphErrorCode } },
+                { status: 401 },
+              )
+            : Response.json({ value: [] }),
+        requests,
+      ),
+      async () =>
+        await listSharepointSites({
+          graphAccess: testGraphAccess("first-token", () => "renewed-token"),
+          search: null,
+          cursor: null,
+        }),
+    );
+    return {
+      result,
+      sent: requests.map(({ authorization }) => authorization),
+    };
+  };
+
+  test.each(["InvalidAuthenticationToken", "ExpiredAuthenticationToken", null])(
+    "a 401 that names the token (%p) renews it and repeats the request once",
+    async (graphErrorCode) => {
+      const { result, sent } = await readSites(graphErrorCode);
+
+      expect(result.unwrap().items).toEqual([]);
+      expect(sent).toEqual(["Bearer first-token", "Bearer renewed-token"]);
+    },
+  );
+
+  test.each(["unauthenticated", "accessDenied", "generalException"])(
+    "a 401 that names something else (%p) refuses the account at once",
+    async (graphErrorCode) => {
+      const { result, sent } = await readSites(graphErrorCode);
+
+      expect(Result.isError(result) && pick(result.error)).toEqual({
         status: 403,
         code: SHAREPOINT_REFUSAL_CODE.accountRefused,
       });
-    }
-    for (const graphErrorCode of [
-      "InvalidAuthenticationToken",
-      "ExpiredAuthenticationToken",
-      null,
-    ]) {
-      expect(
-        pick(
-          graphRefusal({
-            status: 401,
-            retryAfter: null,
-            retryAfterMaxMs: REQUEST_MAX_MS,
-            cursorSent: false,
-            graphErrorCode,
-          }),
-        ),
-      ).toEqual({
-        status: 409,
-        code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
-      });
-    }
-  });
+      expect(sent).toEqual(["Bearer first-token"]);
+    },
+  );
 
   test("a Graph 401 with a non-token error body returns accountRefused and logs the Graph code", async () => {
     const logger = installRecordingLogger();
@@ -575,8 +582,10 @@ describe("listing through Graph", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.status).toBe(429);
-      expect(result.error.retryAfterMs).toBe(4000);
+      expect(HandlerError.is(result.error) && result.error).toMatchObject({
+        status: 429,
+        retryAfterMs: 4000,
+      });
     }
   });
 
@@ -594,7 +603,7 @@ describe("listing through Graph", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.status).toBe(502);
+      expect(HandlerError.is(result.error) && result.error.status).toBe(502);
     }
   });
 });
@@ -685,7 +694,9 @@ describe("downloading a file", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).toBe(SHAREPOINT_REFUSAL_CODE.fileTooLarge);
+      expect(HandlerError.is(result.error) && result.error.code).toBe(
+        SHAREPOINT_REFUSAL_CODE.fileTooLarge,
+      );
     }
   });
 
@@ -703,20 +714,19 @@ describe("downloading a file", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).not.toBe(
-        SHAREPOINT_REFUSAL_CODE.reconnectRequired,
-      );
-      expect(result.error.status).toBe(502);
+      expect(HandlerError.is(result.error) && result.error.status).toBe(502);
     }
   });
 
-  test("a 401 from Graph itself still asks for a reconnect", async () => {
+  test("a 401 from Graph itself asks for a reconnect when the grant cannot be renewed", async () => {
     const { result } = await download(
       () => new Response(null, { status: 401 }),
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).toBe(SHAREPOINT_REFUSAL_CODE.reconnectRequired);
+      expect(
+        GraphAccessRefused.is(result.error) && result.error.refusal.code,
+      ).toBe(SHAREPOINT_REFUSAL_CODE.reconnectRequired);
     }
   });
 });
@@ -873,8 +883,10 @@ describe("reading a drive item only if it changed", () => {
     );
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).toBe(SHAREPOINT_REFUSAL_CODE.throttled);
-      expect(result.error.retryAfterMs).toBe(900_000);
+      expect(result.error).toMatchObject({
+        code: SHAREPOINT_REFUSAL_CODE.throttled,
+        retryAfterMs: 900_000,
+      });
     }
   });
 });

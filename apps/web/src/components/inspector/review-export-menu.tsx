@@ -4,7 +4,6 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { REVIEW_EXPORT_FORMATS } from "@stll/api-contract/document-review";
-import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import { DownloadIcon, SendIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
@@ -21,6 +20,7 @@ import {
 import { CsvIcon, DocxIcon, XlsxIcon } from "@/components/document-icon";
 import { downloadTabFile } from "@/components/inspector/file-download-service";
 import type { TranslationKey } from "@/i18n/types";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { apiUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
@@ -121,8 +121,7 @@ export const ReviewExportMenu = ({
         ),
       );
       url.searchParams.set("format", format);
-      const response = await fetchWithTimeout(url, {
-        credentials: "include",
+      const response = await sessionFetch(url, {
         timeoutMs: EXPORT_TIMEOUT_MS,
       });
       if (!response.ok) {

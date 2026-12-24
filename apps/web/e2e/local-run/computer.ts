@@ -383,6 +383,27 @@ export const send = async (page: Page, text: string) => {
   await page.getByRole("button", { name: "Send message" }).click();
 };
 
+/** Open the edit form of the member's message that says `text`. */
+export const openMessageEdit = async (page: Page, text: string) => {
+  const message = transcript(page)
+    .locator("[data-chat-message-id]")
+    .filter({ hasText: text });
+  await message.hover();
+  await message.getByRole("button", { name: "Edit message" }).click();
+  const form = page.locator("[data-chat-message-edit]");
+  await expect(form).toBeVisible();
+  return form;
+};
+
+/** Replace the edited text and send it from the form. */
+export const sendEdit = async (form: Locator, text: string) => {
+  const input = form.getByRole("textbox", { name: "Edited message" });
+  await input.focus();
+  await input.press("ControlOrMeta+a");
+  await input.pressSequentially(text);
+  await form.getByRole("button", { name: "Send message" }).click();
+};
+
 /** More collapsed parts than one answer has: a toggle that stays collapsed. */
 const MAX_EXPANDED = 50;
 

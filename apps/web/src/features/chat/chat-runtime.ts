@@ -85,7 +85,6 @@ import {
 import { pushEach } from "@stll/collections";
 import { sleep } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
-import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
 
 import { withSubagentRunParts } from "@/components/chat/chat-subagent-parts.logic";
@@ -139,6 +138,7 @@ import {
   heldForDesktop,
   OPENING_DESKTOP_WAIT,
 } from "@/features/chat/desktop-launch.logic";
+import { sessionFetch } from "@/lib/account/session-fetch";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatTimingSurface } from "@/lib/analytics/types";
 import { api } from "@/lib/api";
@@ -1515,8 +1515,7 @@ export const createChatRuntime = ({
             resumeSnapshot: parsed.output,
           };
         }
-        const response = await fetchWithTimeout(turnUrl("resume"), {
-          credentials: "include",
+        const response = await sessionFetch(turnUrl("resume"), {
           ...(signal === undefined || signal === null ? {} : { signal }),
           timeout: { type: "headers", ms: CHAT_RESUME_PROBE_TIMEOUT_MS },
         });

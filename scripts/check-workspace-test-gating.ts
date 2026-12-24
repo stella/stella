@@ -31,7 +31,11 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
-import { planTestRuns } from "../apps/web/scripts/test-run-plan";
+import {
+  planTestRuns,
+  SUITE_PARTS,
+  webTestFilesIn,
+} from "../apps/web/scripts/test-run-plan";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   parseReasonedLedger,
@@ -113,11 +117,12 @@ const PACKAGE_RUNNERS = new Map<
   ],
   [
     "apps/web: bun scripts/run-tests.ts",
-    () =>
+    (packageRoot) =>
       planTestRuns({
         argv: [],
+        parts: SUITE_PARTS,
         pathKind: () => "missing",
-        testFilesIn: () => [],
+        testFilesIn: webTestFilesIn(packageRoot),
       }).runs.map(({ args }): Collector => ({ type: "bun-test", args })),
   ],
 ]);

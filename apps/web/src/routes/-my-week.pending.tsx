@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace } from "@stll/ui/control-face";
+import { PlusIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { WeekNavigatorFace } from "@/components/billing/week-navigator.pending";
@@ -22,22 +23,32 @@ export const MyWeekShell = ({ children }: { children: ReactNode }) => (
 export const MyWeekHeaderFrame = ({
   title,
   totals,
+  link,
   navigator,
   actions,
 }: {
   title: ReactNode;
   totals: ReactNode;
+  /** Another page of the same time, beside the title. */
+  link?: ReactNode;
   navigator: ReactNode;
   actions?: ReactNode;
 }) => (
   <header className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-1.5">
-    <div className="min-w-0">
-      <h1 className="text-sm font-medium">{title}</h1>
-      <div className="text-muted-foreground text-xs tabular-nums">{totals}</div>
+    <div className="flex min-w-0 items-center justify-between gap-3 max-sm:w-full">
+      <div className="min-w-0">
+        <h1 className="text-sm font-medium">{title}</h1>
+        <div className="text-muted-foreground text-xs tabular-nums">
+          {totals}
+        </div>
+      </div>
+      {link}
     </div>
-    <div className="flex flex-wrap items-center gap-2">
-      {navigator}
+    {/* Actions come and go with the week, so the navigator keeps the end of
+        the row, and on a phone the first line. */}
+    <div className="flex flex-wrap items-center gap-2 max-sm:flex-wrap-reverse">
       {actions}
+      {navigator}
     </div>
   </header>
 );
@@ -51,15 +62,10 @@ export const MyWeekPending = framePendingView(() => {
         title={<PendingText id="timesheets.week.title" />}
         totals={<MyWeekTotalsSkeleton />}
         navigator={<WeekNavigatorFace date={pendingDate} />}
-        actions={
-          <>
-            <ButtonFace size="sm" variant="default">
-              <PendingText id="common.logTime" />
-            </ButtonFace>
-            <ButtonFace size="sm" variant="link">
-              <PendingText id="billing.timeReport.title" />
-            </ButtonFace>
-          </>
+        link={
+          <ButtonFace size="sm" variant="link">
+            <PendingText id="billing.timeReport.title" />
+          </ButtonFace>
         }
       />
       <WeekStripSkeleton
@@ -67,7 +73,15 @@ export const MyWeekPending = framePendingView(() => {
         selectedDate={pendingDate}
       />
       <ScrollArea className="min-h-0 flex-1">
-        <MyWeekDaySkeleton date={pendingDate} />
+        <MyWeekDaySkeleton
+          action={
+            <ButtonFace size="sm" variant="default">
+              <PlusIcon />
+              <PendingText id="common.logTime" />
+            </ButtonFace>
+          }
+          date={pendingDate}
+        />
       </ScrollArea>
     </MyWeekShell>
   );

@@ -17,6 +17,7 @@ import { installRenderProbe, RENDER_CAUSES } from "@stll/render-probe";
 import type { RenderSnapshot } from "@stll/render-probe";
 import { formatRenderReport } from "@stll/render-probe/report";
 
+import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { ChatInputDraft } from "@/components/chat-editor-provider";
 import type { ChatThreadDomSession } from "@/components/chat/chat-thread-dom-page";
@@ -551,6 +552,7 @@ const Composer = ({
       }
       onStop={stop}
       onSubmit={onSubmit}
+      sendGate={OPEN_CHAT_SEND_GATE}
     />
   );
 };

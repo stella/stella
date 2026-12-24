@@ -265,6 +265,10 @@ export const aggregateFences = () => {
       id: { organizationId },
     },
     contactCapacity: { aggregate: "contactCapacity", id: { organizationId } },
+    chatThreadSearchRebuild: {
+      aggregate: "chatThreadSearchRebuild",
+      id: createSafeId<"chatThread">(),
+    },
     dictationVocabularyCapacity: {
       aggregate: "dictationVocabularyCapacity",
       id: { organizationId },

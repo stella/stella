@@ -82,7 +82,10 @@ import type {
   NativeExtractionRunRequest,
   SearchIndexOwner,
 } from "@/api/lib/search/process-extraction";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import {
+  enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-queue";
 import { findExtractionFileFieldRow } from "@/api/lib/search/types";
 
 export type EntityFieldSnapshot = CarriedFieldColumns & {
@@ -752,6 +755,8 @@ export type CopyEntitiesResult = {
   entityIdsBySearchIndexOwner: Record<SearchIndexOwner, SafeId<"entity">[]>;
   /** Newly created runs to hand to the queue after this transaction commits. */
   nativeExtractionRunIds: SafeId<"documentProcessingRun">[];
+  /** The matters it marked for search, for the caller to flush. */
+  markedWorkspaceIds: SafeId<"workspace">[];
   copiedEntities: CopiedEntity[];
   copiedField: CopiedField | null;
   /** File fields that may need PDF derivative generation. */
@@ -807,11 +812,13 @@ type CopyEntitiesProps = {
 
 export type CopyEntitiesDependencies = {
   enqueueEntitySearchRepairs: typeof enqueueEntitySearchRepairs;
+  enqueueWorkspaceSearchRepairs: typeof enqueueWorkspaceSearchRepairs;
   requestNativeExtractionRuns: typeof requestNativeExtractionRuns;
 };
 
 const defaultCopyEntitiesDependencies = {
   enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
   requestNativeExtractionRuns: async (options) =>
     await requestNativeExtractionRuns(options),
 } satisfies CopyEntitiesDependencies;
@@ -1868,6 +1875,12 @@ export const copyEntities = async ({
     ...plan.entityIdsBySearchIndexOwner[SEARCH_INDEX_OWNER.searchMark],
     ...plan.entityIdsBySearchIndexOwner[SEARCH_INDEX_OWNER.durableExtraction],
   ]);
+  // A move dates the matter it leaves as well; one statement takes both marks.
+  const markedWorkspaceIds =
+    transfer.type === "move"
+      ? [transfer.sourceWorkspaceId, targetWorkspaceId]
+      : [targetWorkspaceId];
+  await dependencies.enqueueWorkspaceSearchRepairs(tx, markedWorkspaceIds);
   const nativeExtractionRunIds = await dependencies.requestNativeExtractionRuns(
     {
       requests: plan.nativeExtractionRequests,
@@ -1886,6 +1899,7 @@ export const copyEntities = async ({
     copiedField: plan.copiedField,
     fileFields: plan.fileFields,
     nativeExtractionRunIds,
+    markedWorkspaceIds,
   });
 };
 
