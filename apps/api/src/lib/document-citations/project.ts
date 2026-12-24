@@ -26,6 +26,7 @@ type Source = {
   workspaceId: SafeId<"workspace">;
   sourceVersionId: SafeId<"entityVersion">;
   citationText: string;
+  /** The text separates its pages, so one without a separator is one page. */
   paged: boolean;
 };
 

@@ -9,7 +9,6 @@ import {
   resourceRef,
   resourceUpdatedRealtimeEvent,
 } from "@stll/api-contract";
-import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { compareCodeUnit } from "@stll/collation";
 
 import { rootDb } from "@/api/db/root";
@@ -38,10 +37,7 @@ import {
   prepareDocumentCitations,
 } from "@/api/lib/document-citations/project";
 import { CITATION_BATCH_SIZE } from "@/api/lib/document-citations/resolve";
-import {
-  loadCurrentExtractedContentsForSearchIndex,
-  resolveCurrentExtractionFileField,
-} from "@/api/lib/document-content-provenance";
+import { loadCurrentExtractedContentsForSearchIndex } from "@/api/lib/document-content-provenance";
 import { docxReviewMarkupToSearchText } from "@/api/lib/docx-review-markup";
 import { recordText } from "@/api/lib/fields/record-text";
 import { LIMITS } from "@/api/lib/limits";
@@ -348,16 +344,6 @@ const buildSearchDocument = async (
     throw error;
   }
 
-  const extractionField = resolveCurrentExtractionFileField({
-    currentVersionId: version.id,
-    extracted: extractedContentRow,
-    fields: sortedFields,
-  });
-  const isNativePdf =
-    extractionField?.content.type === "file" &&
-    (extractionField.content.mimeType === PDF_MIME_TYPE ||
-      extractionField.content.fileName.toLowerCase().endsWith(".pdf"));
-
   return {
     entityId: entity.id,
     extractedContentSource: extractedContentRow
@@ -375,7 +361,10 @@ const buildSearchDocument = async (
     title,
     searchableText: fieldTexts.join(" "),
     citationText,
-    paged: Boolean(extractedContentRow?.ocrRunId) || isNativePdf,
+    // Recognised text always separates its pages. Text read from a file does
+    // so only for some files, and none did before pages were kept, so there
+    // the separators themselves are the evidence, never the file type.
+    paged: Boolean(extractedContentRow?.ocrRunId),
     language,
     sourceVersionId: version.id,
     semanticUpdatedAtToken: tokenRow.semanticUpdatedAtToken,

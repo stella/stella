@@ -6,6 +6,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import {
   documentCitations,
   extractedContent,
+  fields,
   searchDocuments,
 } from "@/api/db/schema";
 import { encryptContent } from "@/api/lib/content-encryption";
@@ -170,6 +171,39 @@ test("indexing publishes repeated page locations once and rolls back search and 
   expect(await readMentions()).toMatchObject([
     { ordinal: 0, start: replacement.indexOf(docket), page: null },
   ]);
+});
+
+test("a PDF's text names pages only where it separates them", async () => {
+  const [field] = await db
+    .select({ content: fields.content })
+    .from(fields)
+    .where(eq(fields.id, ids.fileFieldA1));
+  if (field?.content.type !== "file") {
+    throw new Error("Expected the document's file field");
+  }
+  await db
+    .update(fields)
+    .set({
+      content: {
+        ...field.content,
+        fileName: "judgment.pdf",
+        mimeType: "application/pdf",
+      },
+    })
+    .where(eq(fields.id, ids.fileFieldA1));
+  // Pages joined by a blank line, as texts read earlier are: the second
+  // mention may stand on any page.
+  await replaceText(`${docket}\n\n${docket}`, next);
+  await index();
+  expect((await readMentions()).map(({ page }) => page)).toEqual([null, null]);
+
+  await replaceText(`${docket}${OCR_PAGE_SEPARATOR}${docket}`, first);
+  await index();
+  expect((await readMentions()).map(({ page }) => page)).toEqual([1, 2]);
+  await db
+    .update(fields)
+    .set({ content: field.content })
+    .where(eq(fields.id, ids.fileFieldA1));
 });
 
 test("a delayed worker cannot restore citations after a newer extraction clears them", async () => {
