@@ -82,9 +82,10 @@ test(
     const stopWatching = watchColleague(colleague.context);
     const theirs = colleague.page;
     try {
-      const expectNothingShown = async () => {
+      const DROPPED = "their open pages drop the private matter";
+      const expectNothingShown = async (message?: string) => {
         for (const name of [hidden.name, OFFER]) {
-          await expect(theirs.getByText(name)).toHaveCount(0);
+          await expect(theirs.getByText(name), message).toHaveCount(0);
         }
         expect(await theirs.title()).not.toContain(hidden.name);
       };
@@ -279,7 +280,10 @@ test(
       // The file of the matter they keep is still open beside the list.
       await expect(documentText(RENT_REVIEW_TEXT).first()).toBeVisible(ready);
       await expect(theirList.getByText(shared.name).first()).toBeVisible(ready);
-      await expect(theirs.getByText(hidden.name)).toHaveCount(0, ready);
+      await expect(theirs.getByText(hidden.name), DROPPED).toHaveCount(
+        0,
+        ready,
+      );
       await expect(memberRow).toHaveCount(0, ready);
       const remaining = await memberIds();
       expect(remaining).toHaveLength(1);
@@ -287,14 +291,14 @@ test(
 
       // The second tab drops the names without a reload.
       for (const name of [OFFER, hidden.name]) {
-        await expect(secondTab.getByText(name)).toHaveCount(0, ready);
+        await expect(secondTab.getByText(name), DROPPED).toHaveCount(0, ready);
       }
       await expect(recentIn(secondTab, RENT_REVIEW).first()).toBeVisible(ready);
 
       // The files they opened are offered again before they type anything.
       await openGlobalSearch(theirs);
       await expect(recentIn(theirs, RENT_REVIEW).first()).toBeVisible(ready);
-      await expectNothingShown();
+      await expectNothingShown(DROPPED);
 
       await expectHidden();
 
