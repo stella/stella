@@ -43,6 +43,7 @@ import {
   limitsNetwork,
   networkPolicyRefusal,
 } from "../adapter";
+import type { CoalesceSchedule } from "../chunk-coalescer";
 import {
   type HarnessBoundary,
   type HarnessContinuation,
@@ -139,6 +140,8 @@ export type ClaudeCodeHarnessAdapterOptions = {
   requestTimeoutMs: number;
   /** See `HarnessProcessDeadlines.startupRequestMs`. */
   startupRequestTimeoutMs?: number;
+  /** See `HarnessProcessDeadlines.schedule`. */
+  scheduleRequestTimeout?: CoalesceSchedule;
   /** Receives failures of background work, such as a process shutdown. */
   onBackgroundError: DetachedRejectionSink;
   /** Where the CLI's protocol lines go, redacted. */
@@ -740,6 +743,7 @@ const connect = async ({
       requestMs: options.requestTimeoutMs,
       startupRequestMs: options.startupRequestTimeoutMs,
       terminateMs: options.gracePeriodMs,
+      schedule: options.scheduleRequestTimeout,
     },
     cwd,
     env: childEnvironment(options, environment),

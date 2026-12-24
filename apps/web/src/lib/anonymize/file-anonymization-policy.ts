@@ -1,6 +1,9 @@
 import { sha256Hex } from "@stll/sha256/browser";
 
-import { collectFileAnonymizationTerms } from "@/lib/anonymize/file-anonymization-policy.logic";
+import {
+  collectFileAnonymizationTerms,
+  listedFileTerms,
+} from "@/lib/anonymize/file-anonymization-policy.logic";
 import { ClientOperationError } from "@/lib/errors/client";
 import { fetchAnonymizationAllowlist } from "@/lib/workspaces/queries/anonymization-allowlist";
 import { fetchAnonymizationTerms } from "@/lib/workspaces/queries/anonymization-terms";
@@ -61,9 +64,10 @@ export const detectFileAnonymizationTerms = async (
     text,
     workspaceId,
     excludedCanonicals,
+    listedTerms: listedFileTerms(vocabulary.entries, excludedCanonicals),
   });
   const local = collectFileAnonymizationTerms({
-    detected: detected.pairs,
+    detected: [...detected.listed, ...detected.pairs],
     vocabulary: vocabulary.entries,
     excludedCanonicals,
   });

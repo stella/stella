@@ -64,11 +64,25 @@ export const LibraryUsageMark = ({
       data-slot="library-usage"
       ref={ref}
     >
-      <Sparkline className="h-4 w-12" label={label} values={usage.weekly} />
-      {/* The line's label already says the number. */}
-      <span aria-hidden="true" className="ms-1.5 min-w-6 text-end tabular-nums">
-        {format.number(usage.uses)}
-      </span>
+      {usage.uses === 0 ? (
+        // An unused item draws no flat line and no zero; its place stays, so
+        // the used ones line up, except on a phone, whose rows need the width;
+        // its label still says it.
+        <span className="ms-1.5 h-4 w-18 max-sm:ms-0 max-sm:w-0">
+          <span className="sr-only">{label}</span>
+        </span>
+      ) : (
+        <>
+          <Sparkline className="h-4 w-12" label={label} values={usage.weekly} />
+          {/* The line's label already says the number. */}
+          <span
+            aria-hidden="true"
+            className="ms-1.5 min-w-6 text-end tabular-nums"
+          >
+            {format.number(usage.uses)}
+          </span>
+        </>
+      )}
     </span>
   );
 };

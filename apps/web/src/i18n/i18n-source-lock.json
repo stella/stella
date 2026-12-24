@@ -3786,6 +3786,7 @@
   "errors.apiCodes.deeplKeyRejected": "The stored DeepL key was rejected. Replace it in organization settings.",
   "errors.apiCodes.deeplQuotaExceeded": "The DeepL character quota for this organization has been used up.",
   "errors.apiCodes.disposableEmailNotAllowed": "Temporary email addresses are not allowed. Use a permanent email address.",
+  "errors.apiCodes.documentMaskOverLimit": "This document is too long for the number of terms your organization lists. Remove terms you no longer need, or split the document.",
   "errors.apiCodes.encryptedContent": "Encrypted document content cannot be extracted. Remove the password from the file and try again.",
   "errors.apiCodes.filePropertyTypeImmutable": "File property types cannot be changed. Keep the existing type; create a custom property for other values.",
   "errors.apiCodes.fileSecurityRejected": "The file was rejected by a security check. Remove the flagged content and upload a cleaned copy.",
