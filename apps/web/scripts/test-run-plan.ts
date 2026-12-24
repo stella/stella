@@ -297,7 +297,7 @@ const splitFiles = (
   Array.from({ length: parts }, (_, part) => ({
     part: part + 1,
     files: files.filter(
-      (file) => BigInt(Bun.hash(file)) % BigInt(parts) === BigInt(part),
+      (file) => Bun.hash(file) % BigInt(parts) === BigInt(part),
     ),
   })).filter((split) => split.files.length > 0);
 
