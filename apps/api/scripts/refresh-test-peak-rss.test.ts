@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,11 +10,14 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { outdatedTestRssFiles } from "./outdated-test-rss-files";
 import {
+  measuredSoFar,
   REFRESH_REASON,
   refreshReason,
+  refreshTable,
   refreshTestPeakRss,
-  withProposedRows,
+  withNewerRows,
 } from "./refresh-test-peak-rss";
 import {
   readTestRssTable,
@@ -51,13 +55,13 @@ const RUNS = { "123": { commit: COMMIT, measuredAt: MEASURED_AT } };
 const EARLIER_RUNS = {
   "100": { commit: EARLIER_COMMIT, measuredAt: EARLIER_MEASURED_AT },
 };
-/** The committed table of an earlier run, one row per file and peak. */
 /** The row `previous` holds for a file with this peak. */
 const earlierRow = (peakMb: number) => ({
   peakMb,
   baselineMb: 30,
   source: EARLIER_SOURCE,
 });
+/** The committed table of an earlier run, one row per file and peak. */
 const previous = (peaks: Readonly<Record<string, number>>) => ({
   runs: EARLIER_RUNS,
   files: Object.fromEntries(
@@ -724,7 +728,7 @@ const tableOf = (
   ),
 });
 
-test("an open proposal keeps its newer rows and never brings back older ones", () => {
+test("a later run keeps its newer rows and never brings back older ones", () => {
   const newer = tableOf(RUNS, SOURCE, { [SECOND]: 90 });
   const older = tableOf(EARLIER_RUNS, EARLIER_SOURCE, {
     [FIRST]: 812,
@@ -737,9 +741,105 @@ test("an open proposal keeps its newer rows and never brings back older ones", (
       [SECOND]: { peakMb: 90, baselineMb: 30, source: SOURCE },
     },
   };
-  expect(withProposedRows(older, newer)).toEqual(expected);
-  // A branch left behind after main took a later run changes nothing.
-  expect(withProposedRows(newer, older)).toEqual(expected);
+  expect(withNewerRows(older, newer)).toEqual(expected);
+  // Main has a full sweep since: the table left before it changes nothing.
+  expect(withNewerRows(newer, older)).toEqual(expected);
+  // A run whose rows are all measured again is not named any more.
+  expect(
+    withNewerRows(
+      tableOf(EARLIER_RUNS, EARLIER_SOURCE, { [SECOND]: 120 }),
+      newer,
+    ).runs,
+  ).toEqual(RUNS);
+});
+
+test("a lost or unreadable last table leaves the committed one", () => {
+  const f = fixture();
+  const lastTable = path.join(f.artifactDirectory, "table.json");
+  try {
+    const committed = tableOf(EARLIER_RUNS, EARLIER_SOURCE, { [FIRST]: 812 });
+    expect(measuredSoFar(committed, lastTable)).toBe(committed);
+    writeFileSync(lastTable, '{"files":');
+    expect(measuredSoFar(committed, lastTable)).toBe(committed);
+    writeFileSync(
+      lastTable,
+      JSON.stringify(tableOf(RUNS, SOURCE, { [FIRST]: 90 })),
+    );
+    expect(measuredSoFar(committed, lastTable).files[FIRST]?.peakMb).toBe(90);
+  } finally {
+    f.clean();
+  }
+});
+
+test("a run that proposes nothing leaves its rows for the next one", async () => {
+  const f = fixture();
+  try {
+    const outputJson = path.join(f.apiRoot, "output.json");
+    const lastTable = path.join(f.apiRoot, "last/table.json");
+    const refresh = async (committed: TestRssTable) =>
+      await refreshTable({
+        artifactDirectory: f.artifactDirectory,
+        apiRoot: f.apiRoot,
+        committed,
+        outputJson,
+        lastTable,
+      });
+    const due = (table: Pick<TestRssTable, "runs" | "files">) =>
+      outdatedTestRssFiles({
+        files: [FIRST, SECOND],
+        table,
+        // Both files changed after every run but this one.
+        changedSince: (commit) =>
+          new Map(
+            commit === COMMIT
+              ? []
+              : [
+                  [FIRST, 1],
+                  [SECOND, 1],
+                ],
+          ),
+      }).selected;
+    const committed = tableOf(EARLIER_RUNS, EARLIER_SOURCE, {
+      [FIRST]: 130,
+      [SECOND]: 130,
+    });
+    f.receipt("a.json", artifact({ measurements: [measurement(FIRST, 131)] }));
+    expect(await refresh(committed)).toMatchObject({
+      reason: REFRESH_REASON.none,
+    });
+    expect(existsSync(outputJson)).toBe(false);
+    expect(due(committed)).toEqual([FIRST, SECOND]);
+    expect(due(measuredSoFar(committed, lastTable))).toEqual([SECOND]);
+
+    // The next run has a reason, and proposes the earlier row with its own.
+    f.receipt(
+      "a.json",
+      artifact({ measurements: [measurement(SECOND, 1930)] }),
+    );
+    expect(await refresh(committed)).toMatchObject({
+      reason: REFRESH_REASON.plan,
+    });
+    const proposed = readTestRssTable(
+      JSON.parse(readFileSync(outputJson, "utf-8")),
+    );
+    expect(proposed.files[FIRST]?.peakMb).toBe(131);
+    expect(proposed.files[SECOND]?.peakMb).toBe(1930);
+    expect(
+      readTestRssTable(JSON.parse(readFileSync(lastTable, "utf-8"))),
+    ).toEqual(proposed);
+  } finally {
+    f.clean();
+  }
+});
+
+test("a test path with a control character is refused", () => {
+  const f = fixture();
+  try {
+    f.receipt("a.json", artifact({ plannedFiles: ["src/a\nb.test.ts"] }));
+    expect(() => f.refresh()).toThrow("Unsafe test path");
+  } finally {
+    f.clean();
+  }
 });
 
 test("a refresh is proposed for a new row, another plan or a full sweep", async () => {

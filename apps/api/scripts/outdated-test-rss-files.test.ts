@@ -26,8 +26,14 @@ const run = (commit: string) => ({
 
 test("a file is outdated without a row or when it changed since its own run", () => {
   const changes = new Map([
-    ["sunday", new Set(["src/early.test.ts", "src/late.test.ts"])],
-    ["tuesday", new Set(["src/early.test.ts"])],
+    [
+      "sunday",
+      new Map([
+        ["src/early.test.ts", 1],
+        ["src/late.test.ts", 1],
+      ]),
+    ],
+    ["tuesday", new Map([["src/early.test.ts", 2]])],
   ]);
   expect(
     outdatedTestRssFiles({
@@ -47,7 +53,7 @@ test("a file is outdated without a row or when it changed since its own run", ()
           "src/deleted.test.ts": row("1"),
         },
       },
-      changedSince: (commit) => changes.get(commit) ?? new Set(),
+      changedSince: (commit) => changes.get(commit) ?? new Map(),
     }),
   ).toEqual({
     selected: ["src/new.test.ts", "src/early.test.ts"],
@@ -55,23 +61,33 @@ test("a file is outdated without a row or when it changed since its own run", ()
   });
 });
 
-test("a run with too many files takes those without a row, then the oldest rows", () => {
-  const files = ["a", "b", "c", "d", "e"].map((name) => `src/${name}.test.ts`);
-  const [a, b, c, d, e] = files;
+test("a run with too many files takes those without a row, then the longest changed", () => {
+  const [a, b, c, d, e] = [
+    "src/a.test.ts",
+    "src/b.test.ts",
+    "src/c.test.ts",
+    "src/d.test.ts",
+    "src/e.test.ts",
+  ] as const;
   const options = {
-    files,
+    files: [a, b, c, d, e],
     table: {
-      runs: {
-        "1": { commit: "early", measuredAt: "2026-10-04T03:10:00.000Z" },
-        "2": { commit: "late", measuredAt: "2026-10-06T03:10:00.000Z" },
-      },
+      runs: { "1": run("early"), "2": run("late") },
       files: {
-        "src/a.test.ts": row("2"),
-        "src/b.test.ts": row("1"),
-        "src/d.test.ts": row("1"),
+        [a]: row("1"),
+        [b]: row("1"),
+        [d]: row("2"),
       },
     },
-    changedSince: () => new Set(files),
+    changedSince: (commit: string) =>
+      new Map(
+        commit === "early"
+          ? [
+              [a, 30],
+              [b, 10],
+            ]
+          : [[d, 20]],
+      ),
   };
   expect(outdatedTestRssFiles({ ...options, limit: 3 })).toEqual({
     selected: [c, e, b],
@@ -81,7 +97,9 @@ test("a run with too many files takes those without a row, then the oldest rows"
 
 test("changes since a commit are read from the whole history after it", () => {
   const root = mkdtempSync(path.join(tmpdir(), "outdated-test-rss-"));
+  let day = 0;
   const git = (...args: string[]) => {
+    const date = `2026-10-0${day + 1}T03:10:00Z`;
     const result = Bun.spawnSync(
       [
         "git",
@@ -93,7 +111,12 @@ test("changes since a commit are read from the whole history after it", () => {
         "commit.gpgsign=false",
         ...args,
       ],
-      { cwd: root, stdout: "pipe", stderr: "pipe" },
+      {
+        cwd: root,
+        env: { ...process.env, GIT_COMMITTER_DATE: date },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
     );
     expect(result.exitCode).toBe(0);
     return result.stdout.toString().trim();
@@ -104,6 +127,7 @@ test("changes since a commit are read from the whole history after it", () => {
   const commit = (message: string) => {
     git("add", "-A");
     git("commit", "-q", "-m", message);
+    day += 1;
     return git("rev-parse", "HEAD");
   };
   try {
@@ -121,12 +145,14 @@ test("changes since a commit are read from the whole history after it", () => {
       path.join(api, "src/moved.test.ts"),
       path.join(api, "src/ünïcode name.test.ts"),
     );
+    write("src/changed.test.ts", "// and again\n");
     const head = commit("the day after");
-    expect([...filesChangedSince(api, measured)].toSorted()).toEqual([
-      "src/changed.test.ts",
-      "src/moved.test.ts",
-      "src/ünïcode name.test.ts",
-    ]);
+    const seconds = (date: string) => Date.parse(date) / 1000;
+    expect(Object.fromEntries(filesChangedSince(api, measured))).toEqual({
+      "src/changed.test.ts": seconds("2026-10-02T03:10:00Z"),
+      "src/moved.test.ts": seconds("2026-10-03T03:10:00Z"),
+      "src/ünïcode name.test.ts": seconds("2026-10-03T03:10:00Z"),
+    });
     expect(filesChangedSince(api, head).size).toBe(0);
     // "Could not compare" never reads as "nothing changed".
     expect(() => filesChangedSince(api, "0".repeat(40))).toThrow(

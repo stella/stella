@@ -70,18 +70,22 @@ jobs:
           NPM_TOKEN: ""
         run: bash scripts/retry.sh bun ci --ignore-scripts
 
+      # A night with no outdated file ends after its selection.
       - &prepare_environment
         name: Prepare environment
+        if: github.job == 'measure' || steps.outdated.outputs.count > 0
         run: |
           cp apps/api/.env.example apps/api/.env
           cp apps/web/.env.example apps/web/.env
 
       - &generate_sources
         name: Generate sources
+        if: github.job == 'measure' || steps.outdated.outputs.count > 0
         run: bun run generate
 
       - &configure_quarantine
         name: Configure flaky-test quarantine
+        if: github.job == 'measure' || steps.outdated.outputs.count > 0
         uses: ./.github/actions/flaky-test-quarantine
 
       - name: Measure every test in this shard
@@ -105,6 +109,9 @@ jobs:
     if: ${{ github.event.schedule == '23 2 * * 1-6' || inputs.scope == 'outdated' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    permissions:
+      actions: read
+      contents: read
     outputs:
       count: ${{ steps.outdated.outputs.count }}
     steps:
@@ -114,9 +121,36 @@ jobs:
 
       - *install_dependencies
 
+      # The last run on main leaves its whole table behind, also when it
+      # proposed nothing. It is an artifact because the Actions cache drops
+      # what nothing reads for a few hours. A fork can upload the same name.
+      - &last_table
+        name: Fetch the table of the last run
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=api-test-memory-table&per_page=100" > "$RUNNER_TEMP/last-tables.json"
+          run="$(jq -r '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | max_by(.created_at) | .workflow_run.id // empty' "$RUNNER_TEMP/last-tables.json")"
+          if [[ -z "$run" ]]; then
+            echo "No earlier run left a table."
+            exit 0
+          fi
+          bash scripts/gh-retry.sh run download "$run" --repo "$GITHUB_REPOSITORY" --name api-test-memory-table --dir "$RUNNER_TEMP/api-test-memory"
+
       - name: Select outdated files
         id: outdated
-        run: bun apps/api/scripts/outdated-test-rss-files.ts >> "$GITHUB_OUTPUT"
+        run: bun apps/api/scripts/outdated-test-rss-files.ts "$RUNNER_TEMP/api-test-memory/table.json" >> "$GITHUB_OUTPUT"
+
+      - name: Report the files that wait for the next run
+        if: steps.outdated.outputs.waiting > 0
+        env:
+          WAITING: ${{ steps.outdated.outputs.waiting }}
+        run: |
+          message="$WAITING outdated files wait for the next run."
+          echo "::warning title=API test memory::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
 
       - *prepare_environment
 
@@ -125,7 +159,7 @@ jobs:
       - *configure_quarantine
 
       - name: Measure outdated files
-        if: steps.outdated.outputs.count != '0'
+        if: steps.outdated.outputs.count > 0
         env:
           API_TEST_FILES_ENCODED: ${{ steps.outdated.outputs.files }}
           API_TEST_LANES: "1"
@@ -140,7 +174,7 @@ jobs:
             --measure-rss-source '{"runId":"${{ github.run_id }}","job":"${{ github.job }}"}'
 
       - name: Upload measurements
-        if: always() && steps.outdated.outputs.count != '0'
+        if: always() && steps.outdated.outputs.count > 0
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-test-rss-outdated
@@ -156,20 +190,20 @@ jobs:
   refresh:
     name: Propose the refreshed memory profile
     needs: [measure, measure-outdated]
-    # A full sweep skips measure-outdated and leaves its count unset. An
-    # expression may compare an unset value as the number 0, so the skipped job
-    # is named on its own.
+    # A full sweep skips measure-outdated and leaves its count unset, which
+    # compares as the number 0, so the skipped job is named on its own.
     if: >-
       ${{
         !cancelled()
         && github.repository == 'stella/stella'
         && github.ref == 'refs/heads/main'
         && (needs.measure-outdated.result == 'skipped'
-          || needs.measure-outdated.outputs.count != '0')
+          || needs.measure-outdated.outputs.count > 0)
       }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
     env:
       PEAK_RSS_TABLE: apps/api/scripts/test-peak-rss.json
@@ -201,36 +235,15 @@ jobs:
           pattern: api-test-rss-*
           path: ${{ runner.temp }}/api-test-rss
 
-      # The branch exists while a proposal is open. Its rows are newer than
-      # main's, and the proposal is rebuilt from main below.
-      - name: Read the open proposal
-        id: proposal
-        timeout-minutes: 5
-        env:
-          # No such branch is an answer, not a failure.
-          RETRY_PASSTHROUGH_EXIT_CODES: "2"
-          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
-        run: |
-          status=0
-          bash scripts/retry.sh git ls-remote --exit-code --heads origin "refs/heads/$REFRESH_BRANCH" || status=$?
-          if [[ "$status" == 2 ]]; then
-            exit 0
-          fi
-          if [[ "$status" != 0 ]]; then
-            exit "$status"
-          fi
-          bash scripts/retry.sh git fetch --no-tags --depth=1 origin "refs/heads/$REFRESH_BRANCH"
-          git show "FETCH_HEAD:$PEAK_RSS_TABLE" > "$RUNNER_TEMP/proposed-table.json"
-          echo "table=$RUNNER_TEMP/proposed-table.json" >> "$GITHUB_OUTPUT"
+      - *last_table
 
       - name: Refresh the table
         id: refresh
         env:
-          PROPOSED_TABLE: ${{ steps.proposal.outputs.table }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          bun apps/api/scripts/refresh-test-peak-rss.ts "$RUNNER_TEMP/api-test-rss" "$PEAK_RSS_TABLE" "$PROPOSED_TABLE" > "$RUNNER_TEMP/refresh-report.json"
+          bun apps/api/scripts/refresh-test-peak-rss.ts "$RUNNER_TEMP/api-test-rss" "$PEAK_RSS_TABLE" "$RUNNER_TEMP/api-test-memory/table.json" > "$RUNNER_TEMP/refresh-report.json"
           echo "missing=$(jq '.missingFiles | length' "$RUNNER_TEMP/refresh-report.json")" >> "$GITHUB_OUTPUT"
           {
             echo "### API test memory refresh"
@@ -258,15 +271,25 @@ jobs:
             exit 0
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
+          delimiter="body-$(openssl rand -hex 16)"
           {
-            echo "pr-body<<PR_BODY_EOF"
-            echo "Updates \`$PEAK_RSS_TABLE\` with the per-file peaks from [the measurement run]($RUN_URL); no other file changes."
+            echo "pr-body<<$delimiter"
+            echo "Updates \`$PEAK_RSS_TABLE\` with the per-file peaks of [the last measurement run]($RUN_URL) and of the earlier runs that \`main\` does not have yet; no other file changes. The counts are those of the last run."
             echo
             jq -r '"Reason: \(.reason). Files not due for a measurement: \(.carriedFiles). New files: \(.newFiles | length). Unmeasured files: \(.unmeasuredFiles | length). Removed files: \(.removedFiles | length). Files keeping their previous peak: \(.keptFiles | length); raised by a failed run: \(.raisedFiles | length) (failed tests: \(.failedFiles | length); incomplete shards: \(.incompleteShards | length))."
               + (if .biggestRelativeChange then " Largest relative change: `\(.biggestRelativeChange.file)` from \(.biggestRelativeChange.previousPeakMb) MB to \(.biggestRelativeChange.peakMb) MB." else "" end)' \
               "$RUNNER_TEMP/refresh-report.json"
-            echo "PR_BODY_EOF"
+            echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Keep the table for the next run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-test-memory-table
+          path: ${{ runner.temp }}/api-test-memory/table.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
 
       - name: Mint app token
         if: steps.refresh.outputs.changed == 'true'

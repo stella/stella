@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { Result, TaggedError } from "better-result";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { maxOf } from "@stll/collections";
@@ -38,7 +38,7 @@ const positiveInteger = (value: unknown): value is number =>
 const safeTestPath = (file: string) =>
   file.length > 0 &&
   !file.includes("\\") &&
-  !file.includes("\0") &&
+  !/\p{Cc}/u.test(file) &&
   !path.posix.isAbsolute(file) &&
   !path.win32.isAbsolute(file) &&
   !/^[a-z]:/iu.test(file) &&
@@ -447,30 +447,49 @@ export const refreshTestPeakRss = ({
   };
 };
 
-/**
- * The committed table with the newer rows of an open proposal. The proposal
- * branch is rebuilt from main, so a run that measured a few files would
- * otherwise drop what an earlier, still unmerged run measured.
- */
-export const withProposedRows = (
-  committed: TestRssTable,
-  proposed: TestRssTable,
-) => {
+/** The committed table with the rows that a later run measured again. */
+export const withNewerRows = (committed: TestRssTable, later: TestRssTable) => {
   const measuredAt = ({ runs }: TestRssTable, { source }: TestRssFile) =>
     Date.parse(
       (runs[source.runId] ?? reject(`Unknown run ${source.runId}`)).measuredAt,
     );
-  const newer = Object.entries(proposed.files).filter(([file, row]) => {
+  const newer = Object.entries(later.files).filter(([file, row]) => {
     const current = committed.files[file];
     return (
       current === undefined ||
-      measuredAt(proposed, row) > measuredAt(committed, current)
+      measuredAt(later, row) > measuredAt(committed, current)
     );
   });
+  const files = { ...committed.files, ...Object.fromEntries(newer) };
   return {
-    runs: { ...committed.runs, ...proposed.runs },
-    files: { ...committed.files, ...Object.fromEntries(newer) },
+    runs: runsBehind(Object.entries(files), {
+      ...committed.runs,
+      ...later.runs,
+    }),
+    files,
   };
+};
+
+/**
+ * The committed table with what later runs measured. A run on main leaves its
+ * whole table behind, also when it proposes nothing or its proposal waits, so
+ * the next one measures no file twice. Without that table, or with one it
+ * cannot read, it only measures more.
+ */
+export const measuredSoFar = (committed: TestRssTable, lastTable: string) => {
+  if (!existsSync(lastTable)) {
+    return committed;
+  }
+  const last = Result.try(() =>
+    readTestRssTable(JSON.parse(readFileSync(lastTable, "utf-8"))),
+  );
+  if (last.isErr()) {
+    console.error(
+      "::warning title=API test memory::The table of the last run is unreadable; its files are measured again.",
+    );
+    return committed;
+  }
+  return withNewerRows(committed, last.value);
 };
 
 export const REFRESH_REASON = {
@@ -522,37 +541,63 @@ export const refreshReason = async ({
     : REFRESH_REASON.plan;
 };
 
+type RefreshTableOptions = {
+  artifactDirectory: string;
+  apiRoot: string;
+  committed: TestRssTable;
+  /** Takes the refreshed table when it is worth a pull request. */
+  outputJson: string;
+  /** Holds the last run's table when it exists, and this run's afterwards. */
+  lastTable: string | undefined;
+};
+
+export const refreshTable = async ({
+  artifactDirectory,
+  apiRoot,
+  committed,
+  outputJson,
+  lastTable,
+}: RefreshTableOptions) => {
+  const { table, changes } = refreshTestPeakRss({
+    artifactDirectory,
+    apiRoot,
+    previous:
+      lastTable === undefined ? committed : measuredSoFar(committed, lastTable),
+  });
+  const serialized = `${JSON.stringify(table, null, 2)}\n`;
+  if (lastTable !== undefined) {
+    mkdirSync(path.dirname(lastTable), { recursive: true });
+    writeFileSync(lastTable, serialized);
+  }
+  const reason = await refreshReason({
+    apiRoot,
+    committed,
+    refreshed: table,
+    carriedFiles: changes.carriedFiles,
+  });
+  if (reason !== REFRESH_REASON.none) {
+    writeFileSync(outputJson, serialized);
+  }
+  return { reason, ...changes };
+};
+
 if (import.meta.main) {
   try {
-    const [artifactDirectory, outputJson, proposedJson, ...extra] =
+    const [artifactDirectory, outputJson, lastTable, ...extra] =
       Bun.argv.slice(2);
     if (!artifactDirectory || !outputJson || extra.length > 0) {
       reject(
-        "Usage: refresh-test-peak-rss.ts <artifact-dir> <output-json> [proposed-json]",
+        "Usage: refresh-test-peak-rss.ts <artifact-dir> <output-json> [last-table-json]",
       );
     }
-    const apiRoot = path.resolve(import.meta.dir, "..");
-    const committed = measuredTestRssTable();
-    const { table, changes } = refreshTestPeakRss({
+    const report = await refreshTable({
       artifactDirectory,
-      apiRoot,
-      previous: proposedJson
-        ? withProposedRows(
-            committed,
-            readTestRssTable(JSON.parse(readFileSync(proposedJson, "utf-8"))),
-          )
-        : committed,
+      apiRoot: path.resolve(import.meta.dir, ".."),
+      committed: measuredTestRssTable(),
+      outputJson,
+      lastTable,
     });
-    const reason = await refreshReason({
-      apiRoot,
-      committed,
-      refreshed: table,
-      carriedFiles: changes.carriedFiles,
-    });
-    if (reason !== REFRESH_REASON.none) {
-      writeFileSync(outputJson, `${JSON.stringify(table, null, 2)}\n`);
-    }
-    console.log(JSON.stringify({ reason, ...changes }, null, 2));
+    console.log(JSON.stringify(report, null, 2));
   } catch (error) {
     printError("Peak RSS refresh failed", error);
     process.exitCode = 1;
