@@ -77,8 +77,10 @@ test(
         request,
         `/tasks/${matter.id}/${task.entityId}`,
       );
+    // The assignment itself: the person's own record is hidden from colleagues
+    // once they left, so it cannot tell an assigned task from a free one.
     const assigneeIds = async () =>
-      (await readTask()).assignees.flatMap(({ user }) => user?.id ?? []);
+      (await readTask()).assignees.map(({ userId }) => userId);
     expect(await assigneeIds()).toEqual([member.userId]);
 
     const paneOf = (from: Page) =>
@@ -220,7 +222,10 @@ test(
       expect(versions).toHaveLength(1);
 
       // The open task waits for somebody, and the owner takes it over.
-      expect(await assigneeIds()).toEqual([]);
+      expect(
+        await assigneeIds(),
+        "the open task has no assignee after the removal",
+      ).toEqual([]);
       await openTask(page, RENAMED);
       const pane = paneOf(page);
       await expect(pane.getByText(COLLEAGUE)).toHaveCount(0);
