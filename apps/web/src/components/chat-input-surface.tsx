@@ -26,6 +26,8 @@ import { ChatComposerSendWhileWorkingButton } from "@/components/chat/chat-compo
 import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
 import type { ComposerModelsMenuProps } from "@/components/chat/chat-model-options-menu";
 import { ChatPromptImproveButton } from "@/components/chat/chat-prompt-improve-button";
+import { ChatSendGateNotice } from "@/components/chat/chat-send-gate";
+import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import {
   type ComposerContextMenuProps,
   ComposerPlusMenu,
@@ -34,7 +36,6 @@ import { COMPOSER_IMPROVE_SEAT_CLASS } from "@/components/chat/composer-row.pend
 import { PromptEditorContent } from "@/components/prompt-editor";
 import { ReferenceRenderScope } from "@/components/references/reference-chip";
 import { RenderStormRegion } from "@/components/render-storm-canary";
-import { useAISendBlockReason } from "@/components/require-ai-key";
 import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -49,7 +50,8 @@ type ChatInputSurfaceProps = {
   className?: string;
   controller: ChatEditorController;
   disabled?: boolean;
-  sendDisabled?: boolean;
+  /** Whether a turn can start where this chat runs next. */
+  sendGate: ChatSendGate;
   /** Register this as the canonical main-chat guide surface. Shared and
    * nested chat composers leave this off so tours cannot target duplicates. */
   guideAnchorsEnabled?: boolean;
@@ -139,9 +141,8 @@ type ChatInputSurfaceProps = {
 type ChatComposerDisabledReasonsOptions = {
   inputDisabled: boolean;
   isBlank: boolean;
-  sendDisabled: boolean | undefined;
   submitDisabled: boolean;
-  aiSendBlockReason: string | undefined;
+  sendGate: ChatSendGate;
   t: (
     key:
       | "chat.composer.waitForChat"
@@ -153,9 +154,8 @@ type ChatComposerDisabledReasonsOptions = {
 const chatComposerDisabledReasons = ({
   inputDisabled,
   isBlank,
-  sendDisabled,
+  sendGate,
   submitDisabled,
-  aiSendBlockReason,
   t,
 }: ChatComposerDisabledReasonsOptions) => {
   let improveReason: string | undefined;
@@ -164,9 +164,9 @@ const chatComposerDisabledReasons = ({
   } else if (isBlank) {
     improveReason = t("chat.improvePromptEmpty");
   }
-  if (sendDisabled && aiSendBlockReason !== undefined) {
+  if (sendGate.blockReason !== undefined) {
     return {
-      sendDisabledReason: aiSendBlockReason,
+      sendDisabledReason: sendGate.blockReason,
       improvePromptDisabledReason: improveReason,
     };
   }
@@ -187,7 +187,7 @@ export const ChatInputSurface = ({
   className,
   controller,
   disabled,
-  sendDisabled,
+  sendGate,
   guideAnchorsEnabled = false,
   variant = "compact",
   onSubmit,
@@ -227,9 +227,8 @@ export const ChatInputSurface = ({
   // Submitting stays enabled while the assistant streams: a send
   // during a turn is queued by `useChatSession` and dispatched once
   // the response finishes, so overlapping requests can't happen.
-  const submitDisabled = Boolean(disabled || sendDisabled);
+  const submitDisabled = inputDisabled || sendGate.availability !== "available";
   const canSend = !submitDisabled && canSubmit;
-  const aiSendBlockReason = useAISendBlockReason();
 
   // A failed send has already restored the draft (see `submit` in
   // chat-editor-provider), so the only thing missing is a user-visible
@@ -326,9 +325,8 @@ export const ChatInputSurface = ({
     chatComposerDisabledReasons({
       inputDisabled,
       isBlank,
-      sendDisabled,
+      sendGate,
       submitDisabled,
-      aiSendBlockReason,
       t,
     });
   // Default focus border (gray) only when not in anonymized mode: the gray
@@ -350,6 +348,7 @@ export const ChatInputSurface = ({
     // handlers so the row sits outside the border but still inside scope.
     <RenderStormRegion name="chat-composer">
       <div className={cn("flex flex-col", className)}>
+        <ChatSendGateNotice sendGate={sendGate} />
         <ComposerFrame
           {...guideAnchor(GUIDE_ANCHORS.chatComposer, guideAnchorsEnabled)}
           {...stature}

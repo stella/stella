@@ -13,6 +13,7 @@ import {
   readBodyWithIdleDeadline,
 } from "@stll/fetch/body-reader";
 
+import { sessionFetch } from "@/lib/account/session-fetch";
 import {
   browserApiBaseUrl,
   isBrowserApiUrl,
@@ -265,7 +266,7 @@ export const fetchAuthenticatedDownload = async ({
 > => {
   const responseResult = await Result.tryPromise(
     async () =>
-      await fetchWithTimeout(url, {
+      await sessionFetch(url, {
         ...(jsonBody
           ? {
               method: "POST",
@@ -273,7 +274,6 @@ export const fetchAuthenticatedDownload = async ({
               body: JSON.stringify(jsonBody),
             }
           : {}),
-        credentials: "include",
         timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
       }),
   );

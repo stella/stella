@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -14,13 +14,25 @@ import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerApprovalMode,
+  type DesktopRunnerHarnessReport,
 } from "@stll/api-contract/desktop-runner";
+import {
+  CHAT_TURN_ON_COMPUTER,
+  type ComputerAIAvailability,
+} from "@stll/api-contract/organization-ai-availability";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { organizationSettings } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { resolveChatLocalRun } from "@/api/handlers/chat/local-run-plan";
+import {
+  ORG_AI_CONFIG_STATUS,
+  type OrgAIConfigStatus,
+} from "@/api/lib/ai-config-loader-core";
+import { actionPlaceDeps } from "@/api/lib/ai-execution/action-place-deps";
+import { readComputerAvailability } from "@/api/lib/ai-execution/computer-availability";
 import { updateDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
+import { requireMemberAIAccess } from "@/api/lib/ai-execution/member-ai-access";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   readLocalRunApprovalCeiling,
@@ -29,10 +41,12 @@ import {
 import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { MemberRunner } from "@/api/lib/desktop-runner/store";
+import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   createFeatureAccessSnapshot,
   decideFeatureAccess,
+  type FeatureAccessSnapshot,
 } from "@/api/lib/feature-access/policy";
 import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
@@ -88,7 +102,7 @@ const setDesktopAIActions = async (policy: DesktopAIActionPolicy) =>
     )
   ).unwrap();
 
-const snapshot = () =>
+const snapshot = ({ agents = "on" }: { agents?: "on" | "off" } = {}) =>
   createFeatureAccessSnapshot({
     organizationId: ids.orgA,
     userId: ids.userA1,
@@ -102,13 +116,16 @@ const snapshot = () =>
           userId: ids.userA1,
           membership: true,
           user: { email: "member@example.test", emailVerified: true },
-          enrolments: [
-            {
-              featureId: DESKTOP_RUNNER_FEATURE_ID,
-              organizationId: ids.orgA,
-              userId: ids.userA1,
-            },
-          ],
+          enrolments:
+            agents === "on"
+              ? [
+                  {
+                    featureId: DESKTOP_RUNNER_FEATURE_ID,
+                    organizationId: ids.orgA,
+                    userId: ids.userA1,
+                  },
+                ]
+              : [],
           grants: {
             [DESKTOP_RUNNER_FEATURE_ID]: [
               { type: "organization", organizationId: ids.orgA },
@@ -122,7 +139,13 @@ const snapshot = () =>
 /** One send of a turn bound for the member's computer. */
 const send = async (
   approvals: DesktopRunnerApprovalMode,
-  { resumesPausedRun = false }: { resumesPausedRun?: boolean } = {},
+  {
+    featureAccessSnapshot = snapshot(),
+    resumesPausedRun = false,
+  }: {
+    featureAccessSnapshot?: FeatureAccessSnapshot;
+    resumesPausedRun?: boolean;
+  } = {},
 ) => {
   const runTarget: ChatLocalRunTarget = {
     kind: "local",
@@ -137,7 +160,7 @@ const send = async (
     runTarget,
     agentSandboxRequested: false,
     resumesPausedRun,
-    featureAccessSnapshot: snapshot(),
+    featureAccessSnapshot,
     userId: ids.userA1,
     organizationId: ids.orgA,
     chatThreadId: toSafeId<"chatThread">(Bun.randomUUIDv7()),
@@ -209,4 +232,143 @@ describe("a turn on the member's computer under the organization's AI policy", (
     await setDesktopAIActions("preferred");
     expect(await send("ask")).toBe("accepted");
   });
+});
+
+/** One of the member's computers, as its last report left it. */
+const computerWith = (
+  report: DesktopRunnerHarnessReport,
+  connected = true,
+): MemberRunner => ({
+  desktopId: "desktop-1",
+  appVersion: "1.0.0",
+  connected,
+  lastSeenAt: new Date(0),
+  harnesses: [report],
+  linkedFolders: [],
+  approvedFolderIds: [],
+});
+
+const READY_REPORT: DesktopRunnerHarnessReport = {
+  id: "claude-code",
+  state: "ready",
+  version: "1.0.0",
+  capabilities: ["completion"],
+  approvalModes: ["ask"],
+  models: [{ id: MODEL, label: "Sonnet", reasoningEfforts: [] }],
+};
+
+type ComputerScenario = {
+  status: ComputerAIAvailability["status"];
+  agents?: "on" | "off";
+  policy?: DesktopAIActionPolicy;
+  orgAIConfigStatus?: OrgAIConfigStatus;
+  runners?: Result<MemberRunner[], DatabaseError>;
+};
+
+/** What puts the member's computer in each state the availability names. */
+const COMPUTER_SCENARIOS = {
+  ready: { status: "ready" },
+  needs_login: {
+    status: "needs_login",
+    runners: Result.ok([
+      computerWith({
+        id: "claude-code",
+        state: "needs_login",
+        version: "1.0.0",
+      }),
+    ]),
+  },
+  limited: {
+    status: "limited",
+    runners: Result.ok([
+      computerWith({
+        id: "claude-code",
+        state: "limit_until",
+        version: "1.0.0",
+        resetsAt: "2099-01-01T00:00:00.000Z",
+      }),
+    ]),
+  },
+  harness_unavailable: {
+    status: "harness_unavailable",
+    runners: Result.ok([computerWith({ ...READY_REPORT, capabilities: [] })]),
+  },
+  offline: {
+    status: "offline",
+    runners: Result.ok([computerWith(READY_REPORT, false)]),
+  },
+  none: { status: "none", runners: Result.ok([]) },
+  organization_off: { status: "organization_off", policy: "off" },
+  feature_off: { status: "feature_off", agents: "off" },
+  not_permitted: {
+    status: "not_permitted",
+    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
+  },
+  unreadable: {
+    status: "unreadable",
+    runners: Result.err(new DatabaseError({ message: "unavailable" })),
+  },
+} satisfies {
+  [TStatus in ComputerAIAvailability["status"]]: ComputerScenario & {
+    status: TStatus;
+  };
+};
+
+/** The scenario's availability, and that the server does what it says of a turn. */
+const expectTurnAsPromised = async ({
+  status,
+  agents = "on",
+  policy = "preferred",
+  orgAIConfigStatus = ORG_AI_CONFIG_STATUS.ok,
+  runners = Result.ok([computerWith(READY_REPORT)]),
+}: ComputerScenario): Promise<void> => {
+  await setCeiling("full_auto");
+  await setDesktopAIActions(policy);
+  const featureAccessSnapshot = snapshot({ agents });
+  const available = await readComputerAvailability({
+    safeDb: safeDb(),
+    owner: { userId: ids.userA1, organizationId: ids.orgA },
+    orgAIConfigStatus,
+    requestFacts: { desktopAIActions: policy, featureAccessSnapshot },
+    placeDeps: (db) => ({
+      control: {
+        readMemberRunners: async () => await Promise.resolve(runners),
+      },
+      readAccess: actionPlaceDeps(db).readAccess,
+    }),
+  });
+  expect(available.status).toBe(status);
+
+  // Every turn is held to the member's seat first (`decideChatTurnPlace`).
+  const seat = await requireMemberAIAccess({
+    orgAIConfigStatus,
+    organizationId: ids.orgA,
+    safeDb: safeDb(),
+    userId: ids.userA1,
+  });
+  const taken =
+    seat.isOk() &&
+    (await send("ask", { featureAccessSnapshot })) === "accepted";
+  switch (CHAT_TURN_ON_COMPUTER[status]) {
+    case "taken":
+      expect(taken).toBe(true);
+      return;
+    case "refused":
+      expect(taken).toBe(false);
+      return;
+    case "unknown":
+      // The read failed; it says nothing about a turn.
+      return;
+    default:
+      CHAT_TURN_ON_COMPUTER[status] satisfies never;
+      panic("Unknown fate of a chat turn");
+  }
+};
+
+describe("what the availability of the member's computer says of a chat turn", () => {
+  for (const scenario of Object.values(COMPUTER_SCENARIOS)) {
+    test(`a turn there while it is ${scenario.status}: ${CHAT_TURN_ON_COMPUTER[scenario.status]}`, async () => {
+      await expectTurnAsPromised(scenario);
+    });
+  }
 });

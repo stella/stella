@@ -80,6 +80,10 @@ import type {
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
+import {
+  CHAT_PINNED_TO_CLOUD,
+  useChatSendGate,
+} from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import {
   projectCanonicalChatUIMessages,
@@ -774,6 +778,8 @@ const TemplateStudioChatInner = ({
     studioTurns.set(chat, turn);
     turnRef.current = turn;
   }, [chat]);
+  // Its turns drive the template open in this page.
+  const sendGate = useChatSendGate(CHAT_PINNED_TO_CLOUD);
 
   const {
     activitySession,
@@ -826,9 +832,10 @@ const TemplateStudioChatInner = ({
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
+    sendGate,
     threadRef,
   });
-  const { ensureAIAvailable, openIfAIUnavailable } = useAIKeyGate();
+  const { openIfAIUnavailable } = useAIKeyGate();
 
   useExternalSyncEffect(() => {
     openIfAIUnavailable();
@@ -849,7 +856,7 @@ const TemplateStudioChatInner = ({
     }
     presetSendDispatchedRef.current = true;
     onPendingPresetSendHandled();
-    const available = await ensureAIAvailable();
+    const available = await sendGate.ensureAvailable();
     if (!available) {
       return;
     }
@@ -1337,7 +1344,7 @@ const TemplateStudioChatInner = ({
     prompt: string;
     files: ChatInputDraft["files"];
   }): Promise<ChatSendOutcome> {
-    // ensureAIAvailable is a real round-trip; a concurrent "new chat"
+    // The gate's check is a real round-trip; a concurrent "new chat"
     // rotation can swap the active thread while it is in flight. This
     // instance (keyed by chatThreadId) still targets its own thread,
     // so bail if the active thread moved rather than deliver the send
@@ -1347,7 +1354,7 @@ const TemplateStudioChatInner = ({
     // what the message was written for.
     const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
     const sent = await Result.tryPromise(async () => {
-      if (!(await ensureAIAvailable())) {
+      if (!(await sendGate.ensureAvailable())) {
         return CHAT_SEND_KEPT;
       }
       const currentThreadId = queryClient.getQueryData(
@@ -1560,6 +1567,7 @@ const TemplateStudioChatInner = ({
             stop();
           }}
           onSubmit={handlePromptSubmit}
+          sendGate={sendGate}
           pendingCount={pendingCount}
           presetScopeChooser={{
             appliesTo: (preset) => preset.id === SUGGEST_FIELDS_PRESET_ID,

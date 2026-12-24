@@ -34,6 +34,7 @@ globalThis.fetch = Object.assign(
 );
 
 const { signOutAndRelease } = await import("@/hooks/use-sign-out");
+const { SESSION_CHANNEL_NAME } = await import("@/lib/account/session-signal");
 const { installUserScopedStorage } =
   await import("@/lib/account/install-user-scoped-storage");
 const { storageOwner, userStorageKey } =
@@ -51,7 +52,7 @@ const areas = () => ({ local: memoryStorage, session: null });
 
 const otherTabInbox = () => {
   const received: unknown[] = [];
-  const channel = new BroadcastChannel("stella.session");
+  const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
   channel.addEventListener("message", (event: MessageEvent<unknown>) => {
     received.push(event.data);
   });

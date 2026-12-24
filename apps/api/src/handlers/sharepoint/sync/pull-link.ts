@@ -450,11 +450,11 @@ const downloadFailureOutcome = async (
   error: SharepointGraphError,
   refuseWith: RefuseWith,
 ): Promise<Result<PullOutcome, SharepointGraphError | SafeDbError>> => {
-  if (error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge) {
-    return await refuseWith(SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge, error);
+  if (endsSharepointBatch(error)) {
+    return Result.err(error);
   }
-  return endsSharepointBatch(error)
-    ? Result.err(error)
+  return error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge
+    ? await refuseWith(SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge, error)
     : Result.ok({ type: PULL_OUTCOME.retry, error });
 };
 
@@ -593,8 +593,8 @@ const knownRevisionForPull = (link: PullableLink, target: DocumentTarget) =>
     : link.remoteEtag;
 
 /**
- * Pulls one link. A revoked grant or throttling ends the caller's batch as
- * an error; anything else is this link's outcome.
+ * Pulls one link. Lost access or throttling ends the caller's batch as an
+ * error; anything else is this link's outcome.
  */
 export const pullLink = async ({
   graphAccess,

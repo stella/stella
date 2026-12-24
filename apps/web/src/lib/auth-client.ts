@@ -28,6 +28,7 @@ import { getCoreTranslator, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { reportUnhandledAuthClientError } from "@/lib/account/auth-code-report";
 import { requireBrowserStorage } from "@/lib/account/browser-storage";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
+import { sessionChangeFetch, sessionFetch } from "@/lib/account/session-fetch";
 import { sessionSignInsClient } from "@/lib/account/session-sign-ins-client";
 import { ssrApiHeaders } from "@/lib/account/ssr-api-headers";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -199,7 +200,8 @@ const customFetchImpl = async (
     // the session read the document started before it.
     discardBootPrefetch();
   }
-  return await fetchWithTimeout(input, {
+  const send = method === "GET" ? sessionFetch : sessionChangeFetch;
+  return await send(input, {
     ...init,
     signal: init?.signal ?? undefined,
     timeout: { type: "headers", ms: AUTH_REQUEST_TIMEOUT_MS },

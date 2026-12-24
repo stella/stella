@@ -23,13 +23,13 @@ import { clearRootDbMocks } from "@/api/tests/helpers/mock-root-db";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const searchGlobalMock = mock();
-const upsertSearchDocumentMock = mock(async () => undefined);
+const flushSearchRepairsMock = mock(async () => ({ failed: 0, repaired: 0 }));
 
 beforeEach(() => {
   noopAuditRecorder.mockClear();
-  upsertSearchDocumentMock.mockClear();
+  flushSearchRepairsMock.mockClear();
   searchGlobalMock.mockReset();
-  upsertSearchDocumentMock.mockClear();
+  flushSearchRepairsMock.mockClear();
   clearRootDbMocks();
 });
 
@@ -183,7 +183,7 @@ describe("search summary chat", () => {
       organizationId,
       safeDb,
       search: searchGlobalMock,
-      upsertSearchDocument: upsertSearchDocumentMock,
+      flushSearchRepairs: flushSearchRepairsMock,
       scopedDb,
       userId: toSafeId<"user">("user_1"),
       recordAuditEvent: noopAuditRecorder,
@@ -277,7 +277,7 @@ describe("search summary chat", () => {
       organizationId,
       safeDb,
       search: searchGlobalMock,
-      upsertSearchDocument: upsertSearchDocumentMock,
+      flushSearchRepairs: flushSearchRepairsMock,
       scopedDb,
       userId: toSafeId<"user">("user_1"),
       recordAuditEvent: noopAuditRecorder,
@@ -351,7 +351,7 @@ describe("search summary chat", () => {
       organizationId,
       safeDb,
       search: searchGlobalMock,
-      upsertSearchDocument: upsertSearchDocumentMock,
+      flushSearchRepairs: flushSearchRepairsMock,
       scopedDb,
       userId: toSafeId<"user">("user_1"),
       recordAuditEvent: noopAuditRecorder,
@@ -453,7 +453,7 @@ describe("search summary chat", () => {
       organizationId,
       safeDb,
       search: searchGlobalMock,
-      upsertSearchDocument: upsertSearchDocumentMock,
+      flushSearchRepairs: flushSearchRepairsMock,
       scopedDb,
       userId: toSafeId<"user">("user_1"),
       recordAuditEvent: noopAuditRecorder,
@@ -542,7 +542,7 @@ describe("search summary chat", () => {
       organizationId,
       safeDb,
       search: searchGlobalMock,
-      upsertSearchDocument: upsertSearchDocumentMock,
+      flushSearchRepairs: flushSearchRepairsMock,
       scopedDb,
       userId: toSafeId<"user">("user_1"),
       recordAuditEvent: noopAuditRecorder,
@@ -626,7 +626,7 @@ test("search summary refuses unreadable provenance before writing a chat thread"
           message: "Invalid stored artefact provenance",
         }),
       ),
-    upsertSearchDocument: upsertSearchDocumentMock,
+    flushSearchRepairs: flushSearchRepairsMock,
     userId: toSafeId<"user">("user_1"),
     recordAuditEvent: noopAuditRecorder,
   });
@@ -635,7 +635,7 @@ test("search summary refuses unreadable provenance before writing a chat thread"
     response: { message: "Search results could not be read" },
   });
   expect(write).not.toHaveBeenCalled();
-  expect(upsertSearchDocumentMock).not.toHaveBeenCalled();
+  expect(flushSearchRepairsMock).not.toHaveBeenCalled();
 });
 
 describe("matter search contexts", () => {

@@ -9,9 +9,13 @@ import {
   type ChatLocalRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
+import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import {
+  aiAvailableResponse,
+  aiUnavailableResponse,
+} from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { WebApiRoutes } from "@/lib/api-contract";
@@ -164,11 +168,13 @@ const ANSWER = "Done on your computer.";
  */
 const serve = ({
   readiness = READINESS,
+  aiAvailability = aiAvailableResponse(),
   webSearchAvailable = false,
   holdTurns = false,
 }: {
   /** The member's computers as the API reads them at each read. */
   readiness?: ChatLocalRunReadiness | (() => ChatLocalRunReadiness);
+  aiAvailability?: OrganizationAIAvailability;
   webSearchAvailable?: boolean;
   /** Keep each turn's stream open after it starts until `finishTurns`. */
   holdTurns?: boolean;
@@ -347,7 +353,7 @@ const serve = ({
         } satisfies WebApiRoutes["chat"]["model-options"]["get"]["response"][200]);
       }
       if (pathname.endsWith("/organization-settings/ai-availability")) {
-        return Response.json(aiAvailableResponse());
+        return Response.json(aiAvailability);
       }
       // The thread page's own reads: nothing granted, queued, suggested or
       // running in the background, and no connectors.
@@ -682,6 +688,71 @@ test("a new chat whose remembered computer is offline starts in the cloud and sa
   expect(open).not.toHaveBeenCalled();
   expect(server.unexpected).toEqual([]);
 });
+
+/** A member of an organization without a cloud model, their computer ready. */
+const NO_CLOUD_MODEL = aiUnavailableResponse({ computer: { status: "ready" } });
+
+const NEW_CHAT_PAGES = [
+  { page: "/chat", open: openNewChat },
+  { page: "/chat/new", open: openNewChatUrl },
+] as const;
+
+test.each(NEW_CHAT_PAGES)(
+  "$page without a cloud model sends once the member picks their computer, and says what a cloud chat needs",
+  async ({ open }) => {
+    const server = serve({ aiAvailability: NO_CLOUD_MODEL });
+    const { ui } = await open(createClient());
+    const cloudNotice = () =>
+      ui.queryByText(messages.ai.keyRequired.description) !== null;
+
+    const trigger = await ui.findByRole("button", { name: CLOUD_LABEL });
+    await testing.waitFor(() => expect(cloudNotice()).toBe(true));
+    typeDraft(server, "Run the tests");
+    const send = await ui.findByRole("button", {
+      name: messages.chat.sendPrompt,
+    });
+    expect(isDisabledControl(send)).toBe(true);
+    await testing.act(async () => {
+      testing.fireEvent.click(send);
+    });
+    expect(server.sends).toEqual([]);
+
+    await testing.act(async () => {
+      testing.fireEvent.click(trigger);
+    });
+    const codex = await ui.findByText("Codex");
+    await testing.act(async () => {
+      testing.fireEvent.click(codex);
+    });
+    expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
+    await testing.waitFor(() => expect(cloudNotice()).toBe(false));
+    await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
+    await testing.act(async () => {
+      testing.fireEvent.click(send);
+    });
+    await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+    expect(server.sends.at(0)).toMatchObject({
+      forwardedProps: { runTarget: CODEX },
+    });
+    expect(server.unexpected).toEqual([]);
+  },
+);
+
+test.each(NEW_CHAT_PAGES)(
+  "$page without a cloud model opens ready to send on the remembered computer",
+  async ({ open }) => {
+    rememberRunTarget(user.activeOrganizationId, CODEX);
+    const server = serve({ aiAvailability: NO_CLOUD_MODEL });
+    const { ui } = await open(createClient());
+
+    expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
+    expect(await sendFirstTurn(server, ui)).toMatchObject({
+      forwardedProps: { runTarget: CODEX },
+    });
+    expect(ui.queryByText(messages.ai.keyRequired.description)).toBeNull();
+    expect(server.unexpected).toEqual([]);
+  },
+);
 
 const CODEX_HIGH: ChatLocalRunTarget = { ...CODEX, reasoningEffort: "high" };
 /** Codex ready on the computer, offering a high reasoning effort. */

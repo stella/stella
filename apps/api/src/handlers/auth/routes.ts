@@ -1,3 +1,7 @@
+import {
+  SESSION_REFUSED,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { discoverSsoBodySchema } from "@stll/api-contract/sso";
 import type { AuthSocialProviderId } from "@stll/auth-model";
 
@@ -11,7 +15,7 @@ import { createAuthMetadataPreflightHeaders } from "@/api/handlers/auth/metadata
 import metadataHandler from "@/api/handlers/auth/read-authorization-server-metadata";
 import { mount, routes } from "@/api/http/route";
 import { status } from "@/api/http/status";
-import { getAuth } from "@/api/lib/auth";
+import { readLiveSession } from "@/api/lib/auth";
 import { configuredAppleSignIn } from "@/api/lib/auth/apple-sign-in-env";
 import {
   OAUTH_AUTHORIZATION_SERVER_DISCOVERY_PATH,
@@ -130,11 +134,10 @@ const discoverSso = defineEndpoint.public(
 
 export const readMemberOrganizationSsoProviders = defineEndpoint.public(
   { effect: "unverified" },
-  async ({ request }) => {
-    const authSession = await getAuth().api.getSession({
-      headers: request.headers,
-    });
+  async ({ request, set }) => {
+    const authSession = await readLiveSession({ request, set });
     if (authSession === null) {
+      set.headers[SESSION_REFUSED_HEADER] = SESSION_REFUSED;
       return status(401, {
         code: "unauthorized",
         message: "Authentication required",
