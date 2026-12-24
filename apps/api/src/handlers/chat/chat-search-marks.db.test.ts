@@ -373,6 +373,10 @@ const rewriteQuestion: Edit = async ({ chat: { threadId }, database }) => {
     recordAuditEvent,
     safeDb: database,
     threadId,
+    threadSettings: {
+      matters: { type: "created" },
+      runTarget: { requested: undefined, resumed: false },
+    },
     turnAcceptance: createChatTurnAcceptance({
       organizationId: ids.orgA,
       source: { type: "member" },
