@@ -1,12 +1,13 @@
 import type { Page } from "@playwright/test";
 
 import { SIDEBAR_STATE_VALUES } from "../../src/components/sidebar/sidebar-state-cookie";
+import { test as ownOrganizationTest } from "../helpers/own-organization-test";
 import { waitForFiniteAnimations } from "../helpers/phone-layout";
 import { seedSidebarState, sidebarToggle } from "../helpers/sidebar-state";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
-import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
+import { createTestWorkspace } from "../helpers/workspace";
 
 /** Sub-pixel layout, never a visible step. */
 const STILL_PX = 1;
@@ -117,24 +118,24 @@ const watchIcons = async (page: Page) =>
     };
   }, VISIBLE_OPACITY);
 
+// In an organization of its own: a matter that another test creates or deletes
+// would add or take away a recent matter while the sidebar is watched.
 for (const direction of ["ltr", "rtl"] as const) {
-  test(`opening and closing the sidebar moves no icon (${direction})`, async ({
-    page,
-    request,
-  }, testInfo) => {
-    const workspace = await createTestWorkspace(request, "sidebar-place");
-    try {
+  ownOrganizationTest(
+    `opening and closing the sidebar moves no icon (${direction})`,
+    async ({ page, request }) => {
+      const workspace = await createTestWorkspace(request, "sidebar-place");
       // Visiting the matter lists it under the sidebar's recent matters. The
       // list of matters then has none open, whose own entries only the open
       // sidebar shows.
       await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
         waitUntil: "commit",
       });
-      await expect(matters(page)).not.toHaveCount(0, {
+      await expect(matters(page)).toHaveCount(1, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       await page.goto("/workspaces", { waitUntil: "commit" });
-      await expect(matters(page)).not.toHaveCount(0, {
+      await expect(matters(page)).toHaveCount(1, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
       await expect(sidebarToggle(page)).toBeEnabled();
@@ -179,12 +180,8 @@ for (const direction of ["ltr", "rtl"] as const) {
           }
         }
       }
-    } finally {
-      await deleteTestWorkspace(request, workspace.id, {
-        leave: { page, testInfo },
-      });
-    }
-  });
+    },
+  );
 }
 
 type SidebarPlaces = {
