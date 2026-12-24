@@ -985,7 +985,7 @@ export class AcpTurnSession {
           this.reachedModel = true;
           this.thought += text;
           // A thought without a word is not shown, so it ends nothing.
-          if (this.thought.trim() !== "") {
+          if (this.lifecycle.openMessage !== null && text.trim() !== "") {
             this.lifecycle.endMessage();
           }
         }
