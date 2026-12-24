@@ -596,6 +596,7 @@
       "deeplKeyRejected": "Der gespeicherte DeepL-Schlüssel wurde abgelehnt. Ersetzen Sie ihn in den Organisationseinstellungen.",
       "deeplQuotaExceeded": "Das DeepL-Zeichenkontingent dieser Organisation ist aufgebraucht.",
       "disposableEmailNotAllowed": "Temporäre E-Mail-Adressen sind nicht zulässig. Verwenden Sie eine dauerhafte E-Mail-Adresse.",
+      "documentMaskOverLimit": "Dieses Dokument ist für die Anzahl der Begriffe auf der Liste Ihrer Organisation zu lang. Entfernen Sie Begriffe, die Sie nicht mehr benötigen, oder teilen Sie das Dokument auf.",
       "encryptedContent": "Der Inhalt verschlüsselter Dokumente kann nicht extrahiert werden. Entfernen Sie das Passwort aus der Datei und versuchen Sie es erneut.",
       "filePropertyTypeImmutable": "Der Typ einer Dateieigenschaft kann nicht geändert werden. Behalten Sie den bestehenden Typ bei; erstellen Sie für andere Werte eine benutzerdefinierte Eigenschaft.",
       "fileSecurityRejected": "Die Datei wurde von einer Sicherheitsprüfung abgelehnt. Entfernen Sie den beanstandeten Inhalt und laden Sie eine bereinigte Kopie hoch.",

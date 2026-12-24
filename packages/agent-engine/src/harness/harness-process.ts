@@ -5,6 +5,7 @@ import {
   type ProtocolLog,
   protocolTap,
 } from "../protocol-log";
+import { type CoalesceSchedule, scheduleTimeout } from "./chunk-coalescer";
 import { createLineReader } from "./json-lines";
 import {
   type HarnessSpawnError,
@@ -74,6 +75,8 @@ export type HarnessProcessDeadlines = {
    * SIGTERM before SIGKILL.
    */
   terminateMs: number;
+  /** Times the requests; the system's timers when unset. */
+  schedule?: CoalesceSchedule | undefined;
 };
 
 type StartHarnessProcessOptions<TError> = {
@@ -311,7 +314,8 @@ export const startHarnessProcess = <TId, TError>({
       const { promise, resolve } =
         Promise.withResolvers<Result<unknown, TError>>();
       pending.set(id, resolve);
-      const deadline = setTimeout(() => {
+      const { schedule = scheduleTimeout } = deadlines;
+      const cancelDeadline = schedule(() => {
         if (!pending.delete(id)) {
           return;
         }
@@ -329,7 +333,7 @@ export const startHarnessProcess = <TId, TError>({
       }, timeoutMs ?? deadlines.requestMs);
       write(outgoing);
       const result = await promise;
-      clearTimeout(deadline);
+      cancelDeadline();
       return result;
     },
     settle: (id, result) => {
