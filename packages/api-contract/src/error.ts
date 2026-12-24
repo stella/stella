@@ -146,6 +146,32 @@ export type ChatMessageEditErrorCode =
   (typeof CHAT_MESSAGE_EDIT_ERROR_CODE)[keyof typeof CHAT_MESSAGE_EDIT_ERROR_CODE];
 
 /**
+ * Why the server refused to answer a question of the chat again. The stored
+ * chat is unchanged after any of them. Only `turnRunning` and
+ * `historyChanged` pass by waiting or reloading.
+ * - `targetMissing`: no such question in this thread and organization
+ *   (another user's, another thread's, one already dropped, or one a
+ *   sub-agent asked).
+ * - `notAnswered`: the question has no answer to replace.
+ * - `answerInvalid`: the answer does not fit the questions as stored.
+ * - `messageIdTaken`: the id for the answered message names a stored one.
+ * - `turnRunning`: a turn of the thread still runs.
+ * - `historyChanged`: another turn changed the thread while the answer was
+ *   being saved.
+ */
+export const CHAT_ANSWER_AGAIN_ERROR_CODE = {
+  answerInvalid: "chat_answer_again_answer_invalid",
+  historyChanged: "chat_answer_again_history_changed",
+  messageIdTaken: "chat_answer_again_message_id_taken",
+  notAnswered: "chat_answer_again_not_answered",
+  targetMissing: "chat_answer_again_target_missing",
+  turnRunning: "chat_answer_again_turn_running",
+} as const;
+
+export type ChatAnswerAgainErrorCode =
+  (typeof CHAT_ANSWER_AGAIN_ERROR_CODE)[keyof typeof CHAT_ANSWER_AGAIN_ERROR_CODE];
+
+/**
  * A request needed an encrypted (password-protected) file's content: an
  * encrypted PDF or Office document cannot be read, extracted or sent to a
  * model. Shared so every client can explain it instead of a generic failure.

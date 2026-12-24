@@ -324,6 +324,7 @@ export const ReferencePeek = ({
   const epoch = useReferencePeekEpoch();
   const focusedTrigger = useRef<HTMLElement | null>(null);
   const restoringFocus = useRef(false);
+  const card = useRef<HTMLDivElement>(null);
   const actions = usePeekActionItems(target);
   const open = state.type === "open" && state.epoch === epoch;
 
@@ -389,6 +390,17 @@ export const ReferencePeek = ({
           // by hover took no focus and must not move it to this one.
           const returnTo = focusedTrigger.current;
           focusedTrigger.current = null;
+          // The card leaves the page once its closing motion ends. By then the
+          // reader may have pressed another reference, and taking the focus
+          // back from there would close the peek it opened.
+          const { activeElement } = document;
+          const movedOn =
+            activeElement !== null &&
+            activeElement !== document.body &&
+            card.current?.contains(activeElement) !== true;
+          if (movedOn) {
+            return false;
+          }
           // Restoring keyboard focus after dismissal must not reopen the peek.
           restoringFocus.current = true;
           returnTo?.focus({ preventScroll: true });
@@ -396,6 +408,7 @@ export const ReferencePeek = ({
           return false;
         }}
         padding="md"
+        ref={card}
       >
         <div
           className="flex min-w-0 flex-col gap-2"

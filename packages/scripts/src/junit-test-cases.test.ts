@@ -85,7 +85,24 @@ afterAll(() => {
 });
 
 const byName = (cases: readonly JunitTestCase[]) =>
-  Object.fromEntries(cases.map((testCase) => [testCase.fullName, testCase]));
+  Object.fromEntries(
+    cases.map(({ file, fullName, skipped }) => [
+      fullName,
+      { file, fullName, skipped },
+    ]),
+  );
+
+test("reads each test's own name, the line that registers it and its time", async () => {
+  const cases = parseJunitTestCases(await runBunTest(["./names.test.ts"]));
+  const lines = FIXTURE.split("\n");
+
+  expect(cases.length).toBeGreaterThan(0);
+  for (const { name, line, ms, skipped } of cases) {
+    const [word] = /^\w+/u.exec(name) ?? [];
+    expect(lines[(line ?? 0) - 1]).toContain(word ?? name);
+    expect(skipped || (ms !== undefined && ms >= 0)).toBe(true);
+  }
+});
 
 test("reads each test's describe path, decoded name, file and skip state from Bun's report", async () => {
   const cases = parseJunitTestCases(await runBunTest(["./names.test.ts"]));
@@ -148,6 +165,9 @@ test("keeps a reference that is no XML entity as written, and reads paths with `
   expect(testCase).toEqual({
     file: "src/chat/a.test.ts",
     fullName: "&AMP; &Lt; &nbsp; ABC &#99999999; &",
+    name: "&AMP; &Lt; &nbsp; ABC &#99999999; &",
+    line: undefined,
+    ms: undefined,
     skipped: false,
   });
 });

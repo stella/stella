@@ -1,10 +1,12 @@
 // bun scripts/core-journeys.ts --verdict <file> --parts <file>
-//   --local-runs <file> --commit <sha> --ref <ref> [--second-run <file>]
+//   --local-runs <file> --commit <sha> --ref <ref> --today <YYYY-MM-DD>
+//   [--second-run <file>]
 //
 // The one verdict of a core journeys run, from the merged first run of every
 // part. The second run of a failed journey only names it flaky: it never turns
 // a failure into a pass. A missing or incomplete verdict fails. Suites with a
 // workflow of their own count with their result for the same commit.
+
 import { panic, Result } from "better-result";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
@@ -18,8 +20,10 @@ import {
   WORKFLOW_OUTCOME,
   type WorkflowTag,
 } from "../apps/web/e2e/core/workflows";
+import { openGaps } from "../apps/web/e2e/local-run/scenarios";
 import {
   LOCAL_RUN_SUITE,
+  localRunGapResult,
   type OwnSuiteResult,
   ownSuiteResult,
 } from "./core-journeys-own-suites";
@@ -275,6 +279,7 @@ if (import.meta.main) {
       "local-runs": { type: "string" },
       commit: { type: "string" },
       ref: { type: "string" },
+      today: { type: "string" },
       "second-run": { type: "string" },
     },
   });
@@ -306,6 +311,10 @@ if (import.meta.main) {
               ),
               commit: values.commit ?? panic("--commit <sha> is required"),
             }),
+            localRunGapResult(
+              openGaps(),
+              values.today ?? panic("--today <YYYY-MM-DD> is required"),
+            ),
           ]
         : [],
     writes: writeCapabilities(

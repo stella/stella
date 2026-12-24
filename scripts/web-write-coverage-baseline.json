@@ -223,7 +223,6 @@
   "apps/web/src/routes/_protected.settings/organization/-components/organization/usage-plans-card.tsx#PolicyRow POST /v1/usage/hosted/setup": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu.tsx#AddEntityMenu/handleCreateDocument PUT /v1/entities/:/blank-document": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu.tsx#AddEntityMenu/handleCreateDocument PUT /v1/entities/:/blank-document-from-style-set": 1,
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog.tsx#CreditNoteForm PUT /v1/invoices/:": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.tsx#InvoicePaymentsSection POST /v1/invoices/:/:/payments/:/void": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.tsx#RecordPaymentForm POST /v1/invoices/:/:/payments": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.tsx#CalendarView/handleDrop PATCH /v1/tasks/:": 2,

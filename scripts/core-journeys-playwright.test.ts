@@ -237,6 +237,9 @@ for (const [tag, kinds] of Object.entries(evidence)) {
           commit,
           "--ref",
           "refs/heads/main",
+          // Before any gap's last day, so the clock never decides this test.
+          "--today",
+          "2026-12-24",
         ],
         root,
         {},

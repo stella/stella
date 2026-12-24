@@ -166,6 +166,7 @@ export const InlineOptionEditor = ({
           <PlusIcon className="size-3" />
         </Button>
         <Input
+          aria-label={t("workspaces.properties.addOption")}
           className="flex-1"
           dir={contentDir(draft)}
           onChange={(e) => setDraft(e.target.value)}
@@ -261,6 +262,7 @@ const OptionRow = ({
         </PopoverPopup>
       </Popover>
       <Input
+        aria-label={t("workspaces.properties.optionsLabel")}
         className="flex-1"
         dir={contentDir(draft)}
         onBlur={() => onRename(draft.trim())}

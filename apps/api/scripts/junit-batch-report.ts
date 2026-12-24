@@ -20,6 +20,31 @@ const reporterOutfileIndex = (arguments_: readonly string[]): number =>
       argument.startsWith(`${REPORTER_OUTFILE}=`),
   );
 
+/**
+ * The report file a caller asks for, apart from the other arguments. The
+ * batches write a report each, and the runner merges them into that file.
+ */
+export const takeReportPath = (
+  arguments_: readonly string[],
+): { reportPath: string | undefined; rest: string[] } => {
+  const index = reporterOutfileIndex(arguments_);
+  const argument = arguments_[index];
+  if (argument === undefined) {
+    return { reportPath: undefined, rest: [...arguments_] };
+  }
+  const separate = argument === REPORTER_OUTFILE;
+  const reportPath = separate
+    ? arguments_[index + 1]
+    : argument.slice(REPORTER_OUTFILE.length + 1);
+  if (!reportPath) {
+    panic("--reporter-outfile requires a path.");
+  }
+  return {
+    reportPath,
+    rest: arguments_.toSpliced(index, separate ? 2 : 1),
+  };
+};
+
 export const planBatchReporterArguments = (
   arguments_: readonly string[],
   batchCount: number,

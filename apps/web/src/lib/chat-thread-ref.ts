@@ -13,6 +13,14 @@ export const getChatThreadKey = (threadRef: ChatThreadRef) =>
     ? `workspace:${threadRef.workspaceId}:${threadRef.threadId}`
     : `global:${threadRef.threadId}`;
 
+/** Whether a `getChatThreadKey` string belongs to `threadId` in any scope. */
+export const matchesChatThreadKey = (
+  threadKey: string,
+  threadId: ChatThreadId,
+): boolean =>
+  threadKey === `global:${threadId}` ||
+  (threadKey.startsWith("workspace:") && threadKey.endsWith(`:${threadId}`));
+
 export const resolveChatContextMatterIds = (
   threadRef: ChatThreadRef,
   contextMatterIds: readonly string[],

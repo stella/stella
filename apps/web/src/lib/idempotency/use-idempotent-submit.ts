@@ -1,5 +1,10 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 
+import { QueryClientContext } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
+import { panic } from "better-result";
+
+import { clientKeyedState } from "@/lib/account/query-client-state";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { createSubmitFingerprint } from "@/lib/idempotency/idempotent-submit-fingerprint";
 import { createSubmitIntent } from "@/lib/idempotency/idempotent-submit.logic";
@@ -13,16 +18,35 @@ type IdempotentSubmitOptions<TBody, TResult> = SubmitIntentOptions<TBody> & {
   send: (body: TBody, request: IdempotentRequest) => Promise<TResult>;
 };
 
-/** Failed attempts retain their keys; overlapping attempts replay in submission order. */
-export const useIdempotentSubmit = () => {
+const createSubmitState = () => ({
+  fingerprint: createSubmitFingerprint(createUuid),
+  intents: new Map<string, ReturnType<typeof createSubmitIntent>>(),
+  pending: new Map<string, Promise<void>>(),
+});
+
+const sharedSubmitState = clientKeyedState(createSubmitState);
+
+/**
+ * Failed attempts retain their keys; overlapping attempts replay in submission
+ * order. A write under `useSharedFlight` passes the flight's key as `shared`:
+ * its attempts then outlive the view like the flight does, so a retry after
+ * the dialog or the page was left still repeats the same submission.
+ */
+export const useIdempotentSubmit = (shared?: QueryKey) => {
   const user = useMaybeAuthenticatedUser();
   const scopeOperation = (operation: string) =>
     JSON.stringify([user?.id, user?.activeOrganizationId, operation]);
-  const [fingerprint] = useState(() => createSubmitFingerprint(createUuid));
-  const [intents] = useState(
-    () => new Map<string, ReturnType<typeof createSubmitIntent>>(),
-  );
-  const [pending] = useState(() => new Map<string, Promise<void>>());
+  const client = useContext(QueryClientContext);
+  const [local] = useState(createSubmitState);
+  const submitState = () => {
+    if (shared === undefined) {
+      return local;
+    }
+    return client === undefined
+      ? panic("A shared submission needs a query client")
+      : sharedSubmitState(client, shared);
+  };
+  const { fingerprint, intents, pending } = submitState();
   const prepare = <TBody>({ body, operation }: SubmitIntentOptions<TBody>) => {
     const scope = scopeOperation(operation);
     let intent = intents.get(scope);

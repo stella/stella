@@ -808,13 +808,13 @@ test.each([
     cut: "at 1.2 times its first run is inconclusive",
     budgetMs: 220,
     failures: 0,
-    row: "| a.test.ts | 2 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 1.2 times the first run); reduced repeats (cost cap) |",
+    row: "| a.test.ts | 2 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 1.2 times the first run); reduced repeats (cost cap); time limits not checked (one run) |",
   },
   {
     cut: "just below 3 times its first run is inconclusive",
     budgetMs: 399,
     failures: 0,
-    row: "| a.test.ts | 3 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 2.9 times the first run); reduced repeats (cost cap) |",
+    row: "| a.test.ts | 3 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 2.9 times the first run); reduced repeats (cost cap); time limits not checked (one run) |",
   },
   {
     cut: "at 3 times its first run fails as a hang",

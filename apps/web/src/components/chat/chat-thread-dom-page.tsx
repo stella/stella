@@ -272,6 +272,7 @@ export const openChatThreadDomPage = async ({
           readOnlyExposedToolNames: [],
           status: "connected",
           enabled: true,
+          suppliesTools: true,
           scope: null,
           expiresAt: null,
           lastUsedAt: null,

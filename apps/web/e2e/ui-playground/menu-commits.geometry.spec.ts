@@ -42,8 +42,7 @@ const BENCHES = Object.keys(menuCommitBenches).filter(
  * loaded page: one measured after another inherits its focus and its warm
  * tooltip, and commits differently. The primitive is the floor, which the
  * shared menu adds nothing to. Closing is always by Escape, which returns
- * focus to the trigger: there the tooltip opens, and that is the difference
- * between `tooltip` and `tooltip-quiet-on-focus`.
+ * focus to the trigger; the shared tooltip stays closed there.
  */
 const COMMIT_BUDGET = {
   pointer: {

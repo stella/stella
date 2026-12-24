@@ -11,7 +11,6 @@ import {
   LinkIcon,
   LockIcon,
   MessageSquareTextIcon,
-  SparklesIcon,
 } from "@stll/ui/icons";
 import { Textarea } from "@stll/ui/textarea";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
@@ -20,13 +19,13 @@ import { BlockingFields } from "@/components/blocking-form";
 import { useSelectionCopyControl } from "@/components/copy-control";
 import type { useCopyControl } from "@/components/copy-control";
 import { useCommentSubmission } from "@/components/selection-comment";
+import { SelectionAIActions } from "@/components/selection-toolbar-actions";
 import { MarkColorSwatches } from "@/components/selection-toolbar-marks";
 import { BookCopyMenu } from "@/features/library/components/book-copy-menu";
 import type { CopiedPassage } from "@/features/library/components/book-copy-menu";
 import type { useLibrarySectionAnnotations } from "@/features/library/use-library-section-annotations";
 import type { FloatingSelectionState } from "@/features/library/use-library-selection";
 import { detached } from "@/lib/detached";
-import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 
 // Half of the bar with every action, and its gap to the screen's side.
 const HALF_BAR_PX = 264;
@@ -42,6 +41,7 @@ export const LibrarySelectionBar = ({
   passage,
   href,
   onAskAi,
+  onExplain,
   onDismiss,
 }: {
   selection: FloatingSelectionState;
@@ -59,6 +59,7 @@ export const LibrarySelectionBar = ({
   /** The address of the passage itself. */
   href: string | undefined;
   onAskAi: () => void;
+  onExplain: () => void;
   onDismiss: () => void;
 }) => {
   const t = useTranslations();
@@ -126,7 +127,7 @@ export const LibrarySelectionBar = ({
 
               <div className="bg-border mx-1 h-4 w-px" />
 
-              <Button onClick={onCompose} size="xs" variant="ghost">
+              <Button onClick={onCompose} size="sm" variant="ghost">
                 <MessageSquareTextIcon className="size-3.5" />
                 {t("internalLibrary.noteAction")}
               </Button>
@@ -156,19 +157,7 @@ export const LibrarySelectionBar = ({
                   <LinkIcon className="size-3.5" />
                 </Button>
               ) : null}
-              <CapabilityAction action={{ capability: "ai" }}>
-                {(capabilityProps) => (
-                  <Button
-                    onClick={onAskAi}
-                    size="xs"
-                    variant="ghost"
-                    {...capabilityProps}
-                  >
-                    <SparklesIcon className="size-3.5" />
-                    {t("internalLibrary.askAiAction")}
-                  </Button>
-                )}
-              </CapabilityAction>
+              <SelectionAIActions onAsk={onAskAi} onExplain={onExplain} />
             </>
           )}
 
@@ -194,6 +183,7 @@ export const LibrarySelectionBar = ({
           <div className="w-72 border-t p-2.5">
             <Form density="compact" layout="stack" onSubmit={submission.submit}>
               <Textarea
+                aria-label={t("internalLibrary.noteAction")}
                 autoFocus
                 onChange={(event) => setCommentBody(event.target.value)}
                 placeholder={t("internalLibrary.commentPlaceholder")}

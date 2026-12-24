@@ -13,6 +13,7 @@
 /** Each run actor with the counts one of its runs reports. */
 export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:data-export-maintenance": ["checkpointedJobs"],
+  "system:due-row-walk": ["storedCursors"],
   "system:monitoring-session-revoke": [
     "revokedControls",
     "deletedSessions",
@@ -85,6 +86,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "failed",
     "terminalFailures",
   ],
+  "system:contact-extraction-upload-sweep": ["sweptUploads"],
   "system:file-comparison-sweep": ["sweptUploads"],
   "system:corpus-index-job-detail-backfill": ["movedJobs"],
   "system:case-law-parsed-input-state-backfill": ["updatedDecisions"],

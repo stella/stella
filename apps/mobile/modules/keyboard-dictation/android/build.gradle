@@ -1,13 +1,14 @@
-apply plugin: 'com.android.library'
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
 
 group = 'app.stll.keyboarddictation'
 version = '1.0.0'
 
-def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
-apply from: expoModulesCorePlugin
-applyKotlinExpoModulesCorePlugin()
-useCoreDependencies()
-useExpoPublishing()
+expoModule {
+  canBePublished false
+}
 
 android {
   namespace "app.stll.keyboarddictation"
@@ -15,6 +16,10 @@ android {
     versionCode 1
     versionName "1.0.0"
   }
+}
+
+dependencies {
+  implementation "androidx.core:core-ktx:1.17.0"
 }
 
 // The IME can be visible without a running JS host. Let Android resolve the
@@ -51,9 +56,13 @@ abstract class KeyboardTimerResources extends DefaultTask {
   }
 }
 
-def timerResources = tasks.register('generateKeyboardTimerResources', KeyboardTimerResources) {
-  catalogs.set(layout.projectDirectory.dir('../../../src/i18n/langs'))
-  resourcesDir.set(layout.buildDirectory.dir('generated/res/keyboardTimer'))
+// Each variant takes the folder from a task of its own, so its build also
+// runs that task and no variant writes over another's folder.
+androidComponents {
+  onVariants(selector().all()) { variant ->
+    def timerResources = tasks.register("generate${variant.name.capitalize()}KeyboardTimerResources", KeyboardTimerResources) {
+      catalogs.set(layout.projectDirectory.dir('../../../src/i18n/langs'))
+    }
+    variant.sources.res.addGeneratedSourceDirectory(timerResources) { it.resourcesDir }
+  }
 }
-android.sourceSets.main.res.srcDir(timerResources.flatMap { it.resourcesDir })
-tasks.named('preBuild').configure { dependsOn(timerResources) }

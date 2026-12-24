@@ -866,7 +866,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
   const { AnnotationToolbar } =
     await import("@/components/legal-reader/annotations/annotation-toolbar");
   const { ReaderAnswerCard } = await import("./reader-answer-card");
-  const { useExplainLanguageMenu } =
+  const { useExplainLanguageOptions } =
     await import("./reader-answer-language-picker");
   const { ActionCapabilitiesProvider } =
     await import("@/lib/organization/feature-access/capability-actions");
@@ -879,7 +879,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
       decisionId: "decision-1",
       generationMode: "enabled",
     });
-    const explainMenu = useExplainLanguageMenu({
+    const explainOptions = useExplainLanguageOptions({
       disabled: false,
       documentLanguage: "cs",
       onChange: () => undefined,
@@ -901,7 +901,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
             update: async () => Result.ok(undefined),
           }}
           mode="authenticated"
-          explainMenu={explainMenu}
+          explainOptions={explainOptions}
           onClearActive={() => undefined}
           onActivateAnnotation={() => undefined}
           scrollContainerRef={root}
@@ -1028,7 +1028,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
     // chevron, never shown on the bar.
     expect(view.queryByText("Čeština")).toBeNull();
     fireEvent.click(
-      view.getByRole("button", { name: messages.readerAnswers.answerLanguage }),
+      view.getByRole("button", { name: messages.common.showOptions }),
     );
     const english = await view.findByRole("menuitemradio", {
       name: "English",

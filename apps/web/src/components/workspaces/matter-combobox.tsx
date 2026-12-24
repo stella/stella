@@ -93,6 +93,8 @@ type MatterComboboxProps = {
   matters?: "active" | "active-and-archived";
   onChange: (matter: MatterOption | null) => void;
   value: MatterOption | null;
+  /** Names the field where no label does. */
+  "aria-label"?: string;
 };
 
 /**
@@ -115,6 +117,7 @@ export const MatterCombobox = ({
   matters: offered = "active",
   onChange,
   value,
+  "aria-label": ariaLabel,
 }: MatterComboboxProps) => {
   const t = useTranslations();
   const [query, setQuery] = useState(value?.name ?? "");
@@ -185,6 +188,7 @@ export const MatterCombobox = ({
         value={value}
       >
         <ComboboxInput
+          aria-label={ariaLabel}
           id={id}
           placeholder={t("common.selectAMatter")}
           showClear={value !== null}

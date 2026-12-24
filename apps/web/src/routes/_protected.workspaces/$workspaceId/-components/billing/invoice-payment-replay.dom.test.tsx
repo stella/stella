@@ -229,6 +229,46 @@ test.each([
   },
 );
 
+test("a payment still being recorded cannot be recorded again from a reopened dialog", async () => {
+  const reply = Promise.withResolvers<Response>();
+  let writes = 0;
+  globalThis.fetch = Object.assign(
+    async () => {
+      writes += 1;
+      return await reply.promise;
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { changes, reopen } = openDialog("payment");
+  const record = () =>
+    screen.getByRole("button", {
+      name: messages.billing.invoices.payments.record,
+    });
+  await screen.findByRole("textbox", { name: messages.common.reference });
+  fireEvent.click(record());
+  await waitFor(() => expect(writes).toBe(1));
+
+  reopen();
+  const reference = await screen.findByRole("textbox", {
+    name: messages.common.reference,
+  });
+  expect(reference.closest("fieldset")?.disabled).toBe(true);
+  fireEvent.click(record());
+  const form = reference.closest("form");
+  if (!form) {
+    throw new TypeError("Payment form is missing");
+  }
+  fireEvent.submit(form);
+  await act(async () => reply.resolve(Response.json({ id: "payment-1" })));
+
+  await waitFor(() =>
+    expect(reference.closest("fieldset")?.disabled).toBe(false),
+  );
+  expect(writes).toBe(1);
+  // The reply belongs to the closed dialog, so the open one stays.
+  expect(changes).toEqual([]);
+});
+
 const checkPaymentCorrection = async (reply: "received" | "lost") => {
   type Detail = Parameters<typeof InvoicePaymentsSection>[0]["invoice"];
   const deposit = {

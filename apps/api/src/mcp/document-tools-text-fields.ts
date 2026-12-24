@@ -1,3 +1,14 @@
+import { panic } from "better-result";
+import * as v from "valibot";
+
+import { findChatAnonPlaceholders } from "@stll/anonymize-chat";
+import { apiDateSchema, apiDateTimeSchema } from "@stll/api-contract/api-date";
+import type {
+  RecordCellState,
+  RecordProvenance,
+  RecordResult,
+} from "@stll/api-contract/record-cell";
+
 import type { FieldContent } from "@/api/db/schema-validators";
 import {
   buildWordDiffRuns,
@@ -29,74 +40,307 @@ type TextUnit = {
  * only ever touch `content`. */
 type EntityFieldRow = { content: FieldContent };
 
+const textUnit = (
+  read: TextUnit["read"],
+  write: TextUnit["write"],
+): TextUnit => ({ read, write });
+
+const listTextUnits = (values: string[]): TextUnit[] =>
+  values.map((_value, index) => ({
+    read: () => values[index],
+    write: (value) => {
+      values[index] = value;
+    },
+  }));
+
+type StoredRecord = Extract<RecordResult, { kind: "one" }>["record"];
+
+/** Stands in for a value that is left out instead of rewritten. */
+const WITHHELD_VALUE = "[WITHHELD]";
+
+/** The origin of a web address; `null` when the text is not one. */
+const webOrigin = (value: string): string | null => {
+  if (!URL.canParse(value)) {
+    return null;
+  }
+  const { origin, protocol } = new URL(value);
+  return protocol === "https:" || protocol === "http:" ? origin : null;
+};
+
+/** The host of a web address written without its scheme, path included. */
+const bareAddressHost = (value: string): string | null => {
+  const pathStart = value.search(/[/?#]/u);
+  const host = value.slice(0, Math.max(pathStart, 0));
+  return !/\s/u.test(value) &&
+    /^[\p{L}\p{N}.:-]+$/u.test(host) &&
+    /\.\p{L}{2,}(?::\d+)?$/u.test(host)
+    ? host
+    : null;
+};
+
 /**
- * The former `pushFieldContentTexts` helper's full discriminated-union walk,
- * narrowed here once: `text`/`single-select` are a scalar unit; `multi-select`
- * yields one unit per array index, writing back through the same array
- * reference; `clip` yields its snippet and citation as two named units;
- * `file` yields its fileName. `date`/`int`/`error`/`pending`/`unsupported`
- * carry no tenant-authored text and contribute nothing.
+ * The text with every web address cut to its origin: a path and a query name
+ * people and parties in forms no recognizer reads. Without a scheme only a
+ * text that is nothing else counts as an address.
+ */
+const withoutAddressPaths = (text: string): string =>
+  bareAddressHost(text.trim()) ??
+  text.replaceAll(
+    /https?:\/\/\S+/giu,
+    (address) => webOrigin(address) ?? WITHHELD_VALUE,
+  );
+
+const IDENTIFIER_MIN_DIGITS = 5;
+/** Longer text is prose: there the anonymizer has the words around a number. */
+const IDENTIFIER_MAX_LENGTH = 40;
+
+/**
+ * Whether a stored value can be a register, tax, birth or file number. The
+ * anonymizer recognizes most of those only by the words before them, and a
+ * cell's value stands alone, so any short value with enough digits counts.
+ */
+const mayBeIdentifier = (value: string): boolean =>
+  value.trim().length <= IDENTIFIER_MAX_LENGTH &&
+  value.replaceAll(/\P{Nd}/gu, "").length >= IDENTIFIER_MIN_DIGITS;
+
+/** Whether masking left a digit of `stored`: one no placeholder replaced. */
+const keepsDigits = (stored: string, masked: string): boolean => {
+  let rest = masked;
+  for (const placeholder of findChatAnonPlaceholders(masked)) {
+    if (!stored.includes(placeholder)) {
+      rest = rest.replaceAll(placeholder, "");
+    }
+  }
+  return /\p{Nd}/u.test(rest);
+};
+
+/** A file's name without its extension, which tells the kind of file only. */
+const fileStem = (fileName: string): string =>
+  fileName.replace(/\.[a-z][a-z0-9]{0,9}$/iu, "");
+
+/**
+ * A cell's text on its way out. The anonymizer reads it without address paths.
+ * A stored value that can be an identifier leaves only when the anonymizer
+ * replaced every digit of it: a date or an amount then has its placeholder.
+ * `judged` narrows the text to the part that rule looks at.
+ */
+const cellText = (
+  { read, write }: TextUnit,
+  judged: (value: string) => string = (value) => value,
+): TextUnit => {
+  // Judged once, as stored: masking changes a value's length, and one object
+  // may stand in two places of a cell.
+  const stored = read();
+  if (typeof stored !== "string") {
+    return { read: () => stored, write };
+  }
+  const identifies = mayBeIdentifier(judged(stored));
+  return {
+    read: () => withoutAddressPaths(stored),
+    write: (masked) =>
+      write(
+        identifies && keepsDigits(stored, judged(masked))
+          ? WITHHELD_VALUE
+          : masked,
+      ),
+  };
+};
+
+const cellTextList = (values: string[]): TextUnit[] =>
+  listTextUnits(values).map((unit) => cellText(unit));
+
+const recordTextUnits = (record: StoredRecord): TextUnit[] =>
+  Object.keys(record).map((key) =>
+    cellText(
+      textUnit(
+        () => {
+          const value = record[key];
+          return typeof value === "string" ? value : null;
+        },
+        (value) => {
+          record[key] = value;
+        },
+      ),
+    ),
+  );
+
+const withholdRecordNumbers = (record: StoredRecord): void => {
+  for (const [key, value] of Object.entries(record)) {
+    if (typeof value === "number" && mayBeIdentifier(String(value))) {
+      record[key] = WITHHELD_VALUE;
+    }
+  }
+};
+
+/** Every record a cell holds: what was asked and what the source answered. */
+const recordsOf = (state: RecordCellState): StoredRecord[] => {
+  switch (state.status) {
+    case "input-needs-review":
+    case "not-found":
+      return [state.input];
+    case "resolved":
+      return [
+        ...(state.input === undefined ? [] : [state.input]),
+        ...(state.result.kind === "one"
+          ? [state.result.record]
+          : state.result.records),
+      ];
+    default:
+      state satisfies never;
+      return panic("Unhandled record cell state");
+  }
+};
+
+const recordStateTextUnits = (state: RecordCellState): TextUnit[] => [
+  ...recordsOf(state).flatMap(recordTextUnits),
+  ...(state.status === "input-needs-review"
+    ? state.issues.map((issue) =>
+        cellText(
+          textUnit(
+            () => issue.message,
+            (value) => {
+              issue.message = value;
+            },
+          ),
+        ),
+      )
+    : []),
+];
+
+/** A source's stamp is free text; a point in time says nothing else. */
+const isPointInTime = (stamp: string): boolean =>
+  v.is(apiDateSchema, stamp) || v.is(apiDateTimeSchema, stamp);
+
+const redactProvenance = (provenance: RecordProvenance): void => {
+  provenance.url = webOrigin(provenance.url) ?? WITHHELD_VALUE;
+  // Proves the record as stored; a masked record cannot be checked against it.
+  provenance.sha256 = WITHHELD_VALUE;
+  const { sourceDataAsOf } = provenance;
+  if (sourceDataAsOf !== undefined && !isPointInTime(sourceDataAsOf)) {
+    provenance.sourceDataAsOf = WITHHELD_VALUE;
+  }
+};
+
+/**
+ * Settles what is not text for the anonymizer: a picture is left out, the
+ * address of a source keeps its origin only, and a record's number that can be
+ * an identifier is withheld.
+ */
+export const redactFieldContents = (
+  fields: readonly EntityFieldRow[],
+): void => {
+  for (const { content } of fields) {
+    if (content.type === "person") {
+      content.image = null;
+    }
+    if (content.type === "clip") {
+      content.url = webOrigin(content.url) ?? WITHHELD_VALUE;
+    }
+    if (content.type === "record") {
+      const { state } = content;
+      for (const record of recordsOf(state)) {
+        withholdRecordNumbers(record);
+      }
+      if (
+        state.status !== "input-needs-review" &&
+        state.provenance !== undefined
+      ) {
+        redactProvenance(state.provenance);
+      }
+    }
+  }
+};
+
+/**
+ * Every text of a cell. The switch is exhaustive, so a new column type names
+ * its text here before it compiles; a type without text says so with an empty
+ * list. What is not text is settled by `redactFieldContents`.
  */
 const fieldContentTextUnits = (
   fields: readonly EntityFieldRow[],
 ): readonly TextUnit[] =>
   fields.flatMap(({ content }): TextUnit[] => {
-    if (content.type === "text") {
-      return [
-        {
-          read: () => content.value,
-          write: (value) => {
-            content.value = value;
-          },
-        },
-      ];
+    switch (content.type) {
+      case "text":
+      case "single-select":
+      case "date":
+        return [
+          cellText(
+            textUnit(
+              () => content.value,
+              (value) => {
+                content.value = value;
+              },
+            ),
+          ),
+        ];
+      case "multi-select":
+        return cellTextList(content.value);
+      case "clip":
+        return [
+          textUnit(
+            () => content.snippet,
+            (value) => {
+              content.snippet = value;
+            },
+          ),
+          textUnit(
+            () => content.citation,
+            (value) => {
+              content.citation = value;
+            },
+          ),
+          textUnit(
+            () => content.jurisdiction,
+            (value) => {
+              content.jurisdiction = value;
+            },
+          ),
+          textUnit(
+            () => content.sourceType,
+            (value) => {
+              content.sourceType = value;
+            },
+          ),
+        ].map((unit) => cellText(unit));
+      case "file":
+        return [
+          cellText(
+            textUnit(
+              () => content.fileName,
+              (value) => {
+                content.fileName = value;
+              },
+            ),
+            fileStem,
+          ),
+          ...(content.scanWarnings === undefined
+            ? []
+            : cellTextList(content.scanWarnings)),
+        ];
+      case "person":
+        return [
+          cellText(
+            textUnit(
+              () => content.name,
+              (value) => {
+                content.name = value;
+              },
+            ),
+          ),
+        ];
+      case "record":
+        return recordStateTextUnits(content.state);
+      case "int":
+      case "money":
+      case "error":
+      case "pending":
+      case "unsupported":
+        return [];
+      default:
+        content satisfies never;
+        return panic("Unhandled field content type");
     }
-    if (content.type === "single-select") {
-      return [
-        {
-          read: () => content.value,
-          write: (value) => {
-            content.value = value;
-          },
-        },
-      ];
-    }
-    if (content.type === "multi-select") {
-      const values = content.value;
-      return values.map((_value, index) => ({
-        read: () => values[index],
-        write: (value: string) => {
-          values[index] = value;
-        },
-      }));
-    }
-    if (content.type === "clip") {
-      return [
-        {
-          read: () => content.snippet,
-          write: (value) => {
-            content.snippet = value;
-          },
-        },
-        {
-          read: () => content.citation,
-          write: (value) => {
-            content.citation = value;
-          },
-        },
-      ];
-    }
-    if (content.type === "file") {
-      return [
-        {
-          read: () => content.fileName,
-          write: (value) => {
-            content.fileName = value;
-          },
-        },
-      ];
-    }
-    return [];
   });
 
 /**

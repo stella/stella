@@ -1,4 +1,4 @@
-import { Suspense, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
@@ -19,6 +19,7 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
@@ -60,6 +61,7 @@ import {
   InvoiceTransitionNotice,
 } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -471,7 +473,10 @@ const InvoiceDetail = ({
 
       {/* Edit dialog */}
       <Dialog onOpenChange={setEditOpen} open={editOpen}>
-        <DialogPopup className="max-w-md">
+        <DialogPopup
+          aria-label={t("billing.invoices.editInvoice")}
+          className="max-w-md"
+        >
           <div className="p-4">
             <EditInvoiceForm
               currency={invoice.currency}
@@ -955,6 +960,7 @@ function InvoiceLinkControls({
   setSendDialog,
   workspaceId,
 }: InvoiceLinkControlsProps) {
+  const t = useTranslations();
   const admission = useCallerFeatureAdmission(CALLER_FEATURE.invoiceLinks);
   if (!canUpdateInvoice) {
     return null;
@@ -986,7 +992,14 @@ function InvoiceLinkControls({
         }}
         open={admission !== undefined && sendDialog.type === "open"}
       >
-        <DialogPopup className="max-w-md">
+        <DialogPopup
+          aria-label={
+            invoiceNumber === null
+              ? undefined
+              : t("billing.invoices.sending.title", { number: invoiceNumber })
+          }
+          className="max-w-md"
+        >
           {admission !== undefined &&
           sendDialog.type === "open" &&
           invoiceNumber !== null ? (
@@ -1172,8 +1185,14 @@ const EditInvoiceForm = ({
   notes: string;
   onClose: () => void;
 }) => {
+  const id = useId();
   const t = useTranslations();
   const queryClient = useQueryClient();
+  const isMounted = useIsMounted();
+  const flight = useSharedFlight([
+    ...invoicesKeys.byId(workspaceId, invoiceId),
+    "editInvoice",
+  ]);
   // Held for as long as the form is open: an edit is a difference from what the
   // form opened with, not from a newer invoice that arrived meanwhile.
   const [openingValues] = useState({
@@ -1234,7 +1253,10 @@ const EditInvoiceForm = ({
             }),
             "invoices.invalidate",
           );
-          onClose();
+          // A dialog closed during the save may have been opened again.
+          if (isMounted()) {
+            onClose();
+          }
         });
       },
     }),
@@ -1252,7 +1274,10 @@ const EditInvoiceForm = ({
       errors={formErrors}
       onSubmit={(e) => {
         e.preventDefault();
-        detached(form.handleSubmit(), "invoices.submit");
+        detached(
+          flight.run(async () => await form.handleSubmit()),
+          "invoices.submit",
+        );
       }}
     >
       <DialogTitle size="sm">{t("billing.invoices.editInvoice")}</DialogTitle>
@@ -1273,8 +1298,11 @@ const EditInvoiceForm = ({
         <form.Field name="invoiceDate">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("billing.invoices.invoiceDate")}</Label>
+              <Label id={`${id}-invoiceDate`} render={<span />}>
+                {t("billing.invoices.invoiceDate")}
+              </Label>
               <DatePickerPopover
+                labelledBy={`${id}-invoiceDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
               />
@@ -1285,8 +1313,11 @@ const EditInvoiceForm = ({
         <form.Field name="dueDate">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("billing.invoices.dueDate")}</Label>
+              <Label id={`${id}-dueDate`} render={<span />}>
+                {t("billing.invoices.dueDate")}
+              </Label>
               <DatePickerPopover
+                labelledBy={`${id}-dueDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
               />
@@ -1341,13 +1372,9 @@ const EditInvoiceForm = ({
         <Button onClick={onClose} type="button" variant="ghost">
           {t("common.cancel")}
         </Button>
-        <form.Subscribe selector={(s) => s.isSubmitting}>
-          {(isSubmitting) => (
-            <Button loading={isSubmitting} type="submit">
-              {t("common.save")}
-            </Button>
-          )}
-        </form.Subscribe>
+        <Button loading={flight.pending} type="submit">
+          {t("common.save")}
+        </Button>
       </div>
     </Form>
   );

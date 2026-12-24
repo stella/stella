@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -53,6 +53,7 @@ export const RunLauncher = ({
   onStarted,
 }: RunLauncherProps) => {
   const t = useTranslations();
+  const documentFilterId = useId();
   const format = useFormatter();
   const queryClient = useQueryClient();
   const canRun = usePermissions({ flow: ["run"] });
@@ -213,8 +214,11 @@ export const RunLauncher = ({
       </div>
 
       <div className="grid gap-1.5">
-        <Label>{t("flows.runs.inputDocuments")}</Label>
+        <Label htmlFor={documentFilterId}>
+          {t("flows.runs.inputDocuments")}
+        </Label>
         <Input
+          id={documentFilterId}
           onChange={(e) => setEntityFilter(e.target.value)}
           placeholder={t("common.search")}
           value={entityFilter}

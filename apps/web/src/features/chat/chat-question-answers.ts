@@ -15,6 +15,9 @@ import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 export type ChatAnswerDelivery =
   "sent" | "not_sent" | "partial_not_taken" | "closed" | "unknown";
 
+/** Any other end than the server taking the answer. */
+export type UntakenAnswerDelivery = Exclude<ChatAnswerDelivery, "sent">;
+
 /**
  * What an answer says, as its card shows it, whether the card or a message
  * gave it:
@@ -127,7 +130,7 @@ export const createQuestionAnswers = ({
    */
   const untaken = (
     questionId: string,
-    delivery: Exclude<ChatAnswerDelivery, "sent">,
+    delivery: UntakenAnswerDelivery,
   ): ChatAnswerDelivery => (unconfirmed.has(questionId) ? "unknown" : delivery);
 
   return {

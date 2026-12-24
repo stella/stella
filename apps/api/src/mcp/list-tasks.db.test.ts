@@ -8,19 +8,26 @@ import {
 } from "bun:test";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { entities, taskAssignees } from "@/api/db/schema";
+import { entities, entityLinks, taskAssignees } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
   createMembershipScopedDb,
 } from "@/api/db/scoped";
-import { createSafeId } from "@/api/lib/branded-types";
+import listEntityLinks from "@/api/handlers/tasks/entity-links/list";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { TASK_ASSIGNEE_FILTER } from "@/api/lib/tasks/assigned";
 import { loadAccessibleMcpWorkspaces } from "@/api/mcp/context";
 import { MATTER_TOOL_SET } from "@/api/mcp/matter-tools";
 import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import {
   mcpToolHandler,
   type McpToolSetInput,
@@ -143,7 +150,11 @@ const createContext = async ({
   });
 };
 
-type ListedTask = { id: string; matterId: string };
+type ListedTask = {
+  id: string;
+  matterId: string;
+  detail?: { links: unknown[]; linksTotal: number } | undefined;
+};
 type ListedPage = { tasks: ListedTask[]; nextCursor: string | null };
 
 const listTasks = async (
@@ -288,5 +299,120 @@ describe("list_tasks with matter_id", () => {
       status: "error",
       error: { code: "not_found" },
     });
+  });
+});
+
+describe("a task with more links than one read lists", () => {
+  const linkedTask = createSafeId<"entity">();
+  const OUTGOING = LIMITS.taskEntityLinksPerDirectionMax + 3;
+  const INCOMING = 2;
+
+  beforeAll(async () => {
+    const others = Array.from({ length: OUTGOING + INCOMING }, (_, index) => ({
+      id: createSafeId<"entity">(),
+      workspaceId: ids.wsA1,
+      kind: "document" as const,
+      name: `Linked document ${String(index)}`,
+    }));
+    await testDb.insert(entities).values([
+      {
+        id: linkedTask,
+        workspaceId: ids.wsA1,
+        kind: "task",
+        name: "Linked task",
+      },
+      ...others,
+    ]);
+    await testDb.insert(entityLinks).values(
+      others.map(({ id }, index) => ({
+        id: createSafeId<"entityLink">(),
+        workspaceId: ids.wsA1,
+        ...(index < OUTGOING
+          ? { sourceEntityId: linkedTask, targetEntityId: id }
+          : { sourceEntityId: id, targetEntityId: linkedTask }),
+      })),
+    );
+  });
+
+  test("list_tasks says how many links there are", async () => {
+    const context = await createContext({
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      memberRole: "member",
+    });
+    const page = await listTasks(context, {
+      ids: [linkedTask],
+      detail: "full",
+    });
+    const detail = page.tasks.at(0)?.detail;
+    expect(detail?.links).toHaveLength(
+      LIMITS.taskEntityLinksPerDirectionMax + INCOMING,
+    );
+    expect(detail?.linksTotal).toBe(OUTGOING + INCOMING);
+  });
+
+  test("links removed before the count never bring the total below the list", async () => {
+    const context = await createContext({
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      memberRole: "member",
+    });
+    const { scopedDb } = context;
+    const afterRemoval: typeof scopedDb = async (fn) =>
+      await scopedDb(
+        async (tx) =>
+          await fn(
+            new Proxy(tx, {
+              get: (target, property): unknown =>
+                property === "$count"
+                  ? async () => await Promise.resolve(0)
+                  : Reflect.get(target, property, target),
+            }),
+          ),
+      );
+    const page = await listTasks(
+      { ...context, scopedDb: afterRemoval },
+      { ids: [linkedTask], detail: "full" },
+    );
+    const detail = page.tasks.at(0)?.detail;
+    const listed = LIMITS.taskEntityLinksPerDirectionMax + INCOMING;
+    expect(detail?.links).toHaveLength(listed);
+    expect(detail?.linksTotal).toBe(listed + 1);
+  });
+
+  test("the links endpoint pages through all of them, each once", async () => {
+    const seen: string[] = [];
+    let cursor: SafeId<"entityLink"> | undefined;
+    do {
+      const page = await listEntityLinks.handler(
+        createTestHandlerContext<Parameters<typeof listEntityLinks.handler>[0]>(
+          {
+            audit: NO_AUDIT,
+            safeDb: createMembershipSafeDb(testDb, {
+              organizationId: ids.orgA,
+              serverValidatedWorkspaceIds: [],
+              userId: ids.userA1,
+            }),
+            scopedDb: NO_DB,
+            workspaceId: ids.wsA1,
+            session: { activeOrganizationId: ids.orgA },
+            user: { id: ids.userA1 },
+            params: { workspaceId: ids.wsA1, taskId: linkedTask },
+            query: cursor === undefined ? {} : { cursor },
+          },
+        ),
+      );
+      if (!("items" in page)) {
+        throw new Error(`The links were not listed: ${JSON.stringify(page)}`);
+      }
+      seen.push(...page.items.map(({ id }) => id));
+      cursor =
+        page.nextCursor === null
+          ? undefined
+          : toSafeId<"entityLink">(page.nextCursor);
+    } while (cursor !== undefined);
+
+    expect(seen).toHaveLength(OUTGOING + INCOMING);
+    expect(new Set(seen).size).toBe(seen.length);
   });
 });

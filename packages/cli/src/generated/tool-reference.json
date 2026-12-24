@@ -387,7 +387,7 @@
   {
     "access": "read",
     "command": ["task", "list"],
-    "description": "List tasks. Pass matter_id to list one matter's tasks, or omit it to list tasks across every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \"full\" adds the task's fields, assignees, and linked entities.",
+    "description": "List tasks. Omit matter_id to cover every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \"full\" adds the task's fields, assignees, and linked entities.",
     "name": "list_tasks",
     "title": "List tasks"
   },
@@ -1978,6 +1978,13 @@
     "title": "library.editions.get"
   },
   {
+    "access": "write",
+    "command": ["capability", "library", "editions-readings-create"],
+    "description": "Read the stored files of a library edition again into a new revision. The text people read stays until the new one is ready, and stays for good when the reading fails. What was entered about the book is not changed.",
+    "name": "capability:library.editions.readings.create",
+    "title": "library.editions.readings.create"
+  },
+  {
     "access": "read",
     "command": ["capability", "library", "editions-search"],
     "description": "Server-side full-text search across all section shards of an edition's active revision.",
@@ -2008,7 +2015,7 @@
   {
     "access": "read",
     "command": ["capability", "library", "get"],
-    "description": "Read one internal library work with all editions, revisions, and durable ingestion job status.",
+    "description": "Read one internal library work with its editions, revisions, and durable ingestion job status. editionsTruncated says that more exist than are listed.",
     "name": "capability:library.get",
     "title": "library.get"
   },
@@ -3665,7 +3672,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "comments-list"],
-    "description": "List the comments anchored to an agent skill, oldest first, across its revisions and proposals. Each carries the character range and the quoted text it was written against, and whether it has been resolved.",
+    "description": "List the comments anchored to an agent skill, oldest first, across its revisions and proposals. Each carries the character range and the quoted text it was written against, and whether it has been resolved. Pass nextCursor back as cursor for the next page.",
     "name": "capability:skills.comments.list",
     "title": "skills.comments.list"
   },
@@ -4040,7 +4047,7 @@
   {
     "access": "read",
     "command": ["capability", "tasks", "entity-links-list"],
-    "description": "List every link one task has, in both directions, each with the entity at the other end and its kind. Change them with tasks.entity-links.create and tasks.entity-links.delete.",
+    "description": "List the links one task has, in both directions, each with the entity at the other end and its kind. Change them with tasks.entity-links.create and tasks.entity-links.delete. Pass nextCursor back as cursor for the next page.",
     "name": "capability:tasks.entity-links.list",
     "title": "tasks.entity-links.list"
   },

@@ -839,8 +839,14 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-hand-rolled-setup-choice.fixture.tsx", [
     "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice",
   ]),
+  fixtureRuleOverride("detached-work-durable-source.fixture.ts", [
+    "detached-work-durable-source/detached-work-durable-source",
+  ]),
   fixtureRuleOverride("no-hand-drawn-voice.fixture.tsx", [
     "no-hand-drawn-voice/no-hand-drawn-voice",
+  ]),
+  fixtureRuleOverride("form-control-name.fixture.tsx", [
+    "form-control-name/form-control-name",
   ]),
   fixtureRuleOverride("no-coloured-gradient.fixture.tsx", [
     "no-coloured-gradient/no-coloured-gradient",
@@ -2640,7 +2646,9 @@ const config = {
     "./.oxlint-plugins/no-raw-reader-scroll.ts",
     "./.oxlint-plugins/no-sm-breakpoint-in-desktop.ts",
     "./.oxlint-plugins/no-hand-rolled-setup-choice.ts",
+    "./.oxlint-plugins/detached-work-durable-source.ts",
     "./.oxlint-plugins/no-hand-drawn-voice.ts",
+    "./.oxlint-plugins/form-control-name.ts",
     "./.oxlint-plugins/no-coloured-gradient.ts",
     "./.oxlint-plugins/dialog-footer-owns-actions.ts",
     "./.oxlint-plugins/field-parts-inside-field.ts",
@@ -5383,6 +5391,14 @@ const config = {
       },
     },
     {
+      // Work a request handler detaches names what makes up for its loss.
+      files: ["apps/api/src/handlers/**/*.ts"],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "detached-work-durable-source/detached-work-durable-source": "error",
+      },
+    },
+    {
       // `FlutedGlass` is the one coloured backdrop on every surface. Colour
       // pickers draw the spectrum they pick from.
       files: [
@@ -5682,6 +5698,12 @@ const config = {
       ],
       rules: {
         "require-dir-on-rendered-name/require-dir-on-rendered-name": "error",
+      },
+    },
+    {
+      files: productUiComponentFiles,
+      rules: {
+        "form-control-name/form-control-name": "error",
       },
     },
     {

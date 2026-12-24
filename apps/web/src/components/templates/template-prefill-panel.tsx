@@ -213,6 +213,7 @@ export const TemplatePrefillPanel = ({
           {/* Paste text */}
           {pasteOpen ? (
             <Textarea
+              aria-label={t("chat.pastedText.title")}
               className="min-h-24"
               onChange={(e) => setPastedText(e.target.value)}
               placeholder={t("templates.prefillPasteTextPlaceholder")}
