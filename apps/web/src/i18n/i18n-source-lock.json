@@ -1134,7 +1134,6 @@
   "billing.suggestions.actionCount": "{count, plural, one {# action} other {# actions}}",
   "billing.suggestions.activeVsLogged": "{active} active · {logged} logged",
   "billing.suggestions.alreadyCovered": "Already covered by logged time",
-  "billing.suggestions.chatEvidence": "{count, plural, one {# message} other {# messages}} in “{title}”",
   "billing.suggestions.engagedTime": "{duration} engaged",
   "billing.suggestions.keyboardHint": "Enter accepts, E edits before accepting, Delete dismisses",
   "billing.suggestions.privacyNote": "Only you can see these. Nothing is recorded until you accept it.",

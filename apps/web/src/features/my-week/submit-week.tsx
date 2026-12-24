@@ -175,6 +175,7 @@ export const SubmitWeekActions = ({
           )
         }
         size="sm"
+        variant="outline"
       >
         {t("timesheets.week.submitWeek")}
       </Button>

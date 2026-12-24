@@ -53,10 +53,13 @@ const TimeEntryRowSkeleton = () => (
 );
 
 export const MyWeekDayShell = ({
+  action,
   dateLabel,
   duration,
   children,
 }: {
+  /** Adds an entry to this day. */
+  action: ReactNode;
   dateLabel: ReactNode;
   duration: ReactNode;
   children: ReactNode;
@@ -65,11 +68,16 @@ export const MyWeekDayShell = ({
     aria-labelledby="my-week-day-title"
     className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4"
   >
-    <div className="flex items-baseline justify-between gap-3">
-      <h2 className="text-sm font-medium" id="my-week-day-title">
-        {dateLabel}
-      </h2>
-      <span className="text-sm font-medium tabular-nums">{duration}</span>
+    <div className="flex min-h-8 items-center gap-3">
+      <div className="me-auto flex min-w-0 flex-wrap items-baseline gap-x-3">
+        <h2 className="text-base font-medium" id="my-week-day-title">
+          {dateLabel}
+        </h2>
+        <span className="text-muted-foreground text-sm whitespace-nowrap tabular-nums">
+          {duration}
+        </span>
+      </div>
+      {action}
     </div>
     {children}
   </section>
@@ -87,14 +95,29 @@ export const MyWeekEntryList = ({
   <ul
     aria-busy={busy}
     aria-label={label}
-    className="divide-y rounded-lg border"
+    className="divide-y rounded-xl border"
   >
     {children}
   </ul>
 );
 
-export const MyWeekDaySkeleton = ({ date }: { date?: string | undefined }) => (
+export const MyWeekEntriesSkeleton = () => (
+  <MyWeekEntryList busy>
+    <TimeEntryRowSkeleton />
+    <TimeEntryRowSkeleton />
+    <TimeEntryRowSkeleton />
+  </MyWeekEntryList>
+);
+
+export const MyWeekDaySkeleton = ({
+  action,
+  date,
+}: {
+  action: ReactNode;
+  date?: string | undefined;
+}) => (
   <MyWeekDayShell
+    action={action}
     dateLabel={
       date === undefined ? (
         <FaceLabelPending className="w-32" />
@@ -104,11 +127,7 @@ export const MyWeekDaySkeleton = ({ date }: { date?: string | undefined }) => (
     }
     duration={<FaceLabelPending className="w-10" />}
   >
-    <MyWeekEntryList busy>
-      <TimeEntryRowSkeleton />
-      <TimeEntryRowSkeleton />
-      <TimeEntryRowSkeleton />
-    </MyWeekEntryList>
+    <MyWeekEntriesSkeleton />
   </MyWeekDayShell>
 );
 

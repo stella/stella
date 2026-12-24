@@ -7,10 +7,13 @@ import { useTranslations } from "use-intl";
 
 import type { TimeSubmitRefusal } from "@stll/api-contract/time-entries";
 import { Button } from "@stll/ui/button";
+import { FaceLabelPending } from "@stll/ui/control-face";
 import { Dialog, DialogPanel, DialogPopup, DialogTitle } from "@stll/ui/dialog";
+import { PlusIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { plainDateEpoch } from "@/components/billing/format-plain-date";
 import {
   ManualTimeEntryForm,
   type ManualTimeEntryValues,
@@ -25,7 +28,11 @@ import {
 } from "@/components/workspaces/matter-combobox";
 import { MoveEntryField } from "@/features/my-week/move-entry-field";
 import { type MyTimeEntry, MyWeekDay } from "@/features/my-week/my-week-day";
-import { MyWeekDaySkeleton } from "@/features/my-week/my-week-day.pending";
+import {
+  MY_WEEK_LONG_DAY,
+  MyWeekDayShell,
+  MyWeekEntriesSkeleton,
+} from "@/features/my-week/my-week-day.pending";
 import { MyWeekHeader } from "@/features/my-week/my-week-header";
 import {
   pendingCountByDay,
@@ -43,9 +50,11 @@ import {
 import { WeekStrip } from "@/features/my-week/week-strip";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
+import { formatMinutes } from "@/lib/workspaces/format-duration";
 import { myTimeEntriesInfiniteOptions } from "@/lib/workspaces/queries/my-time-entries";
 import { myTimeSuggestionsOptions } from "@/lib/workspaces/queries/my-time-suggestions";
 import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
@@ -206,25 +215,6 @@ const useWeekData = ({
   };
 };
 
-type WeekSubmitDisabledReasonOptions = {
-  ready: boolean;
-  failed: boolean;
-  t: (key: "timesheets.week.noDraftEntries") => string;
-  tCommon: (key: "loadFailed" | "loading") => string;
-};
-
-const weekSubmitDisabledReason = ({
-  ready,
-  failed,
-  t,
-  tCommon,
-}: WeekSubmitDisabledReasonOptions) => {
-  if (ready) {
-    return t("timesheets.week.noDraftEntries");
-  }
-  return failed ? tCommon("loadFailed") : tCommon("loading");
-};
-
 const TeamTimeReportLink = () => {
   const canReadTime = usePermissions({ timeEntry: ["read"] });
   const t = useTranslations("billing.timeReport");
@@ -234,17 +224,6 @@ const TeamTimeReportLink = () => {
     </Button>
   ) : null;
 };
-
-type TeamTimeLinksProps = Pick<MyWeekProps, "organizationId" | "userId">;
-
-const TeamTimeLinks = ({ organizationId, userId }: TeamTimeLinksProps) => (
-  <>
-    <TeamTimeReportLink />
-    {/* Members approve what is assigned to them, so the link follows the
-        queue, not the role; it shows nothing while none waits. */}
-    <PendingApprovalsLink organizationId={organizationId} userId={userId} />
-  </>
-);
 
 type LogTimeButtonProps = {
   /** Why time cannot be logged on the day; null when it can. */
@@ -261,8 +240,38 @@ const LogTimeButton = ({ refusal, onClick }: LogTimeButtonProps) => {
       onClick={onClick}
       size="sm"
     >
+      <PlusIcon />
       {tCommon("logTime")}
     </Button>
+  );
+};
+
+type LoadMoreEntriesProps = {
+  entriesQuery: ReturnType<typeof useWeekData>["entriesQuery"];
+};
+
+const LoadMoreEntries = ({ entriesQuery }: LoadMoreEntriesProps) => {
+  const t = useTranslations();
+  const loadMore = async () => {
+    const page = await entriesQuery.fetchNextPage();
+    // Loaded entries stay; the failure is said, and the button stays to
+    // retry.
+    if (page.isFetchNextPageError) {
+      notifyUserError(page.error, t("errors.actionFailed"));
+    }
+  };
+  return (
+    <div className="flex justify-center pb-4">
+      <Button
+        disabled={entriesQuery.isFetchingNextPage}
+        disabledReason={t("common.loading")}
+        onClick={() => detached(loadMore(), "my-week.next-page")}
+        size="sm"
+        variant="outline"
+      >
+        {t("common.loadMore")}
+      </Button>
+    </div>
   );
 };
 
@@ -278,7 +287,7 @@ export const MyWeek = ({
   const t = useTranslations();
   const tCommon = useTranslations("common");
   const tBilling = useTranslations("billing");
-  const tErrors = useTranslations("errors");
+  const format = useFormatter();
   const {
     canSubmitWeek,
     entries,
@@ -311,13 +320,10 @@ export const MyWeek = ({
     ReadonlyMap<string, TimeSubmitRefusal>
   >(() => new Map());
 
+  /** First day of the week whose submission was started here. */
+  const [submittedWeek, setSubmittedWeek] = useState<string | null>(null);
+
   const matterId = dialogMatterId(dialog);
-  const submitDisabledReason = weekSubmitDisabledReason({
-    ready,
-    failed,
-    t,
-    tCommon,
-  });
   const refusalNotes = new Map(
     [...refusals].map(([id, reason]) => [id, t(SUBMIT_REFUSAL_KEYS[reason])]),
   );
@@ -365,28 +371,48 @@ export const MyWeek = ({
       return Result.ok(undefined);
     });
 
+  const logTime = canDecide && (
+    <LogTimeButton onClick={openCreate} refusal={logTimeRefusal} />
+  );
+
+  const loadedDuration =
+    loggedMinutes === 0 ? null : formatMinutes(loggedMinutes);
+  const dayDuration = ready
+    ? loadedDuration
+    : !failed && <FaceLabelPending className="w-10" />;
+
   return (
     <>
       <MyWeekHeader
         actions={
           <>
-            {canDecide && (
-              <LogTimeButton onClick={openCreate} refusal={logTimeRefusal} />
-            )}
-            <TeamTimeLinks organizationId={organizationId} userId={userId} />
-            <SubmitWeekActions
-              canApproveOwn={canApprove}
-              canSubmit={ready && canSubmitWeek}
-              disabledReason={submitDisabledReason}
-              onRefusals={setRefusals}
-              submit={actions.submitWeek}
-              submitting={actions.submitting}
-              week={week}
+            {/* Members approve what is assigned to them, so the link follows
+                the queue, not the role; it shows nothing while none waits. */}
+            <PendingApprovalsLink
+              organizationId={organizationId}
+              userId={userId}
             />
+            {/* A week without a draft offers nothing to submit; one just
+                submitted keeps the button, and the focus on it. */}
+            {ready && (canSubmitWeek || submittedWeek === week.start) && (
+              <SubmitWeekActions
+                canApproveOwn={canApprove}
+                canSubmit={canSubmitWeek}
+                disabledReason={t("timesheets.week.noDraftEntries")}
+                onRefusals={setRefusals}
+                submit={async (request) => {
+                  setSubmittedWeek(week.start);
+                  return await actions.submitWeek(request);
+                }}
+                submitting={actions.submitting}
+                week={week}
+              />
+            )}
           </>
         }
         date={date}
         timezoneId={timezoneId}
+        link={<TeamTimeReportLink />}
         onSelectDate={onSelectDate}
         onToday={onToday}
         totals={totals}
@@ -400,81 +426,71 @@ export const MyWeek = ({
       />
       <ScrollArea className="min-h-0 flex-1">
         {feedback !== null && (
-          <div className="mx-auto w-full max-w-4xl p-4">{feedback}</div>
+          <div className="mx-auto flex w-full max-w-4xl flex-col items-start gap-3 p-4">
+            {feedback}
+          </div>
         )}
-        {ready ? (
-          <MyWeekDay
-            busyFingerprints={actions.busyFingerprints}
-            canDecide={canDecide}
-            canEdit={canEdit}
-            notes={refusalNotes}
-            date={date}
-            entries={entries}
-            entriesComplete={entriesComplete}
-            loggedMinutes={loggedMinutes}
-            logTimeRefusal={logTimeRefusal}
-            onAccept={(matter, suggestion, narrative) =>
-              detached(
-                actions.fromRow(
-                  actions.accept(
-                    { matter, date, suggestion },
-                    {
-                      durationMinutes: suggestion.durationMinutes,
-                      narrative,
-                      narrativeLanguage: null,
-                      billable: suggestion.billableByDefault,
-                    },
-                  ),
-                ),
-                "my-week.accept-suggestion",
-              )
-            }
-            onDismiss={(matter, suggestion) =>
-              detached(
-                actions.fromRow(actions.dismiss({ matter, date, suggestion })),
-                "my-week.dismiss-suggestion",
-              )
-            }
-            onEdit={(matter, suggestion, narrative) =>
-              setDialog({
-                type: "accept",
-                target: { matter, date, suggestion },
-                narrative,
-              })
-            }
-            onCreate={openCreate}
-            onEditEntry={(entry) =>
-              setDialog({ type: "edit", entry, matter: movableMatterOf(entry) })
-            }
-            suggestions={suggestions}
-          />
-        ) : (
-          !failed && <MyWeekDaySkeleton date={date} />
-        )}
-        {entriesQuery.hasNextPage && (
-          <div className="flex justify-center pb-4">
-            <Button
-              disabled={entriesQuery.isFetchingNextPage}
-              disabledReason={t("common.loading")}
-              onClick={() =>
+        {/* The day's title row is one element while its entries load and
+            after, so a press on its action is never lost to a swap. */}
+        <MyWeekDayShell
+          action={logTime}
+          dateLabel={format.dateTime(plainDateEpoch(date), MY_WEEK_LONG_DAY)}
+          duration={dayDuration}
+        >
+          {ready && (
+            <MyWeekDay
+              busyFingerprints={actions.busyFingerprints}
+              canDecide={canDecide}
+              canEdit={canEdit}
+              notes={refusalNotes}
+              entries={entries}
+              entriesComplete={entriesComplete}
+              logTimeRefusal={logTimeRefusal}
+              onAccept={(matter, suggestion, narrative) =>
                 detached(
-                  (async () => {
-                    const page = await entriesQuery.fetchNextPage();
-                    // Loaded entries stay; the failure is said, and the
-                    // button stays to retry.
-                    if (page.isFetchNextPageError) {
-                      notifyUserError(page.error, tErrors("actionFailed"));
-                    }
-                  })(),
-                  "my-week.next-page",
+                  actions.fromRow(
+                    actions.accept(
+                      { matter, date, suggestion },
+                      {
+                        durationMinutes: suggestion.durationMinutes,
+                        narrative,
+                        narrativeLanguage: null,
+                        billable: suggestion.billableByDefault,
+                      },
+                    ),
+                  ),
+                  "my-week.accept-suggestion",
                 )
               }
-              size="sm"
-              variant="outline"
-            >
-              {tCommon("loadMore")}
-            </Button>
-          </div>
+              onDismiss={(matter, suggestion) =>
+                detached(
+                  actions.fromRow(
+                    actions.dismiss({ matter, date, suggestion }),
+                  ),
+                  "my-week.dismiss-suggestion",
+                )
+              }
+              onEdit={(matter, suggestion, narrative) =>
+                setDialog({
+                  type: "accept",
+                  target: { matter, date, suggestion },
+                  narrative,
+                })
+              }
+              onEditEntry={(entry) =>
+                setDialog({
+                  type: "edit",
+                  entry,
+                  matter: movableMatterOf(entry),
+                })
+              }
+              suggestions={suggestions}
+            />
+          )}
+          {!ready && !failed && <MyWeekEntriesSkeleton />}
+        </MyWeekDayShell>
+        {entriesQuery.hasNextPage && (
+          <LoadMoreEntries entriesQuery={entriesQuery} />
         )}
       </ScrollArea>
       <Dialog
