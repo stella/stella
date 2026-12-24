@@ -83,4 +83,4 @@ export const createRunParagraphs = () => {
 export const inParagraphs = (
   paragraphs: ReturnType<typeof createRunParagraphs>,
   chunks: readonly PublicStreamChunk[],
-) => chunks.flatMap((chunk) => paragraphs(chunk) ?? []);
+) => chunks.map((chunk) => paragraphs(chunk)).filter((chunk) => chunk !== null);
