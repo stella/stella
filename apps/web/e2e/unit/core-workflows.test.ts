@@ -121,6 +121,20 @@ test("a filed email counts only when it came from the uploaded file", () => {
     ).toBe(accepted);
   }
   expect(list.accepts({ value: { items: [] }, query, targets })).toBe(false);
+  // A matter that only gave out its address accepts a delivered message alone.
+  for (const [sourceEntityId, accepted] of [
+    [null, true],
+    ["uploaded", false],
+  ] as const) {
+    const record = { sourceEntityId };
+    const read = { query, targets: new Map([["workspaceId", "matter"]]) };
+    expect(list.accepts({ value: { items: [record] }, ...read })).toBe(
+      accepted,
+    );
+    expect(correspondence.accepts({ value: { record }, ...read })).toBe(
+      accepted,
+    );
+  }
 });
 
 test("a journey names the evidence its own run did not show", () => {
