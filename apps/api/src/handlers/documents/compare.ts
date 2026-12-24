@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
@@ -11,6 +12,7 @@ import type {
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import type { FieldContent } from "@/api/db/schema-validators";
+import type { Transaction } from "@/api/db/types";
 import { documentVersionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -44,7 +46,6 @@ import {
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { readFileHandler } from "@/api/lib/files/read-file";
-import { LIMITS } from "@/api/lib/limits";
 import { buildDocumentUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
@@ -68,6 +69,8 @@ const DOCUMENT_COMPARE_DEADLINE_MS = 550_000;
 
 export type TrackedChangeDisposition =
   (typeof TRACKED_CHANGE_DISPOSITIONS)[number];
+
+const COMPARISON_SOURCE_KIND = "comparison";
 
 const COMPARE_MODES = ["strict", "best-effort"] as const;
 export type CompareMode = (typeof COMPARE_MODES)[number];
@@ -494,7 +497,7 @@ const comparisonSource = ({
   baseTrackedChanges: TrackedChangeDisposition;
   targetTrackedChanges: TrackedChangeDisposition;
 }): Extract<DocumentSource, { kind: "comparison" }> => ({
-  kind: "comparison",
+  kind: COMPARISON_SOURCE_KIND,
   baseVersionId: pair.base.id,
   targetVersionId: pair.target.id,
   mode,
@@ -502,6 +505,44 @@ const comparisonSource = ({
   baseTrackedChanges,
   targetTrackedChanges,
 });
+
+type ReadVersionBeforeOptions = {
+  documentId: SafeId<"entity">;
+  workspaceId: SafeId<"workspace">;
+  versionNumber: number;
+  filePropertyId: SafeId<"property">;
+};
+
+/** The newest version below `versionNumber` that is not a stored comparison. */
+export const readVersionBefore = async (
+  tx: Transaction,
+  {
+    documentId,
+    workspaceId,
+    versionNumber,
+    filePropertyId,
+  }: ReadVersionBeforeOptions,
+) =>
+  await tx.query.entityVersions.findFirst({
+    where: {
+      entityId: { eq: documentId },
+      workspaceId: { eq: workspaceId },
+      deletedAt: { isNull: true },
+      versionNumber: { lt: versionNumber },
+      RAW: (table) =>
+        sql`${table.source}->>'kind' IS DISTINCT FROM ${COMPARISON_SOURCE_KIND}`,
+    },
+    columns: { createdAt: true, id: true, versionNumber: true },
+    orderBy: { versionNumber: "desc", id: "desc" },
+    with: {
+      fields: {
+        where: { propertyId: { eq: filePropertyId } },
+        columns: { content: true, id: true, propertyId: true },
+        orderBy: { id: "asc" },
+        limit: 1,
+      },
+    },
+  });
 
 /**
  * The comparison itself, reachable without an HTTP context: the REST endpoint
@@ -597,33 +638,11 @@ export const createDocumentCompareGenerator = (
           if (!target) {
             return { type: "target-not-found" as const };
           }
-          const predecessors = await tx.query.entityVersions.findMany({
-            where: {
-              entityId: { eq: documentId },
-              workspaceId: { eq: workspaceId },
-              deletedAt: { isNull: true },
-              versionNumber: { lt: target.versionNumber },
-            },
-            columns: { id: true, source: true },
-            orderBy: { versionNumber: "desc", id: "desc" },
-            limit: LIMITS.versionsPerEntity,
-          });
-          const predecessor = predecessors.find(
-            (version) => version.source?.kind !== "comparison",
-          );
-          if (!predecessor) {
-            return { type: "previous-not-found" as const };
-          }
-          const base = await tx.query.entityVersions.findFirst({
-            where: {
-              id: { eq: predecessor.id },
-              entityId: { eq: documentId },
-              workspaceId: { eq: workspaceId },
-              deletedAt: { isNull: true },
-            },
-            columns: { createdAt: true, id: true, versionNumber: true },
-            orderBy: { versionNumber: "desc", id: "desc" },
-            with: requestedFieldRelation,
+          const base = await readVersionBefore(tx, {
+            documentId,
+            workspaceId,
+            versionNumber: target.versionNumber,
+            filePropertyId: body.filePropertyId,
           });
           if (!base) {
             return { type: "previous-not-found" as const };

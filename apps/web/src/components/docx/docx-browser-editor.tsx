@@ -955,6 +955,7 @@ const DocxLoadingToolbar = ({
 
 const DocxLoadingPriorityExtra = () => {
   const t = useTranslations("folio");
+  const tFileDetail = useTranslations("fileDetail");
 
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -973,6 +974,7 @@ const DocxLoadingPriorityExtra = () => {
       </Button>
       <StSelect value="all-markup" onValueChange={noop}>
         <StSelectTrigger
+          aria-label={tFileDetail("redlinePreview")}
           size="sm"
           className="h-8 min-h-0 w-[132px] min-w-0 shrink-0 border-transparent bg-transparent text-xs text-[var(--doc-text-muted)] shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)]"
         >

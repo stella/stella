@@ -142,6 +142,10 @@ import {
 } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
 import { REAP_OWNERLESS_CHAT_TURNS_TASK } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import {
+  SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK,
+  sweepContactExtractionUploads,
+} from "@/api/lib/scheduler/tasks/contact-extraction-upload-sweep";
+import {
   PRUNE_CORPUS_CHANGE_LOG_TASK,
   pruneCorpusChangeLogTask,
 } from "@/api/lib/scheduler/tasks/corpus-change-log-prune";
@@ -424,6 +428,7 @@ const SCHEDULER_TASKS = {
   [REFRESH_LEGISLATION_FACETS_TASK]: refreshLegislationFacetsTask,
   [REFRESH_STATUTE_SITEMAP_SHARDS_TASK]: refreshStatuteSitemapShardsTask,
   [RECONCILE_BUFFER_INTENTS_TASK]: reconcileBufferIntents,
+  [SWEEP_CONTACT_EXTRACTION_UPLOADS_TASK]: sweepContactExtractionUploads,
   [SWEEP_FILE_COMPARISON_UPLOADS_TASK]: sweepFileComparisonUploads,
   [REPAIR_CHAT_SEARCH_INDEX_TASK]: repairChatSearchIndex,
   [REPAIR_SEARCH_PROJECTIONS_TASK]: repairSearchProjections,

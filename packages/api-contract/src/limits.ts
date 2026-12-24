@@ -271,6 +271,9 @@ export const UPLOAD_FILE_MIN_BYTES = 1;
  */
 export { UPLOAD_DOCUMENT_MAX_BYTES };
 
+/** Connected services whose tools the AI gets, in the order they were connected. */
+export const MCP_GATEWAY_CONNECTORS_MAX = 20;
+
 /**
  * What a multipart request may carry besides its file: the boundaries, the
  * part headers and the scalar fields beside it.

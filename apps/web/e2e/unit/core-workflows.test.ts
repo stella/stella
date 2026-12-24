@@ -78,11 +78,11 @@ test("no area replaces a name, a tag or a request that another area registers", 
     );
   }
   // The browser may ask for what the test also reads for itself.
-  const requests = registered.flatMap(({ writes, reads }) =>
-    [...Object.values(writes), ...Object.values(reads)].map(({ pattern }) =>
-      pattern.source.replaceAll(/\?<\w+>/gu, ""),
-    ),
-  );
+  const requestsOf = (kinds: { pattern: RegExp }[]) =>
+    kinds.map(({ pattern }) => pattern.source.replaceAll(/\?<\w+>/gu, ""));
+  const allWrites = registered.flatMap(({ writes }) => Object.values(writes));
+  const allReads = registered.flatMap((area) => Object.values(area.reads));
+  const allAsks = registered.flatMap((area) => Object.values(area.asks));
   const tags = registered.flatMap((area) => Object.values(area.tags));
   expect(tags.toSorted()).toEqual(Object.values(CORE_WORKFLOW).toSorted());
   for (const names of [
@@ -93,13 +93,34 @@ test("no area replaces a name, a tag or a request that another area registers", 
       ...Object.keys(reads),
     ]),
     tags,
-    requests,
+    requestsOf([...allWrites, ...allReads]),
+    requestsOf([...allWrites, ...allAsks]),
   ]) {
     expect(names.length).toBeGreaterThan(0);
     expect(
       names.filter((name, index) => names.indexOf(name) !== index),
     ).toEqual([]);
   }
+});
+
+test("a filed email counts only when it came from the uploaded file", () => {
+  const targets = new Map([["entityId", "one"]]);
+  const query = new URLSearchParams();
+  const { correspondence, "correspondence-list": list } = emailArea.reads;
+  for (const [sourceEntityId, accepted] of [
+    ["one", true],
+    ["two", false],
+    [null, false],
+  ] as const) {
+    const message = { sourceEntityId };
+    expect(list.accepts({ value: { items: [message] }, query, targets })).toBe(
+      accepted,
+    );
+    expect(
+      correspondence.accepts({ value: { record: message }, query, targets }),
+    ).toBe(accepted);
+  }
+  expect(list.accepts({ value: { items: [] }, query, targets })).toBe(false);
 });
 
 test("a journey names the evidence its own run did not show", () => {
@@ -676,6 +697,259 @@ test.each([
   },
 );
 
+test("a refused or unrelated time entry cannot count as submitted or approved", async () => {
+  const tag = CORE_WORKFLOW.timeApproval;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const write = (method: string, path: string, reply: unknown) =>
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve(reply),
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1/time-entries/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (id: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/time-entries/m/${id}` },
+      value: undefined,
+    }));
+  const seen = () =>
+    annotations
+      .filter(({ type }) => type === EVIDENCE_ANNOTATION)
+      .map(({ description }) => description);
+  try {
+    write("PUT", "m", { id: "one" });
+    await read("two");
+    await read("one");
+    expect(seen()).toEqual(["log-time", "time-entry"]);
+    for (const [path, status] of [
+      ["me/submissions", "submitted"],
+      ["approve", "approved"],
+    ] as const) {
+      const before = seen();
+      write("POST", path, { results: [{ id: "one", status: "refused" }] });
+      write("POST", path, { results: [{ id: "two", status }] });
+      write("POST", path, { message: "Unexpected reply" });
+      await read("two");
+      expect(seen()).toEqual(before);
+      write("POST", path, { results: [{ id: "one", status }] });
+      if (path === "approve") {
+        workflow.navigation({ ok, url: () => "http://localhost/time" });
+      }
+      await read("one");
+    }
+  } finally {
+    await workflow.stop();
+  }
+  expect(seen()).toEqual([...REQUIRED_EVIDENCE[tag]]);
+});
+
+test("another invoice cannot stand for the created one", async () => {
+  const tag = CORE_WORKFLOW.invoiceIssue;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/invoices/${path}` },
+      value: undefined,
+    }));
+  try {
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve({ id: "one" }),
+      request: () => ({
+        method: () => "PUT",
+        url: () => "http://localhost/v1/invoices/m",
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+    for (const other of ["m/two", "other/one"]) {
+      await read(other);
+    }
+    await read("m/one");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
+    await read("m/two");
+    await read("m/one");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("another invoice cannot stand for the paid one", async () => {
+  const tag = CORE_WORKFLOW.invoicePayment;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const post = (path: string) =>
+    workflow.response({
+      ok,
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/invoices/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/invoices/${path}` },
+      value: undefined,
+    }));
+  try {
+    post("m/one/payments");
+    await read("m/two");
+    await read("m/one");
+    post("m/two/payments/p/void");
+    post("m/one/payments/p/void");
+    await read("m/one");
+    post("m/two/payments");
+    post("m/one/payments");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
+    await read("other/one");
+    await read("m/one");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("the corrected original cannot stand for its replacement", async () => {
+  const tag = CORE_WORKFLOW.invoiceCorrection;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const post = (path: string, reply: unknown) =>
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve(reply),
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/invoices/m/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (id: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/invoices/m/${id}` },
+      value: undefined,
+    }));
+  const reload = () =>
+    workflow.navigation({ ok, url: () => "http://localhost/invoices" });
+  try {
+    post("original/corrections", {
+      creditNoteId: "credit",
+      replacementInvoiceId: "replacement",
+    });
+    reload();
+    await read("original");
+    await read("replacement");
+    post("credit/transition", { id: "credit" });
+    post("replacement/transition", { id: "replacement" });
+    reload();
+    await read("credit");
+    await read("replacement");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("another expense cannot stand for the recorded one", async () => {
+  const tag = CORE_WORKFLOW.expenseToInvoice;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const write = (method: "PUT" | "PATCH", path: string, id: string) =>
+    workflow.response({
+      ok,
+      json: async () => await Promise.resolve({ id }),
+      request: () => ({
+        method: () => method,
+        postDataJSON: () => ({ id }),
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (path: string, ...ids: string[]) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/${path}` },
+      value: { items: ids.map((id) => ({ id })) },
+    }));
+  try {
+    write("PUT", "expenses/m", "one");
+    await read("expenses/m", "two");
+    await read("expenses/m", "one");
+    write("PATCH", "expenses/m", "two");
+    write("PATCH", "expenses/m", "one");
+    await read("expenses/m");
+    await read("expenses/m", "one", "two");
+    write("PUT", "invoices/m", "invoice");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices" });
+    await read("invoices/m/invoice");
+    await read("expenses/other", "one");
+    await read("expenses/m", "one");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+test("another rate card cannot stand for the changed one", async () => {
+  const tag = CORE_WORKFLOW.rateApplies;
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const put = (path: string, status: "saved" | "refused") =>
+    workflow.response({
+      ok: () => status === "saved",
+      json: async () => await Promise.resolve({ id: "entry" }),
+      request: () => ({
+        method: () => "PUT",
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const ok = () => true;
+  const read = async (path: string) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/${path}` },
+      value: undefined,
+    }));
+  try {
+    put("rate-cards/one/entries", "refused");
+    put("rate-cards/one/entries", "saved");
+    await read("rate-cards/two/entries");
+    await read("rate-cards/one/entries");
+    put("time-entries/m", "saved");
+    workflow.navigation({ ok, url: () => "http://localhost/timesheets" });
+    await read("time-entries/m/other");
+    await read("time-entries/m/entry");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
 test("a successful PATCH without its target ID cannot prove a task rename", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -761,9 +1035,9 @@ test("upload evidence follows the finalized document through the tree, stored fi
   try {
     post("entity-create/tree");
     post("presign");
-    post("wrong/finalize", { type: "entity_version", entityId: "other" });
     post("empty/finalize");
     post("upload/finalize", { type: "entity_create", entityId: "saved" });
+    post("wrong/finalize", { type: "entity_version", entityId: "other" });
     await tree("other", "saved");
     await tree("m", "other");
     await tree("m", "saved");
@@ -786,6 +1060,36 @@ test("upload evidence follows the finalized document through the tree, stored fi
     "tree",
     "entity",
     "download",
+  ]);
+});
+
+test("a stored version and its name must belong to one document", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.compareVersion], annotations }) ??
+    panic("Missing observer");
+  const send = (method: string, path: string, reply: unknown) =>
+    workflow.response({
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      json: async () => reply,
+      ok: () => true,
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  try {
+    send("POST", "uploads/m/one/finalize", {
+      finalizedResult: { type: "entity_version", entityId: "document" },
+    });
+    send("PATCH", "entities/m/entity/other/versions/v/label", {});
+    send("PATCH", "entities/m/entity/document/versions/v/label", {});
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "upload-version",
+    "label-version",
   ]);
 });
 

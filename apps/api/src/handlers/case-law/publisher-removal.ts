@@ -15,6 +15,7 @@ import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-
 import { removeCaseLawDerivedRowsTx } from "@/api/handlers/case-law/removal-stores";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { readDecisionIdsWithRetiredTx } from "@/api/lib/case-law/decision-alias";
 import {
   writeDecisionResolution,
   writtenDecisions,
@@ -78,11 +79,7 @@ export const removePublisherDecision = async ({
           .limit(1)
       ).at(0);
       const canonicalId = alias?.id ?? decisionId;
-      const aliases = await tx
-        .select({ id: caseLawDecisionAliases.retiredDecisionId })
-        .from(caseLawDecisionAliases)
-        .where(eq(caseLawDecisionAliases.canonicalDecisionId, canonicalId));
-      const ids = [canonicalId, ...aliases.map(({ id }) => id)];
+      const ids = await readDecisionIdsWithRetiredTx(tx, canonicalId);
       // The removal source before its decision rows, the order projection
       // writers lock a source and its decisions in; the recovery's clear
       // below finds it already held.

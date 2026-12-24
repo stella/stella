@@ -28,6 +28,7 @@ import {
   mockAiCancellationSignal,
   mockAiContinuousChunks,
 } from "@/api/dev/mock-ai-cancellation";
+import { answerMockTranslation } from "@/api/dev/mock-ai-document-translation";
 import {
   mockClaimGrades,
   mockExtractedClaims,
@@ -989,8 +990,10 @@ export const createMockTextAdapter = (modelId: string): AnyTextAdapter => ({
   },
   chatStream: mockTextChatStream,
   structuredOutput: async ({ outputSchema, chatOptions }) => {
-    await Promise.resolve();
-    const data = mockStructuredData(outputSchema, chatOptions.messages);
+    const data =
+      (await answerMockTranslation(
+        getLatestUserText([...chatOptions.messages]),
+      )) ?? mockStructuredData(outputSchema, chatOptions.messages);
     return {
       data,
       rawText: JSON.stringify(data),

@@ -1262,7 +1262,7 @@ const ACTION_COVERAGE: Record<string, ActionCoverage> = {
   ),
   deny: byCommands("ResolveCards, AnswerOnStaleTab", ResolveCards.allows),
   "edit-answer": notModelled(
-    "Edit and rerun lives in the session hook, which the harness does not render.",
+    "It cuts a message in the middle, which the ledger of whole turns does not follow; answer-again.integration.test.ts drives it through this web client, live and after a reload.",
   ),
   "edit-queued-message": QUEUE_ACTION,
   "edit-message": notModelled(

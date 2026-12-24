@@ -75,7 +75,7 @@ export const RoleCell = ({
         }}
         value={memberRole}
       >
-        <SelectTrigger className="w-36" size="sm">
+        <SelectTrigger aria-label={t("common.role")} className="w-36" size="sm">
           <SelectValue>
             {t(roleTranslationKeys[memberRole].labelKey)}
           </SelectValue>

@@ -639,6 +639,7 @@
       "disconnectSuccess": "{clientName} atjungta",
       "integrationsDescription": "Išorinės paslaugos, kurias DI gali naudoti jūsų vardu, pvz., dokumentų saugykla.",
       "integrationsEmpty": "Pridėkite pirmą paslaugą",
+      "integrationsOverLimit": "Prijungta per daug paslaugų. DI naudoja tik pirmųjų {max} įrankius; atjunkite nereikalingą paslaugą, kad atsirastų vietos kitai.",
       "integrationsTitle": "Prijungtos paslaugos",
       "mcpAnonymizedLabel": "Anonimizuotas galutinis taškas",
       "mcpAnonymizedShortNote": "Tie patys įrankiai, asmens duomenys užmaskuoti.",

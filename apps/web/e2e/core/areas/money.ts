@@ -1,11 +1,199 @@
-import type { WorkflowArea } from "./area";
+import * as v from "valibot";
 
-const tags = {} as const;
+import type { ApiOk } from "../../helpers/route-mock";
+import { identifier, responseId, type WorkflowArea } from "./area";
+
+const tags = {
+  timeApproval: "@core-time-approval",
+  invoiceIssue: "@core-invoice-issue",
+  invoicePayment: "@core-invoice-payment",
+  invoiceCorrection: "@core-invoice-correction",
+  expenseToInvoice: "@core-expense-to-invoice",
+  rateApplies: "@core-rate-applies",
+  invoiceExport: "@core-invoice-export",
+} as const;
+
+const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
 
 export const moneyArea = {
   tags,
-  required: {},
-  writes: {},
-  asks: {},
-  reads: {},
+  required: {
+    [tags.timeApproval]: [
+      "log-time",
+      "time-entry",
+      "submit-time",
+      "time-entry",
+      "approve-time",
+      "navigation",
+      "time-entry",
+    ],
+    // The issuing reply is lost on purpose, so no response can stand for it.
+    // The journey reads the issued status and amounts back instead.
+    [tags.invoiceIssue]: ["create-invoice", "invoice", "navigation", "invoice"],
+    // The first reply to the first payment is lost, so its replay stands for it.
+    [tags.invoicePayment]: [
+      "record-payment",
+      "invoice",
+      "void-payment",
+      "invoice",
+      "record-payment",
+      "navigation",
+      "invoice",
+    ],
+    [tags.invoiceCorrection]: [
+      "correct-invoice",
+      "navigation",
+      "invoice",
+      "invoice-status",
+      "navigation",
+      "invoice",
+    ],
+    [tags.expenseToInvoice]: [
+      "record-expense",
+      "expenses",
+      "update-expense",
+      "expenses",
+      "create-invoice",
+      "navigation",
+      "invoice",
+      "expenses",
+    ],
+    [tags.rateApplies]: [
+      "add-rate",
+      "rates",
+      "log-time",
+      "navigation",
+      "time-entry",
+    ],
+    [tags.invoiceExport]: [
+      "export-invoice-pdf",
+      "export-invoice",
+      "download",
+      "export-invoice",
+      "download",
+      "navigation",
+      "export-month",
+      "download",
+      "invoice",
+    ],
+  },
+  writes: {
+    "log-time": {
+      pattern: /^PUT \/v1\/time-entries\/(?<workspaceId>[^/]+)$/u,
+      domain: "time-entries",
+      creates: {
+        target: "timeEntryId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/time-entries/:workspaceId", "put">,
+        ),
+      },
+    },
+    "submit-time": {
+      pattern: /^POST \/v1\/time-entries\/me\/submissions$/u,
+      domain: "time-entries",
+      moves: { target: "timeEntryId", status: "submitted" },
+    },
+    "approve-time": {
+      pattern: /^POST \/v1\/time-entries\/approve$/u,
+      domain: "time-entries",
+      moves: { target: "timeEntryId", status: "approved" },
+    },
+    "create-invoice": {
+      pattern: /^PUT \/v1\/invoices\/(?<workspaceId>[^/]+)$/u,
+      domain: "invoices",
+      creates: {
+        target: "invoiceId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/invoices/:workspaceId", "put">,
+        ),
+      },
+    },
+    // A correction leaves its original as it is; the replacement is the work.
+    "correct-invoice": {
+      pattern:
+        /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/[^/]+\/corrections$/u,
+      domain: "invoices",
+      creates: {
+        target: "invoiceId",
+        id: responseId(
+          "replacementInvoiceId" satisfies keyof ApiOk<
+            "v1/invoices/:workspaceId/:invoiceId/corrections",
+            "post"
+          >,
+        ),
+      },
+    },
+    "invoice-status": {
+      pattern:
+        /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/transition$/u,
+      domain: "invoices",
+    },
+    "record-payment": {
+      pattern:
+        /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/payments$/u,
+      domain: "invoices",
+    },
+    "void-payment": {
+      pattern:
+        /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/payments\/[^/]+\/void$/u,
+      domain: "invoices",
+    },
+    "record-expense": {
+      pattern: /^PUT \/v1\/expenses\/(?<workspaceId>[^/]+)$/u,
+      domain: "expenses",
+      creates: {
+        target: "expenseId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/expenses/:workspaceId", "put">,
+        ),
+      },
+    },
+    "update-expense": {
+      pattern: /^PATCH \/v1\/expenses\/(?<workspaceId>[^/]+)$/u,
+      domain: "expenses",
+      body: v.pipe(
+        v.object({ id: identifier }),
+        v.transform(({ id }) => ({ expenseId: id })),
+      ),
+    },
+    "add-rate": {
+      pattern: /^PUT \/v1\/rate-cards\/(?<rateTableId>[^/]+)\/entries$/u,
+      domain: "rates",
+    },
+  },
+  asks: {
+    "export-invoice-pdf": {
+      pattern:
+        /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/pdf$/u,
+    },
+    "export-invoice": {
+      pattern: /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/export$/u,
+    },
+    "export-month": {
+      pattern: /^POST \/v1\/invoice-reports\/monthly\/export$/u,
+    },
+  },
+  reads: {
+    "time-entry": {
+      pattern:
+        /^GET \/v1\/time-entries\/(?<workspaceId>[^/]+)\/(?<timeEntryId>[^/]+)$/u,
+    },
+    invoice: {
+      pattern:
+        /^GET \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)$/u,
+    },
+    expenses: {
+      pattern: /^GET \/v1\/expenses\/(?<workspaceId>[^/]+)$/u,
+      accepts: ({ value, targets }) => {
+        const page = v.safeParse(expenseList, value);
+        return (
+          page.success &&
+          page.output.items.some(({ id }) => id === targets.get("expenseId"))
+        );
+      },
+    },
+    rates: {
+      pattern: /^GET \/v1\/rate-cards\/(?<rateTableId>[^/]+)\/entries$/u,
+    },
+  },
 } as const satisfies WorkflowArea<typeof tags>;

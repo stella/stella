@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { LINK_DELIVERY } from "@stll/api-contract/storage-link";
 
+import messages from "@/i18n/langs/en.json";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -83,6 +84,8 @@ describe("storage fetches", () => {
     expect(APIError.is(error)).toBe(true);
     expect(error).toMatchObject({
       status: 0,
+      transportKind: "network",
+      message: messages.common.networkError,
       details: {
         causeType: "TypeError",
         phase: "response",
@@ -93,6 +96,28 @@ describe("storage fetches", () => {
       error instanceof Error ? error.message : String(error),
     ).not.toContain("Failed to fetch");
     expect(JSON.stringify(error)).not.toContain("Failed to fetch");
+  });
+
+  test("names a storage fetch that ran out of time as a timeout", async () => {
+    setFetch(
+      mock(async () => {
+        throw new DOMException("Fetch timed out", "TimeoutError");
+      }),
+    );
+
+    const error = await catchError(
+      async () =>
+        await fetchStorageArrayBuffer("https://storage.example.test/file", {
+          signal: new AbortController().signal,
+          purpose: "display",
+        }),
+    );
+
+    expect(error).toMatchObject({
+      status: 0,
+      transportKind: "timeout",
+      message: messages.transportErrors.timeout,
+    });
   });
 
   test("wraps response body storage network failures", async () => {
@@ -118,6 +143,8 @@ describe("storage fetches", () => {
     expect(APIError.is(error)).toBe(true);
     expect(error).toMatchObject({
       status: 0,
+      transportKind: "network",
+      message: messages.common.networkError,
       details: {
         causeType: "TypeError",
         phase: "body",

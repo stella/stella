@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 9,
+  "reason": "The records of a decision's former copies are bookkeeping of public case-law storage. The erasure they serve is audited once, with its decision, in case_law_index_jobs; the claims, delays and deletions of a record are steps of that one removal."
+}

@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { RESOURCE_TYPE, type SkillState } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -13,6 +14,7 @@ import {
   unwrapApiResponse,
 } from "@/lib/errors/api";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
+import { visitCursorPages } from "@/lib/infinite-query";
 import { memberKnowledgeKeys } from "@/lib/knowledge/knowledge-cache";
 import {
   chatSkillAvailabilityKey,
@@ -303,6 +305,11 @@ export const knowledgeKeys = {
   },
   clauses: {
     all: (organizationId: string) => ["clauses", organizationId],
+    /** Every clause, read page after page. */
+    whole: (organizationId: string) => [
+      ...knowledgeKeys.clauses.all(organizationId),
+      "whole",
+    ],
     list: (
       organizationId: string,
       { categoryId, search, limit }: ClausesListKey,
@@ -813,6 +820,41 @@ export const clausesOptions = (
         });
 
         return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CLAUSE],
+      scope: { type: "organization", organizationId },
+    },
+  );
+
+const CLAUSE_READ_PAGE_LIMIT = 200;
+
+/** Every clause of the organization, for a picker that searches in the browser. */
+export const allClausesOptions = (organizationId: string) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.clauses.whole(organizationId),
+      queryFn: async ({ signal }) => {
+        const readPage = async (cursor: string | undefined) =>
+          unwrapApiResponse(
+            await api.clauses.get({
+              query: {
+                limit: CLAUSE_READ_PAGE_LIMIT,
+                ...(cursor !== undefined && { cursor }),
+              },
+              fetch: { signal },
+            }),
+          );
+        const items: Awaited<ReturnType<typeof readPage>>["items"] = [];
+        await visitCursorPages({
+          getPage: readPage,
+          visit: (page) => {
+            pushEach(items, page.items);
+          },
+        });
+        return { items };
       },
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
@@ -1373,10 +1415,23 @@ export const skillCommentsOptions = (
     queryOptions({
       queryKey: knowledgeKeys.skills.comments(organizationId, userId, skillId),
       queryFn: async ({ signal }) => {
-        const response = await api
-          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-          .comments.get({ fetch: { signal } });
-        return unwrapApiResponse(response);
+        const readPage = async (cursor: string | undefined) =>
+          unwrapApiResponse(
+            await api
+              .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+              .comments.get({
+                query: cursor === undefined ? {} : { cursor },
+                fetch: { signal },
+              }),
+          );
+        const items: Awaited<ReturnType<typeof readPage>>["items"] = [];
+        await visitCursorPages({
+          getPage: readPage,
+          visit: (page) => {
+            pushEach(items, page.items);
+          },
+        });
+        return { items };
       },
     }),
     {

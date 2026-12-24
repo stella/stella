@@ -119,6 +119,7 @@ export const SkillAvailabilityField = ({
       {availability === "matter" && (
         <div className="w-full">
           <MatterCombobox
+            aria-label={t("common.matter")}
             activeOrganizationId={activeOrganizationId}
             id="skill-availability-matter"
             onChange={onMatterChange}
@@ -137,6 +138,7 @@ export const SkillAvailabilityField = ({
             />
           )}
           <ContactPicker
+            aria-label={t("workspaces.parties.searchContacts")}
             onSelect={(contact) =>
               onClientChange({
                 displayName: contact.displayName,

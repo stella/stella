@@ -219,6 +219,7 @@
         "./capabilities/library.editions.coverages.update.json",
         "./capabilities/library.editions.create.json",
         "./capabilities/library.editions.get.json",
+        "./capabilities/library.editions.readings.create.json",
         "./capabilities/library.editions.search.json",
         "./capabilities/library.editions.sections.citations.list.json",
         "./capabilities/library.editions.sections.get.json",

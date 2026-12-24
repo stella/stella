@@ -127,7 +127,8 @@ describe("route network error classification", () => {
       isNetworkError(
         new APIError({
           status: 0,
-          message: "Storage fetch failed before response (purpose=display)",
+          transportKind: "network",
+          message: "The connection was lost",
         }),
       ),
     ).toBe(true);

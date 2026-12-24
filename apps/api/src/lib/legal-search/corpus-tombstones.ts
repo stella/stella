@@ -26,6 +26,7 @@ import {
   tombstoneAnswer,
 } from "@/api/lib/legal-search/corpus-tombstone-answer";
 import { askTombstonesAhead } from "@/api/lib/legal-search/payload-deadline";
+import { logger } from "@/api/lib/observability/logger";
 
 /**
  * Reader denial for erased payloads that live inside a shared pack.
@@ -473,13 +474,37 @@ const writeCorpusTombstonesTx = async (
       })),
     )
     .onConflictDoNothing();
-  await tx.delete(caseLawCorpusPackRefs).where(
-    and(
-      // The pack index bounds the scan while the exact address limits the deletion.
-      inArray(caseLawCorpusPackRefs.packKey, packKeys),
-      inArray(caseLawCorpusPackRefs.location, locations),
+  const removed = await tx
+    .delete(caseLawCorpusPackRefs)
+    .where(
+      and(
+        // The pack index bounds the scan while the exact address limits the deletion.
+        inArray(caseLawCorpusPackRefs.packKey, packKeys),
+        inArray(caseLawCorpusPackRefs.location, locations),
+      ),
+    )
+    .returning({
+      decisionId: caseLawCorpusPackRefs.decisionId,
+      location: caseLawCorpusPackRefs.location,
+    });
+  // An original can be named by several decisions, and a denial holds for all.
+  const owners = new Map(
+    entries.map(({ location, decisionId }) => [
+      formatCorpusLocation(location),
+      decisionId,
+    ]),
+  );
+  const others = new Set(
+    removed.flatMap(({ decisionId, location }) =>
+      decisionId === owners.get(location) ? [] : [decisionId],
     ),
   );
+  if (others.size > 0) {
+    logger.warn("case_law.denied_address_had_other_holders", {
+      "caseLaw.decisionIds": [...others],
+      "caseLaw.otherHolders": others.size,
+    });
+  }
 };
 
 type DeniedCaseLawAddresses = {

@@ -169,6 +169,7 @@ import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registr
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
+import { useQueuedChatSend } from "@/features/chat/hooks/use-queued-chat-send";
 import { useSuggestedFollowupPrompts } from "@/features/chat/hooks/use-suggested-followup-prompts";
 import { legalDocumentChatContext } from "@/features/chat/legal-document-chat-context";
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
@@ -1646,6 +1647,11 @@ const FileChatOverlayInner = ({
       });
     },
   );
+  useQueuedChatSend({
+    ensureAIAvailable,
+    submit: handlePromptSubmit,
+    threadRef,
+  });
 
   useExternalSyncEffect(() => {
     openIfAIUnavailable();

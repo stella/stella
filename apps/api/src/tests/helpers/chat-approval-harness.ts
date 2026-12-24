@@ -790,6 +790,7 @@ export const createApprovalHarness = ({
   /** A request built by hand rather than by a web client. */
   const sendContext = ({
     activeFile,
+    answerAgain,
     consult,
     message,
     resume,
@@ -797,6 +798,8 @@ export const createApprovalHarness = ({
     threadId,
   }: {
     activeFile?: IncomingActiveFile | undefined;
+    /** The question the request answers again, with its new answer. */
+    answerAgain?: ChatSendRequest["answerAgain"];
     consult?: ChatSendRequest["consult"];
     message: ChatSendRequest["message"];
     /** A continuation names the interrupted run it resumes. */
@@ -811,6 +814,9 @@ export const createApprovalHarness = ({
     const forwardedProps = {
       activeFile,
       ...(consult === undefined ? {} : { consult }),
+      ...(answerAgain === undefined
+        ? {}
+        : { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain }),
       workspaceId: homeWorkspaceId,
       contextMatterIds: [],
       message,
@@ -1498,7 +1504,11 @@ export const createApprovalHarness = ({
     const raw = decoded.output;
     bufferedViews.delete(raw.threadId);
     const endRecord = beginRecord(raw);
-    if (raw.forwardedProps.turnIntent === CHAT_TURN_INTENT.regenerate) {
+    const { turnIntent } = raw.forwardedProps;
+    if (
+      turnIntent === CHAT_TURN_INTENT.regenerate ||
+      turnIntent === CHAT_TURN_INTENT.answerAgain
+    ) {
       provider.promptLedgerOf(raw.threadId).replacesTail();
     }
     if (crashingThreads.delete(raw.threadId)) {

@@ -2,7 +2,7 @@ import type { ToolCallPart } from "@tanstack/ai";
 import { uiMessageToModelMessages } from "@tanstack/ai";
 import { expect, test } from "bun:test";
 
-import { TOOL_CALL_STEP_METADATA_KEY } from "@/api/lib/chat/tool-call-step";
+import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
 
 import { answerCallsInTheirStep } from "./step-answers";
 import type { ChatPart } from "./types";

@@ -218,6 +218,10 @@
       "placeholder": "Votre réponse",
       "replyPlaceholder": "Répondez ou choisissez une option ci-dessus",
       "rerun": "Relancer à partir d'ici",
+      "rerunRefused": "Votre nouvelle réponse n’a pas été acceptée. La conversation affiche maintenant ce qui est enregistré ; réessayez.",
+      "rerunRefusedHistoryChanged": "La conversation a changé pendant l’envoi de votre nouvelle réponse. Elle affiche maintenant ce qui est enregistré ; renvoyez la réponse.",
+      "rerunRefusedTargetMissing": "Cette question ne figure plus dans la conversation ; il n’est donc plus possible d’y répondre à nouveau.",
+      "rerunRefusedTurnRunning": "Votre nouvelle réponse ne peut pas être envoyée tant qu’une réponse est en cours. Réessayez lorsqu’elle sera terminée.",
       "submit": "Envoyer les réponses",
       "waitsForOthers": "En attente de vos autres réponses"
     },
