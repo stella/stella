@@ -56,7 +56,9 @@ test("the document given last is on screen once its own load ended", () => {
               act(() => result.current.noteEditorError());
               load = load === "loading" ? "unreadable" : load;
               break;
-            default: {
+            case "draft":
+            case "other room":
+            case "preview": {
               const next = { preview: PREVIEW, draft: DRAFT }[
                 step === "other room" ? "preview" : step
               ];

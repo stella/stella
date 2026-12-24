@@ -12,6 +12,7 @@ import {
 import fc from "fast-check";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import type EditorMessages from "@stll/folio-core/i18n/messages/messages";
 import { assertProperty } from "@stll/property-testing";
 import {
   registerDomEnvironment,
@@ -856,6 +857,9 @@ const offersApproval = () =>
     name: englishMessages.chat.approval.allowOnce,
   }) !== null;
 
+/** What the editor itself says about a document it cannot read. */
+const LOAD_FAILED: EditorMessages["folio"]["loadDocumentFailedTitle"] =
+  "Failed to Load Document";
 const DRAFTED = "Drafted";
 /** In neither the document nor its draft. */
 const TYPED = "§";
@@ -1020,10 +1024,7 @@ describe("a change asked for while the document is locked", () => {
     // The editor says so in the document's place, the notice about the reply
     // in the same words.
     await waitFor(() =>
-      expect(
-        screen.getAllByText(englishMessages.folio.loadDocumentFailedTitle)
-          .length,
-      ).toBe(2),
+      expect(screen.getAllByText(LOAD_FAILED).length).toBe(2),
     );
     await waitFor(() => expect(offersApproval()).toBe(true));
     expect(opened.answersPosted()).toBe(0);

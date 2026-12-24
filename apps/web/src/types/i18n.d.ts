@@ -19,7 +19,10 @@ declare module "use-intl" {
   interface AppConfig {
     // loadLocaleMessages merges Folio's editor catalog under the app's keys.
     Messages: I18nMessages & {
-      folio: Pick<FolioMessages["folio"], "readOnlyReason">;
+      folio: Pick<
+        FolioMessages["folio"],
+        "loadDocumentFailedTitle" | "readOnlyReason"
+      >;
     };
   }
 
