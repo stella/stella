@@ -48,6 +48,15 @@ export const LIBRARY_CITATION_STATUSES = [
 ] as const;
 export type LibraryCitationStatus = (typeof LIBRARY_CITATION_STATUSES)[number];
 
+/**
+ * Where the reading of an edition stands, from all its revisions. One that
+ * ended without saying so, or was never recorded, has failed: only `queued`
+ * and `processing` move on by themselves.
+ */
+export type LibraryEditionReading =
+  | { status: "ready"; citationStatus: LibraryCitationStatus }
+  | { status: Exclude<LibraryParseStatus, "ready"> };
+
 /** Durable worker stage for library ingestion. */
 export const LIBRARY_INGESTION_STAGES = ["parse", "citations"] as const;
 export type LibraryIngestionStage = (typeof LIBRARY_INGESTION_STAGES)[number];
