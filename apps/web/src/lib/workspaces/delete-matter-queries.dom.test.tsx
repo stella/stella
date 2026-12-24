@@ -183,6 +183,60 @@ describe("answers that name a matter closed to the reader", () => {
     queryClient.clear();
   });
 
+  test.each([
+    { source: "still cached", cached: true },
+    { source: "no longer cached", cached: false },
+  ])(
+    "an answer held over from the key before is let go: $source",
+    async ({ cached }) => {
+      const queryClient = new QueryClient();
+      const next = Promise.withResolvers<ReturnType<typeof answer>>();
+      const optionsOf = (term: string) => ({
+        queryKey: ["search", term],
+        queryFn: async () => await next.promise,
+        placeholderData: keepPreviousData<ReturnType<typeof answer>>,
+        staleTime: Infinity,
+      });
+      const observe = (term: string, ...ids: string[]) => {
+        queryClient.setQueryData(["search", term], answer(...ids));
+        const observer = new QueryObserver(queryClient, optionsOf(term));
+        const stop = observer.subscribe(() => undefined);
+        // The person types on: another key, whose answer is still under way.
+        observer.setOptions(optionsOf(`${term} Lane`));
+        return { observer, stop };
+      };
+      const ended = observe("Kestrel", WORKSPACE_ID, "kept");
+      const other = observe("Heron", "kept");
+      expect(ended.observer.getCurrentResult().data).toEqual(
+        answer(WORKSPACE_ID, "kept"),
+      );
+      if (!cached) {
+        queryClient.removeQueries({ queryKey: ["search", "Kestrel"] });
+      }
+
+      dropEndedMatterAnswers(queryClient, WORKSPACE_ID);
+
+      expect(ended.observer.getCurrentResult().data).toBeUndefined();
+      // The view renders again before its own answer is in.
+      ended.observer.setOptions(optionsOf("Kestrel Lane"));
+      expect(ended.observer.getCurrentResult().data).toBeUndefined();
+      expect(other.observer.getCurrentResult()).toMatchObject({
+        data: answer("kept"),
+        isPlaceholderData: true,
+      });
+
+      next.resolve(answer("kept", "new"));
+      const shown = await waitFor(
+        () => ended.observer.getCurrentResult().data,
+        { description: "the new answer" },
+      );
+      expect(shown).toEqual(answer("kept", "new"));
+      ended.stop();
+      other.stop();
+      queryClient.clear();
+    },
+  );
+
   test("an answer asked for before the matter ended is not kept", async () => {
     const queryClient = new QueryClient();
     const late = Promise.withResolvers<ReturnType<typeof answer>>();

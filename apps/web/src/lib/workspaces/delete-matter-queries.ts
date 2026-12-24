@@ -81,6 +81,46 @@ const empty = (query: Query) => {
 };
 
 /**
+ * A view whose question changed shows the answer before it until its own is
+ * in. It holds that answer itself and does not look at it again, so each such
+ * view computes it once more here. The answer may have left the cache.
+ */
+const dropKeptAnswers = (
+  queries: readonly Query[],
+  workspaceId: string,
+): void => {
+  for (const query of queries) {
+    if (readsTheMatter(query, workspaceId)) {
+      continue;
+    }
+    for (const observer of query.observers) {
+      const { options } = observer;
+      if (
+        typeof options.placeholderData !== "function" ||
+        !observer.getCurrentResult().isPlaceholderData
+      ) {
+        continue;
+      }
+      let source: Query | undefined;
+      observer.setOptions({
+        ...options,
+        placeholderData: (_answer: unknown, previous: Query | undefined) => {
+          source = previous;
+          return undefined;
+        },
+      });
+      if (
+        source !== undefined &&
+        answerMentions(source.state.data, workspaceId)
+      ) {
+        empty(source);
+      }
+      observer.setOptions(options);
+    }
+  }
+};
+
+/**
  * Drops the answers that can still name a matter closed to the reader.
  *
  * Search, mentions and lists read across matters under keys that name none, so
@@ -130,12 +170,14 @@ export const dropEndedMatterAnswers = (
         restarted.add(query);
       }
     } else if (mentions || !belongsToAnotherMatter(query, workspaceId)) {
-      // Emptied too: an observer that moved on to another key may still show
-      // this answer while the next one loads.
-      empty(query);
+      if (mentions) {
+        // A view that moved on to another key may still hold this query.
+        empty(query);
+      }
       cache.remove(query);
     }
   }
+  dropKeptAnswers(cache.getAll(), workspaceId);
   detached(
     queryClient.refetchQueries({
       type: "active",
