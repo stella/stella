@@ -24,7 +24,10 @@ import {
   INFO_SOUD_TIME_ZONE,
   toHearingRecord,
 } from "@/api/lib/scouts/infosoud-hearings.logic";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import {
+  enqueueEntitySearchRepairs,
+  SEARCH_PROJECTION_REPAIR_BATCH_SIZE,
+} from "@/api/lib/search/projection-repair-queue";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 type InfoSoudAgendaItem = {
@@ -61,10 +64,14 @@ type ImportInfoSoudAgendaItemsOptions = {
   signals?: { organizationId: SafeId<"organization"> } | undefined;
 };
 
+/** A new entry and when it takes or took place; null when the court says neither. */
+type CreatedAgendaEntry = { id: SafeId<"entity">; at: Date | null };
+
 type ImportInfoSoudAgendaItemsResult =
   | {
       ok: true;
       created: number;
+      createdEntries: readonly CreatedAgendaEntry[];
       skipped: number;
       total: number;
     }
@@ -152,6 +159,7 @@ export const importInfoSoudAgendaItems = async ({
   if (newItems.length === 0) {
     return {
       created: 0,
+      createdEntries: [],
       ok: true,
       skipped: agendaItems.length,
       total: agendaItems.length,
@@ -184,7 +192,12 @@ export const importInfoSoudAgendaItems = async ({
     .insert(entities)
     .values(values)
     .onConflictDoNothing()
-    .returning({ id: entities.id, externalId: entities.externalId });
+    .returning({
+      id: entities.id,
+      externalId: entities.externalId,
+      occurredAt: entities.occurredAt,
+      startAt: entities.startAt,
+    });
 
   if (inserted.length > 0) {
     const versions = inserted.map(({ id }) => ({
@@ -256,10 +269,40 @@ export const importInfoSoudAgendaItems = async ({
 
   return {
     created: inserted.length,
+    createdEntries: inserted.map(({ id, occurredAt, startAt }) => ({
+      id,
+      at: startAt ?? occurredAt,
+    })),
     ok: true,
     skipped: agendaItems.length - inserted.length,
     total: agendaItems.length,
   };
+};
+
+/**
+ * The new entries to index right after the commit, no more than one scheduled
+ * drain takes; the others keep their marks for that drain. People look for the
+ * next hearing first: what lies ahead comes soonest first, then what is past,
+ * the latest first.
+ */
+export const agendaEntriesToIndexFirst = (
+  entries: readonly CreatedAgendaEntry[],
+  now: Date,
+): SafeId<"entity">[] => {
+  const dated = entries.flatMap(({ id, at }) =>
+    at === null ? [] : [{ id, distance: at.getTime() - now.getTime() }],
+  );
+  return [
+    ...dated
+      .filter(({ distance }) => distance >= 0)
+      .toSorted((a, b) => a.distance - b.distance),
+    ...dated
+      .filter(({ distance }) => distance < 0)
+      .toSorted((a, b) => b.distance - a.distance),
+    ...entries.filter(({ at }) => at === null),
+  ]
+    .slice(0, SEARCH_PROJECTION_REPAIR_BATCH_SIZE)
+    .map(({ id }) => id);
 };
 
 const formatCaseMark = ({

@@ -2,15 +2,20 @@
 // scheduled repair has read the marks the import committed.
 
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { eq, inArray, or, sql } from "drizzle-orm";
 
-import type { CaseSearchResult, HearingEvent } from "@stll/infosoud";
+import type { CaseEvent, CaseSearchResult, HearingEvent } from "@stll/infosoud";
 
 import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
-import { entities, searchProjectionRepairQueue } from "@/api/db/schema";
+import {
+  entities,
+  infoSoudTrackedCases,
+  searchProjectionRepairQueue,
+} from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { storeCaseAgendaHandler } from "@/api/handlers/workspaces/infosoud-import-agenda";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -24,6 +29,12 @@ import {
   repairSearchProjections,
 } from "@/api/lib/scheduler/tasks/search-projection-repair";
 import { searchGlobal } from "@/api/lib/search/index-global";
+import type { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  createSearchProjectionRepairDeps,
+  flushSearchRepairs,
+  SEARCH_PROJECTION_REPAIR_BATCH_SIZE,
+} from "@/api/lib/search/projection-repair-queue";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
@@ -42,6 +53,22 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 const DUE_AT = new Date("2026-12-24T00:00:00Z");
 const CASE_MARK = "12 C 45/2026";
 
+const firstEvent = {
+  udalostId: 1,
+  udalost: "ZAHAJ_RIZ",
+  poradi: 1,
+  datum: "01.12.2026",
+  zruseno: false,
+  znackaId: {
+    cisloSenatu: 12,
+    druhVeci: "C",
+    bcVec: 45,
+    rocnik: 2026,
+    organizace: "OSPHA01",
+  },
+  jednani: [],
+} satisfies CaseEvent;
+
 const caseResult = {
   cislo: 12,
   druh: "C",
@@ -53,23 +80,7 @@ const caseResult = {
   stav: null,
   stavDatum: null,
   napad: null,
-  udalosti: [
-    {
-      udalostId: 1,
-      udalost: "ZAHAJ_RIZ",
-      poradi: 1,
-      datum: "01.12.2026",
-      zruseno: false,
-      znackaId: {
-        cisloSenatu: 12,
-        druhVeci: "C",
-        bcVec: 45,
-        rocnik: 2026,
-        organizace: "OSPHA01",
-      },
-      jednani: [],
-    },
-  ],
+  udalosti: [firstEvent],
   navazneVeci: [],
   platneK: null,
 } satisfies CaseSearchResult;
@@ -110,6 +121,18 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(releaseRlsFixture);
+
+const TASK_NAME = `Replika ${CASE_MARK}`;
+
+beforeEach(async () => {
+  await testDb
+    .delete(entities)
+    .where(
+      or(eq(entities.externalSource, "infosoud"), eq(entities.name, TASK_NAME)),
+    );
+  await testDb.delete(infoSoudTrackedCases);
+  await testDb.delete(searchProjectionRepairQueue);
+});
 
 const recordAuditEvent: AuditRecorder = async () => undefined;
 
@@ -189,7 +212,7 @@ const foundByMember = async (query: string) =>
         grantedScopes: undefined,
         editedByUserIds: [],
         mimeTypes: [],
-        limit: 20,
+        limit: 100,
       },
       {
         scopedDb: executeRowsScopedDb(
@@ -203,7 +226,7 @@ const foundByMember = async (query: string) =>
 
 test("a member finds imported court dates by the case mark, like a task", async () => {
   const task = await withLostCommitEffects(
-    async () => await createTask(`Replika ${CASE_MARK}`),
+    async () => await createTask(TASK_NAME),
   );
   expect(await importCase()).toMatchObject({ created: 2, ok: true });
   const entries = await importedEntries();
@@ -231,4 +254,82 @@ test("importing the same court dates again marks nothing", async () => {
 
   expect(await importedEntries()).toEqual(entries);
   expect(await markedAmong(entries.map(({ id }) => id))).toEqual([]);
+});
+
+test("a large import is found at once from the next hearing on, the rest after the drains", async () => {
+  const ahead = ["28.12.2026", "15.01.2027", "20.05.2027"].map(
+    (datum): HearingEvent => ({ ...hearing, datum }),
+  );
+  // One event a year, the latest first, more of them than one drain takes.
+  const past = Array.from(
+    { length: SEARCH_PROJECTION_REPAIR_BATCH_SIZE + 8 },
+    (_unused, index): CaseEvent => ({
+      ...firstEvent,
+      datum: `01.12.${2026 - index}`,
+      poradi: index + 1,
+    }),
+  );
+  const flush = Promise.withResolvers<readonly string[]>();
+  const flushAfterImport: typeof flushEntitySearchRepairs = async (
+    sourceIds,
+  ) => {
+    const outcome = await flushSearchRepairs({
+      deps: createSearchProjectionRepairDeps(db),
+      kind: "entity",
+      sourceIds,
+    });
+    flush.resolve(sourceIds);
+    return outcome;
+  };
+  const imported = await Result.gen(() =>
+    storeCaseAgendaHandler({
+      agendaItems: buildInfoSoudAgendaItems(
+        { ...caseResult, udalosti: past.toReversed() },
+        ahead.toReversed(),
+      ),
+      courtCode: "OSPHA01",
+      flushSearchRepairs: flushAfterImport,
+      now: new Date("2026-12-24T12:00:00Z"),
+      organizationId: ids.orgA,
+      recordAuditEvent,
+      safeDb: memberDb(),
+      spisZn: CASE_MARK,
+      userId: ids.userA1,
+      workspaceId: ids.wsA1,
+    }),
+  );
+  expect(imported.unwrap()).toMatchObject({
+    created: ahead.length + past.length,
+  });
+  const flushed = await flush.promise;
+
+  const rows = await testDb
+    .select({
+      id: entities.id,
+      at: sql<string>`to_char(coalesce(${entities.startAt}, ${entities.occurredAt}) AT TIME ZONE 'Europe/Prague', 'DD.MM.YYYY')`,
+    })
+    .from(entities)
+    .where(eq(entities.externalSource, "infosoud"));
+  const dayOf = new Map<string, string>(rows.map(({ id, at }) => [id, at]));
+  expect(flushed.map((id) => dayOf.get(id))).toEqual(
+    [...ahead, ...past]
+      .slice(0, SEARCH_PROJECTION_REPAIR_BATCH_SIZE)
+      .map(({ datum }) => datum),
+  );
+  const waiting = rows
+    .map(({ id }) => id)
+    .filter((id) => !flushed.includes(id));
+  expect((await foundByMember(CASE_MARK)).toSorted()).toEqual(
+    flushed.map((id) => `entity:${id}`).toSorted(),
+  );
+  expect((await markedAmong(rows.map(({ id }) => id))).toSorted()).toEqual(
+    waiting.toSorted(),
+  );
+
+  await runScheduledRepair();
+
+  expect((await foundByMember(CASE_MARK)).toSorted()).toEqual(
+    rows.map(({ id }) => `entity:${id}`).toSorted(),
+  );
+  expect(await markedAmong(rows.map(({ id }) => id))).toEqual([]);
 });
