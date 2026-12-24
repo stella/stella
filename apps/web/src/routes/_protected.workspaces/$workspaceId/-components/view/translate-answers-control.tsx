@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -17,7 +17,6 @@ import type { DeepLTargetLanguageCode } from "@/lib/deepl/languages";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { visitCursorPages } from "@/lib/infinite-query";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import {
   type ChangedEntities,
@@ -110,7 +109,7 @@ export const TranslateAnswersControl = ({
       setProgress(0);
       const translateBatch = async (
         rows: readonly string[] | undefined,
-        cursor: string | undefined,
+        cursor: string | null,
       ) =>
         await invokeCapability("matters.cells.translate", async (request) =>
           unwrapApiResponse(
@@ -121,31 +120,31 @@ export const TranslateAnswersControl = ({
                   targetLang: run.targetLang,
                   propertyIds: columns,
                   ...(rows !== undefined && { entityIds: [...rows] }),
-                  ...(cursor !== undefined && { cursor }),
+                  ...(cursor !== null && { cursor }),
                 },
                 request,
               ),
           ),
         );
-      const countBatch = (
-        batch: Awaited<ReturnType<typeof translateBatch>>,
-      ) => {
-        translated += batch.translated;
-        failed += batch.failed;
-        for (const entityId of batch.changedEntityIds) {
-          changedEntityIds.add(entityId);
-        }
-        setProgress(translated);
-      };
       // Each request translates one bounded batch and says where the next
       // one starts, so a table of any size is a run of short requests.
       const result = await Result.tryPromise({
         try: async () => {
           for (const rows of rowSlices(run.entityIds)) {
-            await visitCursorPages({
-              getPage: async (cursor) => await translateBatch(rows, cursor),
-              visit: countBatch,
-            });
+            let cursor: string | null = null;
+            do {
+              const page = await translateBatch(rows, cursor);
+              translated += page.translated;
+              failed += page.failed;
+              for (const entityId of page.changedEntityIds) {
+                changedEntityIds.add(entityId);
+              }
+              setProgress(translated);
+              if (page.nextCursor !== null && page.nextCursor === cursor) {
+                panic("The translation cursor did not advance");
+              }
+              cursor = page.nextCursor;
+            } while (cursor !== null);
           }
         },
         catch: (cause) => cause,
