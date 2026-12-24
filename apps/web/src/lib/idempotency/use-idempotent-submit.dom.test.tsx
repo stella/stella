@@ -25,7 +25,7 @@ type Payment = { invoice: string; amount: number };
 type Reply = Promise<{ error: null }>;
 
 /** Starts a submission from a view of its own, which is gone before the reply. */
-const fromLeftView = (
+const fromLeftView = async (
   client: InstanceType<typeof QueryClient>,
   invoice: string,
   start: (submit: ReturnType<typeof useIdempotentSubmit>) => Reply,
@@ -37,7 +37,7 @@ const fromLeftView = (
   });
   const attempt = start(view.result.current);
   view.unmount();
-  return attempt;
+  return await attempt;
 };
 
 const pay = (
