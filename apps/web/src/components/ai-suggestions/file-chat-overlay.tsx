@@ -1181,7 +1181,7 @@ const useOverlayComposerModels = ({
   });
   const composerModels = composer.models;
   const readerTargetPending =
-    runOn === "choice" && composerModels.state === "loading";
+    runOn === "choice" && composerModels.state.type === "loading";
   return { composer, composerModels, readerTargetPending };
 };
 
@@ -1505,11 +1505,12 @@ const FileChatOverlayInner = ({
     useOverlayComposerModels({
       activeOrganizationId,
       threadRef,
-      stored: data,
+      stored: { type: "items", items: data },
       queryKey: threadQueryOptions.queryKey,
       activeLegal,
       hasDocxEditSurface,
     });
+  const sendGate = useChatSendGate(composer);
   const chat = useChatThreadRuntime({
     activeOrganizationId,
     context: { ...chatThreadContext, getRunTarget: composer.getRunTarget },
@@ -1591,11 +1592,11 @@ const FileChatOverlayInner = ({
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
+    sendGate,
     threadRef,
     workspaceId,
   });
   const { openIfAIUnavailable } = useAIKeyGate();
-  const sendGate = useChatSendGate(composer);
   const sendAvailability = sendGate.availability;
   const [panelOpen, setPanelOpen] = useState(false);
   const isDraftChatFrozen = (): boolean =>
@@ -1605,7 +1606,6 @@ const FileChatOverlayInner = ({
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
       draftSaving: isDraftChatFrozen(),
-      sendGate,
       awaitPendingSelection: composer.awaitPendingSelection,
       continueTurn: continuePausedTurn,
     });
@@ -2947,6 +2947,7 @@ const FileChatOverlayInner = ({
           }}
           stopping={stopPending}
           onSubmit={handleComposerSubmit}
+          sendGate={sendGate}
           pendingCount={0}
           presets={presets}
           queueWhileGenerating

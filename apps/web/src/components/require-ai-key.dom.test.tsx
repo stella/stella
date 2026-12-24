@@ -898,12 +898,12 @@ const canaryThread = {
 const TURN_TARGETS = {
   cloud: CHAT_PINNED_TO_CLOUD,
   computer: {
-    models: { state: "ready" },
+    models: { state: { type: "ready" } },
     runTarget: CODEX_TARGET,
     getRunTarget: () => CODEX_TARGET,
   },
   /** The chat's stored choice is not read yet. */
-  notRead: { ...CHAT_PINNED_TO_CLOUD, models: { state: "loading" } },
+  notRead: { ...CHAT_PINNED_TO_CLOUD, models: { state: { type: "loading" } } },
 } as const;
 
 type CanaryComposerProps = {

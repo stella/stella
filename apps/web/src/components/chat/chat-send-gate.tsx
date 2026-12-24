@@ -69,7 +69,7 @@ export const useChatSendGate = ({
   }
   // A chat reads as in the cloud until its own choice is known, so nothing
   // is said about a cloud model it may not need.
-  return gate.availability === "unavailable" && models?.state === "loading"
+  return gate.availability === "unavailable" && models?.state.type === "loading"
     ? {
         availability: "pending",
         blockReason: t("common.loading"),

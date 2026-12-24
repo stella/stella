@@ -317,7 +317,7 @@ const LoadedChatTabPanel = ({
   const composerModels = useChatComposerModels({
     activeOrganizationId,
     threadRef,
-    stored: data,
+    stored: { type: "items", items: data },
     queryKey: threadQueryOptions.queryKey,
     opensNewChats: true,
   });
@@ -391,6 +391,7 @@ const LoadedChatTabPanel = ({
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
+    sendGate,
     threadRef,
     workspaceId: tabWorkspaceId,
   });
@@ -468,7 +469,6 @@ const LoadedChatTabPanel = ({
   });
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
-      sendGate,
       awaitPendingSelection: composerModels.awaitPendingSelection,
       continueTurn: continuePausedTurn,
     });

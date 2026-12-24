@@ -316,7 +316,7 @@ export const ChatThreadPage = ({
     useChatComposerModels({
       activeOrganizationId,
       threadRef,
-      stored: data,
+      stored: { type: "items", items: data },
       queryKey: threadQueryOptions.queryKey,
     }),
   );
@@ -424,6 +424,7 @@ export const ChatThreadPage = ({
     onError: (nextError) => {
       usageLimit.handle(nextError);
     },
+    sendGate,
     threadRef,
     workspaceId,
   });
@@ -570,7 +571,6 @@ export const ChatThreadPage = ({
   };
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
-      sendGate,
       awaitPendingSelection: composerModels.awaitPendingSelection,
       continueTurn: continuePausedTurn,
     });

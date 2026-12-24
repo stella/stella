@@ -43,6 +43,7 @@ import type {
   RequestSecretDecision,
   SecretTargetResolution,
 } from "@/components/chat/chat-approval-context";
+import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import type { ChatTableChartProps } from "@/components/chat/chat-table-chart";
 import type {
   ApprovalToolName,
@@ -315,6 +316,12 @@ type UseChatSessionOptions = {
   onError?: ((error: Error) => void) | undefined;
   /** Whether a playbook this thread saves opens beside it by itself. */
   playbookPane: PlaybookPaneMode;
+  /**
+   * Asked before every turn the session starts from what the thread already
+   * holds: an answer again, a paused turn's next step, a changed answer. A
+   * message the page prepares asks before its uploads, and the page does.
+   */
+  sendGate: Pick<ChatSendGate, "ensureAvailable">;
   threadRef: ChatThreadRef;
   /** Where the conversation is shown; every send is timed under it. */
   timingSurface: ChatTimingSurface;
@@ -515,6 +522,7 @@ export const useChatSession = ({
   initialOlderCursor,
   onError,
   playbookPane,
+  sendGate,
   threadRef,
   timingSurface,
   workspaceId,
@@ -1733,9 +1741,16 @@ export const useChatSession = ({
     ],
   );
 
+  const ensureCanSend = useLatestCallback(
+    async () => await sendGate.ensureAvailable(),
+  );
+
   // A turn paused on its budget runs its next step only on the user's word:
   // Continue sends that word as their next message, which opens a new budget.
   const continuePausedTurn = useCallback(async () => {
+    if (!(await ensureCanSend())) {
+      return;
+    }
     await sendMessage(
       {
         content: t("chat.turnPaused.continue"),
@@ -1743,10 +1758,13 @@ export const useChatSession = ({
       },
       THREAD_MESSAGE,
     );
-  }, [sendMessage, t]);
+  }, [ensureCanSend, sendMessage, t]);
 
   const resendLatestMessage = useCallback(
     async ({ messageId, sendMode }: ResendLatestMessageOptions = {}) => {
+      if (!(await ensureCanSend())) {
+        return;
+      }
       // Reload regenerates the latest answer of the runtime it runs on, so a
       // retry of a named answer is checked against that same runtime: the
       // one the page shows now, which a thread read may have rebuilt with a
@@ -1767,7 +1785,7 @@ export const useChatSession = ({
         sendMode === undefined ? undefined : { body: { sendMode } },
       );
     },
-    [liveChat],
+    [ensureCanSend, liveChat],
   );
 
   const handleApprove = useCallback(
@@ -1968,6 +1986,9 @@ export const useChatSession = ({
       toolCallId: string,
       output: AskUserOutput,
     ): Promise<ChatAnswerDelivery> => {
+      if (!(await ensureCanSend())) {
+        return "not_sent";
+      }
       const { delivery, error: refused } = await answerAskUserAgain({
         chat: liveChat(),
         output,
@@ -1986,7 +2007,7 @@ export const useChatSession = ({
       }
       return delivery;
     },
-    [getSendMode, liveChat, notifySendRefused, t],
+    [ensureCanSend, getSendMode, liveChat, notifySendRefused, t],
   );
 
   /**

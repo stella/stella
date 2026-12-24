@@ -8,6 +8,7 @@ import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import type { ChatQueueItem } from "@/features/chat/chat-queue";
 
@@ -379,6 +380,46 @@ test("a send refused before it is stored leaves the page for the composer, and i
   expect(page.getAllByText(REFUSED_TEXT)).toHaveLength(1);
   expect(page.getByText("First answer.")).toBeDefined();
   expect(server.unexpected).toEqual([]);
+});
+
+test("a turn the session starts from what the thread holds waits for the send gate", async () => {
+  const server = serve([
+    stored(FIRST_ID, "user", "First question"),
+    stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+  ]);
+  let canStart = false;
+  const ensureAvailable = mock(async () => await Promise.resolve(canStart));
+  const live = await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    sendGate: { ...OPEN_CHAT_SEND_GATE, ensureAvailable },
+    threadId: THREAD_ID,
+  });
+  const starts = [
+    async () => await live.session().resendLatestMessage(),
+    async () => await live.session().continuePausedTurn(),
+    async () => {
+      expect(
+        await live
+          .session()
+          .handleAskUserEditAndRerun("call-1", { answers: [] }),
+      ).toBe("not_sent");
+    },
+  ];
+  for (const [index, start] of starts.entries()) {
+    await act(start);
+    expect(ensureAvailable).toHaveBeenCalledTimes(index + 1);
+  }
+  expect(server.posted).toEqual([]);
+  expect(live.session().messages.map(({ id }) => id)).toEqual([
+    FIRST_ID,
+    FIRST_ANSWER_ID,
+  ]);
+
+  canStart = true;
+  await act(async () => await live.session().resendLatestMessage());
+  await waitFor(() =>
+    expect(server.posted.map(intentOf)).toEqual([CHAT_TURN_INTENT.regenerate]),
+  );
 });
 
 test("a send the page's client was still too busy to start is queued, not failed", async () => {

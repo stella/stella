@@ -15,6 +15,7 @@ import { ChatEditorProvider } from "@/components/chat-editor-provider";
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatLocalRunQuestionContext } from "@/components/chat/chat-local-run-question-context";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
+import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import { WebReaderPresentationProvider } from "@/components/legal-reader/web-reader-presentation";
@@ -113,9 +114,11 @@ const ChatThreadDomPage = ({
   onSession,
   renderComposer,
   organizationId,
+  sendGate,
   threadId,
 }: {
   onSession: (session: ChatThreadDomSession) => void;
+  sendGate: ChatSendGate;
   renderComposer?: ((session: ChatThreadDomSession) => ReactNode) | undefined;
   organizationId: string;
   threadId: string;
@@ -138,13 +141,14 @@ const ChatThreadDomPage = ({
     conversationId: threadId,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
+    sendGate,
     threadRef,
   });
   onSession(session);
-  // Wired as the thread page wires it, with a send gate that is always open.
+  // Wired as the thread page wires it.
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage: session.editUserMessage,
-    sendGate: OPEN_CHAT_SEND_GATE,
+    sendGate,
     holdQueueForMessageEdit: session.holdQueueForMessageEdit,
     messages: session.messages,
     startUserMessageEdit: session.startUserMessageEdit,
@@ -228,7 +232,10 @@ export const openChatThreadDomPage = async ({
   threadId,
   toolGrants = [],
   renderComposer,
+  sendGate = OPEN_CHAT_SEND_GATE,
 }: {
+  /** Whether a turn can start; always, unless the test says otherwise. */
+  sendGate?: ChatSendGate | undefined;
   renderComposer?: ((session: ChatThreadDomSession) => ReactNode) | undefined;
   onRender?: ProfilerOnRenderCallback | undefined;
   organizationId: string;
@@ -346,6 +353,7 @@ export const openChatThreadDomPage = async ({
                             session = next;
                           }}
                           organizationId={organizationId}
+                          sendGate={sendGate}
                           threadId={threadId}
                         />
                       </ChatEditorProvider>

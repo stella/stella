@@ -69,6 +69,8 @@ type ChatComposerDockCommonProps = {
 type ChatComposerDockProps = ChatComposerDockCommonProps &
   (
     | { status: "pending" }
+    /** What the thread stores could not be read; the model chips say so. */
+    | { status: "failed" }
     | {
         status: "ready";
         data: {
@@ -89,7 +91,7 @@ type ChatComposerDockRenderState = {
   onNewThread: (() => void) | null;
   newThreadPrompt: ChatComposerNewThreadPrompt | undefined;
 } & (
-  | { status: "pending" }
+  | { status: "pending" | "failed" }
   | {
       status: "ready";
       data: {
@@ -105,13 +107,14 @@ const resolveChatComposerDockRenderState = (
 ): ChatComposerDockRenderState => {
   switch (props.status) {
     case "pending":
+    case "failed":
       return {
-        disabled: true,
+        disabled: props.status === "pending",
         endExtras: undefined,
         models: props.models,
         onNewThread: null,
         newThreadPrompt: undefined,
-        status: "pending",
+        status: props.status,
       };
     case "ready":
       return {
@@ -159,7 +162,8 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
     models !== null && chatRunOnTarget(models.runTarget).kind === "local";
   const showWebSearch =
     !runsOnComputer &&
-    (renderState.status === "pending" || renderState.data.webSearchAvailable);
+    (renderState.status === "pending" ||
+      (renderState.status === "ready" && renderState.data.webSearchAvailable));
   const webSearchEnabled =
     renderState.status === "ready" && renderState.data.webSearchEnabled;
   const t = useTranslations();
@@ -238,13 +242,13 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
             {/* The meter renders on every surface: it shows an empty ring
               for a brand-new thread (context null) and fills in once an
               estimate lands. */}
-            {renderState.status === "pending" ? (
-              <ChatContextMeter status="pending" />
-            ) : (
+            {renderState.status === "ready" ? (
               <ChatContextMeter
                 status="ready"
                 usage={renderState.data.context}
               />
+            ) : (
+              <ChatContextMeter status="pending" />
             )}
           </div>
         }

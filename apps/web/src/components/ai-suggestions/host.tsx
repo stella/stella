@@ -163,8 +163,8 @@ type PromptBarProps = {
   status: FileAIChatStatus;
   canSubmitNow?: (() => boolean) | undefined;
   sendDisabled?: boolean;
-  /** For a chat whose Send waits until a turn can start where it runs next. */
-  sendGate?: ChatSendGate | undefined;
+  /** Send waits until a turn can start where the chat runs next. */
+  sendGate: ChatSendGate;
   /**
    * Emitted on send. `files` carries any attachments the user added via
    * the shared (+) menu, always an array (empty for preset chips, which
@@ -561,8 +561,7 @@ export const PromptBar = (props: PromptBarProps) => {
   } = props;
 
   const sendDisabled =
-    sendDisabledByOwner ||
-    (sendGate !== undefined && sendGate.availability !== "available");
+    sendDisabledByOwner || sendGate.availability !== "available";
   const t = useTranslations();
   const format = useFormatter();
   const {
@@ -594,7 +593,7 @@ export const PromptBar = (props: PromptBarProps) => {
   const sendDisabledText = resolveSendDisabledText({
     canSubmit,
     composerSubmitDisabled,
-    gateBlockReason: sendGate?.blockReason,
+    gateBlockReason: sendGate.blockReason,
     sendDisabledReason,
     status,
     t,
@@ -651,8 +650,11 @@ export const PromptBar = (props: PromptBarProps) => {
   // path that bypasses `buildChatRequestMessage`, so leaving the chips up would
   // silently drop the attached file. With attachments present the user sends
   // through the normal composer path instead.
+  // They stay while it is read whether a turn can start: a click waits for
+  // that answer, and the row does not move when it lands.
   const presetChipsVisible =
-    !sendDisabled &&
+    !sendDisabledByOwner &&
+    sendGate.availability !== "unavailable" &&
     layout === "floating" &&
     !threadHasMessages &&
     presets !== undefined &&

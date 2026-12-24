@@ -778,6 +778,8 @@ const TemplateStudioChatInner = ({
     studioTurns.set(chat, turn);
     turnRef.current = turn;
   }, [chat]);
+  // Its turns drive the template open in this page.
+  const sendGate = useChatSendGate(CHAT_PINNED_TO_CLOUD);
 
   const {
     activitySession,
@@ -830,11 +832,10 @@ const TemplateStudioChatInner = ({
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
+    sendGate,
     threadRef,
   });
   const { openIfAIUnavailable } = useAIKeyGate();
-  // Its turns drive the template open in this page.
-  const sendGate = useChatSendGate(CHAT_PINNED_TO_CLOUD);
 
   useExternalSyncEffect(() => {
     openIfAIUnavailable();
@@ -1566,6 +1567,7 @@ const TemplateStudioChatInner = ({
             stop();
           }}
           onSubmit={handlePromptSubmit}
+          sendGate={sendGate}
           pendingCount={pendingCount}
           presetScopeChooser={{
             appliesTo: (preset) => preset.id === SUGGEST_FIELDS_PRESET_ID,

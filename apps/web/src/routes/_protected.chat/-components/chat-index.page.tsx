@@ -252,10 +252,12 @@ export function ChatIndexPage() {
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
   const [contextMatterIds, setContextMatterIds] = useState<string[]>([]);
   const getContextMatterIds = useLatestCallback(() => contextMatterIds);
-  const { draftMeta: chatDraftMeta, draftMetaQueryKey } = useChatDraftMeta({
+  const { draftMetaView, draftMetaQueryKey } = useChatDraftMeta({
     activeOrganizationId,
     threadRef,
   });
+  const chatDraftMeta =
+    draftMetaView.type === "items" ? draftMetaView.items : undefined;
 
   // The draft's model and where its turns run. A choice is stored on the
   // draft's row, the first send carries it, and the route-handoff send below
@@ -264,7 +266,7 @@ export function ChatIndexPage() {
   const composerModels = useChatComposerModels({
     activeOrganizationId,
     threadRef,
-    stored: chatDraftMeta,
+    stored: draftMetaView,
     queryKey: draftMetaQueryKey,
     opensNewChats: true,
   });
@@ -647,7 +649,9 @@ export function ChatIndexPage() {
                     guideAnchorsEnabled
                     leadingContext={matterPicker}
                     models={composerModels.models}
-                    status="pending"
+                    status={
+                      draftMetaView.type === "error" ? "failed" : "pending"
+                    }
                     threadRef={threadRef}
                   />
                 ) : (

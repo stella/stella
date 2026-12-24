@@ -493,7 +493,7 @@ const ComposerModelsSubmenu = ({
       <MenuSubTrigger
         {...guideAnchor(GUIDE_ANCHORS.chatMenuModels, guideAnchorsEnabled)}
         // Until the stored choice is known, nothing can be picked on it.
-        disabled={models.state === "loading"}
+        disabled={models.state.type !== "ready"}
       >
         <CpuIcon />
         {t("chat.composerMenu.models")}
