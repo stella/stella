@@ -242,6 +242,15 @@ describe("the messages of a local turn", () => {
       expected: [{ text: "First.\n\n    Second." }],
     },
     {
+      name: "a line that ends with a carriage return and a line feed ends once",
+      events: [
+        ...written("m1", "First.\r\n"),
+        ...written("m2", "Second.\r", "\n"),
+        ...written("m3", "\r\n  Third.\r\n", "- one"),
+      ],
+      expected: [{ text: "First.\n\nSecond.\n\n  Third.\r\n- one" }],
+    },
+    {
       name: "one goes on after a break of its own as it was written",
       events: written("m1", "First.\n", "\n\n", "\n- one\n", "- two"),
       expected: [{ text: "First.\n\n\n\n- one\n- two" }],
@@ -359,13 +368,18 @@ describe("the messages of a local turn", () => {
     ]);
   });
 
-  const BLANKS = ["", " ", "\n", "\n\n", "\n\n\n", "\n  ", " \n", "  \n \n\t"];
+  const BLANKS = [
+    ...["", " ", "\n", "\n\n", "\n\n\n", "\n  ", " \n", "  \n \n\t"],
+    ...["\r\n", "\r\n\r\n", " \r\n  "],
+  ];
   const move = fc.oneof(
     {
       weight: 6,
       arbitrary: fc.record({
         type: fc.constant("word" as const),
         blanks: fc.constantFrom(...BLANKS),
+        /** The blanks written in one delta with the word's end. */
+        after: fc.constantFrom(...BLANKS),
         /** The word comes in two deltas. */
         cut: fc.boolean(),
       }),
@@ -375,6 +389,8 @@ describe("the messages of a local turn", () => {
       arbitrary: fc.record({
         type: fc.constant("blanks" as const),
         blanks: fc.constantFrom(...BLANKS),
+        /** They come in two deltas, cut within the first line end. */
+        cut: fc.boolean(),
       }),
     },
     {
@@ -438,18 +454,24 @@ describe("the messages of a local turn", () => {
             blanks: message.blanks + next.blanks,
             steps,
           });
-          message.blanks = "";
+          message.blanks = next.after;
           if (next.cut) {
             write(`${next.blanks}wo`);
-            write(text.slice(2));
+            write(text.slice(2) + next.after);
           } else {
-            write(next.blanks + text);
+            write(next.blanks + text + next.after);
           }
           break;
         }
         case "blanks":
           message.blanks += next.blanks;
-          write(next.blanks);
+          if (next.cut) {
+            const cut = next.blanks.search(/[\r\n]/u) + 1;
+            write(next.blanks.slice(0, cut));
+            write(next.blanks.slice(cut));
+          } else {
+            write(next.blanks);
+          }
           break;
         case "message_ends":
           if (next.told) {
@@ -549,8 +571,8 @@ describe("the messages of a local turn", () => {
           for (const text of texts) {
             const [lead = "", ...rest] = text.split(/(word\d+\.)/u);
             // A text starts on its first line with words, and ends on its last.
-            expect(lead).not.toContain("\n");
-            expect(rest.at(-1)).not.toContain("\n");
+            expect(lead).not.toMatch(/[\r\n]/u);
+            expect(rest.at(-1)).not.toMatch(/[\r\n]/u);
             expect(rest.length).toBeGreaterThan(0);
             for (let at = 0; at < rest.length; at += 2) {
               read.push({
@@ -578,6 +600,7 @@ describe("the messages of a local turn", () => {
                 word.blanks.split("\n").at(-1) ?? "",
               ]);
               expect(before?.trim()).toBe("");
+              expect(before).not.toContain("\r");
             }
           }
         },

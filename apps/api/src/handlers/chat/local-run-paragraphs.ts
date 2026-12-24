@@ -7,11 +7,14 @@ import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 // chat message, two of them in one part are two paragraphs: one blank line
 // stands between them, and a part neither starts nor ends with one.
 
-/** How much of `text` can be shown yet: all but the line ends it ends with. */
+/**
+ * How much of `text` can be shown yet: all but the line ends it ends with. A
+ * line ends with `\n` or `\r\n`, and a piece may stop between the two.
+ */
 const shownLength = (text: string) => {
   const words = text.trimEnd().length;
-  const lineEnd = text.indexOf("\n", words);
-  return lineEnd === -1 ? text.length : lineEnd;
+  const lineEnd = text.slice(words).search(/[\r\n]/u);
+  return lineEnd === -1 ? text.length : words + lineEnd;
 };
 
 /** `text` from its first line with words on, which keeps its indentation. */
