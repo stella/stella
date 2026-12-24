@@ -837,6 +837,7 @@
     "warmTitle": "Mantener el micrófono listo"
   },
   "law": {
+    "courtSentencesReadFailed": "No se han podido cargar los sumarios del tribunal",
     "headnote": "Sumario",
     "loadFailed": "No se pudo cargar la jurisprudencia.",
     "newest": "Resoluciones más recientes",

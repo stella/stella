@@ -742,6 +742,7 @@
   "keyboardDictation.warmStart": "Warm up now",
   "keyboardDictation.warmStop": "Turn off now",
   "keyboardDictation.warmTitle": "Keep microphone warm",
+  "law.courtSentencesReadFailed": "The court’s legal sentences could not be loaded",
   "law.headnote": "Headnote",
   "law.loadFailed": "Case law could not be loaded.",
   "law.newest": "Newest decisions",

@@ -528,7 +528,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
       v.pipe(
         v.array(v.picklist(DECISION_READ_INCLUDE)),
         v.description(
-          "Fields: details (court/date/ECLI/url/source_url), metadata (other publisher fields), textFields (published abstract/headnote/legalSentence/summary), source (publisher name), citations (summary), outline (single decision). Omit: all on page 1, none later or with query. []: text/identity only.",
+          "details (court/date/ECLI/url/source_url), metadata (other fields), textFields (abstract/headnote/legalSentence/summary; courtLegalSentences: not its text), source (publisher), citations (summary), outline (one decision). Omit: all on page 1, none later or with query. []: text/identity only.",
         ),
       ),
     ),
@@ -2439,6 +2439,27 @@ const publishedTextFields = (read: ReadCaseLawDecisionSuccess) =>
     }),
   );
 
+/**
+ * The courts' own legal sentences about the decision, named with their
+ * source. Each record's source says whether a model may read it.
+ */
+const courtSentencesForModel = ({
+  courtLegalSentences = [],
+}: ReadCaseLawDecisionSuccess) =>
+  courtLegalSentences.flatMap(
+    ({ allowsDerivedAi, source, sentences, keywords }) =>
+      allowsDerivedAi
+        ? [
+            {
+              source: source.name,
+              ...(source.url === null ? {} : { source_url: source.url }),
+              sentences,
+              keywords,
+            },
+          ]
+        : [],
+  );
+
 /** The optional fields `include` asked for, each only where it says something. */
 const decisionStaticFields = ({
   url,
@@ -2497,7 +2518,11 @@ const decisionStaticFields = ({
       );
     }
   }
+  const courtLegalSentences = includedFields.has("textFields")
+    ? courtSentencesForModel(read)
+    : [];
   return {
+    ...(courtLegalSentences.length === 0 ? {} : { courtLegalSentences }),
     ...(includedFields.has("details")
       ? { appealReviews: read.appealReviews }
       : {}),

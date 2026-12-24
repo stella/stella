@@ -109,6 +109,7 @@ import {
   CENSUS_OUTCOMES,
   CENSUS_SCOPE_STATUSES,
 } from "@/api/lib/case-law/completeness-census-values";
+import { courtSentenceRowsSql } from "@/api/lib/case-law/court-sentences-sql";
 import { decisionAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
 import {
   CASE_LAW_DECISION_COURT_ID_CONSTRAINT,
@@ -2649,6 +2650,27 @@ export const caseLawCollectionBodies = p
     AND ${redistributableCaseLawSourceFor(sql`host_source.descriptor`)}
     AND ${redistributableCaseLawSourceFor(sql`collection_source.descriptor`)}
 `);
+
+/**
+ * A court's own legal sentences about a published decision, with the record
+ * they come from. They are not text of the decision, and leave this view as
+ * soon as their source or the decision's stops allowing redistribution.
+ */
+export const caseLawCourtSentences = p
+  .pgView("case_law_court_sentences", {
+    hostDecisionId: safeUuid<"caseLawDecision">("host_decision_id").notNull(),
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    sourceDocumentId: p
+      .varchar("source_document_id", { length: 256 })
+      .notNull(),
+    sourceUrl: p.varchar("source_url", { length: 2048 }),
+    retrievedAt: timestamptz("retrieved_at").notNull(),
+    /** Parsed by `storedCourtSentences`, the one reader of both columns. */
+    sentences: jsonb().$type<unknown>(),
+    keywords: jsonb().$type<unknown>(),
+  })
+  .with({ securityBarrier: true })
+  .as(courtSentenceRowsSql());
 
 /**
  * Exact corpus-object keys reserved before an external PUT. This deliberately
