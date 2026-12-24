@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-client-invoice",
+    "file": "apps/web/src/components/billing/invoice-composer.tsx",
+    "search": "client-invoices.${client.clientId}.create",
+    "replace": "client-invoices.${client.clientId}.create.${String(Date.now())}",
+    "expect": "the repeated invoice is sent as the same request"
+  },
+  {
+    "tag": "@core-rates-and-codes",
+    "file": "apps/api/src/lib/billing/rate-selection.ts",
+    "search": "for (const rateTableId of rateTableIds) {",
+    "replace": "for (const rateTableId of rateTableIds.toReversed()) {",
+    "expect": "the matter's own table prices its time"
+  },
+  {
+    "tag": "@core-billing-settings",
+    "file": "apps/api/src/lib/billing/time-entry-insert.ts",
+    "search": "policy.timeMinimumUnitMinutes,",
+    "replace": "1,",
+    "expect": "the policy's unit, the hourly rate and the VAT rate make the total"
+  }
+]
