@@ -200,9 +200,10 @@ export const exceptionMismatches = (
 /** What the usage ledger counts, and how one occurrence reads in source. */
 const UI_USAGE_PATTERNS = {
   // `variant="plain"`, `variant={"plain"}` and a ternary with a plain branch
-  // (not one that only compares against "plain").
+  // (not one that only compares against "plain"). `Kbd` has a plain variant
+  // too, and is no button.
   "plain-button":
-    /\bvariant=(?:["']plain["']|\{\s*["'`]plain["'`]\s*\}|\{[^{}]*[?:]\s*["'`]plain["'`][^{}]*\})/gu,
+    /(?<!<Kbd\s[^<>]*)\bvariant=(?:["']plain["']|\{\s*["'`]plain["'`]\s*\}|\{[^{}]*[?:]\s*["'`]plain["'`][^{}]*\})/gu,
   // A raw key cap; `@stll/ui/kbd` draws keys for the reader's platform.
   "raw-kbd": /<kbd\b/gu,
 } as const satisfies Record<string, RegExp>;
