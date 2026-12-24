@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 // it needs none.
 const UNSTYLED_BY_DESIGN: ReadonlyMap<string, string> = new Map([
   ["md-diff-hunk", "container of the standalone diff's two sides"],
-  ["md-diff-decoration", "container of a removed or original block"],
   ["md-diff-modified", "a changed live block; its gutter marker shows it"],
 ]);
 
@@ -50,7 +49,7 @@ describe("markdown hybrid editor diff styles", () => {
 
 test("baseline text never covers the lines around it", () => {
   const baselineRule =
-    /\.md-theme-stella :is\(\.md-diff-removed, \.md-diff-original\) \{(?<body>[^{}]*)\}/u.exec(
+    /\.md-theme-stella \.md-diff-decoration \{(?<body>[^{}]*)\}/u.exec(
       stylesheet,
     );
   expect(baselineRule?.groups?.["body"]).toContain(

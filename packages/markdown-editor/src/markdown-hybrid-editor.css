@@ -150,13 +150,17 @@
     color-mix(in oklch, var(--destructive) 10%, transparent);
 }
 
-/* Baseline text shown beside the document: a whole removed block, or the old
-   side of a changed block (its deleted words carry a del rect). The engine
-   renders it as the active block, whose background spreads over the line above;
-   nobody edits this text, so it takes none. */
-.md-theme-stella :is(.md-diff-removed, .md-diff-original) {
+/* The engine renders baseline text as the active block, whose background
+   spreads over the line above; nobody edits this text, so it takes none. Set on
+   the container because a table's background is painted by its wrapper, outside
+   the element that carries the diff class. */
+.md-theme-stella .md-diff-decoration {
   --md-block-active-background: transparent;
+}
 
+/* Baseline text shown beside the document: a whole removed block, or the old
+   side of a changed block (its deleted words carry a del rect). */
+.md-theme-stella :is(.md-diff-removed, .md-diff-original) {
   color: color-mix(in oklch, var(--destructive) 35%, var(--muted-foreground));
 }
 
