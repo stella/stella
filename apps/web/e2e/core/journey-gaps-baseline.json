@@ -45,6 +45,7 @@
   "screen:/agent-claim": "access",
   "screen:/auth/error": "access",
   "screen:/auth/handoff": "access",
+  "screen:/auth/organization": "access",
   "screen:/auth/otp": "access",
   "screen:/auth/professional-use": "access",
   "screen:/auth/reauth": "access",

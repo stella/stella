@@ -33,7 +33,7 @@ export const accessArea = {
       screens: ["/auth", "/auth/two-factor", "/settings/account/security"],
     },
     [tags.dataExportDelete]: {
-      screens: ["/auth/organization", "/settings/organization/general"],
+      screens: ["/settings/organization/general"],
       queues: ["account-exports", "organization-data-exports"],
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
