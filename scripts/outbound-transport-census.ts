@@ -106,6 +106,12 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["local:module-loader"],
   },
   {
+    path: "apps/api/scripts/ingest-mail.ts",
+    class: "operator-configured-infrastructure",
+    reason: "Asks a DNS server on this machine during development.",
+    transports: ["module:node:dns/promises"],
+  },
+  {
     path: "apps/api/scripts/ai-provider-cassette-probe.ts",
     class: "vendor-sdk",
     reason:

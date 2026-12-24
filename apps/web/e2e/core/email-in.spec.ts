@@ -60,7 +60,8 @@ test(
       /^[\da-f]{64}@inbound\.example\.test$/u,
     );
     await expect(shownAddress).toBeVisible(ready);
-    const recipient = await shownAddress.innerText();
+    const recipient =
+      (await shownAddress.textContent()) ?? panic("The address has no text");
     expect(
       await apiGet<
         ApiOk<"v1/workspaces/:workspaceId/correspondence/address", "get">
