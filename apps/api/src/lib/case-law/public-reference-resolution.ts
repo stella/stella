@@ -110,7 +110,7 @@ const HINT_FAMILY_JSON = JSON.stringify(
  * stated by both is one candidate, and every condition on what may answer
  * holds for either.
  */
-const decisionsStatingReferenceSql = () => sql`
+export const decisionsStatingReferenceSql = () => sql`
   SELECT identifier.decision_id
     FROM ${caseLawDecisionIdentifiers} identifier
    WHERE identifier.type = b.type

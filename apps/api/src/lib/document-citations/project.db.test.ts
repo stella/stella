@@ -10,6 +10,10 @@ import {
   searchDocuments,
   searchProjectionRepairQueue,
 } from "@/api/db/schema";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { prepareDocumentCitations } from "@/api/lib/document-citations/project";
 import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
@@ -26,6 +30,7 @@ import {
   type SearchProjectionRepairDeps,
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import {
   createTestIds,
   setupRlsTestData,
@@ -288,12 +293,19 @@ test("a failed lookup is repeated from the repair queue until it is stored", asy
           notifyEntityIndexed: () => undefined,
           prepareCitations: async (jurisdictions, source, token) =>
             await prepareDocumentCitations(jurisdictions, source, token, {
-              caseLawDb: asTestRaw(async () => {
-                if (!lookup.isAvailable) {
-                  throw new Error("corpus offline");
-                }
-                return [];
-              }),
+              caseLawDb: asTestRaw<CaseLawPublicReadDb>(
+                async <T>(
+                  read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+                ) => {
+                  if (!lookup.isAvailable) {
+                    throw new Error("corpus offline");
+                  }
+                  return await withPublicLawReaderRole(
+                    db,
+                    async (tx) => await read(asTestRaw(tx)),
+                  );
+                },
+              ),
             }),
         });
       },

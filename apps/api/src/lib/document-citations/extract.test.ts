@@ -345,6 +345,7 @@ describe("matter document citation occurrences", () => {
     expect(
       extractDocumentCitations({
         text,
+        jurisdictions: ["CZ"],
         windowSize,
         citedOn: FIXED_CITED_ON,
       }).occurrences.map(({ rawText, start }) => ({ rawText, start })),
