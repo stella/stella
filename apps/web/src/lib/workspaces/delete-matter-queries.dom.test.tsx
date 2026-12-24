@@ -107,7 +107,7 @@ describe("answers that name a matter closed to the reader", () => {
     "search counts": searchAggregationsOptions(search),
     "search filter choices": searchFacetOptions({
       ...search,
-      facet: "editedBy",
+      facet: "editor",
       search: "",
     }),
     "chat history": groupedChatThreadsOptions({
@@ -137,14 +137,18 @@ describe("answers that name a matter closed to the reader", () => {
   test.each(Object.entries(LISTS_ACROSS_MATTERS))(
     "a list filtered by the matter reads again: %s",
     async (_name, question) => {
-      for (const forget of [dropEndedMatterAnswers, removeMatterQueries]) {
+      for (const closed of [false, true]) {
         const queryClient = new QueryClient();
         const { observer, stop } = viewOf(queryClient, question, {
           shown: answer(WORKSPACE_ID, "kept"),
           next: answer("kept"),
         });
 
-        await forget(queryClient, WORKSPACE_ID);
+        if (closed) {
+          await removeMatterQueries(queryClient, WORKSPACE_ID);
+        } else {
+          dropEndedMatterAnswers(queryClient, WORKSPACE_ID);
+        }
         const shown = await waitFor(
           () =>
             observer.getCurrentResult().isFetching
