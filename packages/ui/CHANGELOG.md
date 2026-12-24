@@ -1,5 +1,15 @@
 # @stll/ui
 
+## 0.131.0
+
+### Minor Changes
+
+- [#12431](https://github.com/stella/stella/pull/12431) [`71c028c`](https://github.com/stella/stella/commit/71c028cce1e51449b40362455972b3134b5e5d2b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `InputOTP` requires an `aria-label`, so every one-time code input has a name.
+
+### Patch Changes
+
+- [#12424](https://github.com/stella/stella/pull/12424) [`3d920f8`](https://github.com/stella/stella/commit/3d920f84cad3f20db088111deafe0db98f6580e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A tooltip stays closed when the menu, popover or dialog its trigger opened hands the focus back, so the next Escape goes to the page. Hovering the trigger or tabbing to it still opens the tooltip.
+
 ## 0.130.0
 
 ### Minor Changes

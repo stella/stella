@@ -1,5 +1,16 @@
 # @stll/cli
 
+## 9.19.0
+
+### Minor Changes
+
+- [#12421](https://github.com/stella/stella/pull/12421) [`58a94a6`](https://github.com/stella/stella/commit/58a94a6bf4f08cfa70df80be03d43415f0362609) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `capability library editions-readings-create` reads the stored files of a library edition again. The current text stays until the new one is ready.
+
+- [#12394](https://github.com/stella/stella/pull/12394) [`d161809`](https://github.com/stella/stella/commit/d161809bd783cfb2a5ad3900fa94f779d296ee9a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability tasks entity-links-list` and `stella capability skills
+comments-list` return one page at a time: `items` and `nextCursor`, which goes
+  back as `cursor`. `stella task list --detail full` adds `linksTotal`, the number
+  of links a task has.
+
 ## 9.18.0
 
 ### Minor Changes
