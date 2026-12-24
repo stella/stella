@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-role-lowered",
+    "file": "apps/api/src/handlers/document-types/create.ts",
+    "search": "permissions: { organizationSettings: [\"update\"] }",
+    "replace": "permissions: { entity: [\"create\"] }",
+    "expect": "a save after the role was lowered is refused"
+  },
+  {
+    "tag": "@core-search-follows-work",
+    "file": "apps/api/src/handlers/contacts/update.ts",
+    "search": "      await enqueueContactSearchRepairs(tx, [contactId]);\n",
+    "replace": "",
+    "expect": "all three are found by their new names"
+  },
+  {
+    "tag": "@core-chat-share",
+    "file": "apps/api/src/handlers/chat/thread-shares/remove.ts",
+    "search": "    broadcastToUser(\n      participantId,\n      organizationId,\n      chatThreadsChangedRealtimeEvent(),\n    );",
+    "replace": "    void participantId;",
+    "expect": "colleague open view must announce that sharing ended"
+  }
+]
