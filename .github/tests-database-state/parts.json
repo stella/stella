@@ -1,0 +1,17 @@
+[
+  {
+    "engine": "pglite",
+    "files": [
+      "src/tests/helpers/refusal-oracle.db.test.ts",
+      "src/tests/helpers/refusal-watch.db.test.ts"
+    ]
+  },
+  {
+    "engine": "postgres",
+    "files": [
+      "src/tests/helpers/refusal-oracle.postgres.test.ts",
+      "src/tests/helpers/refusal-watch.postgres.test.ts",
+      "src/tests/helpers/committed-writes.postgres.test.ts"
+    ]
+  }
+]

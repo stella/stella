@@ -1,0 +1,149 @@
+name: Tests database state
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: ["proof/tests-database-state"]
+
+permissions: {}
+
+env:
+  # Disposable databases, as in nightly-test.yml.
+  DB_LOAD_GATE_EBS_SIGNAL: disabled
+  DB_LOAD_GATE_BUSY_WINDOWS: "[]"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+      postgres: ${{ steps.images.outputs.postgres }}
+      valkey: ${{ steps.images.outputs.valkey }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        with:
+          save: false
+          bun-version-file: "package.json"
+
+      - name: Plan parts
+        id: parts
+        run: |
+          echo "parts=$(jq -c '[to_entries[] | {index: .key, engine: .value.engine}]' .github/tests-database-state/parts.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GitHub Container Registry
+        id: registry
+        continue-on-error: true
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve available image sources
+        id: images
+        env:
+          CI_IMAGE_MIRROR_ENABLED: ${{ steps.registry.outcome == 'success' }}
+        run: bun scripts/ci-service-images.ts --resolve >> "$GITHUB_OUTPUT"
+
+      - name: Log out of GitHub Container Registry
+        if: always()
+        run: docker logout ghcr.io
+
+  tests:
+    name: tests (${{ matrix.part.index }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        with:
+          save: false
+          bun-version-file: "package.json"
+
+      - name: Log in to the test service registry
+        if: matrix.part.engine == 'postgres'
+        timeout-minutes: 2
+        uses: ./.github/actions/docker-login
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start pinned test services
+        id: test-services
+        if: matrix.part.engine == 'postgres'
+        timeout-minutes: 6
+        env:
+          POSTGRES_IMAGE: ${{ needs.plan.outputs.postgres }}
+          VALKEY_IMAGE: ${{ needs.plan.outputs.valkey }}
+        run: bash scripts/ci/start-service-containers.sh
+
+      - name: Log out of the test service registry
+        if: always()
+        run: docker logout ghcr.io
+
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+        env:
+          NPM_TOKEN: ""
+
+      - name: Prepare environment
+        if: matrix.part.engine == 'pglite'
+        run: cp apps/api/.env.example apps/api/.env
+
+      - name: Configure test Postgres parity
+        if: matrix.part.engine == 'postgres'
+        run: bash scripts/configure-test-postgres.sh "${{ steps.test-services.outputs.postgres }}" stella_owner
+
+      - name: Apply migrations to service Postgres
+        if: matrix.part.engine == 'postgres'
+        working-directory: apps/api
+        env:
+          DATABASE_URL: postgres://stella_owner:stella@127.0.0.1:5432/stella
+        run: bun run src/db/migrate.ts
+
+      - name: Run tests
+        env:
+          PART: ${{ matrix.part.index }}
+          ENGINE: ${{ matrix.part.engine }}
+          STELLA_ISOLATED_POSTGRES_IMAGE: ${{ steps.test-services.outputs.postgres_image }}
+          REPORT: ${{ runner.temp }}/tests-report.cms
+        run: bash .github/tests-database-state/run-part.sh
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-report-${{ matrix.part.index }}
+          path: ${{ runner.temp }}/tests-report.cms
+          if-no-files-found: error
+          retention-days: 3
