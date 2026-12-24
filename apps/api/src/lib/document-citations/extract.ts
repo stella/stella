@@ -21,7 +21,6 @@ import {
   US_CITATION_WORK_LIMIT,
 } from "@stll/case-law-parsers/us-citation-scanner";
 import { pushEach } from "@stll/collections";
-import { createEventLoopSlicer } from "@stll/concurrency/event-loop";
 import {
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifier,
@@ -650,11 +649,9 @@ export const extractDocumentCitationsInSlices = async (
   lastReading = promise;
   await previous;
   try {
-    const giveWay = createEventLoopSlicer();
     const scan = scanDocumentCitations(options);
     let step = scan.next();
     while (step.done !== true) {
-      await giveWay();
       step = scan.next();
     }
     return step.value;
