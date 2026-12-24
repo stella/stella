@@ -30,6 +30,7 @@ import {
 import { OFFICE_ARCHIVE_FORMATS } from "@stll/docx-utils/office-formats";
 
 import { captureError } from "@/api/lib/analytics/capture";
+import { OCR_PAGE_SEPARATOR } from "@/api/lib/document-processing-ocr-result";
 import {
   documentStructureReadingSchema,
   fileReading,
@@ -389,7 +390,7 @@ const extractTextInWorker = async (
     // reading as the complete search text.
     if (pages.value.every((page) => page.trim().length > 0)) {
       return Result.ok(
-        pages.value.join("\n\n").trim().slice(0, maxChars) || null,
+        pages.value.join(OCR_PAGE_SEPARATOR).trim().slice(0, maxChars) || null,
       );
     }
     remainingMs = Math.max(

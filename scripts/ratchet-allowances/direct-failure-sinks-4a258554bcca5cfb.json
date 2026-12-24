@@ -1,0 +1,6 @@
+{
+  "metric": "direct-failure-sinks",
+  "file": "apps/api/src/lib/search/index-entity.ts",
+  "delta": 1,
+  "reason": "Document citation preparation is isolated from search indexing so a corpus or extraction failure records citations_outcome='failed' and captures the entityId without aborting search_documents."
+}

@@ -109,6 +109,11 @@ RUN bun build --compile --aot --no-compile-runtime \
 # - backfill-case-law-slugs.js: assigns public slugs to legacy case-law rows
 #   that predate slug-at-ingest.
 #     ["bun", "/app/backfill-case-law-slugs.js"]
+# - backfill-document-citations.js: looks up the citations of stored documents
+#   that still wait for them; reports without writing until `--write`. A run
+#   that was held or stopped goes on with `--after` and its last cursor.
+#     ["bun", "/app/backfill-document-citations.js", "--write"]
+#     ["bun", "/app/backfill-document-citations.js", "--write", "--after", "<entity-id>"]
 # - seed-usage-policies.js: deployment-owned usage policy configuration; run
 #   explicitly after migrations.
 #     ["bun", "/app/seed-usage-policies.js"]
@@ -250,6 +255,7 @@ RUN bun build \
     --entry-naming "[name].js" \
     --chunk-naming "chunk-[hash].js" \
     apps/api/src/scripts/backfill-case-law-slugs.ts \
+    apps/api/scripts/backfill-document-citations.ts \
     apps/api/scripts/seed-usage-policies.ts \
     apps/api/scripts/replay-provider-events.ts \
     apps/api/src/scripts/better-auth-migration-audit.ts \

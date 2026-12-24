@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-connect-characters",
+  "delta": 332,
+  "reason": "The read_document tool description and input schema add citations_cursor pagination and document the citations field, offsets, resolution, reader paths, and cursor pagination."
+}
