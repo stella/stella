@@ -22,6 +22,7 @@ const tags = {
   editMessage: "@core-chat-edit-message",
   regenerate: "@core-chat-regenerate",
   chatShare: "@core-chat-share",
+  chatAboutDocument: "@core-chat-about-document",
 } as const;
 
 /**
@@ -60,7 +61,12 @@ const skillAccess = v.object({
 
 export const chatArea = {
   tags,
-  covers: { [tags.chatShare]: { screens: ["/chat/$threadId"] } },
+  covers: {
+    [tags.chatShare]: { screens: ["/chat/$threadId"] },
+    [tags.chatAboutDocument]: {
+      screens: ["/chat/workspaces/$workspaceId/$threadId"],
+    },
+  },
   required: {
     [tags.chatShare]: [
       "send",
@@ -125,6 +131,7 @@ export const chatArea = {
       "navigation",
       "messages",
     ],
+    [tags.chatAboutDocument]: ["send", "navigation", "messages"],
   },
   writes: {
     "update-skill": {
