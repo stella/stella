@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 
-import { cn } from "../lib/utils";
 import { Button } from "./button";
-import { SETUP_FOOTER_CLASS_NAME } from "./setup-frame";
+import { SetupFooterRow } from "./setup-frame";
 import type {
   SetupAction,
   SetupSkip,
@@ -33,10 +32,7 @@ export const SetupFooter = ({
   primary,
   secondary,
 }: SetupFooterProps) => (
-  <div
-    className={cn(SETUP_FOOTER_CLASS_NAME, className)}
-    data-slot="setup-footer"
-  >
+  <SetupFooterRow className={className}>
     {back === undefined ? null : (
       <SetupActionButton action={back} className="-ms-3" kind="back" />
     )}
@@ -51,7 +47,7 @@ export const SetupFooter = ({
     {primary === null ? null : (
       <SetupActionButton action={primary} kind="primary" />
     )}
-  </div>
+  </SetupFooterRow>
 );
 
 /** One of a screen's actions, drawn by what it is to the screen. */

@@ -81,5 +81,20 @@ const Clauses = ({ text }: { text: string }) =>
 /** The row the actions close a screen with. A step longer than the screen
  *  scrolls under it, so what comes next, and the way around it, stay in view.
  *  `--setup-foot` is the space a frame leaves under it, at its scroll edge. */
-export const SETUP_FOOTER_CLASS_NAME =
-  "bg-background sticky bottom-0 z-10 mt-auto flex items-center justify-end gap-2 pt-5 pb-[var(--setup-foot,0px)]";
+export const SetupFooterRow = ({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string | undefined;
+}) => (
+  <div
+    className={cn(
+      "bg-background sticky bottom-0 z-10 mt-auto flex items-center justify-end gap-2 pt-5 pb-[var(--setup-foot,0px)]",
+      className,
+    )}
+    data-slot="setup-footer"
+  >
+    {children}
+  </div>
+);
