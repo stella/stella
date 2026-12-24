@@ -8,9 +8,13 @@ import messages from "@/i18n/langs/en.json";
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const originalFetch = globalThis.fetch;
-const create = Promise.withResolvers<Response>();
-const connect = Promise.withResolvers<Response>();
-const save = Promise.withResolvers<Response>();
+const pendingReplies = () => ({
+  create: Promise.withResolvers<Response>(),
+  connect: Promise.withResolvers<Response>(),
+  save: Promise.withResolvers<Response>(),
+});
+// Each test holds and settles replies of its own, in whatever order they run.
+let replies = pendingReplies();
 const requests: string[] = [];
 const slug = "sample-server";
 const connectors = "/v1/mcp/connectors";
@@ -25,11 +29,11 @@ globalThis.fetch = Object.assign(
       requests.push(path);
       switch (path) {
         case connectors:
-          return await create.promise;
+          return await replies.create.promise;
         case start:
-          return await connect.promise;
+          return await replies.connect.promise;
         case connections:
-          return (await save.promise).clone();
+          return await replies.save.promise;
         default:
           return Response.json(null, { status: 404 });
       }
@@ -52,6 +56,7 @@ const client = new QueryClient({
 afterEach(() => {
   cleanup();
   requests.length = 0;
+  replies = pendingReplies();
 });
 
 afterAll(async () => {
@@ -105,17 +110,17 @@ test("footer submits protect URL and token through creation, connection and savi
     mcp.addAndConnect,
   );
   await waitFor(() => expect(requests).toEqual([connectors]));
-  create.resolve(
+  replies.create.resolve(
     Response.json({ type: "created", connector: { slug, authType: "bearer" } }),
   );
   await waitFor(() => expect(requests).toEqual([connectors, start]));
   expect(url.closest("fieldset")?.disabled).toBe(true);
-  connect.resolve(Response.json({ type: "bearer" }));
+  replies.connect.resolve(Response.json({ type: "bearer" }));
   await submit(mcp.tokenLabel, "sample", mcp.saveToken);
   await waitFor(() =>
     expect(requests).toEqual([connectors, start, connections]),
   );
-  save.resolve(Response.json({}));
+  replies.save.resolve(Response.json({}));
   await waitFor(() => expect(changes).toEqual([false]));
   expect(requests).toEqual([connectors, start, connections]);
 });
@@ -144,7 +149,7 @@ test("a service already added asks only for the viewer's token", async () => {
     target: { value: "sample" },
   });
   fireEvent.click(screen.getByRole("button", { name: mcp.saveToken }));
-  save.resolve(Response.json({}));
+  replies.save.resolve(Response.json({}));
   await waitFor(() => expect(changes).toEqual([false]));
   expect(requests).toEqual([connections]);
 });
