@@ -48,15 +48,15 @@ export const accessArea = {
     [tags.twoTabs]: [
       "activate",
       "session",
-      "save-organization-settings",
-      "organization-settings",
+      "update-org-settings",
+      "org-settings",
       "navigation",
     ],
     [tags.twoTabsPhone]: [
       "activate",
       "session",
-      "save-organization-settings",
-      "organization-settings",
+      "update-org-settings",
+      "org-settings",
       "navigation",
     ],
     [tags.switchDuringUpload]: ["upload", "activate", "navigation", "tree"],
@@ -64,10 +64,6 @@ export const accessArea = {
     [tags.formerPage]: ["activate", "navigation", "session"],
   },
   writes: {
-    "save-organization-settings": {
-      pattern: /^POST \/v1\/organization-settings$/u,
-      domain: "organization-settings",
-    },
     activate: {
       pattern: /^POST \/api\/auth\/organization\/set-active$/u,
       domain: null,
@@ -88,9 +84,6 @@ export const accessArea = {
   },
   asks: {},
   reads: {
-    "organization-settings": {
-      pattern: /^GET \/v1\/organization-settings$/u,
-    },
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
     "organization-members": {
       pattern: /^GET \/api\/auth\/organization\/list-members$/u,
