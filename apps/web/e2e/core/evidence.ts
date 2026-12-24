@@ -71,8 +71,10 @@ type AskKind = keyof typeof asks;
 type RouteReadKind = keyof typeof reads;
 /** A send that rewrites stored chat history, named by what it asks for. */
 type ChatRewriteKind = `send-${ChatTurnIntent}`;
+/** What a finalized upload stored, when it is not a new document of its own. */
+type StoredUploadKind = "upload-version" | "store-folder";
 type BrowserWriteKind =
-  RouteWriteKind | ChatRewriteKind | "send-second-thread" | "upload-version";
+  RouteWriteKind | ChatRewriteKind | "send-second-thread" | StoredUploadKind;
 
 export const chatRewriteKind = (intent: ChatTurnIntent): ChatRewriteKind =>
   `send-${intent}`;
@@ -84,6 +86,8 @@ const isChatRewrite = (kind: string): kind is ChatRewriteKind =>
 /** Every registered write, for checks that read the registry as data. */
 export const WRITE_KINDS: WriteKinds = writes;
 
+const isStoredUpload = (kind: string): kind is StoredUploadKind =>
+  kind === "upload-version" || kind === "store-folder";
 const isRouteWrite = (kind: string): kind is RouteWriteKind =>
   Object.hasOwn(writes, kind);
 const isAsk = (kind: string): kind is AskKind => Object.hasOwn(asks, kind);
@@ -96,7 +100,7 @@ const routeReads = Object.keys(reads).filter(isRouteRead);
 
 export const isBrowserWrite = (kind: string): kind is BrowserWriteKind =>
   kind === "send-second-thread" ||
-  kind === "upload-version" ||
+  isStoredUpload(kind) ||
   isChatRewrite(kind) ||
   isRouteWrite(kind);
 
@@ -105,7 +109,7 @@ const routeWriteOf = (kind: BrowserWriteKind): RouteWriteKind => {
   if (kind === "send-second-thread" || isChatRewrite(kind)) {
     return "send";
   }
-  return kind === "upload-version" ? "upload" : kind;
+  return isStoredUpload(kind) ? "upload" : kind;
 };
 
 /** The capability domain a write saves in, or null when it has none. */
@@ -125,7 +129,7 @@ type BrowserActionKind =
   | keyof (typeof writes & typeof asks)
   | ChatRewriteKind
   | "send-second-thread"
-  | "upload-version";
+  | StoredUploadKind;
 type WorkflowEvidence = BrowserActionKind | IndependentRead | PageEvent;
 
 // Every registered sequence must end in an independent read after the last
@@ -157,6 +161,8 @@ type EvidenceOwner = {
   uploadFields?: Set<string>;
   /** The uploads of a dropped folder's files, by upload id. */
   folderUploads: Map<string, "reserved" | "stored">;
+  /** Whether every folder reservation could be read, so its files are known. */
+  folderFiles: "known" | "unknown";
   chatTurns: Map<string, Set<string>>;
   chatRewriteRuns: Set<string>;
   observe: (response: BrowserResponse) => void;
@@ -252,7 +258,9 @@ const storedUpload = v.pipe(
   ),
 );
 const reservedUploads = v.pipe(
-  v.object({ files: v.array(v.object({ uploadId: identifier })) }),
+  v.object({
+    files: v.pipe(v.array(v.object({ uploadId: identifier })), v.nonEmpty()),
+  }),
   v.transform(({ files }) => files.map(({ uploadId }) => uploadId)),
 );
 const uploadedTree = v.object({
@@ -594,6 +602,9 @@ const bindUpload = ({
     bindWrite(owner, "upload-version", { ...target, entityId });
     return;
   }
+  if (!matchesTarget(owner, target)) {
+    return;
+  }
   // A folder counts once every file it reserved is stored. None of its files
   // becomes the target: the next write names the one the person works on.
   const inFolder =
@@ -602,14 +613,34 @@ const bindUpload = ({
     owner.folderUploads.set(uploadId, "stored");
     if (
       inFolder === "reserved" &&
-      [...owner.folderUploads.values()].every((state) => state === "stored") &&
-      matchesTarget(owner, target)
+      [...owner.folderUploads.values()].every((state) => state === "stored")
     ) {
-      record(owner, "upload");
+      record(owner, "store-folder");
     }
     return;
   }
-  bindWrite(owner, "upload", { ...target, entityId });
+  // After an unreadable reservation this file may belong to its folder.
+  if (owner.folderFiles === "known") {
+    bindWrite(owner, "upload", { ...target, entityId });
+  }
+};
+
+const bindFolder = (
+  owner: EvidenceOwner,
+  target: Record<string, string>,
+  uploadIds: readonly string[] | undefined,
+) => {
+  if (!matchesTarget(owner, target)) {
+    return;
+  }
+  if (uploadIds === undefined) {
+    owner.folderFiles = "unknown";
+    return;
+  }
+  for (const uploadId of uploadIds) {
+    owner.folderUploads.set(uploadId, "reserved");
+  }
+  bindWrite(owner, "upload-folder", target);
 };
 
 const observeBrowserResponse = (
@@ -666,16 +697,10 @@ const observeBrowserResponse = (
         bindUpload({ owner, target, uploadId, stored }),
       );
     } else if (kind === "upload-folder") {
-      withIdentity(
-        owner,
+      owner.pending = Promise.all([
+        owner.pending,
         responseIdentity(response, reservedUploads),
-        (uploadIds) => {
-          for (const reserved of uploadIds) {
-            owner.folderUploads.set(reserved, "reserved");
-          }
-          bindWrite(owner, kind, target);
-        },
-      );
+      ]).then(([, uploadIds]) => bindFolder(owner, target, uploadIds));
     } else if (moves) {
       withIdentity(owner, batchIdentities(response, moves.status), (moved) => {
         const id = owner.targets.get(moves.target);
@@ -727,6 +752,7 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
     boundary: 0,
     targets: new Map<string, string>(),
     folderUploads: new Map(),
+    folderFiles: "known",
     chatTurns: new Map<string, Set<string>>(),
     chatRewriteRuns: new Set<string>(),
     observe: (response) => {

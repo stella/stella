@@ -1217,13 +1217,13 @@ test("upload evidence follows the finalized document through the tree, stored fi
   const workflow =
     startWorkflow({ tags: [CORE_WORKFLOW.upload], annotations }) ??
     panic("Missing observer");
-  const post = (path: string, finalizedResult?: unknown) =>
+  const post = (path: string, reply: unknown = {}) =>
     workflow.response({
       request: () => ({
         method: () => "POST",
         url: () => `http://localhost/v1/uploads/m/${path}`,
       }),
-      json: async () => ({ finalizedResult }),
+      json: async () => reply,
       ok: () => true,
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
@@ -1252,11 +1252,15 @@ test("upload evidence follows the finalized document through the tree, stored fi
       { workspaceId, fieldId },
     );
   try {
-    post("entity-create/tree");
+    post("entity-create/tree", { files: [{ uploadId: "folder-file" }] });
     post("presign");
     post("empty/finalize");
-    post("upload/finalize", { type: "entity_create", entityId: "saved" });
-    post("wrong/finalize", { type: "entity_version", entityId: "other" });
+    post("upload/finalize", {
+      finalizedResult: { type: "entity_create", entityId: "saved" },
+    });
+    post("wrong/finalize", {
+      finalizedResult: { type: "entity_version", entityId: "other" },
+    });
     await tree("other", "saved");
     await tree("m", "other");
     await tree("m", "saved");
@@ -1266,6 +1270,7 @@ test("upload evidence follows the finalized document through the tree, stored fi
     await download("other", "stored");
     await download("m", "wrong");
     expect(annotations.map(({ description }) => description)).toEqual([
+      "upload-folder",
       "upload",
       "tree",
       "entity",
@@ -1275,6 +1280,7 @@ test("upload evidence follows the finalized document through the tree, stored fi
     await workflow.stop();
   }
   expect(annotations.map(({ description }) => description)).toEqual([
+    "upload-folder",
     "upload",
     "tree",
     "entity",
@@ -1321,11 +1327,100 @@ test("a folder counts once every reserved file is stored, and one document is mo
   }
   expect(annotations.map(({ description }) => description)).toEqual([
     "upload-folder",
-    "upload",
+    "store-folder",
     "move-file",
     "copy-file",
     "delete-file",
   ]);
+});
+
+const folderEvidence = async (
+  act: (page: {
+    reserve: (matter: string, reply: unknown) => void;
+    store: (matter: string, uploadId: string) => void;
+  }) => void,
+) => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.organizeFiles], annotations }) ??
+    panic("Missing observer");
+  const post = (path: string, json: () => Promise<unknown>) =>
+    workflow.response({
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/uploads/${path}`,
+      }),
+      json,
+      ok: () => true,
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  try {
+    act({
+      reserve: (matter, reply) =>
+        post(`${matter}/entity-create/tree`, async () => await reply),
+      store: (matter, uploadId) =>
+        post(`${matter}/${uploadId}/finalize`, async () => ({
+          finalizedResult: { type: "entity_create", entityId: uploadId },
+        })),
+    });
+  } finally {
+    await workflow.stop();
+  }
+  return annotations.map(({ description }) => description);
+};
+const reservation = (...uploadIds: string[]) => ({
+  files: uploadIds.map((uploadId) => ({ uploadId })),
+});
+
+test("an empty folder reservation is no evidence", async () => {
+  expect(
+    await folderEvidence(({ reserve }) => reserve("m", reservation())),
+  ).toEqual([]);
+});
+
+test("another matter neither completes a folder nor holds it open", async () => {
+  expect(
+    await folderEvidence(({ reserve, store }) => {
+      reserve("m", reservation("a", "b"));
+      store("m", "a");
+      store("other", "b");
+      reserve("other", reservation("c"));
+    }),
+  ).toEqual(["upload-folder"]);
+  expect(
+    await folderEvidence(({ reserve, store }) => {
+      reserve("m", reservation("a"));
+      reserve("other", reservation("c"));
+      store("other", "a");
+      store("m", "a");
+    }),
+  ).toEqual(["upload-folder", "store-folder"]);
+});
+
+test("a single upload does not complete a folder", async () => {
+  expect(
+    await folderEvidence(({ reserve, store }) => {
+      reserve("m", reservation("a", "b"));
+      store("m", "a");
+      store("m", "single");
+    }),
+  ).toEqual(["upload-folder", "upload"]);
+});
+
+test("a folder's file is no single upload when its reservation is read late or not at all", async () => {
+  const late = Promise.withResolvers<unknown>();
+  const read = folderEvidence(({ reserve, store }) => {
+    reserve("m", late.promise);
+    store("m", "a");
+  });
+  late.resolve(reservation("a"));
+  expect(await read).toEqual(["upload-folder", "store-folder"]);
+  expect(
+    await folderEvidence(({ reserve, store }) => {
+      reserve("m", "unreadable");
+      store("m", "a");
+    }),
+  ).toEqual([]);
 });
 
 test("a stored version and its name must belong to one document", async () => {
