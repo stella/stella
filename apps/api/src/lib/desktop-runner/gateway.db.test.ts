@@ -313,6 +313,7 @@ type InstanceOverrides = {
   timers?: RunnerTimers;
   runBell?: DesktopRunnerRunBell;
   announceBackgroundTasks?: (owner: RunnerBinding) => void;
+  announceComputerReady?: (owner: RunnerBinding) => void;
 };
 
 const startInstance = async (
@@ -337,6 +338,9 @@ const startInstance = async (
     ...(overrides.announceBackgroundTasks === undefined
       ? {}
       : { announceBackgroundTasks: overrides.announceBackgroundTasks }),
+    ...(overrides.announceComputerReady === undefined
+      ? {}
+      : { announceComputerReady: overrides.announceComputerReady }),
     isKeyLive,
     isRunnerEnabled,
   });
@@ -992,6 +996,99 @@ describe("run messages", () => {
     await cleared;
     expect(await backgroundOf()).toEqual({});
     await again.close();
+  });
+
+  test("computer-ready announcements fire after hello with a ready harness, on harness/folder status becoming ready, and never on close", async () => {
+    const backgroundAnnounced: string[] = [];
+    const readyAnnounced: string[] = [];
+    const readyWaiters: (() => void)[] = [];
+    const bgWaiters: (() => void)[] = [];
+    const nextReady = async () => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      readyWaiters.push(() => {
+        resolve(undefined);
+      });
+      await promise;
+    };
+    const nextBackground = async () => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      bgWaiters.push(() => {
+        resolve(undefined);
+      });
+      await promise;
+    };
+    const instance = await startInstance("api-computer-ready", sharedDoorbell, {
+      announceBackgroundTasks: ({ desktopId }) => {
+        backgroundAnnounced.push(desktopId);
+        bgWaiters.shift()?.();
+      },
+      announceComputerReady: ({ desktopId }) => {
+        readyAnnounced.push(desktopId);
+        readyWaiters.shift()?.();
+      },
+    });
+    const desktopId = Bun.randomUUIDv7();
+
+    // Unready harness on hello: no computer-ready announcement, no background announcement.
+    const desktop = await openDesktop(instance, desktopId);
+    desktop.send({
+      ...helloFrame(),
+      harnesses: [
+        { id: "codex", state: "needs_login", version: HARNESS_VERSION },
+      ],
+    });
+    await desktop.receive("welcome");
+    expect(readyAnnounced).toEqual([]);
+    expect(backgroundAnnounced).toEqual([]);
+
+    // Harness becomes ready: computer-ready fires, background tasks do not.
+    const onHarnessReady = nextReady();
+    desktop.send({
+      type: "harness.status",
+      harness: {
+        id: "codex",
+        state: "ready",
+        version: HARNESS_VERSION,
+        models: [{ id: MODEL, label: "GPT-5 Codex" }],
+        approvalModes: ["ask"],
+        capabilities: ["approvals", "interrupt"],
+      },
+    });
+    await onHarnessReady;
+    expect(readyAnnounced).toEqual([desktopId]);
+    expect(backgroundAnnounced).toEqual([]);
+
+    // Linked folder becomes available: computer-ready fires again.
+    const onFolderReady = nextReady();
+    desktop.send({
+      type: "linked_folders.status",
+      folders: [
+        {
+          id: Bun.randomUUIDv7(),
+          name: "closing-pack",
+          state: "available",
+        },
+      ],
+    });
+    await onFolderReady;
+    expect(readyAnnounced).toEqual([desktopId, desktopId]);
+
+    // Closing the socket announces background tasks only, never computer-ready.
+    const onClose = nextBackground();
+    await desktop.close();
+    await onClose;
+    expect(backgroundAnnounced).toEqual([desktopId]);
+    expect(readyAnnounced).toEqual([desktopId, desktopId]);
+
+    // Normal reconnect with a ready harness and no prior background tasks:
+    // computer-ready fires after welcome; background tasks do not.
+    const onReconnectReady = nextReady();
+    const reconnected = await openDesktop(instance, desktopId);
+    await reconnected.hello();
+    await onReconnectReady;
+    expect(readyAnnounced).toEqual([desktopId, desktopId, desktopId]);
+    expect(backgroundAnnounced).toEqual([desktopId]);
+    await reconnected.close();
   });
 
   test("an attached file's link is signed on send and never stored", async () => {

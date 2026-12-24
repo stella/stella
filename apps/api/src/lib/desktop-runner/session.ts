@@ -6,13 +6,17 @@ import {
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
   DESKTOP_RUNNER_FOLDER_DIFF_PROTOCOL,
   DESKTOP_RUNNER_FRAME_REJECTION,
+  DESKTOP_RUNNER_HARNESS_STATE,
+  DESKTOP_RUNNER_LINKED_FOLDER_STATE,
   DESKTOP_RUNNER_NETWORK_POLICIES,
   DESKTOP_RUNNER_NETWORK_REQUIREMENTS,
   DESKTOP_RUNNER_PROTOCOL,
   DESKTOP_RUNNER_SERVER_MESSAGE,
   type DesktopRunnerClose,
   type DesktopRunnerDesktopMessage,
+  type DesktopRunnerHarnessReport,
   type DesktopRunnerLimits,
+  type DesktopRunnerLinkedFolder,
   type DesktopRunnerServerMessage,
   desktopRunnerServerMessageSchema,
   type DesktopRunnerTiming,
@@ -116,6 +120,8 @@ type RunnerSessionContext = {
   readonly ringRun: (runId: string) => void;
   /** Tell the account its chats' background work here changed. */
   readonly announceBackgroundTasks: (owner: RunnerBinding) => void;
+  /** Tell the account a computer of theirs is ready to take waiting messages. */
+  readonly announceComputerReady: (owner: RunnerBinding) => void;
 };
 
 type RunnerSessionOptions = {
@@ -812,6 +818,22 @@ const heartbeat = (state: SessionState) => {
   );
 };
 
+/** Whether at least one reported harness can run a turn now. */
+const hasReadyHarness = (
+  harnesses: readonly DesktopRunnerHarnessReport[],
+): boolean =>
+  harnesses.some(
+    (harness) => harness.state === DESKTOP_RUNNER_HARNESS_STATE.ready,
+  );
+
+/** Whether at least one reported linked folder is available on the computer. */
+const hasAvailableFolder = (
+  folders: readonly DesktopRunnerLinkedFolder[],
+): boolean =>
+  folders.some(
+    (folder) => folder.state === DESKTOP_RUNNER_LINKED_FOLDER_STATE.available,
+  );
+
 /** Read through a call, so a check after an await sees the current phase. */
 const isReady = (state: SessionState) => state.phase.type === "ready";
 
@@ -871,6 +893,9 @@ const onHello = async (
     protocol: hello.protocol,
     resume: claim.held.map(({ runId, ackSeq }) => ({ runId, ackSeq })),
   });
+  if (hasReadyHarness(hello.harnesses)) {
+    context.announceComputerReady(state.binding);
+  }
   state.intervals.push(
     context.timers.setInterval(
       () => heartbeat(state),
@@ -983,6 +1008,8 @@ const handleMessage = async (
       });
       if (!current) {
         close(state, DESKTOP_RUNNER_CLOSE.superseded);
+      } else if (message.harness.state === DESKTOP_RUNNER_HARNESS_STATE.ready) {
+        state.context.announceComputerReady(binding);
       }
       return;
     }
@@ -994,6 +1021,8 @@ const handleMessage = async (
       });
       if (!current) {
         close(state, DESKTOP_RUNNER_CLOSE.superseded);
+      } else if (hasAvailableFolder(message.folders)) {
+        state.context.announceComputerReady(binding);
       }
       return;
     }

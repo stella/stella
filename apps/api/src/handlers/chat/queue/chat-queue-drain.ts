@@ -7,11 +7,13 @@ import {
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import { DESKTOP_RUNNER_TIMING } from "@stll/api-contract/desktop-runner";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import {
   holdChatQueueOfUnavailableMember,
   readDueChatQueueHead,
+  releaseSweptComputerAwayHolds,
   sweepThreadsWithDueChatQueue,
 } from "@/api/db/root";
 import { agUiSendMessageBodySchema } from "@/api/handlers/chat/chat-schema";
@@ -67,6 +69,8 @@ export type ChatQueueDrainDependencies = {
   }) => Promise<Result<LocalRunRoute, unknown>>;
   /** Ends sends this process starts when it stops. */
   signal: AbortSignal;
+  /** The clock the sweep checks runner freshness with; system clock by default. */
+  now?: () => Date;
 };
 
 /** What one attempt to send a thread's next queued message did. */
@@ -75,6 +79,12 @@ export type ChatQueueSendOutcome =
   | { type: "not-due" }
   | { type: "held"; reason: string }
   | { type: "retry-later" };
+
+/** Whether a local-run route refusal means no usable computer is ready now. */
+const isComputerAwayRoute = (route: LocalRunRoute): boolean =>
+  route.type === "no_computer" ||
+  route.type === "harness_unavailable" ||
+  route.type === "folder_unavailable";
 
 /** What a refused send means for the queue, from its status and code. */
 export const queueDispositionOfRefusal = (
@@ -246,8 +256,6 @@ const sendNextQueuedChatMessage = async ({
   };
 
   if (runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud) {
-    // A message for a computer that is away waits for it instead of being
-    // sent and failing; the computer's next report releases the hold.
     const route = await dependencies.routeLocalRun({
       owner: {
         organizationId: caller.session.activeOrganizationId,
@@ -258,7 +266,7 @@ const sendNextQueuedChatMessage = async ({
     if (Result.isError(route)) {
       return { type: "retry-later" };
     }
-    if (route.value.type === "no_computer") {
+    if (isComputerAwayRoute(route.value)) {
       return await hold({ reason: CHAT_QUEUE_HOLD_REASON.computerAway });
     }
   }
@@ -332,6 +340,39 @@ const sendNextQueuedChatMessage = async ({
   }
 };
 
+const announceReleasedComputerAwayHolds = async (
+  released: readonly {
+    organizationId: SafeId<"organization">;
+    userId: SafeId<"user">;
+    threadId: SafeId<"chatThread">;
+  }[],
+): Promise<void> => {
+  const byOwner = new Map<
+    string,
+    {
+      organizationId: SafeId<"organization">;
+      userId: SafeId<"user">;
+      threadIds: SafeId<"chatThread">[];
+    }
+  >();
+  for (const hold of released) {
+    const key = `${hold.organizationId}:${hold.userId}`;
+    const entry = byOwner.get(key);
+    if (entry === undefined) {
+      byOwner.set(key, {
+        organizationId: hold.organizationId,
+        userId: hold.userId,
+        threadIds: [hold.threadId],
+      });
+    } else {
+      entry.threadIds.push(hold.threadId);
+    }
+  }
+  for (const owner of byOwner.values()) {
+    await announceChatQueueChange({ ...owner, roles: [] });
+  }
+};
+
 /**
  * This process's queue sender: drains a rung thread at most once at a time
  * here (another task draining the same thread serializes on its lock), and
@@ -361,9 +402,21 @@ export const createChatQueueDrainer = (
     if (dependencies.signal.aborted) {
       return;
     }
+    const now = dependencies.now?.() ?? new Date();
+    const seenSince = new Date(now.getTime() - DESKTOP_RUNNER_TIMING.leaseMs);
+    const released = await releaseSweptComputerAwayHolds({
+      limit: SWEEP_BATCH_SIZE,
+      seenSince,
+    });
+    if (released.length > 0) {
+      await announceReleasedComputerAwayHolds(released);
+    }
     const threads = await sweepThreadsWithDueChatQueue(SWEEP_BATCH_SIZE);
+    const dueThreads = [
+      ...new Set([...released.map(({ threadId }) => threadId), ...threads]),
+    ];
     await mapWithConcurrency({
-      items: threads,
+      items: dueThreads,
       limit: SWEEP_CONCURRENCY,
       operation: async (threadId) => {
         await drain(threadId);

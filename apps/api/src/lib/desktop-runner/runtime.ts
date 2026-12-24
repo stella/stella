@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import { chatBackgroundTasksChangedRealtimeEvent } from "@stll/api-contract";
 
 import { rootDb } from "@/api/db/root";
@@ -29,6 +31,8 @@ import {
   type DesktopRunnerGateway,
   desktopRunnerUnavailable,
 } from "@/api/lib/desktop-runner/gateway";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createRedisClient } from "@/api/lib/redis-client";
 import { broadcastToUser } from "@/api/lib/sse";
 import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
@@ -39,6 +43,11 @@ import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
  * organizations, so no member-scoped connection fits. Every query names the
  * account, organization and device key it acts for.
  */
+
+const COMPUTER_READY_RELEASE_SINK = failureSink({
+  event: "chat.queue.computer_ready_release_failed",
+  expected: [],
+});
 
 const INSTANCE_ID = `api:${process.pid}:${Bun.randomUUIDv7()}`;
 
@@ -94,31 +103,46 @@ export const startDesktopRunnerGateway = async () => {
         owner.organizationId,
         chatBackgroundTasksChangedRealtimeEvent(),
       );
-      // A computer of the member reported: messages queued for it while it
-      // was away may go now.
+    },
+    announceComputerReady: (owner) => {
+      // A computer of the member became ready: messages waiting for it may go
+      // now. If this write fails, the queue's 15 s sweep heals it.
       detached(async () => {
-        const released = await withAggregateTransaction(
-          rootDb,
-          async (tx) =>
-            await releaseComputerAwayHoldsOnTx({
-              organizationId: owner.organizationId,
-              tx,
-              userId: owner.userId,
-            }),
+        const released = await Result.tryPromise(
+          async () =>
+            await withAggregateTransaction(
+              rootDb,
+              async (tx) =>
+                await releaseComputerAwayHoldsOnTx({
+                  organizationId: owner.organizationId,
+                  tx,
+                  userId: owner.userId,
+                }),
+            ),
         );
-        if (released.length > 0) {
+        if (Result.isError(released)) {
+          observeFailure(released.error, {
+            sink: COMPUTER_READY_RELEASE_SINK,
+            ctx: {
+              feature: "chat.queue",
+              organizationId: owner.organizationId,
+            },
+          });
+          return;
+        }
+        if (released.value.length > 0) {
           await announceChatQueueChange({
             ...owner,
             // A thread that runs on a computer is shared to view only, and
             // a view reader reads no queue: its owner alone follows it.
             roles: [],
-            threadIds: released,
+            threadIds: released.value,
           });
         }
-        for (const threadId of released) {
+        for (const threadId of released.value) {
           ringChatQueue(threadId);
         }
-      }, "chat-queue.computer-reported");
+      }, "chat-queue.computer-ready");
     },
     instanceId: INSTANCE_ID,
     authorize: authorizeRunnerWith(authorizeDesktopAccount),

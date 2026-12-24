@@ -219,7 +219,7 @@ export const holdChatQueueOnTx = async ({
   await tx.execute(sql`
     INSERT INTO chat_queue_holds (
       thread_id, organization_id, workspace_id, user_id, reason,
-      turn_id, queued_message_id, refusal_code
+      turn_id, queued_message_id, refusal_code, created_at
     )
     SELECT ct.id, ct.organization_id, ct.workspace_id,
       COALESCE(
@@ -227,7 +227,7 @@ export const holdChatQueueOnTx = async ({
         ct.user_id
       ),
       ${hold.reason}, ${values.turnId}::uuid, ${values.queuedMessageId}::uuid,
-      ${values.refusalCode}::text
+      ${values.refusalCode}::text, clock_timestamp()
     FROM ${chatThreads} ct
     WHERE ct.id = ${threadId}
       AND EXISTS (

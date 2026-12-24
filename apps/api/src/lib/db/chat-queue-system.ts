@@ -19,6 +19,7 @@ import {
   holdDueChatQueueOnTx,
 } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { hasReadyRunnerConnectedAfterSql } from "@/api/lib/desktop-runner/ready-runner-predicate";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
@@ -115,6 +116,69 @@ export const sweepThreadsWithDueQueueOnTx = async ({
     .where(and(inArray(chatQueuedMessages.threadId, due), mark.setWhere))
     .returning({ threadId: chatQueuedMessages.threadId });
   return [...new Set(swept.map(({ threadId }) => threadId))];
+};
+
+/** A `computer-away` hold released by the sweep because a computer of the member is ready. */
+type ReleasedComputerAwayHold = {
+  threadId: SafeId<"chatThread">;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
+/**
+ * Release up to `limit` threads held for `computer-away` whose member now has
+ * a freshly connected computer (`last_seen_at >= seenSince`) with a ready
+ * harness that connected after the hold was recorded (`connected_at >
+ * created_at`). Ordered oldest-hold first so a bounded sweep reaches every
+ * waiting thread fairly. A queue re-held after finding no usable computer gets
+ * a newer `created_at` (`clock_timestamp()`), so the next sweep skips it
+ * instead of looping.
+ */
+export const releaseSweptComputerAwayHoldsOnTx = async ({
+  limit,
+  seenSince,
+  tx,
+}: {
+  limit: number;
+  seenSince: Date;
+  tx: Transaction;
+}): Promise<ReleasedComputerAwayHold[]> => {
+  const ready = tx
+    .select({ threadId: chatQueueHolds.threadId })
+    .from(chatQueueHolds)
+    .where(
+      and(
+        eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
+        sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${chatQueueHolds.threadId} AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
+        hasReadyRunnerConnectedAfterSql({
+          userId: sql`${chatQueueHolds.userId}`,
+          organizationId: sql`${chatQueueHolds.organizationId}`,
+          seenSince,
+          connectedAfter: sql`${chatQueueHolds.createdAt}`,
+        }),
+      ),
+    )
+    .orderBy(asc(chatQueueHolds.createdAt), asc(chatQueueHolds.threadId))
+    .limit(limit);
+  // audit: skip — releasing a hold changes no stored content; the queued message it lets go is audited when sent
+  const released = await tx
+    .delete(chatQueueHolds)
+    .where(
+      and(
+        eq(chatQueueHolds.reason, CHAT_QUEUE_HOLD_REASON.computerAway),
+        inArray(chatQueueHolds.threadId, ready),
+      ),
+    )
+    .returning({
+      threadId: chatQueueHolds.threadId,
+      organizationId: chatQueueHolds.organizationId,
+      userId: chatQueueHolds.userId,
+    });
+  return released.map((row) => ({
+    organizationId: row.organizationId,
+    threadId: row.threadId,
+    userId: brandPersistedUserId(row.userId),
+  }));
 };
 
 /**
