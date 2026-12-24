@@ -15,6 +15,14 @@ export const MOCK_CHAT_PROMPT = {
   emptyCompletion: "Return an empty completion please",
   emptyContinuation: "Ask me, then answer with nothing please",
   twoQuestions: "Ask me two questions about this matter one at a time please",
+  citeDocumentPassage:
+    "Quote the governing passage from the attached document please",
+  verifySkillVersion:
+    "Apply the active indemnity review checklist instructions please",
+  checkAnonymizedRequest:
+    "Confirm the request carries no protected name please",
+  modelUnavailable: "Simulate unavailable model error please",
+  checkMemory: "Check whether my saved preference is active please",
 } as const;
 
 export const MOCK_AI_STREAM_KIND_MARKERS = {
