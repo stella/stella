@@ -87,9 +87,9 @@ type RecordedSuggestions =
   | { type: "unreadable" }
   | { type: "recorded"; refusedIds: readonly string[] };
 
-// While a release rolls out, a server of the version before suggestions were
-// tied to a draft may answer, and it names none. Drop both defaults in the
-// release after that one: every server names them then.
+// A server from before the column `docx_suggestions.draft_held_at` names
+// neither field, and one may answer while a release rolls out. Drop both
+// defaults once the release in production has the column: none is left then.
 const heldIn = ({
   heldSuggestions = [],
 }: {

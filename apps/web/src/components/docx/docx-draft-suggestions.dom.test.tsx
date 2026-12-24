@@ -9,6 +9,8 @@ import {
 
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 
+import type { CheckpointOutcome } from "./use-edit-session.logic";
+
 registerDomEnvironment({ url: "http://localhost:3000/document" });
 
 const { act, cleanup, render, waitFor } =
@@ -25,6 +27,7 @@ const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
 const { DocxEditor } = await import("./app-docx-editor");
+const { prepareSnapshot } = await import("./checkpoint-protocol");
 const {
   addDraftSuggestion,
   captureDraft,
@@ -40,6 +43,7 @@ const {
   openDocxDraft,
   readDraftSuggestions,
 } = await import("./docx-draft-suggestions");
+const { createDocumentRecord } = await import("./editor-snapshot");
 const { useDraftHistory } = await import("./use-draft-history");
 const englishMessages = await loadLocaleMessages("en");
 
@@ -288,6 +292,34 @@ test("an answer confirms the copy it was sent with, not a newer one", async () =
   expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
   // An older answer that arrives late takes nothing back.
   first.noteStored();
+  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
+});
+
+test("only a saved answer stores the edits of the copy it is for", async () => {
+  const { editor, replace } = await mountEditor();
+  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+  const record = createDocumentRecord(() => undefined);
+  record.begin();
+  const owner = { generation: 1, retryAfter: null };
+  const save = async (checkpoint: CheckpointOutcome) => {
+    const store = prepareSnapshot({
+      owner,
+      mode: "autosave",
+      connection: { current: owner },
+      changeRevision: { current: 0 },
+      record,
+      captureContent: () => captureDraft(SESSION_ID),
+      saveCheckpoint: async () => await Promise.resolve(checkpoint),
+      setAutosaveStatus: () => undefined,
+    });
+    await act(async () => {
+      await store(editor());
+    });
+  };
+  replace("Pay", "Settle");
+  await save({ type: "unreachable", error: new TypeError("Failed to fetch") });
+  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(true);
+  await save({ type: "saved" });
   expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
 });
 
