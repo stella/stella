@@ -551,6 +551,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("calendar-day.fixture.scheduler.ts", [
     "calendar-day/no-wall-clock-scheduler-decision",
   ]),
+  fixtureRuleOverride("calendar-day.fixture.viewer.ts", [
+    "calendar-day/no-viewer-day-comparison",
+  ]),
   ...[
     "refusal-code.fixture.ts",
     "refusal-code.fixture.legacy.ts",
@@ -4593,6 +4596,15 @@ const config = {
       ],
       rules: {
         "calendar-day/no-utc-user-day": "error",
+      },
+    },
+    {
+      // What is past or due is decided on the calendar of whoever keeps the
+      // date, not on the day of the person's device.
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: ["apps/web/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "calendar-day/no-viewer-day-comparison": "error",
       },
     },
     {

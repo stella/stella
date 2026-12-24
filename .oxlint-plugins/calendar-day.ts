@@ -18,28 +18,47 @@
 // sees the next day and skips or repeats the slot. Rejected in task modules:
 //   new Date()   Date.now()   Temporal.Now.<any>()
 //
-// Existing sites are budgeted per file, enclosing function and spelling in
-// scripts/calendar-day-ledger.json (no line numbers, a reason per row). A
-// budget can only shrink: a hit beyond it fails, and so does a budget the code
-// no longer reaches, until the row is lowered or removed. Regenerate with
-// `bun scripts/calendar-day-ledger.ts --write`.
+// `no-viewer-day-comparison`: whether a stored date is past, due or in bounds
+// is decided on the calendar of whoever keeps it: the organization's
+// (`useIsPastOrganizationDay`, `useOrganizationToday`) or a named zone
+// (`useDayReading`). The day of the person's device can be a day off, so it is
+// rejected as an operand of `<`, `<=`, `>`, `>=`, `==`, `!=`, `===`, `!==` and
+// `Temporal.PlainDate.compare`, spelled in place or through a `const`:
+//   localISODate()   appToday()   getPickerToday()
+//   Temporal.Now.plainDateISO()   todayFor(Temporal.Now.timeZoneId())
+//   Temporal.Now.instant().toZonedDateTimeISO(Temporal.Now.timeZoneId())
+// A day passed on as an argument or a property is outside this syntax guard.
+// It has no budget; its first week is the dated rollout of the same name in
+// scripts/guard-rollouts.
+//
+// Existing sites of the other two are budgeted per file, enclosing function and
+// spelling in scripts/calendar-day-ledger.json (no line numbers, a reason per
+// row). A budget can only shrink: a hit beyond it fails, and so does a budget
+// the code no longer reaches, until the row is lowered or removed. Regenerate
+// with `bun scripts/calendar-day-ledger.ts --write`.
 
-import type { ESTree, Plugin } from "@oxlint/plugins";
+import type { Context, ESTree, Plugin } from "@oxlint/plugins";
 
 import ledger from "../scripts/calendar-day-ledger.json" with { type: "json" };
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { createBudgetLedger, staleReportNode } from "./budget-ledger.ts";
 import {
   type AstNode,
   filenameForContext,
   isAstNode,
   isIdentifier,
+  isIdentifierReference,
   memberPropertyName,
+  repoRelativeFilename,
+  resolveVariable,
+  stableInitializer,
   staticStringValue,
   unwrapExpression,
 } from "./utils.ts";
 
 const USER_DAY_RULE = "no-utc-user-day";
 const SCHEDULER_RULE = "no-wall-clock-scheduler-decision";
+const VIEWER_DAY_RULE = "no-viewer-day-comparison";
 const LEDGER_PATH = "scripts/calendar-day-ledger.json";
 
 const { tracker: budgetTracker, staleMessage: STALE_MESSAGE } =
@@ -228,6 +247,92 @@ const wallClockRead = (node: unknown): string | null => {
   return null;
 };
 
+const COMPARISON_OPERATORS = new Set([
+  "<",
+  "<=",
+  ">",
+  ">=",
+  "==",
+  "!=",
+  "===",
+  "!==",
+]);
+/** Functions that answer the day of the person's device. */
+const VIEWER_DAY_READERS = new Set([
+  "appToday",
+  "getPickerToday",
+  "localISODate",
+]);
+/** What turns a day into another spelling of a day. */
+const DAY_CONVERSIONS = new Set([
+  "add",
+  "subtract",
+  "toPlainDate",
+  "toString",
+  "with",
+]);
+
+/** `Temporal.Now.timeZoneId()`: the zone of the person's device. */
+const isDeviceZone = (node: unknown): boolean => {
+  const call = memberCall(node);
+  return call?.method === "timeZoneId" && isTemporalNow(call.object);
+};
+
+/** The spelling of the device's day a value holds, or null. */
+const viewerDayRead = (context: Context, value: unknown): string | null => {
+  const node = unwrapExpression(value);
+  if (node === null) {
+    return null;
+  }
+  if (isIdentifierReference(node)) {
+    const variable = resolveVariable(context, node);
+    const initializer = variable === null ? null : stableInitializer(variable);
+    return initializer === null ? null : viewerDayRead(context, initializer);
+  }
+  const call = memberCall(node);
+  if (call === null) {
+    const callee = unwrapExpression(node.callee);
+    const args = Array.isArray(node.arguments) ? node.arguments : [];
+    if (callee?.type !== "Identifier" || typeof callee.name !== "string") {
+      return null;
+    }
+    // With an argument these read the day of a given instant, not today.
+    if (VIEWER_DAY_READERS.has(callee.name) && args.length === 0) {
+      return `${callee.name}()`;
+    }
+    return callee.name === "todayFor" && isDeviceZone(args.at(0))
+      ? "todayFor(Temporal.Now.timeZoneId())"
+      : null;
+  }
+  if (call.method === "plainDateISO" && isTemporalNow(call.object)) {
+    const zone = call.args.at(0);
+    return zone === undefined || isDeviceZone(zone)
+      ? "Temporal.Now.plainDateISO()"
+      : null;
+  }
+  if (call.method === "toZonedDateTimeISO" && isNowInstant(call.object)) {
+    return isDeviceZone(call.args.at(0))
+      ? "Temporal.Now.instant().toZonedDateTimeISO(Temporal.Now.timeZoneId())"
+      : null;
+  }
+  return DAY_CONVERSIONS.has(call.method)
+    ? viewerDayRead(context, call.object)
+    : null;
+};
+
+/** `Temporal.PlainDate.compare(a, b)` or `PlainDate.compare(a, b)`. */
+const isPlainDateCompare = (node: unknown): boolean => {
+  const call = memberCall(node);
+  if (call?.method !== "compare") {
+    return false;
+  }
+  return (
+    isIdentifier(call.object, "PlainDate") ||
+    (call.object.type === "MemberExpression" &&
+      memberPropertyName(call.object) === "PlainDate")
+  );
+};
+
 export default {
   meta: { name: "calendar-day" },
   rules: {
@@ -263,6 +368,46 @@ export default {
           "Program:exit"(node) {
             for (const report of tracker.stale()) {
               context.report({ node: staleReportNode(node), ...report });
+            }
+          },
+        };
+      },
+    },
+    [VIEWER_DAY_RULE]: {
+      meta: {
+        type: "problem",
+        schema: [],
+        messages: {
+          viewerDay:
+            "`{{pattern}}` is the day on the person's device: compare a stored date with the day of whoever keeps it, `useIsPastOrganizationDay()` or `useOrganizationToday()` for the organization, `useDayReading(timeZone)` for a named zone.",
+        },
+      },
+      createOnce(context) {
+        const check = (node: ESTree.Node, operands: readonly unknown[]) => {
+          const pattern = operands
+            .map((operand) => viewerDayRead(context, operand))
+            .find((read) => read !== null);
+          if (
+            pattern === undefined ||
+            !guardEnforcesLine({
+              file: repoRelativeFilename(context),
+              guard: VIEWER_DAY_RULE,
+              line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+            })
+          ) {
+            return;
+          }
+          context.report({ node, messageId: "viewerDay", data: { pattern } });
+        };
+        return {
+          BinaryExpression(node) {
+            if (COMPARISON_OPERATORS.has(node.operator)) {
+              check(node, [node.left, node.right]);
+            }
+          },
+          CallExpression(node) {
+            if (isPlainDateCompare(node)) {
+              check(node, node.arguments);
             }
           },
         };
