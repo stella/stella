@@ -25,7 +25,7 @@ import type {
   EntityDocumentCitation,
 } from "@/lib/workspaces/queries/entities";
 
-export type DocumentCitationsPage = {
+type DocumentCitationsPage = {
   items: readonly EntityDocumentCitation[];
   hasMore: boolean;
   nextCursor: string | null;

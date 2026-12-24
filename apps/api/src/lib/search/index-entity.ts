@@ -667,7 +667,7 @@ export const upsertSearchDocument = async (
   return citationsOutcome;
 };
 
-export class DocumentCitationLookupError extends TaggedError(
+class DocumentCitationLookupError extends TaggedError(
   "DocumentCitationLookupError",
 )<{ message: string }> {}
 

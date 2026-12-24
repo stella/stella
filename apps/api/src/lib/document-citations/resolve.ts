@@ -69,17 +69,17 @@ export type ResolvedDocumentCitation =
   | (Decision & DecisionResolution)
   | (Omit<Provision, "eli" | "anchor"> & ProvisionResolution);
 
-export const UNRESOLVED = {
+const UNRESOLVED = {
   resolution: "unresolved",
   decisionId: null,
   legislationDocumentId: null,
 } as const;
-export const AMBIGUOUS = {
+const AMBIGUOUS = {
   resolution: "ambiguous",
   decisionId: null,
   legislationDocumentId: null,
 } as const;
-export const NOT_CHECKED = {
+const NOT_CHECKED = {
   resolution: "not_checked",
   decisionId: null,
   legislationDocumentId: null,

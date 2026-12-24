@@ -45,11 +45,11 @@ export const MAX_DOCUMENT_CITATIONS = 500;
 /** Maximum UTF-16 length of a single extracted citation's raw text. */
 export const MAX_DOCUMENT_CITATION_CHARS = 500;
 /** Maximum UTF-16 characters scanned per document to bound worker work. */
-export const MAX_DOCUMENT_CITATION_SCAN_CHARS = 2_000_000;
+const MAX_DOCUMENT_CITATION_SCAN_CHARS = 2_000_000;
 
 type Span = { start: number; end: number; rawText: string };
 
-export type DecisionOccurrence = Span & {
+type DecisionOccurrence = Span & {
   kind: "decision";
   jurisdiction: CaseLawJurisdiction | null;
   identifier: DecisionIdentifier;
@@ -57,7 +57,7 @@ export type DecisionOccurrence = Span & {
   key: string;
 };
 
-export type ProvisionOccurrence = Span & {
+type ProvisionOccurrence = Span & {
   kind: "provision";
   jurisdiction: CaseLawJurisdiction | null;
   reference: ProvisionReference;
