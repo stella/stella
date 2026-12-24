@@ -10,6 +10,7 @@ import type {
 } from "@stll/api-contract/record-cell";
 
 import type { FieldContent } from "@/api/db/schema-validators";
+import { arrayOrEmpty } from "@/api/lib/array";
 import {
   buildWordDiffRuns,
   type VersionDiffSegment,
@@ -487,7 +488,15 @@ type VersionHistoryTextItem = {
   description: string | null;
 };
 
+type CitationTextItem = {
+  rawText: string;
+  decisionId: string | null;
+  eli: string | null;
+  readerPath: string | null;
+};
+
 type ReadDocumentDefaultPayload = {
+  citations?: readonly CitationTextItem[] | undefined;
   name: string;
   fields: readonly EntityFieldRow[];
   versions?: readonly VersionHistoryTextItem[];
@@ -516,6 +525,23 @@ export const readDocumentDefaultTextFieldSpecs = (
   workspaceId: string,
 ): readonly McpTextFieldSpec<ReadDocumentDefaultPayload>[] => [
   nameTextFieldSpec<ReadDocumentDefaultPayload>(workspaceId),
+  defineTextFieldSpec({
+    path: "citations[].rawText",
+    items: (payload: ReadDocumentDefaultPayload) =>
+      arrayOrEmpty(payload.citations),
+    scope: () => workspaceId,
+    read: (item) => item.rawText,
+    apply: (item, value) => {
+      if (value === item.rawText) {
+        return;
+      }
+      // The other fields name the same target as the words do.
+      item.rawText = value;
+      item.decisionId = null;
+      item.eli = null;
+      item.readerPath = null;
+    },
+  }),
   textUnitTextFieldSpec({
     path: "fields[].content",
     units: (payload: ReadDocumentDefaultPayload) =>

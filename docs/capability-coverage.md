@@ -200,6 +200,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | --- | --- | --- | --- | --- | --- |
 | `entities.bilingual.create` | write | stella:documents_write | — | generic invoke → `stella capability entities bilingual-create` | `POST /v1/entities/:workspaceId/bilingual` |
 | `entities.blank-document.create` | write | stella:documents_write | — | generic invoke → `stella capability entities blank-document-create` | `PUT /v1/entities/:workspaceId/blank-document` |
+| `entities.citations.list` | read | stella:read | — | covered by `read_document` | `GET /v1/entities/:workspaceId/entity/:entityId/citations` |
 | `entities.clip` | write | stella:matters_write | — | generic invoke → `stella capability entities clip` | `POST /v1/entities/:workspaceId/clip` |
 | `entities.copy` | write, destructive | stella:matters_write, stella:documents_write | — | generic invoke → `stella capability entities copy` | `POST /v1/entities/:workspaceId/copy-to-workspace` |
 | `entities.create` | write | stella:documents_write | — | curated tool `save_document` | `PUT /v1/entities/:workspaceId` |

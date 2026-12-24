@@ -1,0 +1,5 @@
+{
+  "metric": "api-lib-top-level-entries",
+  "delta": 1,
+  "reason": "Dedicated document-citations slice (extract, resolve, project, read-links) owned by search indexing and entity/MCP citation readers."
+}

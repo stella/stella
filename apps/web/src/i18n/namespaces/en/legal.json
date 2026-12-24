@@ -1981,6 +1981,7 @@
     "leadingDecision": "Leading decision",
     "leadingDecisionsExplanation": "The first mention in each decision, ranked by citation authority: weighted incoming citations, adjusted for court rank, citation polarity and age.",
     "noVersionInForce": "No version of this act was in force on the selected date.",
+    "endNotStated": "end date not stated",
     "openEnded": "present",
     "outline": "Contents",
     "outlineJumpLabel": "Jump to a provision",

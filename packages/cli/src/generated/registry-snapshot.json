@@ -3755,6 +3755,7 @@
                     "zero-length-window",
                     "reversed",
                     "missing-start",
+                    "missing-end",
                     "publisher-unlisted",
                     "listed-not-stored",
                     "deferred-promulgated"
@@ -4019,6 +4020,7 @@
                       "zero-length-window",
                       "reversed",
                       "missing-start",
+                      "missing-end",
                       "publisher-unlisted",
                       "listed-not-stored",
                       "deferred-promulgated"
@@ -4204,6 +4206,7 @@
                       "zero-length-window",
                       "reversed",
                       "missing-start",
+                      "missing-end",
                       "publisher-unlisted",
                       "listed-not-stored",
                       "deferred-promulgated"
@@ -8145,7 +8148,7 @@
       "scope": "read"
     },
     "name": "read_document",
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id"],
@@ -8175,6 +8178,12 @@
           "minLength": 1,
           "maxLength": 512,
           "description": "Cursor from a previous call for the next page of version history"
+        },
+        "citations_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Cursor from a previous call for the next page of legal citations"
         }
       }
     },
@@ -8208,6 +8217,75 @@
             },
             "required": ["id", "propertyId", "content"]
           }
+        },
+        "citationsStatus": {
+          "examples": [
+            "not_indexed",
+            "none_found",
+            "indexed",
+            "maximum_reached",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "examples": ["decision", "provision"],
+                "type": "string"
+              },
+              "rawText": {
+                "type": "string"
+              },
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "page": {
+                "type": ["number", "null"]
+              },
+              "resolution": {
+                "examples": [
+                  "resolved",
+                  "unresolved",
+                  "ambiguous",
+                  "not_checked"
+                ],
+                "type": "string"
+              },
+              "decisionId": {
+                "type": ["string", "null"]
+              },
+              "eli": {
+                "type": ["string", "null"]
+              },
+              "readerPath": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": [
+              "kind",
+              "rawText",
+              "start",
+              "end",
+              "page",
+              "resolution",
+              "decisionId",
+              "eli",
+              "readerPath"
+            ]
+          }
+        },
+        "hasMoreCitations": {
+          "type": "boolean"
+        },
+        "nextCitationsCursor": {
+          "type": ["string", "null"]
         },
         "contentState": {
           "type": "object",

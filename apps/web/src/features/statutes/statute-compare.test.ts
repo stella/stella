@@ -497,6 +497,7 @@ describe("a compared provision printed in two wordings", () => {
             country: "CZE",
             versionValidFrom: "2026-01-01",
             versionValidTo: null,
+            windowDispositionBasis: null,
           },
           wording: { type: "on_day", day },
         })("par_5"),

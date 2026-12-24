@@ -643,6 +643,19 @@
         "file": "Adres pliku",
         "page": "Pobrano z"
       },
+      "citations": {
+        "failed": "Nie udało się teraz sprawdzić części cytowań.",
+        "itemStates": {
+          "ambiguous": "Niejednoznaczny przepis",
+          "notChecked": "Niesprawdzone",
+          "unresolved": "Nie znaleziono w bibliotece"
+        },
+        "loadMoreFailed": "Nie udało się wczytać kolejnych cytowań.",
+        "loadingMore": "Wczytywanie kolejnych cytowań…",
+        "maximumReached": "Ta lista może być niepełna: dokument zawiera więcej tekstu lub cytowań, niż stella może sprawdzić.",
+        "noneFound": "W tym dokumencie nie znaleziono cytowań prawnych.",
+        "notIndexed": "Cytowania w tym dokumencie nie zostały jeszcze sprawdzone."
+      },
       "documentProperties": {
         "empty": "Ten plik nie zawiera własnych właściwości",
         "heading": "Właściwości pliku",

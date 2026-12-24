@@ -10,6 +10,7 @@ import {
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_MESSAGE,
+  LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
 import {
@@ -112,6 +113,10 @@ const resolvedStatuteSchema = v.object({
   versionValidTo: nullableBoundedString(DATE_BYTES),
   expressionKind: v.picklist(LEGISLATION_EXPRESSION_KINDS),
   windowDisposition: v.picklist(LEGISLATION_WINDOW_DISPOSITIONS),
+  windowDispositionBasis: v.union([
+    v.picklist(LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES),
+    v.null(),
+  ]),
 });
 
 export const resolveStatutesSuccessResponseSchema = v.object({

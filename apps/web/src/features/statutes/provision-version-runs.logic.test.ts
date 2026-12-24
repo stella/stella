@@ -22,7 +22,12 @@ const version = (
   id: string,
   versionValidFrom: string,
   versionValidTo: string | null = null,
-) => ({ id, versionValidFrom, versionValidTo });
+) => ({
+  id,
+  versionValidFrom,
+  versionValidTo,
+  windowDispositionBasis: null,
+});
 
 describe("runs of one wording", () => {
   test("a wording the next consolidations kept stays one run until the version that changed it", () => {
@@ -178,7 +183,7 @@ describe("the window a run covers", () => {
     ).toEqual({
       type: "window",
       from: "2020-01-01",
-      to: null,
+      end: { type: "open" },
       count: 2,
       alsoFrom: "2027-09-01",
     });
@@ -196,10 +201,23 @@ describe("the window a run covers", () => {
     ).toEqual({
       type: "window",
       from: "2022-01-01",
-      to: "2029-12-31",
+      end: { type: "ended", on: "2029-12-31" },
       count: 1,
       alsoFrom: "2027-09-01",
     });
+  });
+
+  test("a newest version that ended on no stated day leaves the end not stated", () => {
+    const ended = version("ended", "2004-01-22");
+    expect(
+      runWindow(
+        [
+          { ...ended, windowDispositionBasis: "missing-end" },
+          version("older", "2000-01-01", "2004-01-22"),
+        ],
+        isFuture,
+      ),
+    ).toMatchObject({ from: "2000-01-01", end: { type: "not-stated" } });
   });
 
   test("a run only of versions not yet in force is a coming change", () => {

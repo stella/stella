@@ -113,10 +113,10 @@ const open = async () => {
       await enqueueWorkspaceSearchRepairs(testTransaction(tx), [workspaceId]);
     });
     let overlappingAttempts = 0;
-    await flushMatter(async (claim) => {
+    await flushMatter(async (claim, lookup) => {
       const first = await flushMatter(interrupt);
       overlappingAttempts += first.failed;
-      await interrupt(claim);
+      return await interrupt(claim, lookup);
     });
     return overlappingAttempts;
   };
@@ -229,7 +229,7 @@ const search = host<App, Action, Action, Snapshot>({
       case "takeover":
         // Make the first claim stale before replaying it. Only the newer
         // contact repair can publish and mark the related matter.
-        await app.flushContact(async (claim) => {
+        await app.flushContact(async (claim, lookup) => {
           await app.edit(contactName(app.step));
           await app.flushContact();
           app.overlappingAttempts = await app.duplicateFailures();
@@ -237,7 +237,7 @@ const search = host<App, Action, Action, Snapshot>({
             pending: await app.pendingMatter(),
             projection: await app.matterDocument(),
           };
-          await app.deps.repair.contact(claim);
+          const repaired = await app.deps.repair.contact(claim, lookup);
           const after = {
             pending: await app.pendingMatter(),
             projection: await app.matterDocument(),
@@ -245,6 +245,7 @@ const search = host<App, Action, Action, Snapshot>({
           app.lateWorkerStable =
             before.pending?.revision === after.pending?.revision &&
             before.projection?.generation === after.projection?.generation;
+          return repaired;
         });
         break;
       case "overlap": {
@@ -254,9 +255,9 @@ const search = host<App, Action, Action, Snapshot>({
         break;
       }
       case "delete":
-        await app.flushContact(async (claim) => {
+        await app.flushContact(async (claim, lookup) => {
           await app.deleteContact();
-          await app.deps.repair.contact(claim);
+          return await app.deps.repair.contact(claim, lookup);
         });
         break;
       case "retry":
