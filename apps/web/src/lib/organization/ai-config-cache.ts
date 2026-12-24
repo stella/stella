@@ -17,7 +17,7 @@ export const invalidateAIConfigurationCaches = async (
       queryKey: aiConfigKeys.byOrganization({ organizationId }),
     }),
     queryClient.invalidateQueries({
-      queryKey: aiConfigKeys.availability({ organizationId }),
+      queryKey: aiConfigKeys.availabilityByOrganization({ organizationId }),
     }),
     queryClient.invalidateQueries({
       queryKey: chatKeys.modelOptions(organizationId),

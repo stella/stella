@@ -73,7 +73,7 @@ const useLiveActionCapabilities = (
       capability === value ||
       (capability === "translation" && (value === "ai" || value === "deepl")));
   const aiQuery = useQuery({
-    ...aiAvailabilityOptions({ organizationId }),
+    ...aiAvailabilityOptions({ organizationId, userId: user?.id ?? "" }),
     enabled: needs("ai"),
     retry: false,
   });

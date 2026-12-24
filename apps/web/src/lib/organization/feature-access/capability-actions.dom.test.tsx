@@ -66,7 +66,10 @@ test("confirmed capability and role observations survive failed background refre
   });
   clients.push(client);
   const organizationId = "cached-capability-org";
-  const aiKey = aiAvailabilityOptions({ organizationId }).queryKey;
+  const aiKey = aiAvailabilityOptions({
+    organizationId,
+    userId: "cached-user",
+  }).queryKey;
   client.setQueryData(aiKey, {
     available: true,
     unavailableReason: null,

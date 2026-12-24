@@ -60,10 +60,6 @@ import {
   suggestedCountryCodes as getSuggestedCountryCodes,
 } from "@/lib/jurisdictions";
 import { invalidateAIConfigurationCaches } from "@/lib/organization/ai-config-cache";
-import {
-  aiAvailabilityOptions,
-  updateCachedAIAvailability,
-} from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { afterOnboardingNavigation } from "@/lib/redirect";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -313,15 +309,6 @@ export const OnboardingWizard = () => {
               type: "warning",
             });
           } else {
-            queryClient.setQueryData(
-              aiAvailabilityOptions({ organizationId: orgData.organizationId })
-                .queryKey,
-              (current) =>
-                updateCachedAIAvailability({
-                  current,
-                  orgConfigured: true,
-                }),
-            );
             await invalidateAIConfigurationCaches(
               queryClient,
               orgData.organizationId,

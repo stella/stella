@@ -25,6 +25,7 @@ export const useLazyDecisionAnalysis = ({
   const availability = useQuery({
     ...aiAvailabilityOptions({
       organizationId: user?.activeOrganizationId ?? "",
+      userId: user?.id ?? "",
     }),
     enabled: eligible,
   });
