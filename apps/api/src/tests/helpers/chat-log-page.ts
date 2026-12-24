@@ -1,7 +1,9 @@
 import type { UIMessage } from "@tanstack/ai-client";
+import { panic } from "better-result";
 import { expect } from "bun:test";
 
 import { chatLocalRunRequestsOf } from "@stll/api-contract/chat-local-run-request";
+import { SSE_HEARTBEAT_FRAME } from "@stll/api-contract/sse-heartbeat";
 import { nextMacrotask } from "@stll/concurrency/event-loop";
 
 import {
@@ -13,8 +15,10 @@ import { clientMessageFromPageRow } from "@/api/handlers/chat/message-page";
 import type { PersistableChatMessage } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
+import { sseResponse } from "@/api/lib/sse";
 import { reloadFromServedChatPage } from "@/api/tests/helpers/chat-live-view";
 import { loadWebChat } from "@/api/tests/helpers/chat-web-client";
+import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 // A page of the web app that follows one turn's log: its own chat runtime,
@@ -41,6 +45,7 @@ export const pathOf = (input: Parameters<typeof fetch>[0]) =>
  */
 export const serveLog = () => {
   const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
   const log: { events: Uint8Array[]; ended: boolean } = {
     events: [],
     ended: false,
@@ -54,30 +59,56 @@ export const serveLog = () => {
   const answers: { path: string; body: unknown }[] = [];
   /** Where each page waits for the next event; `null` while it reads. */
   const waitingAt: (number | null)[] = [];
+  const served = () => {
+    let sent = 0;
+    return sseResponse(
+      new ReadableStream<Uint8Array>({
+        pull: async (response) => {
+          while (sent === log.events.length && !log.ended) {
+            await wake.promise;
+          }
+          const event = log.events.at(sent);
+          if (event === undefined) {
+            response.close();
+            return;
+          }
+          sent += 1;
+          response.enqueue(event);
+        },
+      }),
+      HELD_TEST_STREAM_BINDING,
+    );
+  };
+  // A served stream reads ahead of its page, so what a page read is counted
+  // where the page reads: it asks for more once it applied the last event.
   const stream = () => {
-    const reader = waitingAt.push(null) - 1;
+    const page = waitingAt.push(null) - 1;
+    const { body, headers } = served();
+    const frames = (body ?? panic("The log was served no body")).getReader();
     let read = 0;
     return new Response(
       new ReadableStream<Uint8Array>(
         {
-          pull: async (page) => {
-            while (read === log.events.length && !log.ended) {
-              waitingAt[reader] = read;
-              await wake.promise;
-              waitingAt[reader] = null;
-            }
-            const event = log.events.at(read);
-            if (event === undefined) {
-              page.close();
+          pull: async (reading) => {
+            waitingAt[page] = read;
+            const { done, value } = await frames.read();
+            waitingAt[page] = null;
+            if (done) {
+              reading.close();
               return;
             }
-            read += 1;
-            page.enqueue(event);
+            if (decoder.decode(value) !== SSE_HEARTBEAT_FRAME) {
+              read += 1;
+            }
+            reading.enqueue(value);
+          },
+          cancel: async (reason) => {
+            await frames.cancel(reason);
           },
         },
         { highWaterMark: 0 },
       ),
-      { headers: { "Content-Type": "text/event-stream" } },
+      { headers },
     );
   };
   return {
