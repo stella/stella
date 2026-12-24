@@ -161,11 +161,6 @@ export const docxSuggestions = p.pgTable(
   },
   (table) => [
     ...entityFeatureGateChecks(table),
-    // A decided suggestion is no draft's any more.
-    p.check(
-      "docx_suggestions_draft_pending_check",
-      sql`${table.status} = 'pending' OR ${table.draftHeldAt} IS NULL`,
-    ),
     ...entityFeaturePolicies(
       table,
       new Map([

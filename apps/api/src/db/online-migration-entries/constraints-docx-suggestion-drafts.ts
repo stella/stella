@@ -10,9 +10,5 @@ export default {
       tableName: "docx_suggestions",
       constraintName: "docx_suggestions_edit_session_fk",
     },
-    {
-      tableName: "docx_suggestions",
-      constraintName: "docx_suggestions_draft_pending_check",
-    },
   ],
 } satisfies OnlineMigrationEntry;
