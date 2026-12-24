@@ -96,7 +96,9 @@ import { folioTemplatePlanEngine } from "@/api/lib/templates/house-style/folio-e
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
 import { isRecord } from "@/api/lib/type-guards";
 import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
+import { MATTER_TOOL_SET } from "@/api/mcp/matter-tools";
 import type { READ_CONTACT_COLUMNS } from "@/api/mcp/read-contact-columns";
+import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
 import { requiresThirdPartyOutbound } from "@/api/mcp/third-party-outbound";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -107,7 +109,10 @@ import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
-import { uncheckedMcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import {
+  mcpToolHandler,
+  uncheckedMcpToolHandler,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import {
@@ -124,6 +129,7 @@ import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import type { RegistryReadToolName } from "./ref-field-map";
 import { READ_TOOL_REF_FIELD_MAP } from "./ref-field-map";
+import type { ThirdPartyOutboundReadToolName } from "./run-registry-tool";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -203,8 +209,7 @@ const resolveDecisionMock = mock();
 const resolveLawCitationMock = mock();
 
 const { buildMcpContextFromChat } = await import("./mcp-chat-context");
-const { REGISTRY_READ_TOOL_HANDLERS, runRegistryReadTool } =
-  await import("./run-registry-tool");
+const { runRegistryReadTool } = await import("./run-registry-tool");
 
 // --- Fixture ids --------------------------------------------------------------
 
@@ -3524,15 +3529,28 @@ describe("registry projection contract", () => {
 describe("third-party outbound permit", () => {
   // The other reads answer without a permit, and the contract above holds
   // each of them to sending nothing.
+  const permitHandlers = {
+    lookup_business_registry: mcpToolHandler(
+      MATTER_TOOL_SET,
+      "lookup_business_registry",
+    ),
+    search_boe_legislation: mcpToolHandler(
+      RESEARCH_ADMIN_TOOL_SET,
+      "search_boe_legislation",
+    ),
+  } satisfies Record<
+    ProjectableReadToolName & ThirdPartyOutboundReadToolName,
+    object
+  >;
   const permitReads = corpusEntries().filter(([toolName]) =>
-    requiresThirdPartyOutbound(REGISTRY_READ_TOOL_HANDLERS[toolName]),
+    Object.hasOwn(permitHandlers, toolName),
   );
 
   test("covers the reads that reach a third party, none of them callable from a script", () => {
-    expect(permitReads.map(([toolName]) => toolName).toSorted()).toEqual([
-      "lookup_business_registry",
-      "search_boe_legislation",
-    ]);
+    expect(permitReads).toHaveLength(Object.keys(permitHandlers).length);
+    for (const handler of Object.values(permitHandlers)) {
+      expect(requiresThirdPartyOutbound(handler)).toBe(true);
+    }
     for (const [toolName] of permitReads) {
       expect(CHAT_READ_SCRIPT_POLICY[toolName]).toBe("direct-only");
     }
