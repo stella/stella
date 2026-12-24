@@ -26,6 +26,7 @@ const tags = {
   compareVersion: "@core-docx-compare",
   upload: "@core-file-drop",
   rename: "@core-file-rename",
+  organizeFiles: "@core-file-organize",
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
   playbookLibrary: "@core-playbook-library",
@@ -56,6 +57,7 @@ export const documentsArea = {
       queues: ["document-translation-runs"],
     },
     [tags.playbookLibrary]: { screens: ["/knowledge/playbooks"] },
+    [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
   },
   required: {
     // The reply to the first start is lost on purpose; the repeated one counts.
@@ -163,6 +165,23 @@ export const documentsArea = {
     ],
     [tags.upload]: ["upload", "tree", "entity", "download", "navigation"],
     [tags.rename]: ["rename-file", "navigation", "entity"],
+    // The first copy reply is lost on purpose; the repeated one counts.
+    [tags.organizeFiles]: [
+      "upload-folder",
+      "upload",
+      "tree",
+      "move-file",
+      "tree",
+      "copy-file",
+      "delete-file",
+      "tree",
+      "download",
+      "group-files",
+      "tree",
+      "navigation",
+      "tree",
+      "download",
+    ],
     // The signature itself comes from the computer, not from the page.
     [tags.signPdf]: [
       "mark-document",
@@ -238,10 +257,16 @@ export const documentsArea = {
         /^POST \/v1\/desktop-edit-sessions\/(?<sessionId>[^/]+)\/finalize$/u,
       domain: "entities",
     },
-    // `evidence.ts` reads what was stored: a new version counts as
-    // `upload-version`.
+    "upload-folder": {
+      pattern:
+        /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/entity-create\/tree$/u,
+      domain: "uploads",
+    },
+    // `evidence.ts` reads what was stored: a document, a folder's last file, or
+    // a version, which counts as `upload-version`.
     upload: {
-      pattern: /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/[^/]+\/finalize$/u,
+      pattern:
+        /^POST \/v1\/uploads\/(?<workspaceId>[^/]+)\/([^/]+)\/finalize$/u,
       domain: "uploads",
     },
     restore: {
@@ -272,6 +297,24 @@ export const documentsArea = {
       domain: "entities",
       body: v.object({ entityId: identifier }),
     },
+    "move-file": {
+      pattern: /^PATCH \/v1\/entities\/(?<workspaceId>[^/]+)\/move$/u,
+      domain: "entities",
+      body: v.object({ entityId: identifier }),
+    },
+    "copy-file": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/copy-to-workspace$/u,
+      domain: "entities",
+      body: v.object({ entityId: identifier }),
+    },
+    "group-files": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/folder-from-selection$/u,
+      domain: "entities",
+    },
+    // Counts a deletion of exactly one file: a request that names several
+    // proves nothing about the one the journey follows.
     "delete-file": {
       pattern: /^DELETE \/v1\/entities\/(?<workspaceId>[^/]+)$/u,
       domain: "entities",
