@@ -177,6 +177,24 @@ describe("the matters a send names on its thread", () => {
     });
   });
 
+  test("are recorded against the ones they replace, stored since the send read them", async () => {
+    const threadId = await answeredThread();
+    const { recorded } = await send({
+      change: async () =>
+        await testDb
+          .update(chatThreads)
+          .set({ contextMatterIds: [ids.wsA2] })
+          .where(eq(chatThreads.id, threadId)),
+      contextMatterIds: [ids.wsA1],
+      setting: "contextMatterIds",
+      threadId,
+      userId: ids.userA1,
+    });
+    expect(recorded).toEqual([
+      { contextMatterIds: { new: [ids.wsA1], old: [ids.wsA2] } },
+    ]);
+  });
+
   test("are refused and not recorded once the thread is gone", async () => {
     const threadId = await answeredThread();
     expect(
@@ -193,6 +211,24 @@ describe("the matters a send names on its thread", () => {
 
 describe("the permission level a send names on its thread", () => {
   const runTarget = chatCloudRunTarget("auto");
+
+  test("is recorded against the one it replaces, stored since the send read it", async () => {
+    const threadId = await answeredThread();
+    const { recorded } = await send({
+      change: async () =>
+        await testDb
+          .update(chatThreads)
+          .set({ chatCloudApprovals: "plan" })
+          .where(eq(chatThreads.id, threadId)),
+      runTarget,
+      setting: "chatCloudApprovals",
+      threadId,
+      userId: ids.userA1,
+    });
+    expect(recorded).toMatchObject([
+      { chatCloudApprovals: { new: "auto", old: "plan" } },
+    ]);
+  });
 
   test("is refused and not recorded once the thread is gone", async () => {
     const threadId = await answeredThread();

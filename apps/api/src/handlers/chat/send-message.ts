@@ -1,6 +1,6 @@
 import { panic, Result, UnhandledException } from "better-result";
 import type { InferOk } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -405,6 +405,7 @@ import {
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-mentions";
 import { readMemoryInAnswers } from "@/api/lib/db/account-row";
+import { lockChatThreadSettings } from "@/api/lib/db/aggregate-lock";
 import type { UserDispatchSource } from "@/api/lib/db/audit-recording";
 import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import type {
@@ -1403,20 +1404,27 @@ const storeSendPins = async ({
   workspaceId: SafeId<"workspace"> | null;
 }) => {
   const pinned = await resultTx(safeDb, async (tx) => {
+    const named = eq(chatThreads.id, threadId);
+    const replaced = await lockChatThreadSettings(tx, named);
+    if (!replaced) {
+      return Result.err(chatThreadNotFound());
+    }
     const stored = await tx
       .update(chatThreads)
       .set({ contextMatterIds: [...next] })
-      .where(eq(chatThreads.id, threadId))
+      .where(named)
       .returning({ id: chatThreads.id });
     if (stored.length === 0) {
-      return Result.err(chatThreadNotFound());
+      return panic("Locked chat thread was not updated");
     }
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
       resourceId: threadId,
       workspaceId,
-      changes: { contextMatterIds: { old: [...previous], new: [...next] } },
+      changes: {
+        contextMatterIds: { old: replaced.contextMatterIds, new: [...next] },
+      },
     });
     return Result.ok();
   });
@@ -1456,21 +1464,24 @@ const keepThreadRunTarget = async ({
     return Result.ok();
   }
   const runsOn = storedChatRunTarget(target);
-  const { chatCloudApprovals, chatLocalRunTarget } = thread.data;
+  const owned =
+    and(
+      eq(chatThreads.id, thread.data.id),
+      eq(chatThreads.organizationId, organizationId),
+      eq(chatThreads.userId, userId),
+    ) ?? sql`false`;
   return await resultTx(safeDb, async (tx) => {
+    const replaced = await lockChatThreadSettings(tx, owned);
+    if (!replaced) {
+      return Result.err(chatThreadNotFound());
+    }
     const stored = await tx
       .update(chatThreads)
       .set(runsOn)
-      .where(
-        and(
-          eq(chatThreads.id, thread.data.id),
-          eq(chatThreads.organizationId, organizationId),
-          eq(chatThreads.userId, userId),
-        ),
-      )
+      .where(owned)
       .returning({ id: chatThreads.id });
     if (stored.length === 0) {
-      return Result.err(chatThreadNotFound());
+      return panic("Locked chat thread was not updated");
     }
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,
@@ -1479,11 +1490,11 @@ const keepThreadRunTarget = async ({
       workspaceId,
       changes: {
         chatLocalRunTarget: {
-          old: chatLocalRunTarget,
+          old: replaced.chatLocalRunTarget,
           new: runsOn.chatLocalRunTarget,
         },
         chatCloudApprovals: {
-          old: chatCloudApprovals,
+          old: replaced.chatCloudApprovals,
           new: runsOn.chatCloudApprovals,
         },
       },
