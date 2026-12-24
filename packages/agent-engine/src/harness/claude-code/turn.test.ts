@@ -355,6 +355,25 @@ describe("the text of a Claude Code response", () => {
     ).toEqual(["text.completed", "reasoning.completed"]);
   });
 
+  test("a late report of an earlier response leaves the message of one without a stream open", async () => {
+    const events = await eventsOf([
+      started("msg-1"),
+      opened(0, "text"),
+      streamed(0, "First."),
+      STOPPED,
+      reported("msg-2", { type: "text", text: "The lease " }),
+      reported("msg-1", { type: "text", text: "First." }),
+      reported("msg-2", { type: "text", text: "ends in 2027." }),
+    ]);
+    expect(messagesOf(events)).toEqual([
+      { written: "First.", ended: ["First."] },
+      {
+        written: "The lease ends in 2027.",
+        ended: ["The lease ends in 2027."],
+      },
+    ]);
+  });
+
   test.each([
     {
       late: "thought",
@@ -414,54 +433,88 @@ describe("the text of a Claude Code response", () => {
     ),
   });
 
+  const responseArb = fc.record({
+    /** The CLI streams a response and reports it, or only reports it. */
+    comes: fc.constantFrom("streamed" as const, "reported" as const),
+    blocks: fc.array(blockArb, { minLength: 1, maxLength: 4 }),
+  });
+
   // Text blocks with nothing of their response in between are one passage.
   // What is written of a passage in a row is one message, however late the
-  // CLI reports a block; only words of another passage part it.
-  test("is one message for each passage, whenever the CLI reports it", async () => {
+  // CLI reports a block: only words of another passage part it, and the start
+  // of a new response, if the passage's own came without a stream.
+  test("a response's text is one message for each passage", async () => {
     await assertProperty(
       "a response's text is one message for each passage",
       fc.asyncProperty(
-        fc.array(fc.array(blockArb, { minLength: 1, maxLength: 4 }), {
-          minLength: 1,
-          maxLength: 4,
-        }),
+        fc.array(responseArb, { minLength: 1, maxLength: 4 }),
         async (responses) => {
           const frames: CliMessage[] = [];
-          const messages: { passage: string; text: string }[] = [];
-          const writes = (passage: string, text: string) => {
+          const messages: {
+            comes: "streamed" | "reported";
+            /** `null` once nothing more can be of the message. */
+            passage: string | null;
+            text: string;
+          }[] = [];
+          type Source = {
+            comes: "streamed" | "reported";
+            responseId: string;
+            passage: string;
+          };
+          const writes = ({ comes, passage }: Source, text: string) => {
             const last = messages.at(-1);
             if (last?.passage === passage) {
               last.text += text;
             } else if (text !== "") {
-              messages.push({ passage, text });
+              messages.push({ comes, passage, text });
             }
+          };
+          const known = new Set<string>();
+          const hears = (responseId: string) => {
+            const last = messages.at(-1);
+            if (!known.has(responseId) && last?.comes === "reported") {
+              last.passage = null;
+            }
+            known.add(responseId);
           };
           const waiting: {
             due: number;
             report: CliMessage;
-            passage: string;
+            source: Source;
             /** The words only the report brings. */
             rest: string;
           }[] = [];
-          /** The CLI reports in order: a report waits for the one before. */
+          /** A report waits for those before it of the same response. */
           const deliver = (until: number) => {
-            const next = waiting.at(0);
-            if (next === undefined || next.due > until) {
+            const at = waiting.findIndex(
+              ({ due, source: { responseId } }, index) =>
+                due <= until &&
+                !waiting
+                  .slice(0, index)
+                  .some(({ source }) => source.responseId === responseId),
+            );
+            const next = waiting.at(at);
+            if (at === -1 || next === undefined) {
               return;
             }
-            waiting.shift();
+            waiting.splice(at, 1);
             frames.push(next.report);
-            writes(next.passage, next.rest);
+            hears(next.source.responseId);
+            writes(next.source, next.rest);
             deliver(until);
           };
           const send = (frame: CliMessage) => {
             frames.push(frame);
             deliver(frames.length);
           };
-          for (const [at, blocks] of responses.entries()) {
+          for (const [at, { blocks, comes }] of responses.entries()) {
             const responseId = `msg-${String(at)}`;
+            const streams = comes === "streamed";
             let passage = responseId;
-            send(started(responseId));
+            if (streams) {
+              hears(responseId);
+              send(started(responseId));
+            }
             for (const [index, block] of blocks.entries()) {
               const name = `${responseId}-${String(index)}`;
               const words =
@@ -474,9 +527,13 @@ describe("the text of a Claude Code response", () => {
               if (block.type === "thinking") {
                 passage = name;
               }
-              send(opened(index, block.type));
-              for (const word of words.slice(0, block.streams)) {
-                writes(passage, word);
+              const source = { comes, passage, responseId };
+              const live = streams ? words.slice(0, block.streams) : [];
+              if (streams) {
+                send(opened(index, block.type));
+              }
+              for (const word of live) {
+                writes(source, word);
                 send(streamed(index, word));
               }
               waiting.push({
@@ -485,12 +542,14 @@ describe("the text of a Claude Code response", () => {
                   type: block.type,
                   [block.type]: block.type === "text" ? words.join("") : name,
                 }),
-                passage,
-                rest: words.slice(block.streams).join(""),
+                source,
+                rest: words.slice(live.length).join(""),
               });
               deliver(frames.length);
             }
-            send(STOPPED);
+            if (streams) {
+              send(STOPPED);
+            }
           }
           deliver(Number.POSITIVE_INFINITY);
 

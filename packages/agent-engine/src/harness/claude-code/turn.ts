@@ -1202,16 +1202,17 @@ export class ClaudeCodeTurnSession {
   }
 
   /**
-   * The CLI goes on with the response `responseId`. One that was reported
-   * without a stream never says that it is over: it is, once another follows.
+   * The CLI streams or reports the response `responseId`. One reported without
+   * a stream never says that it is over: it is, once a new one starts. A late
+   * report of an earlier response says nothing about it.
    */
   private heardFrom(responseId: string) {
+    if (this.responseTexts.has(responseId)) {
+      return;
+    }
+    this.responseText(responseId);
     const last = this.lastPassage?.responseId;
-    if (
-      last !== undefined &&
-      last !== responseId &&
-      last !== this.streamMessageId
-    ) {
+    if (last !== undefined && last !== this.streamMessageId) {
       this.passText(last);
     }
   }
