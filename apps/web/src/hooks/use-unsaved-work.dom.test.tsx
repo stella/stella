@@ -1,10 +1,13 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, screen, waitFor } =
+  await import("@testing-library/react");
 const {
   createMemoryHistory,
   createRootRoute,
@@ -18,16 +21,7 @@ const { useUnsavedWork } = await import("./use-unsaved-work");
 afterEach(() => cleanup());
 afterAll(async () => await unregisterDomEnvironment());
 
-const renderEditor = async (shouldBlockNavigation: () => Promise<boolean>) => {
-  const Editor = () => {
-    useUnsavedWork({
-      surface: "document-docx-editor",
-      guard: "decide-navigation",
-      isDirty: true,
-      shouldBlockNavigation,
-    });
-    return null;
-  };
+const renderAt = async (Editor: () => ReactNode) => {
   const root = createRootRoute({ component: Outlet });
   const history = createMemoryHistory({ initialEntries: ["/editor"] });
   const router = createRouter({
@@ -45,6 +39,19 @@ const renderEditor = async (shouldBlockNavigation: () => Promise<boolean>) => {
   await router.load();
   render(<RouterProvider router={router} />);
   return history;
+};
+
+const renderEditor = async (shouldBlockNavigation: () => Promise<boolean>) => {
+  const Editor = () => {
+    useUnsavedWork({
+      surface: "document-docx-editor",
+      guard: "decide-navigation",
+      isDirty: true,
+      shouldBlockNavigation,
+    });
+    return null;
+  };
+  return await renderAt(Editor);
 };
 
 for (const { answer, blocked, destination } of [
@@ -83,4 +90,53 @@ test("a navigation after a blocked one settles the work again", async () => {
   await act(async () => history.push("/first"));
   expect(settle).toHaveBeenCalledTimes(2);
   expect(history.location.pathname).toBe("/first");
+});
+
+const STAY = "Stay";
+const LEAVE = "Leave";
+const isAsked = () => screen.queryByRole("button") !== null;
+
+const renderReportingLate = async (edited: () => boolean) => {
+  const Editor = () => {
+    const blocker = useUnsavedWork({
+      surface: "document-docx-editor",
+      guard: "confirm-navigation",
+      isDirty: false,
+      isDirtyNow: edited,
+      leavesWork: ({ current, next }) => current.pathname !== next.pathname,
+    });
+    return blocker.status === "blocked" ? (
+      <>
+        <button type="button" onClick={blocker.reset}>
+          {STAY}
+        </button>
+        <button type="button" onClick={blocker.proceed}>
+          {LEAVE}
+        </button>
+      </>
+    ) : null;
+  };
+  return await renderAt(Editor);
+};
+
+test("an edit the editor has not reported yet is asked about on the way out", async () => {
+  let edited = false;
+  const history = await renderReportingLate(() => edited);
+  edited = true;
+  await act(async () => history.push("/first"));
+  fireEvent.click(await screen.findByRole("button", { name: STAY }));
+  await waitFor(() => expect(isAsked()).toBe(false));
+  expect(history.location.pathname).toBe("/editor");
+
+  await act(async () => history.push("/first"));
+  fireEvent.click(await screen.findByRole("button", { name: LEAVE }));
+  await waitFor(() => expect(history.location.pathname).toBe("/first"));
+});
+
+test("a navigation that keeps the work open is not asked about", async () => {
+  const history = await renderReportingLate(() => true);
+  await act(async () => history.push("/editor?line=2"));
+
+  expect(history.location.href).toBe("/editor?line=2");
+  expect(isAsked()).toBe(false);
 });

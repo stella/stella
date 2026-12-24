@@ -87,22 +87,32 @@ type SettleWork = () => Promise<boolean>;
 
 type Move = Parameters<ShouldBlockFn>[0];
 
+/** Tells beforehand which navigations leave the work at all. */
+type LeavesWork = (move: Pick<Move, "current" | "next">) => boolean;
+
 type UnsavedWorkGuard =
   // Only defers the silent stale-client reload; no prompt, no route block.
   | { guard: "silent-reload" }
-  // Prompts on tab close or hard navigation; in-app navigation proceeds.
+  // Prompts on tab close or hard navigation; in-app navigation proceeds, so
+  // this is for work that goes on past it: a parked editor, an upload.
   | { guard: "unload" }
   // Blocks in-app navigation until the caller's dialog calls
   // `proceed` or `reset`. `shouldBlockNavigation` is read at navigation
   // time, for state a caller flips just before navigating away itself.
-  | { guard: "confirm-navigation"; shouldBlockNavigation?: () => boolean }
+  | {
+      guard: "confirm-navigation";
+      // For an editor that reports a change some time after it was made: read
+      // as the person leaves, so what `isDirty` has not heard of yet counts.
+      isDirtyNow?: () => boolean;
+      leavesWork?: LeavesWork;
+      shouldBlockNavigation?: () => boolean;
+    }
   // Blocks in-app navigation when `shouldBlockNavigation` resolves true;
   // the caller settles the work itself, with no resolver dialog. It is not told
-  // the destination, because navigations that overlap share its answer;
-  // `leavesWork` tells beforehand which navigations leave the work at all.
+  // the destination, because navigations that overlap share its answer.
   | {
       guard: "decide-navigation";
-      leavesWork?: (move: Pick<Move, "current" | "next">) => boolean;
+      leavesWork?: LeavesWork;
       shouldBlockNavigation: SettleWork;
     };
 
@@ -111,7 +121,7 @@ type UseUnsavedWorkOptions = UnsavedWorkGuard & {
   isDirty: boolean;
 };
 
-type UnsavedWorkBlocker =
+export type UnsavedWorkBlocker =
   | { status: "idle" }
   | { status: "blocked"; proceed: () => void; reset: () => void };
 
@@ -148,8 +158,12 @@ const shouldBlockFor = (
     case "unload":
       return () => false;
     case "confirm-navigation": {
-      const { shouldBlockNavigation } = options;
-      return () => shouldBlockNavigation?.() ?? true;
+      const { isDirty, isDirtyNow, leavesWork, shouldBlockNavigation } =
+        options;
+      return (move) =>
+        (isDirty || isDirtyNow?.() === true) &&
+        leavesWork?.(move) !== false &&
+        (shouldBlockNavigation?.() ?? true);
     }
     case "decide-navigation": {
       const { leavesWork } = options;
@@ -176,11 +190,13 @@ export const useUnsavedWork = (
     return registerUnsavedWork(surface);
   }, [isDirty, surface]);
 
-  const guardsUnload = isDirty && guard !== "silent-reload";
+  const isDirtyNow =
+    options.guard === "confirm-navigation" ? options.isDirtyNow : undefined;
   const blocker = useBlocker({
     shouldBlockFn: shouldBlockFor(options, shareSettlement),
-    enableBeforeUnload: guardsUnload,
-    disabled: !guardsUnload,
+    enableBeforeUnload: () => isDirty || isDirtyNow?.() === true,
+    disabled:
+      guard === "silent-reload" || (!isDirty && isDirtyNow === undefined),
     withResolver: guard === "confirm-navigation",
   });
 
