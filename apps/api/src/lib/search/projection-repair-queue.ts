@@ -3,6 +3,7 @@ import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 
 import type { rootDb, Transaction } from "@/api/db/root";
 import {
+  chatThreads,
   contacts,
   entities,
   searchProjectionRepairQueue,
@@ -18,6 +19,7 @@ import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scop
 import { errorTag } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
+import { repairChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { repairSearchDocument } from "@/api/lib/search/index-entity";
 import {
   repairContactSearchDocument,
@@ -26,8 +28,8 @@ import {
 import { lockCurrentSearchProjectionRepair } from "@/api/lib/search/projection-repair-fence";
 
 /**
- * The one path by which an entity, contact, or matter search projection is
- * brought up to date.
+ * The one path by which the search projection of an edited entity, contact,
+ * matter, or chat is brought up to date.
  *
  * A mutation marks its source dirty inside its own transaction, so the mark
  * commits or rolls back with the edit. After the commit the caller flushes
@@ -63,6 +65,7 @@ const RELATED_WORKSPACE_REPAIR_BATCH_SIZE = 100;
 const REPAIR_MAX_ATTEMPTS = 8;
 
 export const SEARCH_PROJECTION_KIND = {
+  "chat-thread": "chat-thread",
   contact: "contact",
   entity: "entity",
   workspace: "workspace",
@@ -212,6 +215,8 @@ export const createSearchProjectionRepairDeps = (
 ): SearchProjectionRepairDeps => ({
   db: database,
   repair: {
+    "chat-thread": async (claim) =>
+      await repairChatThreadSearchDocument(claim, database),
     contact: async (claim) => await repairContactProjection(claim, database),
     entity: async (claim) => await repairSearchDocument(claim, { database }),
     workspace: async (claim) => {
@@ -286,6 +291,31 @@ export const enqueueEntitySearchRepairs = async (
     .onConflictDoUpdate(onRepeatedMark);
 };
 
+/** For a chat's title and for the text of its messages. */
+export const enqueueChatThreadSearchRepairs = async (
+  tx: Transaction,
+  threadIds: readonly SafeId<"chatThread">[],
+): Promise<void> => {
+  // audit: skip - a work mark; the edit in the same transaction is audited
+  const ids = uniqueIds(threadIds);
+  if (ids.length === 0) {
+    return;
+  }
+  await tx
+    .insert(searchProjectionRepairQueue)
+    .select(
+      tx
+        .select({
+          ...markedFrom(SEARCH_PROJECTION_KIND["chat-thread"]),
+          organizationId: chatThreads.organizationId,
+          sourceId: chatThreads.id,
+        })
+        .from(chatThreads)
+        .where(inArray(chatThreads.id, ids)),
+    )
+    .onConflictDoUpdate(onRepeatedMark);
+};
+
 export const enqueueContactSearchRepairs = async (
   tx: Transaction,
   contactIds: readonly SafeId<"contact">[],
@@ -347,6 +377,7 @@ type ClaimedRepairRow = Pick<
 
 const claimedRepairFromRow = (row: ClaimedRepairRow): ClaimedRepair => {
   switch (row.kind) {
+    case SEARCH_PROJECTION_KIND["chat-thread"]:
     case SEARCH_PROJECTION_KIND.contact:
     case SEARCH_PROJECTION_KIND.entity:
     case SEARCH_PROJECTION_KIND.workspace:
@@ -487,6 +518,9 @@ const repairClaim = async ({
   const attempt = await Result.tryPromise({
     try: async () => {
       switch (claim.kind) {
+        case SEARCH_PROJECTION_KIND["chat-thread"]:
+          await deps.repair["chat-thread"](claim);
+          return;
         case SEARCH_PROJECTION_KIND.contact:
           await deps.repair.contact(claim);
           return;

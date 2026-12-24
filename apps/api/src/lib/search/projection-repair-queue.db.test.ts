@@ -2,8 +2,12 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { organization } from "@/api/db/auth-schema";
+import { organization, user } from "@/api/db/auth-schema";
 import {
+  chatMessages,
+  chatMessageSearchDocuments,
+  chatThreads,
+  chatThreadSearchDocuments,
   contacts,
   entities,
   entityVersions,
@@ -12,10 +16,12 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { SearchProjectionKind } from "@/api/db/schema";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   drainSearchProjectionRepairQueue,
+  enqueueChatThreadSearchRepairs,
   enqueueContactSearchRepairs,
   enqueueEntitySearchRepairs,
   enqueueWorkspaceSearchRepairs,
@@ -56,6 +62,11 @@ const contactId = (suffix: number): SafeId<"contact"> =>
 const entityId = (suffix: number): SafeId<"entity"> =>
   toSafeId<"entity">(uuid(suffix));
 
+const threadId = (suffix: number): SafeId<"chatThread"> =>
+  toSafeId<"chatThread">(uuid(suffix));
+const messageId = (suffix: number): SafeId<"chatMessage"> =>
+  toSafeId<"chatMessage">(uuid(suffix));
+
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
@@ -75,7 +86,12 @@ const repairDeps = (log: RepairLog): SearchProjectionRepairDeps => {
   };
   return {
     db: asTestRaw<SearchProjectionRepairDeps["db"]>(db),
-    repair: { contact: record, entity: record, workspace: record },
+    repair: {
+      "chat-thread": record,
+      contact: record,
+      entity: record,
+      workspace: record,
+    },
   };
 };
 
@@ -139,6 +155,72 @@ const seedEntity = async (
   await seedEntities([id], entityWorkspaceId);
   return id;
 };
+
+const USER_ID = toSafeId<"user">("user-projection-repair-queue");
+
+const seedThread = async (id: SafeId<"chatThread">, title: string) => {
+  await db
+    .insert(user)
+    .values({
+      createdAt: SEED_AT,
+      email: "projection-repair@example.invalid",
+      emailVerified: true,
+      id: USER_ID,
+      name: "Projection repair",
+      updatedAt: SEED_AT,
+    })
+    .onConflictDoNothing();
+  await db.insert(chatThreads).values({
+    createdAt: SEED_AT,
+    id,
+    organizationId: toSafeId<"organization">(ORGANIZATION_ID),
+    title,
+    updatedAt: SEED_AT,
+    userId: USER_ID,
+  });
+  return id;
+};
+
+const messageText = (text: string) =>
+  toPersistedChatMessageContentV3({ data: [{ content: text, type: "text" }] });
+
+const seedMessage = async (
+  id: SafeId<"chatMessage">,
+  thread: SafeId<"chatThread">,
+  text: string,
+) => {
+  await db.insert(chatMessages).values({
+    content: messageText(text),
+    createdAt: SEED_AT,
+    id,
+    role: "user",
+    threadId: thread,
+    userId: USER_ID,
+  });
+  return id;
+};
+
+const markThread = async (id: SafeId<"chatThread">) => {
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueChatThreadSearchRepairs(tx, [id]),
+  );
+};
+
+const indexedThread = async (id: SafeId<"chatThread">) => ({
+  messages: (
+    await db
+      .select({ text: chatMessageSearchDocuments.searchableText })
+      .from(chatMessageSearchDocuments)
+      .where(eq(chatMessageSearchDocuments.threadId, id))
+  ).map(({ text }) => text),
+  thread: await db
+    .select({
+      text: chatThreadSearchDocuments.searchableText,
+      title: chatThreadSearchDocuments.title,
+    })
+    .from(chatThreadSearchDocuments)
+    .where(eq(chatThreadSearchDocuments.threadId, id)),
+});
 
 beforeAll(async () => {
   client = await createTestPglite();
@@ -561,6 +643,9 @@ test("a drain rebuilds every projection kind on the connection it is handed", as
     .set({ currentVersionId: version })
     .where(eq(entities.id, document));
 
+  const chat = await seedThread(threadId(40), "Lease questions");
+  await seedMessage(messageId(41), chat, "When does the lease end?");
+
   await transactionScopedDb(db)(
     async (tx) => await enqueueContactSearchRepairs(tx, [party]),
   );
@@ -570,12 +655,13 @@ test("a drain rebuilds every projection kind on the connection it is handed", as
   await transactionScopedDb(db)(
     async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
   );
+  await markThread(chat);
 
   expect(
     await drainSearchProjectionRepairQueue({
       deps: pgliteSearchRepairDeps(client),
     }),
-  ).toEqual({ failed: 0, repaired: 3 });
+  ).toEqual({ failed: 0, repaired: 4 });
 
   expect(await queueRows()).toEqual([]);
   const projected = await db.execute<{ kind: string; id: string }>(sql`
@@ -584,11 +670,82 @@ test("a drain rebuilds every projection kind on the connection it is handed", as
     SELECT 'workspace', workspace_id::text FROM workspace_search_documents
     UNION ALL
     SELECT 'entity', entity_id::text FROM search_documents
+    UNION ALL
+    SELECT 'chat-thread', thread_id::text FROM chat_thread_search_documents
     ORDER BY kind
   `);
   expect(projected.rows).toEqual([
+    { kind: "chat-thread", id: chat },
     { kind: "contact", id: party },
     { kind: "entity", id: document },
     { kind: "workspace", id: matter },
   ]);
+});
+
+test("a chat repair of an earlier edit writes nothing once a later edit is marked", async () => {
+  const chat = await seedThread(threadId(40), "Lease questions");
+  const message = await seedMessage(messageId(41), chat, "Rent of the office");
+  await markThread(chat);
+  const deps = pgliteSearchRepairDeps(client);
+
+  // The later edit lands between two steps of the first repair: after it has
+  // read the old message, before it writes the chat's own document.
+  let steps = 0;
+  const outcome = await drainSearchProjectionRepairQueue({
+    deps: pgliteSearchRepairDeps(client, {
+      beforeTransaction: async () => {
+        steps += 1;
+        if (steps !== 3) {
+          return;
+        }
+        await db
+          .update(chatMessages)
+          .set({ content: messageText("Rent of the warehouse") })
+          .where(eq(chatMessages.id, message));
+        await markThread(chat);
+        await flushSearchRepairs({
+          deps,
+          kind: "chat-thread",
+          sourceIds: [chat],
+        });
+      },
+    }),
+  });
+
+  expect(steps).toBe(3);
+  expect(outcome).toEqual({ failed: 0, repaired: 1 });
+  expect(await indexedThread(chat)).toEqual({
+    messages: ["Rent of the warehouse"],
+    thread: [{ text: "Rent of the warehouse", title: "Lease questions" }],
+  });
+  expect(await queueRows()).toEqual([]);
+});
+
+// The thread's time comes from the clock of the server that wrote it, so a
+// later edit can carry an earlier time.
+test("a chat repair writes the last edit whatever time it carries", async () => {
+  const chat = await seedThread(threadId(40), "Lease questions");
+  const message = await seedMessage(messageId(41), chat, "Rent of the office");
+  await markThread(chat);
+  const deps = pgliteSearchRepairDeps(client);
+  await drainSearchProjectionRepairQueue({ deps });
+
+  await db
+    .update(chatThreads)
+    .set({
+      title: "Warehouse questions",
+      updatedAt: new Date(SEED_AT.getTime() - 1000),
+    })
+    .where(eq(chatThreads.id, chat));
+  await db
+    .update(chatMessages)
+    .set({ content: messageText("Rent of the warehouse") })
+    .where(eq(chatMessages.id, message));
+  await markThread(chat);
+  await drainSearchProjectionRepairQueue({ deps });
+
+  expect(await indexedThread(chat)).toEqual({
+    messages: ["Rent of the warehouse"],
+    thread: [{ text: "Rent of the warehouse", title: "Warehouse questions" }],
+  });
 });

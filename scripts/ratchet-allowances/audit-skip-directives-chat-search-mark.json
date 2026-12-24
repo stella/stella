@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A chat's search mark is a work item in the edit's own transaction; the edit records the audit event. The marks of documents, contacts and matters are the same write and sit in the audit ledger."
+}

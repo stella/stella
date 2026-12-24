@@ -34,7 +34,10 @@ import { readChatExportSource } from "@/api/lib/chat/export-source";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  refreshRun,
+  upsertChatThreadSearchDocument,
+} from "@/api/lib/search/index-chat";
 import { searchGlobal } from "@/api/lib/search/index-global";
 import { readSearchPreview } from "@/api/lib/search/preview";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
@@ -575,7 +578,7 @@ describe.skipIf(!enabled)("generated artefact storage (postgres)", () => {
         .update(chatMessages)
         .set({ content: retainedUserContent })
         .where(eq(chatMessages.id, userMessageId));
-      await upsertChatThreadSearchDocument(threadId, db);
+      await upsertChatThreadSearchDocument(threadId, refreshRun(db));
       const query = {
         organizationId,
         userId,

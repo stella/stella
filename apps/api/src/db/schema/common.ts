@@ -342,10 +342,11 @@ export const storedFileScanStateCheck = (name: string, column: AnyPgColumn) =>
 /**
  * Search projections driven by the transactional repair queue. This one list
  * types the queue column, generates the table's CHECK constraint, and keys
- * the drain's repair dispatch, so a fourth projection cannot be added to one
+ * the drain's repair dispatch, so another projection cannot be added to one
  * of the three and forgotten in the others.
  */
 export const SEARCH_PROJECTION_KINDS = [
+  "chat-thread",
   "contact",
   "entity",
   "workspace",

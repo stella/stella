@@ -106,7 +106,10 @@ import {
 } from "@/api/lib/feature-access/registry";
 import type { FileKey } from "@/api/lib/file-key";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  refreshRun,
+  upsertChatThreadSearchDocument,
+} from "@/api/lib/search/index-chat";
 import type { GlobalSearchResultType } from "@/api/lib/search/types";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { createMcpOperationDatabases } from "@/api/mcp/context";
@@ -608,7 +611,7 @@ const seedChatThreadWithMessage = async (params: {
   }
 
   await executeRowsDatabase(testDb).transaction(async (tx) => {
-    await upsertChatThreadSearchDocument(threadId, tx);
+    await upsertChatThreadSearchDocument(threadId, refreshRun(tx));
   });
 
   return { threadId, userMessageId, assistantMessageId };
