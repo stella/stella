@@ -27,7 +27,7 @@ type GovernedRuntime = Pick<
   "close" | "step"
 >;
 
-export type DueRowAttempt =
+type DueRowAttempt =
   /**
    * The row's work ran to its end. `nextDueAt` is when more work of the same
    * row is due, null when none is left or the attempt got nowhere.

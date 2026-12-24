@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { eq, like } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -17,6 +17,7 @@ import {
   caseLawRemovalReconciliationItems,
   caseLawSources,
   caseLawWithdrawalHolds,
+  databaseBackfillStates,
   schedulerJobs,
 } from "@/api/db/schema";
 import {
@@ -33,6 +34,7 @@ import {
 } from "@/api/lib/legal-search/removal-reconciliation-state";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgStatementTimeout } from "@/api/lib/pg-error";
+import { SCHEDULER_BACKFILL_IDS } from "@/api/lib/scheduler/backfill-config";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import { createReconcileAbsorptionHoldsTask } from "@/api/lib/scheduler/tasks/case-law-absorption-holds";
 import { createReconcileClaimedErasuresTask } from "@/api/lib/scheduler/tasks/case-law-publisher-removals";
@@ -72,6 +74,15 @@ beforeEach(async () => {
       like(caseLawSources.adapterKey, `${escapeLike(ADAPTER_KEY_PREFIX)}%`),
     );
   await db.delete(schedulerJobs).where(eq(schedulerJobs.id, JOB_ID));
+  // The governor stores its holds here; one test's hold is not the next one's.
+  await db
+    .delete(databaseBackfillStates)
+    .where(
+      inArray(
+        databaseBackfillStates.name,
+        Object.values(SCHEDULER_BACKFILL_IDS),
+      ),
+    );
   await db.insert(schedulerJobs).values(
     createLeasedSchedulerJobFixture({
       id: JOB_ID,

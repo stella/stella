@@ -328,6 +328,14 @@ const newSource = async (adapterKey?: string): Promise<Fixture> => {
   };
 };
 
+/** An adapter has one source: the one an earlier test registered gives way. */
+const freePlCourtsAdapter = async () => {
+  await db
+    .update(caseLawSources)
+    .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
+    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
+};
+
 const ingestDecision = async (
   { sourceId, nextObservationOrder }: Fixture,
   input: IngestionResult,
@@ -1259,6 +1267,7 @@ test("reasons parked while their ruling is being written are composed by that wr
 
 test("the crawl places a page's reasons after its decisions, from the payload it just stored", async () => {
   const sourceId = createSafeId<"caseLawSource">();
+  await freePlCourtsAdapter();
   await db.insert(caseLawSources).values({
     id: sourceId,
     adapterKey: ADAPTER_KEYS.PL_COURTS,
@@ -2009,10 +2018,7 @@ describe("the reasons' stored payload", () => {
 
   test("supplement erasure persists the registered judgment URL spelling through the pipeline entry", async () => {
     const fixture = await newSource();
-    await db
-      .update(caseLawSources)
-      .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
-      .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
+    await freePlCourtsAdapter();
     await db
       .update(caseLawSources)
       .set({ adapterKey: ADAPTER_KEYS.PL_COURTS })
