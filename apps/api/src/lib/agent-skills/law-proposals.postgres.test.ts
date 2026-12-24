@@ -4,12 +4,15 @@ import { desc, eq } from "drizzle-orm";
 
 import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
 
+import { member, user } from "@/api/db/auth-schema";
 import {
+  agentSkillGrants,
   agentSkillProposals,
   agentSkills,
   legislationWorkChanges,
   signals,
 } from "@/api/db/schema";
+import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import {
   loadSkillLawNotices,
   refreshSkillLawNotices,
@@ -26,6 +29,7 @@ import { processSkillLawChange } from "@/api/lib/scheduler/tasks/skill-law-watch
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { handlerFailure } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -47,7 +51,21 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             const history = await seedSkillLawHistory(db);
             const { organizationId, skillId, userId } = owner;
             const legislationDb = transactionScopedDb(db);
+            const colleagueId = mintAuthProviderId<"user">();
             try {
+              await db.insert(user).values({
+                id: colleagueId,
+                name: "Colleague",
+                email: `${colleagueId}@example.test`,
+                emailVerified: true,
+              });
+              await db.insert(member).values({
+                id: Bun.randomUUIDv7(),
+                userId: colleagueId,
+                organizationId,
+                role: "member",
+                createdAt: new Date("2026-01-01T00:00:00Z"),
+              });
               const body =
                 "Odvolání do 15 dnů podle § 204/1 o. s. ř.\nKontrola podpisu.";
               const replacement = "Odvolání do 30 dnů podle § 204/1 o. s. ř.";
@@ -194,9 +212,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                   review: { skillId, proposalId: proposal.id },
                 },
               ]);
-              const reload = async (memberRole: typeof reader.memberRole) =>
+              const reload = async (as: typeof reader) =>
                 (
-                  await refreshSkillLawNotices({ ...reader, memberRole }, [
+                  await refreshSkillLawNotices(as, [
                     {
                       id: createSafeId<"chatMessage">(),
                       role: "assistant",
@@ -208,10 +226,31 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                     },
                   ])
                 ).at(0)?.metadata?.skillLawNotices;
-              expect(await reload(reader.memberRole)).toEqual(scheduled);
-              expect(await reload(sessionMemberRole("member"))).toEqual(
-                pending,
+              expect(await reload(reader)).toEqual(scheduled);
+              // The colleague reads the skill as everyone in the organization
+              // does; only somebody who may edit it is led to the decision.
+              const colleague = {
+                organizationId,
+                scopedDb: createScopedDb(
+                  markRlsDatabase(db),
+                  [],
+                  organizationId,
+                  colleagueId,
+                ),
+                memberRole: sessionMemberRole("member"),
+              };
+              expect(await reload(colleague)).toEqual(pending);
+              await owner.scopedDb((tx) =>
+                tx.insert(agentSkillGrants).values({
+                  organizationId,
+                  skillId,
+                  granteeType: "user",
+                  granteeUserId: colleagueId,
+                  tier: "edit",
+                  createdBy: userId,
+                }),
               );
+              expect(await reload(colleague)).toEqual(scheduled);
               if (expected === "stale") {
                 await edit();
               }
@@ -235,10 +274,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 expected === "stale" ? "stale" : "accepted",
               );
               expect(await notices()).toEqual([]);
-              expect(await reload(reader.memberRole)).toBeUndefined();
+              expect(await reload(reader)).toBeUndefined();
             } finally {
               await history.cleanup();
               await owner.cleanup();
+              await db.delete(user).where(eq(user.id, colleagueId));
             }
           },
         );

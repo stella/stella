@@ -1177,9 +1177,11 @@ const SEEDS = {
     ),
     seed: async (client) => {
       await seedTeamSkill(client);
-      await client.unsafe(
+      // Defaults are owed only while no policy lets anybody take a grant away.
+      await exec(client, [
+        "DROP POLICY skill_grant_delete ON agent_skill_grants",
         `DELETE FROM agent_skill_grants WHERE skill_id = '${ID}'`,
-      );
+      ]);
     },
     writerLock: { id: ID, table: "agent_skills" },
   },
