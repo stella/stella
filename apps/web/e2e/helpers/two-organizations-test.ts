@@ -27,7 +27,10 @@ export const activateOrganization = async (
 ) => {
   const activated = await api.post(
     `${E2E_API_ORIGIN}/api/auth/organization/set-active`,
-    { data: { organizationId } },
+    {
+      data: { organizationId },
+      headers: { origin: new URL(e2eEnv.webOrigin).origin },
+    },
   );
   expect(activated.ok(), await activated.text()).toBe(true);
 };
