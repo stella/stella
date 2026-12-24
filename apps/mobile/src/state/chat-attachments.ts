@@ -9,7 +9,10 @@ import {
   CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
   type ChatLocalRunSteerRefusal,
 } from "@stll/api-contract/chat-run-target";
-import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
+import {
+  CHAT_CONTEXT_FILE_MAX_BYTES,
+  CHAT_FILES_PER_MESSAGE,
+} from "@stll/chat-limits";
 
 import type { ApiError } from "@/state/api-request";
 import type { RequestFailure } from "@/state/chat-commands";
@@ -17,9 +20,6 @@ import {
   type SharedChatRefusal,
   sharedChatRefusalOf,
 } from "@/state/chat-thread-shares";
-
-/** The files one message may carry, as the server and the web composer allow. */
-export const CHAT_FILES_PER_MESSAGE = 5;
 
 /** The largest file chat takes, as the server checks it. */
 export const CHAT_FILE_MAX_BYTES = CHAT_CONTEXT_FILE_MAX_BYTES;
