@@ -6,6 +6,7 @@ import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { apiDownloadFileField, apiUploadDocx, apiWrite } from "../helpers/api";
 import { runApiScript } from "../helpers/api-script";
 import { readDocumentHistory } from "../helpers/docx";
+import { openGlobalSearch } from "../helpers/global-search";
 import { test } from "../helpers/own-organization-test";
 import { imagePdf, readPdfPages } from "../helpers/pdf";
 import type { ApiOk } from "../helpers/route-mock";
@@ -172,8 +173,7 @@ test(
     expect(recognizedPage?.text).toContain(RARE_WORD);
     expect(others).toEqual([]);
 
-    await page.keyboard.press("ControlOrMeta+k");
-    const input = page.getByRole("combobox", { exact: true, name: "Search" });
+    const input = await openGlobalSearch(page);
     await input.fill(RARE_WORD, ready);
     const found = page
       .getByRole("dialog")
