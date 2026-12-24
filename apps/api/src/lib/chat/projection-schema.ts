@@ -41,6 +41,7 @@ export {
   passthroughId,
   publicUrl,
   projectionBranch,
+  strippedObject,
   textWithRefs,
 } from "./projection-fields";
 export type { ChatProjectionSchema } from "./projection-fields";
@@ -222,15 +223,6 @@ export const chatEntityRef = (workspace: EntityWorkspaceSource) =>
 export const strippedField = () =>
   v.pipe(
     v.unknown(),
-    v.metadata({ [CHAT_PROJECTION_METADATA_KEY]: { role: "strip" } }),
-  );
-
-/** `strippedField` for an object whose parts are known: no other part passes. */
-export const strippedObject = <TEntries extends v.ObjectEntries>(
-  entries: TEntries,
-) =>
-  v.pipe(
-    v.strictObject(entries),
     v.metadata({ [CHAT_PROJECTION_METADATA_KEY]: { role: "strip" } }),
   );
 

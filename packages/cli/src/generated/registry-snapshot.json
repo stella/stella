@@ -8258,10 +8258,7 @@
                   "examples": ["write_capability"],
                   "type": "string"
                 },
-                "arguments": {
-                  "type": "object",
-                  "additionalProperties": true
-                },
+                "arguments": {},
                 "requiredScope": {
                   "examples": ["stella:matters_write"],
                   "type": "string"
