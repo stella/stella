@@ -288,24 +288,43 @@ const adapter: AnyTextAdapter = {
 
 let registered = false;
 
-/** The calling test file's fixture, which owns the mock-model switch. */
+type Installation = {
+  status: "closed" | "open";
+  /** The open installation this one took over from. */
+  previous: Installation | undefined;
+  previousMockAI: (typeof env)["USE_MOCK_AI"];
+  textAdapterFactory: ScriptedProviderOptions["textAdapterFactory"];
+};
+
+/** The calling test file's fixture, which undoes its writes at a test's end. */
 export type ScriptedProviderTestState = {
   setConfig: (key: "USE_MOCK_AI", value: (typeof env)["USE_MOCK_AI"]) => void;
+  forConfig: (installation: Installation) => {
+    setConfig: (key: "status", value: Installation["status"]) => void;
+  };
 };
 
 type ScriptedProviderOptions = {
   testState: ScriptedProviderTestState;
   textAdapterFactory?: ((modelId: string) => AnyTextAdapter) | undefined;
 };
-let activeTextAdapterFactory: ScriptedProviderOptions["textAdapterFactory"];
-/** The installation that serves model calls now. */
-let activeInstallation: symbol | undefined;
+let latestInstallation: Installation | undefined;
+
+/** The installation that serves model calls: the latest one still open. */
+const servingInstallation = (): Installation | undefined => {
+  let installation = latestInstallation;
+  while (installation?.status === "closed") {
+    installation = installation.previous;
+  }
+  return installation;
+};
 
 /**
  * Serves every chat model call from scripts until `restore`. The mock-model
  * flag is the switch the model seam reads, so restoring it hands resolution
- * back to the configured providers; the fixture restores it at the end of the
- * test or setup that installed the provider, should `restore` never run.
+ * back to the configured providers. At the end of the test or setup that
+ * installed the provider, the fixture restores the flag and closes the
+ * installation, whether `restore` runs before, later or never.
  */
 export const installScriptedProvider = ({
   testState,
@@ -314,16 +333,21 @@ export const installScriptedProvider = ({
   if (!registered) {
     registerTanStackMockTextAdapterFactory(
       (modelId) =>
-        activeTextAdapterFactory?.(modelId) ?? { ...adapter, model: modelId },
+        servingInstallation()?.textAdapterFactory?.(modelId) ?? {
+          ...adapter,
+          model: modelId,
+        },
     );
     registered = true;
   }
-  const installation = Symbol("scripted provider");
-  const previousInstallation = activeInstallation;
-  activeInstallation = installation;
-  const previousTextAdapterFactory = activeTextAdapterFactory;
-  activeTextAdapterFactory = textAdapterFactory;
-  const previousMockAI = env.USE_MOCK_AI;
+  const installation: Installation = {
+    status: "closed",
+    previous: servingInstallation(),
+    previousMockAI: env.USE_MOCK_AI,
+    textAdapterFactory,
+  };
+  testState.forConfig(installation).setConfig("status", "open");
+  latestInstallation = installation;
   // "force": the scripts answer even a request made with an organization key.
   testState.setConfig("USE_MOCK_AI", "force");
   const owned = new Set<string>();
@@ -380,12 +404,21 @@ export const installScriptedProvider = ({
       for (const threadId of owned) {
         threads.delete(threadId);
       }
-      // A test that ran into its time limit still closes, during a later one.
-      if (activeInstallation !== installation) {
+      // A test that ran into its time limit restores during a later one, whose
+      // flag is not its own.
+      if (installation.status === "closed") {
         return;
       }
-      activeInstallation = previousInstallation;
-      activeTextAdapterFactory = previousTextAdapterFactory;
+      const serving = servingInstallation() === installation;
+      installation.status = "closed";
+      if (!serving) {
+        return;
+      }
+      // One below that closed first left putting its flag back to this one.
+      let { previous, previousMockAI } = installation;
+      while (previous?.status === "closed") {
+        ({ previous, previousMockAI } = previous);
+      }
       testState.setConfig("USE_MOCK_AI", previousMockAI);
     },
   };

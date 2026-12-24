@@ -558,6 +558,19 @@ test("a second guard is refused", () => {
   expect(child.exitCode).toBe(0);
 });
 
+test("a scope restores the other objects it wrote to as well", async () => {
+  const config = { mode: "original" };
+  const other = { status: "closed" };
+  const seen = await withTestConfig(config, async (scope) => {
+    scope.setConfig("mode", "scoped");
+    scope.forConfig(other).setConfig("status", "open");
+    scope.forConfig(other).setConfig("status", "busy");
+    return [config.mode, other.status];
+  });
+  expect(seen).toEqual(["scoped", "busy"]);
+  expect([config.mode, other.status]).toEqual(["original", "closed"]);
+});
+
 test("scoped configuration is restored after success and failure, innermost first", async () => {
   const config: { mode: string; limit?: number } = { mode: "original" };
   const seen = await withTestConfig(config, async (outer) => {

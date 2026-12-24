@@ -32,8 +32,13 @@ const propertyRestore = (target: object, key: PropertyKey) => {
   };
 };
 
-type ScopedTestConfig<Config extends object> = {
+type ConfigWriter<Config extends object> = {
   setConfig: <Key extends keyof Config>(key: Key, value: Config[Key]) => void;
+};
+
+type ScopedTestConfig<Config extends object> = ConfigWriter<Config> & {
+  /** Writes to another object, undone together with those to `config`. */
+  forConfig: <Target extends object>(target: Target) => ConfigWriter<Target>;
 };
 
 /**
@@ -45,21 +50,22 @@ export const withTestConfig = async <Config extends object, Value>(
   config: Config,
   run: (state: ScopedTestConfig<Config>) => Promise<Value>,
 ): Promise<Value> => {
-  const restores = new Map<PropertyKey, () => void>();
+  const undos: (() => void)[] = [];
+  const forConfig = <Target extends object>(
+    target: Target,
+  ): ConfigWriter<Target> => ({
+    setConfig: (key, value) => {
+      if (target === process.env) {
+        checkEnvWrite(String(key));
+      }
+      undos.push(propertyRestore(target, key));
+      target[key] = value;
+    },
+  });
   try {
-    return await run({
-      setConfig: (key, value) => {
-        if (config === process.env) {
-          checkEnvWrite(String(key));
-        }
-        if (!restores.has(key)) {
-          restores.set(key, propertyRestore(config, key));
-        }
-        config[key] = value;
-      },
-    });
+    return await run({ ...forConfig(config), forConfig });
   } finally {
-    for (const undo of Array.from(restores.values()).toReversed()) {
+    for (const undo of undos.toReversed()) {
       undo();
     }
   }
