@@ -4585,7 +4585,7 @@
   "inspector.metadata.citations.itemStates.unresolved": "Not found in library",
   "inspector.metadata.citations.loadMoreFailed": "Could not load more citations.",
   "inspector.metadata.citations.loadingMore": "Loading more citations…",
-  "inspector.metadata.citations.maximumReached": "Showing the first {count, number} citations. This document contains more citations than can be listed.",
+  "inspector.metadata.citations.maximumReached": "This list may be incomplete: the document has more text or citations than stella can check.",
   "inspector.metadata.citations.noneFound": "No legal citations found in this document.",
   "inspector.metadata.citations.notIndexed": "Citations have not been checked for this document yet.",
   "inspector.metadata.documentProperties.empty": "This file records no properties of its own",

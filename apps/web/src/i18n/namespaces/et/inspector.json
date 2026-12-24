@@ -652,7 +652,7 @@
         },
         "loadMoreFailed": "Rohkem viiteid ei õnnestunud laadida.",
         "loadingMore": "Laadin rohkem viiteid…",
-        "maximumReached": "Kuvatakse esimesed {count, number} viidet. See dokument sisaldab rohkem viiteid, kui on võimalik kuvada.",
+        "maximumReached": "See loend võib olla puudulik: dokumendis on rohkem teksti või viiteid, kui stella suudab kontrollida.",
         "noneFound": "Sellest dokumendist ei leitud õigusviiteid.",
         "notIndexed": "Selle dokumendi viiteid pole veel kontrollitud."
       },

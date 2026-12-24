@@ -652,7 +652,7 @@
         },
         "loadMoreFailed": "Neizdevās ielādēt vairāk atsauču.",
         "loadingMore": "Ielādē vairāk atsauču…",
-        "maximumReached": "Tiek rādītas pirmās {count, number} atsauces. Šajā dokumentā ir vairāk atsauču, nekā iespējams uzskaitīt.",
+        "maximumReached": "Šis saraksts var būt nepilnīgs: dokumentā ir vairāk teksta vai atsauču, nekā stella spēj pārbaudīt.",
         "noneFound": "Šajā dokumentā netika atrastas juridiskas atsauces.",
         "notIndexed": "Šī dokumenta atsauces vēl nav pārbaudītas."
       },

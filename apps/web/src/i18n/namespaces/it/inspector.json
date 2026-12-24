@@ -652,7 +652,7 @@
         },
         "loadMoreFailed": "Impossibile caricare altre citazioni.",
         "loadingMore": "Caricamento di altre citazioni…",
-        "maximumReached": "Visualizzazione delle prime {count, number} citazioni. Questo documento contiene più citazioni di quante sia possibile elencarne.",
+        "maximumReached": "Questo elenco potrebbe essere incompleto: il documento contiene più testo o più citazioni di quanto stella possa verificare.",
         "noneFound": "Nessuna citazione giuridica trovata in questo documento.",
         "notIndexed": "Le citazioni di questo documento non sono ancora state verificate."
       },

@@ -357,7 +357,7 @@ test("renders not_indexed, none_found, maximum_reached, and failed states with r
   fireEvent.click(screen.getByRole("button", { name: /Citations/u }));
   expect(
     screen.getByText(
-      "Showing the first 1 citations. This document contains more citations than can be listed.",
+      "This list may be incomplete: the document has more text or citations than stella can check.",
     ),
   ).toBeTruthy();
 });

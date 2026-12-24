@@ -652,7 +652,7 @@
         },
         "loadMoreFailed": "No se pudieron cargar más citas.",
         "loadingMore": "Cargando más citas…",
-        "maximumReached": "Se muestran las primeras {count, number} citas. Este documento contiene más citas de las que se pueden listar.",
+        "maximumReached": "Es posible que esta lista esté incompleta: el documento contiene más texto o más citas de lo que stella puede comprobar.",
         "noneFound": "No se encontraron citas jurídicas en este documento.",
         "notIndexed": "Todavía no se han comprobado las citas de este documento."
       },

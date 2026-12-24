@@ -652,7 +652,7 @@
         },
         "loadMoreFailed": "Nie udało się wczytać kolejnych cytowań.",
         "loadingMore": "Wczytywanie kolejnych cytowań…",
-        "maximumReached": "Wyświetlono pierwsze {count, number} cytowań. Ten dokument zawiera więcej cytowań, niż można wyświetlić.",
+        "maximumReached": "Ta lista może być niepełna: dokument zawiera więcej tekstu lub cytowań, niż stella może sprawdzić.",
         "noneFound": "W tym dokumencie nie znaleziono cytowań prawnych.",
         "notIndexed": "Cytowania w tym dokumencie nie zostały jeszcze sprawdzone."
       },

@@ -652,7 +652,7 @@
         },
         "loadMoreFailed": "Nem sikerült további hivatkozásokat betölteni.",
         "loadingMore": "További hivatkozások betöltése…",
-        "maximumReached": "Az első {count, number} hivatkozás látható. Ez a dokumentum több hivatkozást tartalmaz, mint amennyi felsorolható.",
+        "maximumReached": "Ez a lista hiányos lehet: a dokumentum több szöveget vagy hivatkozást tartalmaz, mint amennyit a stella ellenőrizni tud.",
         "noneFound": "Nem találhatók jogi hivatkozások ebben a dokumentumban.",
         "notIndexed": "Ennek a dokumentumnak a hivatkozásait még nem ellenőriztük."
       },

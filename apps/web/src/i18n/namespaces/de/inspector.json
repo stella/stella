@@ -652,7 +652,7 @@
         },
         "loadMoreFailed": "Weitere Zitate konnten nicht geladen werden.",
         "loadingMore": "Weitere Zitate werden geladen…",
-        "maximumReached": "Die ersten {count, number} Zitate werden angezeigt. Dieses Dokument enthält mehr Zitate, als aufgeführt werden können.",
+        "maximumReached": "Diese Liste ist möglicherweise unvollständig: Das Dokument enthält mehr Text oder Zitate, als stella prüfen kann.",
         "noneFound": "In diesem Dokument wurden keine Rechtszitate gefunden.",
         "notIndexed": "Die Zitate dieses Dokuments wurden noch nicht geprüft."
       },

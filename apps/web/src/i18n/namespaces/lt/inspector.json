@@ -652,7 +652,7 @@
         },
         "loadMoreFailed": "Nepavyko įkelti daugiau nuorodų.",
         "loadingMore": "Įkeliamos kitos nuorodos…",
-        "maximumReached": "Rodomos pirmosios {count, number} nuorodos. Šiame dokumente yra daugiau nuorodų, nei galima parodyti.",
+        "maximumReached": "Šis sąrašas gali būti neišsamus: dokumente yra daugiau teksto arba nuorodų, nei stella gali patikrinti.",
         "noneFound": "Šiame dokumente teisinių nuorodų nerasta.",
         "notIndexed": "Šio dokumento nuorodos dar nepatikrintos."
       },

@@ -652,7 +652,7 @@
         },
         "loadMoreFailed": "Další citace se nepodařilo načíst.",
         "loadingMore": "Načítání dalších citací…",
-        "maximumReached": "Zobrazeno prvních {count, number} citací. Tento dokument obsahuje více citací, než lze vypsat.",
+        "maximumReached": "Seznam nemusí být úplný: dokument má více textu nebo citací, než stella dokáže zkontrolovat.",
         "noneFound": "V tomto dokumentu nebyly nalezeny žádné právní citace.",
         "notIndexed": "Citace u tohoto dokumentu zatím nebyly zkontrolovány."
       },

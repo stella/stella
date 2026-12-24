@@ -255,9 +255,7 @@ export const DocumentCitations = ({
             )}
             {citationsStatus === "maximum_reached" && (
               <p className="text-muted-foreground py-1 text-xs">
-                {t("inspector.metadata.citations.maximumReached", {
-                  count: allCitations.length,
-                })}
+                {t("inspector.metadata.citations.maximumReached")}
               </p>
             )}
             {allCitations.length > 0 && (

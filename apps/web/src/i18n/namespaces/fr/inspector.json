@@ -652,7 +652,7 @@
         },
         "loadMoreFailed": "Impossible de charger davantage de références.",
         "loadingMore": "Chargement de références supplémentaires…",
-        "maximumReached": "Affichage des {count, number} premières références. Ce document contient plus de références qu’il n’est possible d’en afficher.",
+        "maximumReached": "Cette liste est peut-être incomplète : le document contient plus de texte ou de références que stella ne peut en vérifier.",
         "noneFound": "Aucune référence juridique trouvée dans ce document.",
         "notIndexed": "Les références de ce document n’ont pas encore été vérifiées."
       },
