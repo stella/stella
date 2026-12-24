@@ -26,41 +26,68 @@ const cellSchema = v.pipe(
   v.string(),
   v.maxLength(TABLE_CHART_LIMITS.cellCharacters),
 );
+const tableShapeEntries = {
+  headers: v.pipe(
+    v.array(
+      v.pipe(cellSchema, v.maxLength(TABLE_CHART_LIMITS.headerCharacters)),
+    ),
+    v.minLength(2),
+    v.maxLength(TABLE_CHART_LIMITS.columns),
+  ),
+  rows: v.pipe(
+    v.array(
+      v.pipe(v.array(cellSchema), v.maxLength(TABLE_CHART_LIMITS.columns)),
+    ),
+    v.minLength(1),
+    v.maxLength(TABLE_CHART_LIMITS.rows),
+  ),
+};
+
+const tableHasRectangularRows = ({
+  headers,
+  rows,
+}: {
+  headers: readonly string[];
+  rows: readonly (readonly string[])[];
+}) => rows.every((row) => row.length === headers.length);
+
+const tableWithinCharLimit = ({
+  headers,
+  rows,
+}: {
+  headers: readonly string[];
+  rows: readonly (readonly string[])[];
+}) =>
+  headers.join("").length +
+    rows.reduce((total, row) => total + row.join("").length, 0) <=
+  TABLE_CHART_LIMITS.totalCharacters;
+
+const tableWithinByteLimit = ({
+  headers,
+  rows,
+}: {
+  headers: readonly string[];
+  rows: readonly (readonly string[])[];
+}) =>
+  new TextEncoder().encode(JSON.stringify({ headers, rows })).byteLength <=
+  TABLE_CHART_LIMITS.tableBytes;
+
+export const tableChartTableSchema = v.pipe(
+  v.strictObject(tableShapeEntries),
+  v.check(tableHasRectangularRows, "Table rows must match the headers"),
+  v.check(tableWithinCharLimit, "Table exceeds the chart size limit"),
+  // Leave room for repeated headers, question rubrics and the model envelope.
+  v.check(tableWithinByteLimit, "Table exceeds the chart byte limit"),
+);
+
 export const tableChartRequestSchema = v.pipe(
   v.strictObject({
-    headers: v.pipe(
-      v.array(
-        v.pipe(cellSchema, v.maxLength(TABLE_CHART_LIMITS.headerCharacters)),
-      ),
-      v.minLength(2),
-      v.maxLength(TABLE_CHART_LIMITS.columns),
-    ),
-    rows: v.pipe(
-      v.array(
-        v.pipe(v.array(cellSchema), v.maxLength(TABLE_CHART_LIMITS.columns)),
-      ),
-      v.minLength(1),
-      v.maxLength(TABLE_CHART_LIMITS.rows),
-    ),
+    threadId: v.pipe(v.string(), v.uuid()),
+    ...tableShapeEntries,
   }),
-  v.check(
-    ({ headers, rows }) => rows.every((row) => row.length === headers.length),
-    "Table rows must match the headers",
-  ),
-  v.check(
-    ({ headers, rows }) =>
-      headers.join("").length +
-        rows.reduce((total, row) => total + row.join("").length, 0) <=
-      TABLE_CHART_LIMITS.totalCharacters,
-    "Table exceeds the chart size limit",
-  ),
-  // Leave room for repeated headers, question rubrics and the model envelope.
-  v.check(
-    (table) =>
-      new TextEncoder().encode(JSON.stringify(table)).byteLength <=
-      TABLE_CHART_LIMITS.tableBytes,
-    "Table exceeds the chart byte limit",
-  ),
+  v.check(tableHasRectangularRows, "Table rows must match the headers"),
+  v.check(tableWithinCharLimit, "Table exceeds the chart size limit"),
+  v.check(tableWithinByteLimit, "Table exceeds the chart byte limit"),
 );
 
 export const tableChartPlanSchema = v.pipe(
@@ -110,6 +137,7 @@ export const tableChartResponseSchema = v.variant("status", [
   }),
   v.strictObject({ status: v.literal("unavailable") }),
 ]);
+export type TableChartTable = v.InferOutput<typeof tableChartTableSchema>;
 export type TableChartRequest = v.InferOutput<typeof tableChartRequestSchema>;
 export type TableChartPlan = v.InferOutput<typeof tableChartPlanSchema>;
 export type TableChartResponse = v.InferOutput<typeof tableChartResponseSchema>;
@@ -128,14 +156,14 @@ export const parseTableChartNumber = (value: string): number | null => {
  * Every usable plan charts a column whose cells all parse as numbers, so a
  * table without one has no chart to offer.
  */
-export const isTableChartable = (table: TableChartRequest): boolean =>
+export const isTableChartable = (table: TableChartTable): boolean =>
   table.headers.some((_header, index) =>
     table.rows.every((row) => parseTableChartNumber(row[index] ?? "") !== null),
   );
 
 export const isTableChartPlanUsable = (
   plan: TableChartPlan,
-  table: TableChartRequest,
+  table: TableChartTable,
 ): boolean => {
   if (
     !v.safeParse(tableChartPlanSchema, plan).success ||

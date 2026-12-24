@@ -17,6 +17,7 @@ import {
   type TableChartRequest,
   type TableChartResponse,
   tableChartResponseSchema,
+  type TableChartTable,
 } from "@stll/api-contract/table-chart";
 import { sha256Hex } from "@stll/sha256/browser";
 import {
@@ -52,13 +53,14 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type ChatTableChartProps = MarkdownTableProps & {
   cacheScope: readonly [organizationId: string, userId: string];
-  requestPlan?: (table: TableChartRequest) => Promise<TableChartResponse>;
+  threadId: string;
+  requestPlan?: (request: TableChartRequest) => Promise<TableChartResponse>;
 };
 
-const requestTableChart = async (table: TableChartRequest) =>
+const requestTableChart = async (request: TableChartRequest) =>
   v.parse(
     tableChartResponseSchema,
-    unwrapApiResponse(await api.chat["table-chart"].post(table)),
+    unwrapApiResponse(await api.chat["table-chart"].post(request)),
   );
 
 /**
@@ -68,6 +70,7 @@ const requestTableChart = async (table: TableChartRequest) =>
 export const ChatTableChart = ({
   node,
   cacheScope,
+  threadId,
   requestPlan = requestTableChart,
   ...props
 }: ChatTableChartProps) => {
@@ -80,6 +83,7 @@ export const ChatTableChart = ({
       node={node}
       requestPlan={requestPlan}
       table={chartable}
+      threadId={threadId}
       {...props}
     />
   );
@@ -87,7 +91,7 @@ export const ChatTableChart = ({
 
 type ChartableAnswerTableProps = Omit<ChatTableChartProps, "requestPlan"> & {
   requestPlan: NonNullable<ChatTableChartProps["requestPlan"]>;
-  table: TableChartRequest | null;
+  table: TableChartTable | null;
 };
 
 type Presentation =
@@ -114,6 +118,7 @@ const ChartableAnswerTable = ({
   cacheScope,
   requestPlan,
   table,
+  threadId,
   ...props
 }: ChartableAnswerTableProps) => {
   const t = useTranslations();
@@ -124,7 +129,7 @@ const ChartableAnswerTable = ({
   const idBase = useAnswerTableIdBase(props.node);
   // A presentation belongs to the content it was chosen for: a streamed
   // change starts over from the table instead of applying an old plan.
-  const contentKey = JSON.stringify([cacheScope, table]);
+  const contentKey = JSON.stringify([cacheScope, threadId, table]);
   const [chosen, setChosen] = useState<{
     contentKey: string;
     presentation: Presentation;
@@ -152,13 +157,20 @@ const ChartableAnswerTable = ({
           : current,
       );
     const result = await Result.tryPromise(async () => {
-      const hash = await sha256Hex(JSON.stringify(table));
+      const request: TableChartRequest = { threadId, ...table };
+      const hash = await sha256Hex(JSON.stringify(request));
       // The loader is bound to the complete source whose digest owns the cache entry.
-      const loadPlan = async () => await requestPlan(table);
+      const loadPlan = async () => await requestPlan(request);
       return await queryClient.query(
         resourceQueryOptions(
           {
-            queryKey: ["table-chart", cacheScope[0], cacheScope[1], hash],
+            queryKey: [
+              "table-chart",
+              cacheScope[0],
+              cacheScope[1],
+              threadId,
+              hash,
+            ],
             queryFn: loadPlan,
             staleTime: Infinity,
             gcTime: Infinity,

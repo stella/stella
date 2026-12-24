@@ -2686,10 +2686,11 @@ export const useChatSession = ({
   );
   const streamdownComponents = useMemo(
     () => ({
-      table: (props: Omit<ChatTableChartProps, "cacheScope">) =>
+      table: (props: Omit<ChatTableChartProps, "cacheScope" | "threadId">) =>
         createElement(LazyChatTableChart, {
           ...props,
           cacheScope: [organizationId, userId],
+          threadId: threadRef.threadId,
         }),
       a: (props: ComponentProps<"a">) =>
         createElement(StreamdownMentionLink, {
@@ -2700,7 +2701,7 @@ export const useChatSession = ({
       "stll-anon": (props: ComponentProps<"button"> & { ph?: string }) =>
         createElement(AnonymizedSpan, props),
     }),
-    [workspaceId, organizationId, userId],
+    [workspaceId, organizationId, userId, threadRef.threadId],
   );
 
   const approvalPendingMessageId = useMemo(

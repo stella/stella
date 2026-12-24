@@ -9,6 +9,7 @@ export default {
     "apps/api/src/handlers/chat/get-suggested-prompts.ts",
     "apps/api/src/handlers/chat/cloud-turn-model.ts",
     "apps/api/src/handlers/chat/suggest-thread-title.ts",
+    "apps/api/src/handlers/chat/table-chart.ts",
     "apps/api/src/handlers/chat/tools/template-tools.ts",
     "apps/api/src/handlers/chat/turn-place.ts",
     "apps/api/src/handlers/document-reviews/create-run.ts",

@@ -6,8 +6,8 @@ import {
   isTableChartPlanUsable,
   parseTableChartNumber,
   type TableChartPlan,
-  type TableChartRequest,
-  tableChartRequestSchema,
+  type TableChartTable,
+  tableChartTableSchema,
 } from "@stll/api-contract/table-chart";
 import type { TableChartPoint } from "@stll/ui/table-chart";
 
@@ -35,7 +35,7 @@ const cellText = (node: ElementContent): string => {
 /** Read parsed text, preserving inline formatting and excluding markup syntax. */
 export const chartTableFromNode = (
   node: Element | undefined,
-): TableChartRequest | null => {
+): TableChartTable | null => {
   if (!node || node.tagName !== "table") {
     return null;
   }
@@ -59,7 +59,7 @@ export const chartTableFromNode = (
     }
   };
   visit(node);
-  const parsed = v.safeParse(tableChartRequestSchema, {
+  const parsed = v.safeParse(tableChartTableSchema, {
     headers: rows.at(0),
     rows: rows.slice(1),
   });
@@ -67,7 +67,7 @@ export const chartTableFromNode = (
 };
 
 type TableChartPointsOptions = {
-  table: TableChartRequest;
+  table: TableChartTable;
   plan: TableChartPlan;
   locale: string;
 };

@@ -8,8 +8,8 @@ import {
   tableChartPlanSchema,
 } from "@stll/api-contract/table-chart";
 import type {
-  TableChartRequest,
   TableChartResponse,
+  TableChartTable,
 } from "@stll/api-contract/table-chart";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -20,6 +20,7 @@ import {
   type CustomerObjectDeps,
 } from "@/api/lib/ai-execution/customer-completion";
 import { headOf } from "@/api/lib/chat/text-head";
+import type { ReadableStoredChat } from "@/api/lib/chat/thread-stored-content-send-mode";
 import type { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -100,7 +101,8 @@ export type TableChartCompletionDeps = (
   Partial<Pick<CustomerObjectDeps, "generateObject">>;
 
 type PlanTableChartOptions = {
-  table: TableChartRequest;
+  table: TableChartTable;
+  storedChat: ReadableStoredChat;
   decide: TableChartDecisionCaller;
   decisionOptions: TableChartDecisionOptions;
   completion: ReturnType<TableChartCompletionDeps>;
@@ -108,6 +110,7 @@ type PlanTableChartOptions = {
 
 export const planTableChart = async ({
   table,
+  storedChat,
   decide,
   decisionOptions,
   completion,
@@ -164,8 +167,7 @@ export const planTableChart = async ({
           completion: {
             ...completion,
             orgAIConfigStatus,
-            // The table arrives in the request, which names no chat.
-            storedChat: null,
+            storedChat,
             session,
           },
         },
