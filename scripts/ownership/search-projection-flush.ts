@@ -39,6 +39,7 @@ export default {
       "apps/api/src/handlers/workspaces/deadlines/confirmations/create.ts",
       "apps/api/src/handlers/workspaces/create.ts",
       "apps/api/src/handlers/workspaces/duplicate.ts",
+      "apps/api/src/handlers/workspaces/infosoud-import-agenda.ts",
       "apps/api/src/handlers/workspaces/update.ts",
       "apps/api/src/lib/fields/write-field.ts",
       "apps/api/src/lib/entities/create-from-buffer.ts",
