@@ -1,6 +1,13 @@
 import { symmetricEncrypt } from "better-auth/crypto";
 import { panic } from "better-result";
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  spyOn,
+  test,
+} from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -247,6 +254,12 @@ const READS_SESSION_IN_HANDLER = [
   "/sign-in-methods/send-otp",
 ];
 
+/** The session-free endpoints the server's own routes call, not HTTP. */
+const SERVED_BY_ROUTES: (typeof SESSION_FREE_AUTH_ENDPOINTS)[number][] = [
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/openid-configuration",
+];
+
 /** The auth server of a deployment that signs in by password as well. */
 const passwordAuth = () => {
   testState.setConfig("SELFHOST_LOCAL_PASSWORD_AUTH", true);
@@ -400,11 +413,13 @@ const READS_SESSION_IF_ANY: Record<
 
 describe("auth endpoints read the stored session", () => {
   test("an endpoint answers without a session exactly when it needs none", () => {
+    const withoutStep = authPathsWithoutSessionStep(passwordAuth());
     expect(
-      authPathsWithoutSessionStep(passwordAuth())
-        .filter((path) => !SESSION_FREE_PATHS.has(path))
-        .toSorted(),
+      withoutStep.filter((path) => !SESSION_FREE_PATHS.has(path)).toSorted(),
     ).toEqual(READS_SESSION_IN_HANDLER);
+    expect(
+      SESSION_FREE_AUTH_ENDPOINTS.filter((path) => !withoutStep.includes(path)),
+    ).toEqual(SERVED_BY_ROUTES);
   });
 
   test("every endpoint that needs one refuses a session signed out elsewhere, and nothing is written", async () => {
@@ -940,6 +955,29 @@ describe("a request that names a replaced session", () => {
       ).toBe(false);
     }
   });
+});
+
+test("a session whose first read failed is read again and admitted", async () => {
+  const team = await createTeam();
+  const cookie = withoutSnapshot(team.device.cookieHeader());
+  const { internalAdapter } = await getAuth().$context;
+  const reads = spyOn(internalAdapter, "findSession").mockImplementationOnce(
+    async () => await Promise.reject(new Error("The read failed")),
+  );
+  try {
+    expect((await authRequest(LIST_MEMBERS, cookie)).status).toBe(200);
+    expect(reads.mock.calls.length).toBeGreaterThan(1);
+
+    await signOutFromOtherDevice(team);
+    reads.mockImplementationOnce(
+      async () => await Promise.reject(new Error("The read failed")),
+    );
+    const refused = await authRequest(LIST_MEMBERS, cookie);
+    expect(refused.status).toBe(401);
+    expect(refused.headers.has(SESSION_REFUSED_HEADER)).toBe(true);
+  } finally {
+    reads.mockRestore();
+  }
 });
 
 /** The three places that read the stored session, by the routes behind each. */

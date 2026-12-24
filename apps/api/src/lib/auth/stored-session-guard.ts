@@ -97,17 +97,22 @@ export type SessionLookup = {
 type AuthEndpointContext = Parameters<typeof getSessionFromCtx>[0];
 
 /**
- * The library answers a failed read with no session. Reading the row of the
- * browser's credential again rejects while the store cannot be read.
+ * The session a request presents. The library answers a failed read with no
+ * session, so the row of the browser's credential is then read once more; that
+ * read rejects while the store cannot be read.
  */
-const rejectUnreadableSession = async (ctx: AuthEndpointContext) => {
+const readPresentedSession = async (ctx: AuthEndpointContext) => {
+  const current = await getSessionFromCtx(ctx);
+  if (current !== null || ctx.request === undefined) {
+    return current;
+  }
   const token = await ctx.getSignedCookie(
     ctx.context.authCookies.sessionToken.name,
     ctx.context.secret,
   );
-  if (typeof token === "string") {
-    await ctx.context.internalAdapter.findSession(token);
-  }
+  return typeof token === "string"
+    ? await ctx.context.internalAdapter.findSession(token)
+    : null;
 };
 
 type RequireStoredSessionOptions = {
@@ -127,18 +132,17 @@ export const requireStoredSession = async ({
   if (SESSION_FREE_PATHS.has(ctx.path)) {
     return Result.ok();
   }
-  const current = await getSessionFromCtx(ctx);
+  const current = await readPresentedSession(ctx);
   // The server's own calls carry no request and may name an account instead.
   if (current === null && ctx.request === undefined) {
     return Result.ok();
   }
-  if (current === null) {
-    await rejectUnreadableSession(ctx);
-  } else if (
-    await hasLiveSession({
+  if (
+    current !== null &&
+    (await hasLiveSession({
       sessionId: current.session.id,
       userId: brandPersistedUserId(current.user.id),
-    })
+    }))
   ) {
     return Result.ok();
   }

@@ -1128,8 +1128,8 @@ const valueOrThrow = <T>(result: Result<T, APIError>): T => {
 /**
  * Establish database-backed session state before a sensitive plugin endpoint
  * runs. Better Auth's endpoint middleware reuses a resolved session from this
- * context, so neither the OAuth authorization-code flow nor two-factor
- * rotation can fall back to a signed cookie-cache snapshot.
+ * context, so neither the OAuth authorization-code flow, two-factor rotation
+ * nor the renewal of the signed cookie-cache snapshot goes by that snapshot.
  *
  * A session absent from storage leaves that context empty, and the endpoint
  * middleware would then read the cookie snapshot again. A two-factor endpoint
@@ -1164,6 +1164,7 @@ export const resolveAuthoritativeSessionForSensitiveAuthPath = async <
         // OAuth authorization queries are signed and survive the login
         // redirect, so pin the absent result by removing only Better Auth's
         // session cookies from the headers the endpoint's middleware reads.
+        // An endpoint that renews the snapshot then finds none to renew.
         removeSessionCookies(ctx);
       }
     }
