@@ -53,14 +53,23 @@ export type ChatQuestionAnswers = ReadonlyMap<string, ChatQuestionAnswer>;
 export const NO_QUESTION_ANSWERS: ReadonlyMap<string, ChatQuestionAnswer> =
   new Map();
 
-/** Where a question is once an attempt to answer it ended so: `null`, open. */
+/**
+ * Whether an answer is a question's `first`, or is given `again` to one whose
+ * stored answer stands until another is sent.
+ */
+type ChatAnswerAttempt = "first" | "again";
+
+/** Where a question is once an attempt to answer it ended so: `null`, as the
+ *  thread shows it, open or with its stored answer. */
 const statusAfter = (
   delivery: ChatAnswerDelivery,
+  attempt: ChatAnswerAttempt,
 ): "sent" | "closed" | null => {
   switch (delivery) {
     case "sent":
+      return "sent";
     case "closed":
-      return delivery;
+      return attempt === "first" ? "closed" : null;
     case "not_sent":
     case "partial_not_taken":
     case "unknown":
@@ -78,6 +87,7 @@ export const isAnswerOnItsWay = (
 
 type SendQuestionAnswerOptions = {
   questionId: string;
+  attempt: ChatAnswerAttempt;
   given: ChatGivenAnswer;
   /** What the answer says, to tell it from another to the same question. */
   content: string;
@@ -172,6 +182,7 @@ export const createQuestionAnswers = ({
      * are not told that they were sent.
      */
     send: async ({
+      attempt,
       content,
       deliver,
       given,
@@ -185,7 +196,7 @@ export const createQuestionAnswers = ({
           : delivery;
       }
       put(questionId, { given, status: "sending" });
-      const attempt = async (): Promise<ChatAnswerDelivery> => {
+      const deliverAndSettle = async (): Promise<ChatAnswerDelivery> => {
         let delivery: ChatAnswerDelivery = "not_sent";
         try {
           const outcome = await deliver((status) =>
@@ -197,8 +208,10 @@ export const createQuestionAnswers = ({
           onTheirWay.delete(questionId);
           if (delivery === "unknown") {
             unconfirmed.add(questionId);
+          } else if (delivery === "sent") {
+            unconfirmed.delete(questionId);
           }
-          const status = statusAfter(delivery);
+          const status = statusAfter(delivery, attempt);
           if (status === null || !isAsked(questionId)) {
             reopen(questionId);
           } else {
@@ -207,7 +220,7 @@ export const createQuestionAnswers = ({
         }
         return delivery;
       };
-      const delivery = attempt();
+      const delivery = deliverAndSettle();
       onTheirWay.set(questionId, { content, delivery });
       return await delivery;
     },

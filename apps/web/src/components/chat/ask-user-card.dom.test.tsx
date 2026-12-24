@@ -79,8 +79,13 @@ const mountCard = (
   ) => Promise<ChatAnswerDelivery> = async () => await Promise.resolve("sent"),
 ) => {
   const answers = createShownQuestionAnswers();
-  const send = async (questionId: string, output: AskUserOutput) =>
+  const send = async (
+    attempt: "first" | "again",
+    questionId: string,
+    output: AskUserOutput,
+  ) =>
     await answers.send({
+      attempt,
       content: JSON.stringify(output),
       deliver,
       questionId,
@@ -99,11 +104,11 @@ const mountCard = (
         answer={given.get(props.part.id)}
         onEditAndRerun={async (id, output) => {
           rerun.push(output);
-          return await send(id, output);
+          return await send("again", id, output);
         }}
         onSubmit={async (id, output) => {
           submitted.push(output);
-          return await send(id, output);
+          return await send("first", id, output);
         }}
         onUnsentWords={(words) => {
           kept.push(words);
