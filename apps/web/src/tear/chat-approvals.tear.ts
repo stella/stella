@@ -410,7 +410,8 @@ const createServer = () => {
     const isGivenBack =
       isAnswer &&
       reply === "givenBack" &&
-      (post.request.resume ?? []).length > 0;
+      post.request.resume !== undefined &&
+      post.request.resume.length > 0;
     if (isGivenBack) {
       decisions.clear();
     }
