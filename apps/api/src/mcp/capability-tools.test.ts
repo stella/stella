@@ -5215,7 +5215,13 @@ describe("personal search history capabilities", () => {
     expect(queries.at(0)?.params).toEqual(["org_1", "user_1"]);
   });
 
-  test("deletes and clears own history through the shared handlers", async () => {
+  test.each([
+    { caller: "a client that names no scope", former: {} },
+    {
+      caller: "a client installed before the inputs became optional",
+      former: { expectedOrganizationId: "org_1", expectedUserId: "user_1" },
+    },
+  ])("$caller deletes and clears own history", async ({ former }) => {
     const entryId = "a1111111-1111-4111-8111-111111111111";
     for (const capability of [
       "search-history.delete",
@@ -5345,8 +5351,8 @@ describe("personal search history capabilities", () => {
           capability,
           input:
             capability === "search-history.delete"
-              ? { params: { entryId } }
-              : { query: {} },
+              ? { params: { entryId }, query: former }
+              : { query: former },
           confirm: true,
         },
         context,
@@ -5395,6 +5401,44 @@ describe("personal search history capabilities", () => {
       ]);
     }
   });
+
+  test.each([
+    {
+      changed: "organization",
+      query: { expectedOrganizationId: "other_org", expectedUserId: "user_1" },
+    },
+    {
+      changed: "user",
+      query: { expectedOrganizationId: "org_1", expectedUserId: "other_user" },
+    },
+  ])(
+    "mutation scope preconditions reject changed $changed before accessing history",
+    async ({ query }) => {
+      for (const capability of [
+        "search-history.clear",
+        "search-history.delete",
+      ]) {
+        const database = createScopedDbMock({});
+        const result = await handleCapabilityCall({
+          args: {
+            capability,
+            input: {
+              ...(capability === "search-history.delete"
+                ? {
+                    params: { entryId: "a3333333-3333-4333-8333-333333333333" },
+                  }
+                : {}),
+              query,
+            },
+            confirm: true,
+          },
+          context: createContext(database),
+        });
+        expect(errorEnvelope(result).code).toBe("conflict");
+        expect(database.getCallCount()).toBe(0);
+      }
+    },
+  );
 
   test("deleting history requires write consent and explicit confirmation", async () => {
     for (const capability of [
