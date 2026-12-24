@@ -85,6 +85,9 @@ type CreatedResponse = {
   ) => Promise<Record<string, Record<string, unknown>>>;
   readStoredFileId?: (entityId: string) => Promise<string>;
   readStoredFieldId?: (entityId: string) => Promise<string>;
+  /** Further records the answer names beside the created one: their
+   *  generated IDs, by response key. */
+  readStoredIds?: (id: string) => Promise<Record<string, string>>;
   /** The size of the generated file, whose bytes differ per run. */
   readStoredSizeBytes?: (id: string) => Promise<number>;
   timestampFormat?: "date" | "iso";
@@ -242,6 +245,22 @@ const withStoredFields = async ({
       "expected a distinct persisted file ID",
     );
     response = { ...response, fileId };
+  }
+  if (createdResponse.readStoredIds) {
+    const stored = await createdResponse.readStoredIds(id);
+    ok(isRecord(response), "expected an answer naming its records");
+    const declaredKeys = new Set(Object.keys(response));
+    const keys = Object.keys(stored);
+    ok(
+      keys.length > 0 && keys.every((key) => !declaredKeys.has(key)),
+      "omit the generated IDs from the static response",
+    );
+    const recordIds = [id, ...Object.values(stored)];
+    ok(
+      recordIds.every(isUuid) && new Set(recordIds).size === recordIds.length,
+      "expected distinct persisted IDs",
+    );
+    response = { ...response, ...stored };
   }
   if (createdResponse.readStoredSizeBytes) {
     ok(
