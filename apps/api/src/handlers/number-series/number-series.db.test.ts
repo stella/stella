@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -11,6 +12,7 @@ import { eq, inArray } from "drizzle-orm";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organization } from "@/api/db/auth-schema";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   numberSeries,
   numberSeriesAllocations,
@@ -26,6 +28,9 @@ import { allocateNumber } from "@/api/lib/billing/number-series";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -66,6 +71,32 @@ const createSeries = async (
   });
   createdSeriesIds.push(id);
   return id;
+};
+
+const requestSeries = async (
+  body: CreateContext["body"],
+  headers: Record<string, string> = {},
+) => {
+  const scopedDb = createScopedDb(testDb, [], ids.orgA, ids.userA1);
+  return await createNumberSeries.handler(
+    createTestHandlerContext<CreateContext>({
+      scopedDb,
+      safeDb: safeDbFromScoped(scopedDb),
+      audit: auditRecorderDouble(),
+      memberRole: sessionMemberRole("owner"),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      body,
+      params: {},
+      query: {},
+      route: "/v1/number-series" satisfies ApiRoutePath,
+      set: { headers: {} },
+      request: new Request("https://example.test/v1/number-series", {
+        method: "POST",
+        headers,
+      }),
+    }),
+  );
 };
 
 const allocateInOrg = async (
@@ -303,25 +334,14 @@ describe("number series allocation", () => {
       defaultCurrency: "EUR",
     });
     try {
-      const context = asTestRaw<CreateContext>({
-        body: {
-          documentType: "invoice",
-          name: "Cross-org series",
-          pattern: "INV-{YYYY}-{SEQ}",
-          padding: 3,
-          sellerProfileId,
-        },
-        request: new Request("https://example.test/v1/number-series", {
-          method: "POST",
-        }),
-        route: "/v1/number-series" satisfies ApiRoutePath,
-        safeDb: createSafeDb(testDb, [], ids.orgA, ids.userA1),
-        session: { activeOrganizationId: ids.orgA },
-        memberRole: sessionMemberRole("owner"),
-        user: { id: ids.userA1 },
-        recordAuditEvent: async () => {},
+      const refused = await requestSeries({
+        documentType: "invoice",
+        name: "Cross-org series",
+        pattern: "INV-{YYYY}-{SEQ}",
+        padding: 3,
+        sellerProfileId,
       });
-      expect(await createNumberSeries.handler(context)).toEqual({
+      expect(refused).toEqual({
         code: 404,
         response: { message: "Seller profile not found" },
       });
@@ -329,6 +349,44 @@ describe("number series allocation", () => {
       await testDb
         .delete(sellerProfiles)
         .where(inArray(sellerProfiles.id, [sellerProfileId]));
+    }
+  });
+
+  test("one request key makes one series and repeats its reply", async () => {
+    const name = `Repeated ${createSafeId<"numberSeries">()}`;
+    const create = async (key: string) =>
+      await requestSeries(
+        {
+          documentType: "credit_note",
+          name,
+          pattern: "CN-{YYYY}-{SEQ}",
+          padding: 4,
+        },
+        { "Idempotency-Key": key },
+      );
+    const stored = async () =>
+      await testDb
+        .select({ id: numberSeries.id, isDefault: numberSeries.isDefault })
+        .from(numberSeries)
+        .where(eq(numberSeries.name, name))
+        .orderBy(numberSeries.id);
+    try {
+      const key = mintAuthProviderIdValue();
+      const first = await create(key);
+      const [series, ...others] = await stored();
+      expect(others).toEqual([]);
+      expect(first).toEqual(series);
+      const repeated = await create(key);
+      if (!(repeated instanceof Response)) {
+        panic("The repeated request ran the create again");
+      }
+      expect(repeated.headers.get("Idempotency-Replayed")).toBe("true");
+      expect(await repeated.json()).toEqual(series);
+      expect(await stored()).toHaveLength(1);
+      await create(mintAuthProviderIdValue());
+      expect(await stored()).toHaveLength(2);
+    } finally {
+      await testDb.delete(numberSeries).where(eq(numberSeries.name, name));
     }
   });
 
