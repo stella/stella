@@ -20,6 +20,7 @@
 @import "../components/animated-preview.css";
 @import "../components/brand-opening.css";
 @import "../components/rows/rows.css";
+@import "../components/setup-stage.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -99,7 +99,6 @@ import {
 } from "@/components/inspector/skill-history/use-skill-text";
 import { useSkillView } from "@/components/inspector/skill-history/use-skill-view";
 import {
-  splitFrontmatter,
   toEditorMarkdown,
   toStoredMarkdown,
 } from "@/components/skill-body-markdown";
@@ -1474,6 +1473,7 @@ export function SkillEditor({
   };
 
   const review = useSkillBodyReview({
+    body: bodyContent,
     onRestoreBody: (markdown) =>
       instructions.replace(toStoredMarkdown(markdown, bodyContent)),
     onShow: (shown) => {
@@ -1858,7 +1858,6 @@ function SkillInstructionsCard({
         <SkillBodyWorkspace
           description={description}
           editorKey={editorKey}
-          frontmatterLength={splitFrontmatter(bodyContent).frontmatter.length}
           key={`${skillId}:${state}`}
           liveMarkdown={toEditorMarkdown(bodyContent)}
           onPersistBody={onPersistBody}

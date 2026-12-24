@@ -227,7 +227,6 @@
       "alreadySaved": "{count, plural, one {# décision était déjà enregistrée ici} other {# décisions étaient déjà enregistrées ici} many {# décisions étaient déjà enregistrées ici}}",
       "empty": "Aucune jurisprudence n’est encore conservée dans ce dossier.",
       "emptyAction": "Rechercher dans la jurisprudence",
-      "note": "Remarque",
       "notePlaceholder": "Pourquoi ces décisions comptent ici…",
       "rejectedLimit": "{count, plural, one {# décision n'a pas été enregistrée : le dossier est plein} other {# décisions n'ont pas été enregistrées : le dossier est plein} many {# décisions n'ont pas été enregistrées : le dossier est plein}}",
       "rejectedMissing": "{count, plural, one {# décision est introuvable} other {# décisions sont introuvables} many {# décisions sont introuvables}}",
@@ -521,8 +520,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Recommencer",
-      "skip": "Ignorer"
+      "replay": "Recommencer"
     },
     "checklist": {
       "activeTour": "Terminez ou quittez d’abord le guide en cours.",
@@ -834,7 +832,6 @@
     "noMatchingBooks": "Aucun ouvrage correspondant",
     "noMatchingBooksHint": "Effacez la recherche ou changez de collection.",
     "noSearchHits": "Aucun passage ne correspond à « {query} ».",
-    "noteAction": "Note",
     "notesTab": "Notes",
     "openInLegalDatabase": "Ouvrir dans la base de données juridique",
     "openReader": "Ouvrir le lecteur",
@@ -1189,7 +1186,6 @@
         "changesBy": "Modifications de : {names}",
         "chatUsesDraft": "Utilise les modifications non publiées",
         "colleagueChanges": "Publie aussi les modifications de : {names}",
-        "commentsOnPublished": "Les commentaires portent sur les instructions publiées.",
         "compatibility": "Compatibilité",
         "conflict": "Les instructions publiées ont changé depuis le début de ces modifications. La publication les remplace.",
         "detailsChanged": "Informations modifiées : {list}",
@@ -1703,7 +1699,6 @@
       "editComment": "Modifier le commentaire",
       "editedAt": "Modifié {time}",
       "explainPassagePrompt": "Explique ce passage de {citation} :\n\n« {quote} »",
-      "guestAuthor": "Vous",
       "guestLimitReached": "Cet onglet peut contenir jusqu’à {count, plural, one {# surlignage ou note} many {# surlignages et notes} other {# surlignages et notes}}. Créez un compte pour en enregistrer davantage.",
       "guestMigrationComplete": "Surlignages et notes enregistrés.",
       "guestMigrationFailed": "Certains surlignages et notes n’ont pas pu être enregistrés. Ils resteront dans cet onglet pour une nouvelle tentative.",

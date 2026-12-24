@@ -15,10 +15,10 @@ import { Avatar, AvatarFallback } from "@stll/ui/avatar";
 import { CircleUserRoundIcon } from "@stll/ui/icons";
 import { matterChromeStyle } from "@stll/ui/matter-colors";
 import { SidebarIdentityButton } from "@stll/ui/sidebar";
-import { cn } from "@stll/ui/utils";
 import { WorkspaceShell } from "@stll/ui/workspace-shell";
 
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
+import { AppSidebarHeader } from "@/components/app-sidebar-header";
 import {
   appSidebarSurfaceProps,
   UNTINTED_APP_SIDEBAR_SURFACE,
@@ -33,7 +33,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
   SidebarMenuButton,
@@ -42,10 +41,12 @@ import {
   SidebarToggleHotkey,
   useSidebarLayout,
 } from "@/components/sidebar";
-import { SidebarHeaderToggle } from "@/components/sidebar-header-toggle";
-import { StellaWordmark } from "@/components/stella-wordmark";
 import Tooltip from "@/components/tooltip";
-import { getWorkspacePrimaryNavItems } from "@/components/workspace-primary-nav";
+import {
+  getWorkspacePrimaryNavItems,
+  primaryNavLayout,
+  SIDEBAR_GROUPS_CLASS,
+} from "@/components/workspace-primary-nav";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
@@ -293,92 +294,84 @@ const PublicSidebar = ({
       aria-label={t("navigation.toggleSidebar")}
       collapsible="icon"
     >
-      <SidebarHeader className="h-12 border-b p-0">
-        <div
-          className={cn(
-            isCollapsed
-              ? "flex h-full items-center justify-center"
-              : "flex h-full items-center justify-between ps-3 pe-2",
-          )}
-        >
-          {!isCollapsed && <StellaWordmark className="h-5 w-auto" />}
-          <SidebarHeaderToggle label={t("navigation.toggleSidebar")} />
-        </div>
-      </SidebarHeader>
+      <AppSidebarHeader />
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu>
-            {primaryNavItems.map((item) => {
-              const Icon = item.icon;
-              const label = t(item.labelKey);
+        <SidebarGroup className={SIDEBAR_GROUPS_CLASS}>
+          {primaryNavLayout(primaryNavItems).groups.map(({ id, rows }) => (
+            <SidebarMenu key={id}>
+              {rows.map((item) => {
+                const Icon = item.icon;
+                const label = t(item.labelKey);
 
-              if (item.kind === "action") {
+                if (item.kind === "action") {
+                  return (
+                    <SidebarMenuItem key={item.id}>
+                      <SidebarMenuButton
+                        aria-label={label}
+                        disabled={authStatus.status === "checking"}
+                        onClick={openSearch}
+                        tooltip={label}
+                      >
+                        <Icon />
+                        <span>{label}</span>
+                      </SidebarMenuButton>
+                      <SidebarMenuBadge>
+                        <kbd className="text-muted-foreground text-3xs">
+                          {searchHotkeyLabel}
+                        </kbd>
+                      </SidebarMenuBadge>
+                    </SidebarMenuItem>
+                  );
+                }
+
+                if (item.audience === "public") {
+                  return (
+                    <SidebarMenuItem key={item.id}>
+                      <SidebarMenuButton asChild tooltip={label}>
+                        <Link
+                          activeProps={{ "data-active": true }}
+                          aria-label={label}
+                          to={item.to}
+                        >
+                          <Icon />
+                          <span>{label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                }
+
                 return (
                   <SidebarMenuItem key={item.id}>
                     <SidebarMenuButton
                       aria-label={label}
                       disabled={authStatus.status === "checking"}
-                      onClick={openSearch}
+                      onClick={() => {
+                        if (authStatus.isAuthenticated) {
+                          navigate({ to: item.to }).catch((error: unknown) => {
+                            getAnalytics().captureError(error, {
+                              fingerprintKey: "PublicSidebar:failure",
+                              scope: {
+                                type: "handler",
+                                handlerId: "PublicSidebar:failure",
+                              },
+                            });
+                          });
+                          return;
+                        }
+                        requestPrivateFeature(item.to);
+                      }}
                       tooltip={label}
+                      variant={item.id === "chat" ? "outline" : "default"}
                     >
                       <Icon />
                       <span>{label}</span>
                     </SidebarMenuButton>
-                    <SidebarMenuBadge>
-                      <kbd className="text-muted-foreground text-3xs">
-                        {searchHotkeyLabel}
-                      </kbd>
-                    </SidebarMenuBadge>
                   </SidebarMenuItem>
                 );
-              }
-
-              if (item.audience === "public") {
-                return (
-                  <SidebarMenuItem key={item.id}>
-                    <SidebarMenuButton asChild tooltip={label}>
-                      <Link
-                        activeProps={{ "data-active": true }}
-                        aria-label={label}
-                        to={item.to}
-                      >
-                        <Icon />
-                        <span>{label}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              }
-
-              return (
-                <SidebarMenuItem key={item.id}>
-                  <SidebarMenuButton
-                    aria-label={label}
-                    disabled={authStatus.status === "checking"}
-                    onClick={() => {
-                      if (authStatus.isAuthenticated) {
-                        navigate({ to: item.to }).catch((error: unknown) => {
-                          getAnalytics().captureError(error, {
-                            fingerprintKey: "PublicSidebar:failure",
-                            scope: {
-                              type: "handler",
-                              handlerId: "PublicSidebar:failure",
-                            },
-                          });
-                        });
-                        return;
-                      }
-                      requestPrivateFeature(item.to);
-                    }}
-                    tooltip={label}
-                  >
-                    <Icon />
-                    <span>{label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
+              })}
+            </SidebarMenu>
+          ))}
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>

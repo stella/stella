@@ -5,18 +5,19 @@ import * as v from "valibot";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { contacts, workspaceContacts, workspaces } from "@/api/db/schema";
 import { lockContactCapacity } from "@/api/handlers/contacts/contact-capacity";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -173,18 +174,12 @@ export const deleteContactHandler = async function* ({
   }
 
   const flushedWorkspaceIds = txResult.value.affectedWorkspaceIds;
-  afterCommit(() => {
-    detached(
-      async () =>
-        flushDeletedContactSearchRepairs(flushedWorkspaceIds).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "deleteContactHandler.flushWorkspaceSearchRepairs",
-            ),
-          ),
-        ),
-      "contacts-delete.flush-workspace-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushDeletedContactSearchRepairs,
+    ids: flushedWorkspaceIds,
+    context: handlerErrorContext(
+      "deleteContactHandler.flushWorkspaceSearchRepairs",
+    ),
   });
 
   announceContactSetChanged(organizationId);

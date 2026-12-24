@@ -37,7 +37,6 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import {
   createTanStackAIAnalyticsCallbacks,
   type TanStackAIAnalyticsCallbacks,
@@ -68,7 +67,8 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { searchFilterFields } from "@/api/lib/search/filter-schema";
-import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import { indexNewChatThreadAfterCommit } from "@/api/lib/search/index-chat";
+import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { searchGlobalHits } from "@/api/lib/search/index-global";
 import {
   buildSearchTsQuery,
@@ -769,7 +769,7 @@ export const createSearchSummaryChatThread = async ({
   safeDb,
   scopedDb,
   search = searchGlobalHits,
-  upsertSearchDocument = upsertChatThreadSearchDocument,
+  upsertSearchDocument,
   userId,
   recordAuditEvent,
 }: SearchSummaryChatContext & {
@@ -944,19 +944,13 @@ export const createSearchSummaryChatThread = async ({
     );
   }
 
-  // Index the freshly seeded summary thread so it is findable in
-  // global search. Fire-and-forget: indexing must not fail the create.
-  detached(
-    async () =>
-      upsertSearchDocument(threadId).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "createSearchSummaryChatThread.upsertSearchDocument",
-          ),
-        ),
-      ),
-    "search-summary.index-thread",
-  );
+  indexNewChatThreadAfterCommit({
+    index: upsertSearchDocument,
+    threadId,
+    context: handlerErrorContext(
+      "createSearchSummaryChatThread.upsertSearchDocument",
+    ),
+  });
 
   return { threadId };
 };

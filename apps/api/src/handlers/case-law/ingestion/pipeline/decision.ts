@@ -552,6 +552,8 @@ const finishAppliedDecision = async ({
   // contention is not reported again. PDF parsing runs in a subprocess;
   // check failures and this write's abort never reject the write.
   if (write.shape.incomingCarriesDocument) {
+    // loss-ok: the check only reports; the stored decision stays as it is and
+    // is checked again on its next applied write
     detached(
       async () =>
         startDecisionRetentionCheck({

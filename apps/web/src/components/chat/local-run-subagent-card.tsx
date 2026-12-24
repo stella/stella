@@ -27,7 +27,11 @@ import {
   SubagentsCardHeader,
   SubagentsCardShell,
 } from "@/components/chat/spawn-subagents-card";
-import { SPAWN_SUBAGENTS_CALL_STATUS } from "@/components/chat/spawn-subagents-card.logic";
+import {
+  OPEN_SUBAGENTS_CALL_STATUS,
+  SPAWN_SUBAGENTS_CALL_STATUS,
+  type SubagentsTurnStatus,
+} from "@/components/chat/spawn-subagents-card.logic";
 import {
   TOOL_FAILURE_TREATMENT,
   toolFailureLabelKey,
@@ -72,7 +76,13 @@ const localRunStepStanding = ({
 const STATUS_BADGE_CLASS =
   "bg-muted/40 text-muted-foreground text-2xs ms-auto flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium";
 
-const SubagentStatus = ({ status }: { status: LocalRunSubagentStatus }) => {
+const SubagentStatus = ({
+  status,
+  turnStatus,
+}: {
+  status: LocalRunSubagentStatus;
+  turnStatus: SubagentsTurnStatus;
+}) => {
   const t = useTranslations();
   switch (status) {
     case "needs_approval":
@@ -87,7 +97,7 @@ const SubagentStatus = ({ status }: { status: LocalRunSubagentStatus }) => {
     case "running":
       return (
         <SubagentsCallStatusIndicator
-          status={SPAWN_SUBAGENTS_CALL_STATUS.running}
+          status={OPEN_SUBAGENTS_CALL_STATUS[turnStatus]}
         />
       );
     case "failed":
@@ -121,6 +131,7 @@ type LocalRunSubagentGroupProps = {
    * works. With no rows either, there is nothing to open.
    */
   conversation: ReactNode;
+  turnStatus: SubagentsTurnStatus;
 };
 
 /**
@@ -134,6 +145,7 @@ export const LocalRunSubagentGroup = ({
   part,
   rows,
   steps,
+  turnStatus,
 }: LocalRunSubagentGroupProps) => {
   const t = useTranslations();
   const call = { name: part.name, input: part.input };
@@ -180,7 +192,7 @@ export const LocalRunSubagentGroup = ({
           )}
         </>
       }
-      status={<SubagentStatus status={status} />}
+      status={<SubagentStatus status={status} turnStatus={turnStatus} />}
       title={t("chat.toolCall.subagent")}
     />
   );

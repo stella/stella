@@ -3,13 +3,13 @@ import type { ReactNode } from "react";
 
 import { useLocale, useTranslations } from "use-intl";
 
+import { IconRow } from "@stll/ui/icon-row";
 import { ListItemDescription, ListItemMedia } from "@stll/ui/list";
 import { Separator } from "@stll/ui/separator";
 
 import { PermissionsSection } from "../mainview/PermissionsSection";
 import { FEATURE_ICONS } from "../shared/feature-icons";
 import { holdKeyCaps } from "../shared/hold-key";
-import { IconRow } from "../shared/IconRow";
 import { Keycaps } from "../shared/Keycaps";
 import { PERMISSIONS } from "../shared/permissions";
 import { shortcutKeycaps } from "../shared/shortcut-keys";
@@ -121,13 +121,12 @@ export const DoneStep = ({
               <Fragment key={id}>
                 <IconRow
                   actions={caps}
-                  className="hover:bg-accent"
                   media={
                     <ListItemMedia>
                       <Icon />
                     </ListItemMedia>
                   }
-                  onPointerEnter={() => setPointed(id)}
+                  onPoint={() => setPointed(id)}
                   title={title}
                 >
                   <ListItemDescription>{t(`ready.${id}`)}</ListItemDescription>

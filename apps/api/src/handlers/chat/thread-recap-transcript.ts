@@ -1,4 +1,5 @@
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { headOf } from "@/api/lib/chat/text-head";
 
 export const RECAP_TRANSCRIPT_MAX_CHARS = 8000;
 
@@ -43,10 +44,10 @@ const truncateLine = (line: string, maxChars: number): string => {
 
   const suffix = " [...]";
   if (maxChars <= suffix.length) {
-    return line.slice(0, maxChars);
+    return headOf(line, maxChars);
   }
 
-  return `${line.slice(0, maxChars - suffix.length).trimEnd()}${suffix}`;
+  return `${headOf(line, maxChars - suffix.length).trimEnd()}${suffix}`;
 };
 
 const truncateLineStart = (line: string, maxChars: number): string => {

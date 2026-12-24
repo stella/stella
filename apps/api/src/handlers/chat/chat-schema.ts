@@ -150,7 +150,7 @@ const rawAssistantContinuationMessageSchema = v.looseObject({
 const boundedText = (maxChars: number) =>
   v.pipe(v.string(), v.maxLength(maxChars));
 
-const userContextSchema = v.object({
+export const userContextSchema = v.object({
   userName: boundedText(256),
   // A BCP 47 tag and an IANA zone name.
   locale: boundedText(35),
@@ -276,6 +276,9 @@ export const activeSkillSchema = activeContextSchema({
   state: v.exactOptional(v.picklist(SKILL_STATES)),
 });
 
+/** The matters a message may pin beside the chat's own. */
+export const CHAT_CONTEXT_MATTERS_MAX = 256;
+
 const agUiRunIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(256));
 const agUiResumeSchema = v.pipe(
   v.array(
@@ -320,7 +323,10 @@ const sendMessageCommonProperties = {
    * without re-sending.
    */
   contextMatterIds: v.exactOptional(
-    v.pipe(v.array(resourceIdSchema("workspace")), v.maxLength(256)),
+    v.pipe(
+      v.array(resourceIdSchema("workspace")),
+      v.maxLength(CHAT_CONTEXT_MATTERS_MAX),
+    ),
   ),
   truncateAfterMessageId: v.exactOptional(resourceIdSchema("chatMessage")),
   /** The question an `answer-again` request answers, with its new answer. */

@@ -92,11 +92,13 @@ export const CHAT_MESSAGE_EMPTY_ERROR_CODE = "chat_message_empty" as const;
 
 /**
  * Why a chat turn was refused before its stream began, for a reason the person
- * can act on: change the model, the open file or the attachment.
+ * can act on: change the model, the permission level, the open file or the
+ * attachment.
  */
 export const CHAT_INPUT_REFUSAL_CODE = {
   activeFileNoText: "chat_active_file_no_text",
   activeFileTooLarge: "chat_active_file_too_large",
+  agentRunAtPlan: "chat_agent_run_at_plan",
   agentRunsDisabled: "chat_agent_runs_disabled",
   attachmentNoText: "chat_attachment_no_text",
   attachmentUnsupported: "chat_attachment_unsupported",

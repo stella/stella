@@ -216,7 +216,6 @@
       "endpointDescription": "Use the Azure OpenAI or Azure Foundry /openai/v1 endpoint. stella stores the normalized endpoint.",
       "googleApiNotEnabled": "Enable the Generative Language API in the Google Cloud project that owns this key, then retry.",
       "googleKeyRestricted": "Check this key’s API, IP address and referrer restrictions in Google Cloud. Allow the required API and your server’s requests, then retry.",
-      "keepSavedKey": "Keep saved key",
       "keyFormatHint": "This key has an unusual format for {provider}. Save to check it with the provider.",
       "keyNeed": {
         "builtIn": "Optional. Without a key of your own, AI in this organization runs on models provided by stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Choose a provider and one offered multimodal model for each AI category.",
       "modelsPanel": "Modes",
       "newApiKey": "New API key",
-      "newApiKeyDescription": "This will replace the saved key when you save changes.",
       "noModelResults": "No matching offered models",
       "noProviders": "No provider keys added.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Remove provider",
       "removeProviderConfirm": "Remove {provider} and its saved credential?",
       "replaceKey": "Replace key",
-      "requireProvider": "Keep at least one provider configured.",
       "resolveErrorsBeforeSaving": "Resolve the highlighted settings errors before saving.",
       "roleUnavailable": "{provider} does not support this role.",
       "roles": {
@@ -755,7 +752,7 @@
       "auditLogsUnknownResource": "unknown item",
       "auditResourceKinds": {
         "agent_skill": "skill",
-        "agent_skill_comment": "skill comment",
+        "agent_skill_comment": "skill note",
         "agent_skill_proposal": "skill proposal",
         "ai_memory": "AI memory",
         "announcement": "announcement",

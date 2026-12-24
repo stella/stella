@@ -225,7 +225,10 @@ describe("hydration settles a sub-agent run's dead calls", () => {
         run("inner", [browserCall("inner-page", "input-streaming")]),
       ]),
     );
-    const sanitized = sanitizeRunningToolCalls(messages);
+    const sanitized = sanitizeRunningToolCalls({
+      activeTurnId: null,
+      messages,
+    });
     expect(settledParts(sanitized)).toEqual([
       ["outer-page", "error"],
       ["inner-page", "error"],
@@ -257,15 +260,20 @@ describe("hydration settles a sub-agent run's dead calls", () => {
         },
       },
     };
-    const sanitized = sanitizeRunningToolCalls([
-      user ?? panic("The fixture thread starts with the user"),
-      awaiting,
-    ]);
+    const sanitized = sanitizeRunningToolCalls({
+      activeTurnId: null,
+      messages: [
+        user ?? panic("The fixture thread starts with the user"),
+        awaiting,
+      ],
+    });
     expect(sanitized.at(-1)).toBe(awaiting);
   });
 
   test("a settled run is returned as it was", () => {
     const messages = thread(run("run", [browserCall("page", "complete")]));
-    expect(sanitizeRunningToolCalls(messages).at(-1)).toBe(messages.at(-1));
+    expect(
+      sanitizeRunningToolCalls({ activeTurnId: null, messages }).at(-1),
+    ).toBe(messages.at(-1));
   });
 });

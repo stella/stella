@@ -24,6 +24,7 @@ export type SpawnSubagentsToolCallState = Extract<
 export const SPAWN_SUBAGENTS_CALL_STATUS = {
   awaitingApproval: "awaitingApproval",
   running: "running",
+  unfollowed: "unfollowed",
   declined: "declined",
   done: "done",
   failed: "failed",
@@ -49,10 +50,23 @@ export const SPAWN_SUBAGENTS_CALL_STATUS_BY_STATE = {
   SpawnSubagentsCallStatus
 >;
 
+/** Whether the page still follows the turn a call belongs to. */
+export type SubagentsTurnStatus = "running" | "finished";
+
+/**
+ * A call without an outcome: work goes on as long as the page follows the
+ * turn. After that nothing on the page says how it stands.
+ */
+export const OPEN_SUBAGENTS_CALL_STATUS = {
+  running: SPAWN_SUBAGENTS_CALL_STATUS.running,
+  finished: SPAWN_SUBAGENTS_CALL_STATUS.unfollowed,
+} as const satisfies Record<SubagentsTurnStatus, SpawnSubagentsCallStatus>;
+
 type SpawnSubagentsCallStatusInput = {
   /** The user's answer, once an approval was responded to. */
   approval?: { approved?: boolean | undefined } | undefined;
   state: SpawnSubagentsToolCallState;
+  turnStatus: SubagentsTurnStatus;
 };
 
 /**
@@ -63,10 +77,16 @@ type SpawnSubagentsCallStatusInput = {
 export const getSpawnSubagentsCallStatus = ({
   approval,
   state,
-}: SpawnSubagentsCallStatusInput): SpawnSubagentsCallStatus =>
-  isDeclinedChatToolCall({ approval, type: "tool-call" })
-    ? SPAWN_SUBAGENTS_CALL_STATUS.declined
-    : SPAWN_SUBAGENTS_CALL_STATUS_BY_STATE[state];
+  turnStatus,
+}: SpawnSubagentsCallStatusInput): SpawnSubagentsCallStatus => {
+  if (isDeclinedChatToolCall({ approval, type: "tool-call" })) {
+    return SPAWN_SUBAGENTS_CALL_STATUS.declined;
+  }
+  const status = SPAWN_SUBAGENTS_CALL_STATUS_BY_STATE[state];
+  return status === SPAWN_SUBAGENTS_CALL_STATUS.running
+    ? OPEN_SUBAGENTS_CALL_STATUS[turnStatus]
+    : status;
+};
 
 /** A subagent as the contract parses it. */
 type SpawnSubagent = SpawnSubagentsInput["subagents"][number];

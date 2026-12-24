@@ -19,6 +19,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import { headOf } from "@/api/lib/chat/text-head";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   buildAiConditionDecider,
@@ -175,7 +176,7 @@ const createReadTemplateTool = ({
     const { paragraphs } = await extractTextForPreview(loaded.value.file);
     const text = paragraphs.map((paragraph) => paragraph.text).join("\n");
     return {
-      text: text.slice(0, LIMITS.chatContextFileMaxChars),
+      text: headOf(text, LIMITS.chatContextFileMaxChars),
       truncated: text.length > LIMITS.chatContextFileMaxChars,
     };
   });

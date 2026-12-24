@@ -3,16 +3,17 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities, fields } from "@/api/db/schema";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { normalizeEntityName } from "@/api/lib/entities/entity-name";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { DOCUMENT_NAMING_RENAMED_ERROR_CODE } from "@/api/lib/uploads/document-naming/document-naming.logic";
 
@@ -204,16 +205,10 @@ export const createRenameEntityHandler = ({
       );
     }
 
-    afterCommit(() => {
-      detached(
-        async () =>
-          flushRenamedSearchRepairs([body.entityId]).catch(
-            createErrorCapture(
-              handlerErrorContext("createRenameEntityHandler.flushRepairs"),
-            ),
-          ),
-        "rename-operation.flush-repairs",
-      );
+    flushSearchRepairsAfterCommit({
+      flush: flushRenamedSearchRepairs,
+      ids: [body.entityId],
+      context: handlerErrorContext("createRenameEntityHandler.flushRepairs"),
     });
 
     return Result.ok({

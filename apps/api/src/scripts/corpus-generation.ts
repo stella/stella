@@ -159,7 +159,7 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
-import type { CaseLawReadKind } from "@/api/lib/case-law/read-brake";
+import type { CaseLawScriptReads } from "@/api/lib/case-law/read-brake";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   CORPUS_FAMILIES,
@@ -1515,6 +1515,9 @@ export type WithCorpusDatabase = <T>(
   work: (rootDb: CaseLawRootHandle) => Promise<T>,
 ) => Promise<Result<T, CorpusGenerationLaneBusyError>>;
 
+/** For the commands that can lead back from a flip. */
+const NEVER_HELD = { listedFor: "src/scripts/corpus-generation.ts" } as const;
+
 /**
  * How each command reads through the read-only door. The three that can lead
  * back from a flip are never held: that way must stand open while the database
@@ -1527,18 +1530,21 @@ const COMMAND_READS = {
   "projection-quarantine": "interactive",
   parity: "paged",
   register: "interactive",
-  serve: "self-governed",
+  serve: NEVER_HELD,
   seed: "interactive",
   "walk-dates": "interactive",
   prove: "interactive",
-  retire: "self-governed",
+  retire: NEVER_HELD,
   "wake-deferred": "interactive",
   "requeue-stalled-cleanup": "interactive",
-  "route-mode": "self-governed",
-} as const satisfies Record<CorpusGenerationCommand["type"], CaseLawReadKind>;
+  "route-mode": NEVER_HELD,
+} as const satisfies Record<
+  CorpusGenerationCommand["type"],
+  CaseLawScriptReads
+>;
 
 const operatorDatabase =
-  (reads: CaseLawReadKind): WithCorpusDatabase =>
+  (reads: CaseLawScriptReads): WithCorpusDatabase =>
   async (access, work) => {
     switch (access) {
       case "read": {

@@ -268,6 +268,15 @@ export const isAllLocalConsultRequest = (
   consult.workers.every((worker) => worker.kind === "local") &&
   (consult.synthesizer === undefined || consult.synthesizer.kind === "local");
 
+/**
+ * True when a harness on the member's computer, not a cloud model, writes the
+ * consult's answer: the member named one, or every participant is local.
+ */
+export const isLocallySynthesizedConsult = (
+  consult: ChatConsultRequest | undefined,
+): boolean =>
+  consult?.synthesizer?.kind === "local" || isAllLocalConsultRequest(consult);
+
 /** True when at least one consult worker or synthesizer targets a local harness. */
 export const hasLocalConsultTargets = (
   consult: ChatConsultRequest | undefined,

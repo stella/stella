@@ -9,6 +9,7 @@ import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingest
 import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import { sleep } from "@stll/concurrency/sleep";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import {
@@ -49,8 +50,11 @@ export class EcjFormexRefreshInputError extends TaggedError(
 const REFRESH_IDENTITY_LOOKUP_BATCH_SIZE = 500;
 
 /** Bind source discovery and the refresh's planning queries to the read-only door. */
-export const openEcjFormexRefreshSource = async () => {
-  const { ingestionDb } = await openCaseLawReadOnlySession({ reads: "paged" });
+export const openEcjFormexRefreshSource = async (signal: AbortSignal) => {
+  const { ingestionDb } = await openCaseLawReadOnlySession({
+    reads: "paged",
+    signal,
+  });
   const source = (
     await ingestionDb((tx) =>
       tx
@@ -843,7 +847,7 @@ export const runEcjFormexRefresh = async ({
   leaseWaitMs = 15 * 60_000,
   now = () => performance.now(),
   waitForLease = async (milliseconds) => {
-    await Bun.sleep(milliseconds);
+    await sleep(milliseconds, { signal });
   },
 }: RunEcjFormexRefreshOptions): Promise<EcjFormexRefreshSummary> => {
   validateRunOptions({

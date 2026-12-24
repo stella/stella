@@ -227,7 +227,6 @@
       "alreadySaved": "{count, plural, one {# Entscheidung war hier bereits gespeichert} other {# Entscheidungen waren hier bereits gespeichert}}",
       "empty": "In dieser Akte ist noch keine Rechtsprechung abgelegt.",
       "emptyAction": "Rechtsprechung durchsuchen",
-      "note": "Notiz",
       "notePlaceholder": "Warum diese Entscheidungen hier relevant sind…",
       "rejectedLimit": "{count, plural, one {# Entscheidung wurde nicht gespeichert: die Akte ist voll} other {# Entscheidungen wurden nicht gespeichert: die Akte ist voll}}",
       "rejectedMissing": "{count, plural, one {# Entscheidung wurde nicht gefunden} other {# Entscheidungen wurden nicht gefunden}}",
@@ -521,8 +520,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Neu starten",
-      "skip": "Überspringen"
+      "replay": "Neu starten"
     },
     "checklist": {
       "activeTour": "Schließen oder verlassen Sie zuerst die aktuelle Anleitung.",
@@ -834,7 +832,6 @@
     "noMatchingBooks": "Keine passenden Bücher",
     "noMatchingBooksHint": "Löschen Sie die Suche oder wechseln Sie zu einer anderen Sammlung.",
     "noSearchHits": "Keine Passagen zu „{query}“ gefunden.",
-    "noteAction": "Notiz",
     "notesTab": "Notizen",
     "openInLegalDatabase": "In der Rechtsdatenbank öffnen",
     "openReader": "Leseansicht öffnen",
@@ -1189,7 +1186,6 @@
         "changesBy": "Änderungen von: {names}",
         "chatUsesDraft": "Läuft mit unveröffentlichten Änderungen",
         "colleagueChanges": "Damit werden auch Änderungen veröffentlicht von: {names}",
-        "commentsOnPublished": "Kommentare beziehen sich auf die veröffentlichten Anweisungen.",
         "compatibility": "Kompatibilität",
         "conflict": "Die veröffentlichten Anweisungen wurden seit Beginn dieser Bearbeitung geändert. Beim Veröffentlichen werden sie ersetzt.",
         "detailsChanged": "Geänderte Angaben: {list}",
@@ -1703,7 +1699,6 @@
       "editComment": "Kommentar bearbeiten",
       "editedAt": "Bearbeitet {time}",
       "explainPassagePrompt": "Erkläre diese Passage aus {citation}:\n\n„{quote}“",
-      "guestAuthor": "Sie",
       "guestLimitReached": "Dieser Tab kann bis zu {count, plural, one {# Hervorhebung oder Notiz} other {# Hervorhebungen und Notizen}} speichern. Erstellen Sie ein Konto, um mehr zu speichern.",
       "guestMigrationComplete": "Hervorhebungen und Notizen gespeichert.",
       "guestMigrationFailed": "Einige Hervorhebungen und Notizen konnten nicht gespeichert werden. Sie bleiben für einen weiteren Versuch in diesem Tab.",

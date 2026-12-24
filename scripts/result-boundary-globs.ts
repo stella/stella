@@ -239,6 +239,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/components/public-law-table/**/*.{ts,tsx}",
   "apps/web/src/components/references/**/*.{ts,tsx}",
   "apps/web/src/components/route-provider-scope/**/*.{ts,tsx}",
+  "apps/web/src/components/setup/**/*.{ts,tsx}",
   "apps/web/src/components/sidebar/**/*.{ts,tsx}",
   "apps/web/src/components/skill-changes/**/*.{ts,tsx}",
   "apps/web/src/components/skill-publishing/**/*.{ts,tsx}",

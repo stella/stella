@@ -2,10 +2,16 @@ import { Result } from "better-result";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
-import { captureError } from "@/api/lib/analytics/capture";
+import {
+  captureError,
+  createErrorCapture,
+  detached,
+} from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import type { CaptureErrorInput } from "@/api/lib/observability/exception-context";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 export const DOCUMENT_PROCESSING_HANDOFF_CONCURRENCY = 4;
@@ -53,4 +59,26 @@ export const handoffCommittedDocumentProcessingRuns = async ({
       }),
     );
   }
+};
+
+type StartDocumentProcessingHandoffOptions = Required<
+  Pick<DocumentProcessingHandoffOptions, "enqueue" | "runIds">
+> & { context: CaptureErrorInput };
+
+/** Hands over the native extraction runs that the caller's transaction
+ *  requested, once it has committed. */
+export const handoffDocumentProcessingRunsAfterCommit = ({
+  enqueue,
+  runIds,
+  context,
+}: StartDocumentProcessingHandoffOptions): void => {
+  afterCommit(() => {
+    // recovered-by: documentProcessing.dispatchNativeExtraction
+    detached(
+      async () =>
+        await handoffCommittedDocumentProcessingRuns({ enqueue, runIds }),
+      "document-processing.handoff",
+      createErrorCapture(context),
+    );
+  });
 };

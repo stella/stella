@@ -60,7 +60,7 @@ testPostgresWriteWorkflow(
                 .where(eq(agentSkillProposals.skillId, skillId)),
           ),
         });
-        const summary = "Suggested improvements: Asks for citations.";
+        const summary = "Asks for citations.";
         // The model is the one boundary replaced.
         const answer = spyOn(
           model,

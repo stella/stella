@@ -92,6 +92,12 @@ type WebChatRuntime = {
     tool: string;
     toolCallId: string;
   }) => Promise<void>;
+  /** The question card's submit, for a question a run on the member's
+   *  computer asked: whether the answer reached the run. */
+  answerLocalRunQuestion: (
+    requestId: string,
+    answers: Record<string, string[]> | null,
+  ) => Promise<string>;
   getSnapshot: () => WebChatSnapshot;
   reload: () => Promise<void>;
   resolveToolApproval: (response: {
@@ -181,6 +187,10 @@ type WebChatModules = {
   isOpaquePersistedChatToolCallPart: (part: unknown) => boolean;
   createChatRuntime: (props: {
     activeTurnId: SafeId<"chatTurn"> | null;
+    approvalCeiling: {
+      read: () => undefined;
+      subscribe: (listener: () => void) => () => void;
+    };
     context: WebChatContext | undefined;
     initialMessages: UIMessage[];
     key: { scope: "global"; threadId: string };
@@ -189,7 +199,10 @@ type WebChatModules = {
     reloadThread: () => void;
   }) => WebChatRuntime;
   resetChatRequestStateForTests: () => void;
-  sanitizeRunningToolCalls: (messages: readonly UIMessage[]) => UIMessage[];
+  sanitizeRunningToolCalls: (page: {
+    activeTurnId: SafeId<"chatTurn"> | null;
+    messages: readonly UIMessage[];
+  }) => UIMessage[];
   sendThreadChatMessage: (
     runtime: WebChatRuntime,
     message: { content: string | ContentPart[]; id: string },
@@ -365,7 +378,7 @@ const nextTick = async () => await sleep(0);
 
 // Bun runs the web modules' server branches; give their API header hooks the
 // same request scope a page has when those hooks run during server rendering.
-const inWebRequest = async (action: () => Promise<void>) =>
+export const inWebRequest = async (action: () => Promise<void>) =>
   await runInRequest(action, new Request(webTestApiUrl()));
 
 export type WebChatClient = {

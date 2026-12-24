@@ -4055,6 +4055,107 @@ if (!databaseUrl || !enabled) {
       expect(apply.batch.decisionId).toBe(ids[0]);
     });
 
+    test("previews that never report back spend the retry bound, then count as failed and nowhere else", async () => {
+      const { maxRowAttempts, rowRetryMaxMs } = BACKGROUND_REPLAY_LIMITS;
+      for (const reportedFailures of [0, 1, maxRowAttempts - 1]) {
+        const { source: fixed, ids } = await fixture(10);
+        const enrolled = {
+          ...fixed,
+          currentParserVersion: PARSER_VERSIONS[fixed.adapterKey],
+        } as const;
+        const source = { ...enrolled, mode: "dry-run" } as const;
+        let clock = Date.UTC(2026, 9, 1);
+        const restart = () =>
+          createBackgroundReplayStore({ db, now: () => clock });
+        const inspect = async (decisionId: SafeId<"caseLawDecision">) => {
+          const preview = await restart().previewBatch(source, null);
+          if (preview.type !== "reserved") {
+            throw new TypeError(`Expected a due preview, got ${preview.type}`);
+          }
+          expect(preview.batch.decisionId).toBe(decisionId);
+          return preview.batch;
+        };
+        const readDecisions = async () =>
+          await db
+            .select()
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, source.id))
+            .orderBy(caseLawDecisions.id);
+        const before = await readDecisions();
+
+        let receiptId = "";
+        for (let attempt = 1; attempt <= maxRowAttempts; attempt++) {
+          const batch = await inspect(ids[0]);
+          receiptId = batch.id;
+          if (attempt <= reportedFailures) {
+            expect(
+              await restart().recordFailure(batch, {
+                ...replayFailure("adapter-exception"),
+                healthyEvidence: "none",
+                durationMs: 1,
+                verdict: verdict(),
+              }),
+            ).toBe("retryable");
+          }
+          expect(await restart().previewBatch(source, null)).toEqual({
+            type: "waiting",
+          });
+          clock += rowRetryMaxMs;
+        }
+
+        expect(await restart().previewBatch(source, null)).toEqual({
+          type: "preview-exhausted",
+          decisionId: ids[0],
+        });
+        expect(
+          (
+            await db
+              .select()
+              .from(caseLawReplayBatches)
+              .where(eq(caseLawReplayBatches.id, receiptId))
+          ).at(0),
+        ).toMatchObject({
+          firstDecisionId: ids[0],
+          attempts: maxRowAttempts,
+          applied: 0,
+          failed: 1,
+          failureCode: "tick-cancelled",
+          outcome: REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED,
+          retryAt: null,
+        });
+
+        await restart().advancePreview(await inspect(ids[1]));
+        await restart().advancePreview(await inspect(ids[2]));
+        const { dryRun } = await db.transaction(
+          async (tx) =>
+            await readSharedRuleReplayProgress(tx, {
+              sourceId: source.id,
+              sourceKey: source.adapterKey,
+            }),
+        );
+        expect(dryRun).toMatchObject({
+          reviewed: "2",
+          exhausted: "1",
+          pending: "0",
+        });
+        // The next sweep starts over behind the failed row.
+        clock += DAY_IN_MS;
+        await inspect(ids[1]);
+        expect(await readDecisions()).toEqual(before);
+
+        const utcDay = new Date(clock).toISOString().slice(0, 10);
+        expect(await restart().pendingBatch(enrolled, utcDay)).toEqual({
+          type: "empty",
+        });
+        const apply = await restart().reserveBatch(enrolled, utcDay, verdict());
+        if (apply.type !== "reserved") {
+          throw new TypeError("Expected apply to admit the failed preview");
+        }
+        expect(apply.batch.decisionId).toBe(ids[0]);
+        expect(apply.batch.id).not.toBe(receiptId);
+      }
+    });
+
     test("systemic preview failures never exhaust the cursor row beyond the retry bound", async () => {
       for (const code of [
         "stored-raw-read",

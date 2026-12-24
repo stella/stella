@@ -1,6 +1,10 @@
+import { readdirSync } from "node:fs";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/postcss";
+import { panic } from "better-result";
 import postcss from "postcss";
+
+import type { FixtureTitle } from "../src/components/fixtures/setup-heading.fixture";
 
 const styles = postcss([tailwindcss()]);
 const fixtures = new Bun.Glob("src/**/*.fixture.html");
@@ -24,18 +28,77 @@ const { outputs } = await Bun.build({
   ],
 });
 
+/** Where each app keeps the texts of its setup. */
+const SETUP_TEXTS = [
+  {
+    file: (lang: string) => `apps/web/src/i18n/namespaces/${lang}/auth.json`,
+    group: "onboarding",
+  },
+  {
+    file: (lang: string) => `apps/desktop/src/i18n/langs/${lang}.json`,
+    group: "onboarding",
+  },
+  {
+    file: (lang: string) => `apps/mobile/src/i18n/langs/${lang}.json`,
+    group: "signIn",
+  },
+] as const;
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+
+const TITLE_KEY = /^title|Title$/u;
+
+/** The texts under a node whose key names a title. */
+const titlesIn = (node: unknown): string[] =>
+  typeof node === "object" && node !== null
+    ? Object.entries(node).flatMap(([key, value]) =>
+        typeof value === "string" && TITLE_KEY.test(key)
+          ? [value]
+          : titlesIn(value),
+      )
+    : [];
+
+/** Every title of the apps' setup, in every language. A spec that read these
+ *  files itself would run on every change to a component. */
+const setupTitles = async (): Promise<FixtureTitle[]> => {
+  const languages = readdirSync(
+    path.join(REPO_ROOT, "apps/web/src/i18n/namespaces"),
+  );
+  const titles = await Promise.all(
+    languages.flatMap((lang) =>
+      SETUP_TEXTS.map(async ({ file, group }) => {
+        const texts: unknown = await Bun.file(
+          path.join(REPO_ROOT, file(lang)),
+        ).json();
+        const setup =
+          typeof texts === "object" && texts !== null
+            ? new Map<string, unknown>(Object.entries(texts)).get(group)
+            : undefined;
+        const found = titlesIn(setup);
+        return found.length > 0
+          ? found.map((title) => ({ lang, title }))
+          : panic(`${file(lang)} names no setup title`);
+      }),
+    ),
+  );
+  return titles.flat();
+};
+
 Bun.serve({
   hostname: "127.0.0.1",
   port: 4174,
-  routes: Object.fromEntries(
-    outputs.map((file) => [
-      path.posix.join("/", file.path),
-      // Browser module scripts require a JavaScript MIME type. Bun.file
-      // infers it from the output extension without opening a file.
-      new Response(file, {
-        headers: { "Content-Type": Bun.file(file.path).type },
-      }),
-    ]),
-  ),
+  routes: {
+    ...Object.fromEntries(
+      outputs.map((file) => [
+        path.posix.join("/", file.path),
+        // Browser module scripts require a JavaScript MIME type. Bun.file
+        // infers it from the output extension without opening a file.
+        new Response(file, {
+          headers: { "Content-Type": Bun.file(file.path).type },
+        }),
+      ]),
+    ),
+    "/setup-titles.json": async () => Response.json(await setupTitles()),
+  },
   fetch: () => new Response("Not found", { status: 404 }),
 });

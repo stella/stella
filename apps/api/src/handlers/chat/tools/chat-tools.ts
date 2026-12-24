@@ -384,7 +384,12 @@ export const resolveRegisteredDocxEditMode = ({
   hasActiveDocxEditClient,
   ...accessOptions
 }: ResolveRegisteredDocxEditModeOptions): ChatEditApplyMode | null => {
-  if (editApplyMode === CHAT_EDIT_APPLY_MODE.manual) {
+  // An open draft or template is no matter file: automatic mode has no version
+  // to write there, so its edits are queued in the open editor.
+  if (
+    editApplyMode === CHAT_EDIT_APPLY_MODE.manual ||
+    accessOptions.activeFile === undefined
+  ) {
     return hasActiveDocxEditClient ? CHAT_EDIT_APPLY_MODE.manual : null;
   }
   return resolveAutoApplyDocxEditAccess(accessOptions) === null

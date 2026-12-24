@@ -714,8 +714,15 @@ const UP_TO_TEN_STEPS = [
   { minLength: 0, maxLength: 2 },
   { minLength: 3, maxLength: 5 },
   { minLength: 6, maxLength: 8 },
-  { minLength: 9, maxLength: 10 },
+  { minLength: 9, maxLength: 9 },
+  { minLength: 10, maxLength: 10 },
 ] as const;
+
+/** The two longest lengths have a test each and share one part's runs. */
+const runsOfPart = (
+  { minLength, maxLength }: (typeof UP_TO_TEN_STEPS)[number],
+  runs: number,
+) => (minLength === maxLength ? Math.ceil(runs / 2) : runs);
 
 test.each(UP_TO_TEN_STEPS)(
   "any run of $minLength to $maxLength edits, publications and discards keeps both folders exact",
@@ -811,7 +818,7 @@ test.each(UP_TO_TEN_STEPS)(
           );
         }
       }),
-      { numRuns: 2 },
+      { numRuns: runsOfPart(lengths, 2) },
     );
   },
 );
@@ -945,7 +952,7 @@ test.each(UP_TO_TEN_STEPS)(
           }
         },
       ),
-      { numRuns: 3 },
+      { numRuns: runsOfPart(lengths, 3) },
     );
   },
 );

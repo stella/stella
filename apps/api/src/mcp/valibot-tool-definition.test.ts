@@ -12,6 +12,10 @@ import {
 import { blockSchema } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
+import {
+  strippedField,
+  strippedObject,
+} from "@/api/lib/chat/projection-schema";
 import { LIMITS } from "@/api/lib/limits";
 import { nullAsAbsent } from "@/api/mcp/input-schemas";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
@@ -23,6 +27,7 @@ import {
   defineProjectedMcpToolOutput,
   defineValibotMcpTool,
   deriveUncompactedMcpOutputSchema,
+  mcpOutputSchemaSource,
   publishMcpOutputSchemaPart,
 } from "@/api/mcp/valibot-tool-definition";
 import {
@@ -366,6 +371,49 @@ describe("Valibot-backed MCP tool definitions", () => {
         },
       },
       required: ["items"],
+    });
+  });
+
+  test("publishes a stripped object as any value and keeps its parts in the source", () => {
+    const suggestion = v.strictObject({
+      type: v.literal("tool"),
+      arguments: strippedObject({ capability: v.literal("example.create") }),
+      note: strippedField(),
+    });
+    const { outputSchema } = defineChatProjectionMcpToolOutput(
+      v.strictObject({ suggestion }),
+    );
+
+    expect(outputSchema["properties"]).toEqual({
+      suggestion: {
+        type: "object",
+        properties: {
+          type: { type: "string", examples: ["tool"] },
+          arguments: {},
+          note: {},
+        },
+        required: ["type", "arguments", "note"],
+      },
+    });
+    expect(outputSchema["properties"]).toEqual(
+      deriveUncompactedMcpOutputSchema(v.strictObject({ suggestion }))[
+        "properties"
+      ],
+    );
+    expect(mcpOutputSchemaSource(outputSchema)).toMatchObject({
+      properties: {
+        suggestion: {
+          properties: {
+            arguments: {
+              type: "object",
+              properties: { capability: { enum: ["example.create"] } },
+              required: ["capability"],
+              additionalProperties: false,
+            },
+            note: {},
+          },
+        },
+      },
     });
   });
 

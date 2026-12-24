@@ -37,6 +37,7 @@ import {
   executeRowsSafeDb,
   executeRowsScopedDb,
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { wholeChatPrompt } from "@/api/tests/helpers/whole-prompt";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -145,7 +146,7 @@ const builderTurn = async ({ organizationId, userId, workspaceId }: Author) => {
     workspaceId: null,
     workspaceStatusById: new Map([[workspaceId, "active"]]),
   });
-  const { fullPrompt } = (
+  const prompt = (
     await buildChatSystemPromptParts({
       activeDecision: undefined,
       activeExternal: undefined,
@@ -164,25 +165,28 @@ const builderTurn = async ({ organizationId, userId, workspaceId }: Author) => {
       safeDb,
       skillBindingScope: NO_SKILL_BINDING_SCOPE,
       threadId,
-      toolAvailability: {
-        documentReview: false,
-        docxEditMode: null,
-        folioAgentDocTools: false,
-        library: libraryToolsOffered({
-          libraryReadable,
-          memberRole,
-          toolScope: undefined,
-        }),
-        subagents: true,
-        templateAuthoring: false,
-        webResearch: false,
+      promptTarget: {
+        type: "cloud",
+        tools: {
+          documentReview: false,
+          docxEditMode: null,
+          folioAgentDocTools: false,
+          library: libraryToolsOffered({
+            libraryReadable,
+            memberRole,
+            toolScope: undefined,
+          }),
+          subagents: true,
+          templateAuthoring: false,
+          webResearch: false,
+        },
       },
       userContext: undefined,
       userId,
       workspaceId: null,
     })
   ).unwrap();
-  return { prompt: fullPrompt, tools };
+  return { prompt: wholeChatPrompt(prompt), tools };
 };
 
 const { body, resources } = loadSkill(SKILL_BUILDER_SKILL_NAME);

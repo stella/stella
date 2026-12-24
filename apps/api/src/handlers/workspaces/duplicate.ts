@@ -19,11 +19,7 @@ import {
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -41,7 +37,7 @@ import {
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamps } from "@/api/lib/document-counter";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
-import { handoffCommittedDocumentProcessingRuns } from "@/api/lib/document-processing-handoff";
+import { handoffDocumentProcessingRunsAfterCommit } from "@/api/lib/document-processing-handoff";
 import {
   createSiblingNamePlan,
   type NamedEntityInsert,
@@ -67,7 +63,6 @@ import type {
   OrganizationFileUsageError,
 } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -99,6 +94,7 @@ import type {
 } from "@/api/lib/search/process-extraction";
 import {
   flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
   flushWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-flush";
 import {
@@ -1218,50 +1214,27 @@ export const createDuplicateWorkspace = (
 
       // These post-commit calls only accelerate work the transaction already
       // made durable: projection marks and immutable-source extraction runs.
-      afterCommit(() => {
-        detached(
-          async () =>
-            dependencies
-              .flushWorkspaceSearchRepairs([writtenCopy.workspaceId])
-              .catch(
-                createErrorCapture(
-                  handlerErrorContext("matterDuplicate.flushMatterSearch"),
-                ),
-              ),
-          "workspaces-duplicate.flush-workspace-search-repairs",
-        );
+      flushSearchRepairsAfterCommit({
+        flush: dependencies.flushWorkspaceSearchRepairs,
+        ids: [writtenCopy.workspaceId],
+        context: handlerErrorContext("matterDuplicate.flushMatterSearch"),
       });
-      afterCommit(() => {
-        detached(
-          async () =>
-            dependencies
-              .flushEntitySearchRepairs([
-                ...writtenCopy.entityIds[SEARCH_INDEX_OWNER.searchMark],
-                ...writtenCopy.entityIds[SEARCH_INDEX_OWNER.durableExtraction],
-              ])
-              .catch(
-                createErrorCapture(
-                  handlerErrorContext("matterDuplicate.flushEntitySearch"),
-                ),
-              ),
-          "workspaces-duplicate.flush-entity-search-repairs",
-        );
+      flushSearchRepairsAfterCommit({
+        flush: dependencies.flushEntitySearchRepairs,
+        ids: [
+          ...writtenCopy.entityIds[SEARCH_INDEX_OWNER.searchMark],
+          ...writtenCopy.entityIds[SEARCH_INDEX_OWNER.durableExtraction],
+        ],
+        context: handlerErrorContext("matterDuplicate.flushEntitySearch"),
       });
 
-      detached(
-        async () =>
-          handoffCommittedDocumentProcessingRuns({
-            enqueue: dependencies.enqueueDocumentProcessingRun,
-            runIds: writtenCopy.nativeExtractionRunIds,
-          }).catch(
-            createErrorCapture(
-              handlerErrorContext(
-                "createDuplicateWorkspace.handoffCommittedDocumentProcessingRuns",
-              ),
-            ),
-          ),
-        "workspaces-duplicate.handoff-committed-document-processing-runs",
-      );
+      handoffDocumentProcessingRunsAfterCommit({
+        enqueue: dependencies.enqueueDocumentProcessingRun,
+        runIds: writtenCopy.nativeExtractionRunIds,
+        context: handlerErrorContext(
+          "createDuplicateWorkspace.handoffCommittedDocumentProcessingRuns",
+        ),
+      });
 
       return Result.ok({ workspaceId: writtenCopy.workspaceId });
     },

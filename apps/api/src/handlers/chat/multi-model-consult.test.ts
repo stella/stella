@@ -6,11 +6,14 @@ import fc from "fast-check";
 import {
   CHAT_CONSULT_ACTIVITY_TYPE,
   CHAT_CONSULT_ERROR_CODE,
+  CHAT_CONSULT_MAX_ANSWER_CHARS,
   CHAT_CONSULT_MAX_PREVIEW_BYTES,
+  CHAT_CONSULT_MAX_WORKERS,
   CHAT_CONSULT_STATUS,
   CHAT_CONSULT_WORKER_STATUS,
   parseChatConsultActivityContent,
 } from "@stll/api-contract/chat-consult";
+import { DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH } from "@stll/api-contract/desktop-runner";
 import {
   UNTRUSTED_CONTENT_CLOSE,
   UNTRUSTED_CONTENT_OPEN,
@@ -34,6 +37,11 @@ import {
   tailPreviewBytes,
   withConsultTerminalSnapshot,
 } from "@/api/handlers/chat/multi-model-consult";
+import {
+  consultSynthesisInstructions,
+  localConsultAnswersMaxChars,
+  systemPromptMaxChars,
+} from "@/api/handlers/chat/run-instructions";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -44,6 +52,7 @@ import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import { EMPTY_FENCE } from "@/api/tests/helpers/whole-prompt";
 
 const ORG_ID = toSafeId<"organization">("00000000-0000-4000-8000-000000000001");
 
@@ -256,6 +265,31 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     ]);
   });
 
+  // One of the two starts puts a two-unit character across the cut.
+  test.each(["", "a"])(
+    "ends the evidence with the message it cut (start %p)",
+    (start) => {
+      const evidence = buildConsultEvidenceSnapshot([
+        {
+          id: "older",
+          role: "user",
+          parts: [{ type: "text", content: "Older question" }],
+        },
+        {
+          id: "newest",
+          role: "user",
+          parts: [
+            { type: "text", content: `${start}${"\u{20BB7}".repeat(30_000)}` },
+          ],
+        },
+      ]);
+
+      expect(evidence.messages.map(({ id }) => id)).toEqual(["newest"]);
+      expect(JSON.stringify(evidence.messages)).not.toMatch(/\\ud[89a-f]/u);
+      expect(JSON.stringify(evidence.messages)).toContain("[truncated]");
+    },
+  );
+
   test("wraps completed worker answers in untrusted fences and discloses failures", () => {
     const prompt = buildConsultSynthesisInstructions([
       {
@@ -289,9 +323,114 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     expect(prompt).toContain("openai:gpt-5.4");
     expect(prompt).toContain("timeout");
   });
+
+  test("an answer without room says so and opens no fence", () => {
+    const instructions = buildConsultSynthesisInstructions(
+      [
+        {
+          id: "worker-1",
+          target: {
+            kind: "cloud",
+            provider: "anthropic",
+            modelId: "claude-sonnet-5",
+          },
+          actualProvider: "anthropic",
+          actualModelId: "claude-sonnet-5",
+          status: CHAT_CONSULT_WORKER_STATUS.done,
+          answer: "Clause 4.2 excludes indirect losses.",
+        },
+      ],
+      0,
+    );
+    expect(instructions).toContain("Participant worker-1");
+    expect(instructions).toContain("the answer did not fit here");
+    expect(instructions).not.toMatch(EMPTY_FENCE);
+  });
+
+  test("consult answers keep to the room beside the prompt", () => {
+    assertProperty(
+      "consult answers keep to the room beside the prompt",
+      fc.property(
+        fc.array(fc.nat({ max: CHAT_CONSULT_MAX_ANSWER_CHARS }), {
+          minLength: 1,
+          maxLength: CHAT_CONSULT_MAX_WORKERS,
+        }),
+        fc.nat({ max: systemPromptMaxChars("local_consult_synthesizer") }),
+        (lengths, systemChars) => {
+          const system = "s".repeat(systemChars);
+          const answers = lengths.map((length, index) =>
+            `Answer ${index}. `.padEnd(length, "The notice is valid. "),
+          );
+          const instructions = consultSynthesisInstructions(
+            system,
+            buildConsultSynthesisInstructions(
+              answers.map((answer, index) => ({
+                id: `worker-${index}`,
+                target: {
+                  kind: "cloud",
+                  provider: "anthropic",
+                  modelId: "claude-sonnet-5",
+                },
+                actualProvider: "anthropic",
+                actualModelId: "claude-sonnet-5",
+                status: CHAT_CONSULT_WORKER_STATUS.done,
+                answer,
+              })),
+              localConsultAnswersMaxChars(system.length),
+            ),
+          );
+          expect(instructions.length).toBeLessThanOrEqual(
+            DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH,
+          );
+          for (const [index, answer] of answers.entries()) {
+            const [, stated] =
+              new RegExp(
+                `Participant worker-${index} [^\\]]*, the first (\\d+) characters`,
+                "u",
+              ).exec(instructions) ?? [];
+            const shown = stated === undefined ? answer.length : Number(stated);
+            expect(instructions).toContain(answer.slice(0, shown).trim());
+            if (stated !== undefined) {
+              expect(instructions).not.toContain(answer.slice(0, shown + 40));
+            }
+          }
+        },
+      ),
+    );
+  });
 });
 
 describe("runConsultWorkers", () => {
+  test("ends a long answer before a character that would not fit whole", async () => {
+    const fitting = "a".repeat(CHAT_CONSULT_MAX_ANSWER_CHARS - 1);
+    const gen = runConsultWorkers({
+      plan: makePlan(),
+      runId: "run-long-answer",
+      history: SAMPLE_HISTORY,
+      abortSignal: new AbortController().signal,
+      executeWorker: async () => ({
+        outcome: "completed",
+        transcript: [],
+        // Two UTF-16 units, the second one past the limit.
+        text: `${fitting}\u{20BB7} and more`,
+        usage: undefined,
+      }),
+    });
+
+    let next = await gen.next();
+    while (!next.done) {
+      next = await gen.next();
+    }
+
+    expect(
+      next.value.snapshot.workers.map((worker) =>
+        worker.status === CHAT_CONSULT_WORKER_STATUS.done
+          ? worker.answer === fitting
+          : worker.status,
+      ),
+    ).toEqual([true, true]);
+  });
+
   test("streams progressive snapshots and synthesizes on partial failure", async () => {
     const chunks: PublicStreamChunk[] = [];
     const gen = runConsultWorkers({

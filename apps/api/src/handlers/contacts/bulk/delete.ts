@@ -7,7 +7,6 @@ import { CONTACT_BULK_DELETE_LIMIT, RESOURCE_TYPE } from "@stll/api-contract";
 import { contacts, workspaceContacts } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { lockContactCapacity } from "@/api/handlers/contacts/contact-capacity";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -15,11 +14,13 @@ import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockOwnedContactsForBulkDelete } from "@/api/lib/db/aggregate-lock";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
   heldContactIds,
@@ -208,18 +209,12 @@ const bulkDeleteContacts = createSafeRootHandler(
       }),
     );
 
-    afterCommit(() => {
-      detached(
-        async () =>
-          flushWorkspaceSearchRepairs(txResult.affectedWorkspaceIds).catch(
-            createErrorCapture(
-              handlerErrorContext(
-                "bulkDeleteContacts.flushWorkspaceSearchRepairs",
-              ),
-            ),
-          ),
-        "contacts-bulk-delete.flush-workspace-search-repairs",
-      );
+    flushSearchRepairsAfterCommit({
+      flush: flushWorkspaceSearchRepairs,
+      ids: txResult.affectedWorkspaceIds,
+      context: handlerErrorContext(
+        "bulkDeleteContacts.flushWorkspaceSearchRepairs",
+      ),
     });
     if (txResult.outcomes.some(({ status }) => status === "deleted")) {
       announceContactSetChanged(organizationId);

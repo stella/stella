@@ -12,7 +12,7 @@ import { PendingText } from "@/components/pending-text";
  */
 
 /** The picker's column: the search field over the list. */
-export const JURISDICTION_PICKER_CLASS = "flex flex-col gap-4";
+export const JURISDICTION_PICKER_CLASS = "flex min-h-0 flex-col gap-4";
 
 /** One country's row in the list. */
 export const JURISDICTION_ROW_CLASS =

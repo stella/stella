@@ -4,8 +4,9 @@
  * per-platform download table of the agent CLIs and tools Stella Desktop
  * installs, from the versions pinned in
  * `apps/desktop/src-tauri/harness/pins.json`, and beside it
- * `ci-clis.gen.json`, the static Linux Codex binaries the agent engine's
- * installed-CLI tests run in CI (`scripts/ci-harness-clis.sh`).
+ * `ci-clis.gen.json`, the Linux builds of the same CLIs the agent engine's
+ * installed-CLI tests run in CI (`scripts/ci-harness-clis.sh`): Codex's static
+ * binary, and Claude Code's npm platform package.
  *
  * - Codex: the `codex-package-<target>.tar.gz` asset of the OpenAI GitHub
  *   release, with the SHA-256 digest and byte size GitHub reports for it.
@@ -171,10 +172,10 @@ const integrityHex = (integrity: string): string =>
   Buffer.from(integrity.slice("sha512-".length), "base64").toString("hex");
 
 /**
- * A zstd-compressed static Linux binary of Codex, for the agent engine's
- * installed-CLI tests in CI (scripts/ci-harness-clis.sh).
+ * A CLI's Linux builds for the agent engine's installed-CLI tests in CI
+ * (scripts/ci-harness-clis.sh), each with the digest its publisher gives.
  */
-type CiAsset = { url: string; sha256: string };
+type CiAsset = { url: string } & Digest;
 type CiRelease = {
   version: string;
   assets: { "linux-x64": CiAsset; "linux-arm64": CiAsset };
@@ -232,7 +233,21 @@ const codexRelease = async (
   };
 };
 
-/** An npm package's tarball as an asset, by the registry's own metadata. */
+/** An npm package's tarball and its digest, by the registry's own metadata. */
+const npmTarball = async (name: string, version: string) => {
+  const metadata = v.parse(
+    platformPackageSchema,
+    await fetchJson(`${NPM_REGISTRY}/${name}/${version}`),
+  );
+  if (metadata.name !== name || metadata.version !== version) {
+    return panic(`${name}@${version} metadata names another package`);
+  }
+  return {
+    url: requireUrl(metadata.dist.tarball, `${NPM_REGISTRY}/${name}/-/`),
+    sha512: integrityHex(metadata.dist.integrity),
+  };
+};
+
 const npmAsset = async ({
   name,
   version,
@@ -244,17 +259,10 @@ const npmAsset = async ({
   platform: Platform;
   executable: string;
 }): Promise<Asset> => {
-  const metadata = v.parse(
-    platformPackageSchema,
-    await fetchJson(`${NPM_REGISTRY}/${name}/${version}`),
-  );
-  if (metadata.name !== name || metadata.version !== version) {
-    return panic(`${name}@${version} metadata names another package`);
-  }
-  const url = requireUrl(metadata.dist.tarball, `${NPM_REGISTRY}/${name}/-/`);
+  const { url, sha512 } = await npmTarball(name, version);
   return {
     url,
-    digest: { sha512: integrityHex(metadata.dist.integrity) },
+    digest: { sha512 },
     archiveBytes: await archiveBytes(url),
     target: PLATFORMS[platform].target,
     executable,
@@ -277,26 +285,36 @@ const fetchByPlatform = async (
   );
 };
 
-const claudeRelease = async (sdkVersion: string): Promise<Release> => {
+const claudeRelease = async (
+  sdkVersion: string,
+): Promise<{ release: Release; ci: CiRelease }> => {
   const sdk = v.parse(
     sdkVersionSchema,
     await fetchJson(`${NPM_REGISTRY}/${CLAUDE_SDK_PACKAGE}/${sdkVersion}`),
   );
-  const asset = async (platform: Platform): Promise<Asset> => {
+  const packageFor = (platform: Platform | keyof CiRelease["assets"]) => {
     const name = `${CLAUDE_SDK_PACKAGE}-${platform}`;
-    if (sdk.optionalDependencies[name] !== sdkVersion) {
-      return panic(`${CLAUDE_SDK_PACKAGE}@${sdkVersion} does not pin ${name}`);
-    }
-    return await npmAsset({
-      name,
-      version: sdkVersion,
-      platform,
-      executable: `package/claude${PLATFORMS[platform].exe}`,
-    });
+    return sdk.optionalDependencies[name] === sdkVersion
+      ? name
+      : panic(`${CLAUDE_SDK_PACKAGE}@${sdkVersion} does not pin ${name}`);
   };
+  const version = sdk.claudeCodeVersion;
+  const [assets, x64, arm64] = await Promise.all([
+    fetchByPlatform(
+      async (platform) =>
+        await npmAsset({
+          name: packageFor(platform),
+          version: sdkVersion,
+          platform,
+          executable: `package/claude${PLATFORMS[platform].exe}`,
+        }),
+    ),
+    npmTarball(packageFor("linux-x64"), sdkVersion),
+    npmTarball(packageFor("linux-arm64"), sdkVersion),
+  ]);
   return {
-    version: sdk.claudeCodeVersion,
-    assets: await fetchByPlatform(asset),
+    release: { version, assets },
+    ci: { version, assets: { "linux-x64": x64, "linux-arm64": arm64 } },
   };
 };
 
@@ -334,7 +352,7 @@ const main = async (): Promise<number> => {
   ]);
   const table = {
     pins,
-    harnesses: { codex: codex.release, "claude-code": claudeCode },
+    harnesses: { codex: codex.release, "claude-code": claudeCode.release },
     tools: { bun },
   };
   return await writeOrCheckArtifacts(
@@ -349,7 +367,7 @@ const main = async (): Promise<number> => {
       {
         path: CI_TABLE_PATH,
         contents: await formattedLikeRepository(
-          `${JSON.stringify({ codex: codex.ci }, null, 2)}\n`,
+          `${JSON.stringify({ codex: codex.ci, "claude-code": claudeCode.ci }, null, 2)}\n`,
           "json",
         ),
       },

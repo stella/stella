@@ -8,6 +8,10 @@ import { authSkyPhaseAt } from "@stll/ui/auth-sky.logic";
 
 import { App } from "@/app";
 import { OutlookIntlProvider } from "@/i18n";
+import { paneStorage } from "@/lib/device-storage";
+import { recordPaneStart } from "@/lib/first-start";
+import type { PaneStart } from "@/lib/first-start";
+import { getOfficeRuntime } from "@/lib/office";
 import { waitForOffice } from "@/outlook";
 
 const rootElement = document.querySelector("#root");
@@ -21,16 +25,24 @@ document.documentElement.dataset["sky"] = authSkyPhaseAt(
   Temporal.Now.plainTimeISO().hour,
 );
 
-const render = () => {
+const render = (start: PaneStart) => {
   createRoot(rootElement).render(
     <StrictMode>
       <OutlookIntlProvider>
-        <App />
+        <App start={start} />
       </OutlookIntlProvider>
     </StrictMode>,
   );
 };
 
 waitForOffice()
-  .then(render)
-  .catch(() => render());
+  .then(() =>
+    render(
+      recordPaneStart({
+        partitionKey: getOfficeRuntime()?.context.partitionKey,
+        storage: paneStorage(),
+      }),
+    ),
+  )
+  // An Office that never answers must not wait for an opening.
+  .catch(() => render("unknown"));

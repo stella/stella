@@ -1,8 +1,8 @@
 import { Result } from "better-result";
 
 import { MOBILE_SCOPES } from "@stll/api-contract/mobile-client";
+import type { SignInOption } from "@stll/api-contract/sign-in-options";
 
-import type { MobileSignInProvider } from "./capabilities";
 import type { AuthorizationServerMetadata } from "./discovery";
 import { AuthorizationError } from "./errors";
 import { parseUrl } from "./http";
@@ -22,7 +22,7 @@ export const buildAuthorizeUrl = ({
   readonly codeChallenge: string;
   readonly metadata: AuthorizationServerMetadata;
   /** Optional pre-selected provider from the native sign-in screen. */
-  readonly provider?: MobileSignInProvider;
+  readonly provider?: SignInOption;
   /** This build's redirect (`mobileRedirectUri`). */
   readonly redirectUri: string;
   readonly resource: string;

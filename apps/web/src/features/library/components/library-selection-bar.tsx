@@ -129,7 +129,7 @@ export const LibrarySelectionBar = ({
 
               <Button onClick={onCompose} size="sm" variant="ghost">
                 <MessageSquareTextIcon className="size-3.5" />
-                {t("internalLibrary.noteAction")}
+                {t("common.note")}
               </Button>
 
               <BookCopyMenu
@@ -183,7 +183,7 @@ export const LibrarySelectionBar = ({
           <div className="w-72 border-t p-2.5">
             <Form density="compact" layout="stack" onSubmit={submission.submit}>
               <Textarea
-                aria-label={t("internalLibrary.noteAction")}
+                aria-label={t("common.note")}
                 autoFocus
                 onChange={(event) => setCommentBody(event.target.value)}
                 placeholder={t("internalLibrary.commentPlaceholder")}

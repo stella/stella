@@ -364,6 +364,36 @@ export const RESOURCE_MUTATION_CONTRACTS = {
       RESOURCE_TYPE.AGENT_SKILL_REVISION,
     ],
   },
+  // stella writes a proposal from notes on the skill.
+  draftSkillProposalFromNotes: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
+  },
+  // stella suggests a proposal of its own.
+  suggestSkillImprovements: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
+  },
+  // A proposal's text is saved as the skill's draft.
+  takeOverSkillProposal: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
+  },
   uninstallCatalogueEntry: {
     resources: [
       RESOURCE_TYPE.AGENT_SKILL,
@@ -1350,31 +1380,23 @@ export const parseWorkspaceRealtimeMessage = (
   }
 };
 
-const keyPartMentions = (part: unknown, workspaceId: string): boolean => {
-  if (part === workspaceId) {
-    return true;
-  }
-  if (Array.isArray(part)) {
-    return part.some((item) => keyPartMentions(item, workspaceId));
-  }
-  if (typeof part === "object" && part !== null) {
-    return Object.values(part).some((value) =>
-      keyPartMentions(value, workspaceId),
-    );
-  }
-  return false;
-};
+const keyPartNames = (part: unknown, workspaceId: string): boolean =>
+  typeof part === "object" && part !== null
+    ? !Array.isArray(part) &&
+      Object.values(part).some((value) => keyPartNames(value, workspaceId))
+    : part === workspaceId;
 
 /**
  * Whether a cached query holds data from one matter. Query key factories
  * place the matter id at different depths (a path segment, a field of a key
- * object), and matter ids are UUIDs, so any key naming the id anywhere is
- * that matter's data.
+ * object), and matter ids are UUIDs, so any key naming the id is that matter's
+ * data. A list of matters inside a key is not: it filters an answer that reads
+ * across them.
  */
 export const isWorkspaceQueryKey = (
   queryKey: QueryKey,
   workspaceId: string,
-): boolean => keyPartMentions(queryKey, workspaceId);
+): boolean => queryKey.some((part) => keyPartNames(part, workspaceId));
 
 export const WORKSPACE_REALTIME_QUERY_ACTION = {
   INVALIDATE: "invalidate",

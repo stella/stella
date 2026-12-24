@@ -412,6 +412,7 @@ describe("session-owned auth queries", () => {
       expect(signal).toHaveBeenCalledTimes(1);
       expect(signal.mock.calls[0]?.[0]).toEqual({
         type: "session-changed",
+        change: "updated",
         sender: expect.any(String),
         nonce: expect.any(String),
       });

@@ -1281,6 +1281,7 @@
       "scrollState",
       "wheelDeltaPixels"
     ],
+    "./icon-row": ["IconRow"],
     "./icons": [
       "AccessibilityIcon",
       "ActivityIcon",
@@ -1355,7 +1356,6 @@
       "CopyFromMenuIcon",
       "CopyPlusIcon",
       "CopyToClipboardIcon",
-      "CornerDownLeftIcon",
       "CpuIcon",
       "CropIcon",
       "DatabaseIcon",
@@ -1527,7 +1527,6 @@
       "TabletIcon",
       "TagIcon",
       "TagsIcon",
-      "TerminalIcon",
       "TextIcon",
       "TextQuoteIcon",
       "ToggleLeftIcon",
@@ -1975,6 +1974,26 @@
       "SettingsRow",
       "SettingsSection",
       "settingsRowIds"
+    ],
+    "./setup-arrival": ["SetupArrival"],
+    "./setup-choice": ["ChoiceCard", "ChoiceGroup"],
+    "./setup-cover": ["SetupCover"],
+    "./setup-frame": ["SetupFooterRow", "SetupHeading", "SetupStage"],
+    "./setup-screen": ["SetupActionButton", "SetupFooter"],
+    "./setup-screen-checks": [
+      "findBrokenClauses",
+      "findCoveredWords",
+      "findHiddenField",
+      "findLooseParts",
+      "findSetupFaults",
+      "readMainActionPlace"
+    ],
+    "./setup-stage": [
+      "SetupDocument",
+      "SetupDone",
+      "SetupFocus",
+      "SetupScene",
+      "SetupSurface"
     ],
     "./sheet": [
       "Sheet",
@@ -2482,6 +2501,8 @@
     "MenuRadioItem.appearance": ["row", "segment"],
     "MenuRadioItem.indicator": ["check", "none"],
     "MenuTrigger.appearance": ["caption", "default"],
+    "NotificationBellTrigger.placement": ["sidebar", "toolbar"],
+    "NotificationPanel.placement": ["sidebar", "toolbar"],
     "OrientationGate.fit": ["container", "free-space"],
     "OrientationGateFace.fit": ["container", "free-space"],
     "OutcomeScreen.surface": ["embedded", "page"],
@@ -2554,6 +2575,10 @@
     "SettingsRow.depth": ["nested", "top"],
     "SettingsRow.interaction": ["label", "none"],
     "SettingsSection.tone": ["default", "destructive"],
+    "SetupActionButton.kind": ["back", "primary", "secondary"],
+    "SetupActionButton.size": ["default", "lg"],
+    "SetupDocument.clauseFocus": ["gone", "hidden", "shown"],
+    "SetupFocus.focus": ["gone", "hidden", "shown"],
     "SheetContent.side": [
       "block-end",
       "block-start",

@@ -131,6 +131,13 @@ const ALLOWED: readonly Allowance[] = [
       "Sends {} to each time-billing tool the mode lists, which is refused before its input is read.",
   },
   {
+    file: "src/mcp/anonymized-output-census.test.ts",
+    rule: "unchecked-tool-name",
+    count: 1,
+    reason:
+      "Makes the dispatcher refuse a call in each way it knows, among them a tool that does not exist and an argument no schema declares.",
+  },
+  {
     file: "src/mcp/capability-tools.test.ts",
     rule: "tool-name-type-import",
     count: 1,

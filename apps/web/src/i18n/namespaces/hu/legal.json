@@ -227,7 +227,6 @@
       "alreadySaved": "{count, plural, one {# határozat már el volt mentve ide} other {# határozat már el volt mentve ide}}",
       "empty": "Ebben az ügyben még nincs mentett ítélkezési gyakorlat.",
       "emptyAction": "Keresés az ítélkezési gyakorlatban",
-      "note": "Megjegyzés",
       "notePlaceholder": "Miért fontosak itt ezek a határozatok…",
       "rejectedLimit": "{count, plural, one {# határozat nem lett elmentve: az ügy megtelt} other {# határozat nem lett elmentve: az ügy megtelt}}",
       "rejectedMissing": "{count, plural, one {# határozat nem található} other {# határozat nem található}}",
@@ -521,8 +520,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Újrakezdés",
-      "skip": "Kihagyás"
+      "replay": "Újrakezdés"
     },
     "checklist": {
       "activeTour": "Először fejezze be az aktuális útmutatót, vagy lépjen ki belőle.",
@@ -834,7 +832,6 @@
     "noMatchingBooks": "Nincs egyező könyv",
     "noMatchingBooksHint": "Törölje a keresést, vagy váltson másik gyűjteményre.",
     "noSearchHits": "Nincs találat a következőre: „{query}”.",
-    "noteAction": "Jegyzet",
     "notesTab": "Jegyzetek",
     "openInLegalDatabase": "Megnyitás a jogi adatbázisban",
     "openReader": "Olvasó megnyitása",
@@ -1189,7 +1186,6 @@
         "changesBy": "A módosítások szerzői: {names}",
         "chatUsesDraft": "Közzé nem tett módosításokkal fut",
         "colleagueChanges": "Ezzel az ő módosításaik is megjelennek: {names}",
-        "commentsOnPublished": "A megjegyzések a közzétett utasításokra vonatkoznak.",
         "compatibility": "Kompatibilitás",
         "conflict": "A közzétett utasítások megváltoztak a szerkesztés kezdete óta. A közzététel felülírja őket.",
         "detailsChanged": "Módosított adatok: {list}",
@@ -1703,7 +1699,6 @@
       "editComment": "Megjegyzés szerkesztése",
       "editedAt": "Szerkesztve: {time}",
       "explainPassagePrompt": "Magyarázd el a(z) {citation} alábbi részletét:\n\n„{quote}”",
-      "guestAuthor": "Ön",
       "guestLimitReached": "Ez a lap legfeljebb {count, plural, one {# kiemelést vagy jegyzetet} other {# kiemelést és jegyzetet}} tud tárolni. Továbbiak mentéséhez hozzon létre fiókot.",
       "guestMigrationComplete": "A kiemelések és jegyzetek mentve.",
       "guestMigrationFailed": "Néhány kiemelést és jegyzetet nem sikerült menteni. Egy újabb próbálkozásig ezen a lapon maradnak.",
