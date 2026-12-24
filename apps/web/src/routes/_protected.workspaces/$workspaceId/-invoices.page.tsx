@@ -104,6 +104,11 @@ const InvoiceListPage = ({
   const t = useTranslations();
   const prefillAccess = usePermissionGrant(INVOICE_PREFILL_PERMISSION);
   const canCreateInvoice = prefillAccess.type === "granted";
+  const createDisabledReason = {
+    granted: undefined,
+    pending: t("common.loading"),
+    denied: t("errors.api.forbidden"),
+  }[prefillAccess.type];
   const documentType = routeApi.useSearch({
     select: (search) => search.documentType ?? null,
   });
@@ -158,7 +163,7 @@ const InvoiceListPage = ({
     >
       <Suspense fallback={<InvoicesTableSkeleton />}>
         <InvoicesList
-          canCreateInvoice={canCreateInvoice}
+          createDisabledReason={createDisabledReason}
           documentType={documentType}
           grant={grant}
           onClearFilter={() => changeDocumentType(null)}
@@ -222,13 +227,13 @@ type InvoiceListItem = Awaited<
 >["items"][number];
 
 const InvoicesList = ({
-  canCreateInvoice,
+  createDisabledReason,
   grant,
   onClearFilter,
   workspaceId,
   documentType,
 }: {
-  canCreateInvoice: boolean;
+  createDisabledReason: string | undefined;
   onClearFilter: () => void;
   grant: BillingReadGrant;
   workspaceId: string;
@@ -282,14 +287,16 @@ const InvoicesList = ({
     return (
       <CollectionEmpty
         elsewhere={null}
-        filters={{ active: documentType !== null, onClear: onClearFilter }}
+        filters={{
+          active: documentType !== null,
+          onClear: onClearFilter,
+          resultsAfterClear: "unknown",
+        }}
         layout="page"
         noRecords={
           <EmptyScreen
             description={t("billing.invoices.emptyDescription")}
-            disabledReason={
-              canCreateInvoice ? undefined : t("errors.api.forbidden")
-            }
+            disabledReason={createDisabledReason}
             icon={PlusIcon}
             label={t("billing.invoices.createInvoice")}
             onClick={() =>

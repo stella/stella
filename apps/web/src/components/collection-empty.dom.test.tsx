@@ -19,7 +19,9 @@ const { CollectionEmpty } = await import("./collection-empty");
 const { toSearchQuery } = await import("./collection-empty.logic");
 const { detached } = await import("@/lib/detached");
 const { EmptyScreen } = await import("./empty-screen");
-const { ContactsPreview } = await import("./empty-screen-scenes");
+const { AgendaPreview, ContactsPreview, InvoicesPreview } =
+  await import("./empty-screen-scenes");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 afterEach(cleanup);
@@ -190,6 +192,46 @@ test("an empty collection says what the page is for and offers one action", () =
   expect(
     view.queryByRole("button", { name: messages.common.clearSearch }),
   ).toBeNull();
+});
+
+const renderScene = (scene: ReactNode) =>
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        {scene}
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+
+test("ticking off the example's week keeps the keyboard on the next answer", () => {
+  const { container } = renderScene(<AgendaPreview />);
+  const presses: string[] = [];
+  const control = container.querySelector<HTMLElement>(
+    '[data-slot="checkbox"]',
+  );
+  control?.focus();
+  // Three tasks, then the way back to the first.
+  for (let press = 0; press < 4; press += 1) {
+    const { activeElement } = document;
+    const focused = activeElement instanceof HTMLElement ? activeElement : null;
+    presses.push(focused?.dataset["slot"] ?? "nowhere");
+    expect(focused?.closest("[inert]") ?? null).toBeNull();
+    fireEvent.click(focused ?? document.body);
+  }
+  expect(presses).toEqual(["checkbox", "checkbox", "checkbox", "button"]);
+  expect(document.activeElement === control).toBe(true);
+});
+
+test("an entry left off the example invoice is left out for a screen reader too", () => {
+  const { container } = renderScene(<InvoicesPreview />);
+  const left = () => container.querySelectorAll("[inert]").length;
+  expect(left()).toBe(1);
+  for (const entry of container.querySelectorAll("label")) {
+    if (entry.querySelector('[aria-checked="true"]') !== null) {
+      fireEvent.click(entry);
+    }
+  }
+  expect(left()).toBe(3);
 });
 
 test("an empty list row says the same things inside a list", () => {

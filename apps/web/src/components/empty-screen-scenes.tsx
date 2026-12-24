@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { useTranslations } from "use-intl";
 
@@ -135,6 +136,7 @@ const Swap = <Choice extends string>({
     {versions.map(({ content, id }) => (
       <span
         className="col-start-1 row-start-1 min-w-0"
+        data-slot="swap-version"
         inert={id !== chosen}
         key={id}
       >
@@ -519,6 +521,7 @@ export const InvoicesPreview = () => {
             {SAMPLE_ENTRIES.map(({ hours, id }, index) => (
               <span
                 className="transition-[translate] duration-300 ease-out motion-reduce:transition-none"
+                inert={!billed.includes(id)}
                 key={id}
                 style={{
                   translate: `0 ${
@@ -666,6 +669,17 @@ export const AgendaPreview = () => {
   const { dayOfMonth, weekday } = useSampleFormat();
   const [done, setDone] = useState<readonly TaskId[]>([]);
   const next = SAMPLE_TASKS.find(({ id }) => !done.includes(id));
+  const cardRef = useRef<HTMLDivElement>(null);
+  /** The control pressed goes out of reach with its answer, so the focus goes
+   *  on to the one that takes its place. */
+  const answer = (answered: readonly TaskId[]) => {
+    flushSync(() => setDone(answered));
+    cardRef.current
+      ?.querySelector<HTMLElement>(
+        '[data-slot="swap-version"]:not([inert]) :is(button, [role="checkbox"])',
+      )
+      ?.focus();
+  };
   return (
     <Stage answer={done.length} name="agenda">
       <div className="absolute inset-x-4 top-12 grid grid-cols-5 gap-2 sm:inset-x-12 sm:gap-3">
@@ -711,52 +725,50 @@ export const AgendaPreview = () => {
         })}
       </div>
       <SetupSurface className="absolute inset-x-6 bottom-10 mx-auto max-w-md">
-        <Swap
-          chosen={next?.id ?? "clear"}
-          versions={[
-            ...SAMPLE_TASKS.map(({ id, matter }) => ({
-              content: (
-                <span className="flex items-center gap-4 p-5">
-                  <Checkbox
-                    aria-label={t(`agenda.${id}`)}
-                    checked={done.includes(id)}
-                    disabled={next?.id !== id}
-                    onCheckedChange={() =>
-                      setDone((current) => [...current, id])
-                    }
-                  />
-                  <span className="flex min-w-0 flex-col">
-                    <PictureText className="text-xl font-light tracking-tight">
-                      {t(`agenda.${id}`)}
-                    </PictureText>
-                    <PictureText className="text-muted-foreground text-sm">
-                      {matter}
-                    </PictureText>
+        <div ref={cardRef}>
+          <Swap
+            chosen={next?.id ?? "clear"}
+            versions={[
+              ...SAMPLE_TASKS.map(({ id, matter }) => ({
+                content: (
+                  <span className="flex items-center gap-4 p-5">
+                    <Checkbox
+                      aria-label={t(`agenda.${id}`)}
+                      checked={done.includes(id)}
+                      onCheckedChange={() => answer([...done, id])}
+                    />
+                    <span className="flex min-w-0 flex-col">
+                      <PictureText className="text-xl font-light tracking-tight">
+                        {t(`agenda.${id}`)}
+                      </PictureText>
+                      <PictureText className="text-muted-foreground text-sm">
+                        {matter}
+                      </PictureText>
+                    </span>
                   </span>
-                </span>
-              ),
-              id,
-            })),
-            {
-              content: (
-                <span className="flex items-center justify-between gap-4 p-5">
-                  <span className="text-xl font-light tracking-tight">
-                    {t("agenda.clear")}
+                ),
+                id,
+              })),
+              {
+                content: (
+                  <span className="flex items-center justify-between gap-4 p-5">
+                    <span className="text-xl font-light tracking-tight">
+                      {t("agenda.clear")}
+                    </span>
+                    <Button
+                      onClick={() => answer([])}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      {words("guides.action.replay")}
+                    </Button>
                   </span>
-                  <Button
-                    onClick={() => setDone([])}
-                    size="sm"
-                    tabIndex={next === undefined ? undefined : -1}
-                    variant="ghost"
-                  >
-                    {words("guides.action.replay")}
-                  </Button>
-                </span>
-              ),
-              id: "clear" as const,
-            },
-          ]}
-        />
+                ),
+                id: "clear" as const,
+              },
+            ]}
+          />
+        </div>
       </SetupSurface>
     </Stage>
   );

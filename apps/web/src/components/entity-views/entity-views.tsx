@@ -707,6 +707,7 @@ const EntityViewContent = ({
         elsewhere={null}
         filters={{
           active: filtersActive,
+          resultsAfterClear: "unknown",
           onClear: () =>
             onLayoutChange(
               mergeLayout(view.layout, {

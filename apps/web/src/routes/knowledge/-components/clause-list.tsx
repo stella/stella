@@ -4,7 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { useDebouncedCallback } from "@stll/ui/effects";
 import { DownloadIcon, PlusIcon, UploadIcon } from "@stll/ui/icons";
 import { InputGroup, InputGroupInput } from "@stll/ui/input-group";
 import {
@@ -16,7 +15,8 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { CollectionEmpty } from "@/components/collection-empty";
-import { toSearchQuery } from "@/components/collection-empty.logic";
+import { collectionEmptyReason } from "@/components/collection-empty.logic";
+import type { SearchQuery } from "@/components/collection-empty.logic";
 import { EmptyScreen } from "@/components/empty-screen";
 import { ClausesPreview } from "@/components/empty-screen-scenes";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -76,8 +76,21 @@ type ClauseListProps = {
   onClauseSelect: (clause: ClauseItem) => void;
   onNewClause: () => void;
   onLoadMore: () => void;
-  onSearch: (q: string) => void;
+  search: ClauseSearch;
+  /** A further page is being read. */
   loading: boolean;
+  /** The rows are the previous search's or category's while the new one is
+   *  read, so the page keeps its place and the field its text. */
+  refreshing: boolean;
+};
+
+type ClauseSearch = {
+  /** The field's text as typed. */
+  typed: string;
+  /** The query the rows answer, a moment behind the typing. */
+  query: SearchQuery;
+  onType: (typed: string) => void;
+  onClear: () => void;
 };
 
 // ── Main Component ───────────────────────────────────
@@ -91,27 +104,25 @@ export const ClauseList = ({
   onClauseSelect,
   onNewClause,
   onLoadMore,
-  onSearch,
+  search,
   loading,
+  refreshing,
 }: ClauseListProps) => {
   const t = useTranslations();
   const canCreateClause = usePermissions({ clause: ["create"] });
-  const [searchInput, setSearchInput] = useState("");
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
   const categoryLabels = useClauseCategoryLabels();
   const categoryOps = useClauseCategoryOps();
 
-  const debouncedSearch = useDebouncedCallback(
-    (value: string) => onSearch(value),
-    300,
-  );
-
-  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchInput(e.target.value);
-    debouncedSearch(e.target.value);
-  };
+  const noClausesYet =
+    clauses.length === 0 &&
+    !refreshing &&
+    collectionEmptyReason(
+      { query: search.query },
+      { active: selectedCategoryId !== null },
+    ).kind === "no-records";
 
   const handleExport = async (format: "json" | "csv") =>
     await invokeAppOnlyWrite("clauses.export.read", async () => {
@@ -198,37 +209,43 @@ export const ClauseList = ({
         </>
       }
       filters={
-        <CategoryMobileFilterBar
-          canCreate={canCreateClause}
-          categories={categories}
-          labels={categoryLabels}
-          onCreateCategory={() => setCreateCategoryOpen(true)}
-          onSelect={onCategorySelect}
-          selectedId={selectedCategoryId}
-        />
+        noClausesYet ? null : (
+          <CategoryMobileFilterBar
+            canCreate={canCreateClause}
+            categories={categories}
+            labels={categoryLabels}
+            onCreateCategory={() => setCreateCategoryOpen(true)}
+            onSelect={onCategorySelect}
+            selectedId={selectedCategoryId}
+          />
+        )
       }
       search={
-        <InputGroup className="min-h-11 sm:min-h-0">
-          <InputGroupInput
-            aria-label={t("clauses.searchPlaceholder")}
-            className="max-sm:h-11 max-sm:leading-11"
-            onChange={handleSearchChange}
-            placeholder={t("clauses.searchPlaceholder")}
-            ref={searchFieldRef}
-            size="sm"
-            type="search"
-            value={searchInput}
-          />
-        </InputGroup>
+        noClausesYet ? null : (
+          <InputGroup className="min-h-11 sm:min-h-0">
+            <InputGroupInput
+              aria-label={t("clauses.searchPlaceholder")}
+              className="max-sm:h-11 max-sm:leading-11"
+              onChange={(event) => search.onType(event.target.value)}
+              placeholder={t("clauses.searchPlaceholder")}
+              ref={searchFieldRef}
+              size="sm"
+              type="search"
+              value={search.typed}
+            />
+          </InputGroup>
+        )
       }
       sidebar={
-        <ClauseCategorySidebar
-          categories={categories}
-          labels={categoryLabels}
-          onSelect={onCategorySelect}
-          ops={categoryOps}
-          selectedId={selectedCategoryId}
-        />
+        noClausesYet ? null : (
+          <ClauseCategorySidebar
+            categories={categories}
+            labels={categoryLabels}
+            onSelect={onCategorySelect}
+            ops={categoryOps}
+            selectedId={selectedCategoryId}
+          />
+        )
       }
     >
       <CategoryFormDialog
@@ -240,13 +257,18 @@ export const ClauseList = ({
 
       <ClauseImportDialog onOpenChange={setImportOpen} open={importOpen} />
 
-      <div className="flex-1 overflow-y-auto" data-slot="clause-list-body">
-        {clauses.length === 0 && !loading && (
+      <div
+        aria-busy={refreshing || undefined}
+        className="flex-1 overflow-y-auto"
+        data-slot="clause-list-body"
+      >
+        {clauses.length === 0 && !refreshing && (
           <CollectionEmpty
             elsewhere={null}
             filters={{
               active: selectedCategoryId !== null,
               onClear: () => onCategorySelect(null),
+              resultsAfterClear: "unknown",
             }}
             layout="page"
             noRecords={
@@ -257,6 +279,12 @@ export const ClauseList = ({
                   label={t("clauses.createClause")}
                   onClick={onNewClause}
                   preview={<ClausesPreview />}
+                  secondaryAction={
+                    <Button onClick={() => setImportOpen(true)} variant="ghost">
+                      <UploadIcon />
+                      {t("common.import")}
+                    </Button>
+                  }
                 />
               ) : (
                 t("clauses.noResults")
@@ -264,11 +292,8 @@ export const ClauseList = ({
             }
             search={{
               field: searchFieldRef,
-              onClear: () => {
-                setSearchInput("");
-                debouncedSearch("");
-              },
-              query: toSearchQuery(searchInput),
+              onClear: search.onClear,
+              query: search.query,
             }}
           />
         )}

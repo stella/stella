@@ -13,6 +13,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { EmptyScreen } from "@/components/empty-screen";
 import { TemplatesPreview } from "@/components/empty-screen-scenes";
+import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { isDocxFile } from "@/lib/consts";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -36,6 +37,7 @@ export const TemplateUpload = ({
   onDiscovered,
 }: TemplateUploadProps) => {
   const t = useTranslations();
+  const canCreate = usePermissions({ template: ["create"] });
   const [isDragOver, setIsDragOver] = useState(false);
 
   const discoverMutation = useMutation({
@@ -133,6 +135,26 @@ export const TemplateUpload = ({
   };
 
   const disabledReason = loading ? t("common.loading") : undefined;
+  if (!canCreate) {
+    return (
+      <CollectionEmpty
+        elsewhere={null}
+        filters={null}
+        layout="page"
+        noRecords={
+          <EmptyScreen
+            description={t("templates.emptyDescription")}
+            disabledReason={t("errors.api.forbidden")}
+            icon={PlusIcon}
+            label={t("templates.newTemplate")}
+            onClick={onCreateBlank}
+            preview={<TemplatesPreview />}
+          />
+        }
+        search={null}
+      />
+    );
+  }
   return (
     <div
       className="relative flex min-h-0 flex-1 flex-col"

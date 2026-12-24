@@ -386,6 +386,9 @@ const MattersContent = ({
                 status === WORKSPACE_STATUS.active ? (
                   <EmptyScreen
                     description={t("workspaces.emptyMatters.description")}
+                    disabledReason={
+                      canCreateMatter ? undefined : t("errors.api.forbidden")
+                    }
                     icon={PlusIcon}
                     label={t("workspaces.emptyMatters.title")}
                     onClick={(event) =>
