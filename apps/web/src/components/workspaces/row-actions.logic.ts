@@ -8,6 +8,7 @@ import {
   getCopyToMatterRootEntities,
 } from "@/components/workspaces/copy-to-matter-dialog.logic";
 import type { WorkspaceEntityColumnRender } from "@/components/workspaces/table/table-schema";
+import type { OcrExportFormat } from "@/lib/files/ocr-export";
 import type {
   FieldId,
   OcrExportStatus,
@@ -24,7 +25,6 @@ export type OcrSource = {
 };
 
 export type RowActionContext = "bulk" | "cell" | "row";
-export type OcrExportFormat = "searchable-pdf" | "text";
 
 /**
  * What right-clicking a table cell opens. A `row` column is the row's handle

@@ -244,6 +244,28 @@ export const fetchDeliveredFile = async (
   return await readDownloadBlob(response);
 };
 
+/**
+ * Fetch a stored file from the API route that serves it: the session asks for
+ * its storage link, and a request without the cookie reads the bytes.
+ */
+export const fetchStoredFileByLink = async (
+  routeUrl: string,
+): Promise<Result<Blob, unknown>> => {
+  const linkUrl = new URL(routeUrl);
+  linkUrl.searchParams.set("delivery", LINK_DELIVERY.link);
+  const answer = await fetchAuthenticatedDownload({ url: linkUrl.href });
+  if (Result.isError(answer)) {
+    return Result.err(answer.error);
+  }
+  const link = await Result.tryPromise(async () =>
+    v.parse(storageLinkSchema, JSON.parse(await answer.value.blob.text())),
+  );
+  if (Result.isError(link)) {
+    return Result.err(link.error);
+  }
+  return await fetchDeliveredFile(link.value.url);
+};
+
 type FetchAuthenticatedDownloadOptions = {
   jsonBody?: object;
   url: string;

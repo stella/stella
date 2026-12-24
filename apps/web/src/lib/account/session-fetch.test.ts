@@ -321,6 +321,34 @@ test("a visitor's request, and one without the cookie, keep their refusal", asyn
   expect(anonymous.sessionReads()).toBe(0);
 });
 
+test("a request with the session follows no redirect", async () => {
+  using api = Bun.serve({
+    port: 0,
+    fetch: ({ url }) =>
+      new URL(url).pathname === "/stored"
+        ? new Response(null, {
+            status: 302,
+            headers: { Location: "/elsewhere" },
+          })
+        : new Response("elsewhere"),
+  });
+  for (const member of [null, ADA]) {
+    setPageMember(member);
+    for (const send of [sessionFetch, sessionChangeFetch]) {
+      const [answer] = await Promise.allSettled([
+        send(new URL("/stored", api.url), {
+          redirect: "follow",
+          timeout: TIMEOUT,
+        }),
+      ]);
+      expect(answer).toMatchObject({
+        status: "rejected",
+        reason: { code: "UnexpectedRedirect" },
+      });
+    }
+  }
+});
+
 test("a refusal the server did not mark is left alone", async () => {
   setPageMember(ADA);
   let requests = 0;
