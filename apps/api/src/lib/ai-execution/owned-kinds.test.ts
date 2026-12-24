@@ -14,6 +14,12 @@ OWNED_COMPLETION_KINDS satisfies readonly ActionKind[];
 
 const SOURCE_ROOT = path.resolve(import.meta.dir, "../..");
 const OWNER_IMPORT = "@/api/lib/ai-execution/customer-completion";
+/** Decides where an action runs, for the owner and for callers that ask first. */
+const PLACE_IMPORT = "@/api/lib/ai-execution/action-place";
+const goesThroughOwner = (source: string) =>
+  [OWNER_IMPORT, PLACE_IMPORT].some((specifier) =>
+    source.includes(`"${specifier}"`),
+  );
 const MODEL_HELPER_CALL =
   /\b(?:generateTanStackTextForTask|generateTanStackObjectForTask|streamTanStackTextForTask|streamTanStackObjectForTask)\(/u;
 /**
@@ -26,11 +32,13 @@ const CLOUD_HANDOFF =
 /** Refuse on the cloud alone, before the owner could ask the computer. */
 const CLOUD_CHECKS =
   /\b(?:requireTanStackAIAvailableForTask|orgAIConfigStatusError|isModelSelectionAvailableForTask)\b/u;
-/**
- * Goes through the owner for a member's own runs and stays in the cloud for
- * automated ones, which alone it refuses this way.
- */
-const ALSO_CLOUD_ONLY = "lib/flows/flow-executor.ts";
+/** Serve cloud-only work as well, and refuse only that this way. */
+const ALSO_CLOUD_ONLY = [
+  // Every handler's admission: an owned kind takes the owner's own check.
+  "lib/api-handlers.ts",
+  // Automated flows, which act for no member.
+  "lib/flows/flow-executor.ts",
+];
 const ACTION_KIND_DECLARATION = /actionKind:\s*"([a-z0-9./-]+)"/gu;
 
 /**
@@ -133,15 +141,15 @@ describe("which action kinds go through the customer completion owner", () => {
     const offending = productionFiles()
       .filter(
         ({ source, kinds }) =>
-          source.includes(OWNER_IMPORT) ||
+          goesThroughOwner(source) ||
           [...kinds].some((kind) => owned.has(kind)),
       )
       .filter(({ source }) => CLOUD_CHECKS.test(source))
       .map(({ file }) => file);
-    expect(offending).toEqual([ALSO_CLOUD_ONLY]);
+    expect(offending.toSorted()).toEqual(ALSO_CLOUD_ONLY);
   });
 
-  test("a file that goes through the owner admits only owned kinds", () => {
+  test("a file that generates through the owner admits only owned kinds", () => {
     const owned = new Set<string>(OWNED_COMPLETION_KINDS);
     const unlisted = declaringFiles()
       .filter(({ source }) => source.includes(OWNER_IMPORT))

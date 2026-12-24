@@ -261,6 +261,30 @@ const textOptions = (
     task: "short-text",
   });
 
+const schema = v.strictObject({ title: v.string() });
+const objectOptions = () =>
+  asTestRaw<Parameters<typeof generateCustomerObject<typeof schema>>[0]>({
+    ...textOptions(),
+    outputSchema: schema,
+  });
+
+const noModel = {
+  type: "no_model",
+  refusal: new HandlerError({
+    status: 403,
+    code: AI_FAILURE_CODES.role_not_configured,
+    message: "No cloud model",
+  }),
+} as const;
+
+/** Lets everything the timers released run on. */
+const released = async () => {
+  for (let turn = 0; turn < 20; turn += 1) {
+    // db-await-in-loop: yields to microtasks; there is no database here
+    await Promise.resolve();
+  }
+};
+
 describe("a customer completion on the member's computer", () => {
   test("answers with the run's final text and records where it ran", async () => {
     const { deps, cloudCalls } = fakeDeps({
@@ -322,8 +346,11 @@ describe("a customer completion on the member's computer", () => {
   });
 
   /** A computer that reports a cancelled run's end only after some reads. */
-  const endingLate = (reads: number) => {
-    const fake = fakeDeps({ answers: [{ type: "silent" }] });
+  const endingLate = (
+    reads: number,
+    cloud?: Parameters<typeof fakeDeps>[0]["cloud"],
+  ) => {
+    const fake = fakeDeps({ cloud, answers: [{ type: "silent" }] });
     const { cancelRun, readRun } = fake.deps.control;
     let left = 0;
     fake.deps.control.cancelRun = async (input) => {
@@ -354,6 +381,157 @@ describe("a customer completion on the member's computer", () => {
     expect(leftWhenAsked).toEqual([0]);
   });
 
+  describe.each([
+    { behind: "a cloud model behind it", cloud: { type: "usable" } as const },
+    { behind: "no cloud model", cloud: noModel },
+  ])(
+    "an answer that arrives while the run is stopped, with $behind",
+    ({ cloud }) => {
+      const LATE = {
+        text: "Drafted the lease (2 h).",
+        object: '{"title":"Lease"}',
+      };
+      /** A computer that ends its first run by itself as the cancel arrives. */
+      const finishingLate = (
+        answer: Parameters<typeof fakeDeps>[0]["answers"][number],
+      ) => {
+        const fake = fakeDeps({ cloud, answers: [answer] });
+        const { control } = fake.deps;
+        const { readRun } = control;
+        let stopping = false;
+        control.cancelRun = async () => {
+          stopping = true;
+          return await Promise.resolve(
+            Result.ok({ type: "run_ended", state: "finished" }),
+          );
+        };
+        control.readRun = async (input) => {
+          const read = await readRun(input);
+          return read.isOk() && read.value !== null && !stopping
+            ? Result.ok({ ...read.value, state: "running", outcome: null })
+            : read;
+        };
+        const session = createCompletionSession();
+        return { ...fake, session, deps: { ...fake.deps, session } };
+      };
+
+      test("is the action's one answer, recorded once on the computer", async () => {
+        const fake = finishingLate({ type: "text", text: LATE.text });
+        const result = await generateCustomerText(textOptions(), fake.deps);
+        expect(result.text).toBe(LATE.text);
+        expect(fake.started).toHaveLength(1);
+        expect(fake.cloudCalls).toEqual([]);
+        expect(fake.session.executions()).toEqual([
+          {
+            target: "desktop",
+            actionKind: "time-entries.polish-narrative",
+            harness: "claude-code",
+            model: "claude-code-default",
+            desktopId: "desk-1",
+            runId: "run-1",
+          },
+        ]);
+      });
+
+      test("a structured one too", async () => {
+        const fake = finishingLate({ type: "text", text: LATE.object });
+        const result = await generateCustomerObject(objectOptions(), fake.deps);
+        expect(result.object).toEqual({ title: "Lease" });
+        expect(fake.cloudCalls).toEqual([]);
+        expect(fake.session.executions()).toHaveLength(1);
+        expect(fake.session.ranOn()).toEqual({
+          target: "desktop",
+          harness: "claude-code",
+        });
+      });
+
+      test("a limit reached meanwhile keeps its own reason", async () => {
+        const resetsAt = "2026-01-02T03:04:05Z";
+        const fake = finishingLate({
+          type: "finished",
+          outcome: "limit_reached",
+          resetsAt,
+        });
+        const pending = generateCustomerText(textOptions(), fake.deps);
+        if (cloud.type === "usable") {
+          expect((await pending).execution).toMatchObject({
+            target: "cloud",
+            fallbackReason: "harness_limited",
+          });
+          return;
+        }
+        expect(await rejectionOf(pending)).toMatchObject({
+          reason: { type: "limited", resetsAt },
+        });
+      });
+
+      test("is dropped when the action itself was cancelled", async () => {
+        const fake = finishingLate({ type: "text", text: LATE.text });
+        const abort = new AbortController();
+        fake.deps.runBell = {
+          ring: () => undefined,
+          listen: () => ({
+            wait: async () => {
+              abort.abort();
+              await Promise.resolve();
+            },
+            close: () => undefined,
+          }),
+        };
+        expect(
+          await rejectionOf(
+            generateCustomerText(textOptions(abort.signal), fake.deps),
+          ),
+        ).toBeInstanceOf(CompletionCancelledError);
+        expect(fake.cloudCalls).toEqual([]);
+        expect(fake.session.executions()).toEqual([]);
+      });
+    },
+  );
+
+  test.each(["while the run is awaited", "while the run is stopped"] as const)(
+    "a store that hangs %s holds a cancelled action no longer than its stop",
+    async (when) => {
+      using _timers = useFakeTimers();
+      const fake = fakeDeps({ cloud: noModel, answers: [{ type: "silent" }] });
+      const { control } = fake.deps;
+      const { readRun } = control;
+      const abort = new AbortController();
+      const hanging = deferred<undefined>();
+      const never = deferred<never>();
+      control.readRun = async (input) => {
+        const awaited = when === "while the run is awaited";
+        if (awaited || abort.signal.aborted) {
+          hanging.resolve(undefined);
+          return await never.promise;
+        }
+        return await readRun(input);
+      };
+      fake.deps.runBell = {
+        ring: () => undefined,
+        listen: () => ({
+          wait: async () => {
+            abort.abort();
+            await Promise.resolve();
+          },
+          close: () => undefined,
+        }),
+      };
+      const pending = rejectionOf(
+        generateCustomerText(
+          { ...textOptions(abort.signal), deadlineMs: 40_000 },
+          fake.deps,
+        ),
+      );
+      await hanging.promise;
+      abort.abort();
+      await released();
+      // The stop's own bound, far from the 40 s the caller gave.
+      jest.advanceTimersByTime(1000);
+      expect(await pending).toBeInstanceOf(CompletionCancelledError);
+    },
+  );
+
   test("a cancel still on its way at the deadline is waited for before the cloud", async () => {
     using _timers = useFakeTimers();
     const fake = fakeDeps({ answers: [{ type: "silent" }] });
@@ -376,10 +554,7 @@ describe("a customer completion on the member's computer", () => {
     await asked.promise;
     // Past the run's own deadline, within what the cancel may take.
     jest.advanceTimersByTime(200);
-    for (let turn = 0; turn < 20; turn += 1) {
-      // db-await-in-loop: lets whatever the timers released run on
-      await Promise.resolve();
-    }
+    await released();
     stored.resolve(undefined);
     await pending;
     expect(steps).toEqual(["cancelled", "cloud"]);
@@ -402,6 +577,23 @@ describe("a customer completion on the member's computer", () => {
       await generateCustomerText({ ...textOptions(), deadlineMs }, fake.deps);
       expect(fake.clock()).toBe(answerMs + stopMs);
       expect(given).toBe(deadlineMs - answerMs - stopMs);
+    },
+  );
+
+  test.each([
+    [200, 25],
+    [4000, 500],
+    [60_000, 1000],
+  ])(
+    "without a cloud model it holds a %d ms action up by %d ms at most",
+    async (deadlineMs, stopMs) => {
+      const fake = endingLate(Infinity, noModel);
+      expect(
+        await rejectionOf(
+          generateCustomerText({ ...textOptions(), deadlineMs }, fake.deps),
+        ),
+      ).toMatchObject({ reason: { type: "timed_out" } });
+      expect(fake.clock()).toBe(deadlineMs + stopMs);
     },
   );
 
@@ -520,14 +712,7 @@ describe("a customer completion on the member's computer", () => {
 });
 
 describe("with no usable cloud model", () => {
-  const cloud = {
-    type: "no_model",
-    refusal: new HandlerError({
-      status: 403,
-      code: AI_FAILURE_CODES.role_not_configured,
-      message: "No cloud model",
-    }),
-  } as const;
+  const cloud = noModel;
 
   /** What the action ends with, once nothing on the computer answered it. */
   const refusalOf = async (
@@ -699,13 +884,6 @@ describe("with no usable cloud model", () => {
 });
 
 describe("a structured customer completion", () => {
-  const schema = v.strictObject({ title: v.string() });
-  const objectOptions = () =>
-    asTestRaw<Parameters<typeof generateCustomerObject<typeof schema>>[0]>({
-      ...textOptions(),
-      outputSchema: schema,
-    });
-
   test("passes the schema to the computer and repairs one invalid answer there", async () => {
     const { deps, started, cloudCalls } = fakeDeps({
       answers: [
