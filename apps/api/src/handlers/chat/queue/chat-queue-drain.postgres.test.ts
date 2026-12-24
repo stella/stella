@@ -28,11 +28,13 @@ import {
   type DesktopRunnerLinkedFolder,
 } from "@stll/api-contract/desktop-runner";
 import { assertProperty } from "@stll/property-testing";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { readComputerAwayThreadsOfSender, rootDb } from "@/api/db/root";
 import {
+  chatMessages,
   chatQueueHolds,
   chatThreads,
   chatThreadShares,
@@ -40,6 +42,7 @@ import {
   organizationSettings,
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
 } from "@/api/db/schema";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import type { QueuedChatSend } from "@/api/handlers/chat/chat-schema";
 import {
   type LocalRunRoute,
@@ -55,6 +58,7 @@ import { status } from "@/api/http/status";
 import { recordAccountProfessionalUse } from "@/api/lib/auth/professional-use";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { answerChatQueueDoorbell } from "@/api/lib/chat/chat-queue-doorbell";
 import { storedChatRunTarget } from "@/api/lib/chat/run-target";
 import {
   lockChatThreadForTurnOnTx,
@@ -62,6 +66,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import {
   holdChatQueueOnTx,
+  releaseChatQueueOnTx,
   removeQueuedChatMessageOnTx,
   takeQueuedChatMessageOnTx,
 } from "@/api/lib/db/chat-queue-gate";
@@ -78,6 +83,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -299,11 +305,13 @@ const realDrainer = (now: () => Date) => {
     requestFolderDiff: async () => await Promise.resolve(null),
   });
   const sent: SafeId<"chatMessage">[] = [];
+  const sentSenders: SafeId<"user">[] = [];
   let routeCalls = 0;
   const dependencies: ChatQueueDrainDependencies = {
     send: asTestRaw<ChatQueueDrainDependencies["send"]>(
       async (context: {
         body: { threadId: SafeId<"chatThread"> };
+        user: { id: SafeId<"user"> };
         session: {
           serverStartedTurn?: {
             type: "queue";
@@ -336,6 +344,7 @@ const realDrainer = (now: () => Date) => {
           return status(409, { code: CHAT_QUEUE_ERROR_CODE.notDue });
         }
         sent.push(queued.queuedMessageId);
+        sentSenders.push(context.user.id);
         return new Response(null);
       },
     ),
@@ -349,6 +358,7 @@ const realDrainer = (now: () => Date) => {
     drainer: createChatQueueDrainer(dependencies),
     routeCalls: () => routeCalls,
     sent,
+    sentSenders,
   };
 };
 
@@ -540,7 +550,7 @@ if (!databaseUrl || !enabled) {
           now: currentNow,
         });
         await releaseRunnerSession(db, runner);
-        await drainer.sweep();
+        await drainer.sweepComputerAway();
         expect(await holdOf(fixture.threadId)).toBe(
           CHAT_QUEUE_HOLD_REASON.computerAway,
         );
@@ -582,7 +592,16 @@ if (!databaseUrl || !enabled) {
           harnesses: [READY_CODEX],
           now: new Date(currentNow.getTime() - 75_000),
         });
-        await drainer.sweep();
+        const readTuple = async () =>
+          executedRows(
+            await db.execute(
+              sql`SELECT ctid::text AS ctid, created_at FROM chat_queue_holds WHERE thread_id = ${fixture.threadId}`,
+            ),
+          ).at(0);
+        const before = await readTuple();
+        await drainer.sweepComputerAway();
+        const after = await readTuple();
+        expect(after).toEqual(before);
         expect(sent).toHaveLength(0);
         expect(await holdOf(fixture.threadId)).toBe(
           CHAT_QUEUE_HOLD_REASON.computerAway,
@@ -630,7 +649,7 @@ if (!databaseUrl || !enabled) {
           CODEX,
         );
         const currentNow = await dbTime();
-        const { drainer, sent } = realDrainer(() => currentNow);
+        const { drainer, sent, sentSenders } = realDrainer(() => currentNow);
         // Owner's head holds the queue as computer-away (hold.user_id = owner).
         await drainer.drain(fixture.threadId);
         expect(await holdOf(fixture.threadId)).toBe(
@@ -662,6 +681,7 @@ if (!databaseUrl || !enabled) {
         expect(waiting).toEqual([fixture.threadId]);
         await drainer.drain(fixture.threadId);
         expect(sent).toHaveLength(1);
+        expect(sentSenders).toEqual([coworkerId]);
         expect(await holdOf(fixture.threadId)).toBeUndefined();
       } finally {
         await fixture.cleanUp();
@@ -669,10 +689,148 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("runTarget with runMode agent runs on stella without a computer", async () => {
+    test("owner head cancelled between readDueChatQueueHead and thread lock sends nothing as owner and rings for co-worker", async () => {
+      const fixture = await seedThread(CHAT_CLOUD_RUN_TARGET);
+      const coworkerId = mintAuthProviderId<"user">();
+      const rung: SafeId<"chatThread">[] = [];
+      const stopBell = answerChatQueueDoorbell((threadId) => {
+        rung.push(threadId);
+      });
+      try {
+        await db.insert(user).values({
+          id: coworkerId,
+          name: "Coworker member",
+          email: `${coworkerId}@example.test`,
+          emailVerified: true,
+        });
+        const accepted = await recordAccountProfessionalUse({
+          userId: coworkerId,
+          source: PROFESSIONAL_USE_ACCEPTANCE_SOURCE.interactive,
+        });
+        expect(accepted.isOk()).toBe(true);
+        await db.insert(member).values({
+          id: mintAuthProviderIdValue(),
+          organizationId: fixture.organizationId,
+          userId: coworkerId,
+          role: "member",
+          createdAt: new Date(clock.now()),
+        });
+        await db.insert(chatThreadShares).values({
+          id: createSafeId<"chatThreadShare">(),
+          organizationId: fixture.organizationId,
+          threadId: fixture.threadId,
+          targetKind: "member",
+          userId: coworkerId,
+          role: "cowork",
+          invitedByUserId: fixture.userId,
+        });
+
+        const firstId = await enqueue(fixture, CHAT_CLOUD_RUN_TARGET);
+        const coworkerMessageId = await enqueue(
+          { threadId: fixture.threadId, userId: coworkerId },
+          CHAT_CLOUD_RUN_TARGET,
+        );
+        const currentNow = await dbTime();
+        const { drainer, sent, sentSenders } = realDrainer(() => currentNow);
+
+        // Hold the thread lock while drain reads the owner's head and resolves
+        // the owner, then cancel the owner's head before releasing the lock.
+        let drainPromise: Promise<void> | undefined;
+        await withAggregateTransaction(db, async (tx) => {
+          expect(
+            await lockChatThreadForTurnOnTx({
+              threadId: fixture.threadId,
+              tx,
+            }),
+          ).toBe(true);
+          drainPromise = drainer.drain(fixture.threadId);
+          // Wait until the drain is blocked on the thread lock (after
+          // readDueChatQueueHead and resolveServerStartedMember succeeded).
+          await waitForExternalState({
+            description: "the drain waits on the thread lock",
+            read: async () =>
+              (await countHeldLockWaiters(
+                async (text) => await tx.execute(sql.raw(text)),
+                { locktypes: ["transactionid", "tuple"] },
+              )) > 0,
+          });
+          await removeQueuedChatMessageOnTx({
+            id: firstId,
+            revision: 0,
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+        await drainPromise;
+        expect(sent).toHaveLength(0);
+        expect(sentSenders).toHaveLength(0);
+        expect(rung).toContain(fixture.threadId);
+
+        // Re-draining after the ring sends the co-worker's message as the co-worker.
+        await drainer.drain(fixture.threadId);
+        expect(sent).toEqual([coworkerMessageId]);
+        expect(sentSenders).toEqual([coworkerId]);
+      } finally {
+        stopBell();
+        await fixture.cleanUp();
+        await db.delete(user).where(eq(user.id, coworkerId));
+      }
+    });
+
+    test("pausing a computer-away queue replaces the hold so reconnect sends nothing until resumed", async () => {
       const fixture = await seedThread(CODEX);
       try {
-        await enqueue(fixture, CODEX, undefined, CHAT_RUN_MODE.agent);
+        await enqueue(fixture, undefined);
+        const currentNow = await dbTime();
+        const { drainer, sent } = realDrainer(() => currentNow);
+        await drainer.drain(fixture.threadId);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
+        await withAggregateTransaction(db, async (tx) => {
+          await holdChatQueueOnTx({
+            hold: { reason: CHAT_QUEUE_HOLD_REASON.member },
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.member,
+        );
+
+        await connectRunner({
+          ...fixture,
+          harnesses: [READY_CODEX],
+          now: currentNow,
+        });
+        await drainer.drain(fixture.threadId);
+        await drainer.sweepComputerAway();
+        expect(sent).toHaveLength(0);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.member,
+        );
+
+        await withAggregateTransaction(db, async (tx) => {
+          await releaseChatQueueOnTx({ threadId: fixture.threadId, tx });
+        });
+        await drainer.drain(fixture.threadId);
+        expect(sent).toHaveLength(1);
+        expect(await holdOf(fixture.threadId)).toBeUndefined();
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("named local runTarget with runMode agent stays local and waits, while runMode agent with no runTarget runs on stella", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const namedLocalId = await enqueue(
+          fixture,
+          CODEX,
+          undefined,
+          CHAT_RUN_MODE.agent,
+        );
         await withAggregateTransaction(
           db,
           async (tx) =>
@@ -684,7 +842,32 @@ if (!databaseUrl || !enabled) {
         );
         const currentNow = await dbTime();
         const { drainer, sent } = realDrainer(() => currentNow);
-        await drainer.sweep();
+        await drainer.sweepComputerAway();
+        expect(sent).toHaveLength(0);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
+        // Cancel the named-local message and queue one with no runTarget and runMode agent.
+        await withAggregateTransaction(db, async (tx) => {
+          await removeQueuedChatMessageOnTx({
+            id: namedLocalId,
+            revision: 0,
+            threadId: fixture.threadId,
+            tx,
+          });
+        });
+        await enqueue(fixture, undefined, undefined, CHAT_RUN_MODE.agent);
+        await withAggregateTransaction(
+          db,
+          async (tx) =>
+            await holdChatQueueOnTx({
+              hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+              threadId: fixture.threadId,
+              tx,
+            }),
+        );
+        await drainer.sweepComputerAway();
         expect(sent).toHaveLength(1);
         expect(await holdOf(fixture.threadId)).toBeUndefined();
       } finally {
@@ -710,7 +893,7 @@ if (!databaseUrl || !enabled) {
         );
         const currentNow = await dbTime();
         const { drainer, sent } = realDrainer(() => currentNow);
-        await drainer.sweep();
+        await drainer.sweepComputerAway();
         expect(sent).toHaveLength(1);
         expect(await holdOf(fixture.threadId)).toBeUndefined();
       } finally {
@@ -736,9 +919,9 @@ if (!databaseUrl || !enabled) {
             ),
           ).at(0);
         const before = await readTuple();
-        await drainer.sweep();
-        await drainer.sweep();
-        await drainer.sweep();
+        await drainer.sweepComputerAway();
+        await drainer.sweepComputerAway();
+        await drainer.sweepComputerAway();
         const after = await readTuple();
         expect(after).toEqual(before);
         expect(sent).toHaveLength(0);
@@ -784,9 +967,9 @@ if (!databaseUrl || !enabled) {
         const { drainer, sent } = realDrainer(() => currentNow);
 
         // First sweep visits the first 25 (still offline); second reaches #26.
-        await drainer.sweep();
+        await drainer.sweepComputerAway();
         expect(sent).toHaveLength(0);
-        await drainer.sweep();
+        await drainer.sweepComputerAway();
         expect(sent).toHaveLength(1);
         expect(await holdOf(last.threadId)).toBeUndefined();
       } finally {
@@ -837,7 +1020,7 @@ if (!databaseUrl || !enabled) {
           now: currentNow,
         });
         await drainer.drain(fixture.threadId);
-        await drainer.sweep();
+        await drainer.sweepComputerAway();
         expect(sent).toHaveLength(0);
         expect(await holdOf(fixture.threadId)).toBe(
           CHAT_QUEUE_HOLD_REASON.computerAway,
@@ -881,7 +1064,7 @@ if (!databaseUrl || !enabled) {
           CHAT_QUEUE_HOLD_REASON.computerAway,
         );
         expect(sent).toHaveLength(0);
-        await drainer.sweep();
+        await drainer.sweepComputerAway();
         expect(sent).toHaveLength(0);
 
         await connectRunner({
@@ -893,7 +1076,7 @@ if (!databaseUrl || !enabled) {
           ],
           now: currentNow,
         });
-        await drainer.sweep();
+        await drainer.sweepComputerAway();
         expect(sent).toHaveLength(1);
         expect(await holdOf(fixture.threadId)).toBeUndefined();
       } finally {
@@ -935,19 +1118,48 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("turn-failed holds are never released by drain or sweep", async () => {
+    test("turn-failed holds are never released by drain, sweep, or member pause", async () => {
       const fixture = await seedThread(CODEX);
       try {
         await enqueue(fixture, undefined);
+        const userMessageId = createSafeId<"chatMessage">();
+        const assistantMessageId = createSafeId<"chatMessage">();
+        await db.insert(chatMessages).values([
+          {
+            content: toPersistedChatMessageContentV3({
+              data: [{ content: "user", type: "text" }],
+            }),
+            id: userMessageId,
+            role: "user",
+            threadId: fixture.threadId,
+            userId: fixture.userId,
+            workspaceId: null,
+          },
+          {
+            content: toPersistedChatMessageContentV3({
+              data: [{ content: "assistant", type: "text" }],
+            }),
+            id: assistantMessageId,
+            role: "assistant",
+            threadId: fixture.threadId,
+            userId: fixture.userId,
+            workspaceId: null,
+          },
+        ]);
         const turnId = createSafeId<"chatTurn">();
         await db.insert(chatTurns).values({
           id: turnId,
-          leaseExpiresAt: sql`now() + interval '1 minute'`,
           organizationId: fixture.organizationId,
           userId: fixture.userId,
-          userMessageId: createSafeId<"chatMessage">(),
+          userMessageId,
+          assistantMessageId,
           threadId: fixture.threadId,
           status: "failed",
+          leaseExpiresAt: null,
+          executionId: null,
+          failureCode: "internal",
+          failureRetryable: true,
+          settledAt: sql`now()`,
           workspaceId: null,
         });
         await withAggregateTransaction(
@@ -959,6 +1171,19 @@ if (!databaseUrl || !enabled) {
               tx,
             }),
         );
+        // Member pause does not replace a non-computer-away hold.
+        await withAggregateTransaction(
+          db,
+          async (tx) =>
+            await holdChatQueueOnTx({
+              hold: { reason: CHAT_QUEUE_HOLD_REASON.member },
+              threadId: fixture.threadId,
+              tx,
+            }),
+        );
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.turnFailed,
+        );
         const currentNow = await dbTime(2000);
         const { drainer, sent } = realDrainer(() => currentNow);
         await connectRunner({
@@ -967,7 +1192,7 @@ if (!databaseUrl || !enabled) {
           now: currentNow,
         });
         await drainer.drain(fixture.threadId);
-        await drainer.sweep();
+        await drainer.sweepComputerAway();
         expect(sent).toHaveLength(0);
         expect(await holdOf(fixture.threadId)).toBe(
           CHAT_QUEUE_HOLD_REASON.turnFailed,

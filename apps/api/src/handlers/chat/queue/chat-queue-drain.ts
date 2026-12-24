@@ -28,6 +28,7 @@ import { createResponseSet } from "@/api/http/context";
 import { status, unwrapStatus } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
+import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import { chatRunTargetOf, turnRunTarget } from "@/api/lib/chat/run-target";
 import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member";
@@ -47,6 +48,12 @@ const SWEEP_BATCH_SIZE = 25;
 const SWEEP_CONCURRENCY = 2;
 /** How often every API task looks for a queue whose ring was lost. */
 export const CHAT_QUEUE_SWEEP_INTERVAL_MS = 15_000;
+/**
+ * How often every API task checks `computer-away` queues. A runner's harness
+ * report rings its waiting threads immediately; this slower sweep only catches
+ * a lost event or a thread that became cloud-eligible without one.
+ */
+export const CHAT_QUEUE_COMPUTER_AWAY_SWEEP_INTERVAL_MS = 60_000;
 
 /** A step of sending a queued message failed; the sweep tries it again. */
 const queuedSendFailed = failureSink({
@@ -76,7 +83,7 @@ export type ChatQueueDrainDependencies = {
 /** What one attempt to send a thread's next queued message did. */
 export type ChatQueueSendOutcome =
   | { type: "started" }
-  | { type: "not-due" }
+  | { type: "not-due"; ringAgain?: true }
   | { type: "held"; reason: string }
   | { type: "retry-later" };
 
@@ -188,13 +195,88 @@ const holdDueChatQueue = async ({
   return { type: "held", reason: write.reason };
 };
 
+type ResolvedSender = Extract<
+  Awaited<ReturnType<typeof resolveServerStartedMember>>,
+  { status: "ok" }
+>["value"] & { type: "ready" };
+
 /**
- * Send the thread's next queued message as the member who queued it, once:
- * the server's only way to start a chat turn without a request. Nothing is
- * stored before the send's own acceptance takes the message from the queue,
- * so a sender that loses a race or dies leaves the message queued; a refusal
- * before acceptance holds the queue with its reason, except one that may
- * pass on its own (admission, an outage), which the sweep retries.
+ * Lock the thread under the resolved sender's own connection and verify that
+ * the head is still the exact message and sender we resolved for. If the head
+ * was cancelled or reordered since `readDueChatQueueHead`, returns
+ * `head-changed` without exposing the sender so nothing can be sent as the
+ * previous owner.
+ */
+const readVerifiedHeadForSender = async ({
+  forMessageId,
+  forUserId,
+  sender,
+  threadId,
+}: {
+  forMessageId: SafeId<"chatMessage">;
+  forUserId: SafeId<"user">;
+  sender: ResolvedSender;
+  threadId: SafeId<"chatThread">;
+}) => {
+  const gate = await sender.caller.safeDb(async (tx) => {
+    if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
+      return { type: "thread-unavailable" } as const;
+    }
+    const read = await readDrainableChatQueueHeadOnTx({ threadId, tx });
+    if (read.type === "not-due") {
+      return read;
+    }
+    if (read.head.id !== forMessageId || read.head.userId !== forUserId) {
+      return { type: "head-changed" } as const;
+    }
+    const thread = await tx.query.chatThreads.findFirst({
+      where: { id: { eq: threadId } },
+      columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
+    });
+    if (thread === undefined) {
+      return panic("The thread locked in this transaction has no row");
+    }
+    return {
+      ...read,
+      threadRunTarget: chatRunTargetOf(thread),
+    };
+  });
+  if (gate.isErr()) {
+    observeFailure(gate.error, {
+      sink: queuedSendFailed,
+      ctx: { feature: "chat.queue", step: "gate", threadId },
+    });
+    return { type: "retry-later" } as const;
+  }
+  switch (gate.value.type) {
+    case "thread-unavailable":
+    case "not-due":
+    case "head-changed":
+      return gate.value;
+    case "due":
+    case "computer-away":
+      return {
+        type: "ready" as const,
+        caller: sender.caller,
+        request: sender.request,
+        head: gate.value.head,
+        heldComputerAway: gate.value.type === "computer-away",
+        threadRunTarget: gate.value.threadRunTarget,
+      };
+    default:
+      gate.value satisfies never;
+      return panic("Unhandled chat queue gate outcome");
+  }
+};
+
+/**
+ * Send the thread's next queued message as the member who queued it, once.
+ * For an unheld queue nothing is stored before the send's own acceptance takes
+ * the message; for a `computer-away` hold whose route no longer waits, the
+ * drain clears that hold under the thread lock right before calling send. A
+ * sender that loses a race or dies leaves the message queued; a refusal before
+ * acceptance holds the queue with its reason, except one that may pass on its
+ * own (admission, an outage), which the sweep retries.
  */
 const sendNextQueuedChatMessage = async ({
   dependencies,
@@ -236,46 +318,30 @@ const sendNextQueuedChatMessage = async ({
   if (member.value.type === "unavailable") {
     return await holdUnavailable();
   }
-  const { caller, request } = member.value;
-  // The member's own connection reads the head: a thread no longer theirs,
-  // or a matter they lost, shows them nothing to send.
-  const gate = await caller.safeDb(async (tx) => {
-    if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
-      return { type: "thread-unavailable" } as const;
-    }
-    const read = await readDrainableChatQueueHeadOnTx({ threadId, tx });
-    if (read.type === "not-due") {
-      return read;
-    }
-    const thread = await tx.query.chatThreads.findFirst({
-      where: { id: { eq: threadId } },
-      columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
-    });
-    if (thread === undefined) {
-      return panic("The thread locked in this transaction has no row");
-    }
-    return {
-      ...read,
-      threadRunTarget: chatRunTargetOf(thread),
-    };
+  const verified = await readVerifiedHeadForSender({
+    forMessageId: due.id,
+    forUserId: due.userId,
+    sender: member.value,
+    threadId,
   });
-  if (gate.isErr()) {
-    observeFailure(gate.error, {
-      sink: queuedSendFailed,
-      ctx: { feature: "chat.queue", step: "gate", threadId },
-    });
-    return { type: "retry-later" };
+  switch (verified.type) {
+    case "retry-later":
+      return { type: "retry-later" };
+    case "thread-unavailable":
+      // The member can no longer see the thread (a matter they lost): hold
+      // it rather than proving them again on every sweep.
+      return await holdUnavailable();
+    case "not-due":
+      return { type: "not-due" };
+    case "head-changed":
+      return { type: "not-due", ringAgain: true };
+    case "ready":
+      break;
+    default:
+      verified satisfies never;
+      return panic("Unhandled verified head outcome");
   }
-  if (gate.value.type === "thread-unavailable") {
-    // The member can no longer see the thread (a matter they lost): hold
-    // it rather than proving them again on every sweep.
-    return await holdUnavailable();
-  }
-  if (gate.value.type === "not-due") {
-    return { type: "not-due" };
-  }
-  const { head, threadRunTarget } = gate.value;
-  const heldComputerAway = gate.value.type === "computer-away";
+  const { caller, head, heldComputerAway, request, threadRunTarget } = verified;
   const send = parseQueuedChatSend(head.request);
   // A message queued without a target (the phone's, one queued before sends
   // named theirs) runs where the thread runs now: it waits for the thread's
@@ -431,24 +497,15 @@ export const createChatQueueDrainer = (
         sink: queuedSendFailed,
         ctx: { feature: "chat.queue", step: "drain", threadId },
       });
-    }
-  };
-  const sweep = async (): Promise<void> => {
-    if (dependencies.signal.aborted) {
       return;
     }
-    const threads = await sweepThreadsWithDueChatQueue(SWEEP_BATCH_SIZE);
-    const computerAway = await sweepComputerAwayThreads({
-      afterThreadId: afterComputerAwayThreadId,
-      limit: SWEEP_BATCH_SIZE,
-    });
-    afterComputerAwayThreadId =
-      computerAway.length < SWEEP_BATCH_SIZE
-        ? null
-        : (computerAway.at(-1) ?? null);
-    const dueThreads = [...new Set([...threads, ...computerAway])];
+    if (sent.value.type === "not-due" && sent.value.ringAgain === true) {
+      ringChatQueue(threadId);
+    }
+  };
+  const drainBatch = async (threads: SafeId<"chatThread">[]): Promise<void> => {
     await mapWithConcurrency({
-      items: dueThreads,
+      items: threads,
       limit: SWEEP_CONCURRENCY,
       operation: async (threadId) => {
         await drain(threadId);
@@ -456,5 +513,27 @@ export const createChatQueueDrainer = (
       },
     });
   };
-  return { drain, sweep };
+  const sweep = async (): Promise<void> => {
+    if (dependencies.signal.aborted) {
+      return;
+    }
+    const threads = await sweepThreadsWithDueChatQueue(SWEEP_BATCH_SIZE);
+    await drainBatch(threads);
+  };
+  const sweepComputerAway = async (): Promise<void> => {
+    if (dependencies.signal.aborted) {
+      return;
+    }
+    // Ask for one extra row so an exact multiple of SWEEP_BATCH_SIZE resets
+    // the cursor immediately instead of spending a later empty round.
+    const rows = await sweepComputerAwayThreads({
+      afterThreadId: afterComputerAwayThreadId,
+      limit: SWEEP_BATCH_SIZE + 1,
+    });
+    const hasMore = rows.length > SWEEP_BATCH_SIZE;
+    const batch = hasMore ? rows.slice(0, SWEEP_BATCH_SIZE) : rows;
+    afterComputerAwayThreadId = hasMore ? (batch.at(-1) ?? null) : null;
+    await drainBatch(batch);
+  };
+  return { drain, sweep, sweepComputerAway };
 };

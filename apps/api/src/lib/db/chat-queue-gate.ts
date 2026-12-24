@@ -172,9 +172,9 @@ export type ChatQueueHoldWrite =
     };
 
 /**
- * Hold the thread's queue, only while it has queued messages. A hold already
- * there stands until it is released: a member's pause is never replaced by
- * a reason the server finds later, and any hold keeps the queue alike.
+ * Hold the thread's queue, only while it has queued messages. A member's pause
+ * replaces a `computer-away` hold so the queue does not send when the computer
+ * comes back; every other existing hold stands until released.
  */
 export const holdChatQueueOnTx = async ({
   hold,
@@ -215,6 +215,17 @@ export const holdChatQueueOnTx = async ({
   // the owner when a connection with no member writes it.
   // The table is named in the text so the conflict target reads as this
   // table's key, not a chat turn's (scripts/check-online-index-dependencies.ts).
+  const onConflict =
+    hold.reason === CHAT_QUEUE_HOLD_REASON.member
+      ? sql`ON CONFLICT (thread_id) DO UPDATE SET
+          user_id = EXCLUDED.user_id,
+          reason = EXCLUDED.reason,
+          turn_id = EXCLUDED.turn_id,
+          queued_message_id = EXCLUDED.queued_message_id,
+          refusal_code = EXCLUDED.refusal_code,
+          created_at = now()
+        WHERE chat_queue_holds.reason = ${CHAT_QUEUE_HOLD_REASON.computerAway}`
+      : sql`ON CONFLICT (thread_id) DO NOTHING`;
   // audit: skip — a hold records why queued messages wait; the turn or refusal that caused it is recorded where it happened
   await tx.execute(sql`
     INSERT INTO chat_queue_holds (
@@ -233,7 +244,7 @@ export const holdChatQueueOnTx = async ({
       AND EXISTS (
         SELECT 1 FROM ${chatQueuedMessages} q WHERE q.thread_id = ${threadId}
       )
-    ON CONFLICT (thread_id) DO NOTHING
+    ${onConflict}
   `);
 };
 
@@ -314,6 +325,7 @@ export const admitMemberMessageOnTx = async ({
 type QueuedChatHead = {
   id: SafeId<"chatMessage">;
   revision: number;
+  userId: SafeId<"user">;
   /** The stored send; `parseQueuedChatSend` reads it. */
   request: unknown;
 };
@@ -344,6 +356,7 @@ export const readChatQueueGateOnTx = async ({
       .select({
         id: chatQueuedMessages.id,
         revision: chatQueuedMessages.revision,
+        userId: chatQueuedMessages.userId,
         request: chatQueuedMessages.request,
       })
       .from(chatQueuedMessages)
@@ -492,6 +505,7 @@ export const readDrainableChatQueueHeadOnTx = async ({
       .select({
         id: chatQueuedMessages.id,
         revision: chatQueuedMessages.revision,
+        userId: chatQueuedMessages.userId,
         request: chatQueuedMessages.request,
       })
       .from(chatQueuedMessages)

@@ -41,8 +41,8 @@ import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
  * account, organization and device key it acts for.
  */
 
-const COMPUTER_READY_RELEASE_SINK = failureSink({
-  event: "chat.queue.computer_ready_release_failed",
+const COMPUTER_READY_RING_SINK = failureSink({
+  event: "chat.queue.computer_ready_ring_failed",
   expected: [],
 });
 
@@ -104,7 +104,7 @@ export const startDesktopRunnerGateway = async () => {
     announceComputerReady: (owner) => {
       // A computer of the member reported about its harnesses: ring each
       // thread held as computer-away whose head belongs to this member so the
-      // drain decides whether it can go now. If this read fails, the 15 s
+      // drain decides whether it can go now. If this read fails, the 60 s
       // sweep tries the same threads.
       detached(async () => {
         const threads = await Result.tryPromise(
@@ -116,7 +116,7 @@ export const startDesktopRunnerGateway = async () => {
         );
         if (Result.isError(threads)) {
           observeFailure(threads.error, {
-            sink: COMPUTER_READY_RELEASE_SINK,
+            sink: COMPUTER_READY_RING_SINK,
             ctx: {
               feature: "chat.queue",
               organizationId: owner.organizationId,
