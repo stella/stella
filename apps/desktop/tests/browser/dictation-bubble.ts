@@ -12,9 +12,11 @@ export const bubbleFaults = async (page: Page) =>
     }
     const text = document.createRange();
     text.selectNodeContents(status);
-    const lines = new Set(
-      Array.from(text.getClientRects(), ({ bottom }) => Math.round(bottom)),
-    ).size;
+    // The boxes are those of the words and of the elements around them, which
+    // are a little taller; the lowest is one line of words.
+    const line = Math.min(
+      ...Array.from(text.getClientRects(), ({ height }) => height),
+    );
     const words = text.getBoundingClientRect();
     const box = bubble.getBoundingClientRect();
     const style = getComputedStyle(bubble);
@@ -35,7 +37,7 @@ export const bubbleFaults = async (page: Page) =>
       "the words run into the waves":
         Math.min(words.right, waves.right) - Math.max(words.left, waves.left) >
         1,
-      "the words take more than one line": lines > 1,
+      "the words take more than one line": words.height > line * 1.5,
     };
     return Object.entries(faults).flatMap(([fault, found]) =>
       found ? [fault] : [],

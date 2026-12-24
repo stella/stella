@@ -30,8 +30,14 @@ const dialogStrings = (language: string) =>
     ),
   );
 
-/** Opens the dialog that asks whether to take a document over. `commit`: a
- *  typeface that never comes keeps the page loading. */
+/** What Rust puts in the address of a small dialog. */
+const dialogHash = (language: string) =>
+  new URLSearchParams({
+    lang: language,
+    strings: JSON.stringify(dialogStrings(language)),
+  }).toString();
+
+/** Opens the dialog that asks whether to take a document over. */
 const openTakeoverDialog = async (page: Page, language: string) => {
   await installTauriIpc(page, {
     windowLabel: "takeover-dialog",
@@ -39,11 +45,7 @@ const openTakeoverDialog = async (page: Page, language: string) => {
     arg: null,
     handlers: () => ({ fit_static_dialog: () => null }),
   });
-  const params = new URLSearchParams({
-    lang: language,
-    strings: JSON.stringify(dialogStrings(language)),
-  });
-  await page.goto(`/takeover-dialog.html#${params}`, { waitUntil: "commit" });
+  await page.goto(`/takeover-dialog.html#${dialogHash(language)}`);
   await expect
     .poll(async () => (await textFrames(page)).firstText)
     .toContain(messageIn(language, "dialog.takeoverSubtitle"));
@@ -69,6 +71,24 @@ const SAMPLES = {
 // Every window is one of these pages, so each has the faces for every
 // language, under the policy the app ships.
 for (const file of PAGES) {
+  // The web view shows nothing of a page that is still loading.
+  test(`${file} loads and draws while its typefaces are stalled`, async ({
+    page,
+  }) => {
+    await withholdTypefaces(page, "stalled");
+    await watchTextFrames(page);
+    await installTauriIpc(page, {
+      windowLabel: "typeface",
+      unhandled: "resolveUndefined",
+      arg: null,
+      handlers: () => ({}),
+    });
+    await page.goto(`/${file}#${dialogHash("cs")}`);
+    await expect
+      .poll(async () => (await textFrames(page)).firstText)
+      .not.toBe("");
+  });
+
   test(`${file} draws its text in the typefaces the app ships`, async ({
     page,
   }) => {
@@ -79,7 +99,7 @@ for (const file of PAGES) {
       arg: null,
       handlers: () => ({}),
     });
-    await page.goto(`/${file}`);
+    await page.goto(`/${file}#${dialogHash("en")}`);
     await page.evaluate((samples) => {
       for (const [script, text] of Object.entries(samples)) {
         const line = document.createElement("p");

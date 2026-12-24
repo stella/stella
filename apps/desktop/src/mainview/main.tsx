@@ -113,48 +113,10 @@ const isReactRoot = (value: unknown): value is ReactRoot =>
  *  language when no window has stored it yet. */
 const LANGUAGE_WAIT_MS = 1000;
 
-/** Waits until the web view has said that the page is loaded, which is when the
- *  native side shows a window. WebKit counts a typeface asked for before then
- *  as part of the page, and asks for one by itself, even for an empty page: a
- *  file that is never answered would keep the window hidden. So the page hears
- *  of the typefaces only after this. */
-const pageLoaded = async () => {
-  if (document.readyState !== "complete") {
-    await new Promise<void>((resolve) => {
-      window.addEventListener(
-        "load",
-        () => {
-          resolve();
-        },
-        { once: true },
-      );
-    });
-  }
-  // WebKit says so once the event is over, so before the next task. A message
-  // is one that comes at once in a hidden page too, where timers come late.
-  const { port1, port2 } = new MessageChannel();
-  await new Promise<void>((resolve) => {
-    port1.addEventListener(
-      "message",
-      () => {
-        resolve();
-      },
-      { once: true },
-    );
-    port1.start();
-    port2.postMessage(null);
-  });
-  port1.close();
-};
-
 /** A language's catalogue, once the typefaces are there for its letters. */
 const loadTexts = async (language: SupportedLanguage) => {
   const messages = await loadMessages(language);
-  await pageLoaded();
-  await loadTypefaces(
-    JSON.stringify(messages),
-    async () => await import("@stll/brand/fonts.css"),
-  ).catch((error: unknown) => {
+  await loadTypefaces(JSON.stringify(messages)).catch((error: unknown) => {
     reportTypeface(telemetryWindow, error);
   });
   return messages;
