@@ -231,7 +231,7 @@ const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { ActionCapabilitiesProvider } =
   await import("@/lib/organization/feature-access/capability-actions");
 const { resolveActionCapabilities } =

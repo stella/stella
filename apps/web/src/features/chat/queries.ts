@@ -73,11 +73,6 @@ import type {
   GroupedChatThreadsPage,
 } from "./grouped-threads-query";
 
-export {
-  groupedChatThreadsOptions,
-  type GroupedChatThreads,
-} from "./grouped-threads-query";
-
 type SerializedChatMessage =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200]["messages"][number];
 

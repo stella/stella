@@ -3,7 +3,7 @@ import { isRedirect } from "@tanstack/react-router";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { rootKeys } from "@/lib/auth-queries";
+import { rootKeys } from "@/lib/auth-query-options";
 import { getOauthHashFragment } from "@/lib/oauth-provider";
 import {
   afterOnboardingNavigation,
@@ -194,7 +194,9 @@ describe("return path through sign-in, on the app's routes", () => {
     expect(onboarding.search).toEqual({ redirectTo: DESTINATION });
     expect(
       afterOnboardingNavigation(redirectToOf(onboarding.search)),
-    ).toMatchObject({ href: DESTINATION });
+    ).toMatchObject({
+      href: DESTINATION,
+    });
 
     // Reloading onboarding once the organization exists goes there as well.
     account.organizationId = "org_1";

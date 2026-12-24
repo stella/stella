@@ -15,7 +15,7 @@ const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { useDeleteExpense } =
   await import("@/lib/workspaces/mutations/expenses");
 const { ExpenseRow } = await import("./expense-row");

@@ -19,7 +19,8 @@ import {
   writeBrowserPresentationPrefs,
 } from "@/lib/account/presentation-prefs/provider";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { fetchSession, sessionOptions } from "@/lib/auth-queries";
+import { fetchSession } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { ensureRouteQueryData } from "@/lib/react-query";

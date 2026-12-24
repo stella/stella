@@ -74,9 +74,11 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { activeMemberOptions, refreshAuthQueries, roleOptions, sessionOptions } =
+const { activeMemberOptions, refreshAuthQueries, roleOptions } =
   await import("@/lib/auth-queries");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { clientKeyedState } = await import("@/lib/account/query-client-state");
 const { isAuthFlowPathname } = await import("@/lib/redirect");
 const {

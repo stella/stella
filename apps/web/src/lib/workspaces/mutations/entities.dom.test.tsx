@@ -61,7 +61,7 @@ const { PdfBreadcrumb } =
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { toSafeId } = await import("@/lib/safe-id");
-const { rootKeys } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { propertiesKeys } = await import("@/lib/workspaces/queries/properties");
 const { fileMetadataOptions } = await import("@/lib/files/file-metadata-query");
 const { fileOptions, textFileOptions } = await import("@/lib/files/queries");
@@ -137,7 +137,10 @@ const mount = async (Component: () => ReactNode) => {
   };
   client.setQueryData(
     fileOptions({ workspaceId: "matter", fieldId: "field-A" }).queryKey,
-    { ...downloadedA, buffer: new ArrayBuffer(0) },
+    {
+      ...downloadedA,
+      buffer: new ArrayBuffer(0),
+    },
   );
   client.setQueryData(
     fileOptions({
@@ -149,7 +152,10 @@ const mount = async (Component: () => ReactNode) => {
   );
   client.setQueryData(
     textFileOptions({ workspaceId: "matter", fieldId: "field-A" }).queryKey,
-    { ...downloadedA, text: "# A" },
+    {
+      ...downloadedA,
+      text: "# A",
+    },
   );
   const root = createRootRoute({
     component: () => (

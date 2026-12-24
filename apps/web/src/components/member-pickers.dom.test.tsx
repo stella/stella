@@ -74,7 +74,8 @@ const { BillingCodesDialog } =
 const { RateManagementDialog } =
   await import("@/components/billing/rate-management-dialog");
 const { toSafeId } = await import("@/lib/safe-id");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { DeletionTaskReassignments } =
@@ -345,7 +346,9 @@ describe("member pickers save the chosen member", () => {
 
     expect(
       await sent("POST", new RegExp(`/workspaces/${WORKSPACE}$`, "u")),
-    ).toEqual({ leadUserId: DVORAK.id });
+    ).toEqual({
+      leadUserId: DVORAK.id,
+    });
   });
 
   test("a lead whose account is gone is still named", async () => {
@@ -502,7 +505,9 @@ describe("member pickers save the chosen member", () => {
 
     expect(
       await sent("POST", new RegExp(`/contacts/${CONTACT}$`, "u")),
-    ).toEqual({ responsibleAttorneyId: DVORAK.id });
+    ).toEqual({
+      responsibleAttorneyId: DVORAK.id,
+    });
   });
 
   test("rate entry holder", async () => {
@@ -594,7 +599,10 @@ describe("member pickers save the chosen member", () => {
 
     expect(
       await sent("PUT", new RegExp(`/rate-cards/${RATE_TABLE}/entries$`, "u")),
-    ).toMatchObject({ userId: DVORAK.id, currency: "CZK" });
+    ).toMatchObject({
+      userId: DVORAK.id,
+      currency: "CZK",
+    });
     // A client card names only team codes, never a matter's.
     expect(readPaths.some((path) => path.endsWith("/firm-billing-codes"))).toBe(
       true,

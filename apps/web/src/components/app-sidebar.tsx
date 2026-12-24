@@ -136,10 +136,8 @@ import { isTaskStatus } from "@/components/workspaces/tasks/task-detail-constant
 import { activeChatRunsOptions } from "@/features/chat/active-runs";
 import { matterRunsByWorkspace } from "@/features/chat/active-runs.logic";
 import type { MatterRuns } from "@/features/chat/active-runs.logic";
-import {
-  groupedChatThreadsOptions,
-  mergeGroupedChatThreadPages,
-} from "@/features/chat/queries";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
+import { mergeGroupedChatThreadPages } from "@/features/chat/queries";
 import {
   GUIDE_DRAWER_STATES,
   useGuideDrawerStore,
