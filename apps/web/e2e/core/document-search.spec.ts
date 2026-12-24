@@ -7,7 +7,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { apiPost, apiUploadDocx } from "../helpers/api";
 import { readEntity } from "../helpers/docx";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
-import { searchTitles } from "../helpers/global-search";
+import { openGlobalSearch, searchTitles } from "../helpers/global-search";
 import { dropNativeFiles } from "../helpers/native-file-drop";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
@@ -33,9 +33,7 @@ const findWord = async (request: APIRequestContext) =>
   await searchTitles(request, RARE_WORD);
 
 const openSearch = async (page: Page) => {
-  await page.keyboard.press("ControlOrMeta+k");
-  const input = page.getByRole("combobox", { exact: true, name: "Search…" });
-  await expect(input).toBeVisible(ready);
+  const input = await openGlobalSearch(page);
   await input.fill(RARE_WORD);
   return page.getByRole("dialog").filter({ has: input });
 };

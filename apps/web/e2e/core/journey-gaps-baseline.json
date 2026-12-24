@@ -53,6 +53,7 @@
   "screen:/auth/professional-use": "access",
   "screen:/auth/reauth": "access",
   "screen:/auth/two-factor": "access",
+  "screen:/chat": "chat",
   "screen:/chat/$threadId": "chat",
   "screen:/chat/history": "chat",
   "screen:/chat/new": "chat",

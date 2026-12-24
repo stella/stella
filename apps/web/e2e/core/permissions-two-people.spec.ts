@@ -6,8 +6,9 @@ import { apiGet, apiPost } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
 import { openGlobalSearch } from "../helpers/global-search";
 import { test } from "../helpers/own-organization-test";
-import { expectUnknown, nameAccount, openBrowserOf } from "../helpers/people";
+import { expectUnknown, openBrowserOf } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
+import { nameSignedInUser } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
@@ -35,7 +36,7 @@ test(
   async ({ browser, browserErrors, colleague: member, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const documentReady = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
-    await nameAccount(member.api, COLLEAGUE);
+    await nameSignedInUser(member.api, COLLEAGUE);
     // A matter without a client starts as assigned only.
     const hidden = await createTestWorkspace(request, "Kestrel acquisition");
     const shared = await createTestWorkspace(request, "Kestrel lease", {

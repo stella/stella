@@ -14,12 +14,11 @@ import { test } from "../helpers/own-organization-test";
 import {
   apiAnswer,
   expectUnknown,
-  nameAccount,
   openBrowserOf,
   postAuth,
 } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
-import { signInWithEmailOtp } from "../helpers/sign-in";
+import { nameSignedInUser, signInWithEmailOtp } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace } from "../helpers/workspace";
@@ -44,8 +43,8 @@ test(
   }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const { user: owner } = await readOrganizationSession(request);
-    await nameAccount(request, OWNER);
-    await nameAccount(member.api, COLLEAGUE);
+    await nameSignedInUser(request, OWNER);
+    await nameSignedInUser(member.api, COLLEAGUE);
     const matter = await createTestWorkspace(request, "Heron handover", {
       memberUserIds: [member.userId],
     });

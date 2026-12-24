@@ -24,12 +24,6 @@ export const postAuth = async (
     timeout: API_REQUEST_TIMEOUT_MS,
   });
 
-/** Gives a new account the name its colleagues see. */
-export const nameAccount = async (api: APIRequestContext, name: string) => {
-  const updated = await postAuth(api, "update-user", { name });
-  expect(updated.ok(), await updated.text()).toBe(true);
-};
-
 type OpenBrowserOfOptions = {
   /** `null` for somebody who has not signed in yet. */
   api: APIRequestContext | null;
@@ -129,6 +123,8 @@ export const expectUnknown = async <Ids extends Record<string, string>>({
     const answer = await apiAnswer(api, call);
     const control = await apiAnswer(api, missingCall);
     expect(answer.status, label).toBeGreaterThanOrEqual(400);
+    // A failing server refuses nothing.
+    expect(answer.status, label).toBeLessThan(500);
     expect(answer.status, label).toBe(control.status);
     expect(withoutIds(answer.body, hidden), label).toBe(
       withoutIds(control.body, missing),
