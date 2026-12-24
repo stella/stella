@@ -1,6 +1,6 @@
 import { useShallow } from "zustand/shallow";
 
-import { inspectorTabMatterId } from "@/components/inspector/inspector-tabs-slice";
+import { inspectorTabMatterIds } from "@/components/inspector/inspector-tabs-slice";
 import {
   closeInspectorTabsForMatters,
   useInspectorTabsStore,
@@ -10,13 +10,7 @@ import { useMatterAccess } from "@/lib/workspaces/use-matter-access";
 
 /** Closes the tabs, and their saved copies, of matters closed to the member. */
 export const useCloseEndedMatterTabs = (scope: InspectorBroadcastScope) => {
-  const workspaceIds = useInspectorTabsStore(
-    useShallow(({ tabs }) => [
-      ...new Set(
-        tabs.map(inspectorTabMatterId).filter((matterId) => matterId !== null),
-      ),
-    ]),
-  );
+  const workspaceIds = useInspectorTabsStore(useShallow(inspectorTabMatterIds));
   useMatterAccess({
     caller: scope,
     workspaceIds,

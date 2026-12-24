@@ -1575,7 +1575,7 @@ type ClosableTabsState = Pick<
 >;
 
 /** The matter a tab shows something of; `null` for a tab outside matters. */
-export const inspectorTabMatterId = (tab: InspectorTab): string | null => {
+const inspectorTabMatterId = (tab: InspectorTab): string | null => {
   switch (tab.type) {
     case "pdf":
     case "task":
@@ -1591,6 +1591,19 @@ export const inspectorTabMatterId = (tab: InspectorTab): string | null => {
       return panic("Unhandled inspector tab");
     }
   }
+};
+
+/** The matters the tabs show something of, a closed tab on offer included. */
+export const inspectorTabMatterIds = ({
+  reviveSuggestion,
+  tabs,
+}: Pick<InspectorTabsState, "reviveSuggestion" | "tabs">): string[] => {
+  const kept = reviveSuggestion === null ? tabs : [...tabs, reviveSuggestion];
+  return [
+    ...new Set(
+      kept.map(inspectorTabMatterId).filter((matterId) => matterId !== null),
+    ),
+  ];
 };
 
 export const closeTabsForDeletedEntities = (
