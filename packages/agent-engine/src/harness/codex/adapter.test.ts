@@ -65,6 +65,7 @@ import {
   FAKE_STELLA_SERVER,
   FAKE_STELLA_STEPS,
 } from "../../../scripts/fake-stella-turn";
+import { createHeldDeadlines } from "../../../scripts/held-deadlines";
 import {
   codexEnvironment,
   codexOnPath as codex,
@@ -142,7 +143,6 @@ const harnessFor = (
   scenario: FakeScenario,
   capacityRetry = FAST_CAPACITY_RETRY,
   environment: Readonly<Record<string, string>> = {},
-  requestTimeoutMs = 10_000,
 ) => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-codex-adapter-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -151,6 +151,7 @@ const harnessFor = (
   const logPath = path.join(root, "fake.log");
   mkdirSync(codexHome);
   mkdirSync(workspaceDir);
+  const deadlines = createHeldDeadlines();
   const adapter = createCodexHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_SERVER, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
@@ -163,7 +164,8 @@ const harnessFor = (
     },
     clientVersion: "0.0.1",
     gracePeriodMs: 1000,
-    requestTimeoutMs,
+    requestTimeoutMs: 10_000,
+    scheduleRequestTimeout: deadlines.schedule,
     capacityRetry,
     onBackgroundError: (error) => {
       backgroundErrors.push(error);
@@ -182,6 +184,13 @@ const harnessFor = (
       const entry: { received?: ReceivedMessage } = JSON.parse(line);
       return entry.received === undefined ? [] : [entry.received];
     });
+  /** See `createHeldDeadlines`. */
+  const missDeadline = async (request: string, launch: number) =>
+    await deadlines.miss(
+      request,
+      launch,
+      () => received().filter(({ method }) => method === request).length,
+    );
   const startup = () => {
     const first: {
       startup: {
@@ -206,6 +215,7 @@ const harnessFor = (
     workspaceDir,
     logPath,
     received,
+    missDeadline,
     startup,
     launches,
   };
@@ -350,11 +360,16 @@ describe("Codex adapter over a stdio app-server", () => {
   );
 
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
-    for (const scenario of ["slow_first_start", "slow_first_thread"] as const) {
-      const harness = harnessFor(scenario, FAST_CAPACITY_RETRY, {}, 2000);
-      const started = await harness.adapter.startTurn(
+    for (const { scenario, unanswered } of [
+      { scenario: "slow_first_start", unanswered: "initialize" },
+      { scenario: "slow_first_thread", unanswered: "thread/start" },
+    ] as const) {
+      const harness = harnessFor(scenario);
+      const starting = harness.adapter.startTurn(
         turnInput(harness.workspaceDir),
       );
+      await harness.missDeadline(unanswered, 1);
+      const started = await starting;
       if (Result.isError(started)) {
         throw started.error;
       }

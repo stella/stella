@@ -107,6 +107,7 @@ const ALWAYS_ANSWERED: ReadonlySet<string> = new Set([
   "thread/backgroundTerminals/list",
   "thread/backgroundTerminals/clean",
   "account/rateLimits/read",
+  "skills/list",
 ]);
 
 /** Unix seconds well after any test runs. */
@@ -1134,7 +1135,7 @@ export const FAKE_SCENARIOS = {
    */
   slow_first_start: [{ sleep: 60_000 }],
   /** A first launch that never opens the thread; later ones run `text`. */
-  slow_first_thread: [...handshake(), { sleep: 60_000 }],
+  slow_first_thread: handshake(),
   /** Never answers and outlives SIGTERM; says when it is ready to. */
   unresponsive: [
     { ignoreTerm: true },

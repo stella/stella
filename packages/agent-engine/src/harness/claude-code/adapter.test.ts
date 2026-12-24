@@ -25,7 +25,6 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
-import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import {
   FAKE_APPROVAL_REASON,
@@ -55,6 +54,7 @@ import {
   FAKE_STELLA_ANSWER,
   FAKE_STELLA_SERVER,
 } from "../../../scripts/fake-stella-turn";
+import { createHeldDeadlines } from "../../../scripts/held-deadlines";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import { createCodexHarnessAdapter } from "../codex/adapter";
@@ -146,8 +146,7 @@ const harnessFor = (
   const logPath = path.join(root, "fake.log");
   mkdirSync(claudeConfigDir);
   mkdirSync(workspaceDir);
-  /** The deadlines of requests in flight, which pass when the test says so. */
-  const deadlines = new Set<() => void>();
+  const deadlines = createHeldDeadlines();
   const adapter = createClaudeCodeHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_CLI, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
@@ -160,12 +159,7 @@ const harnessFor = (
     },
     gracePeriodMs: 1000,
     requestTimeoutMs: 10_000,
-    scheduleRequestTimeout: (pass) => {
-      deadlines.add(pass);
-      return () => {
-        deadlines.delete(pass);
-      };
-    },
+    scheduleRequestTimeout: deadlines.schedule,
     onBackgroundError: (error) => {
       backgroundErrors.push(error);
     },
@@ -189,19 +183,13 @@ const harnessFor = (
         message.type === "control_request" &&
         message.request?.subtype === subtype,
     );
-  /**
-   * Lets the deadline pass once the CLI's launch number `launch` has read a
-   * `subtype` request it leaves unanswered.
-   */
-  const missDeadline = async (subtype: string, launch: number) => {
-    await waitForExternalState({
-      description: `launch ${String(launch)} reads ${subtype}`,
-      read: () => controlRequests(subtype).length === launch,
-    });
-    for (const pass of deadlines) {
-      pass();
-    }
-  };
+  /** See `createHeldDeadlines`. */
+  const missDeadline = async (subtype: string, launch: number) =>
+    await deadlines.miss(
+      subtype,
+      launch,
+      () => controlRequests(subtype).length,
+    );
   /** The client's answers to the fake CLI's control requests. */
   const answers = () =>
     received().flatMap((message) =>
