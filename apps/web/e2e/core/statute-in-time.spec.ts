@@ -111,7 +111,7 @@ test(
     await page.getByRole("button", { name: /^Jan 1, 2026\s*–/u }).click(ready);
     await page.getByRole("button", { name: /^Jan 1, 2021\s*–/u }).click(ready);
 
-    await expect(page).toHaveURL(
+    await expect(page, "the menu opens the chosen version").toHaveURL(
       new RegExp(`/law/cze/statutes/${ACT_SLUG}/v/${HISTORICAL_VERSION}`, "u"),
       ready,
     );
