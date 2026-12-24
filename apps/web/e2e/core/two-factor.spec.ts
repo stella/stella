@@ -188,7 +188,10 @@ test(
       await expect(page.getByText("Device signed out").first()).toBeVisible(
         ready,
       );
-      await expect(actions).toHaveCount(0, ready);
+      await expect(
+        actions,
+        "the signed-out device leaves the list",
+      ).toHaveCount(0, ready);
       const deviceIds = (devices: typeof before) =>
         devices.map(({ id }) => id).toSorted();
       expect(deviceIds(await readDevices())).toEqual(
