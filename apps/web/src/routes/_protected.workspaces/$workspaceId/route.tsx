@@ -45,6 +45,7 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { workflowOptions } from "@/lib/workspaces/queries/workspace";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
+import { useMatterPage } from "@/lib/workspaces/use-matter-access";
 import {
   type CurrentWorkspaceDocument,
   getCurrentWorkspaceDocument,
@@ -194,6 +195,7 @@ function RouteComponent() {
     select: (params) => params.workspaceId,
   });
   const { data: workspace } = useSuspenseQuery(workspaceOptions(workspaceId));
+  useMatterPage(workspaceId);
   if (matterRouteView(workspace.status) === "archived-read-only") {
     return <ArchivedMatterView workspaceId={workspaceId} />;
   }

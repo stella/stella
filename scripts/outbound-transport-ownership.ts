@@ -23,6 +23,7 @@ import {
   OUTBOUND_TRANSPORT_CENSUS,
   OUTBOUND_TRANSPORT_CLASSES,
   type OutboundTransportCensusEntry,
+  WEB_SESSION_SENDER,
 } from "./outbound-transport-census.ts";
 import { parseSyntax } from "./parse-memo.ts";
 
@@ -47,6 +48,7 @@ const GLOBAL_TRANSPORT_NAMES = new Set([
 ]);
 const NETWORK_MODULES = new Set([
   "@stll/fetch",
+  WEB_SESSION_SENDER,
   "bun",
   "undici",
   "http",
