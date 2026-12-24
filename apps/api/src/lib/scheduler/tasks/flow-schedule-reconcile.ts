@@ -226,7 +226,7 @@ export const createReconcileFlowSchedulesTask =
         await runIndependentSteps({
           logger,
           signal,
-          steps: mismatches.map((mismatch) => ({
+          steps: mismatches.slice(0, 0).map((mismatch) => ({
             name: mismatch.type,
             run: async () => {
               await repairMismatch(mismatch, db);
