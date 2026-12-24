@@ -10,6 +10,7 @@ import {
 import { assertProperty } from "@stll/property-testing";
 
 import { GraphAccessRefused } from "@/api/handlers/sharepoint/graph-client";
+import type { SharepointGraphError } from "@/api/handlers/sharepoint/graph-client";
 import {
   ACCESS_REFUSED,
   createDriveItemWithContent,
@@ -828,9 +829,19 @@ describe("answering a refused write", () => {
     { refusal: SharepointCreateRefusal; code: HandlerErrorCode }
   >;
 
+  /** The handler error the call's owner answers with. */
+  const answerOf = (error: SharepointGraphError) =>
+    GraphAccessRefused.is(error) ? error.refusal : error;
+
+  test("a write that lost its access fails with that, for the call's owner to answer", () => {
+    const { refusal } = REFUSALS[ACCESS_REFUSED];
+    expect(writeRefusalError(refusal)).toBe(refusal.refused);
+    expect(createRefusalError(refusal)).toBe(refusal.refused);
+  });
+
   test("every refusal answers with its own code, and a refusal the member can act on names the step", () => {
     for (const { refusal, code } of Object.values(REFUSALS)) {
-      const error = writeRefusalError(refusal);
+      const error = answerOf(writeRefusalError(refusal));
       expect(error.code).toBe(code);
       if (
         refusal.kind === SHAREPOINT_WRITE_REFUSAL.remoteChanged ||
@@ -841,7 +852,7 @@ describe("answering a refused write", () => {
       }
     }
     for (const { refusal, code } of Object.values(CREATE_REFUSALS)) {
-      expect(createRefusalError(refusal).code).toBe(code);
+      expect(answerOf(createRefusalError(refusal)).code).toBe(code);
     }
     const recorded = [
       ...Object.values(REFUSALS),

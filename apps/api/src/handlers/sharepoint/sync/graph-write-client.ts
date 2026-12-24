@@ -31,6 +31,7 @@ import {
   isSharepointFileHostUrl,
   parseRetryAfterMs,
   sendGraphPost,
+  type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import { isReconnectRequired } from "@/api/lib/auth/microsoft365/graph-token";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -57,8 +58,8 @@ export const UPLOAD_COMMIT_WINDOW_MS = UPLOAD_BUDGET_MS + FRAGMENT_TIMEOUT_MS;
 const RETRYABLE_FRAGMENT_STATUSES = new Set([416, 500, 502, 504]);
 
 /**
- * The member's connection gave the write no access. It carries that refusal
- * whole, which is the client's answer.
+ * The member's connection gave the write no access. It carries that failure
+ * whole, which ends the call.
  */
 export const ACCESS_REFUSED = "access_refused";
 
@@ -137,12 +138,12 @@ export const recordedRefusal = (
 };
 
 /**
- * The client answer for a refused write. Each code's hint names the step
- * that lets a later write land.
+ * What a call fails with for a refused write. Each code's hint names the step
+ * that lets a later write land; a lost access stays the call's own failure.
  */
 export const writeRefusalError = (
   refusal: SharepointWriteRefusal,
-): HandlerError<403 | 404 | 409 | 429 | 500 | 502> => {
+): SharepointGraphError => {
   switch (refusal.kind) {
     case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
       return new HandlerError({
@@ -180,7 +181,7 @@ export const writeRefusalError = (
         hint: "Free storage in the SharePoint site, then write again.",
       });
     case ACCESS_REFUSED:
-      return refusal.refused.refusal;
+      return refusal.refused;
     case SHAREPOINT_WRITE_REFUSAL.throttled:
       return new HandlerError({
         status: 429,
@@ -203,12 +204,12 @@ export const writeRefusalError = (
 };
 
 /**
- * The client answer for a new file SharePoint did not create. A refusal of
- * the folder names the folder; the rest answer as a write's.
+ * What a call fails with for a new file SharePoint did not create. A refusal
+ * of the folder names the folder; the rest fail as a write's.
  */
 export const createRefusalError = (
   refusal: SharepointCreateRefusal,
-): HandlerError<403 | 404 | 409 | 429 | 500 | 502> => {
+): SharepointGraphError => {
   switch (refusal.kind) {
     case SHAREPOINT_WRITE_REFUSAL.nameTaken:
       return new HandlerError({

@@ -60,9 +60,9 @@ const ACCOUNT_LABEL_FAILED_SINK = failureSink({
 /**
  * The member's connection gives a request no token, or Graph refuses the
  * account behind it. Every later request of the call would end the same way,
- * so this ends the call, and `withSharepointGraph` answers with `refusal` as
- * it stands. A class of its own, so that code handling one item or one write
- * cannot take it for that item's failure.
+ * so this ends the call, and `withSharepointGraph`, which alone unwraps it,
+ * answers with `refusal` as it stands. A class of its own, so that code
+ * handling one item or one write cannot take it for that item's failure.
  */
 export class GraphAccessRefused extends TaggedError("GraphAccessRefused")<{
   message: string;

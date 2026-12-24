@@ -11,7 +11,6 @@ import { assertSharepointConnectionEnabled } from "@/api/handlers/sharepoint/ena
 import {
   type GraphAccess,
   GraphAccessRefused,
-  type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
@@ -29,6 +28,9 @@ type SharepointFileCapability = Extract<
   "files.read" | "files.readwrite"
 >;
 
+/** What a call fails with beside its lost access. */
+type OwnFailure<E> = Exclude<E, GraphAccessRefused>;
+
 type WithSharepointGraphOptions<T, E> = {
   /** What the call does in Graph; the token must carry it. */
   capability: SharepointFileCapability;
@@ -37,10 +39,9 @@ type WithSharepointGraphOptions<T, E> = {
   safeDb: SafeDb;
   recordAuditEvent: AuditRecorder;
   signal?: AbortSignal | undefined;
-  /** `E` covers the caller's own failures beside Graph's, such as storage. */
   call: (
     graphAccess: GraphAccess,
-  ) => Promise<Result<T, SharepointGraphError | E>>;
+  ) => Promise<Result<T, GraphAccessRefused | OwnFailure<E>>>;
 };
 
 /** The person has no SharePoint connection in the active organization. */
@@ -184,21 +185,16 @@ const acquireMemberToken = async (
  * organization, acquires a token that carries `capability`, and runs `call`.
  * Every request of the call asks for its token, so work that outlasts one
  * goes on with the next, for which the gates and the connection are checked
- * again. When they refuse it, that refusal is what the call answers. The
- * token's owner marks the connection for reconnect, and only when Microsoft
- * refuses to renew it.
+ * again. When they refuse it, the call ends with `GraphAccessRefused`; here
+ * alone that becomes the refusal a handler answers with. The token's owner
+ * marks the connection for reconnect, and only when Microsoft refuses to renew
+ * it.
  */
 export const withSharepointGraph = async <T, E = never>({
   call,
   ...grant
 }: WithSharepointGraphOptions<T, E>): Promise<
-  Result<
-    T,
-    | Exclude<SharepointGraphError, GraphAccessRefused>
-    | E
-    | TokenRefusal
-    | SafeDbError
-  >
+  Result<T, OwnFailure<E> | TokenRefusal | SafeDbError>
 > =>
   await Result.gen(async function* () {
     const acquire: Acquire = async (refused) =>
