@@ -3,6 +3,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { isTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
+import { detached } from "@/lib/detached";
 import { isBillingSettingsAccessible } from "@/lib/organization/billing-settings.logic";
 import { sellerProfilesOptions } from "@/lib/organization/seller-profiles";
 import { vatRatesOptions } from "@/lib/organization/vat-rates";
@@ -58,27 +59,30 @@ export const Route = createFileRoute(
       });
     }
   },
-  loader: async ({ context }) => {
+  loader: ({ context }) => {
     const { activeOrganizationId: organizationId, id: userId } = context.user;
-    // The cards' reads start together, not after their cards mount. A failure
-    // stays in its query, so only that card shows its refusal and retry.
-    await Promise.all([
-      prefetchNonCriticalInfiniteQuery(
-        context.queryClient,
-        sellerProfilesOptions(organizationId),
-        captureReadFailure("admin.seller-profiles.loader:failure"),
-      ),
-      prefetchNonCriticalInfiniteQuery(
-        context.queryClient,
-        vatRatesOptions(organizationId),
-        captureReadFailure("admin.vat-rates.loader:failure"),
-      ),
-      prefetchRouteQuery(
-        context.queryClient,
-        organizationSettingsOptions({ organizationId, userId }),
-        captureReadFailure("admin.time-policy.loader:failure"),
-      ),
-    ]);
+    // The cards' reads start here, not after their cards mount, and hold
+    // nothing back: each card draws its own loading and its own refusal.
+    detached(
+      Promise.all([
+        prefetchNonCriticalInfiniteQuery(
+          context.queryClient,
+          sellerProfilesOptions(organizationId),
+          captureReadFailure("admin.seller-profiles.loader:failure"),
+        ),
+        prefetchNonCriticalInfiniteQuery(
+          context.queryClient,
+          vatRatesOptions(organizationId),
+          captureReadFailure("admin.vat-rates.loader:failure"),
+        ),
+        prefetchRouteQuery(
+          context.queryClient,
+          organizationSettingsOptions({ organizationId, userId }),
+          captureReadFailure("admin.time-policy.loader:failure"),
+        ),
+      ]),
+      "organization-billing.prefetch",
+    );
   },
   head: () => ({ meta: [{ title: pageTitle("admin.timeAndBilling") }] }),
   component: BillingSettingsPage,
