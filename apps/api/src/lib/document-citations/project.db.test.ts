@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, type SQL, sql } from "drizzle-orm";
 
@@ -100,6 +101,15 @@ const readCitationsStatus = async () =>
       .from(extractedContent)
       .where(eq(extractedContent.entityId, ids.entityA1))
   ).at(0)?.status;
+
+const readQueuedRepairs = async () =>
+  await db
+    .select({
+      attempts: searchProjectionRepairQueue.attempts,
+      isDue: sql<boolean>`${searchProjectionRepairQueue.nextAttemptAt} <= now()`,
+    })
+    .from(searchProjectionRepairQueue)
+    .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
 
 const readMentions = async () =>
   await db
@@ -319,22 +329,14 @@ test("a failed lookup is repeated from the repair queue until it is stored", asy
       kind: SEARCH_PROJECTION_KIND.entity,
       sourceIds: [ids.entityA1],
     });
-  const queued = async () =>
-    await db
-      .select({
-        attempts: searchProjectionRepairQueue.attempts,
-        isDue: sql<boolean>`${searchProjectionRepairQueue.nextAttemptAt} <= now()`,
-      })
-      .from(searchProjectionRepairQueue)
-      .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
 
   await indexEntityProjection(database, ids.entityA1, dependencies);
   // The text is found meanwhile, and the document still waits for its lookup.
   expect(await readText()).toContain("ECLI:EU:C:2022:97");
   expect(await readCitationsStatus()).toBe("failed");
-  expect(await queued()).toEqual([{ attempts: 0, isDue: true }]);
+  expect(await readQueuedRepairs()).toEqual([{ attempts: 0, isDue: true }]);
   expect(await flush()).toEqual({ failed: 1, repaired: 0 });
-  expect(await queued()).toEqual([{ attempts: 1, isDue: false }]);
+  expect(await readQueuedRepairs()).toEqual([{ attempts: 1, isDue: false }]);
 
   lookup.isAvailable = true;
   await db
@@ -343,7 +345,44 @@ test("a failed lookup is repeated from the repair queue until it is stored", asy
     .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
   expect(await flush()).toEqual({ failed: 0, repaired: 1 });
   expect(await readCitationsStatus()).toBe("indexed");
-  expect(await queued()).toEqual([]);
+  expect(await readQueuedRepairs()).toEqual([]);
+});
+
+test("a process that stops right after publishing leaves the failed lookup queued", async () => {
+  await replaceText("ECLI:EU:C:2022:98", "2026-03-01T10:00:00.000006Z");
+  expect(await readQueuedRepairs()).toEqual([]);
+  const database = projectionDatabase();
+  let isStopped = false;
+  await Result.tryPromise(
+    async () =>
+      await indexEntityProjection(
+        {
+          ...database,
+          transaction: async (run) => {
+            if (isStopped) {
+              throw new Error("the process has stopped");
+            }
+            const published = await database.transaction(run);
+            isStopped = true;
+            return published;
+          },
+        },
+        ids.entityA1,
+        {
+          syncActivity: async () => undefined,
+          notifyEntityIndexed: () => undefined,
+          prepareCitations: async (jurisdictions, source, token) =>
+            await prepareDocumentCitations(jurisdictions, source, token, {
+              caseLawDb: asTestRaw(async () => {
+                throw new Error("corpus offline");
+              }),
+            }),
+        },
+      ),
+  );
+  expect(await readText()).toContain("ECLI:EU:C:2022:98");
+  expect(await readCitationsStatus()).toBe("failed");
+  expect(await readQueuedRepairs()).toEqual([{ attempts: 0, isDue: true }]);
 });
 
 test("ambiguous provision plus failed lookup keeps ambiguous row valid and leaves document searchable", async () => {

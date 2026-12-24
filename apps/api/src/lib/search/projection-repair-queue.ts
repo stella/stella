@@ -316,23 +316,22 @@ export const enqueueEntitySearchRepairs = async (
 /**
  * Rebuilds one entity's projection now, for a caller that holds no mark. A
  * citation lookup that failed does not fail the rebuild: the text is
- * published, and the lookup is repeated from the queue.
+ * published, and the mark that repeats the lookup commits with it.
  */
 export const indexEntityProjection = async (
   database: NonNullable<IndexEntityDependencies["database"]>,
   entityId: SafeId<"entity">,
   dependencies: Omit<IndexEntityDependencies, "database"> = {},
 ): Promise<void> => {
-  const citations = await upsertSearchDocument(entityId, {
-    ...dependencies,
-    database,
-  });
-  if (citations === "failed") {
-    await withAggregateTransaction(
-      database,
-      async (tx) => await enqueueEntitySearchRepairs(tx, [entityId]),
-    );
-  }
+  await upsertSearchDocument(
+    entityId,
+    { ...dependencies, database },
+    {
+      type: "queueing",
+      queueUnfinished: async (tx) =>
+        await enqueueEntitySearchRepairs(tx, [entityId]),
+    },
+  );
 };
 
 export const enqueueContactSearchRepairs = async (

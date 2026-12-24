@@ -12,6 +12,7 @@ import {
 import { compareCodeUnit } from "@stll/collation";
 
 import { rootDb } from "@/api/db/root";
+import type { Transaction } from "@/api/db/root";
 import {
   documentCitations,
   type DocumentCitationStatus,
@@ -405,6 +406,12 @@ export const replaceNulBytesWithSpace = (text: string): string =>
 
 type EntityProjectionPublication =
   | { type: "direct" }
+  /**
+   * Queues the document in the transaction that publishes it, when its
+   * citations could not be looked up. A repair holds its mark already, and a
+   * new one would start its schedule over.
+   */
+  | { type: "queueing"; queueUnfinished: (tx: Transaction) => Promise<void> }
   | { type: "repair"; fence: SearchProjectionRepairFence<"entity"> };
 
 const DIRECT_PUBLICATION: EntityProjectionPublication = { type: "direct" };
@@ -655,6 +662,9 @@ export const upsertSearchDocument = async (
           AND organization_id = ${doc.organizationId}
           AND workspace_id = ${doc.workspaceId}
       `);
+    }
+    if (citationsOutcome === "failed" && publication.type === "queueing") {
+      await publication.queueUnfinished(tx);
     }
     await syncActivity(doc.workspaceId, tx);
     return true;
