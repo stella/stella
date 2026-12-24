@@ -54,7 +54,6 @@
   "screen:/auth/reauth": "access",
   "screen:/auth/two-factor": "access",
   "screen:/chat": "chat",
-  "screen:/chat/$threadId": "chat",
   "screen:/chat/history": "chat",
   "screen:/chat/new": "chat",
   "screen:/chat/workspaces/$workspaceId/$threadId": "chat",
