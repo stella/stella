@@ -245,7 +245,6 @@
   "write:templates.clause-slots": "documents",
   "write:templates.clauses": "documents",
   "write:templates.fields": "documents",
-  "write:templates.fills": "documents",
   "write:templates.from-style-set": "documents",
   "write:templates.from-styles": "documents",
   "write:templates.lookup-formats": "documents",

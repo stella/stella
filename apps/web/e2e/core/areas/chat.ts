@@ -28,6 +28,7 @@ const tags = {
   memory: "@core-memory",
   aiSettings: "@core-ai-settings",
   skillProposal: "@core-skill-proposal",
+  templateFill: "@core-template-fill",
 } as const;
 
 /**
@@ -175,6 +176,13 @@ export const chatArea = {
       "send",
       "skill-access",
     ],
+    [tags.templateFill]: [
+      "fill-template",
+      "tree",
+      "entity",
+      "download",
+      "navigation",
+    ],
   },
   writes: {
     "update-skill": {
@@ -241,6 +249,20 @@ export const chatArea = {
       pattern:
         /^POST \/v1\/skills\/(?<skillId>[^/]+)\/proposals\/[^/]+\/review$/u,
       domain: "skills",
+    },
+    "fill-template": {
+      pattern:
+        /^POST \/v1\/templates\/(?<templateId>[^/]+)\/fill-to\/(?<workspaceId>[^/]+)$/u,
+      domain: "templates",
+      creates: {
+        target: "entityId",
+        id: responseId(
+          "entityId" satisfies keyof ApiOk<
+            "v1/templates/:templateId/fill-to/:workspaceId",
+            "post"
+          >,
+        ),
+      },
     },
   },
   asks: {},
