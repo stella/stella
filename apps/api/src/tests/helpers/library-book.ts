@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { eq, sql } from "drizzle-orm";
 
+import type { LibraryParseStatus } from "@stll/api-contract/library";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   libraryEditions,
@@ -27,8 +29,10 @@ type SeedLibraryBookOptions = {
   title: string;
   /** Sections by revision, oldest first; the last revision is the active one. */
   revisions: readonly (readonly LibraryBookSection[])[];
-  /** A `queued` book has one revision nobody has read yet. */
-  state?: "ready" | "queued" | undefined;
+  /** How the reading of its revisions stands; only a `ready` book has text. */
+  state?: LibraryParseStatus | undefined;
+  /** How long ago that state was stored; just now when absent. */
+  stateHoursAgo?: number | undefined;
 };
 
 /** Stores one work with one edition and the sections of its revisions. */
@@ -37,6 +41,7 @@ export const seedLibraryBook = async ({
   revisions,
   scopedDb,
   state = "ready",
+  stateHoursAgo = 0,
   title,
   userId,
 }: SeedLibraryBookOptions) => {
@@ -89,6 +94,7 @@ export const seedLibraryBook = async ({
         parseStatus: state,
         citationStatus: state === "ready" ? "ready" : "pending",
         toc: [],
+        updatedAt: sql`now() - make_interval(hours => ${stateHoursAgo})`,
       });
       if (revision.sections.length === 0) {
         continue;

@@ -294,6 +294,7 @@ const QuickEntryDialog = () => {
             <Suspense fallback={<p>{t("common.loading")}</p>}>
               <ExpenseForm
                 workspaceId={step.matter.id}
+                timezoneId={user.timezoneId}
                 defaultValues={{ dateIncurred: step.date }}
                 onSubmit={saveExpense}
                 onCancel={closeDialog}

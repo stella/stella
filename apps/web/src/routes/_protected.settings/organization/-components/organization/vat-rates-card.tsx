@@ -16,11 +16,12 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 
+import { OrganizationTodayGate } from "@/components/organization-today-gate";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { localISODate } from "@/lib/local-iso-date";
+import { useOrganizationToday } from "@/lib/organization/organization-today";
 import {
   sendVatRateCommand,
   vatRatesOptions,
@@ -100,7 +101,7 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
     query.data === undefined
       ? []
       : query.data.pages.flatMap((page) => page.items);
-  const today = localISODate();
+  const today = useOrganizationToday();
   const statusLabels = {
     current: "billing.vatRates.current",
     future: "billing.vatRates.future",
@@ -237,11 +238,12 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
                           <>
                             <BidiText>{rate.name}</BidiText>
                             <p className="text-muted-foreground text-xs">
-                              {t(
-                                statusLabels[
-                                  vatRateStatus({ rate, date: today })
-                                ],
-                              )}
+                              {today.type === "items" &&
+                                t(
+                                  statusLabels[
+                                    vatRateStatus({ rate, date: today.items })
+                                  ],
+                                )}
                             </p>
                             {/* Narrow screens show the secondary columns' values
                               here so the actions column fits on screen. */}
@@ -359,9 +361,8 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
                 </DialogFooter>
               </>
             ) : (
-              <VatRateForm
-                key={dialog.type === "edit" ? dialog.rate.id : "new"}
-                {...(dialog.type === "edit" ? { rate: dialog.rate } : {})}
+              <VatRateEditor
+                dialog={dialog}
                 pending={mutation.isPending}
                 onCancel={close}
                 onSubmit={save}
@@ -373,3 +374,23 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
     </VatRatesCardShell>
   );
 };
+
+type VatRateEditorProps = Omit<
+  Parameters<typeof VatRateForm>[0],
+  "initial" | "today"
+> & {
+  dialog: Extract<RateDialog, { type: "create" | "edit" }>;
+};
+
+const VatRateEditor = ({ dialog, ...form }: VatRateEditorProps) => (
+  <OrganizationTodayGate>
+    {(today) => (
+      <VatRateForm
+        key={dialog.type === "edit" ? dialog.rate.id : dialog.type}
+        {...form}
+        initial={dialog}
+        today={today}
+      />
+    )}
+  </OrganizationTodayGate>
+);

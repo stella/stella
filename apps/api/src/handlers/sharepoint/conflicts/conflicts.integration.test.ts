@@ -51,6 +51,7 @@ import {
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -60,7 +61,6 @@ import {
   currentDocumentFile,
   importSharepointDocument,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -184,7 +184,7 @@ const seedUnpushedDocument = async (): Promise<SafeId<"entity">> => {
 };
 
 const push = async (entityId: SafeId<"entity">) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await pushSharepointLink.handler(

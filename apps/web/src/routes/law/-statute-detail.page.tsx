@@ -451,6 +451,7 @@ export const PublicStatuteViewer = ({
               {t("statutes.asOf")}
             </span>
             <DatePickerPopover
+              day="personal"
               labelledBy={asOfLabelId}
               onChange={handleAsOfChange}
               placeholderLabel={t("common.today")}

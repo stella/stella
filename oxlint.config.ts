@@ -543,11 +543,13 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-ambient-nondeterminism.fixture.ts", [
     "no-ambient-nondeterminism/no-ambient-nondeterminism",
   ]),
-  ...[
-    "calendar-day.fixture.ts",
-    "calendar-day.fixture.legacy.ts",
-    "calendar-day.fixture.stale.ts",
-  ].map((file) => fixtureRuleOverride(file, ["calendar-day/no-utc-user-day"])),
+  fixtureRuleOverride("calendar-day.fixture.ts", [
+    "calendar-day/no-utc-user-day",
+    "calendar-day/no-viewer-day-comparison",
+  ]),
+  ...["calendar-day.fixture.legacy.ts", "calendar-day.fixture.stale.ts"].map(
+    (file) => fixtureRuleOverride(file, ["calendar-day/no-utc-user-day"]),
+  ),
   fixtureRuleOverride("calendar-day.fixture.scheduler.ts", [
     "calendar-day/no-wall-clock-scheduler-decision",
   ]),
@@ -4581,6 +4583,15 @@ const config = {
       ],
       rules: {
         "calendar-day/no-utc-user-day": "error",
+      },
+    },
+    {
+      // What is past or due is decided on the calendar of whoever keeps the
+      // date, not on the day of the person's device.
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: ["apps/web/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "calendar-day/no-viewer-day-comparison": "error",
       },
     },
     {

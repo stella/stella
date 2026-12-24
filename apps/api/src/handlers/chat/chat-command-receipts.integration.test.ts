@@ -45,12 +45,12 @@ import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provi
 import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { withOutboundTestFetchInterceptor } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   connectSharepointMember,
   currentDocumentFile,
   importSharepointDocument,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -555,7 +555,7 @@ describe("a send retried under its command id", () => {
       supportsDocxEdits: true,
     };
     const toGraph = async <T>(operation: () => Promise<T>) =>
-      await withTestFetchInterceptor(
+      await withOutboundTestFetchInterceptor(
         async (input, init, delegate) =>
           new URL(input instanceof Request ? input.url : String(input))
             .hostname === "graph.microsoft.com"

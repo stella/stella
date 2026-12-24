@@ -459,6 +459,7 @@ const ValueEditor = ({
     return (
       <div className="border-input bg-background rounded-md border px-1">
         <DatePickerPopover
+          day="personal"
           onChange={(next) => emit(next ?? "")}
           value={leafValueString(node) || null}
         />

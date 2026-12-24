@@ -77,6 +77,8 @@ export const STELLA_MCP_TOOL_NAMES = [
   "save_site_notes",
   "search_memory",
   "remember",
+  "search_library",
+  "read_library_section",
   "list_time_entries",
   "save_time_entry",
   "delete_time_entry",
@@ -163,6 +165,8 @@ export type ChatRunMcpToolName =
   | "save_site_notes"
   | "search_memory"
   | "remember"
+  | "search_library"
+  | "read_library_section"
   | "list_time_entries"
   | "resolve_rate"
   | "list_invoices"

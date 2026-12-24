@@ -56,6 +56,7 @@ import { getFirstWeekday } from "@/i18n/week";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { getDisplayName } from "@/lib/get-display-name";
+import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
 import { queryView } from "@/lib/query-view.logic";
 import { routeQueryOptions } from "@/lib/react-query";
 import {
@@ -215,6 +216,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
   });
 
   const tasks = data.upcomingAgenda;
+  const isPast = useIsPastOrganizationDay();
   const { label: unnamedTaskLabel } = useTaskDisplayName("");
   const taskLabel = (name: string) => name || unnamedTaskLabel;
 
@@ -362,7 +364,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
           value={getFormatter().number(data.taskCount)}
         />
         <NextDeadlineCard
-          deadline={resolveNextDeadline(tasks, today)}
+          deadline={resolveNextDeadline(tasks, isPast)}
           workspaceId={workspaceId}
         />
         {timeBillingEnabled && (
@@ -519,7 +521,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                                       timeZone: "UTC",
                                     },
                                   )}
-                                  {task.dueDate < today
+                                  {isPast(task.dueDate)
                                     ? ` · ${t("tasks.overdue")}`
                                     : ""}
                                 </>

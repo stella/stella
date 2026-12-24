@@ -382,6 +382,7 @@
     "scripts/marketing-capture-wait.test.ts": ["**"],
     "scripts/marketing-screenshot-verdict.test.ts": ["**"],
     "scripts/marketing-screenshots-publish.test.ts": ["**"],
+    "scripts/mcp-app-build-inputs.test.ts": ["**"],
     "scripts/mcp-connect-ratchet.test.ts": ["**"],
     "scripts/mcp-schema-compat.test.ts": [],
     "scripts/merge-hold-census.test.ts": ["**"],

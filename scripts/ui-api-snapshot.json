@@ -1208,6 +1208,7 @@
     ],
     "./editable-target": ["isEditableEventTarget"],
     "./effects": [
+      "useClockReading",
       "useDebouncedCallback",
       "useDebouncedValue",
       "useExternalSyncEffect",
