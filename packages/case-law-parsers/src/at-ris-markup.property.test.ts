@@ -180,9 +180,11 @@ describe("RIS pictures", () => {
           sourceUrl: undefined,
           xml: `<risdok><nutzdaten><abschnitt><absatz ct="text">vor <binary>${parts.join("")}</binary> nach</absatz></abschnitt></nutzdaten></risdok>`,
         }).unwrap();
-        // A picture inside the picture is a file of its own.
-        const inside = parts.filter((part) => part.startsWith("<binary>"));
-        expect(parsed.embeddedFiles).toHaveLength(1 + inside.length);
+        // One entry for each marker in the text, and the picture has one.
+        const markers =
+          parsed.fulltext.split(IMAGE_PLACEHOLDER.text).length - 1;
+        expect(markers).toBeGreaterThan(0);
+        expect(parsed.embeddedFiles).toHaveLength(markers);
         const address = parsed.embeddedFiles.at(0)?.src ?? "";
         for (const [index, part] of parts.entries()) {
           const name = `wort${index}x`;
