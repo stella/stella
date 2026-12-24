@@ -23,13 +23,7 @@ import type { DeleteStagedObject } from "@/api/lib/uploads/staged-object-deletio
 export const SWEEP_FILE_COMPARISON_UPLOADS_TASK =
   "fileComparisons.sweepExpired" as const;
 
-const FILE_COMPARISON_SWEEP_MAX_BATCHES = 8;
-const FILE_COMPARISON_SWEEP_MAX_DURATION_MS = 60_000;
-
 type SweepDependencies = {
-  maxBatches?: number;
-  maxDurationMs?: number;
-  now?: () => number;
   rootSafeDb?: SafeDb;
   deleteObject?: DeleteStagedObject;
   pageSize?: number;
@@ -37,9 +31,6 @@ type SweepDependencies = {
 
 export const createSweepFileComparisonUploadsTask =
   ({
-    maxBatches = FILE_COMPARISON_SWEEP_MAX_BATCHES,
-    maxDurationMs = FILE_COMPARISON_SWEEP_MAX_DURATION_MS,
-    now = () => performance.now(),
     rootSafeDb,
     deleteObject,
     pageSize = FILE_COMPARISON_SWEEP_LIMIT,
@@ -48,8 +39,9 @@ export const createSweepFileComparisonUploadsTask =
    * Comparison staging is the one storage class no later call is obliged to
    * clean up: an agent that reserves two uploads and never compares them, or a
    * client whose PUT never lands, leaves rows and possibly objects behind. The
-   * sweep is what makes the expiry in the row real. An upload it cannot delete
-   * is tried once per lap and keeps no other waiting.
+   * sweep is what makes the expiry in the row real. A run takes one page and
+   * asks for the next; an upload it cannot delete is tried once per lap and
+   * keeps no other waiting.
    */
   async (context) => {
     const { db, logger, runId, signal } = context;
@@ -60,7 +52,6 @@ export const createSweepFileComparisonUploadsTask =
         await Result.tryPromise(
           async () => await withAggregateTransaction(db, run),
         ));
-    const deadline = now() + maxDurationMs;
     const summary = { scanned: 0, sweptUploads: 0, failed: 0 };
     const failures: Error[] = [];
     const cutoff = context.dueAt.claimedAtDate();
@@ -80,8 +71,6 @@ export const createSweepFileComparisonUploadsTask =
               ? await Promise.reject(page.error)
               : page.value;
           },
-          maxPages: maxBatches,
-          isOverdue: () => now() >= deadline,
           work: async (uploads) => {
             const deleted = await deleteExpiredFileComparisonUploads({
               cutoff,
@@ -140,6 +129,7 @@ export const createSweepFileComparisonUploadsTask =
         new SchedulerTaskFailure({
           cause: outcome.error,
           message: outcome.error.message,
+          nextRun: "continuation",
         }),
       );
     }
