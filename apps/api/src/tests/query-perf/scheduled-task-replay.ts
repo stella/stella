@@ -126,8 +126,11 @@ export const measureScheduledTaskReplay = async ({
       const outcome = await task(
         asTestRaw<SchedulerTaskContext>({
           // The owned savepoint database: the task's own transactions,
-          // `withAggregateTransaction` included, nest under the measured one.
-          db: createAggregateSavepointDatabase(tx),
+          // `withAggregateTransaction` included, nest under the measured one,
+          // and its plain reads run in it.
+          db: Object.assign(createAggregateSavepointDatabase(tx), {
+            select: tx.select.bind(tx),
+          }),
           dueAt: DueSlot.of({ nextRunAt: now, lockedAt: now }),
           job,
           payload: job?.payload,
