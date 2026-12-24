@@ -3,7 +3,6 @@ import type { RefObject } from "react";
 import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
-import type { DocxEditorRef } from "@stll/folio-react";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
@@ -24,6 +23,7 @@ import type {
   PreservedLoadedBuffer,
 } from "./docx-browser-editor.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
+import type { SnapshotEditor } from "./editor-snapshot";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
@@ -140,10 +140,7 @@ export type UseDocxSessionFinishOptions = {
     | "publishCollaborationVersion"
   >;
   editSession: Pick<EditSession, "finalize" | "isDirty">;
-  editorRef: RefObject<Pick<
-    DocxEditorRef,
-    "save" | "hasPendingChanges"
-  > | null>;
+  editorRef: RefObject<SnapshotEditor | null>;
   entityId: string;
   fieldId: string;
   /** Receives the saved bytes until the finalize callback takes them. */

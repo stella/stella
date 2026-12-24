@@ -1,7 +1,7 @@
 import { type Ref, useImperativeHandle, useRef } from "react";
 
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -41,8 +41,12 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useSharepointPushAfterPublish } =
   await import("@/features/sharepoint/sync/use-sharepoint-push-after-publish");
+const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { useDocxCheckpointAutosave } =
+  await import("./use-docx-checkpoint-autosave");
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
-const { useDocxEditSession } = await import("./use-docx-session-finish");
+const { useDocxEditSession, useDocxSessionFinish } =
+  await import("./use-docx-session-finish");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -64,13 +68,24 @@ const FINALIZED = {
 const DOWNLOAD_URL = "https://files.example.test/engagement-letter.docx";
 
 type EditSession = ReturnType<typeof useDocxEditSession> &
-  Pick<ReturnType<typeof useDocxEditOpening>, "handleLockedEditAttempt">;
+  Pick<ReturnType<typeof useDocxEditOpening>, "handleLockedEditAttempt"> &
+  Pick<
+    ReturnType<typeof useDocxCheckpointAutosave>,
+    "flushPendingChanges" | "handleChange"
+  > &
+  ReturnType<typeof useDocxSessionFinish>;
 
-/** The browser editor's wiring: the push hook beside the edit session. */
+type EditorRef = Parameters<typeof useDocxSessionFinish>[0]["editorRef"];
+const NO_EDITOR: EditorRef = { current: null };
+
+/** The browser editor's wiring: the push hook, the autosave and the finish
+ *  beside the edit session. */
 const Editor = ({
+  editorRef,
   onClose,
   sessionRef,
 }: {
+  editorRef: EditorRef;
   onClose: () => void;
   sessionRef: Ref<EditSession>;
 }) => {
@@ -91,7 +106,7 @@ const Editor = ({
     sharepoint,
     workspaceId: WORKSPACE_ID,
   });
-  const { handleLockedEditAttempt } = useDocxEditOpening({
+  const { handleLockedEditAttempt, isUnlocked } = useDocxEditOpening({
     canUnlock: true,
     collaboration: {
       canEditCollaboratively: false,
@@ -114,8 +129,47 @@ const Editor = ({
       buffer: new ArrayBuffer(4),
     },
   });
+  const hasSessionChangesRef = useRef(false);
+  const { finishAfterCheckpoints, flushPendingChanges, handleChange } =
+    useDocxCheckpointAutosave({
+      editorRef,
+      hasSessionChangesRef,
+      isCollaborativeEditing: false,
+      isUnlocked,
+      markDirty: editSession.markDirty,
+      saveCheckpoint: editSession.saveCheckpoint,
+      sessionId:
+        editSession.state.status === "editing"
+          ? editSession.state.sessionId
+          : null,
+      setAutosaveStatus: () => undefined,
+      timingSurface: "inspector",
+    });
+  const { handleFinalize } = useDocxSessionFinish({
+    finishAfterCheckpoints,
+    collaboration: {
+      cancelCollaboration: () => undefined,
+      isCollaborativeEditing: false,
+      publishCollaborationVersion: async () => panic("Unexpected publication"),
+    },
+    editSession,
+    editorRef,
+    entityId: ENTITY_ID,
+    fieldId: "019a0000-0000-7000-8000-000000000006",
+    finalizedBufferRef: { current: null },
+    hasSessionChangesRef,
+    lastEditingBufferRef: { current: null },
+    onClose,
+    optimisticPreviewRef: { current: null },
+    preservedLoadedBufferRef: { current: null },
+    previewFile: null,
+    setAutosaveStatus: () => undefined,
+  });
   useImperativeHandle(sessionRef, () => ({
     ...editSession,
+    flushPendingChanges,
+    handleChange,
+    handleFinalize,
     handleLockedEditAttempt,
   }));
   return null;
@@ -134,6 +188,7 @@ type FinalizeAnswer =
 const mount = (
   finalized: FinalizeAnswer = FINALIZED,
   download?: { resumedFromCheckpoint: boolean; read: () => Promise<Response> },
+  editorRef = NO_EDITOR,
 ) => {
   const checkpoints: Request[] = [];
   // Answers taken from here first; an error stands for a reply that was lost.
@@ -277,7 +332,11 @@ const mount = (
             wordEditShortcut: null,
           }}
         >
-          <Editor onClose={onClose} sessionRef={sessionRef} />
+          <Editor
+            editorRef={editorRef}
+            onClose={onClose}
+            sessionRef={sessionRef}
+          />
         </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -692,3 +751,125 @@ test("a finish whose reply is lost is asked for once more", async () => {
   expect(server.onClose).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(server.pushes).toHaveLength(1));
 });
+
+/**
+ * An open document whose editor, as the real one does, calls its changes
+ * saved once it has written the bytes and tells of a change some time after it
+ * was made. Here it never tells: every test ends before that.
+ */
+const openLateEditor = async () => {
+  let text = "";
+  let pending = false;
+  const server = mount(FINALIZED, undefined, {
+    current: {
+      hasPendingChanges: () => pending,
+      save: async () => {
+        pending = false;
+        const bytes = new TextEncoder().encode(text);
+        return bytes.buffer.slice(0);
+      },
+    },
+  });
+  const session = await server.opened();
+  return {
+    server,
+    session,
+    type: (typed: string) => {
+      text += typed;
+      pending = true;
+    },
+    /** The text of each checkpoint, in the order they were sent. */
+    sentTexts: async () =>
+      await Promise.all(
+        server.checkpoints.map(async (request) => {
+          const file = (await request.clone().formData()).get("file");
+          return file instanceof File
+            ? await file.text()
+            : panic("The checkpoint carries no file");
+        }),
+      ),
+  };
+};
+
+type LateEditor = Awaited<ReturnType<typeof openLateEditor>>;
+
+const EARLIER = "Earlier. ";
+const LATE = "Typed just now.";
+
+/** Everything that checkpoints a document. */
+const CHECKPOINT_STARTS = {
+  "the save shortcut": async ({ session }: LateEditor) => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { ctrlKey: true, key: "s" }),
+    );
+    await session().flushPendingChanges();
+  },
+  "the hand-over to full view": async ({ session }: LateEditor) => {
+    await session().flushPendingChanges();
+  },
+  "an autosave": async ({ session }: LateEditor) => {
+    const visibility = jest
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    session().handleChange();
+    document.dispatchEvent(new Event("visibilitychange"));
+    visibility.mockRestore();
+    await session().flushPendingChanges();
+  },
+  "finishing the document": async ({ session }: LateEditor) => {
+    await session().handleFinalize();
+  },
+} as const;
+
+for (const [name, start] of Object.entries(CHECKPOINT_STARTS)) {
+  for (const stored of ["", EARLIER]) {
+    /** The document after a checkpoint of the late edit did not get through. */
+    const openAfterFailedCheckpoint = async () => {
+      const opened = await openLateEditor();
+      const { server, session, type } = opened;
+      if (stored !== "") {
+        type(stored);
+        await act(async () => {
+          session().handleChange();
+          await session().flushPendingChanges();
+        });
+        expect(hasUnsavedWork()).toBe(false);
+      }
+      type(LATE);
+      server.checkpointAnswers.push(...Array.from({ length: 20 }, lostReply));
+      await act(async () => await start(opened));
+      return opened;
+    };
+    const after = stored === "" ? "" : ", after a stored one";
+
+    test(`an edit made just before ${name} is unsaved when that does not get through${after}`, async () => {
+      const { server } = await openAfterFailedCheckpoint();
+
+      expect(hasUnsavedWork()).toBe(true);
+      act(() => {
+        window.dispatchEvent(new Event("pagehide"));
+      });
+      server.editor.unmount();
+      await settled(server);
+      expect(server.finalizedRequests).toHaveLength(0);
+    });
+
+    test(`leaving stores an edit made just before ${name} when that did not get through${after}`, async () => {
+      const { sentTexts, server, session } = await openAfterFailedCheckpoint();
+      await act(async () => {
+        expect(await session().handleFinalize()).toBe(false);
+      });
+      expect(server.finalizedRequests).toHaveLength(0);
+      expect(server.onClose).not.toHaveBeenCalled();
+
+      server.checkpointAnswers.length = 0;
+      await act(async () => {
+        expect(await session().handleFinalize()).toBe(true);
+      });
+      expect((await sentTexts()).at(-1)).toBe(`${stored}${LATE}`);
+      expect(server.finalizedRequests).toHaveLength(1);
+      expect(server.onClose).toHaveBeenCalledTimes(1);
+      expect(hasUnsavedWork()).toBe(false);
+    });
+  }
+}

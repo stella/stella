@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type { SnapshotEditor } from "./editor-snapshot";
 import type { EditSession } from "./use-edit-session";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
 
@@ -17,6 +18,12 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 afterAll(unregisterDomEnvironment);
+
+/** An editor that has told of every change it holds. */
+const editorOf = (save: SnapshotEditor["save"]): SnapshotEditor => ({
+  hasPendingChanges: () => false,
+  save,
+});
 
 test("a settled edit checkpoints without requestIdleCallback", async () => {
   jest.useFakeTimers();
@@ -41,7 +48,7 @@ test("a settled edit checkpoints without requestIdleCallback", async () => {
     const hasSessionChangesRef = { current: false };
     const { result } = renderHook(() =>
       useDocxCheckpointAutosave({
-        editorRef: { current: { save } },
+        editorRef: { current: editorOf(save) },
         hasSessionChangesRef,
         isCollaborativeEditing: false,
         isUnlocked: true,
@@ -75,7 +82,7 @@ test("continuous typing checkpoints before the user pauses", async () => {
   const save = mock(async () => new ArrayBuffer(4));
   const { result } = renderHook(() =>
     useDocxCheckpointAutosave({
-      editorRef: { current: { save } },
+      editorRef: { current: editorOf(save) },
       hasSessionChangesRef: { current: false },
       isCollaborativeEditing: false,
       isUnlocked: true,
@@ -104,7 +111,7 @@ test("moving to full view while opening cannot checkpoint the preview over a res
   const { result, rerender } = renderHook(
     (editing: boolean) =>
       useDocxCheckpointAutosave({
-        editorRef: { current: { save } },
+        editorRef: { current: editorOf(save) },
         hasSessionChangesRef: { current: false },
         isCollaborativeEditing: false,
         isUnlocked: editing,
@@ -140,8 +147,8 @@ const delayedUpload = (retry?: CheckpointOutcome) => {
   const started = Promise.withResolvers<undefined>();
   const response = Promise.withResolvers<CheckpointOutcome>();
   const save = mock(async () => new ArrayBuffer(4));
-  const editorRef: { current: { save: typeof save } | null } = {
-    current: { save },
+  const editorRef: { current: SnapshotEditor | null } = {
+    current: editorOf(save),
   };
   const setAutosaveStatus = mock(() => {});
   const saveCheckpoint = mock(async (): Promise<CheckpointOutcome> => ({
@@ -226,7 +233,7 @@ test("a missing editor leaves the failed checkpoint available for a later reconn
     window.dispatchEvent(new Event("online"));
   });
   expect(saveCheckpoint).toHaveBeenCalledTimes(1);
-  editorRef.current = { save };
+  editorRef.current = editorOf(save);
   await act(async () => {
     window.dispatchEvent(new Event("online"));
   });
@@ -272,11 +279,15 @@ test("a final snapshot serialized for a replaced session is never uploaded", asy
   // Settle even an erroneous upload so the assertion detects it directly.
   response.resolve({ type: "saved" });
   const leaving = result.current.finishAfterCheckpoints(async (prepare) => {
-    const write = prepare();
-    expect(write).not.toBeNull();
-    started.resolve(undefined);
-    const outcome = await write?.(await serialized.promise);
-    return outcome?.type === "saved";
+    const checkpoint = prepare();
+    expect(checkpoint).not.toBeNull();
+    const outcome = await checkpoint?.(
+      editorOf(async () => {
+        started.resolve(undefined);
+        return await serialized.promise;
+      }),
+    );
+    return outcome?.type === "answered";
   });
   await started.promise;
   rerender("session-2");
@@ -311,7 +322,7 @@ test("reconnecting retries a lost checkpoint once without waiting for another ed
   const save = mock(async () => new ArrayBuffer(4));
   const { result } = renderHook(() =>
     useDocxCheckpointAutosave({
-      editorRef: { current: { save } },
+      editorRef: { current: editorOf(save) },
       hasSessionChangesRef: { current: false },
       isCollaborativeEditing: false,
       isUnlocked: true,
