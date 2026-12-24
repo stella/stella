@@ -53,7 +53,10 @@ import {
   loopSource,
 } from "@/routes/knowledge/-components/template-studio-outline";
 import type { StudioField } from "@/routes/knowledge/-components/template-studio-store";
-import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-studio-store";
+import {
+  useTemplateStudio,
+  useTemplateStudioState,
+} from "@/routes/knowledge/-components/template-studio-store";
 import type { FieldValidation } from "@/routes/knowledge/-components/template-value-source";
 
 const ScopeHeader = ({
@@ -218,7 +221,7 @@ export const ConditionFace = ({
   fields: StudioField[];
 }) => {
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
+  const actions = useTemplateStudioState((s) => s.actions);
   const rewrite = (next: string) =>
     actions?.rewriteConditionExpr(next) ?? false;
   // A block that already references a boolean condition-field edits the FIELD's
@@ -282,7 +285,7 @@ export const ConditionFace = ({
  */
 export const LoopFace = ({ selected }: { selected: DirectiveRange }) => {
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
+  const actions = useTemplateStudioState((s) => s.actions);
   const arrayPath = selected.expr.trim();
   return (
     <ScrollArea className="min-h-0 flex-1">
@@ -321,8 +324,8 @@ export const LoopBoundsInputs = ({
   containerPath: string;
 }) => {
   const t = useTranslations();
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
-  const validation = useTemplateStudioStore(
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
+  const validation = useTemplateStudioState(
     (s) => s.fields.find((f) => f.path === containerPath)?.validation,
   );
   const minItems = validation?.minItems;
@@ -430,7 +433,7 @@ const ConditionFieldEditor = ({
   const nameId = useId();
   const sourceId = useId();
   const instructionsId = useId();
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
   const derived = conditionSourceOf(field);
   // Seed from an existing AST rule so re-opening a formula (or any AST-backed)
   // rule shows its rows; otherwise start empty.
@@ -800,7 +803,8 @@ const ConditionQuestionBuilder = ({
   onRewrite: (next: string) => boolean;
 }) => {
   const t = useTranslations();
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  const studio = useTemplateStudio();
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
   const existing = booleanFieldForExpr(expr, fields);
   const [label, setLabel] = useState(existing?.label ?? "");
 
@@ -818,9 +822,7 @@ const ConditionQuestionBuilder = ({
     }
     const base = sanitizeFieldPath(trimmed) || "question";
     const taken = (candidate: string) =>
-      useTemplateStudioStore
-        .getState()
-        .fields.some((f) => f.path === candidate);
+      studio.getState().fields.some((f) => f.path === candidate);
     const path = nextFreePath(base, taken);
     upsertField(path, { inputType: "boolean", label: trimmed });
     onRewrite(path);
@@ -866,7 +868,7 @@ const ConditionRuleBuilder = ({
   onRewrite: (next: string) => boolean;
 }) => {
   const t = useTranslations();
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
   const [open, setOpen] = useState(false);
   const [group, setGroup] = useState<GroupNode>(emptyGroup);
   const ruleFields = toRuleFields(fields);
@@ -970,7 +972,7 @@ const ConditionAiBuilder = ({
   const t = useTranslations();
   const nameId = useId();
   const instructionsId = useId();
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
   const existing = booleanFieldForExpr(expr, fields);
   const [label, setLabel] = useState(existing?.label ?? "");
   const [prompt, setPrompt] = useState(existing?.aiPrompt ?? "");

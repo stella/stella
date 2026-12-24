@@ -1,8 +1,7 @@
 {
   "id": "no-hand-drawn-voice",
   "rules": ["no-hand-drawn-voice/no-hand-drawn-voice"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",

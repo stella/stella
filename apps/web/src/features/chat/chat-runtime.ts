@@ -45,6 +45,7 @@ import {
   CHAT_LOCAL_RUN_STEER_EVENT,
   CHAT_LOWEST_APPROVAL_CEILING,
   CHAT_RUN_TARGET_KIND,
+  chatCloudRunTarget,
   chatLocalRunComputerEventSchema,
   type ChatLocalRunQuestionReply,
   type ChatLocalRunSteerEvent,
@@ -54,6 +55,8 @@ import {
   type ChatLocalRunSteerSource,
   type ChatRunTarget,
   chatRunTargetSchema,
+  consultRunTarget,
+  threadRunTargetToStore,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -372,6 +375,27 @@ export type ApprovalCeilingSource = {
   subscribe: (onChange: () => void) => () => void;
 };
 
+/**
+ * Where the thread's turns run as the server stores it: what a send that names
+ * no target goes by. The page holds it once, with the thread it read, so a
+ * pick and a send of this page are both in it before the thread is read again.
+ */
+export type ThreadRunTargetHolder = {
+  read: () => ChatRunTarget;
+  /** The server took a send that stores `target` on the thread. */
+  keep: (target: ChatRunTarget) => void;
+};
+
+const heldRunTarget = (runTarget: ChatRunTarget): ThreadRunTargetHolder => {
+  let held = runTarget;
+  return {
+    read: () => held,
+    keep: (target) => {
+      held = target;
+    },
+  };
+};
+
 export type ChatRuntime = ChatActivitySession & {
   readonly [CHAT_RUNTIME_BRAND]: true;
   browserGate: ChatBrowserGate;
@@ -616,9 +640,8 @@ type CreateChatRuntimeProps = {
   /** The turns the page started on the thread in the runtimes this one
    *  replaces: replacing a runtime is not a turn, so the count goes on. */
   turnsStarted?: number | undefined;
-  /** Where the thread's turns run, as the server stored it when read: what
-   *  a turn not sent from this page, or sent naming no target, runs at. */
-  storedRunTarget?: ChatRunTarget | undefined;
+  /** Defaults to stella's models at the default level. */
+  threadRunTarget?: ThreadRunTargetHolder | undefined;
   approvalCeiling: ApprovalCeilingSource;
 };
 
@@ -894,6 +917,11 @@ const hasUserMessage = (
     (message) => message.role === "user" && message.id === messageId,
   );
 
+/** Whether a send answers a question of the thread again, which starts a turn;
+ *  a first answer continues the turn that asked. */
+const answersAgain = (options: ChatSendMessageOptions | undefined): boolean =>
+  options?.body?.answerAgain !== undefined;
+
 export const createChatRuntime = ({
   activeTurnId,
   activeTurnSteering = CHAT_TURN_STEERING.notSteerable,
@@ -906,7 +934,7 @@ export const createChatRuntime = ({
   onMemberWait,
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
-  storedRunTarget,
+  threadRunTarget = heldRunTarget(CHAT_CLOUD_RUN_TARGET),
   approvalCeiling,
   turnsStarted = 0,
 }: CreateChatRuntimeProps): ChatRuntime => {
@@ -949,21 +977,16 @@ export const createChatRuntime = ({
     turnSentAt: null,
     turnsStarted,
   };
-  // The level of the thread's turns as the server stored it: a send naming no
-  // target runs at it.
-  const storedApprovals =
-    storedRunTarget?.approvals ?? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE;
+  // What a turn not sent from this page ran at, which a later pick leaves.
+  const loadedRunTarget = threadRunTarget.read();
   const browserGate: ChatBrowserGate = {
     threadId: key.threadId,
     levelFor: (toolCallId) => {
       const turn = browserTurnId(snapshot.messages, toolCallId);
       const mode =
         (turn === null ? null : browserTurnLevel(key.threadId, turn)) ??
-        // Not sent from this tab. The page's browser steps are stella's, and a
-        // computer's level says nothing about those.
-        (storedRunTarget?.kind === CHAT_RUN_TARGET_KIND.cloud
-          ? storedRunTarget.approvals
-          : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE);
+        // Not sent from this tab.
+        consultRunTarget(loadedRunTarget).approvals;
       return approvalModeWithin({
         mode,
         ceiling: approvalCeiling.read() ?? CHAT_LOWEST_APPROVAL_CEILING,
@@ -976,8 +999,12 @@ export const createChatRuntime = ({
   let turnId = activeTurnId;
   /** Where the turn the page last sent, or loaded, was sent to, which its
    *  answers go by (`answerRunTarget`). */
-  let turnRunTarget = storedRunTarget;
-  let postedRunTarget: ChatRunTarget | undefined;
+  let turnRunTarget = loadedRunTarget;
+  /** The latest request's target: the one it names, and where its turn runs. */
+  let postedRun: {
+    requested: ChatRunTarget | undefined;
+    runTarget: ChatRunTarget;
+  } = { requested: undefined, runTarget: loadedRunTarget };
   /** The turn the user last stopped. Its continuations never leave the page:
    *  the server settles it, and a result for it would only be refused. */
   let stoppedTurnId: SafeId<"chatTurn"> | null = null;
@@ -1026,6 +1053,9 @@ export const createChatRuntime = ({
   let postedCommandRunId: string | undefined;
   /** TanStack's delivery of the page's latest send, until it has finished. */
   let clientDelivery: Promise<void> | undefined;
+  /** While `postAnswerAgain` takes the card out of the client's list to
+   *  append it answered; the page keeps showing it. */
+  let takesCardOut = false;
   /** A new message, or a question answered again, starts a new turn. Stop
    *  waits for its response headers to name the turn; a stop of the previous
    *  turn is over. */
@@ -1282,7 +1312,15 @@ export const createChatRuntime = ({
         settle: (failure) => {
           if (failure === null) {
             // The member's own message starts a turn where it was sent to.
-            turnRunTarget = postedRunTarget;
+            turnRunTarget = postedRun.runTarget;
+            const kept = threadRunTargetToStore({
+              ...postedRun,
+              resumed: false,
+              thread: threadRunTarget.read(),
+            });
+            if (kept !== null) {
+              threadRunTarget.keep(kept);
+            }
             settleHeldAnswers(superseded, "closed");
           }
         },
@@ -1577,13 +1615,28 @@ export const createChatRuntime = ({
       const requestBody = readQueryResult(prepared);
       // The turn's browser steps run at the level it was last sent with: the
       // member's message sets it, an answer only lowers it. A send that names
-      // no target runs where the thread runs.
-      postedRunTarget = requestBody.runTarget ?? storedRunTarget;
+      // no target runs where the thread runs. A consult that names none counts
+      // as Ask at most: the page may not have read the thread's latest level,
+      // and asking once more than the server's rule needs is safe.
+      const threadRunsOn = threadRunTarget.read();
+      postedRun = {
+        requested: requestBody.runTarget,
+        runTarget:
+          requestBody.runTarget ??
+          (requestBody.consult === undefined
+            ? threadRunsOn
+            : chatCloudRunTarget(
+                approvalModeWithin({
+                  mode: threadRunsOn.approvals,
+                  ceiling: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+                }),
+              )),
+      };
       if (turnMessageId !== undefined) {
         recordBrowserTurnLevel(
           key.threadId,
           turnMessageId,
-          requestBody.runTarget?.approvals ?? storedApprovals,
+          postedRun.runTarget.approvals,
         );
       }
       const send = () => {
@@ -1868,6 +1921,9 @@ export const createChatRuntime = ({
       });
     },
     onMessagesChange: (messages) => {
+      if (takesCardOut) {
+        return;
+      }
       // Not on the client's own first read, which changes nothing shown: no
       // turn is running then.
       if (snapshot.isLoading) {
@@ -2340,6 +2396,49 @@ export const createChatRuntime = ({
     return outcome;
   };
 
+  /** The last message, while the thread waits on its card `toolCallId`. */
+  const awaitedLastMessage = (
+    toolCallId: string,
+  ): PersistedChatMessage | null => {
+    const last = snapshot.messages.at(-1);
+    return last !== undefined && awaitsCardAnswer([last], toolCallId)
+      ? last
+      : null;
+  };
+
+  /**
+   * Posts `card`, the last message, answered as the start of a turn. TanStack
+   * drops a tool result added after a stop as one for the stopped stream, so
+   * the message is appended with its answer, as a new one is.
+   */
+  const postAnswerAgain = async (
+    card: PersistedChatMessage,
+    { output, toolCallId }: ChatToolResultInput,
+  ): Promise<void> => {
+    takesCardOut = true;
+    try {
+      client.setMessagesManually(snapshot.messages.slice(0, -1));
+    } finally {
+      takesCardOut = false;
+    }
+    await client.append({
+      ...card,
+      parts: [
+        ...card.parts.map((part) =>
+          part.type === "tool-call" && part.id === toolCallId
+            ? { ...part, output, state: "complete" as const }
+            : part,
+        ),
+        {
+          content: JSON.stringify(output),
+          state: "complete",
+          toolCallId,
+          type: "tool-result",
+        },
+      ],
+    });
+  };
+
   /**
    * Adds a client tool's result and continues the turn with it. `carrier`
    * hears what became of the result once a request took it to the server, or
@@ -2357,6 +2456,14 @@ export const createChatRuntime = ({
     return await enqueueToolResult(async () => {
       if (!(await awaitRequestEnd())) {
         carrier.settle("not_sent");
+        return Result.ok();
+      }
+      // The thread may have moved on while the answer waited for its place.
+      const cardAgain = answersAgain(options)
+        ? awaitedLastMessage(result.toolCallId)
+        : undefined;
+      if (cardAgain === null) {
+        carrier.settle("closed");
         return Result.ok();
       }
       // A refused request puts back every answer it carried, also those held
@@ -2384,15 +2491,20 @@ export const createChatRuntime = ({
           await withBody(options, async () => {
             try {
               const resumingBefore = client.getInterruptState().resuming;
-              const continued = client.addToolResult({
-                tool: result.tool,
-                toolCallId: result.toolCallId,
-                output: result.output,
-                ...(result.state === undefined ? {} : { state: result.state }),
-                ...(result.errorText === undefined
-                  ? {}
-                  : { errorText: result.errorText }),
-              });
+              const continued =
+                cardAgain === undefined
+                  ? client.addToolResult({
+                      tool: result.tool,
+                      toolCallId: result.toolCallId,
+                      output: result.output,
+                      ...(result.state === undefined
+                        ? {}
+                        : { state: result.state }),
+                      ...(result.errorText === undefined
+                        ? {}
+                        : { errorText: result.errorText }),
+                    })
+                  : postAnswerAgain(cardAgain, result);
               // A result the turn paused on resolves its interrupt, and
               // TanStack posts the continuation on its own: the call above
               // returns before the server answered it. The result is added
@@ -2495,6 +2607,7 @@ export const createChatRuntime = ({
       return questionAnswers.untaken(interruptId, "closed");
     }
     return await questionAnswers.send({
+      attempt: "first",
       content: JSON.stringify(answers),
       deliver: async () => await deliverLocalRunAnswer(interruptId, answers),
       given: givenLocalRunAnswer(interruptId, answers),
@@ -2963,6 +3076,7 @@ export const createChatRuntime = ({
         return delivery;
       };
       const answer = questionAnswers.send({
+        attempt: "first",
         content: JSON.stringify(response),
         deliver,
         given: { type: "approval" },
@@ -2980,19 +3094,21 @@ export const createChatRuntime = ({
     addToolResult: async (result, options) => {
       readQueryResult(await deliverToolResult(result, options));
     },
-    answerAskUser: async ({ output, toolCallId }, options) =>
-      await questionAnswers.send({
+    answerAskUser: async ({ output, toolCallId }, options) => {
+      const startsTurn = answersAgain(options);
+      return await questionAnswers.send({
+        attempt: startsTurn ? "again" : "first",
         content: JSON.stringify(output),
         deliver: async (progress) => {
           // A message holds its question while it is prepared, and the
           // question may have closed by then.
           if (
-            !isStoppedTurn() &&
+            (startsTurn || !isStoppedTurn()) &&
             !awaitsCardAnswer(snapshot.messages, toolCallId)
           ) {
             return "closed";
           }
-          if (options?.body?.answerAgain !== undefined) {
+          if (startsTurn) {
             startTurn();
             browserTool.resume();
           }
@@ -3017,7 +3133,8 @@ export const createChatRuntime = ({
         },
         given: { type: "output", output },
         questionId: toolCallId,
-      }),
+      });
+    },
     currentRun: () => currentRun,
     getSnapshot: () => snapshot,
     reload: async (options) => {
@@ -3425,12 +3542,10 @@ const applyConsultAndRunTarget = ({
   const runTarget = requestedTarget ?? context?.getRunTarget?.();
   if (pendingConsult !== null) {
     body.consult = pendingConsult;
-    // One-shot consult cannot combine with a single local runTarget, so
-    // override only local targets while preserving any cloud target's
-    // existing approval level.
-    if (runTarget?.kind === "local") {
-      body.runTarget = CHAT_CLOUD_RUN_TARGET;
-    } else if (runTarget !== undefined) {
+    // A consult names its own participants, so it names no computer to run on.
+    // Without a level picked for stella's models it names no target at all: the
+    // server then runs it within the thread's level (`consultRunTarget`).
+    if (runTarget?.kind === CHAT_RUN_TARGET_KIND.cloud) {
       body.runTarget = runTarget;
     }
     return;

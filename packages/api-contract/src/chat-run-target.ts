@@ -290,6 +290,73 @@ export const chatCloudRunTarget = (
   approvals: DesktopRunnerApprovalMode,
 ): ChatCloudRunTarget => ({ kind: CHAT_RUN_TARGET_KIND.cloud, approvals });
 
+/** Whether two run targets send turns to the same place in the same way. */
+export const sameChatRunTarget = (
+  left: ChatRunTarget,
+  right: ChatRunTarget,
+): boolean =>
+  left.kind === "local"
+    ? right.kind === "local" &&
+      left.harness === right.harness &&
+      left.model === right.model &&
+      left.approvals === right.approvals &&
+      left.folder?.desktopId === right.folder?.desktopId &&
+      left.folder?.linkId === right.folder?.linkId &&
+      left.reasoningEffort === right.reasoningEffort
+    : right.kind === left.kind && right.approvals === left.approvals;
+
+/**
+ * The target a turn stores on its thread, or null for one that leaves the
+ * thread's own as it is. A turn on a computer stores where it ran. A send that
+ * names stella's models changes the level of a thread that runs on them and
+ * never moves one off its computer; a send that names no target chose
+ * nothing for later turns, a consult and the agent sandbox included. The server
+ * writes the thread by this, and an open page keeps up with it.
+ */
+export const threadRunTargetToStore = ({
+  requested,
+  resumed,
+  runTarget,
+  thread,
+}: {
+  /** The target the send named, if any. */
+  requested: ChatRunTarget | undefined;
+  /**
+   * Whether the request resumes a paused run, which keeps the policy it
+   * started with: its target was stored then, and storing this request's
+   * would misstate it.
+   */
+  resumed: boolean;
+  /** Where the turn runs. */
+  runTarget: ChatRunTarget;
+  /** The thread's stored target. */
+  thread: ChatRunTarget;
+}): ChatRunTarget | null => {
+  const stores =
+    !resumed &&
+    (runTarget.kind === CHAT_RUN_TARGET_KIND.local ||
+      (requested?.kind === CHAT_RUN_TARGET_KIND.cloud &&
+        thread.kind === CHAT_RUN_TARGET_KIND.cloud));
+  return stores && !sameChatRunTarget(thread, runTarget) ? runTarget : null;
+};
+
+/**
+ * Where a turn on stella's own models runs on a thread that runs at `thread`,
+ * when nothing says more: never above the thread's level. A level picked for
+ * a computer allows stella's models the default one at most. The server runs
+ * a consult that names no target by this, and a client holds the turn's
+ * answers and browser steps to it.
+ */
+export const consultRunTarget = (thread: ChatRunTarget): ChatCloudRunTarget =>
+  thread.kind === CHAT_RUN_TARGET_KIND.cloud
+    ? thread
+    : chatCloudRunTarget(
+        approvalModeWithin({
+          mode: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+          ceiling: thread.approvals,
+        }),
+      );
+
 /**
  * Where an answer to a turn that waits goes. Only a turn on stella's own
  * models waits to be resumed (a computer's run takes its answers beside the
@@ -297,16 +364,17 @@ export const chatCloudRunTarget = (
  *
  * The turn goes on at the level it ran at, or lower: never above the level it
  * was last sent with, the level picked now for stella's models, or the
- * organization's ceiling. A computer, as the turn's target or as the pick,
- * says nothing about stella's level.
+ * organization's ceiling. A computer picked since says nothing about stella's
+ * level.
  */
 export const answerRunTarget = ({
-  turn,
+  turn = CHAT_CLOUD_RUN_TARGET,
   lastSent,
   picked,
   ceiling = CHAT_LOWEST_APPROVAL_CEILING,
 }: {
-  /** Where the turn that asked ran, as far as the client knows. */
+  /** Where the turn that asked ran, as far as the client knows: its thread's
+   *  target for a turn another client sent. */
   turn: ChatRunTarget | undefined;
   /** The level the client last sent the turn with, when it did. */
   lastSent?: DesktopRunnerApprovalMode | undefined;
@@ -316,10 +384,7 @@ export const answerRunTarget = ({
   ceiling?: DesktopRunnerApprovalMode | undefined;
 }): ChatCloudRunTarget => {
   let approvals = approvalModeWithin({
-    mode:
-      turn?.kind === CHAT_RUN_TARGET_KIND.cloud
-        ? turn.approvals
-        : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+    mode: consultRunTarget(turn).approvals,
     ceiling,
   });
   if (lastSent !== undefined) {

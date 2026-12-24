@@ -81,7 +81,7 @@ jobs:
         id: e2e-stack
         uses: ./.github/actions/setup-e2e-stack
         with:
-          journey-services: mail
+          journey-services: mail features
 
       - name: Login to GitHub Container Registry for browser images
         if: github.event.pull_request.head.repo.fork != true && github.token != ''

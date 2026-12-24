@@ -5,7 +5,7 @@ import {
 } from "@playwright/test";
 import { panic } from "better-result";
 import { expect, onTestFinished, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import {
@@ -29,13 +29,17 @@ import {
   observeRead,
   OVERLAPPING_READ_ANNOTATION,
   readDownload,
+  SCREEN_ANNOTATION,
   startWorkflow,
 } from "../core/evidence";
+import { screenOf, webScreens } from "../core/screens";
 import {
   CORE_WORKFLOW,
   missingEvidence,
   REQUIRED_EVIDENCE,
+  requiredAnnotations,
   workflowFailures,
+  type WorkflowTag,
 } from "../core/workflows";
 import { apiGet } from "../helpers/api";
 
@@ -45,13 +49,14 @@ const passing = Object.values(CORE_WORKFLOW).map((tag) => ({
   results: [
     {
       status: "passed",
-      annotations: REQUIRED_EVIDENCE[tag].map((description) => ({
-        type: EVIDENCE_ANNOTATION,
-        description,
-      })),
+      annotations: requiredAnnotations(tag),
     },
   ],
 }));
+
+/** The screens a journey covers, for a check that is only about its reads. */
+const openedScreens = (tag: WorkflowTag) =>
+  requiredAnnotations(tag).filter(({ type }) => type === SCREEN_ANNOTATION);
 
 test("no area replaces a name, a tag or a request that another area registers", () => {
   const areas: Record<string, WorkflowArea> = {
@@ -141,11 +146,88 @@ test("a journey names the evidence its own run did not show", () => {
   for (const { tags, results } of passing) {
     const annotations = results[0]?.annotations ?? panic("Missing annotations");
     expect(missingEvidence({ tags, annotations })).toEqual([]);
-    expect(missingEvidence({ tags, annotations: [] })).toEqual([
-      expect.stringContaining(tags[0] ?? panic("Missing tag")),
-    ]);
+    expect(missingEvidence({ tags, annotations: [] }).at(0)).toContain(
+      tags[0] ?? panic("Missing tag"),
+    );
   }
   expect(missingEvidence({ tags: ["@visual"], annotations: [] })).toEqual([]);
+});
+
+test("a route file's address is the one its route declares", () => {
+  const routes = nodePath.join(import.meta.dir, "../../src/routes");
+  const files = readdirSync(routes, { recursive: true, encoding: "utf-8" });
+  const declared = files.flatMap((file) => {
+    if (screenOf(file) === undefined) {
+      return [];
+    }
+    const id = /createFileRoute\(\s*"([^"]+)"/u
+      .exec(readFileSync(nodePath.join(routes, file), "utf-8"))
+      ?.at(1);
+    const address = (id ?? panic(`${file} declares no route`))
+      .replaceAll(/\/_[^/]+/gu, "")
+      .replaceAll(/_(?=\/|$)/gu, "")
+      .replace(/\/$/u, "");
+    expect(screenOf(file), file).toBe(address === "" ? "/" : address);
+    return [address];
+  });
+  expect(declared.length).toBeGreaterThan(0);
+  expect(webScreens()).toContain("/time/approvals");
+  expect(webScreens()).not.toContain("/dev");
+});
+
+test("a covered screen counts only when the journey opened it", async () => {
+  const tag = CORE_WORKFLOW.taskName;
+  const run =
+    passing.find(({ tags }) => tags.includes(tag)) ?? panic("Missing journey");
+  const evidence =
+    run.results
+      .at(0)
+      ?.annotations.filter(({ type }) => type === EVIDENCE_ANNOTATION) ??
+    panic("Missing evidence");
+  const check = async (addresses: readonly string[]) => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    for (const address of addresses) {
+      workflow.open(address);
+    }
+    await workflow.stop();
+    workflow.open("http://localhost/workspaces/private");
+    return {
+      annotations,
+      failures: workflowFailures([
+        ...passing.filter((other) => other !== run),
+        {
+          ...run,
+          results: [
+            { status: "passed", annotations: [...evidence, ...annotations] },
+          ],
+        },
+      ]),
+    };
+  };
+  const opened = [
+    "about:blank",
+    "http://localhost/time",
+    "http://localhost/workspaces/private/view?matter=private",
+    "http://localhost/workspaces/private/view",
+    "http://localhost/no-such-screen/private",
+  ];
+  expect((await check(opened)).failures).toEqual([
+    `${tag} never opened a screen it covers: /workspaces/$workspaceId`,
+  ]);
+  const complete = await check([
+    ...opened,
+    "http://localhost/workspaces/private",
+  ]);
+  expect(complete.failures).toEqual([]);
+  expect(complete.annotations).toEqual(
+    [
+      "/time",
+      "/workspaces/$workspaceId/$viewId",
+      "/workspaces/$workspaceId",
+    ].map((description) => ({ type: SCREEN_ANNOTATION, description })),
+  );
 });
 
 test("each workflow needs its own first-attempt success", () => {
@@ -239,7 +321,15 @@ test.each([
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       );
@@ -360,7 +450,15 @@ const observeConversation = (
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       ),
@@ -657,7 +755,15 @@ test.each([
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(tag)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [...annotations, ...openedScreens(tag)],
+                  },
+                ],
+              }
             : run,
         ),
       );
@@ -1206,7 +1312,18 @@ test("an earlier read finishing after a write cannot certify the saved title", a
       workflowFailures(
         passing.map((run) =>
           run.tags.includes(CORE_WORKFLOW.chat)
-            ? { ...run, results: [{ status: "passed", annotations }] }
+            ? {
+                ...run,
+                results: [
+                  {
+                    status: "passed",
+                    annotations: [
+                      ...annotations,
+                      ...openedScreens(CORE_WORKFLOW.chat),
+                    ],
+                  },
+                ],
+              }
             : run,
         ),
       );

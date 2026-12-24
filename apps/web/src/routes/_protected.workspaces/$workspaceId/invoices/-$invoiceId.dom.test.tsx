@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { cents } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -38,13 +39,17 @@ const { organizationSettingsOptions } =
 const { parseTimeZoneId } = await import("@stll/time");
 const { panic } = await import("better-result");
 
-const { roleOptions } = await import("@/lib/auth-queries");
+const { activeMemberOptions, roleOptions } = await import("@/lib/auth-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 const { Route: invoiceRoute } =
   await import("@/routes/_protected.workspaces/$workspaceId/invoices/$invoiceId");
+
+const GRANT = ownerGrant(BILLING_MATTER_READ_PERMISSION);
 
 type Invoice = Awaited<
   ReturnType<NonNullable<ReturnType<typeof invoiceByIdOptions>["queryFn"]>>
@@ -277,6 +282,20 @@ const mountInvoice = async (
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(roleOptions.queryKey, role);
+  client.setQueryData(activeMemberOptions.queryKey, {
+    id: "membership-1",
+    organizationId: invoice.organizationId,
+    role,
+    billingAccess: true,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    userId: "member-1",
+    user: {
+      id: "member-1",
+      email: "member@example.test",
+      name: "Member",
+      image: undefined,
+    },
+  });
   client.setQueryData(
     organizationSettingsOptions({
       organizationId: invoice.organizationId,
@@ -319,7 +338,10 @@ const mountInvoice = async (
     } satisfies OrganizationSettings,
   );
   client.setQueryData(
-    invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey,
+    invoiceByIdOptions(GRANT, {
+      workspaceId: WORKSPACE_ID,
+      invoiceId: INVOICE_ID,
+    }).queryKey,
     shownInvoice,
   );
 
@@ -440,11 +462,17 @@ test("editing an invoice saves only the edited fields and keeps a colleague's ne
   });
   // A colleague's change arrives while the form is open.
   await act(async () => {
-    client.setQueryData(invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey, {
-      ...draftInvoice,
-      dueDate: "2026-03-01",
-      notes: "Newer notes",
-    });
+    client.setQueryData(
+      invoiceByIdOptions(GRANT, {
+        workspaceId: WORKSPACE_ID,
+        invoiceId: INVOICE_ID,
+      }).queryKey,
+      {
+        ...draftInvoice,
+        dueDate: "2026-03-01",
+        notes: "Newer notes",
+      },
+    );
   });
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: messages.common.save }));
@@ -462,10 +490,16 @@ test("a field put back to its opening value keeps a colleague's newer one", asyn
   const notes = view.getByLabelText(messages.common.notes);
   fireEvent.change(notes, { target: { value: "Typed by mistake" } });
   await act(async () => {
-    client.setQueryData(invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey, {
-      ...draftInvoice,
-      notes: "Newer notes",
-    });
+    client.setQueryData(
+      invoiceByIdOptions(GRANT, {
+        workspaceId: WORKSPACE_ID,
+        invoiceId: INVOICE_ID,
+      }).queryKey,
+      {
+        ...draftInvoice,
+        notes: "Newer notes",
+      },
+    );
   });
   fireEvent.change(notes, { target: { value: draftInvoice.notes } });
   fireEvent.change(view.getByLabelText(messages.common.reference), {
@@ -1184,7 +1218,10 @@ test.each(
 
 test("opening an invoice while its status changes shows it as out of date", async () => {
   const page = await mountStatusActions("draft");
-  const { queryKey } = invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID);
+  const { queryKey } = invoiceByIdOptions(GRANT, {
+    workspaceId: WORKSPACE_ID,
+    invoiceId: INVOICE_ID,
+  });
   const change = Promise.withResolvers<undefined>();
   const opening = Promise.withResolvers<Response>();
   const answer = page.server.answer.bind(page.server);
@@ -1331,7 +1368,10 @@ test.each([
       await waitFor(() => expect(writes).toBe(1));
       await act(async () => {
         await page.client.invalidateQueries({
-          queryKey: invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey,
+          queryKey: invoiceByIdOptions(GRANT, {
+            workspaceId: WORKSPACE_ID,
+            invoiceId: INVOICE_ID,
+          }).queryKey,
         });
       });
       await waitFor(() =>

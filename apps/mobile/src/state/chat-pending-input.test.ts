@@ -506,6 +506,8 @@ describe("a message sent while the turn waits", () => {
     // phone does not read; the server would refuse the answer.
     for (const [threadTarget, answered] of [
       [LOCAL_TARGET, CHAT_CLOUD_RUN_TARGET],
+      [{ ...LOCAL_TARGET, approvals: "full_auto" }, CHAT_CLOUD_RUN_TARGET],
+      [{ ...LOCAL_TARGET, approvals: "plan" }, plan],
       [{ kind: "cloud", approvals: "full_auto" }, CHAT_CLOUD_RUN_TARGET],
       [plan, plan],
       [undefined, CHAT_CLOUD_RUN_TARGET],

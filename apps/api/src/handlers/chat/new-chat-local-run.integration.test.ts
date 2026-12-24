@@ -34,6 +34,7 @@ import {
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
+import type { ChatStreamPlace } from "@/api/handlers/chat/turn-stream-place";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -290,10 +291,14 @@ const storedRunTarget = async (threadId: SafeId<"chatThread">) => {
 };
 
 /** The computer run the send handed its turn to, if any. */
-const handedOff = () =>
-  asTestRaw<{ localRun?: { harness: string } }[][]>(streamChatMock.mock.calls)
+const handedOff = () => {
+  const place = asTestRaw<{ place: ChatStreamPlace }[][]>(
+    streamChatMock.mock.calls,
+  )
     .at(-1)
-    ?.at(0)?.localRun;
+    ?.at(0)?.place;
+  return place?.type === "computer" ? place.run : undefined;
+};
 
 /** The turn the thread stores, if the send was accepted. */
 const storedTurnId = async (threadId: SafeId<"chatThread">) =>

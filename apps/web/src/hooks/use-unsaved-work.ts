@@ -5,7 +5,7 @@ import type { ShouldBlockFn } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { create } from "zustand";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 // The single owner of "local work a reload or navigation would lose".
 // Editors report dirtiness through `useUnsavedWork`; route blocking and the
@@ -59,8 +59,26 @@ const registerUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
   return () => adjustRegistrations(surface, -1);
 };
 
+/** Reads an editor that reports a change some time after it was made. */
+type ReadDirty = () => boolean;
+const useLateReportersStore = create<{ readers: readonly ReadDirty[] }>(() => ({
+  readers: [],
+}));
+
+const registerLateReporter = (isDirtyNow: ReadDirty): (() => void) => {
+  useLateReportersStore.setState(({ readers }) => ({
+    readers: [...readers, isDirtyNow],
+  }));
+  return () => {
+    useLateReportersStore.setState(({ readers }) => ({
+      readers: readers.filter((reader) => reader !== isDirtyNow),
+    }));
+  };
+};
+
 export const hasUnsavedWork = (): boolean =>
-  Object.values(useUnsavedWorkStore.getState()).some((count) => count > 0);
+  Object.values(useUnsavedWorkStore.getState()).some((count) => count > 0) ||
+  useLateReportersStore.getState().readers.some((isDirtyNow) => isDirtyNow());
 
 const askBeforeUnload = (event: BeforeUnloadEvent) => {
   event.preventDefault();
@@ -91,7 +109,12 @@ type UnsavedWorkGuard =
   // Only defers the silent stale-client reload; no prompt, no route block.
   | { guard: "silent-reload" }
   // Prompts on tab close or hard navigation; in-app navigation proceeds.
-  | { guard: "unload" }
+  | {
+      guard: "unload";
+      // For an editor that reports a change some time after it was made: read
+      // as the page closes, so what `isDirty` has not heard of yet counts.
+      isDirtyNow?: ReadDirty;
+    }
   // Blocks in-app navigation until the caller's dialog calls
   // `proceed` or `reset`. `shouldBlockNavigation` is read at navigation
   // time, for state a caller flips just before navigating away itself.
@@ -176,11 +199,22 @@ export const useUnsavedWork = (
     return registerUnsavedWork(surface);
   }, [isDirty, surface]);
 
-  const guardsUnload = isDirty && guard !== "silent-reload";
+  const reportsLate =
+    options.guard === "unload" && options.isDirtyNow !== undefined;
+  const isDirtyNow = useLatestCallback(
+    () => options.guard === "unload" && options.isDirtyNow?.() === true,
+  );
+  useExternalSyncEffect(() => {
+    if (!reportsLate) {
+      return undefined;
+    }
+    return registerLateReporter(isDirtyNow);
+  }, [isDirtyNow, reportsLate]);
+
   const blocker = useBlocker({
     shouldBlockFn: shouldBlockFor(options, shareSettlement),
-    enableBeforeUnload: guardsUnload,
-    disabled: !guardsUnload,
+    enableBeforeUnload: () => isDirty || isDirtyNow(),
+    disabled: guard === "silent-reload" || (!isDirty && !reportsLate),
     withResolver: guard === "confirm-navigation",
   });
 

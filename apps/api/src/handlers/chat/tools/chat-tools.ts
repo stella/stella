@@ -152,7 +152,10 @@ import type {
   BusinessRegistrySlug,
   RegistryHandler,
 } from "@/api/lib/business-registries/dispatch";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import {
+  DEFAULT_MANAGED_AI_RESIDENCY,
+  type ManagedAIResidency,
+} from "@/api/lib/chat/ai-data-policy";
 import { CHAT_TOOL_SET_PURPOSE } from "@/api/lib/chat/chat-tool-types";
 import type {
   ChatToolMap,
@@ -2094,8 +2097,21 @@ export const NEVER_EXECUTED_DOWNLOAD_SOURCE: SignedDownloadSource = {
   reason: "tool set built without execution",
 };
 
+/** What a run's tools ask stella's models through. */
+export type ChatToolModels = Pick<
+  GetChatToolsProps,
+  "managedAIResidency" | "orgAIConfig" | "promptCachingEnabled" | "usageLane"
+>;
+
+/** The models of a tool set built only for its schemas or names: it asks none. */
+export const NEVER_EXECUTED_TOOL_MODELS: ChatToolModels = {
+  managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,
+  orgAIConfig: null,
+};
+
 type GetChatValidationToolsProps = Omit<
   GetChatToolsProps,
+  | keyof ChatToolModels
   | "featureAccessSnapshot"
   | "docxSuggestionSurface"
   | "downloadSource"
@@ -2120,6 +2136,7 @@ export const getChatValidationTools = (
 ): ChatToolMap =>
   getChatTools({
     ...props,
+    ...NEVER_EXECUTED_TOOL_MODELS,
     purpose: CHAT_TOOL_SET_PURPOSE.validation,
     // `spawn_subagents` never executes here, so a raw (non-anonymizing)
     // boundary is correct; it also keeps the raw-only folder review tool.

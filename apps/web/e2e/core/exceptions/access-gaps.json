@@ -1,0 +1,7 @@
+{
+  "id": "access-gaps",
+  "owner": "jan-kubica",
+  "reason": "The access area gets its journeys one by one; the open ones are listed in journey-gaps-baseline.json.",
+  "expiresAt": "2027-01-12T00:00:00.000Z",
+  "covers": ["area:access"]
+}

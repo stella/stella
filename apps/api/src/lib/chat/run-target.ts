@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import {
   approvalModeWithin,
   CHAT_CLOUD_RUN_TARGET,
@@ -11,8 +12,13 @@ import {
   type ChatLocalRunTarget,
   chatLocalRunTargetSchema,
   type ChatRunTarget,
+  consultRunTarget,
   isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_RUN_MODE,
+  type ChatRunMode,
+} from "@stll/api-contract/chat-turn-request";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
@@ -78,12 +84,20 @@ export const chatRunTargetOf = ({
     : CHAT_CLOUD_RUN_TARGET;
 };
 
+/** What a send says about where its turn runs. */
+type SendPlacement = {
+  consult?: ChatConsultRequest | undefined;
+  runMode?: ChatRunMode | undefined;
+  runTarget?: ChatRunTarget | undefined;
+};
+
 /**
  * Where a turn runs: the target its send names, otherwise where its thread
  * runs, so every client that leaves the target out (the phone, a queued
  * message, a script) gets the thread's computer rather than stella's models.
- * A send that asks for the agent sandbox has named where it runs, which is
- * never the thread's computer.
+ * A consult names its own participants, so it runs on stella's models, never
+ * above its thread's level. A send that asks for the agent sandbox has named
+ * where it runs, which is never the thread's computer.
  *
  * The thread's permission level was picked under the ceiling of its day. A
  * send that names no level cannot lower it, so the turn runs at the most the
@@ -91,47 +105,31 @@ export const chatRunTargetOf = ({
  * above the ceiling is refused (`resolveChatLocalRun`).
  */
 export const turnRunTarget = async <E>({
-  agentSandboxRequested,
   readApprovalCeiling,
-  requested,
+  send: { consult, runMode, runTarget },
   thread,
 }: {
-  agentSandboxRequested: boolean;
   /** Read only for a level some organizations do not allow. */
   readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
-  requested: ChatRunTarget | undefined;
+  send: SendPlacement;
   /** The thread's stored target; cloud for a thread the send creates. */
   thread: ChatRunTarget;
 }): Promise<Result<ChatRunTarget, E>> => {
-  if (requested !== undefined) {
-    return Result.ok(requested);
+  if (runTarget !== undefined) {
+    return Result.ok(runTarget);
   }
-  if (agentSandboxRequested) {
+  if (consult === undefined && runMode === CHAT_RUN_MODE.agent) {
     return Result.ok(CHAT_CLOUD_RUN_TARGET);
   }
-  if (isApprovalModeWithin(thread.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
-    return Result.ok(thread);
+  const runsOn = consult === undefined ? thread : consultRunTarget(thread);
+  if (isApprovalModeWithin(runsOn.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
+    return Result.ok(runsOn);
   }
   return (await readApprovalCeiling()).map((ceiling) => ({
-    ...thread,
-    approvals: approvalModeWithin({ mode: thread.approvals, ceiling }),
+    ...runsOn,
+    approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
   }));
 };
-
-/** Whether two run targets send turns to the same place in the same way. */
-export const sameChatRunTarget = (
-  left: ChatRunTarget,
-  right: ChatRunTarget,
-): boolean =>
-  left.kind === "local"
-    ? right.kind === "local" &&
-      left.harness === right.harness &&
-      left.model === right.model &&
-      left.approvals === right.approvals &&
-      left.folder?.desktopId === right.folder?.desktopId &&
-      left.folder?.linkId === right.folder?.linkId &&
-      left.reasoningEffort === right.reasoningEffort
-    : right.kind === left.kind && right.approvals === left.approvals;
 
 /**
  * The context meter of a thread whose turns run on the member's computer:

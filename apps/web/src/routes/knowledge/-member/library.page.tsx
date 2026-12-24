@@ -25,7 +25,7 @@ import type {
   LibraryWorkSort,
 } from "@stll/api-contract/library";
 import type { LibraryContributor } from "@stll/api-contract/library-contributors";
-import { compareCodeUnit } from "@stll/collation";
+import { compareByLocale } from "@stll/collation";
 import { Button } from "@stll/ui/button";
 import { TabsFace } from "@stll/ui/control-face";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
@@ -129,8 +129,9 @@ import {
 } from "@/features/library/library-collection-style";
 import {
   formatStatuteEliChip,
-  formatWorkKindLabel,
+  libraryJurisdictionName,
   presentLibraryEditionStatus,
+  WORK_KIND_LABELS,
 } from "@/features/library/library-presentation";
 import {
   libraryCollectionsOptions,
@@ -147,7 +148,7 @@ import {
 import type { WebRoutes } from "@/generated/api-routes.gen";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useFormatter } from "@/i18n/formatting-context";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
@@ -758,7 +759,7 @@ const LibraryWorkRow = ({
                   {work.authors.join(", ")}
                 </TruncatedText>
               ) : (
-                <span>{formatWorkKindLabel(work.workKind)}</span>
+                <span>{t(WORK_KIND_LABELS[work.workKind])}</span>
               )}
               {primaryEdition ? (
                 <>
@@ -799,9 +800,11 @@ const LibraryWorkRow = ({
             </span>
 
             {showJurisdiction ? (
-              <span className="text-muted-foreground text-2xs hidden w-9 text-center font-medium sm:inline">
-                {work.jurisdiction ?? ""}
-              </span>
+              <TruncatedText className="text-muted-foreground hidden w-24 text-end text-xs sm:inline-block">
+                {work.jurisdiction === null
+                  ? ""
+                  : libraryJurisdictionName(format, work.jurisdiction)}
+              </TruncatedText>
             ) : null}
           </div>
         </span>
@@ -1318,6 +1321,10 @@ const LibraryBooksFilterBar = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
+  const compareName = compareByLocale(useFormattingLocale());
+  const namedJurisdictions = jurisdictions
+    .map((code) => ({ code, name: libraryJurisdictionName(format, code) }))
+    .toSorted((a, b) => compareName(a.name, b.name));
   const shelfLabel = (shelf: LibraryWorkShelf) => {
     const name = t(SHELF_LABELS[shelf]);
     return counts === null ? name : `${name} (${format.number(counts[shelf])})`;
@@ -1335,7 +1342,7 @@ const LibraryBooksFilterBar = ({
       </div>
 
       <div className="flex items-center gap-2">
-        <div className="w-40 shrink-0">
+        <div className="w-fit max-w-56 min-w-0">
           <Select
             onValueChange={(val) => {
               if (
@@ -1353,7 +1360,9 @@ const LibraryBooksFilterBar = ({
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
-              <SelectItem value="all">{t("common.all")}</SelectItem>
+              <SelectItem value="all">
+                {t("internalLibrary.allTypes")}
+              </SelectItem>
               <SelectItem value="commentaries">
                 {shelfLabel("commentaries")}
               </SelectItem>
@@ -1370,7 +1379,7 @@ const LibraryBooksFilterBar = ({
         </div>
 
         {jurisdictions.length > 1 ? (
-          <div className="w-28 shrink-0">
+          <div className="w-fit max-w-56 min-w-0">
             <Select
               onValueChange={(val) => {
                 if (typeof val === "string") {
@@ -1389,9 +1398,9 @@ const LibraryBooksFilterBar = ({
                 <SelectItem value="all">
                   {t("internalLibrary.allJurisdictions")}
                 </SelectItem>
-                {jurisdictions.map((jur) => (
-                  <SelectItem key={jur} value={jur}>
-                    {jur}
+                {namedJurisdictions.map(({ code, name }) => (
+                  <SelectItem key={code} value={code}>
+                    {name}
                   </SelectItem>
                 ))}
               </SelectPopup>
@@ -1906,9 +1915,7 @@ const MemberLibraryPage = () => {
       ? optionalArray(collectionsQuery.data?.items)
       : [];
   const collectionById = new Map(allCollections.map((col) => [col.id, col]));
-  const jurisdictions = optionalArray(counts?.jurisdictions).toSorted(
-    compareCodeUnit,
-  );
+  const jurisdictions = optionalArray(counts?.jurisdictions);
 
   // The count may be older than the list.
   const isLibraryEmpty = counts?.all === 0 && works.length === 0;

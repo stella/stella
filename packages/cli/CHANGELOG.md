@@ -1,5 +1,28 @@
 # @stll/cli
 
+## 9.19.0
+
+### Minor Changes
+
+- [#12421](https://github.com/stella/stella/pull/12421) [`58a94a6`](https://github.com/stella/stella/commit/58a94a6bf4f08cfa70df80be03d43415f0362609) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `capability library editions-readings-create` reads the stored files of a library edition again. The current text stays until the new one is ready.
+
+- [#12394](https://github.com/stella/stella/pull/12394) [`d161809`](https://github.com/stella/stella/commit/d161809bd783cfb2a5ad3900fa94f779d296ee9a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability tasks entity-links-list` and `stella capability skills
+comments-list` return one page at a time: `items` and `nextCursor`, which goes
+  back as `cursor`. `stella task list --detail full` adds `linksTotal`, the number
+  of links a task has.
+
+## 9.18.0
+
+### Minor Changes
+
+- [#12395](https://github.com/stella/stella/pull/12395) [`7c4e900`](https://github.com/stella/stella/commit/7c4e90091cf8b25f8988dc546e323b4b00211b98) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability organization-settings anonymization-blacklist-update` and `stella capability matters anonymization-terms-create` accept the entity labels their input schema lists.
+
+## 9.17.1
+
+### Patch Changes
+
+- [#12375](https://github.com/stella/stella/pull/12375) [`83d448f`](https://github.com/stella/stella/commit/83d448ffddd525ff5b706847b6ff76b27aeddb2c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `FINALIZE_CLAIM_TIMEOUT_MS` from the generated document version upload transport module.
+
 ## 9.17.0
 
 ### Minor Changes

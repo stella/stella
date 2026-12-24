@@ -146,6 +146,7 @@ export const DECISION_TEXT_SURFACES = [
       "lib/legal-search/corpus-index-projection-materials.ts",
       "lib/legal-search/corpus-index-projection-builder.ts",
       "lib/legal-search/corpus-index-projection-descriptor.ts",
+      "lib/legal-search/projected-publisher-text.ts",
       "lib/legal-search/case-law-corpus-upload-intents.ts",
     ],
     reason:

@@ -118,6 +118,11 @@ export const mattersArea = {
       "download",
     ],
   },
+  covers: {
+    [tags.taskName]: {
+      screens: ["/workspaces/$workspaceId", "/workspaces/$workspaceId/$viewId"],
+    },
+  },
   writes: {
     "update-matter": {
       pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u,

@@ -184,3 +184,37 @@ true satisfies Awaited<
 >["data"] extends { id: string } | null
   ? true
   : false;
+
+type GrantRoutes = {
+  prices: {
+    get: {
+      body: unknown;
+      params: unknown;
+      query: unknown;
+      headers: unknown;
+      response: { 200: { total: number } };
+    };
+  };
+};
+type GrantProof = { readonly proof: "held" };
+type GrantedGet = ApiClient<
+  GrantRoutes & { prices: { get: { grant: GrantProof } } }
+>["prices"]["get"];
+
+// A route with a grant is asked for with it; every other route is unchanged.
+true satisfies [] extends Parameters<GrantedGet> ? false : true;
+true satisfies [{ grant: GrantProof }] extends Parameters<GrantedGet>
+  ? true
+  : false;
+true satisfies [{ fetch: { timeoutMs: number } }] extends Parameters<GrantedGet>
+  ? false
+  : true;
+true satisfies [] extends Parameters<ApiClient<GrantRoutes>["prices"]["get"]>
+  ? true
+  : false;
+true satisfies Extract<
+  Awaited<ReturnType<GrantedGet>>,
+  { error: null }
+>["data"] extends { total: number }
+  ? true
+  : false;

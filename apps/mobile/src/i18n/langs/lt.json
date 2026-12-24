@@ -837,6 +837,7 @@
     "warmTitle": "Laikyti mikrofoną parengtą"
   },
   "law": {
+    "courtSentencesReadFailed": "Nepavyko įkelti teismo santraukų",
     "headnote": "Santrauka",
     "loadFailed": "Nepavyko įkelti teismų praktikos.",
     "newest": "Naujausi sprendimai",

@@ -27,6 +27,7 @@ import {
   buildConsultSynthesisInstructions,
   type ChatConsultPlan,
   CONSULT_ALL_WORKERS_FAILED_ERROR_CODE,
+  CONSULT_LOCAL_TARGET_CONFLICT,
   type ConsultWorkersOutcome,
   resolveChatConsultPlan,
   runConsultWorkers,
@@ -122,11 +123,13 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: ANONYMIZED_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 
@@ -148,17 +151,19 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: true,
       thirdPartyBoundary: DIRECT_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
-      expect(result.error.code).toBe("consult_local_target_conflict");
+      expect(result.error).toMatchObject(CONSULT_LOCAL_TARGET_CONFLICT);
     }
   });
 
@@ -173,11 +178,13 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: DIRECT_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig: null,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("openai", "gpt-5.4"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("openai", "gpt-5.4"),
       safeDb: passthroughSafeDb,
     });
 
@@ -209,11 +216,13 @@ describe("resolveChatConsultPlan", () => {
       isLocalRunRequested: false,
       thirdPartyBoundary: DIRECT_BOUNDARY,
       admission: testModelAdmission(ORG_ID),
-      orgAIConfig,
-      managedAIResidency: "eu",
+      cloud: {
+        orgAIConfig,
+        managedAIResidency: "eu",
+        primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
+      },
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 

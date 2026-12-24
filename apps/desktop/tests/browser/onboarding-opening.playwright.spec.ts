@@ -63,11 +63,14 @@ for (const [press, motion] of [
       next: nextStep,
     });
     // Slowed so far that the press, and not the wait, is what moves it on.
-    await opening.evaluate((pane) => {
-      for (const animation of pane.getAnimations({ subtree: true })) {
+    await opening.evaluate(async (pane) => {
+      const animations = pane.getAnimations({ subtree: true });
+      for (const animation of animations) {
         animation.updatePlaybackRate(0.001);
         animation.play();
       }
+      // The new speed holds once an animation is ready, not from the call on.
+      await Promise.all(animations.map(async ({ ready }) => await ready));
     });
 
     // A screen reader's own keys leave it alone.

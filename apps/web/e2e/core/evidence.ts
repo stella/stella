@@ -1,6 +1,7 @@
 import type {
   APIResponse,
   BrowserContext,
+  Frame,
   Page,
   Request,
   Response,
@@ -20,6 +21,7 @@ import { emailArea } from "./areas/email";
 import { legalArea } from "./areas/legal";
 import { mattersArea } from "./areas/matters";
 import { moneyArea } from "./areas/money";
+import { screenResolver } from "./screens";
 
 // Only the product's browser traffic can supply writes. Only direct test
 // reads can supply readback, so a query the UI was already making never counts.
@@ -64,6 +66,9 @@ type AskKind = keyof typeof asks;
 type RouteReadKind = keyof typeof reads;
 type BrowserWriteKind =
   RouteWriteKind | "send-second-thread" | "upload-version";
+
+/** Every registered write, for checks that read the registry as data. */
+export const WRITE_KINDS: WriteKinds = writes;
 
 const isRouteWrite = (kind: string): kind is RouteWriteKind =>
   Object.hasOwn(writes, kind);
@@ -119,6 +124,8 @@ export type WorkflowSequence =
 export const EVIDENCE_ANNOTATION = "core-evidence";
 export const OVERLAPPING_READ_ANNOTATION = "core-overlapping-read";
 export const MOCK_ANNOTATION = "core-mocked-response";
+/** Names a screen the journey opened, never the address it was opened at. */
+export const SCREEN_ANNOTATION = "core-screen";
 
 // A Playwright worker runs one test at a time. A test may have several
 // independently authenticated API contexts, including one created inside
@@ -132,6 +139,7 @@ type EvidenceOwner = {
   uploadFields?: Set<string>;
   chatTurns: Map<string, Set<string>>;
   observe: (response: BrowserResponse) => void;
+  open: (url: string) => void;
 };
 
 let current: EvidenceOwner | undefined;
@@ -619,6 +627,8 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
     return panic("Overlapping core workflow observers");
   }
   const checks: Promise<boolean>[] = [];
+  const screenAt = screenResolver();
+  const screens = new Set<string>();
   const owner: EvidenceOwner = {
     pending: undefined,
     sessions: new Map(),
@@ -633,10 +643,21 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
         checks.push(hasNetworkPeer(response));
       }
     },
+    open: (url) => {
+      if (current !== owner || !/^https?:/u.test(url)) {
+        return;
+      }
+      const screen = screenAt(new URL(url).pathname);
+      if (screen !== undefined && !screens.has(screen)) {
+        screens.add(screen);
+        info.annotations.push({ type: SCREEN_ANNOTATION, description: screen });
+      }
+    },
   };
   current = owner;
   return {
     response: owner.observe,
+    open: owner.open,
     navigation: (response: Pick<Response, "ok" | "url">) => {
       if (
         current === owner &&
@@ -665,6 +686,30 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
   };
 };
 
+/** Follows the address bar of every tab, including moves without a reload. */
+const watchScreens = (context: BrowserContext, open: (url: string) => void) => {
+  const watched = new Map<Page, (frame: Frame) => void>();
+  const watch = (page: Page) => {
+    const moved = (frame: Frame) => {
+      if (frame === page.mainFrame()) {
+        open(frame.url());
+      }
+    };
+    watched.set(page, moved);
+    page.on("framenavigated", moved);
+  };
+  for (const page of context.pages()) {
+    watch(page);
+  }
+  context.on("page", watch);
+  return () => {
+    context.off("page", watch);
+    for (const [page, moved] of watched) {
+      page.off("framenavigated", moved);
+    }
+  };
+};
+
 export const watchWorkflow = (page: Page, info: TestInfo) => {
   const workflow = startWorkflow(info);
   if (!workflow) {
@@ -683,18 +728,23 @@ export const watchWorkflow = (page: Page, info: TestInfo) => {
   };
   context.on("response", workflow.response);
   page.on("response", navigation);
+  const stopScreens = watchScreens(context, workflow.open);
   return async () => {
     context.off("response", workflow.response);
     page.off("response", navigation);
+    stopScreens();
     await workflow.stop();
   };
 };
 
-/** Counts the product writes a second person makes in a browser of their own. */
+/** Counts what a second person writes and opens in a browser of their own. */
 export const watchColleague = (context: BrowserContext) => {
-  const { observe } = current ?? panic("No core workflow is being observed");
+  const { observe, open } =
+    current ?? panic("No core workflow is being observed");
   context.on("response", observe);
+  const stopScreens = watchScreens(context, open);
   return () => {
     context.off("response", observe);
+    stopScreens();
   };
 };

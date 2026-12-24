@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import type {
   LibraryCitationStatus,
   LibraryParseStatus,
+  LibraryWorkKind,
 } from "@stll/api-contract/library";
 import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import { Badge } from "@stll/ui/badge";
@@ -30,17 +31,19 @@ import {
 } from "@/features/library/library-collection-style";
 import {
   formatStatuteEliChip,
-  formatWorkKindLabel,
+  libraryJurisdictionName,
   presentLibraryEditionStatus,
+  WORK_KIND_LABELS,
 } from "@/features/library/library-presentation";
 import { useFormatter } from "@/i18n/formatting-context";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
 
 export type LibraryInspectorWork = {
   id: string;
   title: string;
   authors: string[];
   contributors: LibraryContributor[];
-  workKind: string;
+  workKind: LibraryWorkKind;
   jurisdiction: string | null;
   primaryActEli: string | null;
   collectionIds: string[];
@@ -116,9 +119,11 @@ export const LibraryWorkInspector = ({
           <div className="flex flex-col gap-3 px-4 py-4">
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-1.5">
-                <Badge>{formatWorkKindLabel(work.workKind)}</Badge>
+                <Badge>{t(WORK_KIND_LABELS[work.workKind])}</Badge>
                 {showJurisdiction && work.jurisdiction ? (
-                  <Badge>{work.jurisdiction}</Badge>
+                  <Badge>
+                    {libraryJurisdictionName(format, work.jurisdiction)}
+                  </Badge>
                 ) : null}
               </div>
               <h2 className="pt-0.5 text-sm leading-snug font-semibold">
@@ -276,7 +281,11 @@ export const LibraryWorkInspector = ({
                         <div className="text-muted-foreground text-2xs flex items-center gap-1">
                           <CalendarIcon className="size-3" />
                           {t("internalLibrary.legalStateAsOf", {
-                            date: edition.editorialCutoffDate,
+                            date:
+                              formatValidityDate(
+                                edition.editorialCutoffDate,
+                                format,
+                              ) ?? edition.editorialCutoffDate,
                           })}
                         </div>
                       ) : null}

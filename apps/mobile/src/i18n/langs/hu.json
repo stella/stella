@@ -837,6 +837,7 @@
     "warmTitle": "Mikrofon készenlétben tartása"
   },
   "law": {
+    "courtSentencesReadFailed": "A bíróság jogi tételeit nem sikerült betölteni",
     "headnote": "Jogi tétel",
     "loadFailed": "Az ítélkezési gyakorlatot nem sikerült betölteni.",
     "newest": "Legújabb határozatok",

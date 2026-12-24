@@ -1,27 +1,25 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, inArray, lte, ne, or } from "drizzle-orm";
+import { and, asc, inArray, lte, ne, or, sql } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { fileComparisonUploads } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import type { TimestampIdCursor } from "@/api/lib/db-pagination";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { logger } from "@/api/lib/observability/logger";
 import type { LoggerAttributes } from "@/api/lib/observability/logger";
+import type { Page } from "@/api/lib/pagination";
+import { brandPersistedFileComparisonUploadId } from "@/api/lib/safe-id-boundaries";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { deleteStagedObject } from "@/api/lib/uploads/staged-object-deletion";
 import type { DeleteStagedObject } from "@/api/lib/uploads/staged-object-deletion";
 
-/** One sweep tick clears at most this many rows, across every organization. */
+/** Rows one page of the sweep takes, across every organization. */
 export const FILE_COMPARISON_SWEEP_LIMIT = 50;
 
-type SweepOptions = {
-  deleteObject?: DeleteStagedObject;
-  limit?: number;
-  safeDb: SafeDb;
-  signal?: AbortSignal | undefined;
-};
-
-type SweepSummary = {
+export type FileComparisonSweepSummary = {
   scanned: number;
   sweptUploads: number;
   failed: number;
@@ -32,7 +30,7 @@ export class FileComparisonSweepError extends TaggedError(
 )<{
   message: string;
   cause: unknown;
-  summary: SweepSummary;
+  summary: FileComparisonSweepSummary;
 }> {}
 
 type SweepFailureDiagnostic =
@@ -62,64 +60,122 @@ const reportSweepFailure = (diagnostic: SweepFailureDiagnostic) => {
   logger.warn("file_comparison.sweep_delete_failed", attributes);
 };
 
-type ExpiredRow = {
+export type ExpiredFileComparisonUpload = {
   id: SafeId<"fileComparisonUpload">;
   organizationId: SafeId<"organization">;
+};
+
+export const fileComparisonExpiryCursor = createTimestampIdCursorCodec({
+  column: fileComparisonUploads.expiresAt,
+  brandId: brandPersistedFileComparisonUploadId,
+});
+
+const sweepableAt = (cutoff: Date) => {
+  const boundary = sql`${cutoff.toISOString()}::timestamptz`;
+  return and(
+    lte(fileComparisonUploads.expiresAt, boundary),
+    or(
+      ne(fileComparisonUploads.status, "processing"),
+      lte(fileComparisonUploads.claimExpiresAt, boundary),
+    ),
+  );
+};
+
+type ReadExpiredOptions = {
+  after: TimestampIdCursor<SafeId<"fileComparisonUpload">> | null;
+  cutoff: Date;
+  limit?: number;
+  safeDb: SafeDb;
+};
+
+/** One page of expired uploads, oldest first, after the walk's cursor. */
+export const readExpiredFileComparisonUploads = async ({
+  after,
+  cutoff,
+  limit = FILE_COMPARISON_SWEEP_LIMIT,
+  safeDb,
+}: ReadExpiredOptions): Promise<
+  Result<
+    Pick<Page<ExpiredFileComparisonUpload>, "items" | "nextCursor">,
+    FileComparisonSweepError
+  >
+> => {
+  const expired = await safeDb(
+    async (tx) =>
+      // due-rows: the scheduler task goes through these pages in laps
+      await readCursorPage(
+        tx
+          .select({
+            id: fileComparisonUploads.id,
+            organizationId: fileComparisonUploads.organizationId,
+            expiresAt:
+              fileComparisonExpiryCursor.cursorValue.as("expires_at_cursor"),
+          })
+          .from(fileComparisonUploads)
+          .where(
+            and(
+              sweepableAt(cutoff),
+              after === null
+                ? undefined
+                : fileComparisonExpiryCursor.keysetAfter({
+                    cursor: after,
+                    idColumn: fileComparisonUploads.id,
+                    direction: "ascending",
+                  }),
+            ),
+          )
+          .orderBy(
+            asc(fileComparisonUploads.expiresAt),
+            asc(fileComparisonUploads.id),
+          ),
+        {
+          limit,
+          cursorForItem: ({ expiresAt, id }) =>
+            fileComparisonExpiryCursor.encode(expiresAt, id),
+        },
+      ),
+  );
+  return expired.mapError(
+    (cause) =>
+      new FileComparisonSweepError({
+        message: "Comparison expiry scan failed",
+        cause,
+        summary: { scanned: 0, sweptUploads: 0, failed: 0 },
+      }),
+  );
+};
+
+type DeleteExpiredOptions = {
+  cutoff: Date;
+  deleteObject?: DeleteStagedObject | undefined;
+  safeDb: SafeDb;
+  signal?: AbortSignal | undefined;
+  uploads: readonly ExpiredFileComparisonUpload[];
 };
 
 /**
  * Delete what expired: the object first, then the row that names it. The order
  * is the whole design — a row removed before its object leaves bytes nothing
- * can name, while an object removed before its row leaves a row the next tick
+ * can name, while an object removed before its row leaves a row the next lap
  * retries harmlessly, because deleting an absent key succeeds.
  *
  * Rows are read outside the delete so the object-store calls do not run inside
  * a transaction, and both statements are bounded, so a backlog drains over
- * several ticks rather than in one long sweep.
+ * several pages rather than in one long statement.
  */
-export const sweepExpiredFileComparisonUploads = async ({
+export const deleteExpiredFileComparisonUploads = async ({
+  cutoff,
   deleteObject,
-  limit = FILE_COMPARISON_SWEEP_LIMIT,
   safeDb,
   signal,
-}: SweepOptions): Promise<Result<SweepSummary, FileComparisonSweepError>> => {
-  const summary = { scanned: 0, sweptUploads: 0, failed: 0 };
-  const cutoff = new Date();
-  const sweepable = and(
-    lte(fileComparisonUploads.expiresAt, cutoff),
-    or(
-      ne(fileComparisonUploads.status, "processing"),
-      lte(fileComparisonUploads.claimExpiresAt, cutoff),
-    ),
-  );
-  const expired = await safeDb(
-    async (tx) =>
-      await tx
-        .select({
-          id: fileComparisonUploads.id,
-          organizationId: fileComparisonUploads.organizationId,
-        })
-        .from(fileComparisonUploads)
-        .where(sweepable)
-        .orderBy(
-          asc(fileComparisonUploads.expiresAt),
-          asc(fileComparisonUploads.id),
-        )
-        .limit(limit),
-  );
-  if (Result.isError(expired)) {
-    return Result.err(
-      new FileComparisonSweepError({
-        message: "Comparison expiry scan failed",
-        cause: expired.error,
-        summary,
-      }),
-    );
-  }
-  summary.scanned = expired.value.length;
+  uploads,
+}: DeleteExpiredOptions): Promise<
+  Result<FileComparisonSweepSummary, FileComparisonSweepError>
+> => {
+  const summary = { scanned: uploads.length, sweptUploads: 0, failed: 0 };
 
   const cleared = await Promise.all(
-    expired.value.map(async (row: ExpiredRow) => {
+    uploads.map(async (row) => {
       const key = fileComparisonObjectKey({
         organizationId: row.organizationId,
         uploadId: row.id,
@@ -130,7 +186,7 @@ export const sweepExpiredFileComparisonUploads = async ({
         signal,
       });
       if (Result.isError(deletion)) {
-        // The row stays, so the next tick retries this key.
+        // The row stays, so the next lap retries this key.
         reportSweepFailure({
           stage: "object",
           uploadId: row.id,
@@ -167,7 +223,12 @@ export const sweepExpiredFileComparisonUploads = async ({
     async (tx) =>
       await tx
         .delete(fileComparisonUploads)
-        .where(and(inArray(fileComparisonUploads.id, clearedIds), sweepable))
+        .where(
+          and(
+            inArray(fileComparisonUploads.id, clearedIds),
+            sweepableAt(cutoff),
+          ),
+        )
         .returning({ id: fileComparisonUploads.id }),
   );
   if (Result.isError(removed)) {

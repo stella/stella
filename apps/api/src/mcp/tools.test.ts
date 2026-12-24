@@ -11959,6 +11959,42 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry.decision).not.toHaveProperty("textFields");
   });
 
+  test("read_case_law_decision names a court's own sentences apart from the text, where their source allows a model", async () => {
+    const record = {
+      source: { name: "Court", url: "https://court.example/index" },
+      retrievedAt: "2026-12-22T10:00:00.000Z",
+      allowsDerivedAi: true,
+      sentences: [{ kind: "decision" as const, text: "A synthetic sentence." }],
+      keywords: ["synthetic"],
+    };
+    const base = createReadDecisionResult();
+    readDecisionHandlerMock.mockResolvedValue({
+      ...base,
+      courtLegalSentences: [
+        record,
+        {
+          ...record,
+          allowsDerivedAi: false,
+          sentences: [{ kind: "collection" as const, text: "Withheld." }],
+        },
+      ],
+    });
+    const entry = await readOne({ include: ["textFields"] });
+    expect(entry.decision).not.toHaveProperty("textFields");
+    expect(entry.decision?.["courtLegalSentences"]).toEqual([
+      {
+        source: "Court",
+        source_url: "https://court.example/index",
+        sentences: record.sentences,
+        keywords: record.keywords,
+      },
+    ]);
+    expect(JSON.stringify(entry)).not.toContain("Withheld.");
+
+    const metadataOnly = await readOne({ include: ["metadata"] });
+    expect(JSON.stringify(metadataOnly)).not.toContain("synthetic");
+  });
+
   test("read_case_law_decision pages text by number, the last page partial", async () => {
     serveFulltext("0123456789AB");
 

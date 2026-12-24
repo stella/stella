@@ -69,6 +69,7 @@ import {
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/components/chat/chat-ui-tools";
 import {
+  ANSWER_AGAIN_UNSENT_KEYS,
   answerAgainRefusalKey,
   isChatTurnGenerating,
 } from "@/components/chat/chat-user-actions";
@@ -1979,6 +1980,8 @@ export const useChatSession = ({
         } else {
           notifyUserProblem("chat-send", t(copy));
         }
+      } else if (delivery !== "sent") {
+        notifyUserProblem("chat-send", t(ANSWER_AGAIN_UNSENT_KEYS[delivery]));
       }
       return delivery;
     },
