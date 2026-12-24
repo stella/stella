@@ -51,7 +51,7 @@ export const LeaveWaitDialog = ({ wait }: { wait: LeaveWait }) => {
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <div className="flex items-center gap-2">
-            <Loader size="sm" />
+            <Loader size="sm" variant="decorative" />
             <AlertDialogDescription>{description}</AlertDialogDescription>
           </div>
         </AlertDialogHeader>
