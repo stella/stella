@@ -160,7 +160,15 @@ test(
         law: "Austrian law",
       });
 
-      // The last question again: the answer before it stays.
+      // The last question again, right after stopping a later reply: the
+      // answer before it stays, and the later message goes.
+      await ask(page, MOCK_CHAT_PROMPT.continuous);
+      await expect(
+        transcript.getByText("This mock reply streams back"),
+      ).toBeVisible(ready);
+      const stop = page.getByRole("button", { name: "Stop", exact: true });
+      await stop.click(ready);
+      await expect(stop).toBeHidden(ready);
       await answerAgain(LAW_QUESTION, {
         from: "Austrian law",
         to: "Swiss law",
@@ -168,7 +176,12 @@ test(
       const latest = { side: "Seller", law: "Swiss law" };
       await expectSavedAnswers(page, thread, latest);
 
-      const replaced = ["Buyer", "Czech law", "Austrian law"];
+      const replaced = [
+        "Buyer",
+        "Czech law",
+        "Austrian law",
+        MOCK_CHAT_PROMPT.continuous,
+      ];
       const expectShown = async () => {
         for (const text of [latest.side, latest.law, "Done."]) {
           await expect(transcript.getByText(text, { exact: true })).toHaveCount(
