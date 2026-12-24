@@ -27,6 +27,11 @@ export type LocalRunEvidence =
   (typeof LOCAL_RUN_EVIDENCE)[keyof typeof LOCAL_RUN_EVIDENCE];
 /** The type of the test annotation that records one. */
 export const LOCAL_RUN_EVIDENCE_ANNOTATION = "local-run-evidence";
+/** What it says: one test may run several harnesses, so each shows its own. */
+export const evidenceNote = (
+  harness: ChatLocalRunHarness,
+  evidence: LocalRunEvidence,
+) => `${harness} ${evidence}`;
 
 /** Why a scenario has no test yet. */
 type GapReason =

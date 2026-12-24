@@ -5,6 +5,7 @@ import {
   type WorkflowRun,
 } from "../core/workflows";
 import {
+  evidenceNote,
   type ExpectedTest,
   expectedTests,
   harnessTag,
@@ -46,7 +47,9 @@ export const localRunVerdicts = (
     );
     const missingEvidence =
       attempt === FIRST_ATTEMPT.passed
-        ? expected.evidence.filter((evidence) => !shown.has(evidence))
+        ? expected.evidence.filter(
+            (evidence) => !shown.has(evidenceNote(expected.harness, evidence)),
+          )
         : [];
     return {
       tag: expected.tag,

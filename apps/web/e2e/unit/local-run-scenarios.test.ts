@@ -3,10 +3,13 @@ import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import * as v from "valibot";
 
+import { CHAT_LOCAL_RUN_HARNESSES } from "@stll/api-contract/chat-run-target";
 import { Temporal } from "@stll/time";
 
 import { FIRST_ATTEMPT, type WorkflowRun } from "../core/workflows";
 import {
+  evidenceNote,
+  type ExpectedTest,
   expectedTests,
   expiredGaps,
   harnessTag,
@@ -25,25 +28,27 @@ import {
 } from "../local-run/verdict";
 
 const EVIDENCE = Object.values(LOCAL_RUN_EVIDENCE);
-const passedOnce = {
+/** A first attempt that passed and showed every evidence on `harness`. */
+const passedOnceOn = (harness: ExpectedTest["harness"]) => ({
   status: "passed",
-  annotations: EVIDENCE.map((description) => ({
+  annotations: EVIDENCE.map((evidence) => ({
     type: LOCAL_RUN_EVIDENCE_ANNOTATION,
-    description,
+    description: evidenceNote(harness, evidence),
   })),
-};
+});
 /** A run of the suite in which every listed test passed. */
 const passing = expectedTests().map(({ tag, harness }) => ({
   title: `${tag} on ${harness}`,
   tags: [tag, harnessTag(harness)],
   expectedStatus: "passed",
-  results: [passedOnce],
+  results: [passedOnceOn(harness)],
 }));
 
 const FIRST_SEND = {
   tag: "@local-chat-first-send",
   harness: "codex",
 } as const;
+const passedOnce = passedOnceOn(FIRST_SEND.harness);
 const isFirstSend = ({ tags }: { tags: readonly string[] }) =>
   tags.includes(FIRST_SEND.tag) &&
   tags.includes(harnessTag(FIRST_SEND.harness));
@@ -103,7 +108,8 @@ describe("the verdict of the local run suite", () => {
   test("fails a passed test that did not show each evidence its entry names", () => {
     for (const evidence of EVIDENCE) {
       const annotations = passedOnce.annotations.filter(
-        ({ description }) => description !== evidence,
+        ({ description }) =>
+          description !== evidenceNote(FIRST_SEND.harness, evidence),
       );
       expect(
         verdictOf([
@@ -124,6 +130,26 @@ describe("the verdict of the local run suite", () => {
       { ...firstSend, tags: [FIRST_SEND.tag, harnessTag("claude-code")] },
     ]);
     expect(failed).toMatchObject({ ...FIRST_SEND, result: "missing" });
+  });
+
+  test("a test on two harnesses proves only the one that showed the evidence", () => {
+    const both = {
+      ...firstSend,
+      tags: [...firstSend.tags, harnessTag("claude-code")],
+    };
+    const rest = passing.filter(({ tags }) => !tags.includes(FIRST_SEND.tag));
+    expect(
+      localRunVerdicts([...rest, both]).filter(
+        ({ result }) => result !== FIRST_ATTEMPT.passed,
+      ),
+    ).toEqual([
+      {
+        tag: FIRST_SEND.tag,
+        harness: "claude-code",
+        result: FIRST_ATTEMPT.failed,
+        missingEvidence: EVIDENCE,
+      },
+    ]);
   });
 
   test.each([
@@ -255,7 +281,14 @@ test("the suite holds exactly the tests the list expects", () => {
     title,
     tags: tags.map((tag) => `@${tag.replace(/^@/u, "")}`),
     expectedStatus: "passed",
-    results: [passedOnce],
+    results: [
+      {
+        status: "passed",
+        annotations: CHAT_LOCAL_RUN_HARNESSES.flatMap(
+          (harness) => passedOnceOn(harness).annotations,
+        ),
+      },
+    ],
   }));
   expect(unlistedTests(runs)).toEqual([]);
   expect(

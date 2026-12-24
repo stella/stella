@@ -6,15 +6,16 @@ import { messageText, readChatHistory } from "../helpers/chat-history";
 import { expect, test } from "../helpers/test";
 import { type Agent, type agentLog, messagesReceived } from "./computer";
 import {
+  evidenceNote,
   LOCAL_RUN_EVIDENCE,
   LOCAL_RUN_EVIDENCE_ANNOTATION,
   type LocalRunEvidence,
 } from "./scenarios";
 
-const show = (evidence: LocalRunEvidence) => {
+const show = (agent: Agent, evidence: LocalRunEvidence) => {
   test.info().annotations.push({
     type: LOCAL_RUN_EVIDENCE_ANNOTATION,
-    description: evidence,
+    description: evidenceNote(agent, evidence),
   });
 };
 
@@ -49,14 +50,14 @@ export const proveLocalRun = async ({
     messagesReceived(log).some((message) => message.includes(handed)),
     `${agent} was handed "${handed}"`,
   ).toBe(true);
-  show(LOCAL_RUN_EVIDENCE.agentRan);
+  show(agent, LOCAL_RUN_EVIDENCE.agentRan);
 
   expect(await ranOn()).toEqual({ target: "desktop", harness: agent });
-  show(LOCAL_RUN_EVIDENCE.ranOnComputer);
+  show(agent, LOCAL_RUN_EVIDENCE.ranOnComputer);
 
   await page.reload({ waitUntil: "commit" });
   expect(await result.read()).toEqual(result.saved);
-  show(LOCAL_RUN_EVIDENCE.readBack);
+  show(agent, LOCAL_RUN_EVIDENCE.readBack);
 };
 
 /**
