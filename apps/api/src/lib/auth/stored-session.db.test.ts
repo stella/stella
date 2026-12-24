@@ -957,6 +957,9 @@ describe("a request that names a replaced session", () => {
   });
 });
 
+const failToRead = async (): Promise<never> =>
+  await Promise.reject(new Error("The read failed"));
+
 /** The two rows the auth library reads a session from. */
 test.each(["findSession", "findUserById"] as const)(
   "a session whose first read failed is read again and judged: %s",
@@ -965,18 +968,13 @@ test.each(["findSession", "findUserById"] as const)(
     const cookie = withoutSnapshot(team.device.cookieHeader());
     const { internalAdapter } = await getAuth().$context;
     const reads = spyOn(internalAdapter, read);
-    const failOnce = () => {
-      reads.mockImplementationOnce(
-        async () => await Promise.reject(new Error("The read failed")),
-      );
-    };
     try {
-      failOnce();
+      reads.mockImplementationOnce(failToRead);
       expect((await authRequest(LIST_MEMBERS, cookie)).status).toBe(200);
       expect(reads.mock.calls.length).toBeGreaterThan(1);
 
       await signOutFromOtherDevice(team);
-      failOnce();
+      reads.mockImplementationOnce(failToRead);
       const refused = await authRequest(LIST_MEMBERS, cookie);
       expect(refused.status).toBe(401);
       expect(refused.headers.has(SESSION_REFUSED_HEADER)).toBe(true);
