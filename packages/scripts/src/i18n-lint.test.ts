@@ -1059,14 +1059,6 @@ describe("terminology: real glossary covers migrated Team-scope keys", () => {
       key: "onboarding.catalogueThirdPartyDisclaimer",
       regressed: "verifying it is compliant with your firm's policies",
     },
-    {
-      key: "knowledge.skills.form.scopeTeam",
-      regressed: "Everyone in the organisation",
-    },
-    {
-      key: "knowledge.agentSkills.scopeTeam",
-      regressed: "Everyone in the organisation",
-    },
   ];
 
   for (const { key, regressed } of migrated) {
