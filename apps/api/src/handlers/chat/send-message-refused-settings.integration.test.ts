@@ -912,6 +912,26 @@ describe("an accepted message stores its settings with it", () => {
     ]);
   });
 
+  test("a co-worker's matters, never what the owner's first message decides", async () => {
+    const threadId = await emptyChat();
+    await shareWithCoworker(threadId);
+    const { audited, result } = await send({
+      matters: [ids.wsA2],
+      message: userMessage("A co výpověď?"),
+      threadId,
+      userId: ids.userA2,
+    });
+
+    expect(result).toBeInstanceOf(Response);
+    expect(await threadRowOf(threadId)).toMatchObject({
+      ...storedSettings([ids.wsA2]),
+      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+    });
+    expect(audited).toEqual([
+      { contextMatterIds: { new: [ids.wsA2], old: [] } },
+    ]);
+  });
+
   test("a co-worker's matters, never the owner's run target", async () => {
     const threadId = newThreadId();
     await send({

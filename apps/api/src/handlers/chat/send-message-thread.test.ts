@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 
+import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -270,6 +271,69 @@ const expectCreatedThreadDataScope = async (
   ]);
   expect(recordAuditEvent).toHaveBeenCalledTimes(1);
 };
+
+test("a co-worker's send into the owner's empty thread decides none of its fields", async () => {
+  const { safeDb } = createScopedDbMock({
+    query: {
+      chatThreadCompactions: {
+        findFirst: async () => await Promise.resolve(null),
+      },
+      chatThreads: {
+        findFirst: async () =>
+          await Promise.resolve({
+            activeSkill: null,
+            chatCloudApprovals: null,
+            chatLocalRunTarget: null,
+            contextMatterIds: [],
+            coworkShared: true,
+            dataWorkspaceIds: [otherWorkspaceId],
+            id: threadId,
+            rollbackToken: null,
+            shared: true,
+            sharedRole: CHAT_THREAD_PARTICIPANT_ROLE.cowork,
+            subjectDecisionId: null,
+            title: CHAT_THREAD_PLACEHOLDER_TITLE,
+            userId: toSafeId<"user">("00000000-0000-0000-0000-000000000007"),
+            webSearchEnabled: false,
+            workspaceId: null,
+          }),
+      },
+    },
+    select: () => createSelectQueryMock([]),
+  });
+
+  const result = await loadThread({
+    initialActiveSkill: { skillName: "review" },
+    initialContextMatterIds: [workspaceId],
+    initialDataWorkspaceIds: [workspaceId],
+    organizationId,
+    recordAuditEvent: async () => undefined,
+    safeDb,
+    subjectDecisionId: toSafeId<"caseLawDecision">(
+      "00000000-0000-0000-0000-000000000006",
+    ),
+    threadId,
+    title: "Incoming title",
+    userId,
+    workspaceId: null,
+  });
+
+  expect(result.unwrap()).toMatchObject({
+    adoption: null,
+    data: {
+      firstSend: false,
+      sendFields: {
+        activeSkill: null,
+        contextMatterIds: [],
+        dataWorkspaceIds: [otherWorkspaceId],
+        subjectDecisionId: null,
+      },
+      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+      writeAccess: { writer: { type: "coworker" } },
+    },
+    type: "existing",
+  });
+});
 
 describe("the decision a thread is about", () => {
   const decisionId = toSafeId<"caseLawDecision">(
