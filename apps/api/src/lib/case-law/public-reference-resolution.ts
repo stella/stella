@@ -2,7 +2,10 @@ import { sql } from "drizzle-orm";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
-import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  type DecisionIdentifierType,
+} from "@stll/legal-ast/decision-identifier";
 
 import {
   caseLawDecisionIdentifiers,
@@ -98,6 +101,26 @@ const HINT_FAMILY_JSON = JSON.stringify(
     decision_types: CITATION_DECISION_TYPE_HINT_FAMILIES[hint],
   })),
 );
+
+/**
+ * The decisions that state the reference `b`. As in `citation-resolution.ts`,
+ * a case number is read from the identifier rows and from the key of a
+ * decision that has no such row yet. The two are UNION branches so that each
+ * keeps its own index, and they meet before anything is judged: one decision
+ * stated by both is one candidate, and every condition on what may answer
+ * holds for either.
+ */
+const decisionsStatingReferenceSql = () => sql`
+  SELECT identifier.decision_id
+    FROM ${caseLawDecisionIdentifiers} identifier
+   WHERE identifier.type = b.type
+     AND ${caseNumberKeysMatchSql(sql.raw("identifier.normalized_value"), sql.raw("b.key"))}
+  UNION ALL
+  SELECT keyed.id
+    FROM ${publishedCaseLawDecisions} keyed
+   WHERE b.type = ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}
+     AND ${caseNumberKeysMatchSql(sql.raw("keyed.citation_key"), sql.raw("b.key"))}
+`;
 
 /**
  * Resolve a batch of decision references against published, redistributable
@@ -263,14 +286,12 @@ export const resolvePublishedDecisionReferences = async (
                                  THEN 'decision:' || cited.id::text
                                ELSE 'group:' || cited.language_group_key
                              END AS work_key
-                        FROM ${caseLawDecisionIdentifiers} identifier
+                        FROM (${decisionsStatingReferenceSql()}) stating
                         JOIN ${publishedCaseLawDecisions} cited
-                          ON cited.id = ${canonicalDecisionIdSql(sql.raw("identifier.decision_id"))}
+                          ON cited.id = ${canonicalDecisionIdSql(sql.raw("stating.decision_id"))}
                         JOIN ${caseLawSources} src
                           ON src.id = cited.source_id
-                       WHERE identifier.type = b.type
-                         AND ${caseNumberKeysMatchSql(sql.raw("identifier.normalized_value"), sql.raw("b.key"))}
-                         AND cited.country = b.country
+                       WHERE cited.country = b.country
                          AND cited.country = ANY (${pageCountriesSql})
                          AND ${redistributableCaseLawSourceFor(sql.raw("src.descriptor"))}
                          AND (b.before IS NULL OR cited.decision_date < b.before)

@@ -9,6 +9,7 @@ import {
   legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
+import { normalizeDecisionIdentifierIn } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -250,6 +251,128 @@ test("deduplicates repeated keys, scopes by jurisdiction, refuses ambiguous hits
     null,
     null,
     decisionId,
+  ]);
+});
+
+type StatedCase = {
+  country?: "CZE" | "SVK";
+  isListingOnly?: boolean;
+  redactedAt?: Date;
+  withIdentifier?: boolean;
+};
+
+/** A decision whose case number is stored as its key, before its identifiers. */
+const insertStatedCase = async (
+  caseNumber: string,
+  {
+    country = "CZE",
+    isListingOnly = false,
+    redactedAt,
+    withIdentifier = false,
+  }: StatedCase = {},
+) => {
+  const [source] = await db
+    .select({ id: caseLawSources.id })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.adapterKey, "cz-ns"));
+  if (source === undefined) {
+    throw new Error("Expected the seeded source");
+  }
+  const id = createSafeId<"caseLawDecision">();
+  const key = normalizeDecisionIdentifierIn("CZE", {
+    type: "case-number",
+    value: caseNumber,
+  });
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId: source.id,
+    country,
+    language: "cs",
+    court: country === "CZE" ? "Nejvyšší soud" : "Najvyšší súd SR",
+    caseNumber,
+    citationKey: key,
+    decisionDate: "2022-05-10",
+    languageGroupKey: `stated-${id}`,
+    slug: `stated-${id}`,
+    metadata: isListingOnly
+      ? {
+          _stellaPartialObservation: {
+            caseNumberIsPlaceholder: false,
+            isListingOnly: true,
+          },
+        }
+      : {},
+    ...(redactedAt === undefined ? {} : { redactedAt }),
+  });
+  if (withIdentifier) {
+    await db.insert(caseLawDecisionIdentifiers).values({
+      decisionId: id,
+      type: "case-number",
+      value: caseNumber,
+      normalizedValue: key,
+    });
+  }
+  return id;
+};
+
+const resolveText = async (text: string) =>
+  (
+    await resolveDocumentCitations(
+      extractDocumentCitations({ text, jurisdictions: ["CZ"] }).occurrences,
+      { caseLawDb, legislationDb },
+    )
+  )
+    .unwrap()
+    .map(({ resolution, decisionId: found }) => ({ resolution, found }));
+
+test("a decision is found by its stored case number before it has an identifier row", async () => {
+  const id = await insertStatedCase("26 Cdo 501/2022");
+  expect(await resolveText("sp. zn. 26 Cdo 501/2022")).toEqual([
+    { resolution: "resolved", found: id },
+  ]);
+  // The same decision stated in both places is one candidate.
+  const both = await insertStatedCase("26 Cdo 502/2022", {
+    withIdentifier: true,
+  });
+  expect(await resolveText("sp. zn. 26 Cdo 502/2022")).toEqual([
+    { resolution: "resolved", found: both },
+  ]);
+  // Two decisions are two, wherever each is stated.
+  await insertStatedCase("26 Cdo 503/2022", { withIdentifier: true });
+  await insertStatedCase("26 Cdo 503/2022");
+  expect(await resolveText("sp. zn. 26 Cdo 503/2022")).toEqual([
+    { resolution: "ambiguous", found: null },
+  ]);
+});
+
+test.each<[string, string, StatedCase]>([
+  ["withdrawn", "26 Cdo 504/2022", { redactedAt: new Date("2026-01-01") }],
+  ["known from a list only", "26 Cdo 505/2022", { isListingOnly: true }],
+  ["of another country", "26 Cdo 506/2022", { country: "SVK" }],
+])(
+  "a stored case number does not answer for a decision %s",
+  async (_state, caseNumber, stated) => {
+    await insertStatedCase(caseNumber, stated);
+    expect(await resolveText(`sp. zn. ${caseNumber}`)).toEqual([
+      { resolution: "unresolved", found: null },
+    ]);
+  },
+);
+
+test("a collection entry finds its decision without a court named beside it", async () => {
+  const entry = "č. 2018/2010 Sb. NSS";
+  const id = await insertStatedCase("3 Ads 110/2009");
+  await db.insert(caseLawDecisionIdentifiers).values({
+    decisionId: id,
+    type: "reporter-citation",
+    value: entry,
+    normalizedValue: normalizeDecisionIdentifierIn("CZE", {
+      type: "reporter-citation",
+      value: entry,
+    }),
+  });
+  expect(await resolveText(`Srov. ${entry}.`)).toEqual([
+    { resolution: "resolved", found: id },
   ]);
 });
 
