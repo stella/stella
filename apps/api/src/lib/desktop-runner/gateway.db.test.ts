@@ -114,7 +114,7 @@ import {
 import {
   classifyRunErrorChunk,
   processServerChatStream,
-  type StreamChatFinishEvent,
+  type StreamedTurnEnd,
   toChatMessage,
 } from "@/api/handlers/chat/stream-chat";
 import { createChatMessageIdMapper } from "@/api/handlers/chat/stream-message-identity";
@@ -6034,7 +6034,7 @@ describe("chat turns on a computer", () => {
             };
       },
     });
-    const finished: { event: StreamChatFinishEvent | null } = { event: null };
+    const finished: { event: StreamedTurnEnd | null } = { event: null };
     const deadline = new AbortController();
     const emitted: PublicStreamChunk[] = [];
     for await (const chunk of processServerChatStream({
@@ -6062,7 +6062,7 @@ describe("chat turns on a computer", () => {
    * validation and encoding, for a turn of `ownership`.
    */
   const persistTurn = (
-    finish: StreamChatFinishEvent,
+    finish: StreamedTurnEnd,
     ownership: ChatToolCallOwnership,
   ) =>
     validateToolCallParts({

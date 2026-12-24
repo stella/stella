@@ -440,9 +440,18 @@ type AssistantToolOutputRefResolver = (props: {
   toolName: string;
 }) => unknown;
 
-export type StreamChatFinishEvent = {
+/** What a drained stream ends its turn with. */
+export type StreamedTurnEnd = {
   outcome: ChatTurnOutcome;
   responseMessage: PersistableTerminalAssistantMessage;
+};
+
+export type StreamChatFinishEvent = StreamedTurnEnd & {
+  /**
+   * The stored answer the run went on with, as the run was handed it; absent
+   * when the run started one.
+   */
+  handedAnswer: ChatMessage | undefined;
 };
 
 type StreamChatProps = {
@@ -1431,7 +1440,7 @@ export const streamChat = async ({
 
 /** What a turn's production learns of its settlement as its output runs. */
 type TurnProductionSettlement = {
-  event: StreamChatFinishEvent | undefined;
+  event: StreamedTurnEnd | undefined;
   /** The answer so far of a turn released to another task, to store. */
   release: PersistableChatMessage | undefined;
   source: "not-started" | "started";
@@ -1806,7 +1815,14 @@ export const produceChatTurn = ({
           })
         : event.responseMessage;
     settlement.finished ??= run.settle(
-      async () => await onFinish({ outcome: event.outcome, responseMessage }),
+      async () =>
+        await onFinish({
+          handedAnswer: preparedMessageList.find(
+            ({ id }) => id === owningAssistantMessageId,
+          ),
+          outcome: event.outcome,
+          responseMessage,
+        }),
     );
     await settlement.finished;
   };
@@ -3276,7 +3292,7 @@ type ProcessServerChatStreamProps = {
   /** The history the run starts from: the messages it may continue. */
   initialMessages: readonly ChatMessage[];
   mapMessageId: MessageIdMapper;
-  onFinish: (event: StreamChatFinishEvent) => Promise<void> | void;
+  onFinish: (event: StreamedTurnEnd) => Promise<void> | void;
   processor: ChatStreamProcessor;
   source: AsyncIterable<PublicStreamChunk>;
   /** The turn's budget: a loop it ended settles as `paused`, and every

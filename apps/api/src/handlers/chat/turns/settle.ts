@@ -7,7 +7,6 @@ import {
   isHarnessChatToolCall,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
-import { pushEach } from "@stll/collections";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
@@ -46,15 +45,22 @@ import {
 import type { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registry-adapter/output-ref-resolution";
+import {
+  type StoredShare,
+  storedShareOf,
+} from "@/api/handlers/chat/turns/continued-answer";
 import type {
   ChatMessage,
   ChatPart,
   ChatTurnOutcome,
   PersistableChatMessage,
+  PersistableChatMessageCandidate,
 } from "@/api/handlers/chat/types";
+import { arrayOrEmpty } from "@/api/lib/array";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SessionMemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   CHAT_REF_ENCODING,
@@ -124,6 +130,9 @@ export type StreamedTurnSettlementContext = {
   member: { recordAuditEvent: AuditRecorder; safeDb: SafeDb };
   indexThread: typeof upsertChatThreadSearchDocument;
 };
+
+/** No registry tool describes a call a harness ran. */
+const NO_REGISTRY_TOOLS: ChatToolMap = {};
 
 /** Storing a streamed turn's answer failed; the turn is settled as failed. */
 const STREAMED_TURN_NOT_STORED = failureSink({
@@ -250,15 +259,25 @@ type ResolveAssistantMessageRefsProps = {
   accessibleWorkspaceIds: ReadonlySet<string>;
   /** Whether the call records a server executor for its output. */
   isServerTool: (part: Extract<ChatPart, { type: "tool-call" }>) => boolean;
-  messages: PersistableChatMessage[];
+  /** The run's answer, as the run holds it. */
+  message: PersistableChatMessageCandidate;
   opaqueReadWorkspaceIds: readonly SafeId<"workspace">[];
   refRegistry: ChatRefRegistry;
+  /** Absent when the run started the answer. */
+  stored: StoredAnswer | undefined;
   workspaceIdsBeforeStream: ReadonlySet<SafeId<"workspace">>;
 };
 
+/** What the thread already stores of a run's answer. */
+type StoredAnswer = {
+  share: StoredShare;
+  /** What the stored calls' refs named. */
+  refContext: ChatRefContext | undefined;
+};
+
 type ResolveAssistantMessageRefsResult = {
-  messages: PersistableChatMessage[];
-  /** The refs the messages showed the model. */
+  message: PersistableChatMessage;
+  /** The refs the message showed the model. */
   refBindings: ChatRefBinding[];
   workspaceIds: SafeId<"workspace">[];
 };
@@ -329,57 +348,71 @@ const resolveAssistantPartRefs = ({
   return resolved;
 };
 
+/**
+ * The answer a run ended with, in the form the thread stores: each ref the
+ * run holds resolved to what it names, and each part or argument the thread
+ * already stores as it stands there. A stored one is never resolved again: it
+ * holds ids, which no ref names, and its ref context comes with it.
+ */
 const resolveAssistantMessageRefs = ({
   accessibleWorkspaceIds,
   isServerTool,
-  messages,
+  message,
   opaqueReadWorkspaceIds,
   refRegistry,
+  stored,
   workspaceIdsBeforeStream,
 }: ResolveAssistantMessageRefsProps): ResolveAssistantMessageRefsResult => {
-  const observedWorkspaceIdsAfterStream = refRegistry.getObservedWorkspaceIds();
-  const turnWorkspaceIds = new Set<SafeId<"workspace">>();
-  const refBindings: ChatRefBinding[] = [];
-
-  const resolvedMessages = messages.map((message) => {
-    if (message.role !== "assistant") {
-      return message;
-    }
-    const entityContexts: ChatEntityRefContext[] = [];
-    const unresolvedInputRefs: ChatUnresolvedInputRefContext[] = [];
-    const resolvedParts = message.parts.map((part) =>
-      resolveAssistantPartRefs({
+  const entityContexts: ChatEntityRefContext[] = [];
+  const unresolvedInputRefs: ChatUnresolvedInputRefContext[] = [];
+  const parts = synchronizeToolResultContent(
+    message.parts.map((part) => {
+      const storedPart = stored?.share.parts.get(part);
+      if (storedPart !== undefined) {
+        return storedPart;
+      }
+      const resolved = resolveAssistantPartRefs({
         part,
         entityContexts,
         unresolvedInputRefs,
         refRegistry,
-      }),
-    );
-    const parts = synchronizeToolResultContent(resolvedParts);
-    const messageWorkspaceIds = computeAssistantTurnWorkspaceIds({
-      accessibleWorkspaceIds,
-      opaqueReadWorkspaceIds,
-      observedWorkspaceIdsAfterStream,
-      responseParts: parts,
-      workspaceIdsBeforeStream,
-    });
-    for (const id of messageWorkspaceIds) {
-      turnWorkspaceIds.add(id);
-    }
-    const shownRefBindings = refRegistry.collectRefBindings(
-      chatRefsWrittenIn({ isServerTool, parts: message.parts }),
-    );
-    pushEach(refBindings, shownRefBindings);
-    const refContext = {
-      version: 2,
-      refs: shownRefBindings,
-      entities: entityContexts,
-      unresolvedInputs: unresolvedInputRefs,
-      workspaceScope: messageWorkspaceIds.map((id) =>
-        resourceRef({ type: RESOURCE_TYPE.WORKSPACE, id }),
+      });
+      return resolved.type === "tool-call"
+        ? { ...resolved, ...stored?.share.callArguments.get(resolved.id) }
+        : resolved;
+    }),
+  );
+  const hasStoredArguments = ({ toolCallId }: { toolCallId: string }) =>
+    stored?.share.callArguments.has(toolCallId) === true;
+  const workspaceIds = computeAssistantTurnWorkspaceIds({
+    accessibleWorkspaceIds,
+    opaqueReadWorkspaceIds,
+    observedWorkspaceIdsAfterStream: refRegistry.getObservedWorkspaceIds(),
+    responseParts: parts,
+    workspaceIdsBeforeStream,
+  });
+  const refBindings = refRegistry.collectRefBindings(
+    chatRefsWrittenIn({ isServerTool, parts: message.parts }),
+  );
+  const refContext = {
+    version: 2,
+    refs: refBindings,
+    entities: [
+      ...arrayOrEmpty(stored?.refContext?.entities).filter(hasStoredArguments),
+      ...entityContexts.filter((context) => !hasStoredArguments(context)),
+    ],
+    unresolvedInputs: [
+      ...arrayOrEmpty(stored?.refContext?.unresolvedInputs).filter(
+        hasStoredArguments,
       ),
-    } satisfies ChatRefContext;
-    return {
+      ...unresolvedInputRefs.filter((context) => !hasStoredArguments(context)),
+    ],
+    workspaceScope: workspaceIds.map((id) =>
+      resourceRef({ type: RESOURCE_TYPE.WORKSPACE, id }),
+    ),
+  } satisfies ChatRefContext;
+  return {
+    message: toPersistableChatMessage({
       ...message,
       metadata: {
         ...message.metadata,
@@ -387,14 +420,86 @@ const resolveAssistantMessageRefs = ({
         refEncoding: CHAT_REF_ENCODING.PERSISTED_RESOURCE_REFS_V2,
       },
       parts,
-    };
-  });
-
-  return {
-    messages: resolvedMessages,
+    }),
     refBindings,
-    workspaceIds: [...turnWorkspaceIds],
+    workspaceIds,
   };
+};
+
+/**
+ * What the thread already stores of the answer a run ended with. A run that
+ * went on with a stored answer always reports the copy it was handed.
+ *
+ * This holds within one owner of the turn. A release stores the run's own
+ * copy (`persistHandedOverChatTurn`), and to the task that adopts the turn
+ * that copy is both the stored answer and the handed one.
+ */
+const storedAnswerOf = ({
+  handedAnswer,
+  owningAssistantMessage,
+  parts,
+}: {
+  handedAnswer: StreamChatFinishEvent["handedAnswer"];
+  owningAssistantMessage: PersistableChatMessage | undefined;
+  parts: readonly ChatPart[];
+}): StoredAnswer | undefined =>
+  owningAssistantMessage === undefined
+    ? undefined
+    : {
+        share: storedShareOf(
+          {
+            handed:
+              handedAnswer ??
+              panic("A run went on with an answer it reports no copy of"),
+            stored: owningAssistantMessage,
+          },
+          parts,
+        ),
+        refContext: owningAssistantMessage.metadata?.refContext,
+      };
+
+/**
+ * The answer a run ended with, as its thread is to hold it: its calls checked
+ * as their owner's, its refs resolved, and what the thread already stores of
+ * it left as it stands. Refused when it carries another owner's call.
+ */
+export const answerToStore = ({
+  context: { refs, toolCalls, turn },
+  event: { handedAnswer, outcome, responseMessage },
+}: {
+  context: Pick<StreamedTurnSettlementContext, "refs" | "toolCalls"> & {
+    turn: Pick<StreamedTurnSettlementContext["turn"], "owningAssistantMessage">;
+  };
+  event: StreamChatFinishEvent;
+}) => {
+  const stored = storedAnswerOf({
+    handedAnswer,
+    owningAssistantMessage: turn.owningAssistantMessage,
+    parts: responseMessage.parts,
+  });
+  return settleGeneratedToolCallParts({
+    allowPartialInput: isStoppedOutcome(outcome),
+    allowDeferredServerInput: outcome.type === "awaiting-user",
+    // A call the run left alone answers to the tools of the turn that made it.
+    judgedCallIds: stored?.share.changedCallIds,
+    message: responseMessage,
+    ownership: toolCalls.ownership,
+    tools:
+      toolCalls.ownership === "cloud"
+        ? toolCalls.offer.callable()
+        : NO_REGISTRY_TOOLS,
+  }).map(({ parts, refused }) => ({
+    ...resolveAssistantMessageRefs({
+      accessibleWorkspaceIds: refs.accessibleWorkspaceIds,
+      isServerTool: isServerChatToolCall,
+      message: { ...responseMessage, parts },
+      opaqueReadWorkspaceIds: refs.opaqueReadWorkspaceIds,
+      refRegistry: refs.registry,
+      stored,
+      workspaceIdsBeforeStream: refs.observedBeforeRun,
+    }),
+    refused,
+  }));
 };
 
 /**
@@ -406,36 +511,32 @@ const resolveAssistantMessageRefs = ({
  * (`settleStreamedAssistantTurn` in `send-message.ts`).
  */
 export const persistStreamedTurn = async ({
-  context: { history, indexThread, member, refs, threadNames, toolCalls, turn },
-  event: { outcome, responseMessage },
+  context,
+  event,
 }: {
   context: StreamedTurnSettlementContext;
   event: StreamChatFinishEvent;
 }): Promise<StreamedTurnPersistence> => {
-  const settledToolParts = settleGeneratedToolCallParts({
-    allowPartialInput: isStoppedOutcome(outcome),
-    allowDeferredServerInput: outcome.type === "awaiting-user",
-    message: responseMessage,
-    ...(toolCalls.ownership === "cloud"
-      ? {
-          ownership: toolCalls.ownership,
-          stored: turn.owningAssistantMessage,
-          tools: toolCalls.offer.callable(),
-        }
-      : { ownership: toolCalls.ownership }),
-  });
-  if (Result.isError(settledToolParts)) {
+  const { history, indexThread, member, threadNames, turn } = context;
+  const { outcome } = event;
+  const answer = answerToStore({ context, event });
+  if (Result.isError(answer)) {
     // The run carries another owner's call: nothing of it can be stored.
     return Result.err({
       code: "persistence",
       error: new HandlerError({
         status: 500,
         message: "Generated chat tool parts are invalid",
-        cause: settledToolParts.error,
+        cause: answer.error,
       }),
     });
   }
-  const { parts: storableParts, refused } = settledToolParts.value;
+  const {
+    message: resolvedResponseMessage,
+    refBindings,
+    refused,
+    workspaceIds: newWorkspaceIds,
+  } = answer.value;
   const firstRefusal = refused.at(0);
   if (firstRefusal !== undefined) {
     observeFailure(
@@ -461,20 +562,6 @@ export const persistStreamedTurn = async ({
     closedCallIds.has(outcome.interaction.toolCallId)
       ? { type: "failed", error: "unknown" }
       : outcome;
-  const canonicalResponseMessage = toPersistableChatMessage({
-    ...responseMessage,
-    parts: storableParts,
-  });
-  const resolved = resolveAssistantMessageRefs({
-    accessibleWorkspaceIds: refs.accessibleWorkspaceIds,
-    isServerTool: isServerChatToolCall,
-    messages: [canonicalResponseMessage],
-    opaqueReadWorkspaceIds: refs.opaqueReadWorkspaceIds,
-    refRegistry: refs.registry,
-    workspaceIdsBeforeStream: refs.observedBeforeRun,
-  });
-  const resolvedResponseMessage =
-    resolved.messages.at(0) ?? panic("Missing chat response message");
 
   // Scope, message, and turn settlement are written in one transaction: if
   // widening the thread's data scope to the matters the answer shows fails,
@@ -485,12 +572,12 @@ export const persistStreamedTurn = async ({
     acceptedSendMode: turn.sendMode,
     threadNames: {
       added: {
-        refBindings: resolved.refBindings,
+        refBindings,
         toolCallIds: toolCallIdsOf(resolvedResponseMessage.parts),
       },
       read: threadNames,
     },
-    dataScopeExpansion: { newWorkspaceIds: resolved.workspaceIds },
+    dataScopeExpansion: { newWorkspaceIds },
     existingIds: history.existingIds,
     execution: turn.execution,
     outcome: storedOutcome,

@@ -283,6 +283,7 @@ describe("adopting a handed-over turn", () => {
     await handOver(seeded, "future");
     const adopted = (await adopt(seeded)) ?? panic("Expected the turn adopted");
     const answer = {
+      handedAnswer: released.turn.owningAssistantMessage,
       outcome: { type: "completed" },
       responseMessage: completedAnswer(seeded, [READING, DONE]),
     } as const;

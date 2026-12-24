@@ -5296,7 +5296,8 @@ type HydrateAssistantMessageRefsProps = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
-const hydrateAssistantMessageRefs = ({
+/** `messages` as a run of `refRegistry` reads them: ids stand as its refs. */
+export const hydrateAssistantMessageRefs = ({
   messages,
   refRegistry,
   workspaceId,

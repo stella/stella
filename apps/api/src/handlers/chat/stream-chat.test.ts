@@ -151,7 +151,7 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { richChatParts } from "./__fixtures__/rich-chat-parts";
 import { buildGlobalPromptParts } from "./chat-prompt";
-import type { GuardedChatSurfaces, StreamChatFinishEvent } from "./stream-chat";
+import type { GuardedChatSurfaces, StreamedTurnEnd } from "./stream-chat";
 import {
   chatMessageUsageFromTokenUsage,
   chatTurnRejectsStreamingTools,
@@ -5467,7 +5467,7 @@ describe("chat stream client-disconnect persistence", () => {
           },
         },
       });
-      let finished: StreamChatFinishEvent | undefined;
+      let finished: StreamedTurnEnd | undefined;
       const source = async function* (): AsyncIterable<PublicStreamChunk> {
         yield* streamChunks([
           { type: EventType.RUN_STARTED, runId: "run-1", threadId: "thread-1" },

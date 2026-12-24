@@ -2231,122 +2231,22 @@ type GeneratedToolCallParts = {
   refused: ToolPartRefusal[];
 };
 
-/** No registry tool describes a call a harness ran. */
-const NO_REGISTRY_TOOLS: ChatToolMap = {};
-
-type SettleGeneratedToolCallPartsOptions = Omit<
-  CheckToolCallPartsOptions,
-  "judgedCallIds" | "ownership" | "tools"
-> &
-  (
-    | {
-        ownership: Extract<ChatToolCallOwnership, "cloud">;
-        /**
-         * The stored answer the run went on with; absent when it started one.
-         * The run worked on a copy prepared for its provider.
-         */
-        stored?: Pick<ChatMessage, "parts"> | undefined;
-        tools: ChatToolMap;
-      }
-    /**
-     * A harness reports what became of its own calls, so the run's copy is
-     * the only one, and no registry tool describes them.
-     */
-    | { ownership: Extract<ChatToolCallOwnership, "harness"> }
-  );
-
-/** A call among a message's parts, and the results it has there. */
-type CallWithResults = {
-  call: ChatToolCallPart;
-  results: ChatToolResultPart[];
-};
-
-/** Each call among `parts` by id; the first call under an id counts, since a
- *  second one is left out. */
-const callsWithResults = (
-  parts: readonly ChatPart[],
-): ReadonlyMap<string, CallWithResults> => {
-  const calls = new Map<string, CallWithResults>();
-  for (const part of parts) {
-    if (part.type === "tool-call" && !calls.has(part.id)) {
-      calls.set(part.id, { call: part, results: [] });
-    }
-  }
-  for (const part of parts) {
-    if (part.type === "tool-result") {
-      calls.get(part.toolCallId)?.results.push(part);
-    }
-  }
-  return calls;
-};
-
-/** Whether a call and its results are whole: a run may still add to one that
- *  is not, without a change of state. */
-const isAtRest = ({ call, results }: CallWithResults): boolean =>
-  TOOL_CALL_VALIDATION[call.state] !== "incomplete" &&
-  results.every(({ state }) => TOOL_RESULT_VALIDATION[state] !== "incomplete");
-
-const isUnmoved = (stored: CallWithResults, now: CallWithResults): boolean =>
-  isAtRest(stored) &&
-  stored.call.state === now.call.state &&
-  stored.results.length === now.results.length &&
-  stored.results.every(
-    ({ state }, index) => state === now.results.at(index)?.state,
-  );
-
-/**
- * `parts` with every call the run left where it was as the thread stores it,
- * its results included, and the ids of the calls the run made or moved. A run
- * works on a copy prepared for its provider, so its copy of a call it did not
- * touch says nothing new.
- */
-const withStoredCalls = (
-  parts: readonly ChatPart[],
-  stored: readonly ChatPart[],
-): { movedCallIds: ReadonlySet<string>; parts: ChatPart[] } => {
-  const storedCalls = callsWithResults(stored);
-  const movedCallIds = new Set<string>();
-  const storedPartOf = new Map<ChatPart, ChatPart>();
-  for (const [id, now] of callsWithResults(parts)) {
-    const before = storedCalls.get(id);
-    if (before === undefined || !isUnmoved(before, now)) {
-      movedCallIds.add(id);
-      continue;
-    }
-    storedPartOf.set(now.call, before.call);
-    for (const [index, result] of before.results.entries()) {
-      storedPartOf.set(now.results.at(index) ?? result, result);
-    }
-  }
-  return {
-    movedCallIds,
-    parts: parts.map((part) => storedPartOf.get(part) ?? part),
-  };
-};
-
 /**
  * What a run produced, in the form it is stored. Its answer has already
  * reached the member, so a call that fails its checks never loses it: the
  * call is closed as an error (`closeRefusedCall`), and a second call under an
  * id or a result of no call is left out. Only a call of the other owner
- * refuses the message. A call of the stored answer that a cloud run did not
- * move is kept as stored.
+ * refuses the message.
  */
 export const settleGeneratedToolCallParts = (
-  options: SettleGeneratedToolCallPartsOptions,
+  options: CheckToolCallPartsOptions,
 ): Result<GeneratedToolCallParts, HandlerError<400>> => {
   const refused: ToolPartRefusal[] = [];
   const closed = new Set<string>();
-  const generated =
-    options.ownership === "cloud" && options.stored !== undefined
-      ? withStoredCalls(options.message.parts, options.stored.parts)
-      : { movedCallIds: undefined, parts: options.message.parts };
-  let { parts } = generated;
+  let { parts } = options.message;
   for (;;) {
     const checked = checkToolCallParts({
-      tools: NO_REGISTRY_TOOLS,
       ...options,
-      judgedCallIds: generated.movedCallIds,
       message: { ...options.message, parts },
     });
     if (Result.isOk(checked)) {

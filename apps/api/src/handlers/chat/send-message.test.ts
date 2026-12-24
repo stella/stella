@@ -2330,6 +2330,7 @@ describe("assistant turn settlement", () => {
         }),
       ).toMatchObject({ provider: "openrouter", keySource: "instance" });
       await onFinish({
+        handedAnswer: undefined,
         outcome: { type: "completed" },
         responseMessage: completedMessage([
           { type: "text", content: "Completed response" },
@@ -2369,6 +2370,7 @@ describe("assistant turn settlement", () => {
     expect(
       await settlementFailure(
         onFinish({
+          handedAnswer: undefined,
           outcome: { type: "completed" },
           responseMessage: completedMessage([
             {
@@ -2398,6 +2400,7 @@ describe("assistant turn settlement", () => {
     expect(
       await settlementFailure(
         onFinish({
+          handedAnswer: undefined,
           outcome: { type: "completed" },
           responseMessage: completedMessage([
             { content: "Done.", type: "text" },
@@ -2427,6 +2430,7 @@ describe("assistant turn settlement", () => {
     expect(
       await settlementFailure(
         onFinish({
+          handedAnswer: undefined,
           outcome: { type: "completed" },
           responseMessage: completedMessage([
             { content: "Done.", type: "text" },
@@ -2472,6 +2476,7 @@ describe("assistant turn settlement", () => {
 
     const failure = await settlementFailure(
       onFinish({
+        handedAnswer: undefined,
         outcome: { type: "completed" },
         responseMessage: completedMessage(longReply),
       }),

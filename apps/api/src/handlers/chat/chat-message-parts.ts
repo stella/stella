@@ -1931,7 +1931,7 @@ const normalizeMediaSource = (source: ContentPartSource): ContentPartSource => {
   }
 };
 
-const normalizeChatPartForPersistence = (part: ChatPart): ChatPart => {
+export const normalizeChatPartForPersistence = (part: ChatPart): ChatPart => {
   // A stored part was made canonical when it was first written; rebuilding it
   // would drop what a newer release stored with it.
   if (STORED_ORIGINS.has(part)) {
