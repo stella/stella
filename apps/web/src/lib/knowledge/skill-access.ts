@@ -94,6 +94,7 @@ export const useManageSkillAccess = () => {
               ),
             ),
     }),
-    onError: (error) => notifyUserError(error, t("errors.actionFailed")),
+    onError: (error) =>
+      notifyUserError(error, t("knowledge.agentSkills.accessNotChanged")),
   });
 };
