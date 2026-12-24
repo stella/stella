@@ -54,6 +54,9 @@ const isThisMachine = (host: string): boolean => {
     : thisMachine.check(host, family === 6 ? "ipv6" : "ipv4");
 };
 
+/** Endings no existing name has, reserved for uses like tests (RFC 6761). */
+const RESERVED_ENDINGS = [".test", ".invalid"] as const;
+
 /** Which hosts an API test may connect to in a run with this `network`. */
 export const testNetworkPolicy = (
   environment: Readonly<Record<string, string | undefined>>,
@@ -74,6 +77,14 @@ export const testNetworkPolicy = (
       const bare = bareHost(host).toLowerCase();
       return (
         network === "live-sources" || isThisMachine(bare) || services.has(bare)
+      );
+    },
+    /** Whether DNS answers every query for `host` with "not found". */
+    neverExists: (host: string): boolean => {
+      const name = host.toLowerCase().replace(/\.$/u, "");
+      return (
+        RESERVED_ENDINGS.some((ending) => name.endsWith(ending)) &&
+        !services.has(name)
       );
     },
   };

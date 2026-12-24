@@ -10,6 +10,8 @@ import { apiTestNetwork } from "../src/tests/test-network-policy";
 import { runTestBatches } from "./run-gated-tests";
 
 const OUTSIDE = "outside.example.test";
+/** A name only DNS knows about: it merely ends in the letters "test". */
+const OUTSIDE_NAME = "outside.mytest";
 const API_ROOT = path.join(import.meta.dirname, "..");
 const IMPORTS = `
   import { afterAll, expect, test } from "bun:test";
@@ -147,14 +149,11 @@ describe("a connection outside this machine fails its test", () => {
     ["http2.connect", `await failed(http2.connect("https://${OUTSIDE}"));`],
     ["net.connect", `await failed(net.connect(443, "${OUTSIDE}"));`],
     ["tls.connect", `await failed(tls.connect(443, "${OUTSIDE}"));`],
-    ["dns lookup", `await lookup("${OUTSIDE}").catch(() => null);`],
     [
-      "promisified dns lookup",
-      `await promisify(dnsCallbacks.lookup)("${OUTSIDE}").catch(() => null);`,
-    ],
-    [
-      "dns resolver",
-      `await new Resolver().resolveMx("${OUTSIDE}").catch(() => null);`,
+      "http.request that brings the dns lookup along",
+      `await failed(
+        request({ host: "${OUTSIDE}", lookup: dnsCallbacks.lookup }),
+      );`,
     ],
   ])("%s", async (_name, body) => {
     const fixture = await runFixture(
@@ -162,6 +161,24 @@ describe("a connection outside this machine fails its test", () => {
     );
 
     expect(fixture.output).toMatch(REFUSAL);
+    expect(fixture.exitCode).not.toBe(0);
+  });
+
+  test.each([
+    ["dns lookup", `lookup("${OUTSIDE_NAME}")`],
+    [
+      "promisified dns lookup",
+      `promisify(dnsCallbacks.lookup)("${OUTSIDE_NAME}")`,
+    ],
+    ["dns resolver", `new Resolver().resolveMx("${OUTSIDE_NAME}")`],
+  ])("%s", async (_name, query) => {
+    const fixture = await runFixture(
+      `test("handles the failure", async () => {
+        await ${query}.catch(() => null);
+      });`,
+    );
+
+    expect(fixture.output).toMatch(refusalWhile(FIXTURE, OUTSIDE_NAME));
     expect(fixture.exitCode).not.toBe(0);
   });
 
@@ -288,6 +305,45 @@ describe("files of one process", () => {
     );
     expect(run.exitCode).not.toBe(0);
   });
+});
+
+test("a name that never exists is not found, without asking DNS", async () => {
+  const fixture = await runFixture(`
+    const byCallback = (query) => (...args) =>
+      new Promise((resolve) => query(...args, resolve));
+    const resolver = new dnsCallbacks.Resolver();
+    test.each([
+      ["getaddrinfo", lookup],
+      ["getaddrinfo", (name) => lookup(name, { all: true })],
+      ["getaddrinfo", promisify(dnsCallbacks.lookup)],
+      ["getaddrinfo", byCallback(dnsCallbacks.lookup)],
+      ["queryA", dns.resolve],
+      ["queryMx", (name) => dns.resolve(name, "MX")],
+      ["queryAaaa", dns.resolve6],
+      ["queryTxt", (name) => new Resolver().resolveTxt(name)],
+      ["queryA", byCallback(dnsCallbacks.resolve)],
+      ["queryA", byCallback(dnsCallbacks.resolve4)],
+      ["querySrv", byCallback(resolver.resolveSrv.bind(resolver))],
+    ])("%s", async (syscall, query) => {
+      for (const hostname of ["idp.test", "idp.invalid", "idp.test."]) {
+        // An answer from DNS takes a turn of the event loop at least.
+        const answer = await Promise.race([
+          query(hostname).catch((error) => error),
+          new Promise((resolve) => setImmediate(resolve, "asked DNS")),
+        ]);
+        expect(answer).toBeInstanceOf(Error);
+        expect(answer).toMatchObject({
+          code: "ENOTFOUND",
+          hostname,
+          message: syscall + " ENOTFOUND " + hostname,
+          syscall,
+        });
+      }
+    });
+  `);
+
+  expect(fixture.output).toContain("11 pass");
+  expect(fixture.exitCode).toBe(0);
 });
 
 test("reaches servers on this machine", async () => {

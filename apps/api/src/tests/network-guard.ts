@@ -12,7 +12,8 @@ import { apiTestNetwork, testNetworkPolicy } from "./test-network-policy";
 // the services the test environment names, and to nothing else. `node:http`,
 // `node:https`, `node:tls` and `node:http2` all connect through
 // `Socket.prototype.connect`. A name lookup leaves the machine as well, and
-// one that failed there would hide the connection behind it.
+// one that failed there would hide the connection behind it. Only for a name
+// that never exists is the answer known here: it is not found.
 //
 // Not covered: Bun's own SQL, Redis and S3 clients, which connect natively, a
 // proxy the environment names, and what API code does not use (`Bun.fetch`,
@@ -226,6 +227,30 @@ const resolvedAddresses = (answer: unknown): string[] =>
     return typeof address === "string" ? [address] : [];
   });
 
+/** The names answered as not found, by the error that says so. */
+const notFoundNames = new WeakMap<object, string>();
+
+/** The runtime's error for a name that does not exist. */
+const nameNotFound = (hostname: string, syscall: string): Error => {
+  const error = Object.assign(new Error(`${syscall} ENOTFOUND ${hostname}`), {
+    code: "ENOTFOUND",
+    hostname,
+    syscall,
+  });
+  notFoundNames.set(error, hostname);
+  return error;
+};
+
+/** The hosts a caller's lookup leads a connection to. */
+const lookupTargets = (error: unknown, answer: unknown): string[] => {
+  if (error === null || error === undefined) {
+    return resolvedAddresses(answer);
+  }
+  // The name was only looked up to connect to it, which needs a stand-in.
+  const name = isRecord(error) ? notFoundNames.get(error) : undefined;
+  return name === undefined ? [] : [name];
+};
+
 /** The caller's lookup, answering with a refusal for an address outside. */
 const checkedLookup =
   (lookup: (...args: unknown[]) => unknown, openedAt: CallSite) =>
@@ -237,12 +262,9 @@ const checkedLookup =
         if (!isFunction(callback)) {
           return;
         }
-        const refusal =
-          error === null || error === undefined
-            ? resolvedAddresses(answer)
-                .map((address) => refusalOf(address, openedAt))
-                .find((candidate) => candidate !== null)
-            : undefined;
+        const refusal = lookupTargets(error, answer)
+          .map((target) => refusalOf(target, openedAt))
+          .find((candidate) => candidate !== null);
         callback(refusal ?? error, answer, family);
       },
     );
@@ -295,7 +317,49 @@ Reflect.set(Bun, "connect", (options: unknown): unknown => {
 
 const NAME_QUERY = /^(?:lookup|resolve|reverse)/u;
 
-/** Refuses the name queries of one `node:dns` object. */
+/** The queries that ask about an address instead of a name. */
+const ADDRESS_QUERIES: ReadonlySet<string> = new Set([
+  "lookupService",
+  "reverse",
+]);
+
+/** The record type a `query` asks for; `resolve` takes it as an argument. */
+const recordTypeOf = (query: string, argument: unknown): string => {
+  switch (query) {
+    case "resolve":
+      return typeof argument === "string" ? argument : "A";
+    case "resolve4":
+      return "A";
+    case "resolve6":
+      return "AAAA";
+    default:
+      return query.slice("resolve".length);
+  }
+};
+
+/** The `syscall` of a failed `query`, such as `queryMx` for `resolveMx`. */
+const failedSystemCall = (query: string, argument: unknown): string => {
+  if (query === "lookup") {
+    return "getaddrinfo";
+  }
+  const type = recordTypeOf(query, argument);
+  return `query${type.slice(0, 1)}${type.slice(1).toLowerCase()}`;
+};
+
+/** The answer to a name query that may not leave this machine. */
+const nameQueryError = (
+  query: string,
+  [host, argument]: readonly unknown[],
+): Error | null => {
+  if (typeof host !== "string") {
+    return null;
+  }
+  return policy.neverExists(host) && !ADDRESS_QUERIES.has(query)
+    ? nameNotFound(host, failedSystemCall(query, argument))
+    : refusalOf(host);
+};
+
+/** Keeps the name queries of one `node:dns` object on this machine. */
 const guardNameQueries = (owner: object): void => {
   for (const name of Object.getOwnPropertyNames(owner)) {
     const query: unknown = Reflect.get(owner, name);
@@ -303,17 +367,16 @@ const guardNameQueries = (owner: object): void => {
       continue;
     }
     const guardedQuery = function (this: unknown, ...args: unknown[]): unknown {
-      const [host] = args;
-      const refusal = typeof host === "string" ? refusalOf(host) : null;
-      if (refusal === null) {
+      const error = nameQueryError(name, args);
+      if (error === null) {
         return Reflect.apply(query, this, args);
       }
       const callback = args.at(-1);
       if (!isFunction(callback)) {
-        return Promise.reject(refusal);
+        return Promise.reject(error);
       }
       queueMicrotask(() => {
-        callback(refusal);
+        callback(error);
       });
       return undefined;
     };

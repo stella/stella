@@ -52,6 +52,27 @@ describe("hosts an API test may connect to", () => {
     expect(policy.allows(host)).toBe(false);
   });
 
+  test.each(["idp.test", "a.b.invalid", "IDP.Test", "idp.test.", "x.invalid."])(
+    "knows that %s never exists",
+    (host) => {
+      expect(policy.neverExists(host)).toBe(true);
+    },
+  );
+
+  test.each([
+    "idp.mytest",
+    "mytest",
+    "test.example.com",
+    "example.com",
+    "localhost",
+    // The run starts a service under this name.
+    "database.test",
+    "database.test.",
+    "",
+  ])("leaves open whether %p exists", (host) => {
+    expect(policy.neverExists(host)).toBe(false);
+  });
+
   test("allows every host in a run that reads live sources", () => {
     const live = testNetworkPolicy(environment, "live-sources");
     expect(live.allows("api.example.com")).toBe(true);
