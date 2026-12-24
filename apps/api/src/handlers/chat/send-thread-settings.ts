@@ -18,7 +18,7 @@ import { lockChatThreadSettings } from "@/api/lib/db/aggregate-lock";
 export type SendMatters =
   /** The thread was created with the send's own. */
   | { type: "created" }
-  /** The send names them. */
+  /** The send names them, each once. */
   | { type: "named"; matterIds: readonly SafeId<"workspace">[] }
   /** The send names none: the thread keeps those its sender can still open. */
   | { type: "stored"; accessibleIds: readonly SafeId<"workspace">[] };
@@ -52,7 +52,7 @@ export const sendMattersOf = ({
   }
   return named === undefined
     ? { type: "stored", accessibleIds }
-    : { type: "named", matterIds: named };
+    : { type: "named", matterIds: [...new Set(named)] };
 };
 
 type LockedSettings = NonNullable<
