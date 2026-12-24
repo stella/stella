@@ -124,7 +124,7 @@ const withKeysOrdered = (value: unknown, order: KeyOrder): unknown => {
     : value;
 };
 
-const toolOutput = fc.dictionary(
+const toolFields = fc.dictionary(
   fc.string(),
   fc.json().map((text): unknown => JSON.parse(text)),
 );
@@ -427,7 +427,7 @@ describe("persisted chat message parts", () => {
     assertProperty(
       "stores a result that orders its output's keys another way as the output alone",
       fc.property(
-        toolOutput,
+        fc.oneof(toolFields, fc.array(toolFields), fc.jsonValue()),
         fc.compareFunc(),
         fc.compareFunc(),
         (output, inOutput, inText) => {
@@ -453,18 +453,27 @@ describe("persisted chat message parts", () => {
     assertProperty(
       "keeps any other text of a result letter for letter",
       fc.property(
-        toolOutput.map((output) => ({ ...output, status: "found" })),
+        toolFields.map((fields) => ({ ...fields, hits: 1, status: "found" })),
+        fc.constantFrom(
+          { close: "", listed: false, open: "" },
+          { close: "]", listed: true, open: "[" },
+        ),
         fc.oneof(
           fc.record({ says: fc.constant("prose" as const), text: fc.string() }),
           fc.record({
-            says: fc.constantFrom("indented" as const, "a key twice" as const),
+            says: fc.constantFrom(
+              "indented" as const,
+              "a key twice" as const,
+              "a number spelled another way" as const,
+              "one value changed" as const,
+            ),
           }),
           fc.record({
             says: fc.constant("another value" as const),
             other: fc.jsonValue(),
           }),
         ),
-        (output, told) => {
+        (output, { close, listed, open }, told) => {
           const textOf = () => {
             switch (told.says) {
               case "prose":
@@ -473,6 +482,13 @@ describe("persisted chat message parts", () => {
                 return JSON.stringify(output, null, 2);
               case "a key twice":
                 return `{"status":"missing",${JSON.stringify(output).slice(1)}`;
+              case "a number spelled another way":
+                return JSON.stringify(output).replace(
+                  '"hits":1',
+                  () => '"hits":1.0',
+                );
+              case "one value changed":
+                return JSON.stringify({ ...output, status: "faded" });
               case "another value":
                 return JSON.stringify({ other: told.other });
               default:
@@ -480,8 +496,11 @@ describe("persisted chat message parts", () => {
                 return panic("Unhandled text");
             }
           };
-          const content = textOf();
-          const { loaded, stored } = storedResultOf({ content, output });
+          const content = `${open}${textOf()}${close}`;
+          const { loaded, stored } = storedResultOf({
+            content,
+            output: listed ? [output] : output,
+          });
 
           expect(stored).toMatchObject({
             content: { type: "text", value: content },

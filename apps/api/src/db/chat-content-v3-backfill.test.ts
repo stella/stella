@@ -408,6 +408,46 @@ test("v1 canonical tool calls preserve name state and raw argument bytes across 
   );
 });
 
+test("a retired version's result text in another key order converts to its call's output", () => {
+  const pair = (content: string) => [
+    {
+      type: "tool-call",
+      id: "call_1",
+      name: "search",
+      state: "complete",
+      arguments: "{}",
+      output: { hits: 2, title: "NDA", tags: ["a"] },
+    },
+    { type: "tool-result", toolCallId: "call_1", state: "complete", content },
+  ];
+  for (const version of [1, 2]) {
+    const inAnotherOrder = '{"title":"NDA","tags":["a"],"hits":2}';
+    const input = { version, data: pair(inAnotherOrder) };
+    const converted = convertLegacyChatContent(input);
+    expect(converted.data.at(1)).toEqual({
+      type: "tool-result",
+      toolCallId: "call_1",
+      state: "complete",
+    });
+    expect(
+      accountLegacyChatContent(input, converted).unaccountedFields,
+    ).toEqual([]);
+
+    // A text that says something else still comes with the row, and one the
+    // row left out is still refused.
+    const another = {
+      version,
+      data: pair('{"title":"NDA","tags":["a"],"hits":3}'),
+    };
+    expect(convertLegacyChatContent(another).data.at(1)).toMatchObject({
+      content: { type: "text", value: '{"title":"NDA","tags":["a"],"hits":3}' },
+    });
+    expect(
+      accountLegacyChatContent(another, converted).unaccountedFields,
+    ).toEqual(['$["data"]["1"]["content"]']);
+  }
+});
+
 const malformedCanonicalParts = {
   activity: { type: "activity" },
   audio: { type: "audio" },
