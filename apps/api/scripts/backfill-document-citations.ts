@@ -6,12 +6,10 @@
  * has `citations_outcome IN ('not_indexed', 'failed')`, and checks the
  * `db/backfill-runtime.ts` load gate before each write batch.
  *
- * `unfinished` lists the documents that still wait after a write, and
- * `nextCursor` stays before the first of them, so the next run tries them
- * again beside the documents that follow (exit status 1; a null cursor then
- * means from the beginning). Only a cursor the operator writes by hand
- * passes one: `failedBefore` names those of the page whose lookup had failed
- * already when it was read.
+ * `unfinished` names the documents of the page that still wait after a write
+ * (exit status 1), and `nextCursor` goes on behind them. The run that reaches
+ * the end answers a null cursor and names the first documents that still wait
+ * anywhere: start again from the beginning to try them once more.
  */
 import { Result } from "better-result";
 import { and, eq, gt, inArray } from "drizzle-orm";
@@ -44,10 +42,7 @@ const readWaitingDocuments = async (
   after: SafeId<"entity"> | undefined,
 ) =>
   await database
-    .select({
-      entityId: extractedContent.entityId,
-      citationsOutcome: extractedContent.citationsOutcome,
-    })
+    .select({ entityId: extractedContent.entityId })
     .from(extractedContent)
     .innerJoin(
       entities,
@@ -82,25 +77,28 @@ type ReadPage = (
 
 type ReadUnfinishedOptions = {
   after: SafeId<"entity"> | undefined;
-  /** The last document of the page just written. */
-  pageEnd: SafeId<"entity">;
+  /** The last document of the page just written; `null` ends the walk. */
+  pageEnd: string | null;
   read: ReadPage;
 };
 
 /**
- * The documents up to the end of a written page that still wait. Indexing
- * stores the search text even when a citation lookup fails, and stores
- * nothing when the document changed meanwhile, so only the stored outcome
- * says that a document is done.
+ * The documents that still wait after a page was written. Indexing stores the
+ * search text even when a citation lookup fails, and stores nothing when the
+ * document changed meanwhile, so only the stored outcome says that a document
+ * is done.
  */
 const readUnfinished = async ({
   after,
   pageEnd,
   read,
-}: ReadUnfinishedOptions) =>
-  (await read(after))
+}: ReadUnfinishedOptions) => {
+  const waiting = await read(pageEnd === null ? undefined : after);
+  return waiting
     .map(({ entityId }) => entityId)
-    .filter((entityId) => entityId <= pageEnd);
+    .filter((entityId) => pageEnd === null || entityId <= pageEnd)
+    .slice(0, PAGE_SIZE);
+};
 
 type BackfillDependencies = {
   database?: BackfillDatabase;
@@ -136,9 +134,6 @@ export const backfillDocumentCitations = async (
     limit: PAGE_SIZE,
     cursorForItem: ({ entityId }) => entityId,
   });
-  const failedBefore = page.items
-    .filter(({ citationsOutcome }) => citationsOutcome === "failed")
-    .map(({ entityId }) => entityId);
   if (values.write) {
     const verdict = await readLoadVerdict();
     if (verdict.kind === "stop" || verdict.kind === "unknown") {
@@ -146,7 +141,6 @@ export const backfillDocumentCitations = async (
         dryRun: false,
         held: true,
         scanned: 0,
-        failedBefore,
         unfinished: [],
         nextCursor: after ?? null,
       };
@@ -166,25 +160,14 @@ export const backfillDocumentCitations = async (
       }
     }
   }
-  const pageEnd = page.items.at(-1)?.entityId;
-  const unfinished =
-    values.write && pageEnd !== undefined
-      ? await readUnfinished({ after, pageEnd, read })
-      : [];
-  const firstUnfinished = unfinished.at(0);
   return {
     dryRun: !values.write,
     held: false,
     scanned: page.items.length,
-    failedBefore,
-    unfinished,
-    nextCursor:
-      firstUnfinished === undefined
-        ? page.nextCursor
-        : (page.items.findLast(({ entityId }) => entityId < firstUnfinished)
-            ?.entityId ??
-          after ??
-          null),
+    unfinished: values.write
+      ? await readUnfinished({ after, pageEnd: page.nextCursor, read })
+      : [],
+    nextCursor: page.nextCursor,
   };
 };
 
