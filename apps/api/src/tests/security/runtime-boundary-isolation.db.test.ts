@@ -445,7 +445,9 @@ describe("runtime boundary isolation", () => {
       enqueueEntitySearchRepairs: async () => undefined,
       enqueueImageThumbnailOrMarkFailed: async () => undefined,
       enqueuePdfDerivativeOrMarkFailed: async () => undefined,
+      enqueueWorkspaceSearchRepairs: async () => undefined,
       flushEntitySearchRepairs: async () => ({ failed: 0, repaired: 0 }),
+      flushWorkspaceSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
       requestNativeExtractionRuns: async () => [],
       syncWorkspaceSearchActivity: async () => undefined,
     });

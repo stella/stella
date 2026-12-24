@@ -73,8 +73,12 @@ import {
 import {
   flushEntitySearchRepairs,
   flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-flush";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import {
+  enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-queue";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -110,7 +114,9 @@ export type CopyToWorkspaceDependencies = CopyEntitiesDependencies & {
   enqueueDocumentProcessingRun: typeof enqueueDocumentProcessingRun;
   enqueueImageThumbnailOrMarkFailed: typeof enqueueImageThumbnailOrMarkFailed;
   enqueuePdfDerivativeOrMarkFailed: typeof enqueuePdfDerivativeOrMarkFailed;
+  enqueueWorkspaceSearchRepairs: typeof enqueueWorkspaceSearchRepairs;
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
+  flushWorkspaceSearchRepairs: typeof flushWorkspaceSearchRepairs;
   syncWorkspaceSearchActivity: typeof syncWorkspaceSearchActivity;
 };
 
@@ -120,7 +126,9 @@ const defaultCopyToWorkspaceDependencies = {
   enqueueEntitySearchRepairs,
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  enqueueWorkspaceSearchRepairs,
   flushEntitySearchRepairs,
+  flushWorkspaceSearchRepairs,
   requestNativeExtractionRuns,
   syncWorkspaceSearchActivity,
 } satisfies CopyToWorkspaceDependencies;
@@ -795,6 +803,9 @@ const copyToWorkspaceHandler = async function* ({
           .update(workspaces)
           .set({ lastActivityAt: new Date() })
           .where(eq(workspaces.id, sourceWorkspaceId));
+        await dependencies.enqueueWorkspaceSearchRepairs(tx, [
+          sourceWorkspaceId,
+        ]);
 
         await recordSourceAuditEvent(
           tx,
@@ -905,13 +916,13 @@ const copyToWorkspaceHandler = async function* ({
       detached(
         async () =>
           dependencies
-            .syncWorkspaceSearchActivity(sourceWorkspaceId)
+            .flushWorkspaceSearchRepairs([sourceWorkspaceId])
             .catch(
               createErrorCapture(
-                handlerErrorContext("entityCopy.syncSourceSearch"),
+                handlerErrorContext("entityCopy.flushSourceSearch"),
               ),
             ),
-        "entities-copy.sync-workspace-search-activity",
+        "entities-copy.flush-workspace-search-repairs",
       );
     }
   });

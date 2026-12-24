@@ -158,6 +158,11 @@ const copyWithFault = async ({
             await copyFileObjects({ ...options, fileUsageDb }),
           enqueueImageThumbnailOrMarkFailed: async () => undefined,
           enqueuePdfDerivativeOrMarkFailed: async () => undefined,
+          enqueueWorkspaceSearchRepairs: async () => undefined,
+          flushWorkspaceSearchRepairs: async () => ({
+            failed: 0,
+            repaired: 0,
+          }),
           syncWorkspaceSearchActivity: async () => undefined,
         });
         return await endpoint.handler(

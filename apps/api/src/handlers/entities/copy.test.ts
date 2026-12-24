@@ -60,6 +60,11 @@ const flushEntitySearchRepairsMock = mock(async () => ({
   failed: 0,
   repaired: 0,
 }));
+const enqueueWorkspaceSearchRepairsMock = mock(async () => {});
+const flushWorkspaceSearchRepairsMock = mock(async () => ({
+  failed: 0,
+  repaired: 0,
+}));
 const syncWorkspaceSearchActivityMock = mock(async () => {});
 
 const enqueueImageThumbnailOrMarkFailedMock = mock(async () => undefined);
@@ -116,7 +121,9 @@ const copyToWorkspace = createCopyToWorkspace({
   enqueueEntitySearchRepairs: enqueueEntitySearchRepairsMock,
   enqueueImageThumbnailOrMarkFailed: enqueueImageThumbnailOrMarkFailedMock,
   enqueuePdfDerivativeOrMarkFailed: enqueuePdfDerivativeOrMarkFailedMock,
+  enqueueWorkspaceSearchRepairs: enqueueWorkspaceSearchRepairsMock,
   flushEntitySearchRepairs: flushEntitySearchRepairsMock,
+  flushWorkspaceSearchRepairs: flushWorkspaceSearchRepairsMock,
   requestNativeExtractionRuns: requestNativeExtractionRunsMock,
   syncWorkspaceSearchActivity: syncWorkspaceSearchActivityMock,
 });
@@ -265,7 +272,9 @@ beforeEach(() => {
   enqueueEntitySearchRepairsMock.mockClear();
   enqueueImageThumbnailOrMarkFailedMock.mockClear();
   enqueuePdfDerivativeOrMarkFailedMock.mockClear();
+  enqueueWorkspaceSearchRepairsMock.mockClear();
   flushEntitySearchRepairsMock.mockClear();
+  flushWorkspaceSearchRepairsMock.mockClear();
   requestNativeExtractionRunsMock.mockClear();
   syncWorkspaceSearchActivityMock.mockClear();
   analytics = installRecordingAnalytics();
@@ -274,7 +283,9 @@ beforeEach(() => {
   requestNativeExtractionRunsMock.mockClear();
   enqueueDocumentProcessingRunMock.mockClear();
   enqueueEntitySearchRepairsMock.mockClear();
+  enqueueWorkspaceSearchRepairsMock.mockClear();
   flushEntitySearchRepairsMock.mockClear();
+  flushWorkspaceSearchRepairsMock.mockClear();
   syncWorkspaceSearchActivityMock.mockClear();
   enqueueImageThumbnailOrMarkFailedMock.mockClear();
   enqueuePdfDerivativeOrMarkFailedMock.mockClear();

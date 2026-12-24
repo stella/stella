@@ -25,7 +25,8 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
+import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { isRecord } from "@/api/lib/type-guards";
 
 const moveEntityBodySchema = v.object({
@@ -44,7 +45,7 @@ export type MoveEntityHandlerProps = {
   workspaceId: SafeId<"workspace">;
   recordAuditEvent: AuditRecorder;
   body: MoveEntityBodySchema;
-  syncSearchActivity?: typeof syncWorkspaceSearchActivity;
+  flushSearchRepairs?: typeof flushWorkspaceSearchRepairs;
 };
 
 type LockMovesOptions = {
@@ -244,7 +245,7 @@ export const moveEntityHandler = async function* ({
   recordAuditEvent,
   body,
   requiredKind,
-  syncSearchActivity = syncWorkspaceSearchActivity,
+  flushSearchRepairs = flushWorkspaceSearchRepairs,
 }: MoveEntityHandlerProps) {
   const attempt = await safeDb(async (tx) => {
     const reparented = await moveEntities({
@@ -258,6 +259,7 @@ export const moveEntityHandler = async function* ({
     if (Result.isError(reparented)) {
       return reparented;
     }
+    await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
     return Result.ok();
   });
@@ -270,12 +272,12 @@ export const moveEntityHandler = async function* ({
   afterCommit(() => {
     detached(
       async () =>
-        syncSearchActivity(workspaceId).catch(
+        flushSearchRepairs([workspaceId]).catch(
           createErrorCapture(
-            handlerErrorContext("moveEntityHandler.syncSearchActivity"),
+            handlerErrorContext("moveEntityHandler.flushSearchRepairs"),
           ),
         ),
-      "entities-move.sync-search-activity",
+      "entities-move.flush-search-repairs",
     );
   });
 
