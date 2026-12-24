@@ -327,7 +327,6 @@ import {
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
 import {
-  chatSideModelsOfPlace,
   type ChatTurnPlace,
   decideChatTurnPlace,
 } from "@/api/handlers/chat/turn-place";
@@ -4209,7 +4208,7 @@ export const createSendMessage = (
           uses: promptSources.value.requestedSkills.uses,
         });
 
-        const sideModels = chatSideModelsOfPlace(place);
+        const { sideModels } = place;
         // A completed, non-anonymized turn marks compaction due and titles a
         // new thread; neither affects whether the turn itself settled.
         const runCompletedTurnFollowUps = async (

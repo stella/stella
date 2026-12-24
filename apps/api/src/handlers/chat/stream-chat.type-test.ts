@@ -5,7 +5,11 @@ import type {
   streamChat,
   StreamChatOutcome,
 } from "@/api/handlers/chat/stream-chat";
-import type { ChatTurnPlace } from "@/api/handlers/chat/turn-place";
+import type {
+  ChatCloudModels,
+  ChatSideModels,
+  ChatTurnPlace,
+} from "@/api/handlers/chat/turn-place";
 import type { ChatStreamPlace } from "@/api/handlers/chat/turn-stream-place";
 
 type RefusedOutcome = Extract<StreamChatOutcome, { type: "refused" }>;
@@ -39,3 +43,8 @@ expectTypeOf<
 
 // @ts-expect-error A place's models are read only once it is the cloud.
 export const modelsOfAnyPlace = (place: ChatTurnPlace) => place.models;
+
+export const unbudgetedSideModels = (
+  models: ChatCloudModels,
+  // @ts-expect-error Models no budget admitted are not the ones beside a turn.
+): ChatSideModels => ({ type: "available", models, modelId: undefined });

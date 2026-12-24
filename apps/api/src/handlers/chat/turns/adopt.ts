@@ -37,10 +37,7 @@ import {
 } from "@/api/handlers/chat/stream-chat";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registry-adapter/output-ref-resolution";
-import {
-  admitChatCloudModels,
-  chatSideModelsOf,
-} from "@/api/handlers/chat/turn-place";
+import { admitChatSideModels } from "@/api/handlers/chat/turn-place";
 import {
   type CompletedTurnFollowUps,
   loadStoredTurnSettlement,
@@ -173,11 +170,14 @@ const runAdoptedTurnFollowUps = async ({
   if (thread === undefined) {
     return;
   }
-  // The turn's answer is stored: settings that name no model leave out only
-  // what stella's models would have done.
-  const sideModels = chatSideModelsOf({
-    admitted: admitChatCloudModels(await caller.getOrgAISettings()),
+  // The turn's answer is stored: settings that name no model, or a budget
+  // that is spent, leave out only what stella's models would have done.
+  const sideModels = await admitChatSideModels({
+    organizationId: caller.session.activeOrganizationId,
+    safeDb: caller.safeDb,
+    settings: await caller.getOrgAISettings(),
     thread,
+    userId,
   });
   if (messagesAfterAssistantPersist !== null) {
     await steps.markCompactionDue({

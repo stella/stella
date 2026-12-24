@@ -101,16 +101,14 @@ const decide = async ({
       ? { refused: { status: error.status, code: error.code } }
       : panic("The decision failed on a database read");
   }
-  const place = decided.value;
-  return place.type === "cloud"
-    ? { place: place.type }
-    : {
-        place: place.type,
-        sideModels:
-          place.sideModels.type === "unavailable"
-            ? place.sideModels.reason.code
-            : place.sideModels.type,
-      };
+  const { type, sideModels } = decided.value;
+  return {
+    place: type,
+    sideModels:
+      sideModels.type === "unavailable"
+        ? sideModels.reason.code
+        : sideModels.type,
+  };
 };
 
 const OWN_KEY_REFUSAL = {
@@ -148,24 +146,29 @@ describe("where a turn is answered without a model of stella's", () => {
     });
   });
 
-  test("a member without a seat runs no turn on a computer either", async () => {
+  test("a member without a seat runs no turn anywhere", async () => {
     const { memberAssignmentRequired, unreadable } = ORG_AI_CONFIG_STATUS;
-    for (const runTarget of [ON_COMPUTER, CHAT_CLOUD_RUN_TARGET]) {
-      // db-await-in-loop: each target is decided by itself
+    const places = [
+      { runTarget: ON_COMPUTER },
+      { runTarget: CHAT_CLOUD_RUN_TARGET, consult: LOCAL_CONSULT },
+      { runTarget: CHAT_CLOUD_RUN_TARGET },
+    ];
+    for (const place of places) {
+      // db-await-in-loop: each place is decided by itself
       expect(
-        await decide({ status: memberAssignmentRequired, runTarget }),
+        await decide({ status: memberAssignmentRequired, ...place }),
+      ).toEqual({ refused: SEAT_REFUSAL });
+      // Settings that cannot be read do not stand in for the seat; they are
+      // what the cloud refuses first.
+      expect(
+        await decide({ status: unreadable, member: false, ...place }),
       ).toEqual({
-        refused: SEAT_REFUSAL,
+        refused:
+          place.runTarget === ON_COMPUTER || "consult" in place
+            ? SEAT_REFUSAL
+            : UNREADABLE_REFUSAL,
       });
     }
-    // Settings that cannot be read do not stand in for the seat.
-    expect(
-      await decide({
-        status: unreadable,
-        runTarget: ON_COMPUTER,
-        member: false,
-      }),
-    ).toEqual({ refused: SEAT_REFUSAL });
   });
 
   test("an agent turn is stella's, whoever its consult names", async () => {
