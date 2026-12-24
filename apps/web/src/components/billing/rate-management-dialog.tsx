@@ -1277,6 +1277,7 @@ const CreateRateEntryForm = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const userFieldId = useId();
+  const datesId = useId();
   const activityView = queryView(
     useQuery(
       billingCodesOptions(activityCodeOwnerFor(owner, grant), "activity"),
@@ -1434,11 +1435,14 @@ const CreateRateEntryForm = ({
 
           <div className="flex gap-3">
             <div className="flex flex-1 flex-col gap-1.5">
-              <Label>{t("billing.rates.effectiveFrom")}</Label>
+              <Label id={`${datesId}-from`} render={<span />}>
+                {t("billing.rates.effectiveFrom")}
+              </Label>
               <form.Field name="effectiveFrom">
                 {(field) => (
                   <DatePickerPopover
                     {...submission.picker(field.name)}
+                    labelledBy={`${datesId}-from`}
                     onChange={(value) => field.handleChange(value ?? "")}
                     value={field.state.value}
                   />
@@ -1446,11 +1450,14 @@ const CreateRateEntryForm = ({
               </form.Field>
             </div>
             <div className="flex flex-1 flex-col gap-1.5">
-              <Label>{t("billing.rates.effectiveTo")}</Label>
+              <Label id={`${datesId}-to`} render={<span />}>
+                {t("billing.rates.effectiveTo")}
+              </Label>
               <form.Field name="effectiveTo">
                 {(field) => (
                   <DatePickerPopover
                     {...submission.picker(field.name)}
+                    labelledBy={`${datesId}-to`}
                     onChange={(value) => field.handleChange(value ?? "")}
                     value={field.state.value}
                   />
