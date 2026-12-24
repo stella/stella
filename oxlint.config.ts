@@ -5425,8 +5425,12 @@ const config = {
       },
     },
     {
-      // Work a request handler detaches names what makes up for its loss.
-      files: ["apps/api/src/handlers/**/*.ts"],
+      // Work a request handler detaches names what makes up for its loss, also
+      // where the module that owns the repair starts it for the handlers.
+      files: [
+        "apps/api/src/handlers/**/*.ts",
+        "apps/api/src/lib/search/projection-repair-flush.ts",
+      ],
       excludeFiles: ["**/*.test.ts"],
       rules: {
         "detached-work-durable-source/detached-work-durable-source": "error",

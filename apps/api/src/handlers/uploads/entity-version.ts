@@ -10,11 +10,7 @@ import type {
   PendingUploadPurposeData,
 } from "@/api/db/schema";
 import { pendingUploads } from "@/api/db/schema";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -49,7 +45,10 @@ import {
   processExtraction,
   requestNativeExtractionRun,
 } from "@/api/lib/search/process-extraction";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
 import { finalizeErr, finalizeOk } from "@/api/lib/uploads/runtime";
@@ -389,16 +388,10 @@ export const finalizeEntityVersion = async function* ({
     const finalizedResult =
       finalized ??
       panic("Entity version write completed without finalize result");
-    afterCommit(() => {
-      detached(
-        async () =>
-          flushEntitySearchRepairs([entityId]).catch(
-            createErrorCapture(
-              handlerErrorContext("entityVersion.flushSearch"),
-            ),
-          ),
-        "entity-version.flush-entity-search-repairs",
-      );
+    flushSearchRepairsAfterCommit({
+      flush: flushEntitySearchRepairs,
+      ids: [entityId],
+      context: handlerErrorContext("entityVersion.flushSearch"),
     });
     const afterPromote = () => {
       startVersionFollowUpWork({

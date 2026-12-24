@@ -67,7 +67,6 @@ import type {
   OrganizationFileUsageError,
 } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -99,6 +98,7 @@ import type {
 } from "@/api/lib/search/process-extraction";
 import {
   flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
   flushWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-flush";
 import {
@@ -1218,34 +1218,18 @@ export const createDuplicateWorkspace = (
 
       // These post-commit calls only accelerate work the transaction already
       // made durable: projection marks and immutable-source extraction runs.
-      afterCommit(() => {
-        detached(
-          async () =>
-            dependencies
-              .flushWorkspaceSearchRepairs([writtenCopy.workspaceId])
-              .catch(
-                createErrorCapture(
-                  handlerErrorContext("matterDuplicate.flushMatterSearch"),
-                ),
-              ),
-          "workspaces-duplicate.flush-workspace-search-repairs",
-        );
+      flushSearchRepairsAfterCommit({
+        flush: dependencies.flushWorkspaceSearchRepairs,
+        ids: [writtenCopy.workspaceId],
+        context: handlerErrorContext("matterDuplicate.flushMatterSearch"),
       });
-      afterCommit(() => {
-        detached(
-          async () =>
-            dependencies
-              .flushEntitySearchRepairs([
-                ...writtenCopy.entityIds[SEARCH_INDEX_OWNER.searchMark],
-                ...writtenCopy.entityIds[SEARCH_INDEX_OWNER.durableExtraction],
-              ])
-              .catch(
-                createErrorCapture(
-                  handlerErrorContext("matterDuplicate.flushEntitySearch"),
-                ),
-              ),
-          "workspaces-duplicate.flush-entity-search-repairs",
-        );
+      flushSearchRepairsAfterCommit({
+        flush: dependencies.flushEntitySearchRepairs,
+        ids: [
+          ...writtenCopy.entityIds[SEARCH_INDEX_OWNER.searchMark],
+          ...writtenCopy.entityIds[SEARCH_INDEX_OWNER.durableExtraction],
+        ],
+        context: handlerErrorContext("matterDuplicate.flushEntitySearch"),
       });
 
       detached(

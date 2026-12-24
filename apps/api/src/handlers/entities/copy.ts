@@ -69,7 +69,10 @@ import {
   requestNativeExtractionRuns,
   SEARCH_INDEX_OWNER,
 } from "@/api/lib/search/process-extraction";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
@@ -845,23 +848,15 @@ const copyToWorkspaceHandler = async function* ({
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.
-  afterCommit(() => {
-    detached(
-      async () =>
-        dependencies
-          .flushEntitySearchRepairs([
-            ...txResult.entityIdsBySearchIndexOwner[
-              SEARCH_INDEX_OWNER.searchMark
-            ],
-            ...txResult.entityIdsBySearchIndexOwner[
-              SEARCH_INDEX_OWNER.durableExtraction
-            ],
-          ])
-          .catch(
-            createErrorCapture(handlerErrorContext("entityCopy.flushSearch")),
-          ),
-      "entities-copy.flush-entity-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: dependencies.flushEntitySearchRepairs,
+    ids: [
+      ...txResult.entityIdsBySearchIndexOwner[SEARCH_INDEX_OWNER.searchMark],
+      ...txResult.entityIdsBySearchIndexOwner[
+        SEARCH_INDEX_OWNER.durableExtraction
+      ],
+    ],
+    context: handlerErrorContext("entityCopy.flushSearch"),
   });
 
   // Acceleration only: each run already committed with its copied source.
