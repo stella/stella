@@ -9,7 +9,8 @@ import {
   type ChatTurnIntent,
 } from "@stll/api-contract/chat-turn-request";
 
-import type { WorkflowArea } from "./area";
+import type { ApiOk } from "../../helpers/route-mock";
+import { responseId, type WorkflowArea } from "./area";
 
 const tags = {
   template: "@core-template-authoring",
@@ -23,6 +24,7 @@ const tags = {
   regenerate: "@core-chat-regenerate",
   chatShare: "@core-chat-share",
   chatAboutDocument: "@core-chat-about-document",
+  chatCreatesDocument: "@core-chat-creates-document",
 } as const;
 
 /**
@@ -132,6 +134,14 @@ export const chatArea = {
       "messages",
     ],
     [tags.chatAboutDocument]: ["send", "navigation", "messages"],
+    [tags.chatCreatesDocument]: [
+      "send",
+      "create-document",
+      "tree",
+      "entity",
+      "download",
+      "navigation",
+    ],
   },
   writes: {
     "update-skill": {
@@ -159,6 +169,20 @@ export const chatArea = {
     "save-template": {
       pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)\/document$/u,
       domain: "templates",
+    },
+    "create-document": {
+      pattern:
+        /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/upload-generated-document$/u,
+      domain: "entities",
+      creates: {
+        target: "entityId",
+        id: responseId(
+          "entityId" satisfies keyof ApiOk<
+            "v1/entities/:workspaceId/upload-generated-document",
+            "post"
+          >,
+        ),
+      },
     },
   },
   asks: {},
