@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import path from "node:path";
 
-import { planTestRuns, runCoversFile, withJunitReport } from "./test-run-plan";
+import {
+  planTestRuns,
+  runCoversFile,
+  SUITE_PARTS,
+  webTestFilesIn,
+  withJunitReport,
+} from "./test-run-plan";
 import type { PathKind } from "./test-run-plan";
+
+const PACKAGE_ROOT = path.resolve(import.meta.dir, "..");
 
 const ON_DISK: Readonly<Record<string, PathKind>> = {
   "src/features/avt/verdict.test.ts": "file",
@@ -375,41 +384,107 @@ describe("planTestRuns", () => {
     ).toBe("b.xml");
   });
 
-  test("splits the full-suite DOM run across domShards round-robin and schedules them first", () => {
-    const result = planTestRuns({
+  test("splits the DOM files and the unit files of the full suite, the DOM parts first", () => {
+    const { runs, missingPaths } = planTestRuns({
       argv: ["--reporter=junit", "--reporter-outfile=reports/web.xml"],
       pathKind: () => "missing",
       testFilesIn: (directory) =>
         directory === "."
           ? [
+              "e2e/unit/f.test.ts",
               "src/a.dom.test.tsx",
               "src/b.dom.test.tsx",
               "src/c.dom.test.tsx",
               "src/d.test.ts",
+              "src/e.test.ts",
+              "src/g.test.ts",
             ]
           : [],
-      domShards: 2,
+      parts: 2,
     });
-    expect(result.missingPaths).toEqual([]);
-    expect(result.runs.map((run) => run.label)).toEqual([
-      "dom-1",
-      "dom-2",
-      "unit",
-      "e2e-unit",
-    ]);
-    expect(result.runs[0]?.args).toEqual([
-      "--isolate",
-      "./src/a.dom.test.tsx",
-      "./src/c.dom.test.tsx",
+    const report = (label: string) => [
       "--reporter=junit",
-      "--reporter-outfile=reports/web.dom-1.xml",
+      `--reporter-outfile=reports/web.${label}.xml`,
+    ];
+    expect(missingPaths).toEqual([]);
+    expect(runs).toEqual([
+      {
+        label: "dom-1",
+        args: [
+          "--isolate",
+          "./src/a.dom.test.tsx",
+          "./src/c.dom.test.tsx",
+          ...report("dom-1"),
+        ],
+        scope: {
+          kind: "files",
+          files: ["src/a.dom.test.tsx", "src/c.dom.test.tsx"],
+        },
+      },
+      {
+        label: "dom-2",
+        args: ["--isolate", "./src/b.dom.test.tsx", ...report("dom-2")],
+        scope: { kind: "files", files: ["src/b.dom.test.tsx"] },
+      },
+      {
+        label: "unit-1",
+        args: ["./src/d.test.ts", "./src/g.test.ts", ...report("unit-1")],
+        scope: { kind: "files", files: ["src/d.test.ts", "src/g.test.ts"] },
+      },
+      {
+        label: "unit-2",
+        args: ["./src/e.test.ts", ...report("unit-2")],
+        scope: { kind: "files", files: ["src/e.test.ts"] },
+      },
+      {
+        label: "e2e-unit",
+        args: ["--parallel=2", "e2e/unit", ...report("e2e-unit")],
+        scope: { kind: "suite", suite: "e2e-unit" },
+      },
     ]);
-    expect(result.runs[1]?.args).toEqual([
-      "--isolate",
-      "./src/b.dom.test.tsx",
-      "--reporter=junit",
-      "--reporter-outfile=reports/web.dom-2.xml",
-    ]);
+  });
+
+  // The parts name their files, so a file whose name only Bun's own discovery
+  // knows (`x.spec.ts`) would run nowhere.
+  test("a full run executes every test file of the package in exactly one process", () => {
+    const { runs } = planTestRuns({
+      argv: [],
+      pathKind: () => "missing",
+      testFilesIn: webTestFilesIn(PACKAGE_ROOT),
+      parts: SUITE_PARTS,
+    });
+    // Playwright runs the rest of e2e/.
+    const discovered = [
+      ...new Bun.Glob("**/*{.,_}{test,spec}.{ts,tsx,js,jsx}").scanSync({
+        cwd: PACKAGE_ROOT,
+      }),
+    ]
+      .map((file) => file.replaceAll("\\", "/"))
+      .filter(
+        (file) =>
+          !file.split("/").includes("node_modules") &&
+          (!file.startsWith("e2e/") || file.startsWith("e2e/unit/")),
+      );
+    expect(discovered.length).toBeGreaterThan(0);
+    expect(
+      discovered.filter(
+        (file) =>
+          runs.filter(({ scope }) => runCoversFile(scope, file)).length !== 1,
+      ),
+    ).toEqual([]);
+  });
+
+  // Bun runs every file any of its filters matches, so a part that names its
+  // files would run them all whatever name the caller gave.
+  test("a bare name narrows the unsplit runs", () => {
+    const { runs } = planTestRuns({
+      argv: ["verdict"],
+      pathKind: () => "missing",
+      testFilesIn: () => ["src/a.test.ts", "src/b.test.ts"],
+      parts: 2,
+    });
+    expect(runs.map(({ label }) => label)).toEqual(["unit", "dom", "e2e-unit"]);
+    expect(runs[0]?.args).not.toContain("./src/a.test.ts");
   });
 
   test("isolates DOM tests and Start server mocks exactly once in every plan", () => {
@@ -420,12 +495,12 @@ describe("planTestRuns", () => {
       "src/server.test.ts",
     ];
     const files = [...isolatedFiles, "src/c.test.ts", "src/d.test.tsx"];
-    const planned = (argv: readonly string[], domShards: number) =>
+    const planned = (argv: readonly string[], parts: number) =>
       planTestRuns({
         argv,
         pathKind: (arg) => (files.includes(arg) ? "file" : "missing"),
         testFilesIn: (directory) => (directory === "." ? files : []),
-        domShards,
+        parts,
       }).runs;
     const runsOf = (runs: ReturnType<typeof planned>, file: string) =>
       runs.filter(({ args }) => {
@@ -462,12 +537,12 @@ describe("planTestRuns", () => {
     }
   });
 
-  test("ignores domShards when explicit paths are passed", () => {
+  test("named files are never split into parts", () => {
     const result = planTestRuns({
       argv: ["src/a.dom.test.tsx"],
       pathKind: (arg) => (arg === "src/a.dom.test.tsx" ? "file" : "missing"),
       testFilesIn: () => [],
-      domShards: 2,
+      parts: 2,
     });
     expect(result.runs.map((run) => run.label)).toEqual(["dom"]);
   });

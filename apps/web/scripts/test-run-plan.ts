@@ -42,13 +42,32 @@ type TestRunPlanInput = {
   readonly pathKind: (arg: string) => PathKind;
   /** Test files under a directory argument, relative to the package root. */
   readonly testFilesIn: (directory: string) => readonly string[];
-  /** Number of shards to split the isolated DOM suite into when running the full suite. */
-  readonly domShards?: number;
+  /** Number of processes the DOM files and the unit files of the full suite are each split into. */
+  readonly parts?: number;
   /** The web package root that relative paths resolve against. */
   readonly packageRoot?: string;
 };
 
 const WEB_PACKAGE_ROOT = path.resolve(import.meta.dir, "..");
+
+/**
+ * The parts a full run splits its DOM files and its unit files into. What the
+ * files of one process load stays until it exits, so the split keeps each
+ * process within the memory limit. It is the same on every machine; only the
+ * number of parts that run at a time differs.
+ */
+export const SUITE_PARTS = 2;
+
+const TEST_FILE_GLOB = new Bun.Glob("**/*.test.{ts,tsx}");
+
+/** The test files under a directory of the package at `packageRoot`. */
+export const webTestFilesIn =
+  (packageRoot: string) =>
+  (directory: string): readonly string[] =>
+    [...TEST_FILE_GLOB.scanSync({ cwd: path.resolve(packageRoot, directory) })]
+      .filter((file) => !file.split(path.sep).includes("node_modules"))
+      .map((file) => path.join(directory, file))
+      .toSorted();
 
 // A DOM test registers a global document, so it runs in an isolated process
 // whichever extension it has; in the shared unit process it would see the
@@ -266,13 +285,22 @@ const withSuiteOutfiles = (runs: readonly TestRun[]): readonly TestRun[] =>
 const toPath = (file: string): string =>
   path.win32.isAbsolute(file) ? file : `./${file}`;
 
+/** `files` dealt out in turn, so neighbours that load the same modules spread. */
+const dealFiles = (
+  files: readonly string[],
+  parts: number,
+): readonly (readonly string[])[] =>
+  Array.from({ length: parts }, (_, part) =>
+    files.filter((_file, index) => index % parts === part),
+  );
+
 const buildDefaultRuns = ({
-  domShards,
+  parts,
   flags,
   narrowed,
   testFilesIn,
 }: {
-  readonly domShards: number;
+  readonly parts: number;
   readonly flags: readonly string[];
   /** The caller's arguments leave tests or files out. */
   readonly narrowed: boolean;
@@ -283,39 +311,40 @@ const buildDefaultRuns = ({
     args: [...run.args, ...flags],
     scope: narrowed ? { kind: "filtered" } : run.scope,
   });
-  if (domShards <= 1) {
+  if (parts <= 1) {
     return DEFAULT_RUNS.map(withFlags);
   }
-  const domFiles = [...new Set(testFilesIn(".").map(normalize))].filter(
-    requiresIsolation,
-  );
-  if (domFiles.length < domShards) {
-    return DEFAULT_RUNS.map(withFlags);
-  }
-  const buckets = Array.from({ length: domShards }, () => [] as string[]);
-  for (const [index, file] of domFiles.entries()) {
-    buckets[index % domShards]?.push(file);
-  }
-  const domRuns: TestRun[] = buckets
-    .map((bucket, index): TestRun => ({
-      label: `dom-${String(index + 1)}`,
-      args: ["--isolate", ...bucket.map(toPath), ...flags],
-      scope: narrowed ? { kind: "filtered" } : { kind: "files", files: bucket },
-    }))
-    .filter((run) => run.args.length > flags.length + 1);
-  const nonDomRuns = DEFAULT_RUNS.filter((run) => run.label !== "dom").map(
-    withFlags,
-  );
-  // Schedule the isolated DOM shards first so parallel lanes overlap them
-  // immediately instead of waiting on a serial tail.
-  return [...domRuns, ...nonDomRuns];
+  const files = [...new Set(testFilesIn(".").map(normalize))];
+  const partRuns = (
+    label: "dom" | "unit",
+    isolation: readonly string[],
+  ): readonly TestRun[] => {
+    const suite: TestRunScope = { kind: "suite", suite: label };
+    const suiteFiles = files.filter((file) => runCoversFile(suite, file));
+    return suiteFiles.length < parts
+      ? DEFAULT_RUNS.filter((run) => run.label === label).map(withFlags)
+      : dealFiles(suiteFiles, parts).map((part, index) => ({
+          label: `${label}-${String(index + 1)}`,
+          args: [...isolation, ...part.map(toPath), ...flags],
+          scope: narrowed
+            ? { kind: "filtered" }
+            : { kind: "files", files: part },
+        }));
+  };
+  // The DOM parts take longest: started first, parallel lanes overlap them
+  // instead of waiting on a serial tail.
+  return [
+    ...partRuns("dom", ["--isolate"]),
+    ...partRuns("unit", []),
+    ...DEFAULT_RUNS.filter((run) => run.label === "e2e-unit").map(withFlags),
+  ];
 };
 
 export const planTestRuns = ({
   argv,
   pathKind,
   testFilesIn,
-  domShards = 1,
+  parts = 1,
   packageRoot = WEB_PACKAGE_ROOT,
 }: TestRunPlanInput): TestRunPlan => {
   const flags: string[] = [];
@@ -363,7 +392,14 @@ export const planTestRuns = ({
   if (!namedPaths) {
     return {
       runs: withSuiteOutfiles(
-        buildDefaultRuns({ domShards, flags, narrowed, testFilesIn }),
+        buildDefaultRuns({
+          // Bun runs every file any of its filters matches, so a bare name
+          // next to a part's own files would no longer narrow the run.
+          parts: positionalFilter ? 1 : parts,
+          flags,
+          narrowed,
+          testFilesIn,
+        }),
       ),
       missingPaths,
     };
