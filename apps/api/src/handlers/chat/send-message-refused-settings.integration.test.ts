@@ -602,6 +602,7 @@ describe("a refused message leaves its chat's settings as they were", () => {
     },
   ])("$name, when its chat is deleted meanwhile", async ({ chat }) => {
     const { question, threadId } = await chat();
+    await streamChatMock.settleRuns();
     const { audited, result } = await send({
       dependencies: {
         startAdmission: async (options) => {
@@ -990,29 +991,6 @@ describe("an answer to the assistant's question", () => {
 
       expect(exchanges.map(({ response }) => response.status)).toEqual([409]);
       expect(await settingsOf(threadId)).toEqual(storedSettings([]));
-      expect(audited).toEqual([]);
-      client.takeErrors();
-      client.dispose();
-    } finally {
-      await harness.close();
-    }
-  });
-
-  test("answers that the chat is gone when it was deleted meanwhile", async () => {
-    const { audited, harness, page } = ownersHarness();
-    try {
-      const { client, threadId } = await waitingChat(harness);
-      const exchanges = harness.recordThread(threadId);
-      page.contextMatterIds = [ids.wsA2];
-      harness.raceNextAcceptance(async () => {
-        await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
-      });
-      await client.answer(SIDE.callId, answerTo(SIDE, "Kupující"));
-
-      expect(exchanges.map(({ response }) => response.status)).toEqual([404]);
-      expect(
-        exchanges.map(({ response }): unknown => JSON.parse(response.body)),
-      ).toMatchObject([{ code: CHAT_THREAD_NOT_FOUND_ERROR_CODE }]);
       expect(audited).toEqual([]);
       client.takeErrors();
       client.dispose();
