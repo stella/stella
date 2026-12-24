@@ -14,6 +14,7 @@ const tags = {
   clientInvoice: "@core-client-invoice",
   ratesAndCodes: "@core-rates-and-codes",
   billingSettings: "@core-billing-settings",
+  invoiceClientLink: "@core-invoice-client-link",
 } as const;
 
 const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
@@ -32,6 +33,7 @@ export const moneyArea = {
     [tags.billingSettings]: {
       screens: ["/admin/number-series", "/settings/organization/number-series"],
     },
+    [tags.invoiceClientLink]: { screens: ["/invoice-link"] },
   },
   required: {
     [tags.timeApproval]: [
@@ -134,6 +136,16 @@ export const moneyArea = {
       "navigation",
       "invoice",
     ],
+    [tags.invoiceClientLink]: [
+      "send-invoice-link",
+      "invoice-sends",
+      "open-invoice-link",
+      "navigation",
+      "invoice-sends",
+      "revoke-invoice-link",
+      "navigation",
+      "invoice-sends",
+    ],
   },
   writes: {
     "log-time": {
@@ -213,6 +225,16 @@ export const moneyArea = {
         v.object({ id: identifier }),
         v.transform(({ id }) => ({ expenseId: id })),
       ),
+    },
+    "send-invoice-link": {
+      pattern:
+        /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/sends$/u,
+      domain: "invoices",
+    },
+    "revoke-invoice-link": {
+      pattern:
+        /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/sends\/[^/]+\/revoke$/u,
+      domain: "invoices",
     },
     "add-rate": {
       pattern: /^PUT \/v1\/rate-cards\/(?<rateTableId>[^/]+)\/entries$/u,
@@ -300,6 +322,9 @@ export const moneyArea = {
     },
   },
   asks: {
+    "open-invoice-link": {
+      pattern: /^POST \/public\/invoice-links\/view$/u,
+    },
     "export-invoice": {
       pattern: /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/export$/u,
     },
@@ -312,6 +337,10 @@ export const moneyArea = {
     invoice: {
       pattern:
         /^GET \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)$/u,
+    },
+    "invoice-sends": {
+      pattern:
+        /^GET \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/sends$/u,
     },
     expenses: {
       pattern: /^GET \/v1\/expenses\/(?<workspaceId>[^/]+)$/u,

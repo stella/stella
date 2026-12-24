@@ -112,10 +112,13 @@ test(
 
     await expect
       .poll(
-        async () => await readEmailsTo(request, colleagueSession.user.email),
+        async () =>
+          (await readEmailsTo(request, colleagueSession.user.email)).map(
+            ({ Subject }) => Subject,
+          ),
         ready,
       )
-      .toEqual([{ Subject: expect.stringMatching(/assign|task/iu) }]);
+      .toEqual([expect.stringMatching(/assign|task/iu)]);
 
     const colleagueContext = await newWatchedContext(browser, {
       baseURL: e2eEnv.webOrigin,
