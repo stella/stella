@@ -10,6 +10,7 @@ import {
   or,
   type SQL,
   sql,
+  type SQLWrapper,
 } from "drizzle-orm";
 import {
   alias,
@@ -46,7 +47,7 @@ import {
 import type { AuditReadContext } from "@/api/lib/audit-log-details";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
-import { readInIndexOrder } from "@/api/lib/db/index-order-read";
+import { indexWalk, readInIndexOrder } from "@/api/lib/db/index-order-read";
 import { boundedReadLimit, readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
@@ -194,6 +195,33 @@ const resolvedId = (id: SQL<string | null>, name: string) =>
     offset 0
   ) as ${sql.identifier(name)}`;
 
+type ResourceEntriesOptions = {
+  logs: Record<"resourceType" | "resourceId" | "createdAt" | "id", SQLWrapper>;
+  resourceType: string;
+  resourceId: SQL;
+  direction: "ascending" | "descending";
+};
+
+/**
+ * The entries of one resource, through the index that begins with it. A page
+ * looks them up for each of its rows, so any other index in their order would
+ * pass the matter's or the organization's entries once per row.
+ */
+const resourceEntries = ({
+  logs,
+  resourceType,
+  resourceId,
+  direction,
+}: ResourceEntriesOptions) =>
+  indexWalk({
+    leads: [
+      { column: logs.resourceType, value: sql`${resourceType}::text` },
+      { column: logs.resourceId, value: resourceId },
+    ],
+    order: [logs.createdAt, logs.id],
+    direction,
+  });
+
 const createEntitySnapshotExpressions = (context: AuditReadContext) => {
   const projectedChanges = auditReadChangesSql(context, auditLogs);
   const projectedVersionChanges = auditReadChangesSql(
@@ -231,6 +259,13 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
   end
 )`;
 
+  const versionEntries = resourceEntries({
+    logs: versionSnapshotAuditLogs,
+    resourceType: AUDIT_RESOURCE_TYPE.ENTITY_VERSION,
+    resourceId: sql`${auditLogs.resourceId}`,
+    direction: "ascending",
+  });
+
   const siblingVersionEntityIdSnapshot = () => sql<string | null>`(
   select coalesce(
     ${versionSnapshotAuditLogs.metadata} ->> 'entityId',
@@ -241,14 +276,13 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
   where ${versionSnapshotAuditLogs.organizationId} = ${auditLogs.organizationId}
     and ${versionSnapshotAuditLogs.workspaceId} = ${auditLogs.workspaceId}
     and ${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY_VERSION}
-    and ${versionSnapshotAuditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY_VERSION}
-    and ${versionSnapshotAuditLogs.resourceId} = ${auditLogs.resourceId}
+    and ${versionEntries.condition}
     and coalesce(
       ${versionSnapshotAuditLogs.metadata} ->> 'entityId',
       ${projectedVersionChanges} -> 'created' -> 'new' ->> 'entityId',
       ${projectedVersionChanges} -> 'deleted' -> 'old' ->> 'entityId'
     ) is not null
-  order by ${versionSnapshotAuditLogs.createdAt}, ${versionSnapshotAuditLogs.id}
+  order by ${versionEntries.orderBy}
   limit 1
 )`;
 
@@ -285,8 +319,7 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
   where ${versionSnapshotAuditLogs.organizationId} = ${auditLogs.organizationId}
     and ${versionSnapshotAuditLogs.workspaceId} = ${auditLogs.workspaceId}
     and ${auditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY_VERSION}
-    and ${versionSnapshotAuditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY_VERSION}
-    and ${versionSnapshotAuditLogs.resourceId} = ${auditLogs.resourceId}
+    and ${versionEntries.condition}
     and coalesce(
       ${versionSnapshotAuditLogs.metadata} ->> 'entityName',
       ${versionSnapshotAuditLogs.metadata} ->> 'fileName',
@@ -295,9 +328,16 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
       ${projectedVersionChanges} -> 'deleted' -> 'old' ->> 'fileName',
       ${projectedVersionChanges} -> 'deleted' -> 'old' ->> 'name'
     ) is not null
-  order by ${versionSnapshotAuditLogs.createdAt}, ${versionSnapshotAuditLogs.id}
+  order by ${versionEntries.orderBy}
   limit 1
 )`;
+
+  const entityEntries = resourceEntries({
+    logs: entitySnapshotAuditLogs,
+    resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+    resourceId: sql`"audited_entity"."id"`,
+    direction: "descending",
+  });
 
   /**
    * The newest value a deletion of the row's entity recorded.
@@ -313,10 +353,9 @@ const createEntitySnapshotExpressions = (context: AuditReadContext) => {
     from ${auditLogs} as "entity_snapshot_audit_logs"
     where ${entitySnapshotAuditLogs.organizationId} = ${auditLogs.organizationId}
       and ${entitySnapshotAuditLogs.workspaceId} = ${auditLogs.workspaceId}
-      and ${entitySnapshotAuditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.ENTITY}
-      and ${entitySnapshotAuditLogs.resourceId} = "audited_entity"."id"
+      and ${entityEntries.condition}
       and ${value} is not null
-    order by ${entitySnapshotAuditLogs.createdAt} desc, ${entitySnapshotAuditLogs.id} desc
+    order by ${entityEntries.orderBy}
     limit 1
   ) as "deleted_entity"
 )`;
@@ -414,6 +453,7 @@ type CategoryRows =
       category: ActivityCategory;
       /** What the rows stored with the category meet besides. */
       stored: SQL | undefined;
+      /** What the rows stored without a category meet to belong to it. */
       legacy: SQL | undefined;
     };
 
@@ -521,22 +561,16 @@ const createCategoryRows = ({
             ]),
             sql`coalesce(${legacyResourceKind()}, '') <> 'task'`,
           ),
-          legacy: and(
-            isNull(auditLogs.activityCategory),
-            legacyCategoryCondition(category),
-          ),
+          legacy: legacyCategoryCondition(category),
         };
       case "automation":
         return {
           type: "two-walks",
           category,
           stored: undefined,
-          legacy: and(
-            isNull(auditLogs.activityCategory),
-            or(
-              ne(auditLogs.performerType, "user"),
-              legacyCategoryCondition(category),
-            ),
+          legacy: or(
+            ne(auditLogs.performerType, "user"),
+            legacyCategoryCondition(category),
           ),
         };
       case "matter":
@@ -547,10 +581,7 @@ const createCategoryRows = ({
           type: "two-walks",
           category,
           stored: undefined,
-          legacy: and(
-            isNull(auditLogs.activityCategory),
-            legacyCategoryCondition(category),
-          ),
+          legacy: legacyCategoryCondition(category),
         };
       default:
         category satisfies never;
@@ -614,6 +645,13 @@ end`;
   else null
 end`;
 
+  const contactEntries = resourceEntries({
+    logs: contactSnapshotAuditLogs,
+    resourceType: AUDIT_RESOURCE_TYPE.CONTACT,
+    resourceId: sql`"team_contact"."id"`,
+    direction: "descending",
+  });
+
   const teamContactNameSnapshot = () => sql<string | null>`(
   select coalesce(
   (
@@ -628,9 +666,8 @@ end`;
     from ${auditLogs} as "contact_snapshot_audit_logs"
     where ${contactSnapshotAuditLogs.organizationId} = ${auditLogs.organizationId}
       and ${contactSnapshotAuditLogs.workspaceId} is null
-      and ${contactSnapshotAuditLogs.resourceType} = ${AUDIT_RESOURCE_TYPE.CONTACT}
-      and ${contactSnapshotAuditLogs.resourceId} = "team_contact"."id"
-    order by ${contactSnapshotAuditLogs.createdAt} desc
+      and ${contactEntries.condition}
+    order by ${contactEntries.orderBy}
     limit 1
   )
   )
@@ -954,9 +991,13 @@ const readOverviewActivity = async ({
                     ],
                     condition: and(inScope, category.stored),
                   },
-                  // An index of its own holds the matter's rows without a
-                  // category, and is never larger than the matter's.
-                  { leads: [matter], condition: and(inScope, category.legacy) },
+                  {
+                    leads: [
+                      matter,
+                      { column: auditLogs.activityCategory, value: null },
+                    ],
+                    condition: and(inScope, category.legacy),
+                  },
                 ],
         });
         const query = tx

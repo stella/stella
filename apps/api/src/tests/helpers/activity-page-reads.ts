@@ -9,6 +9,7 @@ import { readOverviewActivityPage } from "@/api/handlers/workspaces/read-overvie
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readInIndexOrder } from "@/api/lib/db/index-order-read";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { planLines } from "@/api/tests/helpers/explain-plan";
 
 const PAGE_LIMIT = 50;
@@ -46,7 +47,48 @@ const ORGANIZATION_ENTRIES = 500;
 /** Entries of others: what the statistics know, and how far the table grows. */
 const KNOWN_ENTRIES = 500;
 const GROWTH_STEP = 250;
-const GROWTH_STEPS = 30;
+
+type EarlierEntries = {
+  organizations: number;
+  perOrganization: number;
+  /** Out of a hundred. */
+  withoutCategory: number;
+  growthSteps: number;
+};
+
+/**
+ * What the table holds before the matter's organization comes. The sizes
+ * decide between two indexes that both order a read, so each of them is one
+ * where a read that names its index too loosely takes the wider one.
+ */
+export const EARLIER_ENTRIES = {
+  /** The table grows through the sizes at which its indexes gain a level. */
+  none: {
+    organizations: 0,
+    perOrganization: 0,
+    withoutCategory: 0,
+    growthSteps: 30,
+  },
+  /** An index of the entries without a category is as deep as one of all. */
+  uncategorized: {
+    organizations: 100,
+    perOrganization: 200,
+    withoutCategory: 100,
+    growthSteps: 2,
+  },
+  /** An index with the resource in front is deeper than the matter's. */
+  mixed: {
+    organizations: 100,
+    perOrganization: 20,
+    withoutCategory: 30,
+    growthSteps: 12,
+  },
+} as const satisfies Record<string, EarlierEntries>;
+
+export const mintEarlierOrganizations = ({ organizations }: EarlierEntries) =>
+  Array.from({ length: organizations }, () =>
+    mintAuthProviderId<"organization">(),
+  );
 
 type ActivityPageOptions = Parameters<typeof readOverviewActivityPage>[0];
 type ActivityTransaction = Parameters<
@@ -102,16 +144,46 @@ const seedEntries = async (
   await database.execute(sql`
     INSERT INTO ${auditLogs} (
       id, organization_id, workspace_id, user_id, performer_id, action,
-      resource_type, resource_id, performer_type, activity_category, created_at
+      resource_type, resource_id, performer_type, activity_category, changes,
+      created_at
     )
     SELECT gen_random_uuid(), ${matter.organizationId}, scope.workspace_id,
-      ${matter.userId}, 'often', 'update', 'entity', gen_random_uuid()::text,
-      'user',
+      ${matter.userId}, 'often', 'update',
+      CASE n % 5 WHEN 3 THEN 'entity_version' WHEN 4 THEN 'workspace_contact'
+        ELSE 'entity' END,
+      gen_random_uuid()::text, 'user',
       CASE WHEN n % 100 = 1 THEN 'court' WHEN n % 100 = 2 THEN NULL
         WHEN n % 3 = 0 THEN 'team' ELSE 'documents' END,
+      -- Names a contact, so that the page looks its deletion up.
+      CASE n % 5 WHEN 4 THEN jsonb_build_object('created',
+        jsonb_build_object('new',
+          jsonb_build_object('contactId', gen_random_uuid()))) END,
       scope.newest - n * interval '1 second'
     FROM (SELECT ${scope}) AS scope (workspace_id, newest),
       generate_series(1, ${count}::int) AS n
+  `);
+};
+
+const seedEarlierEntries = async (
+  database: ActivityPageDatabase,
+  { perOrganization, withoutCategory }: EarlierEntries,
+  organizationIds: readonly SafeId<"organization">[],
+) => {
+  await database.execute(sql`
+    INSERT INTO ${auditLogs} (
+      id, organization_id, workspace_id, user_id, action, resource_type,
+      resource_id, activity_category, created_at
+    )
+    SELECT gen_random_uuid(), organization.id,
+      md5('matter of ' || organization.id)::uuid, 'someone', 'update',
+      'entity', gen_random_uuid()::text,
+      CASE WHEN n % 100 < ${withoutCategory}::int THEN NULL
+        ELSE 'documents' END,
+      timestamptz '2025-01-01 00:00:00Z' + n * interval '1 minute'
+    FROM jsonb_array_elements_text(
+        ${JSON.stringify(organizationIds)}::text::jsonb
+      ) AS organization (id),
+      generate_series(1, ${perOrganization}::int) AS n
   `);
 };
 
@@ -298,7 +370,13 @@ type MeasuredPages = {
   })[];
 };
 
-type MeasureOptions = { matter: ActivityMatter; other: ActivityMatter };
+type MeasureOptions = {
+  matter: ActivityMatter;
+  other: ActivityMatter;
+  earlier: EarlierEntries;
+  /** Of `mintEarlierOrganizations`, stored where the database asks for it. */
+  earlierOrganizationIds: readonly SafeId<"organization">[];
+};
 
 /**
  * Reads the pages of a matter whose organization the statistics do not know,
@@ -308,8 +386,9 @@ type MeasureOptions = { matter: ActivityMatter; other: ActivityMatter };
  */
 export const measurePagesOfUnknownMatter = async (
   database: ActivityPageDatabase,
-  { matter, other }: MeasureOptions,
+  { matter, other, earlier, earlierOrganizationIds }: MeasureOptions,
 ): Promise<MeasuredPages> => {
+  await seedEarlierEntries(database, earlier, earlierOrganizationIds);
   // The depth has to follow the entries there are now.
   await database.execute(sql`REINDEX TABLE ${auditLogs}`);
   await seedEntries(database, {
@@ -353,7 +432,7 @@ export const measurePagesOfUnknownMatter = async (
     return nextCursor;
   };
 
-  for (let step = 0; step <= GROWTH_STEPS; step += 1) {
+  for (let step = 0; step <= earlier.growthSteps; step += 1) {
     if (step > 0) {
       // db-await-in-loop: each size is measured after the one before
       await seedEntries(database, {

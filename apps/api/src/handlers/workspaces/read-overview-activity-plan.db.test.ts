@@ -7,7 +7,9 @@ import { setScopedTransactionSettings } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   createStatementLog,
+  EARLIER_ENTRIES,
   measurePagesOfUnknownMatter,
+  mintEarlierOrganizations,
 } from "@/api/tests/helpers/activity-page-reads";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -35,9 +37,9 @@ const createMatter = () => ({
 });
 
 // timeout: reads some two hundred pages while the table grows
-test(
-  "a page stays in the index of its own rows whatever the size of the table",
-  async () => {
+test.each(Object.entries(EARLIER_ENTRIES))(
+  "a page stays in the index of its own rows, earlier entries: %s",
+  async (_name, earlier) => {
     const { statements, logger } = createStatementLog();
     const db = drizzle({ client, relations: allRelations, logger });
     const measured = await measurePagesOfUnknownMatter(
@@ -59,7 +61,12 @@ test(
             return await run(tx);
           }),
       },
-      { matter: createMatter(), other: createMatter() },
+      {
+        matter: createMatter(),
+        other: createMatter(),
+        earlier,
+        earlierOrganizationIds: mintEarlierOrganizations(earlier),
+      },
     );
     expect(measured.pages).toBeGreaterThan(0);
     expect(measured.beyond).toEqual([]);

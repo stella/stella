@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { organization } from "@/api/db/auth-schema";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { auditLogs, contacts, entities, entityVersions } from "@/api/db/schema";
 import type { TransactionOf } from "@/api/db/scoped";
@@ -13,8 +14,11 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
   createStatementLog,
+  EARLIER_ENTRIES,
   measurePagesOfUnknownMatter,
+  mintEarlierOrganizations,
 } from "@/api/tests/helpers/activity-page-reads";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { seedTimeEntryReportScaling } from "@/api/tests/read-scaling/time-entry-report";
 
@@ -252,52 +256,73 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       );
     }, 120_000); // timeout: walks every page of 1,000 and 4,000 entries twice
 
-    test("a page stays in the index of its own rows whatever the size of the table", async () => {
-      await withGatedTestClients(
-        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
-        async ({ openClient }) => {
-          const { statements, logger } = createStatementLog();
-          const { db } = openClient({ max: 1, logger });
-          const matter = await seedTimeEntryReportScaling(db, 1);
-          const other = await seedTimeEntryReportScaling(db, 1);
-          try {
-            const measured = await measurePagesOfUnknownMatter(
-              {
-                statements,
-                execute: async (query) => await db.execute(query),
-                inScope: async ({ organizationId, userId, workspaceId }, run) =>
-                  await db.transaction(async (tx) => {
-                    await setScopedTransactionSettings({
-                      tx,
-                      organizationId,
-                      userId,
-                      workspaceScope: {
-                        type: WORKSPACE_ACCESS_MODE.membership,
-                        serverValidatedWorkspaceIds: [workspaceId],
-                      },
-                      featureIds: [],
-                    });
-                    return await run(tx);
-                  }),
-              },
-              { matter, other },
-            );
-            expect(measured.pages).toBeGreaterThan(0);
-            expect(measured.beyond).toEqual([]);
-          } finally {
-            await db
-              .delete(auditLogs)
-              .where(
-                inArray(auditLogs.organizationId, [
-                  matter.organizationId,
-                  other.organizationId,
-                ]),
+    // timeout: reads some two hundred pages while the table grows
+    test.each(Object.entries(EARLIER_ENTRIES))(
+      "a page stays in the index of its own rows, earlier entries: %s",
+      async (_name, earlier) => {
+        await withGatedTestClients(
+          process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+          async ({ openClient }) => {
+            const { statements, logger } = createStatementLog();
+            const { db } = openClient({ max: 1, logger });
+            const matter = await seedTimeEntryReportScaling(db, 1);
+            const other = await seedTimeEntryReportScaling(db, 1);
+            const earlierOrganizationIds = mintEarlierOrganizations(earlier);
+            try {
+              if (earlierOrganizationIds.length > 0) {
+                await db.insert(organization).values(
+                  earlierOrganizationIds.map((id) => ({
+                    id,
+                    name: "Earlier fixture",
+                    slug: id,
+                    createdAt: new Date("2020-01-01"),
+                  })),
+                );
+              }
+              const measured = await measurePagesOfUnknownMatter(
+                {
+                  statements,
+                  execute: async (query) => await db.execute(query),
+                  inScope: async (
+                    { organizationId, userId, workspaceId },
+                    run,
+                  ) =>
+                    await db.transaction(async (tx) => {
+                      await setScopedTransactionSettings({
+                        tx,
+                        organizationId,
+                        userId,
+                        workspaceScope: {
+                          type: WORKSPACE_ACCESS_MODE.membership,
+                          serverValidatedWorkspaceIds: [workspaceId],
+                        },
+                        featureIds: [],
+                      });
+                      return await run(tx);
+                    }),
+                },
+                { matter, other, earlier, earlierOrganizationIds },
               );
-            await matter.cleanup();
-            await other.cleanup();
-          }
-        },
-      );
-    }, 120_000); // timeout: reads some two hundred pages while the table grows
+              expect(measured.pages).toBeGreaterThan(0);
+              expect(measured.beyond).toEqual([]);
+            } finally {
+              await db
+                .delete(auditLogs)
+                .where(
+                  inArray(auditLogs.organizationId, [
+                    matter.organizationId,
+                    other.organizationId,
+                    ...earlierOrganizationIds,
+                  ]),
+                );
+              await deleteOrganizationsForTest(db, earlierOrganizationIds);
+              await matter.cleanup();
+              await other.cleanup();
+            }
+          },
+        );
+      },
+      120_000,
+    ); // timeout: reads some two hundred pages while the table grows
   },
 );

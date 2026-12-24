@@ -11,7 +11,7 @@ import { allOf, anyOf } from "@/api/db/predicates";
 import { auditActivityActionSql, auditLogs } from "@/api/db/schema";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log.constants";
 import type { AuditResourceType } from "@/api/lib/audit-log.constants";
-import { underIndexLead } from "@/api/lib/db/index-order-read";
+import { indexWalk } from "@/api/lib/db/index-order-read";
 import type { IndexLead } from "@/api/lib/db/index-order-read";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
@@ -587,7 +587,7 @@ export const projectAuditReadChanges = ({
   };
 };
 
-/** A column, not an expression: see `underIndexLead` on row-level security. */
+/** A column, not an expression: see `indexWalk` on row-level security. */
 type AuditLead = IndexLead & { column: Column };
 
 type AuditWalk = {
@@ -617,22 +617,19 @@ export const newestAuditRows = (
   tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
   { walks, limit }: NewestAuditRowsOptions,
 ): Subquery<"audit_logs"> => {
-  const walk = ({ leads, condition }: AuditWalk) =>
-    tx
+  const walk = ({ leads, condition }: AuditWalk) => {
+    const newest = indexWalk({
+      leads,
+      order: [auditLogs.createdAt, auditLogs.id],
+      direction: "descending",
+    });
+    return tx
       .select()
       .from(auditLogs)
-      .where(allOf([...leads.map(underIndexLead), condition]))
-      .orderBy(
-        sql.join(
-          [
-            ...leads.map(({ column }) => desc(column)),
-            desc(auditLogs.createdAt),
-            desc(auditLogs.id),
-          ],
-          sql`, `,
-        ),
-      )
+      .where(allOf([newest.condition, condition]))
+      .orderBy(newest.orderBy)
       .limit(limit);
+  };
   const [first, second] = walks;
   return second === undefined
     ? walk(first).as("audit_logs")
