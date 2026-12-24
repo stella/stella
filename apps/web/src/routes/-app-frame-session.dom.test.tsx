@@ -35,6 +35,7 @@ let stored: ReturnType<typeof sessionIn> | null = sessionIn("org_1");
 let requests: string[] = [];
 /** The documents the page asked for. */
 let opened: string[] = [];
+let isTypedTextHeld = false;
 const installed: (() => void)[] = [];
 /** Lets the server answer a note it has saved. */
 let noteSaves = 0;
@@ -112,6 +113,7 @@ beforeEach(() => {
   stored = sessionIn("org_1");
   requests = [];
   opened = [];
+  isTypedTextHeld = false;
   noteSaves = 0;
   answerNote = Promise.resolve();
 });
@@ -209,6 +211,7 @@ const mount = async () => {
         await Promise.resolve();
         openDocument(href);
       },
+      isTypedTextHeld: () => isTypedTextHeld,
     }),
   );
   const rootRoute = router.createRootRoute({
@@ -386,6 +389,19 @@ test("a session found without an organization leads to naming one", async () => 
   // The new document leads there; nothing is asked for on the way.
   await waitFor(() => expect(opened.length).toBeGreaterThan(0));
   expect(requests).toEqual(["/api/auth/get-session"]);
+});
+
+test("a session without an organization leaves the page with typed text on it", async () => {
+  const mounted = await mount();
+  typeNote();
+  isTypedTextHeld = true;
+  stored = sessionIn(null);
+  await rereadSession(mounted);
+  await mounted.appRouter.invalidate();
+
+  expect(screen.getByRole("navigation", { name: "org_1" })).toBeDefined();
+  expect(screen.getByDisplayValue("Call the registry")).toBeDefined();
+  expect(opened).toEqual([]);
 });
 
 test("an expired session leaves the page and what was typed on it", async () => {

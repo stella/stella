@@ -25,7 +25,7 @@ const SHOWN = { id: "org_1", name: "Novak Legal" };
 const OTHER = { id: "org_2", name: "Other Office" };
 const TYPED = "Test contact";
 
-const sessionIn = (activeOrganizationId: string) => ({
+const sessionIn = (activeOrganizationId: string | null) => ({
   ...MEMBER_SESSION,
   session: { ...MEMBER_SESSION.session, activeOrganizationId },
 });
@@ -35,9 +35,10 @@ type SwitchAnswer = "opened" | "not-a-member" | "session-ended" | "lost";
 
 /** The browser's one session and what the server was asked to do in it. */
 const server = {
-  open: SHOWN.id,
+  /** Null once the person has no organization open. */
+  open: SHOWN.id as string | null,
   switchAnswer: "opened" satisfies SwitchAnswer as SwitchAnswer,
-  saved: [] as string[],
+  saved: [] as (string | null)[],
   switches: [] as unknown[],
 };
 
@@ -202,6 +203,7 @@ const openForm = ({ organizations = [SHOWN, OTHER] }: OpenFormOptions = {}) => {
         await Promise.resolve();
         opened.push(href);
       },
+      isTypedTextHeld: () => true,
     }),
     installPageHeldNotice(queryClient),
   ];
@@ -328,7 +330,7 @@ test("a way back that got no answer can be tried again", async () => {
 
   switchBack();
   await waitFor(() => expect(server.switches).toHaveLength(1));
-  await screen.findByText(messages.errors.actionFailed);
+  await screen.findByText(texts.switchBackFailed);
   expect(screen.getByText(WAY_BACK)).toBeDefined();
 
   server.switchAnswer = "opened";
@@ -408,4 +410,25 @@ test("whoever stays with open work keeps the page and its notice", async () => {
   expect(screen.getByText(STILL_SHOWN)).toBeDefined();
   expect(screen.getByText(CONTINUE)).toBeDefined();
   expectTypedText();
+});
+
+test("a page nothing can be saved on any more keeps the text to be copied", async () => {
+  const { readSession, save } = openForm();
+  server.open = null;
+  await readSession();
+
+  const { title, description } = messages.session.noOrganization;
+  expect(screen.getByText(title)).toBeDefined();
+  expect(screen.getByText(description)).toBeDefined();
+  expect(screen.queryByText(texts.title)).toBeNull();
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
+  await save();
+  expect(screen.getAllByText(title)).toHaveLength(1);
+  expect(server.saved).toEqual([]);
+  expectTypedText();
+  expect(opened).toEqual([]);
+
+  fireEvent.click(screen.getByText(messages.onboarding.continue));
+  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+  expect(server.switches).toEqual([]);
 });

@@ -69,9 +69,10 @@ const openPage = ({
   travel = async () => await Promise.resolve(),
 }: OpenPageOptions = {}) => {
   const browser: { member: PageMember | null } = { member: FIRST };
-  const tab: { step: string | null; opened: string[] } = {
+  const tab: { step: string | null; opened: string[]; typed: boolean } = {
     step: null,
     opened: [],
+    typed: false,
   };
   let shown: ReturnType<typeof sessionOf> | null = sessionOf(FIRST);
 
@@ -99,6 +100,7 @@ const openPage = ({
       await Promise.resolve();
       tab.opened.push(href);
     },
+    isTypedTextHeld: () => tab.typed,
   });
   claimPage(FIRST);
 
@@ -413,6 +415,44 @@ test("a sign-in or onboarding step finishes in its page, and the next one is new
   expect(isPageHeld()).toBe(false);
   expect(isNewDocumentAt("/onboarding")).toBe(false);
   expect(isNewDocumentAt("/")).toBe(true);
+  // What is left of the step belongs to whoever takes it.
+  expect(readPageMember()).toBeNull();
+});
+
+const WITHOUT_ORGANIZATION: PageMember = {
+  userId: "ada",
+  organizationId: null,
+};
+
+test("a page with typed text stays when its person has no organization open", async () => {
+  const page = openPage();
+  page.tab.typed = true;
+  page.browser.member = WITHOUT_ORGANIZATION;
+  await page.readSession();
+  await page.readSession();
+  expect(page.shownMember()).toEqual(FIRST);
+  expect((await save()).status).toBe(REFUSED);
+  expect(page.changes).toEqual([
+    { type: "held", member: FIRST, reason: "no-organization" },
+  ]);
+
+  page.browser.member = SECOND;
+  await page.readSession();
+  expect(page.changes.at(-1)).toEqual({
+    type: "held",
+    member: FIRST,
+    reason: "elsewhere",
+    otherOrganizationId: "second",
+  });
+});
+
+test("a page without typed text ends when its person has no organization open", async () => {
+  const page = openPage();
+  page.browser.member = WITHOUT_ORGANIZATION;
+  await page.readSession();
+  expect(page.shownMember()).toEqual(WITHOUT_ORGANIZATION);
+  expect(isNewDocumentAt("/")).toBe(true);
+  expect(page.changeTypes()).toEqual(["left"]);
 });
 
 test("only the first member with an open organization claims a document", () => {
@@ -422,6 +462,7 @@ test("only the first member with an open organization claims a document", () => 
     readSession: page.readSession,
     authFlowStep: () => page.tab.step,
     openDocument: async () => await Promise.resolve(),
+    isTypedTextHeld: () => false,
   });
   claimPage({ userId: "ada", organizationId: null });
   expect(readPageMember()).toBeNull();
