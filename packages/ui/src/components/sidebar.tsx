@@ -581,8 +581,10 @@ const SidebarGroupLabel = ({
   return (
     <Comp
       className={cn(
-        "text-sidebar-foreground ring-sidebar-ring flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-medium outline-hidden transition-[margin,opacity] duration-200 ease-in-out focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
-        "group-data-[collapsible=icon]:hidden",
+        "text-sidebar-foreground ring-sidebar-ring flex h-8 shrink-0 items-center overflow-hidden rounded-md px-2 text-xs font-medium whitespace-nowrap outline-hidden transition-opacity delay-75 duration-150 focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
+        // The rail keeps the label's room, so the rows below it stay where
+        // they are when the sidebar opens.
+        "group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:delay-0 group-data-[collapsible=icon]:duration-100",
         className,
       )}
       data-sidebar="group-label"
@@ -648,13 +650,13 @@ const SidebarMenuItem = ({
 );
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground data-[active=true]:bg-accent data-[active=true]:text-sidebar-accent-foreground data-[active=true]:hover:bg-sidebar-accent data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-start text-sm outline-hidden transition-[width,height,padding] select-none group-has-data-[sidebar=menu-action]/menu-item:pe-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:font-medium [&>span:last-child]:truncate [&>span:last-child]:transition-opacity [&>span:last-child]:duration-200 group-data-[collapsible=icon]:[&>span:last-child]:opacity-0 [&>svg]:size-4 [&>svg]:shrink-0",
+  "peer/menu-button ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground data-[active=true]:bg-accent data-[active=true]:text-sidebar-accent-foreground data-[active=true]:hover:bg-sidebar-accent data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-start text-sm outline-hidden transition-[width,height,padding] select-none group-has-data-[sidebar=menu-action]/menu-item:pe-8 group-data-[collapsible=icon]:w-8! group-data-[collapsible=icon]:p-2! focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:font-medium [&>span:last-child]:truncate [&>span:last-child]:transition-opacity [&>span:last-child]:delay-75 [&>span:last-child]:duration-150 group-data-[collapsible=icon]:[&>span:last-child]:opacity-0 group-data-[collapsible=icon]:[&>span:last-child]:delay-0 group-data-[collapsible=icon]:[&>span:last-child]:duration-100 [&>svg]:size-4 [&>svg]:shrink-0",
   {
     variants: {
       variant: {
         default: "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         outline:
-          "bg-background hover:bg-sidebar-accent hover:text-sidebar-accent-foreground shadow-[0_0_0_1px_hsl(var(--sidebar-border))] hover:shadow-[0_0_0_1px_hsl(var(--sidebar-accent))]",
+          "bg-background hover:bg-sidebar-accent hover:text-sidebar-accent-foreground inset-ring-sidebar-border inset-ring",
       },
       size: {
         default: "h-8 text-sm",
@@ -677,8 +679,8 @@ const sidebarMenuButtonVariants = cva(
 
 /**
  * The footer's avatar trigger, signed in (user menu) or not (sign-in): a
- * 28px avatar, then its label while expanded. Collapsed, it is the rail's
- * 32px square with the avatar centred on the axis of the icons above.
+ * 28px avatar, then its label while expanded. The avatar stands on the axis
+ * of the icons above and at the same height in both layouts.
  *
  * Not a `SidebarMenuButton` size: that button fades its last span when
  * collapsed, and an avatar renders as a span. Every avatar trigger takes
@@ -687,8 +689,8 @@ const sidebarMenuButtonVariants = cva(
  */
 const sidebarIdentityTriggerClassName = (layout: SidebarLayout): string =>
   cn(
-    "ring-sidebar-ring hover:bg-sidebar-accent flex items-center overflow-hidden rounded-md text-start text-sm outline-hidden focus-visible:ring-2",
-    layout === "rail" ? "size-8 justify-center p-0.5" : "w-full gap-2 p-2",
+    "ring-sidebar-ring hover:bg-sidebar-accent flex h-10 items-center overflow-hidden rounded-md ps-0.5 text-start text-sm outline-hidden focus-visible:ring-2",
+    layout === "rail" ? "w-8" : "w-full gap-2 pe-2",
   );
 
 /**
@@ -804,7 +806,8 @@ const SidebarMenuBadge = ({
       "peer-data-[size=sm]/menu-button:top-1",
       "peer-data-[size=default]/menu-button:top-1.5",
       "peer-data-[size=lg]/menu-button:top-2.5",
-      "transition-opacity duration-200 group-data-[collapsible=icon]:opacity-0",
+      // Like the names: it arrives once the opening sidebar has room for it.
+      "transition-opacity delay-75 duration-150 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:delay-0 group-data-[collapsible=icon]:duration-100",
       className,
     )}
     data-sidebar="menu-badge"
