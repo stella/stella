@@ -1581,3 +1581,37 @@ export const isSpecificReason = (reason: string): boolean =>
   reason.length >= MIN_REASON_LENGTH &&
   !isPlaceholderReason(reason) &&
   new Set(reason.match(/\p{L}/gu)).size >= MIN_DISTINCT_LETTERS;
+
+type CommentSource = Pick<
+  Context["sourceCode"],
+  "getAllComments" | "getLocFromIndex"
+>;
+
+/**
+ * Tells whether the comment lines directly above a line name a specific reason
+ * (`// <prefix> <reason>`), for a rule that accepts one as an exception.
+ */
+export const reasonAboveReader = (
+  sourceCode: CommentSource,
+  prefix: string,
+): ((line: number) => boolean) => {
+  const comments = new Map(
+    sourceCode
+      .getAllComments()
+      .map((comment) => [
+        sourceCode.getLocFromIndex(comment.range[0]).line,
+        comment.value.trim(),
+      ]),
+  );
+  return (line) => {
+    for (let above = line - 1; ; above -= 1) {
+      const comment = comments.get(above);
+      if (comment === undefined) {
+        return false;
+      }
+      if (comment.startsWith(prefix)) {
+        return isSpecificReason(comment.slice(prefix.length).trim());
+      }
+    }
+  };
+};

@@ -35,7 +35,7 @@ import {
   getPropertyName,
   isAstNode,
   isIdentifier,
-  isSpecificReason,
+  reasonAboveReader,
   unwrapExpression,
 } from "./utils.ts";
 import type { AstNode } from "./utils.ts";
@@ -276,23 +276,10 @@ export const createDueRowsPlugin = (enforcesLine = guardEnforcesLine) =>
               const { sourceCode } = context;
               const lineOf = (offset: number) =>
                 sourceCode.getLocFromIndex(offset).line;
-              const comments = new Map<number, string>();
-              for (const comment of sourceCode.getAllComments()) {
-                comments.set(lineOf(comment.range[0]), comment.value.trim());
-              }
-              const hasReasonAbove = (line: number): boolean => {
-                for (let above = line - 1; ; above -= 1) {
-                  const comment = comments.get(above);
-                  if (comment === undefined) {
-                    return false;
-                  }
-                  if (comment.startsWith(REASON_PREFIX)) {
-                    return isSpecificReason(
-                      comment.slice(REASON_PREFIX.length).trim(),
-                    );
-                  }
-                }
-              };
+              const hasReasonAbove = reasonAboveReader(
+                sourceCode,
+                REASON_PREFIX,
+              );
               // First-week rollout: only reads this change touched
               // (scripts/guard-rollouts/due-rows-in-laps.json).
               const file = filenameForContext(context);
