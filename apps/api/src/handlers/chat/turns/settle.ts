@@ -43,6 +43,7 @@ import {
   intersectAccessibleWorkspaceIds,
   resolveToolWorkspaceIds,
 } from "@/api/handlers/chat/tools/authorized-workspace-ids";
+import type { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registry-adapter/output-ref-resolution";
 import type {
@@ -111,11 +112,14 @@ export type StreamedTurnSettlementContext = {
   };
   /**
    * Whose tool calls the answer may carry. A cloud call is checked against
-   * the registry tools the turn offered; a harness call against nothing the
+   * what the turn's model was offered; a harness call against nothing the
    * registry describes.
    */
   toolCalls:
-    | { ownership: Extract<ChatToolCallOwnership, "cloud">; tools: ChatToolMap }
+    | {
+        ownership: Extract<ChatToolCallOwnership, "cloud">;
+        offer: ChatTurnOffer;
+      }
     | { ownership: Extract<ChatToolCallOwnership, "harness"> };
   /** The member the turn is stored as. */
   member: { recordAuditEvent: AuditRecorder; safeDb: SafeDb };
@@ -417,8 +421,11 @@ export const persistStreamedTurn = async ({
     allowDeferredServerInput: outcome.type === "awaiting-user",
     message: responseMessage,
     ownership: toolCalls.ownership,
+    stored: turn.owningAssistantMessage,
     tools:
-      toolCalls.ownership === "cloud" ? toolCalls.tools : NO_REGISTRY_TOOLS,
+      toolCalls.ownership === "cloud"
+        ? toolCalls.offer.callable()
+        : NO_REGISTRY_TOOLS,
   });
   if (Result.isError(settledToolParts)) {
     // The run carries another owner's call: nothing of it can be stored.

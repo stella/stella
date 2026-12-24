@@ -85,7 +85,7 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import { validatePrivateReceipts } from "@/api/handlers/chat/chat-secret-validation";
 import { closeRefusedCall } from "@/api/handlers/chat/chat-turn-settlement";
-import { subagentChildTool } from "@/api/handlers/chat/tools/browse-web-agent-tools";
+import { subagentChildTool } from "@/api/handlers/chat/tools/chat-subagents";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
 import { CHAT_TOOL_SCOPE } from "@/api/handlers/chat/tools/tool-scope";
@@ -905,7 +905,7 @@ export const validateMessage = async ({
     });
     const { answeredInterrupts, clientAuthoredCallIds } = partsResult.value;
     const toolValidationResult = validateToolCallParts({
-      clientAuthoredCallIds,
+      judgedCallIds: clientAuthoredCallIds,
       message: candidateMessage,
       // A harness call reaches the API only from the computer that ran it: a
       // client may answer one the server stored, never write a new one.
@@ -2096,8 +2096,12 @@ type ToolPartRefusal = {
 type CheckToolCallPartsOptions = {
   allowPartialInput?: boolean;
   allowDeferredServerInput?: boolean;
-  /** See `ValidatedIncomingChatParts`; `undefined` validates every call. */
-  clientAuthoredCallIds?: ReadonlySet<string> | undefined;
+  /**
+   * The calls to check; `undefined` checks every one. The rest are the
+   * server's own stored copies, valid against the tools of the run that
+   * wrote them, which this turn need not offer.
+   */
+  judgedCallIds?: ReadonlySet<string> | undefined;
   message: ChatMessage;
   /** Whose calls the validated ones must be; see `ChatToolCallOwnership`. */
   ownership: ChatToolCallOwnership;
@@ -2107,7 +2111,7 @@ type CheckToolCallPartsOptions = {
 const checkToolCallParts = ({
   allowPartialInput = false,
   allowDeferredServerInput = false,
-  clientAuthoredCallIds,
+  judgedCallIds,
   message,
   ownership,
   tools,
@@ -2137,10 +2141,7 @@ const checkToolCallParts = ({
         });
       }
 
-      if (
-        clientAuthoredCallIds !== undefined &&
-        !clientAuthoredCallIds.has(part.id)
-      ) {
+      if (judgedCallIds !== undefined && !judgedCallIds.has(part.id)) {
         serverAuthoredCallIds.add(part.id);
         parts.push(part);
         continue;
@@ -2224,6 +2225,44 @@ type GeneratedToolCallParts = {
   refused: ToolPartRefusal[];
 };
 
+type SettleGeneratedToolCallPartsOptions = Omit<
+  CheckToolCallPartsOptions,
+  "judgedCallIds"
+> & {
+  /** The stored answer the run went on with; absent when it started one. */
+  stored?: Pick<ChatMessage, "parts"> | undefined;
+};
+
+/** The state of each call among `parts`; the first call under an id counts,
+ *  since a second one is left out. */
+const callStatesOf = (
+  parts: readonly ChatPart[],
+): ReadonlyMap<string, ChatToolCallPart["state"]> => {
+  const states = new Map<string, ChatToolCallPart["state"]>();
+  for (const part of parts) {
+    if (part.type === "tool-call" && !states.has(part.id)) {
+      states.set(part.id, part.state);
+    }
+  }
+  return states;
+};
+
+/**
+ * The calls of `message` its run made or moved. The state tells: a run that
+ * leaves a stored call where it was hands on the stored copy.
+ */
+const callsMovedSince = (
+  stored: Pick<ChatMessage, "parts">,
+  message: ChatMessage,
+): ReadonlySet<string> => {
+  const before = callStatesOf(stored.parts);
+  return new Set(
+    [...callStatesOf(message.parts)].flatMap(([id, state]) =>
+      before.get(id) === state ? [] : [id],
+    ),
+  );
+};
+
 /**
  * What a run produced, in the form it is stored. Its answer has already
  * reached the member, so a call that fails its checks never loses it: the
@@ -2231,15 +2270,22 @@ type GeneratedToolCallParts = {
  * id or a result of no call is left out. Only a call of the other owner
  * refuses the message.
  */
-export const settleGeneratedToolCallParts = (
-  options: Omit<CheckToolCallPartsOptions, "clientAuthoredCallIds">,
-): Result<GeneratedToolCallParts, HandlerError<400>> => {
+export const settleGeneratedToolCallParts = ({
+  stored,
+  ...options
+}: SettleGeneratedToolCallPartsOptions): Result<
+  GeneratedToolCallParts,
+  HandlerError<400>
+> => {
+  const judgedCallIds =
+    stored === undefined ? undefined : callsMovedSince(stored, options.message);
   const refused: ToolPartRefusal[] = [];
   const closed = new Set<string>();
   let { parts } = options.message;
   for (;;) {
     const checked = checkToolCallParts({
       ...options,
+      judgedCallIds,
       message: { ...options.message, parts },
     });
     if (Result.isOk(checked)) {

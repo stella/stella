@@ -233,16 +233,16 @@ test("chat inherits only its organization's instructions and retains granted too
     expect(prompt.indexOf(tenant.own)).toBeLessThan(
       prompt.indexOf("User registered as:"),
     );
-    const tool = request.tools["search-all-past-chats"];
+    const tool = request.offer.tools["search-all-past-chats"];
     expect(tool).toBeDefined();
     if (!tool) {
       panic("Chat did not register the granted tool");
     }
     expect(getChatToolPolicy(tool).needsApproval).toBe(true);
     expect(tool.needsApproval).toBeUndefined();
-    expect(request.tools["update_organization_settings"]?.needsApproval).toBe(
-      true,
-    );
+    expect(
+      request.offer.tools["update_organization_settings"]?.needsApproval,
+    ).toBe(true);
     await testDb
       .delete(chatToolGrants)
       .where(eq(chatToolGrants.chatThreadId, threadId));

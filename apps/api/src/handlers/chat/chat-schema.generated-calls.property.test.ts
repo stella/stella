@@ -155,6 +155,40 @@ describe("the parts a run produced, as stored", () => {
     );
   });
 
+  test("a call its run left alone is stored as it was", () => {
+    assertProperty(
+      "a call its run left alone is stored as it was",
+      fc.property(
+        fc.uniqueArray(part, {
+          maxLength: 6,
+          selector: (entry) =>
+            entry.type === "tool-call" ? entry.id : Bun.randomUUIDv7(),
+        }),
+        fc.array(part, { maxLength: 4 }),
+        (stored, added) => {
+          const heldIds = new Set<string>(
+            stored.flatMap((entry) =>
+              entry.type === "tool-call" ? [entry.id] : [],
+            ),
+          );
+          const settled = settleGeneratedToolCallParts({
+            message: messageOf([...stored, ...added]),
+            ownership: "cloud",
+            stored: messageOf(stored),
+            // The run offers none of the tools the stored calls ran.
+            tools: {},
+          }).unwrap();
+
+          expect(
+            settled.parts.filter(
+              (entry) => entry.type === "tool-call" && heldIds.has(entry.id),
+            ),
+          ).toEqual(stored.filter(({ type }) => type === "tool-call"));
+        },
+      ),
+    );
+  });
+
   test("a refused call keeps its arguments and is answered by one error", () => {
     const { parts, refused } = settleGeneratedToolCallParts({
       message: messageOf([

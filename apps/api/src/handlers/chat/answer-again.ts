@@ -377,7 +377,7 @@ export const validateAnswerAgain = ({
   tools: ChatToolMap;
 }) =>
   validateToolCallParts({
-    clientAuthoredCallIds: new Set([toolCallId]),
+    judgedCallIds: new Set([toolCallId]),
     message: {
       ...message,
       parts: message.parts.filter(

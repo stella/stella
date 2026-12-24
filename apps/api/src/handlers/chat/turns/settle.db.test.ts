@@ -19,6 +19,7 @@ import {
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnExecution } from "@/api/handlers/chat/chat-turn-persistence";
 import { findUnsettledStoredToolCalls } from "@/api/handlers/chat/chat-turn-settlement";
+import { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import {
   loadStoredTurnSettlement,
   persistStreamedTurn,
@@ -316,7 +317,18 @@ describe("a turn settled from its stored rows", () => {
     const context = await loadedContext(seeded);
 
     const stored = await persistStreamedTurn({
-      context: { ...context, toolCalls: { ownership: "cloud", tools: {} } },
+      context: {
+        ...context,
+        toolCalls: {
+          ownership: "cloud",
+          offer: ChatTurnOffer.of({
+            connectorTools: undefined,
+            place: "cloud",
+            sandboxRun: undefined,
+            tools: {},
+          }),
+        },
+      },
       event: {
         outcome,
         responseMessage: {

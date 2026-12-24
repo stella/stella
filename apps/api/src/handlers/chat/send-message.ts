@@ -287,6 +287,7 @@ import {
   getChatValidationTools,
   resolveRegisteredDocxEditMode,
 } from "@/api/handlers/chat/tools/chat-tools";
+import { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import {
   buildConnectableMcpConnectorsSystemHint,
   buildExternalMcpSystemHint,
@@ -4122,6 +4123,12 @@ export const createSendMessage = (
               ? chatTools
               : restrictChatToolsToScope(chatTools, body.toolScope),
         });
+        const offer = ChatTurnOffer.of({
+          connectorTools: externalMcpTools?.source,
+          place: place.type,
+          sandboxRun,
+          tools: streamingTools,
+        });
 
         const promptSources = await loadTurnPromptSources({
           requestedSkills: {
@@ -4331,7 +4338,7 @@ export const createSendMessage = (
                   // A turn on a computer carries only what its harness ran.
                   toolCalls:
                     localRun === undefined
-                      ? { ownership: "cloud", tools: streamingTools }
+                      ? { ownership: "cloud", offer }
                       : { ownership: "harness" },
                   member: { recordAuditEvent, safeDb },
                   indexThread: dependencies.indexThread,
@@ -4426,8 +4433,7 @@ export const createSendMessage = (
                   scopedMatterIds: chatContext.scopedMatterIds,
                   thirdPartyBoundary,
                   threadId: body.threadId,
-                  tools: streamingTools,
-                  externalMcpToolSource: externalMcpTools?.source,
+                  offer,
                   systemSafe,
                   systemUntrusted,
                   userId: user.id,

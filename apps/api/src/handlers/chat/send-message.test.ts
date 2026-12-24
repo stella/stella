@@ -2152,8 +2152,8 @@ describe("assistant turn settlement", () => {
       onFinish = props.onFinish;
       providerPrompt = props.systemUntrusted;
       if (connectableCount > 0) {
-        expect(props.tools).toHaveProperty("connect_connector");
-        expect(props.tools).toHaveProperty("list_connectable_connectors");
+        expect(props.offer.tools).toHaveProperty("connect_connector");
+        expect(props.offer.tools).toHaveProperty("list_connectable_connectors");
       }
       return {
         type: "streaming",

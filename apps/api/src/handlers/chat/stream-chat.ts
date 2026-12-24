@@ -32,7 +32,10 @@ import {
 } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
-import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
+import {
+  BROWSE_WEB_TOOL_NAME,
+  BROWSER_CONTROL_TOOL_NAME,
+} from "@stll/api-contract/browser-control";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
@@ -241,6 +244,7 @@ import {
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
 import { retainToolResultsForModel } from "@/api/handlers/chat/tool-result-retention";
+import type { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
 import {
   partitionConnectorTools,
   type StellaMcpToolSource,
@@ -292,7 +296,6 @@ import {
 } from "@/api/lib/chat/chat-request";
 import {
   type ChatTool,
-  type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
 import { compactionBudgetForRun } from "@/api/lib/chat/compaction-budget";
@@ -518,13 +521,13 @@ type StreamChatProps = {
    * included, so no call of this run reuses one.
    */
   threadToolCallIds: readonly string[];
-  tools: ChatToolMap;
+  /** What the turn's model may call. */
+  offer: ChatTurnOffer;
   /**
    * The caps the turn runs under. `CHAT_TURN_BUDGET` for every chat turn;
    * a test harness narrows it to reach a cap in a few steps.
    */
   turnBudget?: ChatTurnBudget | undefined;
-  externalMcpToolSource?: StellaMcpToolSource | undefined;
   userId: SafeId<"user">;
   /** What authorized the request this turn answers; its response ends with
    *  it, while the turn runs on for the thread's other viewers. */
@@ -1022,6 +1025,7 @@ export const streamChat = async ({
   contextNotice: preflightContextNotice,
   owningAssistantMessageId,
   onFinish,
+  offer,
   organizationId,
   modelAdmission,
   promptCacheKey,
@@ -1043,16 +1047,15 @@ export const streamChat = async ({
   thirdPartyBoundary,
   threadId,
   threadToolCallIds,
-  tools,
   turnBudget: turnBudgetCaps,
-  externalMcpToolSource,
   userId,
   viewer,
   workspaceId,
 }: StreamChatProps): Promise<StreamChatOutcome> => {
   const admittedAt = performance.now();
   const messages = pruneOrphanedToolParts(rawMessages);
-  const { browserTool, turnTools } = browseTurnTools({ place, tools });
+  const browserTool =
+    offer.subagents.get(BROWSE_WEB_TOOL_NAME)?.[BROWSER_CONTROL_TOOL_NAME];
   const agentBoundaryError = resolveAgentRunBoundaryError({
     boundary: thirdPartyBoundary,
     ...agentRunOf(place),
@@ -1066,7 +1069,14 @@ export const streamChat = async ({
   const systemSafeText = chatSafePromptText(systemSafe);
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary: thirdPartyBoundary,
-    value: [systemSafeText, systemUntrusted, messages, resume, tools],
+    value: [
+      systemSafeText,
+      systemUntrusted,
+      messages,
+      resume,
+      offer.tools,
+      browserTool,
+    ],
   });
   const preparedUntrusted = await prepareTextForThirdParty({
     boundary: thirdPartyBoundary,
@@ -1144,7 +1154,7 @@ export const streamChat = async ({
     browseTurn.value.history,
   );
 
-  const turnToolCount = chatToolMapToArray(turnTools).length;
+  const turnToolCount = chatToolMapToArray(offer.tools).length;
   // Provider adapters accept different document formats: the Mistral adapter
   // takes a PDF `document` part (via `document_url`) but throws on a textual
   // one, and no adapter accepts a raw docx. A document attachment reaches the
@@ -1204,8 +1214,8 @@ export const streamChat = async ({
   const { source: answerSource } = resolvedSource;
 
   const partition = await partitionConnectorTools(
-    turnTools,
-    externalMcpToolSource,
+    offer.tools,
+    offer.connectorTools,
   );
   // Tool schemas are mostly server-built but may include org-configured
   // external MCP tool descriptions, so a hit here is telemetry, not a
@@ -2311,28 +2321,6 @@ type RunChatAttemptsProps = {
 type BrowseWebTurn = {
   browserTool: ChatTool;
   suspendedRuns: SuspendedBrowseRuns;
-};
-
-/**
- * The tools this turn's own model gets, and the browser tool its
- * `browse_web` child gets instead when the turn browses. A model turn browses
- * through the sub-agent: the browser tool, approval gate included, moves to
- * its child, so page snapshots never reach this turn's model. A run on the
- * member's computer or in a sandbox has no such child.
- */
-const browseTurnTools = ({
-  place,
-  tools,
-}: Pick<StreamChatProps, "place" | "tools">): {
-  browserTool: ChatTool | undefined;
-  turnTools: ChatToolMap;
-} => {
-  const { [BROWSER_CONTROL_TOOL_NAME]: browserTool, ...rest } = tools;
-  return browserTool !== undefined &&
-    place.type === "cloud" &&
-    place.sandboxRun === undefined
-    ? { browserTool, turnTools: rest }
-    : { browserTool: undefined, turnTools: tools };
 };
 
 /**
