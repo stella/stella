@@ -100,7 +100,7 @@ const { installSessionExpiredNotice } =
   await import("@/lib/errors/session-expired-install");
 const { isAuthFlowPathname } = await import("@/lib/redirect");
 const { showNoticeOfPreviousDocument } =
-  await import("@/lib/next-document-notice");
+  await import("@/lib/account/next-document-notice");
 const { installSessionCacheGuard, requireFreshDocument } =
   await import("@/lib/session-cache-guard");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");

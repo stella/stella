@@ -15,19 +15,23 @@ import { detached } from "@/lib/detached";
  *
  * When the browser opens another organization, the page is held: it keeps
  * showing its member until that organization is open again, or the person goes
- * on to another page, which loads as a new document.
+ * on to another page, which loads as a new document. A page whose person has no
+ * organization open any more is held only while it has text of theirs to copy.
  */
-export type HoldReason =
+type RefusedAs =
   /** A save was refused. */
   | "save-refused"
   /** Nothing was being saved. */
   | "elsewhere";
 
-type PageHold = {
-  readonly reason: HoldReason;
-  /** The organization the browser has open; null until it was read. */
-  readonly otherOrganizationId: string | null;
-};
+type PageHold =
+  | {
+      readonly reason: RefusedAs;
+      /** The organization the browser has open; null until it was read. */
+      readonly otherOrganizationId: string | null;
+    }
+  /** The person has no organization open, and the page holds text they typed. */
+  | { readonly reason: "no-organization" };
 
 type Shown = { readonly status: "shown"; readonly member: PageMember };
 type Held = {
@@ -43,7 +47,7 @@ type DocumentPage =
   | {
       readonly status: "checking";
       readonly member: PageMember;
-      readonly refused: HoldReason;
+      readonly refused: RefusedAs;
       readonly settled: Promise<void>;
     }
   | Held
@@ -78,13 +82,17 @@ type PageHost = {
   /** Loads `href` as a new document; does not settle while that replaces
    *  this one. */
   readonly openDocument: (href: string) => Promise<void>;
+  /** Whether the page holds text the person typed that is not stored. */
+  readonly isTypedTextHeld: () => boolean;
 };
 
 const UNCLAIMED = { status: "unclaimed" } as const;
 
 let page: DocumentPage = UNCLAIMED;
 let host: PageHost | null = null;
-const listeners = new Set<(change: PageHoldChange) => void>();
+type PageHoldListener = (change: PageHoldChange) => void;
+
+let listeners: readonly PageHoldListener[] = [];
 
 const tell = (change: PageHoldChange) => {
   for (const listener of listeners) {
@@ -100,17 +108,35 @@ export const setPageHost = (next: PageHost | null): void => {
 
 /** Tells of each change; returns the unsubscribe. */
 export const subscribeToPageHold = (
-  listener: (change: PageHoldChange) => void,
+  listener: PageHoldListener,
 ): (() => void) => {
-  listeners.add(listener);
+  listeners = [...listeners, listener];
   return () => {
-    listeners.delete(listener);
+    listeners = listeners.filter((other) => other !== listener);
   };
 };
 
-/** The member the document belongs to; null while nobody claimed it. */
-export const readPageMember = (): PageMember | null =>
-  page.status === "unclaimed" ? null : page.member;
+/**
+ * The member the requests of the document name; null while nobody claimed it.
+ * A sign-in or onboarding step that finishes in a document on its way out
+ * belongs to whoever takes it, so it names nobody.
+ */
+export const readPageMember = (): PageMember | null => {
+  switch (page.status) {
+    case "unclaimed":
+      return null;
+    case "leaving":
+      return page.step === null ? page.member : null;
+    case "shown":
+    case "checking":
+    case "held":
+    case "moving":
+      return page.member;
+    default:
+      page satisfies never;
+      return panic(`Unhandled page: ${String(page)}`);
+  }
+};
 
 export const isPageHeld = (): boolean => page.status === "held";
 
@@ -179,11 +205,13 @@ type RefusedPage =
 export const settlePageRefusal = async (
   request: "read" | "write",
 ): Promise<RefusedPage> => {
-  const refused: HoldReason =
-    request === "write" ? "save-refused" : "elsewhere";
+  const refused: RefusedAs = request === "write" ? "save-refused" : "elsewhere";
   switch (page.status) {
     case "shown": {
-      if (host === null || host.authFlowStep() !== null) {
+      if (host === null) {
+        return "stands";
+      }
+      if (host.authFlowStep() !== null) {
         return "stands";
       }
       const settled = Promise.resolve().then(settleRefusal);
@@ -201,7 +229,7 @@ export const settlePageRefusal = async (
     }
     case "held":
       // A held page says that a save was refused from the first one on.
-      if (request === "write" && page.hold.reason !== refused) {
+      if (request === "write" && page.hold.reason === "elsewhere") {
         holdPage(page.member, { ...page.hold, reason: refused });
       }
       return "stands";
@@ -213,11 +241,11 @@ export const settlePageRefusal = async (
       page satisfies never;
       return panic(`Unhandled page: ${String(page)}`);
   }
-  return isPageShown() ? "reopened" : "stands";
+  return pageNow().status === "shown" ? "reopened" : "stands";
 };
 
-// Read through a call: the awaited settlement above replaces the state.
-const isPageShown = (): boolean => page.status === "shown";
+// Read through a call: what is awaited meanwhile replaces the state.
+const pageNow = (): DocumentPage => page;
 
 /** Sends this tab's own request to open another organization or to sign out. */
 export const sendPageMove = async (
@@ -234,17 +262,14 @@ export const sendPageMove = async (
       back: page.status === "held" ? page : { status: "shown", member },
     };
   }
-  const [answer] = await Promise.allSettled([send()]);
-  if (page.status === "moving") {
-    if (answer.status === "fulfilled" && answer.value.ok) {
-      page = {
-        status: "leaving",
-        member: page.member,
-        step: authFlowStep(),
-      };
-    } else {
-      page = page.back;
-    }
+  const sent = send();
+  const [answer] = await Promise.allSettled([sent]);
+  const left = pageNow();
+  if (left.status === "moving") {
+    page =
+      answer.status === "fulfilled" && answer.value.ok
+        ? { status: "leaving", member: left.member, step: authFlowStep() }
+        : left.back;
   }
   if (answer.status === "fulfilled") {
     return answer.value;
@@ -254,7 +279,7 @@ export const sendPageMove = async (
     Promise.allSettled([host?.readSession()]),
     "page-document.unanswered-move",
   );
-  return await Promise.reject(answer.reason);
+  return await sent;
 };
 
 const authFlowStep = (): string | null => host?.authFlowStep() ?? null;
@@ -314,10 +339,17 @@ const followRead = (found: PageMember): "found" | "shown" => {
   if (
     step !== null ||
     found.userId !== member.userId ||
-    found.organizationId === null
+    (found.organizationId === null && host?.isTypedTextHeld() !== true)
   ) {
     leavePage(member, step);
     return "found";
+  }
+  const held = page.status === "held" ? page.hold : null;
+  if (found.organizationId === null) {
+    if (held?.reason !== "no-organization") {
+      holdPage(member, { reason: "no-organization" });
+    }
+    return "shown";
   }
   const { organizationId: otherOrganizationId } = found;
   switch (page.status) {
@@ -328,7 +360,9 @@ const followRead = (found: PageMember): "found" | "shown" => {
       holdPage(member, { reason: page.refused, otherOrganizationId });
       break;
     case "held":
-      if (page.hold.otherOrganizationId !== otherOrganizationId) {
+      if (page.hold.reason === "no-organization") {
+        holdPage(member, { reason: "elsewhere", otherOrganizationId });
+      } else if (page.hold.otherOrganizationId !== otherOrganizationId) {
         holdPage(member, { reason: page.hold.reason, otherOrganizationId });
       }
       break;
@@ -359,7 +393,6 @@ export const readSessionForPage = async <TSession extends StoredSession>({
   do {
     askedFor = page;
     // An answer counts for the page it was asked for.
-    // oxlint-disable-next-line no-await-in-loop
     found = await read();
     reads += 1;
   } while (page !== askedFor && reads < MAX_READS);

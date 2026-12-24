@@ -7,6 +7,8 @@ import {
   settleBeforeSessionChange,
 } from "@/hooks/settle-open-work";
 import type { SettledWork } from "@/hooks/settle-open-work";
+import { confirmInNextDocument } from "@/lib/account/next-document-notice";
+import type { OrganizationDeparture } from "@/lib/account/next-document-notice";
 import { openNextDocument } from "@/lib/account/page-document";
 import { hideSessionDocument } from "@/lib/account/session-document";
 import {
@@ -19,8 +21,6 @@ import {
   releaseUserStorage,
 } from "@/lib/account/user-scoped-storage";
 import { toAuthClientError } from "@/lib/errors/auth";
-import { confirmInNextDocument } from "@/lib/next-document-notice";
-import type { OrganizationDeparture } from "@/lib/next-document-notice";
 
 // The requests that take the page away from the person who works on it. Each
 // one needs the answer `settleBeforeSessionChange` gives for the open work.
@@ -28,9 +28,6 @@ import type { OrganizationDeparture } from "@/lib/next-document-notice";
 /** Named itself, not the root that sends on to it: the document then starts
  *  the session read and its modules from its head. */
 export const MEMBER_HOME = WEB_ROOT_SIGNED_IN_PATH;
-
-const loadAuthClient = async () =>
-  (await import("@/lib/auth-client")).authClient;
 
 const assertSettled = (left: SettledWork) => {
   if (!left.isCurrent()) {
@@ -43,7 +40,7 @@ export const changeActiveOrganization = async (
   organizationId: string,
 ) => {
   assertSettled(left);
-  const authClient = await loadAuthClient();
+  const { authClient } = await import("@/lib/auth-client");
   return await authClient.organization.setActive({ organizationId });
 };
 
@@ -74,12 +71,12 @@ export const openOrganization = async ({
 
 /** Opens the organization of a held page again. The page stays, and with it
  *  the open work, so nothing is asked. */
-export const reopenPageOrganization = async (organizationId: string) => {
-  const authClient = await loadAuthClient();
+export const reopenPageOrganization = async (
+  organizationId: string,
+): Promise<Result<void, ReturnType<typeof toAuthClientError>>> => {
+  const { authClient } = await import("@/lib/auth-client");
   const { error } = await authClient.organization.setActive({ organizationId });
-  if (error) {
-    throw toAuthClientError(error);
-  }
+  return error ? Result.err(toAuthClientError(error)) : Result.ok();
 };
 
 /** Goes on from a held page to the organization the browser has open, unless
@@ -114,8 +111,8 @@ export const signOutAndRelease = async (
 ) => {
   assertSettled(left);
   let change: SessionChange = SESSION_CHANGE.signedOut;
-  const result = await loadAuthClient()
-    .then(async (authClient) => {
+  const result = await import("@/lib/auth-client")
+    .then(async ({ authClient }) => {
       const answer = await authClient.signOut();
       if (answer.error) {
         change = SESSION_CHANGE.updated;
@@ -137,9 +134,10 @@ export const signOutAndRelease = async (
  *  left to be saved to, so nothing is asked. */
 export const endDeletedAccountSession = async (deletedUserId: string) => {
   await leaveOpenWork(async (left) => {
-    const signedOut = await Result.tryPromise(
-      async () => await (await loadAuthClient()).signOut(),
-    );
+    const signedOut = await Result.tryPromise(async () => {
+      const { authClient } = await import("@/lib/auth-client");
+      return await authClient.signOut();
+    });
     if (Result.isError(signedOut)) {
       // Expected: the server may already have ended the session with the
       // account. The page leaves for sign-in either way.

@@ -144,7 +144,7 @@ test.each([
   expect(hasActiveUpload()).toBe(true);
   const outcome = settleBeforeSessionChange(async () => {
     log.push("change");
-    return await Promise.resolve();
+    await Promise.resolve();
   });
   expect(log.at(-1)).toBe("PUT /file");
 

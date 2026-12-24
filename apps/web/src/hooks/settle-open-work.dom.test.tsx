@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement } from "react";
 
 import { panic, Result } from "better-result";
 import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
@@ -23,7 +23,7 @@ const {
   RouterProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
-const { OpenWorkQuestion } = await import("@/components/open-work-question");
+const { OpenWorkQuestion } = await import("@/routes/-open-work-question");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { leaveOpenWork, SAVE_ANSWER_WAIT_MS, settleBeforeSessionChange } =
   await import("./settle-open-work");
@@ -48,7 +48,7 @@ afterEach(async () => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
-const renderPage = async (editors: ReactNode) => {
+const renderPage = async (editors: ReactElement | null) => {
   window.history.replaceState(null, "", "/editor");
   const history = createBrowserHistory();
   histories.push(history);

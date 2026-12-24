@@ -8,6 +8,7 @@ import {
   DefaultNotFoundComponent,
   DefaultPendingComponent,
 } from "@/components/route-components";
+import { isTypedTextHeld } from "@/hooks/typed-text";
 import {
   documentPresentationSnapshot,
   restoreHydratedDocumentPresentation,
@@ -69,6 +70,7 @@ export function getRouter() {
     installSessionExpiredNotice(queryClient);
     installPageDocument(queryClient, {
       authFlowStep: () => (isAuthFlowPage() ? window.location.pathname : null),
+      isTypedTextHeld,
       openDocument,
     });
     installPageHeldNotice(queryClient);

@@ -3,13 +3,12 @@ import { panic } from "better-result";
 import { stellaToast } from "@stll/ui/toast";
 
 import { getCoreTranslator } from "@/i18n/translator";
-import type { HoldReason } from "@/lib/account/page-document";
 import { APIError, isPageRefusal } from "@/lib/errors/api";
 
 const PAGE_HELD_TOAST_ID = "page-held";
 
-type PageHeldNotice = {
-  readonly reason: HoldReason;
+type OtherOrganizationNotice = {
+  readonly reason: "save-refused" | "elsewhere";
   /** Null while the page has not read the name of its organization. */
   readonly organizationName: string | null;
   /** Opens the page's organization again; null once that was refused. */
@@ -21,6 +20,11 @@ type PageHeldNotice = {
   } | null;
 };
 
+type PageHeldNotice =
+  | OtherOrganizationNotice
+  /** Nothing can be saved here any more; the text stays to be copied. */
+  | { readonly reason: "no-organization"; readonly goOn: () => void };
+
 /** What the notice says while the page is held; null for any other page. */
 let notice: PageHeldNotice | null = null;
 
@@ -28,7 +32,7 @@ const descriptionOf = ({
   reason,
   organizationName,
   switchBack,
-}: PageHeldNotice): string | undefined => {
+}: OtherOrganizationNotice): string | undefined => {
   const t = getCoreTranslator();
   const canSwitchBack = organizationName !== null && switchBack !== null;
   switch (reason) {
@@ -51,8 +55,23 @@ const descriptionOf = ({
 };
 
 const raise = (shown: PageHeldNotice) => {
-  const { continueInOther, switchBack } = shown;
   const t = getCoreTranslator();
+  if (shown.reason === "no-organization") {
+    stellaToast.add({
+      id: PAGE_HELD_TOAST_ID,
+      title: t("session.noOrganization.title"),
+      description: t("session.noOrganization.description"),
+      type: "warning",
+      timeout: 0,
+      action: {
+        label: t("onboarding.continue"),
+        onClick: shown.goOn,
+        resultReportedInToast: true,
+      },
+    });
+    return;
+  }
+  const { continueInOther, switchBack } = shown;
   const other =
     continueInOther === null
       ? null

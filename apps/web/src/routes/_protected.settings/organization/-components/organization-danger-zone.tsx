@@ -17,6 +17,7 @@ import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dia
 import { stellaToast } from "@stll/ui/toast";
 
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
+import type { OrganizationDeparture } from "@/lib/account/next-document-notice";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
@@ -27,7 +28,6 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyPageHeld } from "@/lib/errors/page-held";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
-import type { OrganizationDeparture } from "@/lib/next-document-notice";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";

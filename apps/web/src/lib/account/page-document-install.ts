@@ -19,6 +19,8 @@ type InstallPageDocumentOptions = {
   authFlowStep: () => string | null;
   /** Loads `href` as a new document in place of this one. */
   openDocument: (href: string) => Promise<void>;
+  /** Whether an editor holds text that is not stored. */
+  isTypedTextHeld: () => boolean;
 };
 
 /**
@@ -27,13 +29,14 @@ type InstallPageDocumentOptions = {
  */
 export const installPageDocument = (
   queryClient: QueryClient,
-  { authFlowStep, openDocument }: InstallPageDocumentOptions,
+  { authFlowStep, isTypedTextHeld, openDocument }: InstallPageDocumentOptions,
 ) => {
   const sessionHash = hashKey(rootKeys.session);
   const isSession = ({ queryHash }: Pick<Query, "queryHash">) =>
     queryHash === sessionHash;
   setPageHost({
     authFlowStep,
+    isTypedTextHeld,
     openDocument,
     readSession: async () =>
       await queryClient.query(

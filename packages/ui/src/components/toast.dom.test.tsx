@@ -247,8 +247,15 @@ test("either of a toast's two answers uses up both", async () => {
       timeout: 0,
       action: {
         label: "First",
-        onClick: () => used.push("first"),
-        alternative: { label: "Second", onClick: () => used.push("second") },
+        onClick: () => {
+          used.push("first");
+        },
+        alternative: {
+          label: "Second",
+          onClick: () => {
+            used.push("second");
+          },
+        },
         resultReportedInToast: true,
       },
     });

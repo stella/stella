@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
 import {
+  isPageStoring,
   pageWorkFailures,
   pageWorkSettled,
   pageWorkUnderWay,
@@ -39,24 +40,36 @@ export type OpenWork =
   /** A save that runs a moment after the last change; `flush` starts it now. */
   | { asks: "nothing"; flush: () => void };
 
-const openWork = new Set<OpenWork>();
+let openWork: readonly OpenWork[] = [];
 
 /** Has the work asked about before the session changes, until the returned
  *  function is called. */
 export const registerOpenWork = (work: OpenWork): (() => void) => {
-  openWork.add(work);
+  openWork = [...openWork, work];
   if (isAskedForHere(work)) {
-    prepareQuestions();
+    mounted?.prepare();
   }
   return () => {
-    openWork.delete(work);
+    openWork = openWork.filter((other) => other !== work);
   };
 };
 
-type OpenWorkQuestion = {
+/** What leaving now may lose, which the question names. */
+export type LeaveRisk =
+  /** Changes nobody has saved yet. */
+  | "unsaved-changes"
+  /** A save or an upload that failed or takes too long. */
+  | "unfinished-work";
+
+export type LeaveQuestion = {
+  readonly risk: LeaveRisk;
   /** Editors tell what they saved through their next render, so whoever asks
-   *  reads `isUnsaved` again after it. */
-  ask: (isUnsaved: () => boolean) => Promise<LeaveAnswer>;
+   *  reads it again after it. */
+  readonly isAtRisk: () => boolean;
+};
+
+type OpenWorkQuestion = {
+  ask: (question: LeaveQuestion) => Promise<LeaveAnswer>;
   /** Loads what asking needs, while the server still has this release. */
   prepare: () => void;
   /** Shows what the change waits for and offers to give it up, until the
@@ -74,28 +87,25 @@ export type LeaveWait = {
   readonly cancel: () => void;
 };
 
-const questions = new Set<OpenWorkQuestion>();
+/** The root route mounts one. */
+let mounted: OpenWorkQuestion | null = null;
 
 /** Whether the question mounted here may have to ask about the work. */
 const isAskedForHere = ({ asks }: OpenWork): boolean =>
   asks === "when-not-saved" || asks === "with-the-rest";
 
-const prepareQuestions = () => {
-  for (const { prepare } of questions) {
-    prepare();
-  }
-};
-
 /** Mounts the one question for all work that has no dialog of its own. */
 export const registerOpenWorkQuestion = (
   question: OpenWorkQuestion,
 ): (() => void) => {
-  questions.add(question);
-  if ([...openWork].some(isAskedForHere)) {
+  mounted = question;
+  if (openWork.some(isAskedForHere)) {
     question.prepare();
   }
   return () => {
-    questions.delete(question);
+    if (mounted === question) {
+      mounted = null;
+    }
   };
 };
 
@@ -124,15 +134,13 @@ const isSaved = async (save: () => Promise<boolean>): Promise<boolean> => {
 };
 
 const askAboutTheRest = async (
-  isUnsaved: () => boolean,
+  question: LeaveQuestion,
 ): Promise<LeaveAnswer> => {
   const answer = await Result.tryPromise({
-    try: async () => {
-      const [question] = questions;
-      return question === undefined
+    try: async () =>
+      mounted === null
         ? panic("The question about open work is not mounted")
-        : await question.ask(isUnsaved);
-    },
+        : await mounted.ask(question),
     catch: (error) => error,
   });
   if (answer.isErr()) {
@@ -159,8 +167,7 @@ const waited = async <T>({
 }: WaitedOptions<T>): Promise<{ type: "ended"; value: T } | "stay"> => {
   const cancelled = new AbortController();
   const stay = Promise.withResolvers<"stay">();
-  const [question] = questions;
-  const hide = question?.showWait({
+  const hide = mounted?.showWait({
     change,
     work,
     cancel: () => {
@@ -184,14 +191,13 @@ const waited = async <T>({
 /** Every answer comes before any effect of leaving. Editors with a dialog go
  *  first, so staying in one leaves the others as they are. */
 const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
-  for (const work of [...openWork]) {
+  for (const work of openWork) {
     // One dialog at a time, and none once the person stays.
-    // oxlint-disable-next-line no-await-in-loop
     if (work.asks === "itself" && (await work.ask()) === "stay") {
       return "stay";
     }
   }
-  const saves = [...openWork].flatMap((work) =>
+  const saves = openWork.flatMap((work) =>
     work.asks === "when-not-saved" && work.isUnsaved() ? [work.save] : [],
   );
   let isAllSaved = true;
@@ -209,13 +215,18 @@ const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
   }
   const isUnsaved = () =>
     !isAllSaved ||
-    [...openWork].some(
-      (work) => work.asks === "with-the-rest" && work.isUnsaved(),
-    );
-  return isUnsaved() ? await askAboutTheRest(isUnsaved) : "leave";
+    openWork.some((work) => work.asks === "with-the-rest" && work.isUnsaved());
+  return isUnsaved()
+    ? await askAboutTheRest({
+        risk: isAllSaved ? "unsaved-changes" : "unfinished-work",
+        isAtRisk: isUnsaved,
+      })
+    : "leave";
 };
 
-/** Lets the saves and transfers of the page finish before its session goes. */
+/** Lets the saves and transfers of the page finish before its session goes. A
+ *  file still being prepared for the person is not asked about: nothing of
+ *  theirs is lost with it. */
 const waitForPageWork = async (
   change: SessionChangeKind,
 ): Promise<LeaveAnswer> => {
@@ -235,7 +246,6 @@ const waitForPageWork = async (
     run: async (cancelled) => {
       do {
         // An upload goes on for as long as it has something to send.
-        // oxlint-disable-next-line no-await-in-loop -- each round is one limit
         await pageWorkSettled(
           AbortSignal.any([
             cancelled,
@@ -249,8 +259,10 @@ const waitForPageWork = async (
     return "stay";
   }
   const isUnfinished = () =>
-    pageWorkFailures() !== failedBefore || pageWorkUnderWay().size > 0;
-  return isUnfinished() ? await askAboutTheRest(isUnfinished) : "leave";
+    pageWorkFailures() !== failedBefore || isPageStoring();
+  return isUnfinished()
+    ? await askAboutTheRest({ risk: "unfinished-work", isAtRisk: isUnfinished })
+    : "leave";
 };
 
 const SETTLED: unique symbol = Symbol("settled-work");

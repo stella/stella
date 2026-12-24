@@ -39,12 +39,25 @@ const switchFailureOf = (error: unknown): SwitchFailure => {
     : "unanswered";
 };
 
+/** Goes on from the held page, unless the person stays with open work. */
+const goOn = () => {
+  const leave = async () => {
+    const { type } = await continueInOpenOrganization();
+    if (type === "stayed") {
+      reshowPageHeldNotice();
+    }
+  };
+  detached(leave(), "page-held.continue");
+};
+
 type HeldPage = Extract<PageHoldChange, { type: "held" }>;
+/** A held page whose person has another organization open. */
+type HeldBesideOther = Exclude<HeldPage, { reason: "no-organization" }>;
 
 /** Offers the ways on from a held page, named by the organizations read. */
 const offerWaysOn = (
   queryClient: QueryClient,
-  held: HeldPage,
+  held: HeldBesideOther,
   { canSwitchBack }: { canSwitchBack: boolean },
 ) => {
   const { member, otherOrganizationId, reason } = held;
@@ -61,18 +74,22 @@ const offerWaysOn = (
   const switchBack = async () => {
     const switched = await Result.tryPromise({
       try: async () => {
-        await reopenPageOrganization(organizationId);
-        await refreshAuthQueries(queryClient);
+        const reopened = await reopenPageOrganization(organizationId);
+        if (Result.isOk(reopened)) {
+          await refreshAuthQueries(queryClient);
+        }
+        return reopened;
       },
       catch: (error) => error,
     });
-    if (Result.isOk(switched)) {
+    const failure = switched.andThen((reopened) => reopened);
+    if (Result.isOk(failure)) {
       return;
     }
     // Whoever went on to another page meanwhile has nothing to go back for.
     if (isPageHeld()) {
-      const failure = switchFailureOf(switched.error);
-      switch (failure) {
+      const kind = switchFailureOf(failure.error);
+      switch (kind) {
         case "session-ended":
           // The notice of an ended session says what to do first.
           hidePageHeldNotice();
@@ -84,17 +101,14 @@ const offerWaysOn = (
           reshowPageHeldNotice();
           break;
         default:
-          failure satisfies never;
-          panic(`Unhandled switch failure: ${String(failure)}`);
+          kind satisfies never;
+          panic(`Unhandled switch failure: ${String(kind)}`);
       }
     }
-    notifyUserError(switched.error, getTranslator()("errors.actionFailed"));
-  };
-  const continueInOther = async () => {
-    const { type } = await continueInOpenOrganization();
-    if (type === "stayed") {
-      reshowPageHeldNotice();
-    }
+    notifyUserError(
+      failure.error,
+      getTranslator()("session.otherOrganization.switchBackFailed"),
+    );
   };
 
   const otherName = nameOf(otherOrganizationId);
@@ -109,7 +123,7 @@ const offerWaysOn = (
         ? null
         : {
             organizationName: otherName,
-            open: () => detached(continueInOther(), "page-held.continue"),
+            open: goOn,
           },
   });
 };
@@ -120,7 +134,7 @@ const offerWaysOn = (
  */
 export const installPageHeldNotice = (queryClient: QueryClient) => {
   let shown: HeldPage | null = null;
-  const offerWithNames = async (held: HeldPage) => {
+  const offerWithNames = async (held: HeldBesideOther) => {
     offerWaysOn(queryClient, held, { canSwitchBack: true });
     const options = organizationListOptions(held.member.userId);
     const isNamed = [
@@ -137,19 +151,23 @@ export const installPageHeldNotice = (queryClient: QueryClient) => {
       return;
     }
     // The other organization can be newer than the list this page read.
-    await queryClient.fetchQuery({ ...options, staleTime: 0 });
+    await queryClient.query({ ...options, staleTime: 0 });
     if (shown === held) {
       offerWaysOn(queryClient, held, { canSwitchBack: true });
     }
   };
   const stopListening = subscribeToPageHold((change) => {
-    if (change.type === "held") {
-      shown = change;
-      detached(offerWithNames(change), "page-held.offer");
-    } else {
+    if (change.type !== "held") {
       shown = null;
       endPageHeldNotice();
+      return;
     }
+    shown = change;
+    if (change.reason === "no-organization") {
+      showPageHeldNotice({ reason: change.reason, goOn });
+      return;
+    }
+    detached(offerWithNames(change), "page-held.offer");
   });
   return () => {
     shown = null;
