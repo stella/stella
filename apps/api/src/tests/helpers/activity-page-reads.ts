@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import type { SQL } from "drizzle-orm";
+import type { Logger, SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -8,6 +8,8 @@ import { toMatterActivityFilters } from "@/api/handlers/workspaces/matter-activi
 import { readOverviewActivityPage } from "@/api/handlers/workspaces/read-overview-activity.query";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { readInIndexOrder } from "@/api/lib/db/index-order-read";
+import { planLines } from "@/api/tests/helpers/explain-plan";
 
 const PAGE_LIMIT = 50;
 /** Each item's own row, and the rows its target is resolved from. */
@@ -51,14 +53,31 @@ type ActivityTransaction = Parameters<
   Parameters<ActivityPageOptions["safeDb"]>[0]
 >[0];
 
-export type ActivityMatter = {
+type ActivityMatter = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace">;
 };
 
-export type ActivityPageDatabase = {
+type LoggedStatement = { query: string; params: unknown[] };
+
+/** Hand `logger` to the client whose pages are measured. */
+export const createStatementLog = () => {
+  const statements: LoggedStatement[] = [];
+  return {
+    statements,
+    logger: {
+      logQuery: (query, params) => {
+        statements.push({ query, params });
+      },
+    } satisfies Logger,
+  };
+};
+
+type ActivityPageDatabase = {
   execute: (query: SQL) => PromiseLike<unknown>;
+  /** Every statement the client sent, oldest first. */
+  statements: LoggedStatement[];
   /** One transaction under the tenant's role and scope, as a request has. */
   inScope: <T>(
     matter: ActivityMatter,
@@ -139,6 +158,7 @@ const readPage = async (
   { matter, query, cursor }: ReadPageOptions,
 ) => {
   const counted: AuditLogReads[] = [];
+  database.statements.length = 0;
   const page = await readOverviewActivityPage({
     ...matter,
     cursor,
@@ -170,8 +190,88 @@ const readPage = async (
     items: page.value.items.length,
     nextCursor: page.value.nextCursor,
     reads: counted.at(0) ?? panic("The page was not counted"),
+    statement:
+      database.statements.find((logged) =>
+        logged.query.includes("created_at_cursor"),
+      ) ?? panic("The page's statement was not logged"),
   };
 };
+
+/** The logged statement again, each value bound where it was. */
+const bindStatement = ({ query, params }: LoggedStatement): SQL => {
+  const texts = query.split(/\$\d+/u);
+  if (texts.length !== params.length + 1) {
+    return panic("The logged statement and its values do not match");
+  }
+  return sql.join(
+    texts.flatMap((text, index) =>
+      index === 0
+        ? [sql.raw(text)]
+        : [sql`${params[index - 1]}`, sql.raw(text)],
+    ),
+  );
+};
+
+type ExplainPageOptions = {
+  matter: ActivityMatter;
+  statement: LoggedStatement;
+};
+
+/** How the page is read, under the settings and the scope it was read with. */
+const explainPage = async (
+  database: ActivityPageDatabase,
+  { matter, statement }: ExplainPageOptions,
+) =>
+  await database.inScope(matter, async (tx) => {
+    await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
+    return await readInIndexOrder(tx, async () =>
+      planLines(
+        await tx.execute(
+          sql`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY OFF) ${bindStatement(statement)}`,
+        ),
+      ),
+    );
+  });
+
+/**
+ * What the planner knew: each index, and the columns the walks begin with;
+ * and which kind of plan the statement ran with so far. The printed plan is
+ * always one for the statement's own values.
+ */
+const describeAuditLog = async (
+  database: ActivityPageDatabase,
+  { query }: LoggedStatement,
+) => ({
+  plans: executedRows(
+    await database.execute(sql`
+      SELECT custom_plans::int AS custom, generic_plans::int AS generic
+      FROM pg_catalog.pg_prepared_statements WHERE statement = ${query}
+    `),
+  ),
+  indexes: executedRows(
+    await database.execute(sql`
+      SELECT index.relname AS name, entry.indisvalid AS valid,
+        entry.indisready AS ready, entry.indcheckxmin AS "checkXmin",
+        index.relpages AS pages, index.reltuples AS entries,
+        pg_catalog.pg_relation_size(index.oid) / 8192 AS "pagesNow"
+      FROM pg_catalog.pg_index AS entry
+      JOIN pg_catalog.pg_class AS index ON index.oid = entry.indexrelid
+      WHERE entry.indrelid = 'public.audit_logs'::regclass
+      ORDER BY index.oid
+    `),
+  ),
+  statistics: executedRows(
+    await database.execute(sql`
+      SELECT attname AS name, null_frac AS nulls, n_distinct AS "distinct",
+        most_common_freqs::text AS common
+      FROM pg_catalog.pg_stats
+      WHERE schemaname = 'public' AND tablename = 'audit_logs'
+        AND attname IN (
+          'organization_id', 'workspace_id', 'activity_category', 'created_at'
+        )
+    `),
+  ),
+});
 
 type MeasuredPage = AuditLogReads & {
   /** Entries of others in the table when the page was read. */
@@ -182,12 +282,21 @@ type MeasuredPage = AuditLogReads & {
   items: number;
 };
 
-/** The pages that read more than their own items need, or found none. */
-export const pagesBeyondTheirItems = (measured: readonly MeasuredPage[]) =>
-  measured.filter(
-    ({ items, rows, indexBlocks }) =>
-      items === 0 || rows > PAGE_ROWS || indexBlocks > PAGE_INDEX_BLOCKS,
-  );
+/** Whether a page read more than its own items need, or found none. */
+const isBeyondItsItems = ({ items, rows, indexBlocks }: MeasuredPage) =>
+  items === 0 || rows > PAGE_ROWS || indexBlocks > PAGE_INDEX_BLOCKS;
+
+type MeasuredPages = {
+  pages: number;
+  /**
+   * The pages beyond their items. The first one of each filter says how it
+   * was read and what the planner knew.
+   */
+  beyond: (MeasuredPage & {
+    plan?: string[];
+    auditLog?: Awaited<ReturnType<typeof describeAuditLog>>;
+  })[];
+};
 
 type MeasureOptions = { matter: ActivityMatter; other: ActivityMatter };
 
@@ -200,7 +309,7 @@ type MeasureOptions = { matter: ActivityMatter; other: ActivityMatter };
 export const measurePagesOfUnknownMatter = async (
   database: ActivityPageDatabase,
   { matter, other }: MeasureOptions,
-): Promise<MeasuredPage[]> => {
+): Promise<MeasuredPages> => {
   // The depth has to follow the entries there are now.
   await database.execute(sql`REINDEX TABLE ${auditLogs}`);
   await seedEntries(database, {
@@ -217,17 +326,30 @@ export const measurePagesOfUnknownMatter = async (
   });
 
   let others = KNOWN_ENTRIES;
-  const measured: MeasuredPage[] = [];
+  const measured: MeasuredPages = { pages: 0, beyond: [] };
   const measure = async (
     { filter, query }: ActivityFilter,
     { page, cursor }: { page: number; cursor: string | null },
   ) => {
-    const { items, nextCursor, reads } = await readPage(database, {
+    const { items, nextCursor, reads, statement } = await readPage(database, {
       matter,
       query,
       cursor,
     });
-    measured.push({ others, filter, page, items, ...reads });
+    const result = { others, filter, page, items, ...reads };
+    measured.pages += 1;
+    if (isBeyondItsItems(result)) {
+      const explained = measured.beyond.some((seen) => seen.filter === filter);
+      measured.beyond.push(
+        explained
+          ? result
+          : {
+              ...result,
+              plan: await explainPage(database, { matter, statement }),
+              auditLog: await describeAuditLog(database, statement),
+            },
+      );
+    }
     return nextCursor;
   };
 

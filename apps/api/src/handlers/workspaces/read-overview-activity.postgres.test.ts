@@ -12,8 +12,8 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
+  createStatementLog,
   measurePagesOfUnknownMatter,
-  pagesBeyondTheirItems,
 } from "@/api/tests/helpers/activity-page-reads";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { seedTimeEntryReportScaling } from "@/api/tests/read-scaling/time-entry-report";
@@ -256,12 +256,14 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       await withGatedTestClients(
         process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
         async ({ openClient }) => {
-          const { db } = openClient({ max: 1 });
+          const { statements, logger } = createStatementLog();
+          const { db } = openClient({ max: 1, logger });
           const matter = await seedTimeEntryReportScaling(db, 1);
           const other = await seedTimeEntryReportScaling(db, 1);
           try {
             const measured = await measurePagesOfUnknownMatter(
               {
+                statements,
                 execute: async (query) => await db.execute(query),
                 inScope: async ({ organizationId, userId, workspaceId }, run) =>
                   await db.transaction(async (tx) => {
@@ -280,8 +282,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               },
               { matter, other },
             );
-            expect(measured.length).toBeGreaterThan(0);
-            expect(pagesBeyondTheirItems(measured)).toEqual([]);
+            expect(measured.pages).toBeGreaterThan(0);
+            expect(measured.beyond).toEqual([]);
           } finally {
             await db
               .delete(auditLogs)

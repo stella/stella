@@ -6,8 +6,8 @@ import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { setScopedTransactionSettings } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
+  createStatementLog,
   measurePagesOfUnknownMatter,
-  pagesBeyondTheirItems,
 } from "@/api/tests/helpers/activity-page-reads";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -38,9 +38,11 @@ const createMatter = () => ({
 test(
   "a page stays in the index of its own rows whatever the size of the table",
   async () => {
-    const db = drizzle({ client, relations: allRelations });
+    const { statements, logger } = createStatementLog();
+    const db = drizzle({ client, relations: allRelations, logger });
     const measured = await measurePagesOfUnknownMatter(
       {
+        statements,
         execute: async (query) => await db.execute(query),
         inScope: async ({ organizationId, userId, workspaceId }, run) =>
           await db.transaction(async (tx) => {
@@ -59,8 +61,8 @@ test(
       },
       { matter: createMatter(), other: createMatter() },
     );
-    expect(measured.length).toBeGreaterThan(0);
-    expect(pagesBeyondTheirItems(measured)).toEqual([]);
+    expect(measured.pages).toBeGreaterThan(0);
+    expect(measured.beyond).toEqual([]);
   },
   TEST_TIMEOUT_MS,
 );
