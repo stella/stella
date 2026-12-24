@@ -1,6 +1,8 @@
 import { panic } from "better-result";
-import { and, inArray, notInArray, sql } from "drizzle-orm";
-import type { SQLWrapper } from "drizzle-orm";
+import { and, desc, inArray, notInArray, sql } from "drizzle-orm";
+import type { SQL, SQLWrapper, Subquery } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
+import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
@@ -581,4 +583,38 @@ export const projectAuditReadChanges = ({
     changesStatus: AUDIT_CHANGES_STATUS.visible,
     changes: auditChangesForResource(resourceType, changes),
   };
+};
+
+type NewestAuditRowsOptions = {
+  /**
+   * The condition of each walk. Where one index cannot order all the wanted
+   * rows, two walks that share no row each follow their own.
+   */
+  walks: readonly [SQL | undefined, (SQL | undefined)?];
+  limit: number;
+};
+
+/**
+ * The newest rows of all walks together, under the table's own name: a query
+ * that selects from it reads these rows and no others, and every projection
+ * of this module applies to it as it does to the table.
+ */
+export const newestAuditRows = (
+  tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
+  { walks, limit }: NewestAuditRowsOptions,
+): Subquery<"audit_logs"> => {
+  const walk = (condition: SQL | undefined) =>
+    tx
+      .select()
+      .from(auditLogs)
+      .where(condition)
+      .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+      .limit(limit);
+  const [first, second] = walks;
+  return second === undefined
+    ? walk(first).as("audit_logs")
+    : unionAll(walk(first), walk(second))
+        .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+        .limit(limit)
+        .as("audit_logs");
 };

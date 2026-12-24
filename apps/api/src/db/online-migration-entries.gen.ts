@@ -106,6 +106,7 @@ export { default as indexes_agent_skills_bound_client_idx } from "./online-migra
 export { default as indexes_agent_skills_bound_workspace_idx } from "./online-migration-entries/indexes-agent-skills-bound-workspace-idx";
 export { default as indexes_apikey_personal_owner_keyset_idx } from "./online-migration-entries/indexes-apikey-personal-owner-keyset-idx";
 export { default as indexes_audit_logs_org_people_created_id_idx } from "./online-migration-entries/indexes-audit-logs-org-people-created-id-idx";
+export { default as indexes_audit_logs_org_workspace_uncategorized_created_id_idx } from "./online-migration-entries/indexes-audit-logs-org-workspace-uncategorized-created-id-idx";
 export { default as indexes_case_law_citations_doctrine_cited_idx } from "./online-migration-entries/indexes-case-law-citations-doctrine-cited-idx";
 export { default as indexes_case_law_citations_identifier_backfill_match_key_idx } from "./online-migration-entries/indexes-case-law-citations-identifier-backfill-match-key-idx";
 export { default as indexes_case_law_citations_identifier_match_key_pending_idx } from "./online-migration-entries/indexes-case-law-citations-identifier-match-key-pending-idx";
