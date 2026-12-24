@@ -93,42 +93,48 @@ afterEach(async () => {
   container.remove();
 });
 
-const mount = async (target: ReferencePeekTarget) => {
+/** Draws one reference per target, side by side in one paragraph. */
+const mountAll = async (targets: readonly ReferencePeekTarget[]) => {
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <WebReaderPresentationProvider>
             <p>
-              <ReferencePeek
-                body={<span>{BODY}</span>}
-                header={{
-                  primary: REFERENCE,
-                  meta: [
-                    { part: "court", text: "Synthetic Supreme Court" },
-                    { part: "date", text: "Jan 12, 2026" },
-                  ],
-                }}
-                target={target}
-                trigger={{
-                  type: "link",
-                  // oxlint-disable-next-line jsx-a11y/anchor-has-content -- a render element; the peek supplies its content
-                  element: <a href="/reference" />,
-                }}
-              >
-                {REFERENCE}
-              </ReferencePeek>
+              {targets.map((target, index) => (
+                <ReferencePeek
+                  key={target.kind}
+                  body={<span>{BODY}</span>}
+                  header={{
+                    primary: REFERENCE,
+                    meta: [
+                      { part: "court", text: "Synthetic Supreme Court" },
+                      { part: "date", text: "Jan 12, 2026" },
+                    ],
+                  }}
+                  target={target}
+                  trigger={{
+                    type: "link",
+                    // oxlint-disable-next-line jsx-a11y/anchor-has-content -- a render element; the peek supplies its content
+                    element: <a href={`/reference/${index}`} />,
+                  }}
+                >
+                  {REFERENCE}
+                </ReferencePeek>
+              ))}
             </p>
           </WebReaderPresentationProvider>
         </FormattingProvider>
       </IntlProvider>,
     );
   });
-  return (
-    container.querySelector<HTMLAnchorElement>('a[href="/reference"]') ??
-    panic("The reference was not drawn")
-  );
+  return [
+    ...container.querySelectorAll<HTMLAnchorElement>('a[href^="/reference/"]'),
+  ];
 };
+
+const mount = async (target: ReferencePeekTarget) =>
+  (await mountAll([target])).at(0) ?? panic("The reference was not drawn");
 
 /** The open state the reference announces, set the moment the peek opens. */
 const isOpen = (trigger: HTMLElement) =>
@@ -286,6 +292,32 @@ describe("hover intent", () => {
     await escape();
     expect(isOpen(trigger)).toBe(false);
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("focus that has moved on", () => {
+  /** A peek hands focus back only once its card has left the page. */
+  const finishClosing = async () => await advance(500);
+
+  const press = async (trigger: HTMLElement) => {
+    await act(async () => {
+      trigger.focus();
+      trigger.click();
+    });
+  };
+
+  test("a reference pressed while another peek closes keeps its own peek", async () => {
+    const [first, second] = await mountAll([PEEKS.decision, PEEKS.provision]);
+    if (first === undefined || second === undefined) {
+      panic("The two references were not drawn");
+    }
+    await press(first);
+    await settle();
+    expect(isOpen(first)).toBe(true);
+    await press(second);
+    await finishClosing();
+    expect(isOpen(first)).toBe(false);
+    expect(isOpen(second)).toBe(true);
   });
 });
 

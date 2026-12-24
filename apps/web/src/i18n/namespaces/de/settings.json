@@ -639,6 +639,7 @@
       "disconnectSuccess": "{clientName} wurde getrennt",
       "integrationsDescription": "Externe Dienste, die die KI für Sie nutzen kann, etwa Ihre Dokumentenablage.",
       "integrationsEmpty": "Fügen Sie Ihren ersten Dienst hinzu",
+      "integrationsOverLimit": "Es sind zu viele Dienste verbunden. Die KI nutzt nur die Werkzeuge der ersten {max}; trennen Sie einen Dienst, den Sie nicht benötigen, um Platz für einen anderen zu schaffen.",
       "integrationsTitle": "Verbundene Dienste",
       "mcpAnonymizedLabel": "Anonymisierter Endpunkt",
       "mcpAnonymizedShortNote": "Dieselben Tools, personenbezogene Daten maskiert.",

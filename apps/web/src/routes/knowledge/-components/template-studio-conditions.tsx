@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -430,6 +430,9 @@ const ConditionFieldEditor = ({
   fields: StudioField[];
 }) => {
   const t = useTranslations();
+  const nameId = useId();
+  const sourceId = useId();
+  const instructionsId = useId();
   const upsertField = useTemplateStudioState((s) => s.upsertField);
   const derived = conditionSourceOf(field);
   // Seed from an existing AST rule so re-opening a formula (or any AST-backed)
@@ -480,8 +483,11 @@ const ConditionFieldEditor = ({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <Label className="text-sm">{t("common.name")}</Label>
+        <Label className="text-sm" htmlFor={nameId}>
+          {t("common.name")}
+        </Label>
         <Input
+          id={nameId}
           className="h-9 text-sm"
           defaultValue={field.label}
           key={field.path}
@@ -494,8 +500,12 @@ const ConditionFieldEditor = ({
           placeholder={t("templates.studio.conditionLabelPlaceholder")}
         />
       </div>
-      <div className="flex flex-col gap-2">
-        <Label className="text-sm">
+      <div
+        aria-labelledby={sourceId}
+        className="flex flex-col gap-2"
+        role="group"
+      >
+        <Label className="text-sm" id={sourceId} render={<span />}>
           {t("templates.studio.conditionSource")}
         </Label>
         <div className="flex items-center gap-1">
@@ -561,11 +571,12 @@ const ConditionFieldEditor = ({
       ) : null}
       {sourceKind === "ai" ? (
         <div className="flex flex-col gap-1.5">
-          <Label className="text-sm">
+          <Label className="text-sm" id={instructionsId} render={<span />}>
             {t("templates.studio.conditionAiInstructionsLabel")}
           </Label>
           <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring/24 rounded-lg border px-2.5 py-2 focus-within:ring-[3px]">
             <AIPromptInput
+              labelledBy={instructionsId}
               mentionExtension={fieldMention}
               onChange={(value) =>
                 upsertField(field.path, {
@@ -823,6 +834,7 @@ const ConditionQuestionBuilder = ({
         {t("templates.studio.conditionAskQuestionHelp")}
       </p>
       <Input
+        aria-label={t("knowledge.playbooks.askQuestionLabel")}
         className="h-9 text-sm"
         onBlur={commit}
         onChange={(e) => setLabel(e.currentTarget.value)}
@@ -958,6 +970,8 @@ const ConditionAiBuilder = ({
   onRewrite: (next: string) => boolean;
 }) => {
   const t = useTranslations();
+  const nameId = useId();
+  const instructionsId = useId();
   const upsertField = useTemplateStudioState((s) => s.upsertField);
   const existing = booleanFieldForExpr(expr, fields);
   const [label, setLabel] = useState(existing?.label ?? "");
@@ -1001,8 +1015,11 @@ const ConditionAiBuilder = ({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <Label className="text-sm">{t("common.name")}</Label>
+        <Label className="text-sm" htmlFor={nameId}>
+          {t("common.name")}
+        </Label>
         <Input
+          id={nameId}
           className="h-9"
           onChange={(e) => setLabel(e.currentTarget.value)}
           placeholder={t("templates.studio.conditionLabelPlaceholder")}
@@ -1010,11 +1027,12 @@ const ConditionAiBuilder = ({
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label className="text-sm">
+        <Label className="text-sm" id={instructionsId} render={<span />}>
           {t("templates.studio.conditionAiInstructionsLabel")}
         </Label>
         <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring/24 rounded-lg border px-2.5 py-2 focus-within:ring-3">
           <AIPromptInput
+            labelledBy={instructionsId}
             mentionExtension={fieldMention}
             onChange={setPrompt}
             placeholder={t("templates.studio.conditionAiPlaceholder")}

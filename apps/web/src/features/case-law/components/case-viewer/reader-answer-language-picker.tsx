@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { displayLanguageName } from "@stll/locales";
@@ -13,7 +15,6 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 
-import type { SelectionExplainMenu } from "@/components/selection-toolbar-actions";
 import { supportedLanguages } from "@/i18n/i18n-store";
 import { useMessageLocale } from "@/i18n/message-locale";
 
@@ -58,58 +59,50 @@ const useAnswerLanguageOffered = ({
 };
 
 /** The languages an answer can be written in, under "Answer in". */
-const AnswerLanguageMenuPopup = ({
+const AnswerLanguageMenuGroup = ({
+  disabled = false,
   documentLanguage,
   value,
   onChange,
-}: AnswerLanguageChoice) => {
+}: AnswerLanguageChoice & { disabled?: boolean }) => {
   const t = useTranslations();
   const languageName = useLanguageName();
   return (
-    <MenuPopup>
-      <MenuGroup>
-        <MenuGroupLabel>{t("readerAnswers.answerIn")}</MenuGroupLabel>
-        <MenuRadioGroup value={value}>
-          <MenuRadioItem value="document" onClick={() => onChange("document")}>
-            {t("readerAnswers.documentLanguage", {
-              language: languageName(documentLanguage, "sentence"),
-            })}
+    <MenuGroup>
+      <MenuGroupLabel>{t("readerAnswers.answerIn")}</MenuGroupLabel>
+      <MenuRadioGroup disabled={disabled} value={value}>
+        <MenuRadioItem value="document" onClick={() => onChange("document")}>
+          {t("readerAnswers.documentLanguage", {
+            language: languageName(documentLanguage, "sentence"),
+          })}
+        </MenuRadioItem>
+        {supportedLanguages.map((language) => (
+          <MenuRadioItem
+            key={language}
+            value={language}
+            onClick={() => onChange(language)}
+          >
+            {languageName(language, "standalone")}
           </MenuRadioItem>
-          {supportedLanguages.map((language) => (
-            <MenuRadioItem
-              key={language}
-              value={language}
-              onClick={() => onChange(language)}
-            >
-              {languageName(language, "standalone")}
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuGroup>
-    </MenuPopup>
+        ))}
+      </MenuRadioGroup>
+    </MenuGroup>
   );
 };
 
 /**
- * The answer language as Explain's own menu: chosen before asking, so the
- * first answer already comes in it. Undefined where the choice changes
- * nothing, which leaves Explain a plain button.
+ * The answer language in Explain's menu: chosen before asking, so the first
+ * answer already comes in it. Undefined where the choice changes nothing.
  */
-export const useExplainLanguageMenu = ({
-  disabled,
-  ...choice
-}: AnswerLanguageChoice & { disabled: boolean }):
-  SelectionExplainMenu | undefined => {
-  const t = useTranslations();
-  const offered = useAnswerLanguageOffered(choice);
-  return offered
-    ? {
-        disabledReason: disabled ? t("common.loading") : undefined,
-        label: t("readerAnswers.answerLanguage"),
-        popup: <AnswerLanguageMenuPopup {...choice} />,
-      }
-    : undefined;
-};
+export const useExplainLanguageOptions = (
+  choice: AnswerLanguageChoice & {
+    /** While the saved choice is read or written, it cannot be changed. */
+    disabled: boolean;
+  },
+): ReactNode =>
+  useAnswerLanguageOffered(choice) ? (
+    <AnswerLanguageMenuGroup {...choice} />
+  ) : undefined;
 
 /** The language one of the reader's own answers is written in, to change it. */
 export const ReaderAnswerLanguagePicker = ({
@@ -149,7 +142,9 @@ export const ReaderAnswerLanguagePicker = ({
       >
         <GlobeIcon aria-hidden="true" className="size-3.5" />
       </MenuTrigger>
-      <AnswerLanguageMenuPopup {...choice} />
+      <MenuPopup>
+        <AnswerLanguageMenuGroup {...choice} />
+      </MenuPopup>
     </Menu>
   );
 };

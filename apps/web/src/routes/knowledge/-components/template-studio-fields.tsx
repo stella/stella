@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
@@ -1093,6 +1093,7 @@ const FieldConditionSection = ({
   fields: StudioField[];
   condition: FieldConditionState;
 }) => {
+  const conditionId = useId();
   const t = useTranslations();
   const actions = useTemplateStudioState((s) => s.actions);
   const rewrite = (next: string) =>
@@ -1125,9 +1126,15 @@ const FieldConditionSection = ({
     t(key),
   );
   return (
-    <div className="flex flex-col gap-3 border-t px-4 py-4">
+    <div
+      aria-labelledby={conditionId}
+      className="flex flex-col gap-3 border-t px-4 py-4"
+      role="group"
+    >
       <div className="flex flex-col gap-1">
-        <Label className="text-sm">{t("templates.studio.showOnlyWhen")}</Label>
+        <Label className="text-sm" id={conditionId} render={<span />}>
+          {t("templates.studio.showOnlyWhen")}
+        </Label>
         <p className="text-foreground text-sm">{friendly}</p>
       </div>
       <ConditionBuilder
@@ -1174,6 +1181,8 @@ export const FieldFace = ({
   onUpdate: (patch: Partial<StudioField>) => void;
   onBack?: (() => void) | undefined;
 }) => {
+  const whoFillsId = useId();
+  const insertOutputId = useId();
   const t = useTranslations();
   const studio = useTemplateStudio();
   const actions = useTemplateStudioState((s) => s.actions);
@@ -1319,8 +1328,14 @@ export const FieldFace = ({
             />
           }
         />
-        <div className="flex flex-col gap-2 border-t px-4 py-4">
-          <Label className="text-sm">{t("templates.studio.whoFills")}</Label>
+        <div
+          aria-labelledby={whoFillsId}
+          className="flex flex-col gap-2 border-t px-4 py-4"
+          role="group"
+        >
+          <Label className="text-sm" id={whoFillsId} render={<span />}>
+            {t("templates.studio.whoFills")}
+          </Label>
           <div className="grid grid-cols-2 gap-1.5">
             <Button
               className="w-full justify-start"
@@ -1468,8 +1483,12 @@ export const FieldFace = ({
           onUpdate={onUpdate}
         />
         {field.lookup !== undefined && field.lookup.formats.length > 0 ? (
-          <div className="flex flex-col gap-1.5 border-t px-4 py-4">
-            <Label className="text-sm">
+          <div
+            aria-labelledby={insertOutputId}
+            className="flex flex-col gap-1.5 border-t px-4 py-4"
+            role="group"
+          >
+            <Label className="text-sm" id={insertOutputId} render={<span />}>
               {t("templates.studio.insertOutput")}
             </Label>
             {field.lookup.formats.map((format, index) => (
@@ -1759,6 +1778,7 @@ const ClauseSlotEditor = ({
   return (
     <span className="text-muted-foreground -ms-1 block min-w-0 px-1 py-0.5 font-mono text-xs">
       <InlineRenameInput
+        aria-label={t("clauses.slotName")}
         onCommit={() => detached(commit(), "template-studio-fields.commit")}
         onValueChange={setValue}
         onCancel={() => {
@@ -1828,6 +1848,7 @@ const FieldPathEditor = ({
   return (
     <span className="text-muted-foreground -ms-1 block min-w-0 px-1 py-0.5 font-mono text-xs">
       <InlineRenameInput
+        aria-label={t("templates.studio.renameField")}
         onCommit={commit}
         onValueChange={setValue}
         onCancel={() => {

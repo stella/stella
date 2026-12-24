@@ -30,7 +30,9 @@ export const TwoFactorRouteShell = ({
 }) => (
   <Frame className="w-full max-w-md">
     <FrameHeader>
-      <FrameTitle>{title}</FrameTitle>
+      <FrameTitle>
+        <h1>{title}</h1>
+      </FrameTitle>
       <FrameDescription>{description}</FrameDescription>
     </FrameHeader>
     <FramePanel>

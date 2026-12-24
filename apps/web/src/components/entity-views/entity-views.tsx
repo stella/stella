@@ -397,6 +397,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                         viewId: editing.id,
                         renderLabel: (view) => (
                           <InlineEdit
+                            inputAriaLabel={t("common.name")}
                             placeholder={getNamePlaceholder({
                               name: "",
                               layout: view.layout,

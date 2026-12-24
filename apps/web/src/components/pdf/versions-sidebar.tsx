@@ -719,6 +719,7 @@ const VersionLabelForm = ({ onSubmit, onSaved }: VersionLabelFormProps) => {
       }}
     >
       <Input
+        aria-label={t("fileDetail.label")}
         autoComplete="off"
         maxLength={DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength}
         name="customLabel"

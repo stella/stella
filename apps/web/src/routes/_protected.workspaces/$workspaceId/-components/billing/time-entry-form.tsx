@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -134,6 +134,7 @@ export const TimeEntryForm = ({
   contextState = "available",
 }: TimeEntryFormProps) => {
   const t = useTranslations();
+  const id = useId();
   const {
     form,
     canReadBilling,
@@ -204,10 +205,13 @@ export const TimeEntryForm = ({
 
       <div className="flex gap-3">
         <div className="flex flex-1 flex-col gap-1.5">
-          <Label>{t("common.date")}</Label>
+          <Label id={`${id}-date`} render={<span />}>
+            {t("common.date")}
+          </Label>
           <form.Field name="dateWorked">
             {(field) => (
               <DatePickerPopover
+                labelledBy={`${id}-date`}
                 onChange={(value) => field.handleChange(value ?? "")}
                 value={field.state.value}
               />
@@ -263,10 +267,13 @@ export const TimeEntryForm = ({
       </form.Field>
 
       <div className="flex flex-col gap-1.5">
-        <Label>{t("billing.invoiceNarrative")}</Label>
+        <Label htmlFor={`${id}-narrative`}>
+          {t("billing.invoiceNarrative")}
+        </Label>
         <form.Field name="invoiceNarrative">
           {(field) => (
             <Textarea
+              id={`${id}-narrative`}
               onChange={(e) => field.handleChange(e.currentTarget.value)}
               placeholder={t("billing.invoiceNarrativePlaceholder")}
               rows={2}
@@ -305,10 +312,11 @@ export const TimeEntryForm = ({
         {(field) => (
           <div className="flex items-center gap-2">
             <Checkbox
+              id={`${id}-billable`}
               checked={field.state.value}
               onCheckedChange={(checked) => field.handleChange(checked)}
             />
-            <Label>{t("billing.billable")}</Label>
+            <Label htmlFor={`${id}-billable`}>{t("billing.billable")}</Label>
           </div>
         )}
       </form.Field>
@@ -347,15 +355,16 @@ const TimeEntryCodeSelect = ({
   onChange: (value: string) => void;
 }) => {
   const t = useTranslations();
+  const id = useId();
   const label = t(`billing.codes.${type}Code`);
   return (
     <div className="flex flex-col gap-1.5">
-      <Label>{label}</Label>
+      <Label htmlFor={id}>{label}</Label>
       <Select
         onValueChange={(selected) => onChange(selected ?? "")}
         value={value || null}
       >
-        <SelectTrigger aria-label={label} size="sm">
+        <SelectTrigger id={id} size="sm">
           <SelectValue placeholder={label} />
         </SelectTrigger>
         <SelectPopup>

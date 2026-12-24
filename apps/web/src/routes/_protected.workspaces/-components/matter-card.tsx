@@ -179,6 +179,7 @@ export const MatterCard = ({
               >
                 {rename.status === "editing" ? (
                   <InlineEdit
+                    inputAriaLabel={t("workspaces.create.matterName")}
                     maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
                     onChange={rename.setDraft}
                     onCancel={rename.cancel}

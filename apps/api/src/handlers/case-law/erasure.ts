@@ -25,6 +25,11 @@ import {
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
+import {
+  type CaseLawPublisherDocument,
+  eraseCaseLawCopiesTx,
+  type OwedCaseLawCopies,
+} from "@/api/lib/case-law/dropped-copies";
 import { parkAttachmentsOfErasedDecisionTx } from "@/api/lib/case-law/held-attachment-erasure";
 import { resolveRedactionGroupTx } from "@/api/lib/case-law/redaction-group";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -428,6 +433,8 @@ const retainRedactionClaimTx = async (
 };
 
 type FencedDecision = {
+  /** Former copies the erasure could not deny in its transaction. */
+  owedCopies: OwedCaseLawCopies;
   cancelledIntents: Awaited<
     ReturnType<typeof cancelCaseLawCorpusUploadIntents>
   >;
@@ -454,7 +461,7 @@ const withdrawRetiredIsirAliasTx = async (
     typeof caseLawDecisions.$inferSelect,
     "sourceId" | "sourceDocumentId"
   >,
-): Promise<void> => {
+): Promise<CaseLawPublisherDocument[]> => {
   const { sourceId, sourceDocumentId } = retired;
   const withdrawn = await tx
     .delete(caseLawDecisionSourceIdentities)
@@ -496,7 +503,6 @@ const withdrawRetiredIsirAliasTx = async (
           "ISIR alias withdrawal was not authorized by the stored proceeding fence",
       }),
     );
-    return;
   }
   await recordSystemAudit(tx, "system:case-law-isir-strike-off", {
     subject: createSafeId<"systemScriptRun">(),
@@ -507,6 +513,7 @@ const withdrawRetiredIsirAliasTx = async (
       withdrawnIdentities: withdrawn.length,
     },
   });
+  return withdrawn;
 };
 
 type FencedPayloadPointers = Pick<
@@ -524,7 +531,10 @@ type FencedPayloadPointers = Pick<
 const fenceErasedPayloadsTx = async (
   tx: Transaction,
   decision: FencedPayloadPointers,
-): Promise<string[]> => {
+): Promise<{
+  supplementRawKeys: string[];
+  supplements: CaseLawPublisherDocument[];
+}> => {
   // A supplement observed after this point finds its judgment or its own
   // row redacted and is not kept.
   // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
@@ -544,7 +554,11 @@ const fenceErasedPayloadsTx = async (
             ),
       ),
     )
-    .returning({ key: caseLawDecisionSupplements.sourceRawS3Key });
+    .returning({
+      key: caseLawDecisionSupplements.sourceRawS3Key,
+      sourceId: caseLawDecisionSupplements.sourceId,
+      sourceDocumentId: caseLawDecisionSupplements.sourceDocumentId,
+    });
   const identities = await tx
     .select({ raw: caseLawDecisionSourceIdentities.sourceRawS3Key })
     .from(caseLawDecisionSourceIdentities)
@@ -563,7 +577,7 @@ const fenceErasedPayloadsTx = async (
     ],
   });
   // The decision's own prefix is swept separately.
-  return erased.flatMap(({ key }) =>
+  const supplementRawKeys = erased.flatMap(({ key }) =>
     key !== null &&
     classifyCaseLawRawKey(key, {
       sourceId: decision.sourceId,
@@ -573,6 +587,7 @@ const fenceErasedPayloadsTx = async (
       ? [key]
       : [],
   );
+  return { supplementRawKeys, supplements: erased };
 };
 
 /**
@@ -738,20 +753,30 @@ const fenceRedactionTx = async (
       panic(`Redaction fence read ${decision.id} without its projection lock`);
     pendingFenceResults.push(
       (async () => {
-        if (detachedCanonicalId !== null && decision.id === decisionId) {
-          await withdrawRetiredIsirAliasTx(
-            tx,
-            decisionId,
-            detachedCanonicalId,
-            decision,
-          );
-        }
+        const withdrawn =
+          detachedCanonicalId !== null && decision.id === decisionId
+            ? await withdrawRetiredIsirAliasTx(
+                tx,
+                decisionId,
+                detachedCanonicalId,
+                decision,
+              )
+            : [];
 
-        const supplementRawKeys = await fenceErasedPayloadsTx(tx, decision);
+        const { supplementRawKeys, supplements } = await fenceErasedPayloadsTx(
+          tx,
+          decision,
+        );
         // Another publisher's copy of this decision goes with the same
         // takedown. Covered by this fence's redaction exemption, recorded
         // in case_law_index_jobs below.
         await parkAttachmentsOfErasedDecisionTx(tx, decision.id);
+        // Last of the writes that make a row forget an address, so what they
+        // dropped is denied with every earlier copy, at this same commit.
+        const owedCopies = await eraseCaseLawCopiesTx(tx, {
+          decisionId: decision.id,
+          documents: [...withdrawn, ...supplements],
+        });
         // The raw prefix is swept below and again once every write that could
         // have started before this fence is over.
         await enqueueCaseLawRawSweepTx(tx, {
@@ -783,7 +808,7 @@ const fenceRedactionTx = async (
           });
         }
         await runDecisionWriteExtension(tx, decision.id);
-        return { cancelledIntents, decision, supplementRawKeys };
+        return { cancelledIntents, decision, owedCopies, supplementRawKeys };
       })(),
     );
   }
@@ -957,7 +982,7 @@ type EraseFencedDecisionOptions = {
 };
 
 const eraseFencedDecision = async ({
-  fenced: { cancelledIntents, decision, supplementRawKeys },
+  fenced: { cancelledIntents, decision, owedCopies, supplementRawKeys },
   reason,
   scopedDb,
   deleteCorpus,
@@ -1142,6 +1167,8 @@ const eraseFencedDecision = async ({
             eq(caseLawDecisionSourceIdentities.decisionId, decisionId),
           ),
         );
+      // The identities just forgot addresses the fence has denied.
+      await eraseCaseLawCopiesTx(tx, { decisionId, documents: [] });
       await runDecisionWriteExtension(tx, decisionId);
     });
   }
@@ -1168,6 +1195,13 @@ const eraseFencedDecision = async ({
       // Recorded so the audit trail does not read as finished while the
       // source's older raw objects are still stored; see `LegacyRawErasure`.
       rawErasure.legacyRaw === "pending" ? "legacy raw pending" : null,
+      // Finished by the scheduled removal, which reports what stays undone.
+      owedCopies.objects > 0
+        ? `former copies pending: ${owedCopies.objects}`
+        : null,
+      owedCopies.savedStates > 0
+        ? `saved states pending: ${owedCopies.savedStates}`
+        : null,
     ]
       .filter((part) => part !== null)
       .join("; ")

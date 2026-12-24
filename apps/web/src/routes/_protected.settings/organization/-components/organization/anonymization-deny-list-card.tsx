@@ -418,6 +418,7 @@ export const AnonymizationDenyListCard = () => {
       addTerm={
         <Form action={submitTerm} density="compact">
           <Input
+            aria-label={t("inspector.anonymization.addPlaceholder")}
             autoComplete="off"
             disabled={!canEdit || updateMutation.isPending}
             onChange={(event) => setPendingCanonical(event.target.value)}

@@ -832,6 +832,7 @@ const serveThread = ({
         reasoningEffort: null,
         threadRevision: `revision-${String(revision)}`,
         activeSkill: null,
+        access: { type: "owner", sharing: "private" },
         threadExists: page.messages.length > 0,
         usedAnonymization: false,
         webSearchAvailable: false,

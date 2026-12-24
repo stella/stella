@@ -271,3 +271,59 @@ test("every selection bar copies through the owner that confirms the reader's ow
   );
   expect(clickOnly).toEqual([]);
 });
+
+// Selection bars offer the AI through one button, `SelectionAIActions`: a
+// press explains, its menu asks. A surface that draws an AI control of its own
+// puts a second AI button beside it, or a first one that behaves differently.
+const selectionActionsOwner = path.join(
+  sourceRoot,
+  "components/selection-toolbar-actions.tsx",
+);
+// Over an answer of the chat itself: its words already sit in a conversation,
+// and the bar quotes or rewrites them there.
+const chatAnswerBar = path.join(
+  sourceRoot,
+  "components/chat/chat-selection-toolbar.tsx",
+);
+const BAR_PARTS = new Set([
+  "@/components/selection-comment",
+  "@/components/selection-toolbar",
+  "@/components/selection-toolbar-actions",
+  "@/components/selection-toolbar-marks",
+]);
+const aiControlsIn = (file: string): string[] => {
+  const { program, sourceText } = treeOf(file);
+  const controls: string[] = [];
+  walk(program, (node) => {
+    if (
+      node.type !== "JSXOpeningElement" ||
+      node.name.type !== "JSXIdentifier" ||
+      !["AIButton", "CapabilityAction", "SparklesIcon"].includes(node.name.name)
+    ) {
+      return;
+    }
+    const element = sourceText.slice(node.start, node.end);
+    if (node.name.name !== "CapabilityAction" || element.includes('"ai"')) {
+      controls.push(`${repoRelativePath(sourceRoot, file)}: ${element}`);
+    }
+  });
+  return controls;
+};
+
+test("every selection bar offers the AI through the one shared button", () => {
+  const bars = modules.flatMap(({ file }) =>
+    file !== chatAnswerBar &&
+    treeOf(file).module.staticImports.some(({ moduleRequest }) =>
+      BAR_PARTS.has(moduleRequest.value),
+    )
+      ? [file]
+      : [],
+  );
+  const surfaces = new Set(
+    bars.flatMap((file) => [file, ...renderedModules(file)]),
+  );
+  expect(aiControlsIn(selectionActionsOwner)).not.toEqual([]);
+  surfaces.delete(selectionActionsOwner);
+  expect(surfaces.size).toBeGreaterThan(bars.length);
+  expect([...surfaces].flatMap(aiControlsIn)).toEqual([]);
+});

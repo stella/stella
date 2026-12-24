@@ -105,6 +105,23 @@ test("the chevron opens the formats, copies nothing, and Escape closes them", ()
   expect(copied).toEqual([]);
 });
 
+test("Escape under an open dialog leaves the formats open", () => {
+  const { view } = show(PASSAGE);
+  fireEvent.click(view.getByRole("button", { name: "Copy formats" }));
+  const dialog = document.createElement("div");
+  dialog.dataset["slot"] = "dialog-popup";
+  dialog.dataset["open"] = "";
+  document.body.append(dialog);
+  try {
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(view.getByRole("button", { name: "Citation only" })).toBeTruthy();
+  } finally {
+    dialog.remove();
+  }
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(view.queryByRole("button", { name: "Citation only" })).toBeNull();
+});
+
 test.each([
   { mode: "citationOnly", passage: { ...PASSAGE, quote: "" } },
   { mode: "textOnly", passage: { ...PASSAGE, style: null } },

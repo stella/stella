@@ -2258,6 +2258,7 @@ export function SkillFileTree({
     resources.map((resource) => [resource.id, resource]),
   );
   const t = useTranslations("knowledge.agentSkills");
+  const tCommon = useTranslations("common");
   const [request, setRequest] = useState<SkillTreeRequest | null>(null);
   const editable = access === "content" && !deletePending && !renamePending;
   const startRename = (id: string) => {
@@ -2410,6 +2411,7 @@ export function SkillFileTree({
           if (node.kind === "folder" && renamingFolderPath === node.id) {
             return (
               <InlineRenameInput
+                aria-label={tCommon("name")}
                 onBlur={onCancelFolderRename}
                 onCancel={onCancelFolderRename}
                 onValueChange={setRenameValue}
@@ -2428,6 +2430,7 @@ export function SkillFileTree({
           ) {
             return (
               <InlineRenameInput
+                aria-label={tCommon("name")}
                 onBlur={onCancelRename}
                 onCancel={onCancelRename}
                 onValueChange={setRenameValue}
@@ -2468,6 +2471,7 @@ function FolderCreateActions({
   onCreateFolder,
 }: FolderCreateActionsProps) {
   const tCommon = useTranslations("common");
+  const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [filename, setFilename] = useState("");
@@ -2509,6 +2513,7 @@ function FolderCreateActions({
         <PopoverContent className="w-64">
           <div className="flex flex-col gap-2">
             <Input
+              aria-label={t("sharepoint.save.fileName")}
               autoFocus
               onChange={(event) => setFilename(event.target.value)}
               onKeyDown={(event) => {
@@ -2620,6 +2625,7 @@ function RootAddMenu({
         <PopoverContent anchor={triggerRef} className="w-72">
           <div className="flex flex-col gap-2">
             <Input
+              aria-label={t("sharepoint.save.fileName")}
               autoFocus
               onChange={(event) => setPath(event.target.value)}
               onKeyDown={(event) => {
