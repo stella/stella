@@ -26,6 +26,7 @@ import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { recordBrowserTurnLevel } from "@/features/chat/browser-control/browser-approval-state";
+import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
 import {
   createChatRuntime,
@@ -42,6 +43,7 @@ import {
   showSavedChatMessages,
 } from "@/features/chat/chat-runtime-registry";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
+import { replayFromTruncation } from "@/features/chat/hooks/edit-user-message";
 import {
   activeOrganizationId,
   answeredThread,
@@ -111,6 +113,21 @@ describe("the runtime a surface shows now", () => {
       key: threadRef,
       queryClient,
     });
+
+  /** The chat is left long enough for its read, and its runtime, to go. */
+  const leaveUntilSwept = (
+    queryClient: QueryClient,
+    surface: ChatThreadOptionsContext,
+    data: ChatThreadFetched,
+  ) => {
+    const queryKey = chatThreadCacheKey({
+      activeOrganizationId,
+      context: surface,
+      key: threadRef,
+    });
+    queryClient.setQueryData(queryKey, data);
+    queryClient.removeQueries({ queryKey, exact: true });
+  };
 
   describe("an answer to a turn on stella", () => {
     const CALL_ID = "call-ask";
@@ -216,20 +233,6 @@ describe("the runtime a surface shows now", () => {
       }
     };
     const fullAutoComposer = { ...context, getRunTarget: () => FULL_AUTO };
-    /** The chat is left long enough for its read, and its runtime, to go. */
-    const leaveUntilSwept = (
-      queryClient: QueryClient,
-      surface: ChatThreadOptionsContext,
-      data: ChatThreadFetched,
-    ) => {
-      const queryKey = chatThreadCacheKey({
-        activeOrganizationId,
-        context: surface,
-        key: threadRef,
-      });
-      queryClient.setQueryData(queryKey, data);
-      queryClient.removeQueries({ queryKey, exact: true });
-    };
     const readCeiling = async (queryClient: QueryClient) =>
       await queryClient.query({
         ...localRunnersOptions(activeOrganizationId),
@@ -657,6 +660,64 @@ describe("the runtime a surface shows now", () => {
     );
     expect(currentChatRuntime(shown)).toBe(again);
     expect(currentChatRuntime(rebuilt)).toBe(again);
+  });
+
+  test("keeps the row of a question answered again when it is rebuilt, until the chat is left", async () => {
+    const queryClient = new QueryClient();
+    const input = { questions: [{ question: "Which side?", reason: "Law." }] };
+    const shown = acquireFor(
+      queryClient,
+      buildThreadData({
+        messages: [
+          {
+            id: assistantMessageId,
+            role: "assistant",
+            parts: [
+              {
+                type: "tool-call",
+                id: TOOL_CALL_ID,
+                name: ASK_USER_TOOL_NAME,
+                arguments: JSON.stringify(input),
+                input,
+                output: {
+                  answers: [{ question: "Which side?", answer: "Buyer" }],
+                },
+                state: "complete",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const again = toSafeId<"chatMessage">(
+      "22222222-2222-4222-8222-2222222222f1",
+    );
+    await replayFromTruncation({
+      chat: shown,
+      replay: async () => await Promise.resolve(),
+      sendMode: undefined,
+      target: {
+        messageId: again,
+        output: { answers: [{ question: "Which side?", answer: "Seller" }] },
+        toolCallId: TOOL_CALL_ID,
+        type: "ask-user-answer",
+      },
+    });
+    expect(shown.getSnapshot().messages.map(({ id }) => id)).toEqual([again]);
+    expect(chatMessageRowKey(shown, again)).toBe(assistantMessageId);
+
+    const stored = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:05.000Z",
+      threadRevision: "revision-answered-again",
+    });
+    const rebuilt = acquireFor(queryClient, stored);
+    expect(rebuilt).not.toBe(shown);
+    expect(chatMessageRowKey(rebuilt, again)).toBe(assistantMessageId);
+
+    leaveUntilSwept(queryClient, context, stored);
+    const reopened = acquireFor(queryClient, stored);
+    expect(reopened).not.toBe(rebuilt);
+    expect(chatMessageRowKey(reopened, again)).toBe(again);
   });
 
   test("keeps a stored write it shows over a thread read that set out before it", () => {

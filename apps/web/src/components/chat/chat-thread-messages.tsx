@@ -1006,7 +1006,7 @@ export const ChatThreadMessages = ({
         isAwaitingUser={awaitedAssistantMessageId === message.id}
         isGenerating={generationActive}
         isLatestAssistantMessage={message.id === retryableAssistantMessageId}
-        key={chatMessageRowKey(message.id)}
+        key={chatMessageRowKey(activitySession, message.id)}
         message={message}
         onAnswerEdited={turnAction(onAnswerEdited)}
         onAskUserEditingChange={onAskUserEditingChange}
@@ -1118,7 +1118,7 @@ export const ChatThreadMessages = ({
           if (turn.type === "orphan") {
             return (
               <ConsultDisclosureScope
-                key={first && chatMessageRowKey(first.id)}
+                key={first && chatMessageRowKey(activitySession, first.id)}
               >
                 {body}
                 {live.afterTurn}

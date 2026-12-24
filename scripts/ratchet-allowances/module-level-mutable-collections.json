@@ -1,5 +1,0 @@
-{
-  "metric": "module-level-mutable-collections",
-  "delta": 1,
-  "reason": "Keeps a question's card mounted while its message changes id for a re-run. A refused re-run reloads the thread, which can replace the chat runtime, so the pairs cannot live on it. One pair of ids is added per re-run and ends with the page."
-}
