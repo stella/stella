@@ -189,35 +189,57 @@ const seedEarlierEntries = async (
 
 type AuditLogReads = { rows: number; indexBlocks: number };
 const CountedReads = v.array(
-  v.object({ rows: v.number(), indexBlocks: v.number() }),
+  v.object({
+    rows: v.number(),
+    blocksOfIndex: v.record(v.string(), v.number()),
+  }),
 );
+type AuditLogCounters = v.InferOutput<typeof CountedReads>[number];
 
 /**
  * What this transaction read of the audit log so far: its rows, and the
- * blocks of the indexes that could order a page. The blocks also show the
+ * blocks of each index that could order a page. The blocks also show the
  * entries a scan passes in an index without fetching their rows.
  */
-const countReads = async (tx: ActivityTransaction): Promise<AuditLogReads> =>
+const countReads = async (tx: ActivityTransaction): Promise<AuditLogCounters> =>
   v
     .parse(
       CountedReads,
       executedRows(
         await tx.execute(sql`
           SELECT (seq_tup_read + coalesce(idx_tup_fetch, 0))::float8 AS rows, (
-              SELECT sum(
+              SELECT jsonb_object_agg(
+                index.relname,
                 pg_catalog.pg_stat_get_xact_blocks_fetched(entry.indexrelid)
-              )::float8
+              )
               FROM pg_catalog.pg_index AS entry
               JOIN pg_catalog.pg_class AS index ON index.oid = entry.indexrelid
               WHERE entry.indrelid = audit_log.relid
                 AND index.relname <> 'audit_logs_org_resource_created_id_idx'
-            ) AS "indexBlocks"
+            ) AS "blocksOfIndex"
           FROM pg_catalog.pg_stat_xact_user_tables AS audit_log
           WHERE schemaname = 'public' AND relname = 'audit_logs'
         `),
       ),
     )
     .at(0) ?? panic("The audit log was not counted");
+
+/**
+ * What a read took between two counts, without one block of each index: a
+ * plan reads the head of every index of the table, whatever it scans, when
+ * another session's change made this one forget the table.
+ */
+const readsBetween = (
+  before: AuditLogCounters,
+  after: AuditLogCounters,
+): AuditLogReads => ({
+  rows: after.rows - before.rows,
+  indexBlocks: Object.entries(after.blocksOfIndex).reduce(
+    (total, [index, blocks]) =>
+      total + Math.max(blocks - (before.blocksOfIndex[index] ?? 0) - 1, 0),
+    0,
+  ),
+});
 
 type ReadPageOptions = {
   matter: ActivityMatter;
@@ -240,17 +262,12 @@ const readPage = async (
     safeDb: async (read) =>
       Result.ok(
         await database.inScope(matter, async (tx) => {
-          // A parallel worker's reads miss the counters. The first plan over
-          // a table reads the head of each of its indexes, whatever it scans.
+          // A parallel worker's reads miss the counters.
           await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
-          await tx.execute(sql`SELECT FROM ${auditLogs} LIMIT 0`);
           const before = await countReads(tx);
           const value = await read(tx);
           const after = await countReads(tx);
-          counted.push({
-            rows: after.rows - before.rows,
-            indexBlocks: after.indexBlocks - before.indexBlocks,
-          });
+          counted.push(readsBetween(before, after));
           return value;
         }),
       ),
