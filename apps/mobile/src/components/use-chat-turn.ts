@@ -23,7 +23,6 @@ import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { watchNetwork } from "@/native/dictation-device";
-import { mayHaveArrived } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import {
   sendRefusal,
@@ -614,7 +613,9 @@ function requestAnswerOf({
     });
     if (Result.isError(answered)) {
       signedOut(answered.error);
-      return { type: mayHaveArrived(answered.error) ? "unknown" : "not_sent" };
+      // Only the outcome the server names says that it does not have the
+      // answer: an earlier try of the same may have been taken.
+      return { type: "unknown" };
     }
     return answered.value;
   };
