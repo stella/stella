@@ -48,6 +48,10 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { chatRunTargetOf } from "@/api/lib/chat/run-target";
 import {
+  THREAD_STORED_CONTENT_SEND_MODE,
+  threadStoredContentSendModeOf,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
+import {
   copyStepContents,
   readVisibleStepContent,
   storeStepImage,
@@ -2324,6 +2328,96 @@ test("copying a shared computer chat clears the owner's run target and linked fo
   ).at(0);
   expect(ownCloudForkRow).toEqual({
     chatCloudApprovals: "auto",
+    chatLocalRunTarget: null,
+  });
+});
+
+test("branching an own chat with a stored place the contract no longer reads keeps both columns and send mode", async () => {
+  const legacyTarget = asTestRaw<ChatLocalRunTarget>({
+    kind: "local",
+    harness: "retired-harness",
+    model: "retired-model",
+  });
+  const source = await seedThread({
+    texts: ["Check the legacy local run", "Checked."],
+  });
+  await testDb
+    .update(chatThreads)
+    .set({ chatLocalRunTarget: legacyTarget, chatCloudApprovals: "auto" })
+    .where(eq(chatThreads.id, source.threadId));
+
+  const ownForkId = createSafeId<"chatThread">();
+  seededThreadIds.push(ownForkId);
+  await expectForked(
+    forkThread.handler(
+      forkContext({
+        newThreadId: ownForkId,
+        threadId: source.threadId,
+        upToMessageId: messageAt(source, 1),
+      }),
+    ),
+  );
+
+  const [sourceRow, forkedRow] = await Promise.all(
+    [source.threadId, ownForkId].map(async (id) =>
+      (
+        await testDb
+          .select({
+            chatCloudApprovals: chatThreads.chatCloudApprovals,
+            chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+            usedAnonymization: chatThreads.usedAnonymization,
+          })
+          .from(chatThreads)
+          .where(eq(chatThreads.id, id))
+          .limit(1)
+      ).at(0),
+    ),
+  );
+  expect(forkedRow).toEqual({
+    chatCloudApprovals: "auto",
+    chatLocalRunTarget: legacyTarget,
+    usedAnonymization: false,
+  });
+  expect(threadStoredContentSendModeOf(forkedRow)).toBe(
+    THREAD_STORED_CONTENT_SEND_MODE.memberComputer,
+  );
+  expect(threadStoredContentSendModeOf(forkedRow)).toBe(
+    threadStoredContentSendModeOf(sourceRow),
+  );
+
+  // Sharing that same thread with a colleague still clears both columns on their copy.
+  await testDb.insert(chatThreadShares).values({
+    threadId: source.threadId,
+    organizationId: ids.orgA,
+    targetKind: "member",
+    userId: ids.userA2,
+    role: "view",
+    invitedByUserId: ids.userA1,
+  });
+  const sharedCopyId = createSafeId<"chatThread">();
+  seededThreadIds.push(sharedCopyId);
+  await expectForked(
+    forkThread.handler(
+      forkContext({
+        newThreadId: sharedCopyId,
+        threadId: source.threadId,
+        upToMessageId: messageAt(source, 1),
+        userId: ids.userA2,
+      }),
+    ),
+  );
+  const sharedCopyRow = (
+    await testDb
+      .select({
+        chatCloudApprovals: chatThreads.chatCloudApprovals,
+        chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+      })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, sharedCopyId))
+      .limit(1)
+  ).at(0);
+  expect(sharedCopyRow).toEqual({
+    chatCloudApprovals: null,
     chatLocalRunTarget: null,
   });
 });

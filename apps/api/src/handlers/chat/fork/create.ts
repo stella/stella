@@ -59,11 +59,7 @@ import {
   copyThreadArtefactTitle,
   THREAD_ARTEFACT_PROVENANCE_SELECTION,
 } from "@/api/lib/chat/artefact-provenance";
-import {
-  chatRunTargetOf,
-  NO_STORED_CHAT_RUN_TARGET,
-  storedChatRunTarget,
-} from "@/api/lib/chat/run-target";
+import { NO_STORED_CHAT_RUN_TARGET } from "@/api/lib/chat/run-target";
 import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import {
   THREAD_STORED_CONTENT_SEND_MODE,
@@ -189,12 +185,12 @@ const FORK_THREAD_COLUMN_DISPOSITION = {
   chatLocalRunTarget: {
     kind: "own-only",
     reason:
-      "Kept on own branches through storedChatRunTarget; cleared on copies of shared threads.",
+      "Copied verbatim on own branches so legacy computer places stay non-null; cleared on copies of shared threads.",
   },
   chatCloudApprovals: {
     kind: "own-only",
     reason:
-      "Kept on own branches through storedChatRunTarget; cleared on copies of shared threads.",
+      "Copied verbatim on own branches; cleared on copies of shared threads.",
   },
   recapText: {
     kind: "not-copied",
@@ -1143,7 +1139,10 @@ export const createForkThread = ({
           const ownRunTarget =
             postPrefixThread === undefined
               ? NO_STORED_CHAT_RUN_TARGET
-              : storedChatRunTarget(chatRunTargetOf(postPrefixThread));
+              : {
+                  chatLocalRunTarget: postPrefixThread.chatLocalRunTarget,
+                  chatCloudApprovals: postPrefixThread.chatCloudApprovals,
+                };
           // A fork branches off an answer: the boundary is the last row of the
           // copied prefix, and ending on an ask would hand the fork a thread
           // whose final turn is an unanswered question.
