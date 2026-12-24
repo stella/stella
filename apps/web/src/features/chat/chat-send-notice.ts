@@ -6,6 +6,7 @@ import { chatRefusal } from "@/lib/errors/api";
 import type { APIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 
+/** The way out a refused send offers on its notice, if the refusal has one. */
 export type ChatSendRefusalAction = (
   refusal: APIError,
 ) => { label: string; onClick: () => void } | undefined;

@@ -273,7 +273,6 @@ type CreateDocumentMatterSuccess = Extract<
   { entityId: string }
 >;
 
-/** The way out a refused send offers on its notice, if the refusal has one. */
 type UseChatSessionOptions = {
   exceptionScope: HandlerExceptionScope;
   /**
