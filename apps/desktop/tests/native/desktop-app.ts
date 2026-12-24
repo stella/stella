@@ -346,7 +346,7 @@ export const test = base.extend<DesktopAppOptions & DesktopFixtures>({
         "screen",
         Result.isOk(photographed)
           ? { path: screen, contentType: "image/png" }
-          : { body: String(photographed.error), contentType: "text/plain" },
+          : { body: photographed.error.message, contentType: "text/plain" },
       );
       await app.kill();
     }
