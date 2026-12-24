@@ -12,6 +12,10 @@ import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 const STILL_PX = 1;
 /** The open sidebar is 208px wider than the rail. */
 const OPENING_PX = 200;
+/** Search, a new chat, matters, the library and contacts are always there. */
+const FEWEST_ENTRIES = 5;
+/** With them, one recent matter, help and the account. */
+const FEWEST_ROWS = FEWEST_ENTRIES + 3;
 
 const matters = (page: Page) =>
   page.locator('[data-slot="sidebar-inner"] [data-entity-kind="matter"]');
@@ -39,7 +43,7 @@ const watchIcons = async (page: Page) =>
       const button = toggle.getBoundingClientRect();
       const toggleX = button.left + button.width / 2;
       const rows = [
-        ...sidebar.querySelectorAll('[data-slot="sidebar-menu-item"]'),
+        ...sidebar.querySelectorAll('[data-sidebar="menu-item"]'),
       ].map((row) => {
         const centres = [...row.querySelectorAll("svg, [data-slot=avatar]")]
           .map((mark) => mark.getBoundingClientRect())
@@ -118,7 +122,7 @@ for (const direction of ["ltr", "rtl"] as const) {
         await expect(sidebar).toHaveAttribute("data-state", state);
         await waitForFiniteAnimations(page);
         const [before, ...frames] = await watch.evaluate(({ stop }) => stop());
-        expect(before?.icons.length ?? 0).toBeGreaterThan(5);
+        expect(before?.icons.length ?? 0).toBeGreaterThanOrEqual(FEWEST_ROWS);
         expect(
           Math.abs((frames.at(-1)?.width ?? 0) - (before?.width ?? 0)),
           `${state}: the sidebar's width changed while it was watched`,
@@ -159,9 +163,9 @@ const REAL_SIDEBAR = {
   root: '[data-slot="sidebar-inner"]',
   places: [
     '[data-slot="sidebar-header"] [data-sidebar="trigger"] svg',
-    '[data-slot="sidebar-group"]:first-child [data-slot="sidebar-menu-item"]',
+    '[data-slot="sidebar-group"]:first-child [data-sidebar="menu-item"]',
     '[data-slot="sidebar-separator"]',
-    '[data-slot="sidebar-footer"] [data-slot="sidebar-menu-item"]',
+    '[data-slot="sidebar-footer"] [data-sidebar="menu-item"]',
   ],
 } as const satisfies SidebarPlaces;
 
@@ -206,7 +210,7 @@ for (const state of Object.values(SIDEBAR_STATE_VALUES)) {
     });
     await waitForFiniteAnimations(page);
     const real = await readPlaces(page, REAL_SIDEBAR);
-    expect(real.at(1)?.length ?? 0).toBeGreaterThan(3);
+    expect(real.at(1)?.length ?? 0).toBeGreaterThanOrEqual(FEWEST_ENTRIES);
 
     // Without JavaScript the page stays the server's paint: the loading view.
     const serverContext = await newWatchedContext(browser, {
