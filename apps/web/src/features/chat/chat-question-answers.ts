@@ -208,6 +208,8 @@ export const createQuestionAnswers = ({
           onTheirWay.delete(questionId);
           if (delivery === "unknown") {
             unconfirmed.add(questionId);
+          } else if (delivery === "sent") {
+            unconfirmed.delete(questionId);
           }
           const status = statusAfter(delivery, attempt);
           if (status === null || !isAsked(questionId)) {
