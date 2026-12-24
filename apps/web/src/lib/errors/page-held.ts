@@ -2,7 +2,7 @@ import { panic } from "better-result";
 
 import { stellaToast } from "@stll/ui/toast";
 
-import { getCoreTranslator } from "@/i18n/translator";
+import { getCoreTranslator, getTranslator } from "@/i18n/translator";
 import { APIError, isPageRefusal } from "@/lib/errors/api";
 
 const PAGE_HELD_TOAST_ID = "page-held";
@@ -64,7 +64,7 @@ const raise = (shown: PageHeldNotice) => {
       type: "warning",
       timeout: 0,
       action: {
-        label: t("onboarding.continue"),
+        label: getTranslator()("onboarding.continue"),
         onClick: shown.goOn,
         resultReportedInToast: true,
       },
