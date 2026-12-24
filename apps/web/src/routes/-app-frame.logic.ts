@@ -1,8 +1,7 @@
 import { panic } from "better-result";
 
-import { SESSION_END } from "@/lib/account/auth-query-owner";
-import type { observeAuthQueryOwner } from "@/lib/account/auth-query-owner";
-
+import { SESSION_END } from "../lib/account/session-owner";
+import type { AuthQueryOwner } from "../lib/account/session-owner";
 import { APP_FRAME_SCOPE } from "./-app-frame-scope";
 import type { AppFrameScope } from "./-app-frame-scope";
 
@@ -161,7 +160,7 @@ export const visitorChanged = ({
   visitor !== shownVisitor;
 
 /** Whose session the browser last read; `undefined` before the first read. */
-type ObservedSessionOwner = ReturnType<typeof observeAuthQueryOwner>;
+type ObservedSessionOwner = AuthQueryOwner | undefined;
 
 /**
  * The member the frame may show: the matched routes' user, unless the session

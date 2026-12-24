@@ -10,8 +10,8 @@ import {
   isAuthBootstrapQuery,
   markAuthBootstrapQueryOwner,
   observeAuthQueryOwner,
-  SESSION_END,
 } from "@/lib/account/auth-query-owner";
+import { SESSION_END } from "@/lib/account/session-owner";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import { memberKnowledgeKeys } from "@/lib/knowledge/knowledge-cache";

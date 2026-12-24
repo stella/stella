@@ -2,26 +2,12 @@ import { CancelledError, hashKey } from "@tanstack/react-query";
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 import { Result } from "better-result";
 
+import { SESSION_END } from "@/lib/account/session-owner";
+import type { AuthQueryOwner } from "@/lib/account/session-owner";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 
 /** Stands in for the user id in a per-user query key while nobody is signed in. */
 export const SIGNED_OUT_QUERY_OWNER = "visitor";
-
-/** How a tab learned that nobody is signed in. */
-export const SESSION_END = {
-  /** A read found no session: it expired, or ended elsewhere. */
-  observed: "observed",
-  /** The person signed out in this browser. */
-  signedOut: "signed-out",
-} as const;
-
-type AuthQueryOwner =
-  | { readonly userId: string; readonly organizationId: string | null }
-  | {
-      readonly userId: null;
-      readonly organizationId: null;
-      readonly end: (typeof SESSION_END)[keyof typeof SESSION_END];
-    };
 
 type AuthQueryBinding = {
   owner: AuthQueryOwner;

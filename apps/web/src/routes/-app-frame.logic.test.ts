@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { SESSION_END } from "@/lib/account/auth-query-owner";
+import { SESSION_END } from "@/lib/account/session-owner";
 import {
   failedBeforeMember,
   frameVisitor,

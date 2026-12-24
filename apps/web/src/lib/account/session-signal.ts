@@ -14,6 +14,12 @@ export const SESSION_CHANGE = {
 export type SessionChange =
   (typeof SESSION_CHANGE)[keyof typeof SESSION_CHANGE];
 
+/** A note about the session whose content this tab does not know. */
+export const UNKNOWN_SESSION_CHANGE = "unknown";
+
+/** What a tab hears: a change it knows, or one it has to read for itself. */
+export type HeardSessionChange = SessionChange | typeof UNKNOWN_SESSION_CHANGE;
+
 /**
  * A note between the tabs of one browser that their session changed. It says
  * how, and carries nothing else: a session that ended by itself keeps the page
@@ -25,8 +31,10 @@ export type SessionChange =
 export const SESSION_CHANNEL_NAME = "stella.session";
 export const SESSION_SIGNAL_KEY = "stella.session-signal";
 
+const SESSION_SIGNAL_TYPE = "session-changed";
+
 type SessionSignal = {
-  type: "session-changed";
+  type: typeof SESSION_SIGNAL_TYPE;
   change: SessionChange;
   sender: string;
   nonce: string;
@@ -40,16 +48,28 @@ const TAB_ID = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
   byte.toString(16).padStart(2, "0"),
 ).join("");
 
-const isSessionSignal = (value: unknown): value is SessionSignal =>
-  typeof value === "object" &&
-  value !== null &&
-  "type" in value &&
-  value.type === "session-changed" &&
-  "change" in value &&
-  (value.change === SESSION_CHANGE.updated ||
-    value.change === SESSION_CHANGE.signedOut) &&
-  "sender" in value &&
-  typeof value.sender === "string";
+const isSentBy = (note: unknown, tabId: string): boolean =>
+  typeof note === "object" &&
+  note !== null &&
+  "sender" in note &&
+  note.sender === tabId;
+
+const isSessionChange = (value: unknown): value is SessionChange =>
+  Object.values(SESSION_CHANGE).some((change) => change === value);
+
+/**
+ * Tabs of one browser can run different versions of the app, and only session
+ * notes travel here: one this tab cannot read still says the session changed.
+ */
+const changeIn = (note: unknown): HeardSessionChange =>
+  typeof note === "object" &&
+  note !== null &&
+  "type" in note &&
+  note.type === SESSION_SIGNAL_TYPE &&
+  "change" in note &&
+  isSessionChange(note.change)
+    ? note.change
+    : UNKNOWN_SESSION_CHANGE;
 
 const openChannel = (): BroadcastChannel | null =>
   typeof BroadcastChannel === "undefined"
@@ -59,11 +79,14 @@ const openChannel = (): BroadcastChannel | null =>
       );
 
 /** Tells the browser's other tabs what happened to their session. */
-export const signalSessionChange = (change: SessionChange): void => {
+export const signalSessionChange = (
+  change: SessionChange,
+  tabId = TAB_ID,
+): void => {
   const signal: SessionSignal = {
-    type: "session-changed",
+    type: SESSION_SIGNAL_TYPE,
     change,
-    sender: TAB_ID,
+    sender: tabId,
     nonce: createRandomValue(),
   };
   const channel = openChannel();
@@ -85,15 +108,16 @@ export const signalSessionChange = (change: SessionChange): void => {
 };
 
 /**
- * Calls `onSignal` for each note another tab sends; a tab's own notes are
- * ignored. Returns the unsubscribe.
+ * Calls `onSignal` for each note another tab sends, readable or not; a tab's
+ * own notes are ignored. Returns the unsubscribe.
  */
 export const listenForSessionChange = (
-  onSignal: (change: SessionChange) => void,
+  onSignal: (change: HeardSessionChange) => void,
+  tabId = TAB_ID,
 ) => {
-  const receive = (value: unknown) => {
-    if (isSessionSignal(value) && value.sender !== TAB_ID) {
-      onSignal(value.change);
+  const receive = (note: unknown) => {
+    if (!isSentBy(note, tabId)) {
+      onSignal(changeIn(note));
     }
   };
   const channel = openChannel();

@@ -2,8 +2,11 @@ import type { QueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { discardBootPrefetch } from "@/boot-prefetch";
-import { SESSION_CHANGE } from "@/lib/account/session-signal";
-import type { SessionChange } from "@/lib/account/session-signal";
+import {
+  SESSION_CHANGE,
+  UNKNOWN_SESSION_CHANGE,
+} from "@/lib/account/session-signal";
+import type { HeardSessionChange } from "@/lib/account/session-signal";
 import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import {
@@ -14,7 +17,7 @@ import {
 
 type SessionChangeListenerOptions = {
   /** Subscribes to other tabs' notes; returns the unsubscribe. */
-  listen: (onSignal: (change: SessionChange) => void) => () => void;
+  listen: (onSignal: (change: HeardSessionChange) => void) => () => void;
   /** Subscribes to the page coming back from the browser's back/forward
    *  cache; returns the unsubscribe. */
   onRestore: (listener: () => void) => () => void;
@@ -34,7 +37,9 @@ type SessionChangeListenerOptions = {
  * over by the session cache guard; a session that has ended leaves the page
  * where it is. A sign-out elsewhere needs no read: the member's page goes at
  * once, and the tab starts over as a new document, once, when it is next in
- * view. Nothing here signals back, so tabs never set one another off.
+ * view. A note this tab cannot read is answered by a read: the page goes if
+ * that finds nobody signed in. Nothing here signals back, so tabs never set
+ * one another off.
  */
 export const installSessionChangeListener = (
   queryClient: QueryClient,
@@ -86,15 +91,19 @@ export const installSessionChangeListener = (
     return userId;
   };
 
-  // A stored page heard no notes while it was away, so it cannot tell a
-  // session that ended by itself from a sign-out.
-  const readAfterRestore = async () => {
+  // A page that was stored away, or heard a note it cannot read, cannot tell a
+  // session that ended by itself from a sign-out. Nothing of the member stays
+  // once nobody is signed in; a tab that showed nobody's page keeps its own.
+  const readUntoldChange = async () => {
     const hadMember =
       signedInUserId(queryClient.getQueryData(sessionOptions.queryKey)) !==
         undefined || hasKeptMemberPage(queryClient);
-    const userId = await readSessionAgain();
-    if (hadMember && userId === undefined) {
-      await leaveMemberPage();
+    if ((await readSessionAgain()) !== undefined) {
+      return;
+    }
+    await signOutOfTab(queryClient);
+    if (hadMember) {
+      reload();
     }
   };
 
@@ -106,13 +115,16 @@ export const installSessionChangeListener = (
       case SESSION_CHANGE.updated:
         detached(readSessionAgain(), "session-change.read");
         return;
+      case UNKNOWN_SESSION_CHANGE:
+        detached(readUntoldChange(), "session-change.unknown");
+        return;
       default:
         change satisfies never;
         panic(`Unhandled session change: ${String(change)}`);
     }
   });
   const stopWatchingRestores = onRestore(() => {
-    detached(readAfterRestore(), "session-change.restore");
+    detached(readUntoldChange(), "session-change.restore");
   });
   const stopWatchingView = onVisible(() => {
     if (reloadWhenVisible) {

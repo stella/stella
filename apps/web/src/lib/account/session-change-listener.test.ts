@@ -8,8 +8,11 @@ import {
 } from "@stll/api-contract/professional-use";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 
-import { SESSION_CHANGE } from "@/lib/account/session-signal";
-import type { SessionChange } from "@/lib/account/session-signal";
+import {
+  SESSION_CHANGE,
+  UNKNOWN_SESSION_CHANGE,
+} from "@/lib/account/session-signal";
+import type { HeardSessionChange } from "@/lib/account/session-signal";
 
 // The session the server reports; changed by "another tab".
 let signedIn: string | null = "user-a";
@@ -72,7 +75,7 @@ const createTab = async () => {
   const queryClient = new QueryClient();
   await queryClient.query(sessionOptions);
   let hidden = false;
-  let signal: (change: SessionChange) => void = () => undefined;
+  let signal: (change: HeardSessionChange) => void = () => undefined;
   let restored: () => void = () => undefined;
   let visible: () => void = () => undefined;
   const reloads: number[] = [];
@@ -97,7 +100,7 @@ const createTab = async () => {
   return {
     queryClient,
     reloads,
-    receive: (change: SessionChange = SESSION_CHANGE.updated) => {
+    receive: (change: HeardSessionChange = SESSION_CHANGE.updated) => {
       signal(change);
     },
     restore: () => {
@@ -154,6 +157,29 @@ describe("a tab told that the session changed elsewhere", () => {
     tab.receive();
     await settle();
 
+    expect(tab.reloads).toEqual([]);
+  });
+
+  test("resets after a note it cannot read when nobody is signed in any more", async () => {
+    signedIn = "user-a";
+    const tab = await createTab();
+
+    signedIn = null;
+    tab.receive(UNKNOWN_SESSION_CHANGE);
+    await settle();
+
+    expect(tab.reloads).toHaveLength(1);
+  });
+
+  test("reads its session again after a note it cannot read and stays with its member", async () => {
+    signedIn = "user-a";
+    const tab = await createTab();
+    const readsBefore = sessionReads;
+
+    tab.receive(UNKNOWN_SESSION_CHANGE);
+    await settle();
+
+    expect(sessionReads).toBe(readsBefore + 1);
     expect(tab.reloads).toEqual([]);
   });
 

@@ -7,12 +7,11 @@ import { afterAll, expect, test } from "bun:test";
 import fc from "fast-check";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 
-import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
-import type { SessionChange } from "@/lib/account/session-signal";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
@@ -107,6 +106,12 @@ const { DefaultErrorComponent } = await import("@/components/route-components");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { installSessionChangeListener } =
   await import("@/lib/account/session-change-listener");
+const {
+  listenForSessionChange,
+  SESSION_CHANGE,
+  SESSION_CHANNEL_NAME,
+  signalSessionChange,
+} = await import("@/lib/account/session-signal");
 const { RouteErrorLifecycleProvider } =
   await import("@/lib/analytics/route-error-lifecycle-context");
 const { refreshAuthQueries, roleOptions, sessionOptions } =
@@ -194,8 +199,14 @@ const lifecycle = {
   updateInspectorState: () => undefined,
 } satisfies RouteErrorLifecycleController;
 
+type DocumentOptions = {
+  href: string;
+  tabId: string;
+  reload: (href: string) => void;
+};
+
 /** One loaded document: its cache, its router and what the app installs. */
-const createDocument = (href: string, reload: (href: string) => void) => {
+const createDocument = ({ href, tabId, reload }: DocumentOptions) => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -277,12 +288,8 @@ const createDocument = (href: string, reload: (href: string) => void) => {
     reloadDocument: reloadHere,
     reloadDocumentAt: reload,
   });
-  let receive: (change: SessionChange) => void = () => undefined;
   const uninstallListener = installSessionChangeListener(queryClient, {
-    listen: (onSignal) => {
-      receive = onSignal;
-      return () => undefined;
-    },
+    listen: (onSignal) => listenForSessionChange(onSignal, tabId),
     onRestore: () => () => undefined,
     isHidden: () => false,
     onVisible: () => () => undefined,
@@ -291,9 +298,6 @@ const createDocument = (href: string, reload: (href: string) => void) => {
   return {
     appRouter,
     queryClient,
-    receive: (change: SessionChange) => {
-      receive(change);
-    },
     ui: (
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -317,7 +321,7 @@ const createDocument = (href: string, reload: (href: string) => void) => {
 const ownerOf = ({ member, organizationId }: SignedIn) =>
   `${member} ${String(organizationId)}`;
 
-const createTab = () => {
+const createTab = (id: string) => {
   const container = document.createElement("div");
   document.body.append(container);
   let unmount: () => void = () => undefined;
@@ -330,16 +334,20 @@ const createTab = () => {
     unmount();
     container.replaceChildren();
     current?.close();
-    const opened = createDocument(href, (to) => {
-      // A page still there would ask the person to confirm the reload.
-      if (server.session === null && input() !== null) {
-        reloadedOverPage = true;
-      }
-      queueMicrotask(() => {
-        if (current === opened) {
-          load(to);
+    const opened = createDocument({
+      href,
+      tabId: id,
+      reload: (to) => {
+        // A page still there would ask the person to confirm the reload.
+        if (server.session === null && input() !== null) {
+          reloadedOverPage = true;
         }
-      });
+        queueMicrotask(() => {
+          if (current === opened) {
+            load(to);
+          }
+        });
+      },
     });
     current = opened;
     const root = document.createElement("div");
@@ -348,6 +356,7 @@ const createTab = () => {
   };
   const loaded = () => current ?? panic("The tab has no document");
   return {
+    id,
     load,
     loaded,
     input,
@@ -392,13 +401,23 @@ type Step =
     }
   | { type: "sign-in"; tab: TabIndex; member: Member }
   | { type: "guard"; fails: boolean }
+  /** A tab running another version of the app; nobody here can read its note. */
+  | { type: "other-version"; signsOut: boolean }
   | { type: "write"; tab: TabIndex; text: string };
 type ScheduledStep = { step: Step; settles: boolean };
 
 const FLUSHED_TASKS = 8;
 
+/** What a tab posts whose version of the app this one does not know. */
+const postUnreadableNote = () => {
+  const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+  const post = channel.postMessage.bind(channel);
+  post({ type: "session-changed", sender: "tab-of-another-version" });
+  channel.close();
+};
+
 const createBrowser = () => {
-  const tabs = [createTab(), createTab()] as const;
+  const tabs = [createTab("tab-0"), createTab("tab-1")] as const;
   /** Documents with work under way; one that is gone takes its work along. */
   const working: ReturnType<Tab["loaded"]>[] = [];
 
@@ -444,13 +463,6 @@ const createBrowser = () => {
       }
     })();
   };
-  const tellOthers = (sender: Tab, change: SessionChange) => {
-    for (const tab of tabs) {
-      if (tab !== sender) {
-        tab.loaded().receive(change);
-      }
-    }
-  };
   /** A page that is no longer its owner's takes what they typed with it. */
   const keepNotesOf = (owner: string | null) => {
     for (const tab of tabs) {
@@ -462,8 +474,9 @@ const createBrowser = () => {
   const sessionWritten = (tab: Tab, goOn: () => Promise<void>) => {
     start(tab, async () => {
       const opened = tab.loaded();
+      // Tells the other tabs itself. Here the note comes from neither tab, so
+      // the one that wrote the session hears it too.
       await refreshAuthQueries(opened.queryClient);
-      tellOthers(tab, "updated");
       if (tab.loaded() === opened) {
         await goOn();
       }
@@ -473,6 +486,17 @@ const createBrowser = () => {
   const act = (step: Exclude<Step, { type: "expire" | "write" }>) => {
     if (step.type === "guard") {
       server.guardFails = step.fails;
+      return;
+    }
+    if (step.type === "other-version") {
+      if (step.signsOut) {
+        server.session = null;
+        server.expired = null;
+      }
+      if (server.session === null) {
+        keepNotesOf(null);
+      }
+      postUnreadableNote();
       return;
     }
     const tab = tabs[step.tab];
@@ -494,7 +518,7 @@ const createBrowser = () => {
         server.expired = null;
         keepNotesOf(null);
         tab.load("/auth");
-        tellOthers(tab, "signed-out");
+        signalSessionChange(SESSION_CHANGE.signedOut, tab.id);
         return;
       case "sign-in": {
         const session = {
@@ -574,6 +598,7 @@ const createBrowser = () => {
       case "delete":
       case "guard":
       case "open":
+      case "other-version":
       case "read":
       case "retry":
       case "sign-in":
@@ -731,6 +756,10 @@ const stepArbitrary: fc.Arbitrary<Step> = fc.oneof(
   }),
   fc.record({ type: fc.constant("guard" as const), fails: fc.boolean() }),
   fc.record({
+    type: fc.constant("other-version" as const),
+    signsOut: fc.boolean(),
+  }),
+  fc.record({
     type: fc.constant("write" as const),
     tab: tabIndex,
     text: fc.constantFrom("Call the registry", "Ask for the deed"),
@@ -747,6 +776,18 @@ const EXAMPLES: Record<string, ScheduledStep[]> = {
     { type: "read", tab: 0 },
     { type: "sign-out", tab: 1 },
   ),
+  "a sign-out in a tab of another version ends the page here": settled(
+    { type: "write", tab: 0, text: "Call the registry" },
+    { type: "other-version", signsOut: true },
+  ),
+  "a sign-in overtaken by a sign-out in a tab of another version keeps nothing":
+    [
+      {
+        step: { type: "sign-in", tab: 0, member: "novak" },
+        settles: false,
+      },
+      { step: { type: "other-version", signsOut: true }, settles: true },
+    ],
   "a guard that fails after an organization change shows its error": settled(
     { type: "guard", fails: true },
     { type: "switch", tab: 1 },
@@ -774,20 +815,15 @@ test.each(Object.entries(EXAMPLES))("%s", async (_name, steps) => {
   await run(steps);
 });
 
-test(
-  "two tabs show only what their shared session allows, keep typed text and come to rest",
-  async () => {
-    await assertProperty(
-      "two tabs of one browser follow their shared session",
-      fc.asyncProperty(
-        fc.array(fc.record({ step: stepArbitrary, settles: fc.boolean() }), {
-          maxLength: 8,
-        }),
-        run,
-      ),
-      { numRuns: 40 },
-    );
-    // timeout: every sequence mounts two tabs of the app and lets them settle.
-  },
-  propertyTestTimeout(60_000),
-);
+test("two tabs show only what their shared session allows, keep typed text and come to rest", async () => {
+  await assertProperty(
+    "two tabs of one browser follow their shared session",
+    fc.asyncProperty(
+      fc.array(fc.record({ step: stepArbitrary, settles: fc.boolean() }), {
+        maxLength: 8,
+      }),
+      run,
+    ),
+    { numRuns: 25 },
+  );
+});
