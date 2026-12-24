@@ -112,13 +112,13 @@ const startNamesakes = async (
   const first =
     (await startNamesake(NAMESAKES[0], 0)) ?? panic("No port is free");
   const second = await startNamesake(NAMESAKES[1], first.port);
-  if (second !== null) {
-    return { first, second };
+  if (second === null) {
+    await first.stop();
+    return attemptsLeft === 0
+      ? panic("No port is free at both addresses")
+      : await startNamesakes(attemptsLeft - 1);
   }
-  await first.stop();
-  return attemptsLeft === 0
-    ? panic("No port is free at both addresses")
-    : await startNamesakes(attemptsLeft - 1);
+  return { first, second };
 };
 
 // Runs `scenario` and fails if anything throws into the process meanwhile: a
