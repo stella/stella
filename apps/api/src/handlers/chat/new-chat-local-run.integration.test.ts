@@ -36,6 +36,10 @@ import {
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
+import {
+  chatVolatilePromptSection,
+  extendChatUntrustedPromptSuffix,
+} from "@/api/handlers/chat/chat-prompt";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
@@ -43,12 +47,14 @@ import {
   rollbackUnpersistedChatSideEffects,
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
+import { streamChat } from "@/api/handlers/chat/stream-chat";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ChatStreamPlace } from "@/api/handlers/chat/turn-stream-place";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { TENANT_ID_REDACTION_PLACEHOLDER } from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { chatRunTargetOf } from "@/api/lib/chat/run-target";
 import type {
@@ -140,7 +146,7 @@ const control = asTestRaw<DesktopRunnerControl>({
   },
 });
 
-const sendMessage = createSendMessage({
+const sendDependencies = {
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
   indexThread: async () => undefined,
@@ -170,7 +176,8 @@ const sendMessage = createSendMessage({
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
   streamResponse: streamChatMock,
   uploadMessageFiles: uploadMessageFilesWithRollback,
-});
+} satisfies Parameters<typeof createSendMessage>[0];
+const sendMessage = createSendMessage(sendDependencies);
 type SendMessageCtx = Parameters<typeof sendMessage.handler>[0];
 
 let testDb: TestDatabase;
@@ -248,8 +255,10 @@ const firstSend = (
     commandId,
     messageId,
     opened,
+    pinned = [],
     runId,
     runMode,
+    text = "Run the tests",
   }: {
     /** The member's command id, which the client sends on every retry. */
     commandId?: string;
@@ -257,17 +266,20 @@ const firstSend = (
     messageId?: SafeId<"chatMessage">;
     /** The document open beside a chat of matter A1. */
     opened?: ChatSendRequest["activeFile"];
+    /** The matters the member pinned to the chat. */
+    pinned?: SafeId<"workspace">[];
     runId?: string;
     runMode?: "agent";
+    text?: string;
   } = {},
 ): SendMessageCtx => {
   const message: ChatSendRequest["message"] = {
     id: messageId ?? toSafeId<"chatMessage">(Bun.randomUUIDv7()),
-    parts: [{ content: "Run the tests", type: "text" }],
+    parts: [{ content: text, type: "text" }],
     role: "user",
   };
   const forwardedProps = {
-    contextMatterIds: [],
+    contextMatterIds: pinned,
     message,
     runId: runId ?? `run-${message.id}`,
     ...(runTarget === undefined ? {} : { runTarget }),
@@ -624,6 +636,128 @@ describe("a document open beside a chat bound for the member's computer", () => 
     expect(result).toBeInstanceOf(Response);
     expect(await startedWith(call)).toEqual([[]]);
     expect(call?.systemUntrusted).toContain("was not copied to your folder");
+  });
+});
+
+/**
+ * The send through the real `streamChat`, its guards included, up to the start
+ * of the run, which no computer takes. `alsoNamed` is a matter the prompt of
+ * that same turn names by id beside its own.
+ */
+const sendThroughStream = async (
+  options: Parameters<typeof firstSend>[2],
+  {
+    alsoNamed,
+    runTarget = CODEX,
+  }: {
+    alsoNamed?: SafeId<"workspace">;
+    runTarget?: ChatRunTarget;
+  } = {},
+) => {
+  const refusals: unknown[] = [];
+  const settled: Promise<unknown>[] = [];
+  const streaming = createSendMessage({
+    ...sendDependencies,
+    streamResponse: async (props) => {
+      settled.push(props.run.settled);
+      const systemUntrusted =
+        alsoNamed === undefined
+          ? props.systemUntrusted
+          : extendChatUntrustedPromptSuffix(props.systemUntrusted, [
+              chatVolatilePromptSection(`The matter with id ${alsoNamed}.`),
+            ]);
+      const streamed = await Result.tryPromise({
+        try: async () => await streamChat({ ...props, systemUntrusted }),
+        catch: (error) => error,
+      });
+      if (Result.isError(streamed)) {
+        refusals.push(streamed.error);
+        throw streamed.error;
+      }
+      return streamed.value;
+    },
+  });
+  starts.length = 0;
+  const answered = await Result.tryPromise({
+    try: async () =>
+      await streaming.handler(firstSend(newThreadId(), runTarget, options)),
+    catch: (error) => error,
+  });
+  if (Result.isOk(answered) && answered.value instanceof Response) {
+    await answered.value.text();
+  }
+  await Promise.all(settled);
+  return { refusals, started: [...starts] };
+};
+
+describe("the matters a prompt names by id to a run on the member's computer", () => {
+  test("are the chat's own, with a document of it open, and no other the member can open", async () => {
+    const document = await storedDocument({
+      fileName: "Lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+    const options = {
+      opened: {
+        entityId: document.entityId,
+        fileFieldId: document.fieldId,
+        fileName: document.fileName,
+        supportsDocxEdits: true,
+      },
+    };
+
+    const { refusals, started } = await sendThroughStream(options);
+    expect(refusals).toEqual([]);
+    expect(started.map(({ instructions }) => instructions)).toEqual([
+      expect.stringContaining(`in the matter with id ${ids.wsA1}`),
+    ]);
+
+    const widened = await sendThroughStream(options, { alsoNamed: ids.wsA2 });
+    expect(widened.refusals).toEqual([
+      expect.objectContaining({
+        message: "Model-bound system-prompt embeds a tenant workspace id",
+      }),
+    ]);
+    expect(widened.started).toEqual([]);
+
+    await testDb.delete(entities).where(eq(entities.id, document.entityId));
+    await testDb
+      .delete(properties)
+      .where(eq(properties.id, document.propertyId));
+  });
+
+  test("are the pinned ones, and no other the member can open", async () => {
+    const options = {
+      pinned: [ids.wsA1],
+      text: `Compare matter ${ids.wsA1} with matter ${ids.wsA2}`,
+    };
+
+    const { refusals, started } = await sendThroughStream(options);
+    expect(refusals).toEqual([]);
+    expect(started.map(({ instructions }) => instructions)).toEqual([
+      expect.stringContaining(`to these matter ids: "${ids.wsA1}"`),
+    ]);
+    // Its messages follow the same rule: an id outside the scope is redacted.
+    const sent = JSON.stringify(started.map(({ messages }) => messages));
+    expect(sent).toContain(
+      `Compare matter ${ids.wsA1} with matter ${TENANT_ID_REDACTION_PLACEHOLDER}`,
+    );
+    expect(sent).not.toContain(ids.wsA2);
+
+    const widened = await sendThroughStream(options, { alsoNamed: ids.wsA2 });
+    expect(widened.refusals).toHaveLength(1);
+    expect(widened.started).toEqual([]);
+  });
+
+  test("are none for one of stella's models, the pinned matter included", async () => {
+    const { refusals } = await sendThroughStream(
+      { pinned: [ids.wsA1] },
+      { alsoNamed: ids.wsA1, runTarget: CHAT_CLOUD_RUN_TARGET },
+    );
+    expect(refusals).toEqual([
+      expect.objectContaining({
+        message: "Model-bound system-prompt embeds a tenant workspace id",
+      }),
+    ]);
   });
 });
 

@@ -4341,6 +4341,7 @@ export const createSendMessage = (
                   run,
                   safeDb,
                   tenantWorkspaceIds: accessibleWorkspaceIds,
+                  scopedMatterIds: chatContext.scopedMatterIds,
                   thirdPartyBoundary,
                   threadId: body.threadId,
                   tools: streamingTools,
@@ -4573,6 +4574,8 @@ type PrepareChatContextResult = Result<
     activeSkillContext: ActiveChatSkillContext | null;
     /** Court numbers the turn stamps onto the answer's passage citations. */
     decisionPassageNumbers: DecisionPassageNumbers;
+    /** The matters the prompt is about (`ChatSystemPromptParts`). */
+    scopedMatterIds: readonly SafeId<"workspace">[];
     /** What the latest user message links, as the caller can read it. */
     mentionedEntities: readonly MentionedEntity[];
   },
@@ -4798,6 +4801,7 @@ const prepareChatContext = async ({
       skillBindingScope,
       activeSkillContext: systemPrompt.activeSkillContext,
       decisionPassageNumbers: systemPrompt.decisionPassageNumbers,
+      scopedMatterIds: systemPrompt.scopedMatterIds,
       hydratedMessages: messagesWithMentionContext,
       localRunAttachments: [...openFileAttachments, ...messageAttachments],
       messageAttachments,

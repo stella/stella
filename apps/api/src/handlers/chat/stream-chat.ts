@@ -302,6 +302,7 @@ import {
   guardModelMessages,
   guardModelSystemPrompt,
   guardModelToolSchemas,
+  matterIdsWithheldFrom,
   redactModelSystemPrompt,
 } from "@/api/lib/chat/model-ingress-guard";
 import type {
@@ -497,6 +498,11 @@ type StreamChatProps = {
    * refs may). Already loaded on every send, so membership checks are free.
    */
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
+  /**
+   * The matters the prompt is about (`ChatSystemPromptParts`), whose ids a run
+   * on the member's computer is told. A cloud turn is told none.
+   */
+  scopedMatterIds: readonly SafeId<"workspace">[];
   thirdPartyBoundary: ChatThirdPartyBoundary;
   threadId: SafeId<"chatThread">;
   /**
@@ -1021,6 +1027,7 @@ export const streamChat = async ({
   resolveAssistantValueRefs,
   run,
   safeDb,
+  scopedMatterIds,
   storedHistory,
   systemSafe,
   systemUntrusted,
@@ -1067,12 +1074,19 @@ export const streamChat = async ({
     preparedUntrusted.value.length > 0
       ? `${systemSafeText}${preparedUntrusted.value.startsWith("\n") ? "" : "\n\n"}${preparedUntrusted.value}`
       : systemSafeText;
-  // The system prompt is entirely server-built; a tenant workspace id in it
+  const withheldMatterIds = matterIdsWithheldFrom(
+    place.type === "computer"
+      ? { type: "local_run", scopedMatterIds }
+      : { type: "cloud" },
+    tenantWorkspaceIds,
+  );
+  // The system prompt is entirely server-built; a withheld matter id in it
   // is a Stella bug (matter scope, active-file, and connected-matter
-  // sections must all speak in chat refs), so this fails closed.
+  // sections speak in chat refs, or to a run on the computer in the ids of
+  // those same matters), so this fails closed.
   const guardedSystem = guardModelSystemPrompt({
     system,
-    workspaceIds: tenantWorkspaceIds,
+    workspaceIds: withheldMatterIds,
   });
 
   const rawPreparedMessages = await prepareMessagesForThirdParty({
@@ -1103,7 +1117,7 @@ export const streamChat = async ({
   // the model loses only an id it could not legitimately use.
   const preparedMessageList = guardModelMessages({
     messages: rawPreparedMessages.value,
-    workspaceIds: tenantWorkspaceIds,
+    workspaceIds: withheldMatterIds,
   });
   const browseTurn = await prepareBrowseTurn({
     boundary: thirdPartyBoundary,
@@ -1267,11 +1281,11 @@ export const streamChat = async ({
         // The provider's copy only: persistence keeps the stored parts.
         messages: guardProviderHistory({
           messages: history,
-          workspaceIds: tenantWorkspaceIds,
+          workspaceIds: withheldMatterIds,
         }),
         system: guardedSystem,
         systemLayers: systemSafe,
-        tenantWorkspaceIds,
+        tenantWorkspaceIds: withheldMatterIds,
         tools: modelTools,
       },
       thirdPartyBoundary,

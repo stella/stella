@@ -20,6 +20,10 @@ import { logger } from "@/api/lib/observability/logger";
  * heuristics, no false positives on public UUIDs (case-law decision ids,
  * entity-version handles).
  *
+ * Which matters' ids are withheld follows the place that answers the turn
+ * (`matterIdsWithheldFrom`): all of them, except that an agent on the member's
+ * computer is told the ids of the matters its turn is about.
+ *
  * Enforcement is graduated by who authored the surface:
  * - the system prompt is entirely server-built, so a hit is a Stella bug and
  *   panics (fail closed);
@@ -62,6 +66,40 @@ const tenantIdMatcher = (workspaceIds: readonly string[]): TenantIdMatcher => {
   };
   tenantIdMatchers.set(workspaceIds, matcher);
   return matcher;
+};
+
+/** Where a chat turn is answered, as far as the ids of matters go. */
+export type ModelIngressPlace =
+  /** A model stella dispatches, the agent sandbox's included. */
+  | { type: "cloud" }
+  | {
+      /** A coding agent on the member's computer. */
+      type: "local_run";
+      /** The matters the server put in scope for the turn. */
+      scopedMatterIds: readonly SafeId<"workspace">[];
+    };
+
+/**
+ * The matters whose id no surface of a turn may carry, for the guards below.
+ * A cloud model speaks in chat refs, so that is every matter the member can
+ * open. An agent on the member's computer hands stella's tools ids, so it is
+ * told those of the matters in scope for its turn, and of no other.
+ */
+export const matterIdsWithheldFrom = (
+  place: ModelIngressPlace,
+  accessibleMatterIds: readonly SafeId<"workspace">[],
+): readonly SafeId<"workspace">[] => {
+  switch (place.type) {
+    case "cloud":
+      return accessibleMatterIds;
+    case "local_run": {
+      const scoped = new Set(place.scopedMatterIds);
+      return accessibleMatterIds.filter((id) => !scoped.has(id));
+    }
+    default:
+      place satisfies never;
+      return panic("Unhandled model ingress place");
+  }
 };
 
 export type ModelIngressSurface = "system-prompt" | "tool-schemas";

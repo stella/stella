@@ -925,6 +925,8 @@ type ChatFullPrompt = v.InferOutput<typeof chatFullPromptSchema>;
 /** The turn's prompt, and what the turn may stamp onto the answer it gets. */
 export type ChatSystemPromptParts = Omit<ChatPromptParts, "skillMetadata"> & {
   decisionPassageNumbers: DecisionPassageNumbers;
+  /** The matters the prompt is about; the ones a run's prompt names by id. */
+  scopedMatterIds: readonly SafeId<"workspace">[];
   /** The turn's catalog, invocation rule applied; what the skill tools serve. */
   skillMetadata: ModelOfferedSkills<PromptSkillMetadata>;
 };
@@ -1670,9 +1672,7 @@ export const buildChatSystemPromptParts = async ({
     );
 
     return Result.ok({
-      cacheStablePrefix: safeParts.cacheStablePrefix,
-      safeLayers: safeParts.safeLayers,
-      safePrompt: safeParts.safePrompt,
+      ...safeParts,
       untrustedSuffix,
       fullPrompt: buildChatFullPrompt({
         safePrompt: safeParts.safePrompt,
@@ -1681,8 +1681,23 @@ export const buildChatSystemPromptParts = async ({
       skillMetadata: promptSkillMetadata,
       activeSkillContext,
       decisionPassageNumbers: decisionSection.passageNumbers,
+      scopedMatterIds: scopedMatterIdsOf({ contextMatterIds, workspaceId }),
     });
   });
+
+/** The matters a turn is about: the chat's own, then the pinned ones. */
+export const scopedMatterIdsOf = ({
+  contextMatterIds,
+  workspaceId,
+}: {
+  contextMatterIds: readonly SafeId<"workspace">[];
+  workspaceId: SafeId<"workspace"> | null;
+}): readonly SafeId<"workspace">[] => [
+  ...new Set([
+    ...(workspaceId === null ? [] : [workspaceId]),
+    ...contextMatterIds,
+  ]),
+];
 
 /**
  * Append a "matter context" instruction block based on what the
@@ -1738,15 +1753,10 @@ export const buildContextMatterScopeSection = ({
     return "";
   }
 
-  // Effective set: for workspace chats we include the chat's own
-  // matter alongside any extras the user pinned, deduplicated and
-  // stable-ordered.
-  const effective =
-    scope === "workspace"
-      ? Array.from(
-          new Set<SafeId<"workspace">>([workspaceId, ...contextMatterIds]),
-        )
-      : contextMatterIds;
+  const effective = scopedMatterIdsOf({
+    contextMatterIds,
+    workspaceId: scope === "workspace" ? workspaceId : null,
+  });
 
   if (scope === "global" && !hasReachableMatter) {
     return promptTarget.type === "local_run"

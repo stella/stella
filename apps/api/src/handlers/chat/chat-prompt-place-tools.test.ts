@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_EDIT_APPLY_MODE } from "@stll/api-contract";
@@ -17,6 +18,7 @@ import {
   buildContextMatterScopeSection,
   buildGlobalPromptParts,
   buildWorkspacePromptParts,
+  scopedMatterIdsOf,
 } from "@/api/handlers/chat/chat-prompt";
 import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
@@ -28,6 +30,11 @@ import { chatToolNamesForSkills } from "@/api/handlers/chat/tools/skill-tool-ava
 import type { ChatSkillToolContext } from "@/api/handlers/chat/tools/skill-tool-availability";
 import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availability";
 import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  guardModelSystemPrompt,
+  matterIdsWithheldFrom,
+} from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -41,7 +48,7 @@ import {
 
 /**
  * No assembled prompt names a tool that the place it is written for does not
- * have: the full product of place, open document, edit mode, permission level
+ * have, or the id of a matter that place withholds: the full product of place, open document, edit mode, permission level
  * and matter scope, each checked against the tool set that place really
  * builds (`getChatTools`, or the stella MCP server's list for a run).
  */
@@ -135,6 +142,16 @@ const OPEN_CONTEXTS: Record<string, OpenContext> = {
     snapshot: undefined,
   },
 };
+
+/** A matter the member can open that no chat here is about. */
+const UNRELATED_MATTER_ID = toSafeId<"workspace">(
+  "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+);
+const ACCESSIBLE_MATTER_IDS = [
+  TOOL_CONTEXT_WORKSPACE_ID,
+  OTHER_MATTER_ID,
+  UNRELATED_MATTER_ID,
+];
 
 /** The chat's own matter, or none, and the matters pinned beside it. */
 const MATTER_SCOPES = {
@@ -316,10 +333,43 @@ const assemblePrompt = ({
             workspaceId: scope.workspace,
           }),
         ];
-  return [...sections, openFileSection(open, promptTarget, refRegistry)].join(
-    "\n\n",
-  );
+  // A file is open only beside a chat of its matter.
+  if (open.type !== "file" || scope.workspace !== null) {
+    sections.push(openFileSection(open, promptTarget, refRegistry));
+  }
+  return sections.join("\n\n");
 };
+
+/** The ids the place that answers a chat of `scope` withholds. */
+const withheldMatterIds = (place: ChatPromptTarget["type"]) => {
+  const byScope = new Map(
+    Object.values(MATTER_SCOPES).map((scope) => [
+      scope,
+      matterIdsWithheldFrom(
+        place === "cloud"
+          ? { type: "cloud" }
+          : {
+              type: "local_run",
+              scopedMatterIds: scopedMatterIdsOf({
+                contextMatterIds: scope.pinned,
+                workspaceId: scope.workspace,
+              }),
+            },
+        ACCESSIBLE_MATTER_IDS,
+      ),
+    ]),
+  );
+  return (scope: MatterScope) =>
+    byScope.get(scope) ?? panic("A matter scope outside the table");
+};
+const WITHHELD_IN_CLOUD = withheldMatterIds("cloud");
+const WITHHELD_ON_COMPUTER = withheldMatterIds("local_run");
+
+/** The prompt as `streamChat` sends it: a withheld id in it panics. */
+const guarded = (
+  prompt: string,
+  workspaceIds: readonly SafeId<"workspace">[],
+): string => guardModelSystemPrompt({ system: prompt, workspaceIds });
 
 const cloudContext = (
   overrides: Partial<ChatSkillToolContext>,
@@ -473,12 +523,15 @@ describe("a prompt names only the tools of its place", () => {
             for (const skills of ["none", "one"] as const) {
               const offered = cloudOffered(context, skills);
               for (const [scopeName, scope] of Object.entries(MATTER_SCOPES)) {
-                const prompt = assemblePrompt({
-                  open: opened,
-                  promptTarget: { type: "cloud", tools },
-                  scope,
-                  skills,
-                });
+                const prompt = guarded(
+                  assemblePrompt({
+                    open: opened,
+                    promptTarget: { type: "cloud", tools },
+                    scope,
+                    skills,
+                  }),
+                  WITHHELD_IN_CLOUD(scope),
+                );
                 expect({
                   editMode,
                   role,
@@ -511,19 +564,22 @@ describe("a prompt names only the tools of its place", () => {
               scope,
               scopeName,
             } of runPlaces()) {
-              const prompt = assemblePrompt({
-                open,
-                promptTarget: {
-                  type: "local_run",
-                  openFile,
-                  skillTools: [],
-                  stellaTools,
-                  stellaWrites,
-                  webSearch,
-                },
-                scope,
-                skills: "one",
-              });
+              const prompt = guarded(
+                assemblePrompt({
+                  open,
+                  promptTarget: {
+                    type: "local_run",
+                    openFile,
+                    skillTools: [],
+                    stellaTools,
+                    stellaWrites,
+                    webSearch,
+                  },
+                  scope,
+                  skills: "one",
+                }),
+                WITHHELD_ON_COMPUTER(scope),
+              );
               expect({
                 fileName,
                 scopeName,
@@ -538,6 +594,29 @@ describe("a prompt names only the tools of its place", () => {
       }
     });
   }
+
+  test("a matter outside the turn's scope is withheld everywhere, and one in it from the cloud", () => {
+    for (const [scopeName, scope] of Object.entries(MATTER_SCOPES)) {
+      const inScope = scopedMatterIdsOf({
+        contextMatterIds: scope.pinned,
+        workspaceId: scope.workspace,
+      });
+      for (const id of ACCESSIBLE_MATTER_IDS) {
+        const named = `The matter with id ${id}.`;
+        expect(() => guarded(named, WITHHELD_IN_CLOUD(scope))).toThrow(
+          "Model-bound system-prompt embeds a tenant workspace id",
+        );
+        const onComputer = Result.try(() =>
+          guarded(named, WITHHELD_ON_COMPUTER(scope)),
+        );
+        expect({ scopeName, id, passes: Result.isOk(onComputer) }).toEqual({
+          scopeName,
+          id,
+          passes: inScope.includes(id),
+        });
+      }
+    }
+  });
 
   test("an open Word file reaches the edit tools chat has, and only there", () => {
     const { bind, editApplyMode } = EDIT_MODES["suggests changes"];
