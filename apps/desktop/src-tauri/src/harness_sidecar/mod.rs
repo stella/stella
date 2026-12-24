@@ -120,6 +120,13 @@ const EXIT_GRACE: Duration = Duration::from_secs(2);
 /// 5 seconds later, SIGKILL (`packages/agent-engine/src/harness/process-tree.ts`).
 /// On Windows the end of the holder's job is waited for this long at most.
 pub(crate) const ORPHAN_GRACE: Duration = Duration::from_secs(7);
+/// How long [`HarnessSidecar::shutdown`] takes when a holder does not answer:
+/// the wait for its answer and for its exit, then the end of its process with
+/// what it leaves behind, and a last look whether it is gone.
+pub(crate) const FORCED_SHUTDOWN: Duration = SHUTDOWN_GRACE
+  .saturating_add(EXIT_GRACE)
+  .saturating_add(ORPHAN_GRACE)
+  .saturating_add(EXIT_GRACE);
 /// Connection attempts after a drop before a holder that answers but does
 /// not let the desktop in counts as gone.
 const RECONNECT_ATTEMPTS: u32 = 5;
@@ -772,7 +779,9 @@ impl HarnessSidecar {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use = "a holder that did not end may still run an agent"]
 pub(crate) enum Shutdown {
-  /// No holder is left, and nothing one started.
+  /// No holder is left. One that exited had ended what it started. Where its
+  /// process had to be ended, its job is gone with it on Windows; on Unix the
+  /// watchers of its agents had the time to end them, which nobody checks.
   Ended,
   /// A holder is still there, or nobody could say.
   Unconfirmed,

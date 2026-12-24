@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 
 use super::lifecycle::Phase;
 use super::lifecycle_tests::{Owned, SETTLES_WITHIN, SLOW, go_by, on};
-use super::quit::{Member, may_quit};
+use super::quit::{Member, QUIT_LIMIT, may_quit};
 use crate::feature_gate::AgentAccess;
 use crate::harness_sidecar::Shutdown;
 
@@ -141,6 +141,23 @@ async fn an_agent_that_cannot_be_ended_never_keeps_the_app_from_quitting() {
       // The app stays, so its decision counts again.
       owned.agrees_with(&on("a"), "stayed");
     }
+  }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quit_is_answered_although_the_ending_never_returns() {
+  let owned = settled(&on("a"), &[(Duration::MAX, Shutdown::Ended)]).await;
+  for (quits_anyway, asked) in [
+    (false, vec![Asked::StopsAgents(1), Asked::QuitsAnyway]),
+    // The app stayed; the next quit meets the same ending and is answered too.
+    (true, vec![Asked::QuitsAnyway]),
+  ] {
+    let member = Answers::new(true, quits_anyway);
+    let answered =
+      tokio::time::timeout(QUIT_LIMIT * 2, may_quit(&owned.agents, 1, &member));
+    assert_eq!(answered.await, Ok(quits_anyway));
+    assert_eq!(member.asked(), asked);
+    assert_eq!(owned.agents.phase(), Phase::Ending);
   }
 }
 

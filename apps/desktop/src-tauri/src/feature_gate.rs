@@ -85,8 +85,8 @@ pub enum AccountDecision {
     namespace: String,
     expires_at: DateTime<Utc>,
   },
-  /// The server answered for this account. A feature it did not enable,
-  /// including every feature after an explicit refusal, is not available.
+  /// The server answered for this account. A feature it did not enable is
+  /// not available.
   Answered {
     namespace: String,
     expires_at: DateTime<Utc>,

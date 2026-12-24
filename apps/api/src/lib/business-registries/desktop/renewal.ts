@@ -19,6 +19,7 @@ import {
   parseDesktopRegistryMetadata,
 } from "@/api/lib/business-registries/desktop/config";
 import type { ConsumedDesktopDeviceProof } from "@/api/lib/business-registries/desktop/proof-store";
+import { DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE } from "@/api/lib/business-registries/desktop/request-contract";
 import { desktopRegistryKeyOrganizationScope } from "@/api/lib/business-registries/desktop/scope";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
@@ -32,8 +33,8 @@ const isDesktopSuccessorKey = (key: string) =>
 
 const rejected = () =>
   new HandlerError({
-    status: 401,
-    message: "Reconnect desktop to your account",
+    status: DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE.status,
+    message: DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE.body.message,
   });
 
 const tooSoon = () =>

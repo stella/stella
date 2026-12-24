@@ -102,6 +102,15 @@ pub(crate) async fn renewal_request(
   request_path(auth, "renew", body).await
 }
 
+/// Whether an account endpoint's 401 refuses the credential itself, read from
+/// the server's own words. A refused device proof carries a code, and anything
+/// on the way can answer 401 too.
+pub(crate) fn refuses_credential(answer: &serde_json::Value) -> bool {
+  let said = |field: &str| answer.get(field).and_then(serde_json::Value::as_str);
+  said("code").is_none()
+    && said("message") == Some(crate::account::credential_refused_message().as_str())
+}
+
 async fn request_path(
   auth: RegistryRequestAuth<'_>,
   path: &str,
@@ -145,6 +154,10 @@ async fn request_path(
   let value: serde_json::Value = serde_json::from_slice(&bytes)
     .map_err(json_cause_logged("Registry response is invalid"))?;
   if unauthorized {
+    // Only the account endpoints' credential refusal ends the saved link.
+    if refuses_credential(&value) {
+      return Err(not_connected());
+    }
     return match value.get("code").and_then(serde_json::Value::as_str) {
       Some(
         "desktop_proof_expired"
@@ -152,13 +165,6 @@ async fn request_path(
         | "desktop_proof_replayed"
         | "desktop_device_mismatch",
       ) => Err("Desktop account proof was refused".into()),
-      // Only the account endpoints' credential refusal ends the saved link.
-      None
-        if value.get("message").and_then(serde_json::Value::as_str)
-          == Some("Reconnect desktop to your account") =>
-      {
-        Err(not_connected())
-      }
       _ => Err("Registry authorization failed".into()),
     };
   }

@@ -2,10 +2,11 @@
 //!
 //! A member who quits is asked: their agents end with the app, or the app
 //! stays. Agents that were turned off and still end are waited for without a
-//! question. When the system logs out, restarts or shuts down, nothing is
-//! asked: the agents are told to end, and the app goes in the time the system
-//! gives it. An update that relaunches the app, and a crash, ask nothing here
-//! and keep every run.
+//! question. Either way the wait has a limit, after which the member decides
+//! whether the app goes without them. An exit nobody was asked about, as when
+//! macOS logs out, restarts or shuts down, asks nothing: the agents are told to
+//! end and the app goes a moment later. An update that relaunches the app, and
+//! a crash, ask nothing here and keep every run.
 
 use std::time::Duration;
 
@@ -16,12 +17,17 @@ use tokio::sync::oneshot;
 
 use super::DesktopRunnerControl;
 use super::lifecycle::{Agents, Phase};
-use crate::harness_sidecar::Shutdown;
+use crate::harness_sidecar::{FORCED_SHUTDOWN, Shutdown};
 use crate::i18n::t;
 
-/// How long the end of the session waits for the agents. Windows ends a
-/// program that did not answer within 5 seconds, and the rest of the exit
-/// needs some of them.
+/// How long a quit waits for the agents: past the end of a holder's process,
+/// the last step for one that does not answer, and a margin to tell the API how
+/// each run ended. So the member is asked to quit without them only once every
+/// step was tried, or when the ending hangs.
+pub(super) const QUIT_LIMIT: Duration =
+  FORCED_SHUTDOWN.saturating_add(Duration::from_secs(5));
+/// How long an exit nobody was asked about waits for the agents. A log-out
+/// waits for the app meanwhile.
 const SESSION_END_LIMIT: Duration = Duration::from_secs(3);
 
 const STILL_WORKING: &str = "agentsEnding.stillWorking";
@@ -57,9 +63,9 @@ pub(super) async fn may_quit(
       if !member.stops_agents(at_work).await {
         return false;
       }
-      agents.end_to_quit().await
+      agents.end_to_quit(QUIT_LIMIT).await
     }
-    Phase::Ending => agents.end_to_quit().await,
+    Phase::Ending => agents.end_to_quit(QUIT_LIMIT).await,
     Phase::NotEnded => Shutdown::Unconfirmed,
   };
   if shutdown == Shutdown::Ended || member.quits_anyway().await {
@@ -75,8 +81,8 @@ pub(crate) async fn member_quits(app: &AppHandle) -> bool {
   may_quit(&control.agents, control.journal.at_work(), &Dialogs(app)).await
 }
 
-/// The system ends the session, or the app ends some way nobody was asked
-/// about: tell the agents to end and wait a moment. What takes longer is
+/// The app ends in a way nobody was asked about, as when macOS ends the
+/// session: tell the agents to end and wait a moment. What takes longer is
 /// ended by their holder, for as long as the system lets it run.
 pub(crate) fn session_ends(app: &AppHandle) {
   let control = app.state::<DesktopRunnerControl>();
@@ -84,11 +90,9 @@ pub(crate) fn session_ends(app: &AppHandle) {
   if control.journal.at_work() == 0 && agents.phase() != Phase::Ending {
     return;
   }
-  let ended = tauri::async_runtime::block_on(async {
-    tokio::time::timeout(SESSION_END_LIMIT, agents.end_to_quit()).await
-  });
-  if !matches!(ended, Ok(Shutdown::Ended)) {
-    tracing::warn!("the session ended before every agent did");
+  let ended = tauri::async_runtime::block_on(agents.end_to_quit(SESSION_END_LIMIT));
+  if ended != Shutdown::Ended {
+    tracing::warn!("the app exited before every agent ended");
   }
 }
 

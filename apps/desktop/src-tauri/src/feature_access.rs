@@ -4,17 +4,19 @@
 //! per-feature decisions; this module never reads or sends feature data. The
 //! decision is refreshed at startup, on every account link or unlink, right
 //! after the computer wakes, and every 2 minutes. Anything but an explicit
-//! `enabled` (no account, a refusal, an unknown status) turns a feature off,
-//! and the gate records why: a refused credential (401) or a refused renewal
-//! of the saved link asks the member to reconnect, any other refusal means
-//! the feature is not available. With them comes whether the member's role may
-//! use AI, which holds for AI this computer runs itself too.
+//! `enabled` (no account, a refused credential, an unknown status) turns a
+//! feature off, and the gate records why: a refused credential or a refused
+//! renewal of the saved link asks the member to reconnect, a feature the
+//! server lists without enabling it is not available. With them comes whether
+//! the member's role may use AI, which holds for AI this computer runs itself
+//! too.
 //!
-//! A read that could not happen (the network is down after a wake, the
-//! server failed or answered something unreadable, the Keychain did not
-//! answer in time) decides nothing: the last decision stands, bounded by the
-//! credential's expiry, and the read is retried within seconds rather than at
-//! the next 2 minute tick.
+//! Only what the server itself said decides, since a decision also ends the
+//! agents at work here. A read that brought no such answer (the network is
+//! down after a wake, the server failed, a proxy or a load balancer answered
+//! in its place, the Keychain did not answer in time) decides nothing: the
+//! last decision stands, bounded by the credential's expiry, and the read is
+//! retried within seconds rather than at the next 2 minute tick.
 
 use serde::Deserialize;
 use std::{
@@ -94,34 +96,37 @@ fn answer(body: &[u8]) -> Result<Answer, String> {
 /// Why a read produced no list of features from the server.
 #[derive(Debug, PartialEq, Eq)]
 enum FetchFailure {
-  /// The request never got an answer, the server failed, or its answer
-  /// could not be read: nothing is known, so the last decision stands and
-  /// the read is retried soon.
-  Unreached(String),
+  /// Nothing the server said about the account was read: no answer came, the
+  /// server failed, or something else on the way answered. The last decision
+  /// stands and the read is retried soon.
+  Unanswered(String),
   /// The request could not be signed because this computer's device proof
   /// is gone: the member has to link again.
   DeviceProofLost,
   /// The server refused the desktop credential: the member has to link
   /// again.
-  CredentialRefused(String),
-  /// The server accepted the credential and refused this account the
-  /// gated features.
-  Denied(String),
+  CredentialRefused,
 }
 
-/// A server failure, a rate limit or a redirect says nothing about the
-/// account; a 401 is about the credential; any other refusal is about the
-/// account's features.
-fn failure_for_status(status: reqwest::StatusCode) -> FetchFailure {
-  let message = format!("feature access request was refused: {status}");
-  if status == reqwest::StatusCode::UNAUTHORIZED {
-    FetchFailure::CredentialRefused(message)
-  } else if status.is_client_error() && status != reqwest::StatusCode::TOO_MANY_REQUESTS
-  {
-    FetchFailure::Denied(message)
-  } else {
-    FetchFailure::Unreached(message)
+/// What an answer says about the account. A proxy or a load balancer can send
+/// any status, so a refusal counts only in the server's own words. It refuses
+/// an account here for its credential only: every role may make this read.
+fn read_answer(
+  status: reqwest::StatusCode,
+  body: &[u8],
+) -> Result<Answer, FetchFailure> {
+  if status.is_success() {
+    return answer(body).map_err(FetchFailure::Unanswered);
   }
+  if status == reqwest::StatusCode::UNAUTHORIZED
+    && serde_json::from_slice(body)
+      .is_ok_and(|said: serde_json::Value| crate::registry::refuses_credential(&said))
+  {
+    return Err(FetchFailure::CredentialRefused);
+  }
+  Err(FetchFailure::Unanswered(format!(
+    "feature access request was answered {status}"
+  )))
 }
 
 /// How long to wait before retrying a read that could not happen.
@@ -156,36 +161,33 @@ fn signed_request(
 
 async fn fetch(request: &AccountRequest) -> Result<Answer, FetchFailure> {
   let mut response =
-    signed_request(client().map_err(FetchFailure::Unreached)?, request)
+    signed_request(client().map_err(FetchFailure::Unanswered)?, request)
       .map_err(|error| {
         if error == crate::device_proof::RECONNECT {
           FetchFailure::DeviceProofLost
         } else {
-          FetchFailure::Unreached(error)
+          FetchFailure::Unanswered(error)
         }
       })?
       .send()
       .await
       .map_err(request_cause_logged("feature access request failed"))
-      .map_err(FetchFailure::Unreached)?;
-  if !response.status().is_success() {
-    return Err(failure_for_status(response.status()));
-  }
+      .map_err(FetchFailure::Unanswered)?;
   let mut body = Vec::new();
   while let Some(chunk) = response
     .chunk()
     .await
     .map_err(request_cause_logged("feature access response failed"))
-    .map_err(FetchFailure::Unreached)?
+    .map_err(FetchFailure::Unanswered)?
   {
     if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
-      return Err(FetchFailure::Unreached(
+      return Err(FetchFailure::Unanswered(
         "feature access response is too large".to_string(),
       ));
     }
     body.extend_from_slice(&chunk);
   }
-  answer(&body).map_err(FetchFailure::Unreached)
+  read_answer(response.status(), &body)
 }
 
 /// What one read tells about the account's features.
@@ -199,46 +201,54 @@ enum Outcome {
   },
 }
 
-/// The decision a failed read leaves, and what it says about the saved link.
-fn decision_for_failure(
-  failure: FetchFailure,
+/// What a read of the account's features decides, and what it says about the
+/// saved link.
+fn outcome(
+  read: Result<Answer, FetchFailure>,
   namespace: String,
   expires_at: chrono::DateTime<chrono::Utc>,
-) -> Option<(AccountDecision, LinkObservation)> {
-  match failure {
-    FetchFailure::Unreached(error) => {
-      tracing::warn!(error = %error, "feature access deferred: the server was not reached");
-      None
+) -> (Outcome, Option<LinkObservation>) {
+  match read {
+    Ok(Answer { enabled, ai_use }) => (
+      Outcome::Decided(AccountDecision::Answered {
+        namespace,
+        expires_at,
+        enabled,
+        ai_use,
+      }),
+      Some(LinkObservation::ServerAccepted),
+    ),
+    Err(FetchFailure::Unanswered(error)) => {
+      tracing::warn!(error = %error, "feature access deferred: the server did not answer");
+      (
+        Outcome::Unknown {
+          unconfirmed: Some(AccountDecision::Unconfirmed {
+            namespace,
+            expires_at,
+          }),
+        },
+        None,
+      )
     }
-    FetchFailure::DeviceProofLost => {
+    Err(FetchFailure::DeviceProofLost) => {
       tracing::warn!("feature access skipped: account needs reconnecting");
-      Some((
-        AccountDecision::ReconnectNeeded {
+      (
+        Outcome::Decided(AccountDecision::ReconnectNeeded {
           namespace: Some(namespace),
-        },
-        LinkObservation::DeviceProofLost,
-      ))
+        }),
+        Some(LinkObservation::DeviceProofLost),
+      )
     }
-    FetchFailure::CredentialRefused(error) => {
-      tracing::warn!(error = %error, "feature access refused the credential; account needs reconnecting");
-      Some((
-        AccountDecision::ReconnectNeeded {
+    Err(FetchFailure::CredentialRefused) => {
+      tracing::warn!(
+        "feature access refused the credential; account needs reconnecting"
+      );
+      (
+        Outcome::Decided(AccountDecision::ReconnectNeeded {
           namespace: Some(namespace),
-        },
-        LinkObservation::ServerRefused,
-      ))
-    }
-    FetchFailure::Denied(error) => {
-      tracing::warn!(error = %error, "feature access was denied; gated features stay off");
-      Some((
-        AccountDecision::Answered {
-          namespace,
-          expires_at,
-          enabled: HashSet::new(),
-          ai_use: AiUse::Unknown,
-        },
-        LinkObservation::ServerAccepted,
-      ))
+        }),
+        Some(LinkObservation::ServerRefused),
+      )
     }
   }
 }
@@ -295,32 +305,11 @@ async fn current_decision(app: &AppHandle) -> Outcome {
   };
   let fetched = fetch(&request).await;
   drop(request);
-  let (decision, observation) = match fetched {
-    Ok(Answer { enabled, ai_use }) => (
-      AccountDecision::Answered {
-        namespace,
-        expires_at,
-        enabled,
-        ai_use,
-      },
-      LinkObservation::ServerAccepted,
-    ),
-    Err(failure) => {
-      match decision_for_failure(failure, namespace.clone(), expires_at) {
-        Some(decided) => decided,
-        None => {
-          return Outcome::Unknown {
-            unconfirmed: Some(AccountDecision::Unconfirmed {
-              namespace,
-              expires_at,
-            }),
-          };
-        }
-      }
-    }
-  };
-  account::observe_link(app, observation);
-  Outcome::Decided(decision)
+  let (read, observation) = outcome(fetched, namespace, expires_at);
+  if let Some(observation) = observation {
+    account::observe_link(app, observation);
+  }
+  read
 }
 
 fn refresh_signal() -> &'static tokio::sync::Notify {
@@ -439,6 +428,7 @@ pub fn start(
 mod tests {
   use super::*;
   use crate::account::LinkedAccount;
+  use crate::feature_gate::AgentAccess;
 
   #[test]
   fn the_contract_lists_exactly_the_known_features() {
@@ -460,48 +450,99 @@ mod tests {
     assert_eq!(ids, known);
   }
 
-  #[test]
-  fn each_status_is_typed_as_unreached_a_refused_credential_or_a_denial() {
-    for status in [
-      reqwest::StatusCode::INTERNAL_SERVER_ERROR,
-      reqwest::StatusCode::BAD_GATEWAY,
-      reqwest::StatusCode::SERVICE_UNAVAILABLE,
-      reqwest::StatusCode::GATEWAY_TIMEOUT,
-      reqwest::StatusCode::TOO_MANY_REQUESTS,
-      reqwest::StatusCode::FOUND,
-      reqwest::StatusCode::TEMPORARY_REDIRECT,
-    ] {
-      assert!(
-        matches!(failure_for_status(status), FetchFailure::Unreached(_)),
-        "{status}"
-      );
+  const AGENTS_ON: &str = r#"{"features":{"local-agents":{"status":"enabled"}}}"#;
+  const AGENTS_OFF: &str = r#"{"features":{"local-agents":{"status":"hidden"}}}"#;
+  const REFUSAL: &str = r#"{"message":"Reconnect desktop to your account"}"#;
+
+  /// What the agents at work here may do after `answers`, read one after
+  /// another as the refresh loop reads them, and what the last one said about
+  /// the saved link.
+  fn agents_after(
+    answers: &[(reqwest::StatusCode, &str)],
+  ) -> (AgentAccess, Option<LinkObservation>) {
+    let gates = FeatureGates::default();
+    let expires_at = chrono::Utc::now() + chrono::Duration::hours(1);
+    let mut said = None;
+    for (status, body) in answers {
+      let read = read_answer(*status, body.as_bytes());
+      let (read, observation) = outcome(read, "account".into(), expires_at);
+      let (Outcome::Decided(decision)
+      | Outcome::Unknown {
+        unconfirmed: Some(decision),
+      }) = read
+      else {
+        panic!("the account was read");
+      };
+      gates
+        .install(gates.generation().unwrap(), decision)
+        .unwrap();
+      said = observation;
     }
-    assert!(matches!(
-      failure_for_status(reqwest::StatusCode::UNAUTHORIZED),
-      FetchFailure::CredentialRefused(_)
-    ));
-    for status in [
-      reqwest::StatusCode::BAD_REQUEST,
-      reqwest::StatusCode::FORBIDDEN,
-      reqwest::StatusCode::NOT_FOUND,
-      reqwest::StatusCode::GONE,
+    (gates.agent_access(), said)
+  }
+
+  #[test]
+  fn an_answer_that_is_not_the_servers_own_leaves_the_agents_at_work() {
+    let on = AgentAccess::On {
+      account: "account".into(),
+    };
+    let ok = reqwest::StatusCode::OK;
+    for status in (300..600).filter_map(|code| reqwest::StatusCode::from_u16(code).ok())
+    {
+      for body in [
+        "",
+        "<html>Blocked by your organization</html>",
+        "{}",
+        "[]",
+        r#"{"message":"Forbidden"}"#,
+        r#"{"message":"Unauthorized"}"#,
+        // About this one request, not about the account.
+        r#"{"code":"desktop_proof_expired","message":"Desktop account proof was refused"}"#,
+        AGENTS_OFF,
+      ] {
+        let case = format!("{status} {body}");
+        assert_eq!(
+          agents_after(&[(ok, AGENTS_ON), (status, body)]),
+          (on.clone(), None),
+          "{case}"
+        );
+        // Nothing starts on such an answer either.
+        assert_eq!(
+          agents_after(&[(status, body)]),
+          (AgentAccess::NotKnown, None),
+          "{case}"
+        );
+      }
+    }
+    // A page in place of the answer can come with a success status too.
+    assert_eq!(agents_after(&[(ok, AGENTS_ON), (ok, "<html>")]).0, on);
+  }
+
+  #[test]
+  fn the_servers_own_answer_ends_the_agents() {
+    let ok = reqwest::StatusCode::OK;
+    for (status, body, observation) in [
+      (ok, AGENTS_OFF, LinkObservation::ServerAccepted),
+      (ok, r#"{"features":{}}"#, LinkObservation::ServerAccepted),
+      (
+        reqwest::StatusCode::UNAUTHORIZED,
+        REFUSAL,
+        LinkObservation::ServerRefused,
+      ),
     ] {
-      assert!(
-        matches!(failure_for_status(status), FetchFailure::Denied(_)),
-        "{status}"
+      assert_eq!(
+        agents_after(&[(ok, AGENTS_ON), (status, body)]),
+        (AgentAccess::Off, Some(observation)),
+        "{status} {body}"
       );
     }
   }
 
   #[test]
-  fn a_refused_credential_asks_to_reconnect_and_a_denial_turns_features_off() {
-    let expires_at = chrono::Utc::now() + chrono::Duration::hours(1);
-    let decide =
-      |failure| decision_for_failure(failure, "namespace".into(), expires_at);
-    assert_eq!(decide(FetchFailure::Unreached("offline".into())), None);
+  fn a_lost_device_proof_and_a_refused_credential_ask_to_reconnect() {
     for (failure, observation) in [
       (
-        FetchFailure::CredentialRefused("401".into()),
+        FetchFailure::CredentialRefused,
         LinkObservation::ServerRefused,
       ),
       (
@@ -509,28 +550,14 @@ mod tests {
         LinkObservation::DeviceProofLost,
       ),
     ] {
-      assert_eq!(
-        decide(failure),
-        Some((
-          AccountDecision::ReconnectNeeded {
-            namespace: Some("namespace".into())
-          },
-          observation
-        ))
-      );
+      let (read, said) = outcome(Err(failure), "account".into(), chrono::Utc::now());
+      assert!(matches!(
+        read,
+        Outcome::Decided(AccountDecision::ReconnectNeeded { namespace: Some(account) })
+          if account == "account"
+      ));
+      assert_eq!(said, Some(observation));
     }
-    assert_eq!(
-      decide(FetchFailure::Denied("403".into())),
-      Some((
-        AccountDecision::Answered {
-          namespace: "namespace".into(),
-          expires_at,
-          enabled: HashSet::new(),
-          ai_use: AiUse::Unknown,
-        },
-        LinkObservation::ServerAccepted
-      ))
-    );
   }
 
   #[test]
@@ -631,7 +658,7 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn fetch_sends_the_signed_account_key_and_fails_closed_on_refusal() {
+  async fn fetch_sends_the_signed_account_key_and_reads_the_servers_refusal() {
     use axum::{Router, http::HeaderMap, http::StatusCode, routing::get};
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -651,16 +678,13 @@ mod tests {
             StatusCode::OK,
             r#"{"features":{"activity-timeline":{"status":"enabled"}},"aiUse":{"status":"withheld"}}"#,
           ),
-          Some("Bearer stella_dr_denied") if signed => {
+          Some("Bearer stella_dr_blocked") if signed => {
             (StatusCode::FORBIDDEN, "Not available")
           }
           Some("Bearer stella_dr_malformed") if signed => {
             (StatusCode::OK, "<html>portal</html>")
           }
-          _ => (
-            StatusCode::UNAUTHORIZED,
-            "Reconnect desktop to your account",
-          ),
+          _ => (StatusCode::UNAUTHORIZED, REFUSAL),
         }
       }),
     );
@@ -697,23 +721,21 @@ mod tests {
     );
     assert!(matches!(
       fetch(&AccountRequest::fixture(account("stella_dr_bad")).await).await,
-      Err(FetchFailure::CredentialRefused(_))
+      Err(FetchFailure::CredentialRefused)
     ));
-    assert!(matches!(
-      fetch(&AccountRequest::fixture(account("stella_dr_denied")).await).await,
-      Err(FetchFailure::Denied(_))
-    ));
-    // An unreadable answer is not a decision about the account.
-    assert!(matches!(
-      fetch(&AccountRequest::fixture(account("stella_dr_malformed")).await).await,
-      Err(FetchFailure::Unreached(_))
-    ));
+    // Only what the server itself says is a decision about the account.
+    for key in ["stella_dr_blocked", "stella_dr_malformed"] {
+      assert!(matches!(
+        fetch(&AccountRequest::fixture(account(key)).await).await,
+        Err(FetchFailure::Unanswered(_))
+      ));
+    }
     server.abort();
     let _stopped = server.await;
     // A server that is gone decides nothing.
     assert!(matches!(
       fetch(&AccountRequest::fixture(account("stella_dr_good")).await).await,
-      Err(FetchFailure::Unreached(_))
+      Err(FetchFailure::Unanswered(_))
     ));
   }
 }

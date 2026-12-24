@@ -20,6 +20,7 @@ use super::harness::{HarnessHost, HarnessReports};
 use super::journal::SharedJournal;
 use super::lifecycle::{self, Agents, Computer, Phase, StartedRunner};
 use super::lifecycle_tests::on;
+use super::quit::QUIT_LIMIT;
 use super::sidecar_host::{
   HarnessCredentials, HostSettings, InstallSettled, InstalledHarness, LinkedFolderLook,
   LinkedFolderLooks, LocalHarnesses, SidecarHarnessHost, held_for,
@@ -1888,7 +1889,7 @@ fn a_member_who_quits_with_an_agent_at_work_leaves_none_behind() {
         .await;
       connection.closed().await;
     };
-    let (ended, ()) = tokio::join!(app.agents.end_to_quit(), told);
+    let (ended, ()) = tokio::join!(app.agents.end_to_quit(QUIT_LIMIT), told);
     assert_eq!(ended, Shutdown::Ended);
     until("the holder exited", || !is_running(holder)).await;
     assert_eq!(held_for(&place.holders()), None);

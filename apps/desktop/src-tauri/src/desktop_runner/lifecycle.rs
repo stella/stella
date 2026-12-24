@@ -10,8 +10,9 @@
 //! that starts for the same account takes it over; one that starts with the
 //! agents off, or for another account, ends it.
 //!
-//! A quit the member agreed to, and the end of the session, end everything the
-//! same way ([`Agents::end_to_quit`]), whatever the decision says.
+//! A quit the member agreed to, and an exit nobody was asked about, end
+//! everything the same way ([`Agents::end_to_quit`]), whatever the decision
+//! says.
 
 use std::time::Duration;
 
@@ -87,22 +88,28 @@ impl Agents {
       .send_modify(|orders| orders.decisions = orders.decisions.wrapping_add(1));
   }
 
-  /// End everything at work, once this ending or one under way is over.
+  /// End everything at work and wait until this ending, or one under way, is
+  /// over, for `limit` at most: one that takes longer goes on unconfirmed.
   /// Nothing starts afterwards until [`Self::stay`].
-  pub(super) async fn end_to_quit(&self) -> Shutdown {
+  pub(super) async fn end_to_quit(&self, limit: Duration) -> Shutdown {
     let mut phases = self.phase.subscribe();
     self.orders.send_modify(|orders| orders.quitting = true);
-    loop {
-      let phase = *phases.borrow_and_update();
-      match phase {
-        Phase::Off => return Shutdown::Ended,
-        Phase::NotEnded => return Shutdown::Unconfirmed,
-        Phase::Serving | Phase::Ending => {}
+    let over = async {
+      loop {
+        let phase = *phases.borrow_and_update();
+        match phase {
+          Phase::Off => return Shutdown::Ended,
+          Phase::NotEnded => return Shutdown::Unconfirmed,
+          Phase::Serving | Phase::Ending => {}
+        }
+        if phases.changed().await.is_err() {
+          return Shutdown::Unconfirmed;
+        }
       }
-      if phases.changed().await.is_err() {
-        return Shutdown::Unconfirmed;
-      }
-    }
+    };
+    tokio::time::timeout(limit, over)
+      .await
+      .unwrap_or(Shutdown::Unconfirmed)
   }
 
   /// The app does not quit after all: the decision counts again.

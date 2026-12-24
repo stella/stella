@@ -10,9 +10,9 @@
 //! answers. On Windows an update's install ends the process itself; it takes
 //! the updater's relaunch clearance, which carries an `ExitClearance`.
 //!
-//! When the system ends the session there is nobody to ask and little time:
-//! the app goes straight to `RunEvent::Exit`, where `exiting` tells the agents
-//! to end.
+//! When macOS ends the session there is nobody to ask and little time: the
+//! app goes straight to `RunEvent::Exit`, where `exiting` tells the agents to
+//! end.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -116,7 +116,7 @@ pub(crate) fn exit_requested(app: &AppHandle, code: Option<i32>) -> bool {
 }
 
 /// `RunEvent::Exit`, the last moment the app has. An exit `ready` did not
-/// clear is the end of the session.
+/// clear is one nobody was asked about, as when macOS ends the session.
 pub(crate) fn exiting(app: &AppHandle) {
   if !CLEARED.load(Ordering::SeqCst) {
     agents::session_ends(app);
