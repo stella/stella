@@ -14,6 +14,7 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
   createStatementLog,
+  disturbance,
   EARLIER_ENTRIES,
   measurePagesOfUnknownMatter,
   mintEarlierOrganizations,
@@ -265,6 +266,12 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           async ({ openClient }) => {
             const { statements, logger } = createStatementLog();
             const { db } = openClient({ max: 1, logger });
+            const elsewhere = openClient({ max: 1 }).db;
+            disturbance.run = async () => {
+              await elsewhere.execute(
+                sql`ALTER TABLE ${auditLogs} SET (autovacuum_analyze_threshold = 50)`,
+              );
+            };
             const matter = await seedTimeEntryReportScaling(db, 1);
             const other = await seedTimeEntryReportScaling(db, 1);
             const earlierOrganizationIds = mintEarlierOrganizations(earlier);
