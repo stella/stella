@@ -5,27 +5,55 @@
 
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
-import { searchProjectionRepairQueue } from "@/api/db/schema";
+import {
+  entities,
+  entityVersions,
+  fields,
+  searchProjectionRepairQueue,
+} from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
 import { createContactHandler } from "@/api/handlers/contacts/create";
 import { createEntitiesHandler } from "@/api/handlers/entities/create";
+import { createDuplicateEntity } from "@/api/handlers/entities/duplicate";
+import type { DuplicateEntityDependencies } from "@/api/handlers/entities/duplicate";
 import { createWorkspaceContactHandler } from "@/api/handlers/workspaces/contacts/create";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  FILE_DERIVATIVE_KIND,
+  FILE_DERIVATIVE_REQUEUE_OUTCOME,
+} from "@/api/lib/file-derivative-queue";
+import type { requeueFileDerivative } from "@/api/lib/file-derivative-queue";
+import {
+  lockCopyPublicationIntentsInTransaction,
+  retirePublishedCopyIntentsInTransaction,
+} from "@/api/lib/files/copy-organization-files";
+import { allocateFileObject } from "@/api/lib/files/file-object-ids";
+import { createFileKey } from "@/api/lib/files/utils";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import {
+  createRepairFileDerivativesTask,
+  REPAIR_FILE_DERIVATIVES_TASK,
+} from "@/api/lib/scheduler/tasks/file-derivative-repair";
 import {
   REPAIR_SEARCH_PROJECTIONS_TASK,
   repairSearchProjections,
 } from "@/api/lib/scheduler/tasks/search-projection-repair";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
+import { requestNativeExtractionRuns } from "@/api/lib/search/process-extraction";
+import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { matterActor } from "@/api/tests/helpers/rls-matter-actor";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -144,4 +172,119 @@ test("search finds a new document, contact and party after their flush was lost"
 
   expect(await found()).toEqual(sources);
   expect(await owed()).toEqual([]);
+});
+
+/** Stores a document, duplicates it and loses all work the copy starts. */
+const duplicateDocument = async (mimeType: string) => {
+  const fake = startFakeS3();
+  try {
+    const entityId = createSafeId<"entity">();
+    const entityVersionId = createSafeId<"entityVersion">();
+    const fileId = allocateFileObject();
+    await testDb.insert(entities).values({
+      id: entityId,
+      workspaceId: ids.wsA1,
+      kind: "document",
+      name: "Příloha č. 1",
+    });
+    await testDb
+      .insert(entityVersions)
+      .values({ id: entityVersionId, workspaceId: ids.wsA1, entityId });
+    await testDb
+      .update(entities)
+      .set({ currentVersionId: entityVersionId })
+      .where(eq(entities.id, entityId));
+    await testDb.insert(fields).values({
+      id: createSafeId<"field">(),
+      workspaceId: ids.wsA1,
+      propertyId: ids.filePropertyA1,
+      entityVersionId,
+      content: {
+        version: 1,
+        type: "file",
+        id: fileId,
+        fileName: "priloha-1",
+        mimeType,
+        sizeBytes: 12,
+        encrypted: false,
+        sha256Hex: "a".repeat(64),
+        pdfFileId: null,
+      },
+    });
+    fake.put(
+      envBase.S3_BUCKET,
+      createFileKey({
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        fileId,
+        mimeType,
+      }),
+      new TextEncoder().encode("stored bytes"),
+      mimeType,
+    );
+    const duplicate = createDuplicateEntity({
+      enqueueDocumentProcessingRun: async () => undefined,
+      enqueueEntitySearchRepairs,
+      fileUsageDb:
+        asTestRaw<NonNullable<DuplicateEntityDependencies["fileUsageDb"]>>(
+          testDb,
+        ),
+      flushEntitySearchRepairs: async () =>
+        await Promise.resolve({ failed: 0, repaired: 0 }),
+      lockCopyPublicationIntentsInTransaction,
+      requestNativeExtractionRuns,
+      retirePublishedCopyIntentsInTransaction,
+    });
+    const response = await withLostCommitEffects(
+      async () =>
+        await duplicate.handler(
+          createTestHandlerContext<Parameters<typeof duplicate.handler>[0]>({
+            ...matterActor({ testDb, ids }).context({
+              method: "POST",
+              route: "/v1/entities/:workspaceId/duplicate",
+            }),
+            params: { workspaceId: ids.wsA1 },
+            body: { entityId },
+          }),
+        ),
+    );
+    if (!("entityId" in response) || response.fieldId === null) {
+      return panic("The document was not duplicated", response);
+    }
+    return { entityId: response.entityId, fieldId: response.fieldId };
+  } finally {
+    fake.stop();
+  }
+};
+
+test("a copied image gets its PDF and thumbnail queued after both requests were lost", async () => {
+  const { entityId, fieldId } = await duplicateDocument("image/png");
+  const requeued: Parameters<typeof requeueFileDerivative>[0][] = [];
+  const repair = createRepairFileDerivativesTask({
+    requeue: async (file) => {
+      requeued.push(file);
+      return await Promise.resolve(FILE_DERIVATIVE_REQUEUE_OUTCOME.REQUEUED);
+    },
+  });
+
+  // The task leaves a new version to the queue's own attempts first.
+  await runTask(REPAIR_FILE_DERIVATIVES_TASK, repair);
+  expect(requeued).toEqual([]);
+  await testDb
+    .update(entityVersions)
+    .set({ createdAt: sql`now() - interval '1 hour'` })
+    .where(eq(entityVersions.entityId, entityId));
+  await runTask(REPAIR_FILE_DERIVATIVES_TASK, repair);
+
+  const file = {
+    entityId,
+    fieldId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    workspaceId: ids.wsA1,
+  };
+  expect(requeued).toEqual([
+    { ...file, kind: FILE_DERIVATIVE_KIND.PDF },
+    { ...file, kind: FILE_DERIVATIVE_KIND.THUMBNAIL },
+  ]);
 });

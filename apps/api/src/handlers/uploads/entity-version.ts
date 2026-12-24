@@ -28,6 +28,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
 } from "@/api/lib/file-derivative-queue";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import {
@@ -36,7 +37,6 @@ import {
 } from "@/api/lib/files/detect-file-encryption";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
@@ -166,25 +166,16 @@ const startVersionFollowUpWork = ({
       }),
     "entity-version.process-extraction",
   );
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueuePdfDerivativeOrMarkFailed(file).catch((error: unknown) => {
-          const context = { entityId, fieldId, mimeType };
-          captureError(error, handlerErrorContext(PDF_KEY, context));
-        }),
-      "entity-version.enqueue-pdf-derivative-or-mark-failed",
-    );
+  const fileContext = { entityId, fieldId, mimeType };
+  startFileDerivativeAfterCommit({
+    enqueue: enqueuePdfDerivativeOrMarkFailed,
+    file,
+    context: handlerErrorContext(PDF_KEY, fileContext),
   });
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueueImageThumbnailOrMarkFailed(file).catch((error: unknown) => {
-          const context = { entityId, fieldId, mimeType };
-          captureError(error, handlerErrorContext(THUMBNAIL_KEY, context));
-        }),
-      "entity-version.enqueue-image-thumbnail-or-mark-failed",
-    );
+  startFileDerivativeAfterCommit({
+    enqueue: enqueueImageThumbnailOrMarkFailed,
+    file,
+    context: handlerErrorContext(THUMBNAIL_KEY, fileContext),
   });
   detached(
     async () =>

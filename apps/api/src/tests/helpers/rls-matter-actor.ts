@@ -8,7 +8,10 @@ import { createAuditRecorder } from "@/api/lib/audit-log";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { getRlsFixture } from "@/api/tests/security/rls-fixture";
 
-type MatterFixture = Awaited<ReturnType<typeof getRlsFixture>>;
+type MatterFixture = Pick<
+  Awaited<ReturnType<typeof getRlsFixture>>,
+  "ids" | "testDb"
+>;
 
 type MatterRequest = {
   method: string;

@@ -35,6 +35,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
 } from "@/api/lib/file-derivative-queue";
 import { commitFileCopy } from "@/api/lib/files/commit-file-copy";
 import {
@@ -43,7 +44,6 @@ import {
   retirePublishedCopyIntentsInTransaction,
 } from "@/api/lib/files/copy-organization-files";
 import type { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
@@ -169,23 +169,15 @@ const findDuplicateReplay = async ({
 const startCopyDerivatives = (
   file: Parameters<typeof enqueuePdfDerivativeOrMarkFailed>[0],
 ) => {
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueuePdfDerivativeOrMarkFailed(file).catch(
-          createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.pdfDerivative),
-        ),
-      "entities-duplicate.enqueue-pdf-derivative-or-mark-failed",
-    );
+  startFileDerivativeAfterCommit({
+    enqueue: enqueuePdfDerivativeOrMarkFailed,
+    file,
+    context: DUPLICATE_CAPTURE_CONTEXT.pdfDerivative,
   });
-  afterCommit(() => {
-    detached(
-      async () =>
-        enqueueImageThumbnailOrMarkFailed(file).catch(
-          createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.imageThumbnail),
-        ),
-      "entities-duplicate.enqueue-image-thumbnail-or-mark-failed",
-    );
+  startFileDerivativeAfterCommit({
+    enqueue: enqueueImageThumbnailOrMarkFailed,
+    file,
+    context: DUPLICATE_CAPTURE_CONTEXT.imageThumbnail,
   });
 };
 

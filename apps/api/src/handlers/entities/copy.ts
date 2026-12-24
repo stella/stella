@@ -45,6 +45,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
+  startFileDerivativeAfterCommit,
 } from "@/api/lib/file-derivative-queue";
 import { commitFileCopy } from "@/api/lib/files/commit-file-copy";
 import {
@@ -875,49 +876,22 @@ const copyToWorkspaceHandler = async function* ({
     "entities-copy.handoff-committed-document-processing-runs",
   );
 
-  // Enqueue PDF derivative generation for copied file fields
   for (const fileField of txResult.fileFields) {
-    afterCommit(() => {
-      detached(
-        async () =>
-          dependencies
-            .enqueuePdfDerivativeOrMarkFailed({
-              entityId: fileField.entityId,
-              fieldId: fileField.fieldId,
-              mimeType: fileField.mimeType,
-              encrypted: fileField.encrypted,
-              organizationId,
-              userId,
-              workspaceId: targetWorkspaceId,
-            })
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("entityCopy.enqueuePdfDerivative"),
-              ),
-            ),
-        "entities-copy.enqueue-pdf-derivative-or-mark-failed",
-      );
+    const file = {
+      ...fileField,
+      organizationId,
+      userId,
+      workspaceId: targetWorkspaceId,
+    };
+    startFileDerivativeAfterCommit({
+      enqueue: dependencies.enqueuePdfDerivativeOrMarkFailed,
+      file,
+      context: handlerErrorContext("entityCopy.enqueuePdfDerivative"),
     });
-    afterCommit(() => {
-      detached(
-        async () =>
-          dependencies
-            .enqueueImageThumbnailOrMarkFailed({
-              entityId: fileField.entityId,
-              fieldId: fileField.fieldId,
-              mimeType: fileField.mimeType,
-              encrypted: fileField.encrypted,
-              organizationId,
-              userId,
-              workspaceId: targetWorkspaceId,
-            })
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("entityCopy.enqueueThumbnail"),
-              ),
-            ),
-        "entities-copy.enqueue-image-thumbnail-or-mark-failed",
-      );
+    startFileDerivativeAfterCommit({
+      enqueue: dependencies.enqueueImageThumbnailOrMarkFailed,
+      file,
+      context: handlerErrorContext("entityCopy.enqueueThumbnail"),
     });
   }
 

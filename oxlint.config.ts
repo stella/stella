@@ -5429,6 +5429,7 @@ const config = {
       // where the module that owns the repair starts it for the handlers.
       files: [
         "apps/api/src/handlers/**/*.ts",
+        "apps/api/src/lib/file-derivative-queue.ts",
         "apps/api/src/lib/search/projection-repair-flush.ts",
       ],
       excludeFiles: ["**/*.test.ts"],
