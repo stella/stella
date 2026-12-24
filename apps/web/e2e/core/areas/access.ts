@@ -8,6 +8,7 @@ const tags = {
   inviteAccept: "@core-invite-accept",
   permissionsTwoPeople: "@core-permissions-two-people",
   documentSearch: "@core-document-search",
+  roleLowered: "@core-role-lowered",
   memberRemoved: "@core-member-removed",
   signUp: "@core-sign-up",
   legalHold: "@core-legal-hold",
@@ -18,6 +19,12 @@ export const accessArea = {
   covers: {
     [tags.inviteAccept]: {
       screens: ["/auth/accept-invitation/$invitationId", "/auth/joined"],
+    },
+    [tags.roleLowered]: {
+      screens: [
+        "/settings/account/profile",
+        "/settings/organization/document-types",
+      ],
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces", "/chat"] },
@@ -49,6 +56,17 @@ export const accessArea = {
       "navigation",
       "delete-file",
       "tree",
+      "navigation",
+    ],
+    [tags.roleLowered]: [
+      "create-document-type",
+      "document-types",
+      "set-role",
+      "organization-members",
+      "set-role",
+      "organization-members",
+      "create-document-type",
+      "document-types",
       "navigation",
     ],
     [tags.memberRemoved]: [
@@ -104,6 +122,10 @@ export const accessArea = {
       pattern:
         /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members\/(?<memberUserId>[^/]+)$/u,
       domain: "matters",
+    },
+    "set-role": {
+      pattern: /^POST \/api\/auth\/organization\/update-member-role$/u,
+      domain: null,
     },
     "end-membership": {
       pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
