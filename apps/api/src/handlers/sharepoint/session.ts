@@ -7,7 +7,10 @@ import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { sharepointConnections } from "@/api/db/schema";
 import { assertSharepointConnectionEnabled } from "@/api/handlers/sharepoint/enablement";
-import type { SharepointGraphError } from "@/api/handlers/sharepoint/graph-client";
+import type {
+  GraphAccess,
+  SharepointGraphError,
+} from "@/api/handlers/sharepoint/graph-client";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
   acquireSharepointAccessToken,
@@ -17,7 +20,6 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import type { AccessToken } from "@/api/lib/secret-brands";
 
 type SharepointFileCapability = Extract<
   Microsoft365Capability,
@@ -34,7 +36,7 @@ type WithSharepointGraphOptions<T, E> = {
   signal?: AbortSignal | undefined;
   /** `E` covers the caller's own failures beside Graph's, such as storage. */
   call: (
-    accessToken: AccessToken,
+    graphAccess: GraphAccess,
   ) => Promise<Result<T, SharepointGraphError | E>>;
 };
 
@@ -111,18 +113,19 @@ export const withSharepointGraph = async <T, E = never>({
     // token crypto's user-scoping guard receives a typed owner id.
     const connection = { ...row, userId: brandPersistedUserId(row.userId) };
 
+    const permit = grantThirdPartyOutboundPermit();
     const { accessToken, accessTokenEncrypted } = yield* Result.await(
       acquireSharepointAccessToken({
         connection,
         safeDb,
         capability,
-        permit: grantThirdPartyOutboundPermit(),
+        permit,
         recordAuditEvent,
         signal,
       }),
     );
 
-    const result = await call(accessToken);
+    const result = await call({ accessToken, permit });
     if (
       Result.isError(result) &&
       HandlerError.is(result.error) &&

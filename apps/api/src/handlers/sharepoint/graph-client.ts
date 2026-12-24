@@ -22,7 +22,6 @@ import {
   type SharepointItemKind,
 } from "@stll/api-contract/sharepoint";
 import { classifyFailure } from "@stll/errors";
-import { fetchWithTimeout } from "@stll/fetch";
 import {
   BodyByteLimitError,
   readBodyJsonWithIdleDeadline,
@@ -30,7 +29,10 @@ import {
 } from "@stll/fetch/body-reader";
 
 import { SHAREPOINT_CURSOR_MAX_CHARS } from "@/api/handlers/sharepoint/browse-input";
-import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import {
+  safeOutboundFetchBytes,
+  safeOutboundFetchStreamWithHeadersTimeout,
+} from "@/api/lib/auth/authorized-outbound-fetch";
 import { graphResponseFailureReason } from "@/api/lib/auth/microsoft365/graph-response-failure";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -38,6 +40,13 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { Page } from "@/api/lib/pagination";
+import {
+  isOutboundResponseTooLarge,
+  isRedirectStatus,
+  OUTBOUND_URL_LENGTH,
+  type SafeOutboundFetchError,
+  type SafeOutboundStreamRedirectMode,
+} from "@/api/lib/safe-outbound-fetch";
 import type { AccessToken } from "@/api/lib/secret-brands";
 
 const GRAPH_FETCH_TIMEOUT_MS = 10_000;
@@ -63,6 +72,50 @@ const accountRefusedError = (): HandlerError<403> =>
     message: "SharePoint does not accept this Microsoft account",
     hint: "Ask your Microsoft 365 administrator to check this account's SharePoint access and policies.",
   });
+
+/**
+ * What one delegated Graph file call needs: the person's token, and the
+ * authority to send it. `withSharepointGraph` hands both to its caller.
+ */
+export type GraphAccess = {
+  accessToken: AccessToken;
+  permit: ThirdPartyOutboundPermit;
+};
+
+type MicrosoftRequest = {
+  permit: ThirdPartyOutboundPermit;
+  url: URL;
+  method: "GET" | "POST" | "PUT" | "DELETE";
+  headers: Record<string, string>;
+  body?: string | Uint8Array | undefined;
+  redirect: SafeOutboundStreamRedirectMode;
+  /** The most the caller reads of the answer. */
+  maxBytes: number;
+  signal?: AbortSignal | undefined;
+  timeout: { type: "headers"; ms: number };
+};
+
+const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
+
+/** One request through the outbound owner; an error when no answer came. */
+const sendMicrosoftRequest = async (
+  request: MicrosoftRequest,
+): Promise<Result<Response, SafeOutboundFetchError>> => {
+  const sent = await safeOutboundFetchStreamWithHeadersTimeout({
+    ...request,
+    // Signed links, next-page tokens and encoded file names run long.
+    urlLength: OUTBOUND_URL_LENGTH.long,
+  });
+  if (Result.isError(sent)) {
+    return sent;
+  }
+  const { body, headers, status } = sent.value;
+  if (NULL_BODY_STATUSES.has(status)) {
+    await Promise.allSettled([body.cancel()]);
+    return Result.ok(new Response(null, { headers, status }));
+  }
+  return Result.ok(new Response(body, { headers, status }));
+};
 
 const GRAPH_ERROR_BODY_MAX_BYTES = 16 * 1024;
 const GRAPH_ERROR_CODE_MAX_CHARS = 128;
@@ -390,7 +443,7 @@ export const replayQuery = (
 const CURSOR_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 type GraphJsonRequest = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   /** Path below the Graph base URL, segments already encoded. */
   path: string;
   query: URLSearchParams;
@@ -414,40 +467,44 @@ const readGraphJson = async (
   });
 
 type GraphGet = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   path: string;
   query: URLSearchParams;
-  headers?: Record<string, string>;
+  /** The ETag last seen, for a caller that reads a 304 as an answer. */
+  ifNoneMatch?: string | undefined;
   signal?: AbortSignal | undefined;
 };
 
 const sendGraphGet = async ({
-  accessToken,
+  graphAccess,
   path,
   query,
-  headers,
+  ifNoneMatch,
   signal,
 }: GraphGet): Promise<Result<Response, HandlerError<502>>> => {
   const url = new URL(`${GRAPH_API_BASE_URL}${path}`);
   url.search = query.toString();
-  return await Result.tryPromise({
-    try: async () =>
-      await fetchWithTimeout(url, {
-        headers: {
-          ...headers,
-          Authorization: `Bearer ${accessToken}`,
-          Accept: "application/json",
-        },
-        redirect: "error",
-        signal,
-        timeout: { type: "headers", ms: GRAPH_FETCH_TIMEOUT_MS },
-      }),
-    catch: (cause) => upstreamError("Failed to reach Microsoft Graph", cause),
+  const response = await sendMicrosoftRequest({
+    permit: graphAccess.permit,
+    url,
+    method: "GET",
+    headers: {
+      ...(ifNoneMatch === undefined ? {} : { "If-None-Match": ifNoneMatch }),
+      Authorization: `Bearer ${graphAccess.accessToken}`,
+      Accept: "application/json",
+    },
+    redirect: ifNoneMatch === undefined ? "error" : "not-modified",
+    maxBytes: GRAPH_JSON_MAX_BYTES,
+    signal,
+    timeout: { type: "headers", ms: GRAPH_FETCH_TIMEOUT_MS },
   });
+  return response.mapError((cause) =>
+    upstreamError("Failed to reach Microsoft Graph", cause),
+  );
 };
 
 type GraphPost = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   path: string;
   headers: Record<string, string>;
   json: unknown;
@@ -455,28 +512,30 @@ type GraphPost = {
 
 /** One delegated Graph POST with a JSON body; the caller reads the answer. */
 export const sendGraphPost = async ({
-  accessToken,
+  graphAccess,
   path,
   headers,
   json,
 }: GraphPost): Promise<Result<Response, HandlerError<502>>> => {
   const url = new URL(`${GRAPH_API_BASE_URL}${path}`);
-  return await Result.tryPromise({
-    try: async () =>
-      await fetchWithTimeout(url, {
-        method: "POST",
-        headers: {
-          ...headers,
-          Authorization: `Bearer ${accessToken}`,
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(json),
-        redirect: "error",
-        timeout: { type: "headers", ms: GRAPH_FETCH_TIMEOUT_MS },
-      }),
-    catch: (cause) => upstreamError("Failed to reach Microsoft Graph", cause),
+  const response = await sendMicrosoftRequest({
+    permit: graphAccess.permit,
+    url,
+    method: "POST",
+    headers: {
+      ...headers,
+      Authorization: `Bearer ${graphAccess.accessToken}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(json),
+    redirect: "error",
+    maxBytes: GRAPH_JSON_MAX_BYTES,
+    timeout: { type: "headers", ms: GRAPH_FETCH_TIMEOUT_MS },
   });
+  return response.mapError((cause) =>
+    upstreamError("Failed to reach Microsoft Graph", cause),
+  );
 };
 
 const refusalFromGraphResponse = async (
@@ -521,14 +580,14 @@ const refusalFromGraphResponse = async (
 
 /** One delegated Graph GET whose JSON body the caller validates. */
 const getGraphJson = async ({
-  accessToken,
+  graphAccess,
   path,
   query,
   cursorSent,
   retryAfterMaxMs,
   signal,
 }: GraphJsonRequest): Promise<Result<unknown, SharepointGraphError>> => {
-  const response = await sendGraphGet({ accessToken, path, query, signal });
+  const response = await sendGraphGet({ graphAccess, path, query, signal });
   if (Result.isError(response)) {
     return response;
   }
@@ -545,7 +604,7 @@ const getGraphJson = async ({
 };
 
 type GraphListRequest<TSchema extends v.GenericSchema> = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   /** Path below the Graph base URL, segments already encoded. */
   path: string;
   /** First-page query; a cursor replaces it whole. */
@@ -559,7 +618,7 @@ type GraphListRequest<TSchema extends v.GenericSchema> = {
 type GraphListPage<TItem> = { items: TItem[]; nextCursor: string | null };
 
 const listGraphPage = async <TSchema extends v.GenericSchema>({
-  accessToken,
+  graphAccess,
   path,
   query,
   cursor,
@@ -573,7 +632,7 @@ const listGraphPage = async <TSchema extends v.GenericSchema>({
     return pageQuery;
   }
   const body = await getGraphJson({
-    accessToken,
+    graphAccess,
     path,
     query: pageQuery.value,
     cursorSent: cursor !== null,
@@ -631,7 +690,7 @@ const toSharepointSite = (
 });
 
 type SitesRequest = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   /** Free-text site search; `null` lists the sites the caller follows. */
   search: string | null;
   cursor: string | null;
@@ -642,7 +701,7 @@ type SitesRequest = {
  * endpoint documents a page-size parameter, so Graph picks the page size.
  */
 export const listSharepointSites = async ({
-  accessToken,
+  graphAccess,
   search,
   cursor,
 }: SitesRequest): Promise<
@@ -650,7 +709,7 @@ export const listSharepointSites = async ({
 > => {
   const page = await listGraphPage({
     listing: "sites",
-    accessToken,
+    graphAccess,
     path: search === null ? "/me/followedSites" : "/sites",
     query: search === null ? {} : { search },
     cursor,
@@ -687,7 +746,7 @@ const toSharepointDrive = (
 });
 
 type DrivesRequest = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   /** A site's document libraries; `null` lists the caller's own drives. */
   siteId: string | null;
   cursor: string | null;
@@ -695,7 +754,7 @@ type DrivesRequest = {
 };
 
 export const listSharepointDrives = async ({
-  accessToken,
+  graphAccess,
   siteId,
   cursor,
   limit,
@@ -704,7 +763,7 @@ export const listSharepointDrives = async ({
 > => {
   const page = await listGraphPage({
     listing: "drives",
-    accessToken,
+    graphAccess,
     path:
       siteId === null
         ? "/me/drives"
@@ -786,7 +845,7 @@ const DRIVE_ITEM_SELECT =
 const DRIVE_FILE_SELECT = `${DRIVE_ITEM_SELECT},cTag`;
 
 type ChildrenRequest = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   driveId: string;
   /** A folder's item id, or {@link SHAREPOINT_ROOT_ITEM_ID}. */
   itemId: string;
@@ -795,7 +854,7 @@ type ChildrenRequest = {
 };
 
 export const listSharepointChildren = async ({
-  accessToken,
+  graphAccess,
   driveId,
   itemId,
   cursor,
@@ -806,7 +865,7 @@ export const listSharepointChildren = async ({
   const drivePath = drivePathOf(driveId);
   const page = await listGraphPage({
     listing: "children",
-    accessToken,
+    graphAccess,
     path:
       itemId === SHAREPOINT_ROOT_ITEM_ID
         ? `${drivePath}/root/children`
@@ -823,7 +882,7 @@ export const listSharepointChildren = async ({
 };
 
 type DriveItemRequest = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   driveId: string;
   itemId: string;
 };
@@ -888,13 +947,13 @@ export const driveChildPathOf = ({
 
 /** The item named `fileName` in a folder, if there is one. */
 export const getSharepointChildByName = async ({
-  accessToken,
+  graphAccess,
   ...child
-}: DriveChild & { accessToken: AccessToken }): Promise<
+}: DriveChild & { graphAccess: GraphAccess }): Promise<
   Result<SharepointDriveFile, SharepointGraphError>
 > => {
   const body = await getGraphJson({
-    accessToken,
+    graphAccess,
     path: driveChildPathOf(child),
     query: new URLSearchParams({ $select: DRIVE_FILE_SELECT }),
     cursorSent: false,
@@ -919,7 +978,7 @@ export const getSharepointDriveItem = async (
   },
 ): Promise<Result<SharepointDriveFile, SharepointGraphError>> => {
   const body = await getGraphJson({
-    accessToken: request.accessToken,
+    graphAccess: request.graphAccess,
     path: driveItemPathOf(request),
     query: new URLSearchParams({ $select: DRIVE_FILE_SELECT }),
     cursorSent: false,
@@ -960,12 +1019,10 @@ export const getSharepointDriveItemIfChanged = async ({
   Result<ConditionalDriveItemRead, SharepointGraphError>
 > => {
   const response = await sendGraphGet({
-    accessToken: request.accessToken,
+    graphAccess: request.graphAccess,
     path: driveItemPathOf(request),
     query: new URLSearchParams({ $select: DRIVE_FILE_SELECT }),
-    ...(ifNoneMatch === null
-      ? {}
-      : { headers: { "If-None-Match": ifNoneMatch } }),
+    ifNoneMatch: ifNoneMatch ?? undefined,
     signal,
   });
   if (Result.isError(response)) {
@@ -991,7 +1048,6 @@ export const getSharepointDriveItemIfChanged = async ({
 };
 
 const GRAPH_DOWNLOAD_TIMEOUT_MS = 30_000;
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 /**
  * Hosts Microsoft serves pre-authenticated drive downloads and upload
@@ -1002,16 +1058,21 @@ const FILE_HOST_SUFFIXES = [".sharepoint.com", ".1drv.com"] as const;
 
 /**
  * A pre-authenticated Graph link this API follows, a download redirect or an
- * upload session: HTTPS on a Microsoft file host.
+ * upload session: HTTPS on a Microsoft file host, without credentials.
  */
 export const isSharepointFileHostUrl = (url: URL): boolean =>
   url.protocol === "https:" &&
   url.port === "" &&
+  url.username === "" &&
+  url.password === "" &&
   FILE_HOST_SUFFIXES.some((suffix) => url.hostname.endsWith(suffix));
 
 type FileHostRequest = {
+  permit: ThirdPartyOutboundPermit;
   method: "GET" | "PUT" | "DELETE";
   headers?: Record<string, string>;
+  /** The most the caller reads of the answer. */
+  maxBytes: number;
   body?: Uint8Array;
   signal?: AbortSignal | undefined;
   timeout: { type: "headers"; ms: number };
@@ -1024,22 +1085,18 @@ type FileHostRequest = {
  */
 export const fetchSharepointFileHost = async (
   url: URL,
-  { timeout, ...init }: FileHostRequest,
+  { headers = {}, ...request }: FileHostRequest,
 ): Promise<Result<Response, unknown>> => {
   if (!isSharepointFileHostUrl(url)) {
     return panic(
       "A pre-authenticated SharePoint link must be HTTPS on a Microsoft file host",
     );
   }
-  return await Result.tryPromise({
-    try: async () =>
-      // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- checked above to be HTTPS on a Microsoft file host; pre-authenticated, so sent without credentials, redirects refused
-      await fetchWithTimeout(url, {
-        ...init,
-        redirect: "error",
-        timeout,
-      }),
-    catch: (cause) => cause,
+  return await sendMicrosoftRequest({
+    ...request,
+    url,
+    headers,
+    redirect: "error",
   });
 };
 
@@ -1057,7 +1114,7 @@ type DownloadRequest = DriveItemRequest & {
  * never leaves Graph's own host.
  */
 export const downloadSharepointFile = async ({
-  accessToken,
+  graphAccess,
   driveId,
   itemId,
   maxBytes,
@@ -1067,23 +1124,27 @@ export const downloadSharepointFile = async ({
   const contentUrl = new URL(
     `${GRAPH_API_BASE_URL}${drivePathOf(driveId)}/items/${encodeURIComponent(itemId)}/content`,
   );
-  const first = await Result.tryPromise({
-    try: async () =>
-      await fetchWithTimeout(contentUrl, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        redirect: "manual",
-        signal,
-        timeout: { type: "headers", ms: GRAPH_DOWNLOAD_TIMEOUT_MS },
-      }),
-    catch: (cause) => upstreamError("Failed to reach Microsoft Graph", cause),
-  });
+  const first = (
+    await sendMicrosoftRequest({
+      permit: graphAccess.permit,
+      url: contentUrl,
+      method: "GET",
+      headers: { Authorization: `Bearer ${graphAccess.accessToken}` },
+      redirect: "manual",
+      maxBytes,
+      signal,
+      timeout: { type: "headers", ms: GRAPH_DOWNLOAD_TIMEOUT_MS },
+    })
+  ).mapError((cause) =>
+    upstreamError("Failed to reach Microsoft Graph", cause),
+  );
   if (Result.isError(first)) {
     return first;
   }
 
   let response = first.value;
   let redirected = false;
-  if (REDIRECT_STATUSES.has(response.status)) {
+  if (isRedirectStatus(response.status)) {
     await Promise.allSettled([response.body?.cancel()]);
     const location = URL.parse(response.headers.get("location") ?? "");
     if (location === null || !isSharepointFileHostUrl(location)) {
@@ -1093,7 +1154,9 @@ export const downloadSharepointFile = async ({
     }
     const downloaded = (
       await fetchSharepointFileHost(location, {
+        permit: graphAccess.permit,
         method: "GET",
+        maxBytes,
         signal,
         timeout: { type: "headers", ms: GRAPH_DOWNLOAD_TIMEOUT_MS },
       })
@@ -1132,7 +1195,7 @@ export const downloadSharepointFile = async ({
         maxBytes,
       }),
     catch: (cause) =>
-      BodyByteLimitError.is(cause)
+      BodyByteLimitError.is(cause) || isOutboundResponseTooLarge(cause)
         ? new HandlerError({
             status: 413,
             code: SHAREPOINT_REFUSAL_CODE.fileTooLarge,

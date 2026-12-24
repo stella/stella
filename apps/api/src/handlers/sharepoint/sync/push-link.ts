@@ -38,6 +38,7 @@ import {
   DRIVE_ITEM_READ,
   getSharepointDriveItem,
   getSharepointDriveItemIfChanged,
+  type GraphAccess,
   type SharepointDriveFile,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
@@ -71,7 +72,6 @@ import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import type { AccessToken } from "@/api/lib/secret-brands";
 
 /** The longest a push reads back the file it wrote. */
 const STORED_READ_WINDOW_MS = 2 * 60_000;
@@ -812,7 +812,7 @@ const settleRefused = async ({
   }, defaultDatabaseRetry);
 
 type ReadStoredHashOptions = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   link: PushableLink;
   /** The tag the write left on the file. */
   eTag: string;
@@ -825,12 +825,12 @@ type ReadStoredHashOptions = {
  * hash would hide that write from the next check.
  */
 const readStoredHash = async ({
-  accessToken,
+  graphAccess,
   link,
   eTag,
 }: ReadStoredHashOptions): Promise<string | null> => {
   const signal = AbortSignal.timeout(STORED_READ_WINDOW_MS);
-  const ref = { accessToken, driveId: link.driveId, itemId: link.itemId };
+  const ref = { graphAccess, driveId: link.driveId, itemId: link.itemId };
   const bytes = await downloadSharepointFile({
     ...ref,
     maxBytes: FILE_SIZE_LIMIT_BYTES.document,
@@ -859,7 +859,7 @@ const readStoredHash = async ({
 };
 
 type RecordStoredHashOptions = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   writer: PushWriter;
   link: PushableLink;
   /** The version the write settled. */
@@ -890,13 +890,13 @@ const STORED_HASH_UNRECORDED = failureSink({
  * and the push still answers that it pushed.
  */
 const recordStoredHash = async ({
-  accessToken,
+  graphAccess,
   writer,
   link,
   versionId,
   eTag,
 }: RecordStoredHashOptions): Promise<void> => {
-  const contentHash = await readStoredHash({ accessToken, link, eTag });
+  const contentHash = await readStoredHash({ graphAccess, link, eTag });
   if (contentHash === null) {
     return;
   }
@@ -920,24 +920,24 @@ const recordStoredHash = async ({
 };
 
 type ReadItemOptions = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   link: PushableLink;
 };
 
 const readItem = async ({
-  accessToken,
+  graphAccess,
   link,
 }: ReadItemOptions): Promise<
   Result<SharepointDriveFile, SharepointGraphError>
 > =>
   await getSharepointDriveItem({
-    accessToken,
+    graphAccess,
     driveId: link.driveId,
     itemId: link.itemId,
   });
 
 type ResolveOptions = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   writer: PushWriter;
   link: PushingLink;
   attempt: {
@@ -971,7 +971,7 @@ type Resolution = {
  * on is the write or someone else's, as `recognise` judges.
  */
 const resolveUnknownOutcome = async ({
-  accessToken,
+  graphAccess,
   writer,
   link,
   attempt,
@@ -988,7 +988,7 @@ const resolveUnknownOutcome = async ({
     generation,
     start,
   };
-  const item = await readItem({ accessToken, link });
+  const item = await readItem({ graphAccess, link });
   if (Result.isError(item) || item.value.eTag === null) {
     // The attempt stays started; its lease decides when a push looks again.
     return Result.ok({ type: RESOLUTION.unknown, outcome: refused(refusal) });
@@ -1013,7 +1013,7 @@ const resolveUnknownOutcome = async ({
       });
       if (Result.isOk(settled) && settled.value.type === PUSH_OUTCOME.pushed) {
         await recordStoredHash({
-          accessToken,
+          graphAccess,
           writer,
           link,
           versionId: attempt.entityVersionId,
@@ -1036,7 +1036,7 @@ const resolveUnknownOutcome = async ({
 };
 
 type PushLinkedDocumentOptions = {
-  accessToken: AccessToken;
+  graphAccess: GraphAccess;
   link: SyncedPushableLink;
   version: { id: SafeId<"entityVersion">; bytes: Uint8Array };
   writer: PushWriter;
@@ -1056,9 +1056,9 @@ export const pushLinkedDocument = async (
   if (Result.isError(first) || first.value.type !== CLAIM.unresolved) {
     return first.map(settledOutcome);
   }
-  const { accessToken, writer, recognise } = options;
+  const { graphAccess, writer, recognise } = options;
   const resolved = await resolveUnknownOutcome({
-    accessToken,
+    graphAccess,
     writer,
     link: first.value.link,
     attempt: first.value.attempt,
@@ -1114,7 +1114,7 @@ type PushOnceResult =
     };
 
 const pushOnce = async ({
-  accessToken,
+  graphAccess,
   link: found,
   version,
   writer,
@@ -1154,7 +1154,7 @@ const pushOnce = async ({
   }
   const { attemptId, generation, start } = claim.value;
   const written = await uploadDriveItemContent({
-    accessToken,
+    graphAccess,
     driveId: link.driveId,
     itemId: link.itemId,
     bytes: version.bytes,
@@ -1176,7 +1176,7 @@ const pushOnce = async ({
     });
     if (Result.isOk(settled) && settled.value.type === PUSH_OUTCOME.pushed) {
       await recordStoredHash({
-        accessToken,
+        graphAccess,
         writer,
         link,
         versionId: version.id,
@@ -1193,7 +1193,7 @@ const pushOnce = async ({
     case UPLOAD_FAILURE.unconfirmed:
       return (
         await resolveUnknownOutcome({
-          accessToken,
+          graphAccess,
           writer,
           link,
           attempt: {
