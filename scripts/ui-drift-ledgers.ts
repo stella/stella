@@ -200,10 +200,9 @@ export const exceptionMismatches = (
 /** What the usage ledger counts, and how one occurrence reads in source. */
 const UI_USAGE_PATTERNS = {
   // `variant="plain"`, `variant={"plain"}` and a ternary with a plain branch
-  // (not one that only compares against "plain"). `Kbd` has a plain variant
-  // too, and is no button.
+  // (not one that only compares against "plain").
   "plain-button":
-    /(?<!<Kbd\s[^<>]*)\bvariant=(?:["']plain["']|\{\s*["'`]plain["'`]\s*\}|\{[^{}]*[?:]\s*["'`]plain["'`][^{}]*\})/gu,
+    /\bvariant=(?:["']plain["']|\{\s*["'`]plain["'`]\s*\}|\{[^{}]*[?:]\s*["'`]plain["'`][^{}]*\})/gu,
   // A raw key cap; `@stll/ui/kbd` draws keys for the reader's platform.
   "raw-kbd": /<kbd\b/gu,
 } as const satisfies Record<string, RegExp>;
@@ -218,8 +217,12 @@ const UsageLedgerSchema = v.object({
   "raw-kbd": v.record(v.string(), v.number()),
 });
 
+/** `Kbd` has a plain variant too, and is no button. */
+const KBD_ATTRIBUTES = /<Kbd\b[^<>]*/gu;
+
 export const usageCount = (kind: UiUsageKind, source: string): number =>
-  [...source.matchAll(UI_USAGE_PATTERNS[kind])].length;
+  [...source.replaceAll(KBD_ATTRIBUTES, "").matchAll(UI_USAGE_PATTERNS[kind])]
+    .length;
 
 export const readUiUsage = (
   files: readonly string[] = consumerSourceFiles(),
