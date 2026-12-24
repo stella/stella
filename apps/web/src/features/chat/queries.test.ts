@@ -26,6 +26,7 @@ import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_MAX_RETRIES,
 } from "@stll/api-contract/chat-command";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
@@ -37,6 +38,7 @@ import { getChatAssistantTurnError } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { selectCreateDocumentDrafts } from "@/components/chat/create-document-draft.logic";
 import { toSearchQuery } from "@/components/collection-empty.logic";
+import { setChatConsult } from "@/features/chat/chat-consult-store";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type {
   ActiveFileContext,
@@ -1006,6 +1008,43 @@ describe("buildSendRequestBody", () => {
       approvals: "ask",
     });
     expect("runTarget" in bodyFor(undefined)).toBe(false);
+  });
+
+  test("a consult names a target only for a member who picked stella's models", () => {
+    const key = {
+      scope: "global",
+      threadId: toChatThreadId("thread-A"),
+    } as const;
+    const consult: ChatConsultRequest = {
+      workers: [
+        { kind: "local", harness: "claude-code", modelId: "claude-sonnet-4-6" },
+        { kind: "local", harness: "codex", modelId: "gpt-5-codex" },
+      ],
+    };
+    const consultFor = (runTarget: ChatRunTarget | undefined) => {
+      setChatConsult(key, consult);
+      return buildSendRequestBody({
+        context:
+          runTarget === undefined ? {} : { getRunTarget: () => runTarget },
+        key,
+        messages: [createMessage()],
+        run: { runId: "run-A", threadId: key.threadId },
+      });
+    };
+    const cloud = { kind: "cloud", approvals: "full_auto" } as const;
+    expect(consultFor(cloud)).toMatchObject({ consult, runTarget: cloud });
+    const computer = {
+      kind: "local",
+      harness: "codex",
+      model: "gpt-5-codex",
+      approvals: "full_auto",
+      reasoningEffort: null,
+    } as const;
+    for (const runTarget of [undefined, computer]) {
+      const body = consultFor(runTarget);
+      expect(body).toMatchObject({ consult });
+      expect("runTarget" in body).toBe(false);
+    }
   });
 
   test("forwards the complete native AG-UI interrupt continuation", () => {

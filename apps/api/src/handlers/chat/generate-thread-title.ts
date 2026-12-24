@@ -9,6 +9,10 @@ import {
   TITLE_FINISH_POLICY,
   TITLE_MAX_OUTPUT_TOKENS,
 } from "@/api/handlers/chat/thread-title-prompt";
+import {
+  type ChatSideModels,
+  recordSkippedSideWork,
+} from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
@@ -28,7 +32,11 @@ import { captureError, createErrorCapture } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import {
+  DEFAULT_MANAGED_AI_RESIDENCY,
+  type ManagedAIResidency,
+} from "@/api/lib/chat/ai-data-policy";
+import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -87,6 +95,7 @@ type GenerateThreadTitleProps = {
 };
 
 export const generateAdmittedThreadTitle = async ({
+  cloudRefusal,
   generateTextForTask = generateTanStackTextForTask,
   completionDeps = customerCompletionDeps,
   admissionSignal,
@@ -104,6 +113,8 @@ export const generateAdmittedThreadTitle = async ({
   threadWorkspaceId,
   userId,
 }: GenerateThreadTitleProps & {
+  /** Why stella's models may not write the title; no request reaches one. */
+  cloudRefusal?: HandlerError | undefined;
   generateTextForTask?: typeof generateTanStackTextForTask;
   admissionSignal: AbortSignal;
   modelAdmission: ModelDispatchAdmission;
@@ -185,6 +196,12 @@ export const generateAdmittedThreadTitle = async ({
               // The focused tests' model stands in for the cloud.
               generateText: async (cloud) => await generateTextForTask(cloud),
               ...completionDeps(safeDb),
+              ...(cloudRefusal === undefined
+                ? {}
+                : {
+                    generateText: async () =>
+                      await Promise.reject(cloudRefusal),
+                  }),
             },
           );
           ran.execution = answered.execution;
@@ -195,6 +212,14 @@ export const generateAdmittedThreadTitle = async ({
   });
   const outcome = Result.flatten(generated);
   if (Result.isError(outcome)) {
+    if (cloudRefusal !== undefined && outcome.error === cloudRefusal) {
+      recordSkippedSideWork({
+        reason: cloudRefusal,
+        threadId,
+        work: "thread-title",
+      });
+      return;
+    }
     aiAnalytics.captureError(outcome.error);
     if (
       Result.isError(generated) &&
@@ -266,10 +291,41 @@ export const generateAdmittedThreadTitle = async ({
   }
 };
 
+/**
+ * What the title's request to stella's models runs with. Where none may write
+ * it, a title the member's own computer did not write is skipped for the
+ * reason, before a request could reach a model.
+ */
+const titleModels = (
+  sideModels: ChatSideModels,
+): Pick<
+  Parameters<typeof generateAdmittedThreadTitle>[0],
+  "cloudRefusal" | "managedAIResidency" | "orgAIConfig" | "promptCachingEnabled"
+> => {
+  if (sideModels.type === "available") {
+    return sideModels.models;
+  }
+  return {
+    cloudRefusal: sideModels.reason,
+    managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,
+    orgAIConfig: null,
+    promptCachingEnabled: false,
+  };
+};
+
+type GenerateChatThreadTitleProps = Omit<
+  GenerateThreadTitleProps,
+  "managedAIResidency" | "orgAIConfig" | "promptCachingEnabled"
+> & {
+  /** stella's models, for a title no computer of the member's writes. */
+  sideModels: ChatSideModels;
+};
+
 // A detached title outlives the chat attempt and therefore owns a fresh lease.
-export const generateThreadTitle = async (
-  props: GenerateThreadTitleProps,
-): Promise<void> => {
+export const generateThreadTitle = async ({
+  sideModels,
+  ...props
+}: GenerateChatThreadTitleProps): Promise<void> => {
   const admitted = await startExecutionAdmission({
     mode: "concurrency-only",
     actionKind: "chat.generate-thread-title",
@@ -287,6 +343,7 @@ export const generateThreadTitle = async (
   try {
     await generateAdmittedThreadTitle({
       ...props,
+      ...titleModels(sideModels),
       admissionSignal: admitted.value.signal,
       modelAdmission: admitted.value.modelAdmission,
     });

@@ -449,6 +449,13 @@ test("unreadable settings reject a chat turn before provider work", async () => 
     onSafeDbTransaction: () => {
       transactions += 1;
     },
+    // A new chat. The double has no write, so one would fail the send.
+    transaction: {
+      query: {
+        organizationSettings: { findFirst: async () => null },
+        chatThreads: { findFirst: async () => undefined },
+      },
+    },
   });
   const result = await send.handler({
     ...context,
@@ -464,7 +471,8 @@ test("unreadable settings reject a chat turn before provider work", async () => 
     response: { code: AI_CONFIG_UNREADABLE_ERROR_CODE },
   });
   expect(streamResponse).not.toHaveBeenCalled();
-  expect(transactions).toBe(0);
+  // The organization's row and the thread's: what decides the turn's place.
+  expect(transactions).toBe(2);
 });
 
 describe("user messages with nothing to read", () => {
@@ -2286,9 +2294,13 @@ describe("assistant turn settlement", () => {
       if (dispatched === undefined) {
         throw new Error("The chat turn did not dispatch a provider request");
       }
-      expect(dispatched.orgAIConfig).toBeNull();
+      if (dispatched.place.type !== "cloud") {
+        throw new Error("The chat turn was not placed on stella's models");
+      }
+      const { models } = dispatched.place;
+      expect(models.orgAIConfig).toBeNull();
       expect(
-        getTanStackTextModelInfoForTask("chat", dispatched.orgAIConfig, {
+        getTanStackTextModelInfoForTask("chat", models.orgAIConfig, {
           dataClass: "customer",
           organizationId,
           modelTier: MANAGED_MODEL_TIER.standard,

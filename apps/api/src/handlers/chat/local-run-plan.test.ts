@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { chatLocalRunRequestAnswerSchema } from "@stll/api-contract/chat-local-run-request";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -15,7 +16,10 @@ import {
   type ChatRunTarget,
   chatRunTargetSchema,
   isApprovalModeWithin,
+  sameChatRunTarget,
+  threadRunTargetToStore,
 } from "@stll/api-contract/chat-run-target";
+import { CHAT_RUN_MODE } from "@stll/api-contract/chat-turn-request";
 import { DEFAULT_DESKTOP_AI_ACTION_POLICY } from "@stll/api-contract/desktop-ai-actions";
 import {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
@@ -36,7 +40,6 @@ import { toSafeId } from "@/api/lib/branded-types";
 import {
   chatRunTargetOf,
   NO_STORED_CHAT_RUN_TARGET,
-  sameChatRunTarget,
   storedChatRunTarget,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
@@ -797,6 +800,40 @@ describe("answering a run's approval beside its turn", () => {
   });
 });
 
+/** A send that asks for the agent sandbox. */
+const SANDBOX = { runMode: CHAT_RUN_MODE.agent };
+const CONSULT: ChatConsultRequest = {
+  workers: [
+    { kind: "local", harness: "claude-code", modelId: "claude-sonnet-4-6" },
+    { kind: "local", harness: "codex", modelId: MODEL },
+  ],
+};
+
+/**
+ * The level a consult that names no target runs at: by where its thread runs,
+ * the level stored there, and the organization's ceiling now.
+ */
+const CONSULT_LEVELS = {
+  cloud: {
+    plan: { ask: "plan", auto: "plan", full_auto: "plan" },
+    ask: { ask: "ask", auto: "ask", full_auto: "ask" },
+    auto: { ask: "ask", auto: "auto", full_auto: "auto" },
+    full_auto: { ask: "ask", auto: "auto", full_auto: "full_auto" },
+  },
+  local: {
+    plan: { ask: "plan", auto: "plan", full_auto: "plan" },
+    ask: { ask: "ask", auto: "ask", full_auto: "ask" },
+    auto: { ask: "ask", auto: "ask", full_auto: "ask" },
+    full_auto: { ask: "ask", auto: "ask", full_auto: "ask" },
+  },
+} as const satisfies Record<
+  ChatRunTarget["kind"],
+  Record<
+    DesktopRunnerApprovalMode,
+    Record<ChatLocalRunApprovalCeiling, DesktopRunnerApprovalMode>
+  >
+>;
+
 describe("a thread's stored run target", () => {
   test("a target survives the thread columns, and the default cloud level stores nothing", () => {
     for (const approvals of DESKTOP_RUNNER_APPROVAL_MODES) {
@@ -847,33 +884,22 @@ describe("a thread's stored run target", () => {
     const targets = [CHAT_CLOUD_RUN_TARGET, LOCAL] satisfies ChatRunTarget[];
     for (const thread of targets) {
       for (const requested of targets) {
-        for (const agentSandboxRequested of [false, true]) {
+        for (const named of [{}, SANDBOX]) {
           expect(
             await turnRunTarget({
-              agentSandboxRequested,
               readApprovalCeiling,
-              requested,
+              send: { ...named, runTarget: requested },
               thread,
             }),
           ).toEqual(Result.ok(requested));
         }
       }
       expect(
-        await turnRunTarget({
-          agentSandboxRequested: false,
-          readApprovalCeiling,
-          requested: undefined,
-          thread,
-        }),
+        await turnRunTarget({ readApprovalCeiling, send: {}, thread }),
       ).toEqual(Result.ok(thread));
       // The agent sandbox is a place of its own, never the thread's computer.
       expect(
-        await turnRunTarget({
-          agentSandboxRequested: true,
-          readApprovalCeiling,
-          requested: undefined,
-          thread,
-        }),
+        await turnRunTarget({ readApprovalCeiling, send: SANDBOX, thread }),
       ).toEqual(Result.ok(CHAT_CLOUD_RUN_TARGET));
     }
   });
@@ -886,7 +912,6 @@ describe("a thread's stored run target", () => {
       ] satisfies ChatRunTarget[]) {
         for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
           const turn = {
-            agentSandboxRequested: false,
             readApprovalCeiling: async () =>
               await Promise.resolve(Result.ok(ceiling)),
             thread,
@@ -894,26 +919,81 @@ describe("a thread's stored run target", () => {
           const approvals = isApprovalModeWithin(mode, ceiling)
             ? mode
             : ceiling;
-          expect(
-            await turnRunTarget({ ...turn, requested: undefined }),
-          ).toEqual(Result.ok({ ...thread, approvals }));
-          // A level the send names is never changed for it.
-          expect(await turnRunTarget({ ...turn, requested: thread })).toEqual(
-            Result.ok(thread),
+          expect(await turnRunTarget({ ...turn, send: {} })).toEqual(
+            Result.ok({ ...thread, approvals }),
           );
+          // A level the send names is never changed for it.
+          expect(
+            await turnRunTarget({ ...turn, send: { runTarget: thread } }),
+          ).toEqual(Result.ok(thread));
         }
       }
     }
+  });
+
+  test("a consult that names no target runs on stella's models within its thread's level, and leaves the thread as it is", async () => {
+    for (const mode of DESKTOP_RUNNER_APPROVAL_MODES) {
+      for (const stored of [
+        chatCloudRunTarget(mode),
+        { ...LOCAL, approvals: mode },
+      ] satisfies ChatRunTarget[]) {
+        const thread = chatRunTargetOf(storedChatRunTarget(stored));
+        for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
+          for (const named of [{}, SANDBOX]) {
+            const runTarget = (
+              await turnRunTarget({
+                readApprovalCeiling: async () =>
+                  await Promise.resolve(Result.ok(ceiling)),
+                send: { ...named, consult: CONSULT },
+                thread,
+              })
+            ).unwrap();
+            expect(runTarget).toEqual({
+              kind: "cloud",
+              approvals: CONSULT_LEVELS[stored.kind][mode][ceiling],
+            });
+            expect(
+              threadRunTargetToStore({
+                requested: undefined,
+                resumed: false,
+                runTarget,
+                thread,
+              }),
+            ).toBeNull();
+          }
+        }
+      }
+    }
+  });
+
+  test("a thread stores where a computer ran its turn and the level its send names for stella's models", () => {
+    const stores = (
+      turn: Partial<Parameters<typeof threadRunTargetToStore>[0]> & {
+        runTarget: ChatRunTarget;
+      },
+    ) =>
+      threadRunTargetToStore({
+        requested: turn.runTarget,
+        resumed: false,
+        thread: CHAT_CLOUD_RUN_TARGET,
+        ...turn,
+      });
+    const auto = chatCloudRunTarget("auto");
+    expect(stores({ runTarget: LOCAL })).toEqual(LOCAL);
+    expect(stores({ runTarget: auto })).toEqual(auto);
+    // One turn on stella's models moves no thread off its computer.
+    expect(stores({ runTarget: auto, thread: LOCAL })).toBeNull();
+    expect(stores({ runTarget: auto, resumed: true })).toBeNull();
+    expect(stores({ runTarget: CHAT_CLOUD_RUN_TARGET })).toBeNull();
   });
 
   test("a ceiling that cannot be read lets no turn run above what every one allows", async () => {
     const failure = "unread";
     const read = async (approvals: DesktopRunnerApprovalMode) =>
       await turnRunTarget({
-        agentSandboxRequested: false,
         readApprovalCeiling: async () =>
           await Promise.resolve(Result.err(failure)),
-        requested: undefined,
+        send: {},
         thread: chatCloudRunTarget(approvals),
       });
     expect(await read("ask")).toEqual(Result.ok(CHAT_CLOUD_RUN_TARGET));

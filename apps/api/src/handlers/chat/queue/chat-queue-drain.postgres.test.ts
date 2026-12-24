@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { CHAT_QUEUE_HOLD_REASON } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -125,12 +126,14 @@ const enqueue = async (
     userId,
   }: { threadId: SafeId<"chatThread">; userId: SafeId<"user"> },
   runTarget: ChatRunTarget | undefined,
+  consult?: ChatConsultRequest,
 ) => {
   const id = createSafeId<"chatMessage">();
   const send: QueuedChatSend = {
     sendMode: CHAT_SEND_MODE.rawOverride,
     message: { id, role: "user", parts: [{ type: "text", content: "next" }] },
     ...(runTarget === undefined ? {} : { runTarget }),
+    ...(consult === undefined ? {} : { consult }),
   };
   const queued = await db.transaction(
     async (tx) =>
@@ -260,6 +263,30 @@ if (!databaseUrl || !enabled) {
 
         expect(routed).toEqual([]);
         expect(sent).toEqual([CHAT_CLOUD_RUN_TARGET]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a consult queued without a target is sent without one while the thread's computer is away", async () => {
+      const fixture = await seedThread({ ...CODEX, approvals: "full_auto" });
+      try {
+        await enqueue(fixture, undefined, {
+          workers: [
+            {
+              kind: "local",
+              harness: "claude-code",
+              modelId: "claude-sonnet-4-6",
+            },
+            { kind: "local", harness: CODEX.harness, modelId: CODEX.model },
+          ],
+        });
+        const { drainer, routed, sent } = drainerWith(NO_COMPUTER);
+
+        await drainer.drain(fixture.threadId);
+
+        expect(routed).toEqual([]);
+        expect(sent).toEqual([undefined]);
       } finally {
         await fixture.cleanUp();
       }

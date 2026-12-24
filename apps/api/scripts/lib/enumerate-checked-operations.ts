@@ -20,13 +20,14 @@ import { REPO_ROOT } from "./enumerate-safe-handlers";
 type ConditionalOperation = {
   file: string;
   line: number;
-  checker: "authorizeHandlerUsage" | "authorizeHandlerRunSize";
+  checker: NonNullable<ReturnType<typeof checkerName>>;
   metering: unknown;
 };
 
 const checkerName = (value: string) => {
   switch (value) {
     case "authorizeHandlerUsage":
+    case "authorizeHandlerUsageLane":
     case "authorizeHandlerRunSize":
       return value;
     default:
@@ -113,7 +114,10 @@ const propertyNameText = (text: string, property: ObjectProperty) => {
 };
 
 const readMeteringValue = (text: string, node: Expression): unknown => {
-  if (node.type === "Literal" && typeof node.value === "string") {
+  if (
+    node.type === "Literal" &&
+    (typeof node.value === "string" || typeof node.value === "boolean")
+  ) {
     return node.value;
   }
   // `satisfies` checks the value and leaves it as written.

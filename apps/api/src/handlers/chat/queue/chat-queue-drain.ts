@@ -7,7 +7,6 @@ import {
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
-import { CHAT_RUN_MODE } from "@stll/api-contract/chat-turn-request";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import {
@@ -200,10 +199,9 @@ const sendNextQueuedChatMessage = async ({
   // named theirs) runs where the thread runs now: it waits for the thread's
   // computer below, and the send is told so rather than left to guess.
   const target = await turnRunTarget({
-    agentSandboxRequested: queued.runMode === CHAT_RUN_MODE.agent,
     readApprovalCeiling: async () =>
       await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),
-    requested: queued.runTarget,
+    send: queued,
     thread: threadRunTarget,
   });
   if (target.isErr()) {
@@ -213,7 +211,10 @@ const sendNextQueuedChatMessage = async ({
     });
     return { type: "retry-later" };
   }
-  const send = { ...queued, runTarget: target.value };
+  // A consult runs on stella's models wherever the thread runs by then, so its
+  // send names what the member named and the thread keeps its own target.
+  const runTarget = target.value;
+  const send = queued.consult === undefined ? { ...queued, runTarget } : queued;
   // Every refusal below was met outside the thread lock: it holds the queue
   // only while this message is still the due head, so a pause, an edit or a
   // turn since then stands.
@@ -247,7 +248,7 @@ const sendNextQueuedChatMessage = async ({
     return { type: "held", reason: write.reason };
   };
 
-  if (send.runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud) {
+  if (runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud) {
     // A message for a computer that is away waits for it instead of being
     // sent and failing; the computer's next report releases the hold.
     const route = await dependencies.routeLocalRun({
@@ -255,7 +256,7 @@ const sendNextQueuedChatMessage = async ({
         organizationId: caller.session.activeOrganizationId,
         userId: caller.user.id,
       },
-      target: send.runTarget,
+      target: runTarget,
     });
     if (Result.isError(route)) {
       return { type: "retry-later" };

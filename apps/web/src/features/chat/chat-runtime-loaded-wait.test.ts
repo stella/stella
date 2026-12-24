@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { CHAT_CONTINUATION_REJECTED_ERROR_CODE } from "@stll/api-contract";
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -14,6 +15,7 @@ import {
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { setChatConsult } from "@/features/chat/chat-consult-store";
 import {
   createChatRuntime,
   resetChatRequestStateForTests,
@@ -280,7 +282,7 @@ const openTwoCards = async (
   respond: () => Response,
   {
     earlier = [],
-    targets,
+    targets = {},
   }: {
     earlier?: PersistedChatMessage[];
     targets?: Targets;
@@ -305,12 +307,17 @@ const openTwoCards = async (
   );
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
-    context: { getRunTarget: () => targets?.picked },
+    context: { getRunTarget: () => targets.picked },
     approvalCeiling: {
-      read: () => targets?.ceiling,
+      read: () => targets.ceiling,
       subscribe: () => () => undefined,
     },
-    storedRunTarget: targets?.stored,
+    threadRunTarget: {
+      read: () => targets.stored ?? CHAT_CLOUD_RUN_TARGET,
+      keep: (target) => {
+        targets.stored = target;
+      },
+    },
     initialMessages: [...earlier, ...twoCards],
     key: { scope: "global", threadId: THREAD_ID },
     onError: () => undefined,
@@ -676,6 +683,99 @@ test.each(SINCE_FULL_AUTO)(
       expect(runtime.browserGate.levelFor(FIRST_CALL_ID)).toBe(sent.approvals);
     } finally {
       unsubscribe();
+    }
+  },
+);
+
+const CONSULT: ChatConsultRequest = {
+  workers: [
+    { kind: "local", harness: "claude-code", modelId: "claude-sonnet-4-6" },
+    { kind: "local", harness: "codex", modelId: LOCAL_TARGET.model },
+  ],
+};
+
+/** Sends a consult with a computer picked, and shows the card its turn asks. */
+const consultWithComputerPicked = async (
+  { runtime }: Awaited<ReturnType<typeof openTwoCards>>,
+  targets: Targets,
+) => {
+  const id = toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e2");
+  targets.picked = LOCAL_TARGET;
+  setChatConsult({ scope: "global", threadId: THREAD_ID }, CONSULT);
+  await sendThreadChatMessage(runtime, { content: "Something else", id });
+  showLocalChatMessages(runtime, () => [
+    { ...question, id },
+    { id: ANSWER_ID, parts: [askCall(FIRST_CALL_ID)], role: "assistant" },
+  ]);
+};
+
+test.each([
+  { kind: "cloud", stored: "plan", runs: "plan" },
+  { kind: "cloud", stored: "ask", runs: "ask" },
+  { kind: "cloud", stored: "auto", runs: "ask" },
+  { kind: "cloud", stored: "full_auto", runs: "ask" },
+  { kind: "local", stored: "plan", runs: "plan" },
+  { kind: "local", stored: "ask", runs: "ask" },
+  { kind: "local", stored: "auto", runs: "ask" },
+  { kind: "local", stored: "full_auto", runs: "ask" },
+] as const)(
+  "a consult sent with a computer picked runs at $runs on a thread stored at $stored ($kind)",
+  async ({ kind, runs, stored }) => {
+    const targets: Targets = {
+      stored:
+        kind === "cloud"
+          ? { kind, approvals: stored }
+          : { ...LOCAL_TARGET, approvals: stored },
+      ceiling: "full_auto",
+    };
+    const page = await openTwoCards(false, finishedRun, { targets });
+    try {
+      await consultWithComputerPicked(page, targets);
+      expect(page.runtime.browserGate.levelFor(FIRST_CALL_ID)).toBe(runs);
+      expect(await page.answer(FIRST_CALL_ID, "Buyer words").delivery).toBe(
+        "sent",
+      );
+      expect(runTargetsOf(page.posted.slice(1))).toEqual([
+        { kind: "cloud", approvals: runs },
+      ]);
+    } finally {
+      page.unsubscribe();
+    }
+  },
+);
+
+/** The server's answer to a send, by what the page learns of it. */
+const SEND_OUTCOMES = {
+  accepted: finishedRun,
+  refused: () =>
+    Response.json({ message: "The chat could not be sent" }, { status: 422 }),
+} as const satisfies Record<string, () => Response>;
+
+test.each([
+  { stored: "auto", sentAt: "plan", outcome: "accepted", runs: "plan" },
+  { stored: "plan", sentAt: "auto", outcome: "accepted", runs: "ask" },
+  { stored: "auto", sentAt: "plan", outcome: "refused", runs: "ask" },
+  { stored: "plan", sentAt: "auto", outcome: "refused", runs: "plan" },
+] as const)(
+  "a consult runs at $runs on a page opened at $stored after its send at $sentAt was $outcome",
+  async ({ outcome, runs, sentAt, stored }) => {
+    const targets: Targets = {
+      picked: { kind: "cloud", approvals: sentAt },
+      stored: { kind: "cloud", approvals: stored },
+      ceiling: "full_auto",
+    };
+    let respond: () => Response = SEND_OUTCOMES[outcome];
+    const page = await openTwoCards(false, () => respond(), { targets });
+    try {
+      await sendThreadChatMessage(page.runtime, {
+        content: "Draft it for the buyer",
+        id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e3"),
+      });
+      respond = finishedRun;
+      await consultWithComputerPicked(page, targets);
+      expect(page.runtime.browserGate.levelFor(FIRST_CALL_ID)).toBe(runs);
+    } finally {
+      page.unsubscribe();
     }
   },
 );

@@ -43,7 +43,7 @@ import { createQuestionDrafts } from "@stll/api-contract/chat-question-drafts";
 import {
   answerRunTarget,
   type ChatCloudRunTarget,
-  chatCloudRunTargetSchema,
+  chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
 import {
   REQUEST_SECRET_TOOL_NAME,
@@ -435,8 +435,8 @@ function clientStepOf(interruptId: string, call: StoredToolCall): ClientStep {
  * higher level is for.
  */
 const resumedRunTarget = (runTarget: unknown): ChatCloudRunTarget => {
-  const own = v.safeParse(chatCloudRunTargetSchema, runTarget);
-  return answerRunTarget({ turn: own.success ? own.output : undefined });
+  const thread = v.safeParse(chatRunTargetSchema, runTarget);
+  return answerRunTarget({ turn: thread.success ? thread.output : undefined });
 };
 
 /**
