@@ -24,6 +24,7 @@ import {
   INFO_SOUD_TIME_ZONE,
   toHearingRecord,
 } from "@/api/lib/scouts/infosoud-hearings.logic";
+import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 type InfoSoudAgendaItem = {
@@ -223,6 +224,10 @@ export const importInfoSoudAgendaItems = async ({
       .update(workspaces)
       .set({ lastActivityAt: new Date() })
       .where(eq(workspaces.id, workspaceId));
+    await enqueueEntitySearchRepairs(
+      tx,
+      inserted.map(({ id }) => id),
+    );
 
     if (signals) {
       const itemsByExternalId = new Map(
