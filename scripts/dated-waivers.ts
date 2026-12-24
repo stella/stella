@@ -511,6 +511,8 @@ export const loadWaivers = (
       "scripts/suppression-waivers.json",
       "scripts/dependency-audit-baseline.json",
       PENDING_CONTRACT_MIGRATIONS_SOURCE,
+      // Judged by the core journeys verdict (`localRunGapResult`).
+      "apps/web/e2e/local-run/scenarios.ts",
       ...RELEASE_AGE_EXCEPTION_SOURCES,
       ...files,
     ]),

@@ -74,3 +74,13 @@ Run `bun apps/api/scripts/chat-mutation-matrix.ts --only docx-last-slot-leave`
 in an isolated checkout to exercise the save boundary. The matrix runs on
 demand. PR checks validate the targets and the owning test runner
 checks that the registered scenario ran when its file was selected.
+
+## Runs on the member's computer
+
+`local-run/scenarios.ts` lists what such a run can do: per agent the test that
+proves it, or a gap with its reason and last day. A new action, tool or
+capability fails the type check until it has an entry. Tag each test in
+`local-run/` with `localRunTags`; the suite's reporter fails a listed scenario
+without one first-attempt success, and a test the list does not name. The
+nightly verdict fails once a gap is past its last day. For a run of a few
+files, pass `--reporter=list`.

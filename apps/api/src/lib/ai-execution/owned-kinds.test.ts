@@ -2,9 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
+
 import { NOT_YET_OWNED_KINDS } from "@/api/lib/ai-execution/local-run-backlog";
-import { OWNED_COMPLETION_KINDS } from "@/api/lib/ai-execution/owned-kinds";
 import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths";
+import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
+
+// The contract cannot name the API's action kinds, so the list is held to them
+// here.
+OWNED_COMPLETION_KINDS satisfies readonly ActionKind[];
 
 const SOURCE_ROOT = path.resolve(import.meta.dir, "../..");
 const OWNER_IMPORT = "@/api/lib/ai-execution/customer-completion";
