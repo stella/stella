@@ -1,8 +1,13 @@
-import { QueryClient } from "@tanstack/react-query";
+import {
+  InfiniteQueryObserver,
+  QueryClient,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { isRedirect } from "@tanstack/react-router";
 import { afterAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
+import { setImmediate as nextMacrotask } from "node:timers/promises";
 
 import { requestTest as test } from "@stll/start-runtime/test-request";
 
@@ -12,6 +17,8 @@ import { memberSessionFor } from "@/lib/account/auth-session.test-fixtures";
 let signedIn: string | null = "member-a";
 let activeOrganizationId = "org-x";
 const threadListRequests: (string | null)[] = [];
+/** The member the server found for each member read, answered on `release`. */
+const memberReads: { asked: string | null; release: () => void }[] = [];
 
 const ROLE_OF: Record<string, string> = {
   "member-a": "owner",
@@ -39,6 +46,21 @@ globalThis.fetch = Object.assign(
     if (url.pathname.endsWith("/organization/get-active-member-role")) {
       return Response.json({ role: ROLE_OF[signedIn ?? ""] ?? null });
     }
+    if (url.pathname.endsWith("/organization/get-active-member")) {
+      const asked = signedIn;
+      const answer = Promise.withResolvers<Response>();
+      const response =
+        asked === null
+          ? Response.json(null, { status: 401 })
+          : Response.json({ role: ROLE_OF[asked], billingAccess: true });
+      memberReads.push({
+        asked,
+        release: () => {
+          answer.resolve(response);
+        },
+      });
+      return await answer.promise;
+    }
     if (url.pathname === "/v1/chat/threads") {
       threadListRequests.push(signedIn);
       return Response.json({
@@ -52,7 +74,7 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { refreshAuthQueries, roleOptions, sessionOptions } =
+const { activeMemberOptions, refreshAuthQueries, roleOptions, sessionOptions } =
   await import("@/lib/auth-queries");
 const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
 const { clientKeyedState } = await import("@/lib/account/query-client-state");
@@ -62,6 +84,8 @@ const {
   isCurrentDocumentSession,
   requireFreshDocument,
   resetAuthTransition,
+  showMemberPage,
+  signOutOfTab,
 } = await import("@/lib/session-cache-guard");
 
 afterAll(() => {
@@ -307,6 +331,179 @@ describe("sign-in and the client cache", () => {
   });
 });
 
+describe("a member's page on screen when the session ends", () => {
+  const MEMBER_PAGE = { userId: "member-a", organizationId: "org-x" };
+
+  /** Member A's page, reading its threads and role; the matters list is
+   *  cached from a page before it. */
+  const clientWithOpenPage = async () => {
+    const client = await clientWithMemberA("/chat");
+    const { queryClient } = client;
+    queryClient.setQueryData(["matters"], ["Matter"]);
+    const reads = [
+      new InfiniteQueryObserver(queryClient, threadsOptions),
+      new QueryObserver(queryClient, roleOptions),
+    ];
+    const stops = reads.map((read) => read.subscribe(() => undefined));
+    const release = showMemberPage(queryClient, MEMBER_PAGE);
+    return {
+      ...client,
+      leave: () => {
+        for (const stop of stops) {
+          stop();
+        }
+        release();
+      },
+    };
+  };
+  const readSession = async (queryClient: QueryClient) => {
+    await queryClient.query({ ...sessionOptions, staleTime: 0 });
+  };
+  const settle = async () => {
+    for (let i = 0; i < 6; i += 1) {
+      await nextMacrotask();
+    }
+  };
+  const role = (queryClient: QueryClient) =>
+    queryClient.getQueryData(roleOptions.queryKey);
+
+  test("keeps what the page reads until the page leaves, and nothing after", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    const before = cachedKeys(queryClient);
+
+    signedIn = null;
+    await readSession(queryClient);
+    await readSession(queryClient);
+    expect(cachedKeys(queryClient)).toEqual(before);
+
+    leave();
+    expect(cachedKeys(queryClient)).toEqual(SESSION_ONLY);
+  });
+
+  test("reads everything afresh once the same member is back", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    signedIn = null;
+    await readSession(queryClient);
+    threadListRequests.length = 0;
+    ROLE_OF["member-a"] = "admin";
+
+    signedIn = "member-a";
+    await readSession(queryClient);
+    // Shown until the new answers are in: the page never has to load again.
+    expect(role(queryClient)).toBe("owner");
+    expect(queryClient.getQueryData(["matters"])).toBeUndefined();
+    await settle();
+
+    expect(role(queryClient)).toBe("admin");
+    expect(threadListRequests).toEqual(["member-a"]);
+    // A later read of the same session keeps the fresh values.
+    await readSession(queryClient);
+    expect(role(queryClient)).toBe("admin");
+    ROLE_OF["member-a"] = "owner";
+    leave();
+  });
+
+  test("a first read still under way is asked again once the same member is back", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    memberReads.length = 0;
+    const lists: { asked: string | null; answer: (names: string[]) => void }[] =
+      [];
+    const reads = [
+      new QueryObserver(queryClient, activeMemberOptions),
+      new QueryObserver(queryClient, {
+        queryKey: ["lists"],
+        queryFn: async () => {
+          const names = Promise.withResolvers<string[]>();
+          lists.push({ asked: signedIn, answer: names.resolve });
+          return await names.promise;
+        },
+        retry: false,
+      }),
+    ] as const;
+    const stops = reads.map((read) => read.subscribe(() => undefined));
+    await settle();
+    expect(memberReads).toHaveLength(1);
+
+    signedIn = null;
+    await readSession(queryClient);
+    signedIn = "member-a";
+    ROLE_OF["member-a"] = "admin";
+    await readSession(queryClient);
+    await settle();
+    // The answers to the earlier session arrive last.
+    for (const { release } of memberReads.toReversed()) {
+      release();
+      await settle();
+    }
+    for (const [index, { answer }] of [...lists.entries()].toReversed()) {
+      answer([`read ${index + 1}`]);
+      await settle();
+    }
+
+    const [member, list] = reads.map((read) => read.getCurrentResult());
+    expect(member).toMatchObject({
+      status: "success",
+      fetchStatus: "idle",
+      data: { role: "admin", billingAccess: true },
+    });
+    expect(list).toMatchObject({ status: "success", data: ["read 2"] });
+    ROLE_OF["member-a"] = "owner";
+    for (const stop of stops) {
+      stop();
+    }
+    leave();
+  });
+
+  test("another member finds nothing of it, page still on screen or not", async () => {
+    const { queryClient, reloads, leave } = await clientWithOpenPage();
+    signedIn = null;
+    await readSession(queryClient);
+
+    signedIn = "member-b";
+    await readSession(queryClient);
+
+    expect(cachedKeys(queryClient)).toEqual(SESSION_ONLY);
+    expect(reloads).toEqual(["/chat"]);
+    leave();
+  });
+
+  test("the same member in another organization finds nothing of it", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    signedIn = null;
+    await readSession(queryClient);
+
+    queryClient.setQueryData(
+      sessionOptions.queryKey,
+      memberSessionFor({ userId: "member-a", locale: "en" }),
+    );
+
+    expect(cachedKeys(queryClient)).toEqual(SESSION_ONLY);
+    leave();
+  });
+
+  const signOutTakesPage = async (queryClient: QueryClient) => {
+    const signedOut = signOutOfTab(queryClient);
+    expect(cachedKeys(queryClient)).toEqual(SESSION_ONLY);
+    await signedOut;
+    expect(queryClient.getQueryData(sessionOptions.queryKey)).toBeNull();
+  };
+
+  test("a sign-out takes it at once", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    signedIn = null;
+    await signOutTakesPage(queryClient);
+    leave();
+  });
+
+  test("a sign-out takes it at once after the session was read as ended", async () => {
+    const { queryClient, leave } = await clientWithOpenPage();
+    signedIn = null;
+    await readSession(queryClient);
+    await signOutTakesPage(queryClient);
+    leave();
+  });
+});
+
 describe("state kept per key beside the cache", () => {
   const drafts = clientKeyedState(() => ({ written: false }));
   const key = ["invoices", "one"];
@@ -357,6 +554,43 @@ describe("state kept per key beside the cache", () => {
     await resetAuthTransition(queryClient, "member:member-a:org-y");
 
     expect(drafts(queryClient, key).written).toBe(false);
+  });
+
+  test("it stays with a member's page that outlives the session, and goes with it", async () => {
+    const { queryClient } = await clientWithMemberA("/chat");
+    const leavePage = showMemberPage(queryClient, {
+      userId: "member-a",
+      organizationId: "org-x",
+    });
+    drafts(queryClient, key).written = true;
+
+    signedIn = null;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    expect(drafts(queryClient, key).written).toBe(true);
+    signedIn = "member-a";
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    expect(drafts(queryClient, key).written).toBe(true);
+
+    signedIn = null;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    leavePage();
+    expect(drafts(queryClient, key).written).toBe(false);
+  });
+
+  test("a sign-out takes it with the page still on screen", async () => {
+    const { queryClient } = await clientWithMemberA("/chat");
+    const leavePage = showMemberPage(queryClient, {
+      userId: "member-a",
+      organizationId: "org-x",
+    });
+    drafts(queryClient, key).written = true;
+    signedIn = null;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+
+    await signOutOfTab(queryClient);
+
+    expect(drafts(queryClient, key).written).toBe(false);
+    leavePage();
   });
 
   test("the same member signing in again finds it", async () => {
