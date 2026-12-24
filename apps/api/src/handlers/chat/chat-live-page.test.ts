@@ -575,9 +575,9 @@ const RESULT_BEFORE_TWO_MESSAGES: Move[] = [
   word("next"),
 ];
 
-describe("an open page shows the answer the store holds", () => {
+describe("the web app's chat page during a turn", () => {
   test(
-    "of a turn in the cloud",
+    "an open page follows a cloud turn as the store holds it",
     async () => {
       await assertProperty(
         "an open page follows a cloud turn as the store holds it",
@@ -593,7 +593,7 @@ describe("an open page shows the answer the store holds", () => {
   );
 
   test(
-    "of a turn in the cloud that goes on from the member's decision",
+    "an open page follows a resumed cloud turn as the store holds it",
     async () => {
       await assertProperty(
         "an open page follows a resumed cloud turn as the store holds it",
@@ -612,7 +612,7 @@ describe("an open page shows the answer the store holds", () => {
   );
 
   test(
-    "of a turn on the member's computer",
+    "an open page follows a local turn as the store holds it",
     async () => {
       await assertProperty(
         "an open page follows a local turn as the store holds it",
@@ -628,7 +628,7 @@ describe("an open page shows the answer the store holds", () => {
   );
 
   test(
-    "of a turn one task hands to another",
+    "an open page follows a handed-over turn as the store holds it",
     async () => {
       await assertProperty(
         "an open page follows a handed-over turn as the store holds it",
