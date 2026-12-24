@@ -1,18 +1,25 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import {
   approvalModeWithin,
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOWEST_APPROVAL_CEILING,
+  CHAT_RUN_TARGET_KIND,
   chatCloudRunTarget,
   type ChatHarnessContextUsage,
   chatLocalRunContextSchema,
   type ChatLocalRunTarget,
   chatLocalRunTargetSchema,
   type ChatRunTarget,
+  consultRunTarget,
   isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_RUN_MODE,
+  type ChatRunMode,
+} from "@stll/api-contract/chat-turn-request";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
@@ -78,12 +85,20 @@ export const chatRunTargetOf = ({
     : CHAT_CLOUD_RUN_TARGET;
 };
 
+/** What a send says about where its turn runs. */
+type SendPlacement = {
+  consult?: ChatConsultRequest | undefined;
+  runMode?: ChatRunMode | undefined;
+  runTarget?: ChatRunTarget | undefined;
+};
+
 /**
  * Where a turn runs: the target its send names, otherwise where its thread
  * runs, so every client that leaves the target out (the phone, a queued
  * message, a script) gets the thread's computer rather than stella's models.
- * A send that asks for the agent sandbox has named where it runs, which is
- * never the thread's computer.
+ * A consult names its own participants, so it runs on stella's models, never
+ * above its thread's level. A send that asks for the agent sandbox has named
+ * where it runs, which is never the thread's computer.
  *
  * The thread's permission level was picked under the ceiling of its day. A
  * send that names no level cannot lower it, so the turn runs at the most the
@@ -91,30 +106,29 @@ export const chatRunTargetOf = ({
  * above the ceiling is refused (`resolveChatLocalRun`).
  */
 export const turnRunTarget = async <E>({
-  agentSandboxRequested,
   readApprovalCeiling,
-  requested,
+  send: { consult, runMode, runTarget },
   thread,
 }: {
-  agentSandboxRequested: boolean;
   /** Read only for a level some organizations do not allow. */
   readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
-  requested: ChatRunTarget | undefined;
+  send: SendPlacement;
   /** The thread's stored target; cloud for a thread the send creates. */
   thread: ChatRunTarget;
 }): Promise<Result<ChatRunTarget, E>> => {
-  if (requested !== undefined) {
-    return Result.ok(requested);
+  if (runTarget !== undefined) {
+    return Result.ok(runTarget);
   }
-  if (agentSandboxRequested) {
+  if (consult === undefined && runMode === CHAT_RUN_MODE.agent) {
     return Result.ok(CHAT_CLOUD_RUN_TARGET);
   }
-  if (isApprovalModeWithin(thread.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
-    return Result.ok(thread);
+  const runsOn = consult === undefined ? thread : consultRunTarget(thread);
+  if (isApprovalModeWithin(runsOn.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
+    return Result.ok(runsOn);
   }
   return (await readApprovalCeiling()).map((ceiling) => ({
-    ...thread,
-    approvals: approvalModeWithin({ mode: thread.approvals, ceiling }),
+    ...runsOn,
+    approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
   }));
 };
 
@@ -132,6 +146,43 @@ export const sameChatRunTarget = (
       left.folder?.linkId === right.folder?.linkId &&
       left.reasoningEffort === right.reasoningEffort
     : right.kind === left.kind && right.approvals === left.approvals;
+
+/**
+ * The target a turn stores on its thread, or null for one that leaves the
+ * thread's own as it is. A turn on a computer stores where it ran. A send that
+ * names stella's models changes the level of a thread that runs on them and
+ * never moves one off its computer; a send that names no target chose
+ * nothing for later turns, a consult and the agent sandbox included.
+ */
+export const threadRunTargetToStore = ({
+  requested,
+  resumed,
+  routedLocally,
+  runTarget,
+  thread,
+}: {
+  /** The target the send named, if any. */
+  requested: ChatRunTarget | undefined;
+  /**
+   * Whether the request resumes a paused run, which keeps the policy it
+   * started with: its target was stored then, and storing this request's
+   * would misstate it.
+   */
+  resumed: boolean;
+  /** Whether the turn was routed to a computer. */
+  routedLocally: boolean;
+  /** Where the turn runs. */
+  runTarget: ChatRunTarget;
+  /** The thread's stored target. */
+  thread: ChatRunTarget;
+}): ChatRunTarget | null => {
+  const stores =
+    !resumed &&
+    (routedLocally ||
+      (requested?.kind === CHAT_RUN_TARGET_KIND.cloud &&
+        thread.kind === CHAT_RUN_TARGET_KIND.cloud));
+  return stores && !sameChatRunTarget(thread, runTarget) ? runTarget : null;
+};
 
 /**
  * The context meter of a thread whose turns run on the member's computer:

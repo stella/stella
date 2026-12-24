@@ -291,6 +291,22 @@ export const chatCloudRunTarget = (
 ): ChatCloudRunTarget => ({ kind: CHAT_RUN_TARGET_KIND.cloud, approvals });
 
 /**
+ * Where a consult that names no target runs, on a thread that runs at
+ * `thread`: on stella's own models, never above the thread's level. A level
+ * picked for a computer allows stella's models the default one at most. The
+ * server runs the turn by this, and a client holds its browser steps to it.
+ */
+export const consultRunTarget = (thread: ChatRunTarget): ChatCloudRunTarget =>
+  thread.kind === CHAT_RUN_TARGET_KIND.cloud
+    ? thread
+    : chatCloudRunTarget(
+        approvalModeWithin({
+          mode: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+          ceiling: thread.approvals,
+        }),
+      );
+
+/**
  * Where an answer to a turn that waits goes. Only a turn on stella's own
  * models waits to be resumed (a computer's run takes its answers beside the
  * running turn), so that is always stella, whatever was picked since.

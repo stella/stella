@@ -18,6 +18,7 @@ import { AI_FAILURE_CODES } from "@stll/api-contract";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  chatCloudRunTarget,
   type ChatLocalRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
@@ -63,6 +64,7 @@ import {
   AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
 } from "@/api/lib/ai-config-response";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { storedChatRunTarget } from "@/api/lib/chat/run-target";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import {
   persistRunMessage,
@@ -347,7 +349,8 @@ type Rewrite = { messageId: string; turnIntent: ChatTurnIntent };
 type Send = {
   threadId: SafeId<"chatThread">;
   text: string;
-  runTarget: ChatRunTarget;
+  /** Left out, the server decides where the turn runs. */
+  runTarget?: ChatRunTarget;
   consult?: ChatConsultRequest;
   rewrite?: Rewrite;
 };
@@ -386,8 +389,8 @@ const send = async (
       runId,
       message,
       contextMatterIds: [],
-      runTarget,
       sendMode: CHAT_SEND_MODE.rawOverride,
+      ...(runTarget === undefined ? {} : { runTarget }),
       ...(consult === undefined ? {} : { consult }),
       ...(rewrite === undefined ? {} : { turnIntent: rewrite.turnIntent }),
       ...(rewrite?.turnIntent === CHAT_TURN_INTENT.edit
@@ -714,6 +717,43 @@ describe.skipIf(!runPostgresTests)(
       });
       expect((await storedRows(member)).turns).toEqual([{ status: "failed" }]);
     });
+
+    test.each<{ runsOn: ChatRunTarget }>([
+      { runsOn: chatCloudRunTarget("plan") },
+      { runsOn: { ...CODEX, approvals: "full_auto" } },
+    ])(
+      "leaves its thread where it runs when it is a consult that names no target ($runsOn.kind, $runsOn.approvals)",
+      async ({ runsOn }) => {
+        const member = await signInMember();
+        const threadId = createSafeId<"chatThread">();
+        const stored = storedChatRunTarget(runsOn);
+        await rootDb.insert(chatThreads).values({
+          id: threadId,
+          organizationId: member.organizationId,
+          userId: member.userId,
+          title: "Lease term",
+          workspaceId: null,
+          ...stored,
+        });
+
+        await sendAnswered(member, {
+          threadId,
+          text: "When does the lease end?",
+          consult: LOCAL_CONSULT,
+        });
+
+        expect((await reload(member, threadId)).at(0)?.role).toBe("user");
+        expect(
+          await rootDb
+            .select({
+              chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+              chatCloudApprovals: chatThreads.chatCloudApprovals,
+            })
+            .from(chatThreads)
+            .where(eq(chatThreads.id, threadId)),
+        ).toEqual([stored]);
+      },
+    );
 
     test("answers an edited question and answers it again on the computer", async () => {
       const member = await signInMember();

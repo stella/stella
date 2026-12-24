@@ -396,8 +396,8 @@ import {
 } from "@/api/lib/chat/ref-token";
 import {
   chatRunTargetOf,
-  sameChatRunTarget,
   storedChatRunTarget,
+  threadRunTargetToStore,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
 import {
@@ -1451,45 +1451,28 @@ const storeSendPins = async ({
 const keepThreadRunTarget = async ({
   organizationId,
   recordAuditEvent,
-  requested,
-  resumed,
-  routedLocally,
-  runTarget,
   safeDb,
   thread,
+  turn,
   userId,
   workspaceId,
 }: {
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
-  /** The target the send named, if any. */
-  requested: ChatRunTarget | undefined;
-  /**
-   * Whether the request resumes a paused run, which keeps the policy it
-   * started with: its target was stored then, and storing this request's
-   * would misstate it.
-   */
-  resumed: boolean;
-  /** Whether the turn was routed to a computer. */
-  routedLocally: boolean;
-  runTarget: ChatRunTarget;
   safeDb: SafeDb;
   thread: ChatThreadState;
+  turn: Omit<Parameters<typeof threadRunTargetToStore>[0], "thread">;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
 }) => {
-  const threadRunsOn = chatRunTargetOf(thread.data);
-  // A send that names no target runs where the thread already runs; the
-  // agent sandbox is never the thread's own target.
-  const stores =
-    !resumed &&
-    (routedLocally ||
-      (requested?.kind === CHAT_RUN_TARGET_KIND.cloud &&
-        threadRunsOn.kind === CHAT_RUN_TARGET_KIND.cloud));
-  if (!stores || sameChatRunTarget(threadRunsOn, runTarget)) {
+  const target = threadRunTargetToStore({
+    ...turn,
+    thread: chatRunTargetOf(thread.data),
+  });
+  if (target === null) {
     return Result.ok();
   }
-  const runsOn = storedChatRunTarget(runTarget);
+  const runsOn = storedChatRunTarget(target);
   const { chatCloudApprovals, chatLocalRunTarget } = thread.data;
   return await safeDb(async (tx) => {
     await tx
@@ -3219,9 +3202,7 @@ export const createSendMessage = (
         ...requestedBody,
         runTarget: yield* Result.await(
           turnRunTarget({
-            requested: requestedBody.runTarget,
-            agentSandboxRequested:
-              requestedBody.runMode === CHAT_RUN_MODE.agent,
+            send: requestedBody,
             readApprovalCeiling: async () =>
               await readLocalRunApprovalCeiling(
                 safeDb,
@@ -3491,12 +3472,14 @@ export const createSendMessage = (
           keepThreadRunTarget({
             organizationId: session.activeOrganizationId,
             recordAuditEvent,
-            requested: requestedBody.runTarget,
-            resumed: resume !== undefined,
-            routedLocally: localRun !== undefined,
-            runTarget: body.runTarget,
             safeDb,
             thread,
+            turn: {
+              requested: requestedBody.runTarget,
+              resumed: resume !== undefined,
+              routedLocally: localRun !== undefined,
+              runTarget: body.runTarget,
+            },
             userId: user.id,
             workspaceId,
           }),
