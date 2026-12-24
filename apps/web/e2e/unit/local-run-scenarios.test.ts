@@ -253,8 +253,11 @@ const specsOf = ({ specs, suites = [] }: ListedSuite): ListedSuite["specs"] => [
 ];
 
 /** Loads the suite's real files and starts none of their tests. */
-const listSuite = (reporter: string) =>
-  Bun.spawnSync(
+const listSuite = (reporter: string) => {
+  // CI preloads a helper of `bun test` through BUN_OPTIONS; Playwright's own
+  // runner starts without it.
+  const { BUN_OPTIONS: _options, ...environment } = process.env;
+  return Bun.spawnSync(
     [
       process.execPath,
       "--bun",
@@ -265,8 +268,9 @@ const listSuite = (reporter: string) =>
       "--list",
       `--reporter=${reporter}`,
     ],
-    { cwd: path.resolve(import.meta.dir, "../..") },
+    { cwd: path.resolve(import.meta.dir, "../.."), env: environment },
   );
+};
 
 // timeout: starts Playwright once to list the tests; it only catches a hang.
 test("the suite holds exactly the tests the list expects", () => {
