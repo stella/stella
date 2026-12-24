@@ -113,6 +113,8 @@ type ServerOptions = {
   onDocument?: (id: string) => Promise<Response | undefined>;
   /** Answers a rename. */
   onRename?: () => Promise<Response>;
+  /** Answers a save, instead of storing the document. */
+  onSave?: () => Promise<Response | undefined>;
   /** Answers a request for field suggestions. */
   onSuggest?: () => Promise<Response>;
 };
@@ -121,6 +123,7 @@ type ServerOptions = {
 const templateServer = async ({
   onDocument,
   onRename,
+  onSave,
   onSuggest,
 }: ServerOptions) => {
   const saved = new Map<string, string>();
@@ -160,6 +163,10 @@ const templateServer = async ({
         const file = (await request.formData()).get("file");
         if (!(file instanceof Blob)) {
           return panic("The save carries no document");
+        }
+        const refusal = await onSave?.();
+        if (refusal !== undefined) {
+          return refusal;
         }
         saved.set(template.id, await docxToMarkdown(await file.arrayBuffer()));
         return Response.json({ id: template.id });
@@ -555,6 +562,62 @@ test("saving on the way out stores the edits and leaves", async () => {
   await waitFor(() => expect(address()).toBe(LIST_ADDRESS));
   expect(saved.get(LEASE.id)).toContain(TYPED);
   expect(saved.size).toBe(1);
+});
+
+/** What a save can meet on its way to the server, and what the person reads. */
+const FAILED_SAVES = {
+  "is refused": {
+    fail: async () =>
+      Response.json({ message: "Changed elsewhere" }, { status: 409 }),
+    says: messages.templates.saveFailed,
+  },
+  "fails on the server": {
+    fail: async () =>
+      Response.json({ message: "Unavailable" }, { status: 503 }),
+    says: messages.templates.saveFailed,
+  },
+  "does not get through": {
+    fail: async () =>
+      await Promise.reject<Response>(new TypeError("Failed to fetch")),
+    says: messages.common.networkError,
+  },
+} as const;
+
+for (const [name, { fail, says }] of Object.entries(FAILED_SAVES)) {
+  test(`edits stay unsaved when the save on the way out ${name}`, async () => {
+    let answerSave: (() => Promise<Response>) | null = fail;
+    const { address, history, saved, unload } = await openLease({
+      onSave: async () => await answerSave?.(),
+    });
+    const lease = studioOf(LEASE);
+    await type(TYPED);
+    // At once: the editor has not told of the change yet.
+    await act(async () => history.push(LIST_ADDRESS));
+    await answer(messages.common.saveAndLeave);
+    await screen.findByText(says);
+    await waitFor(() => expect(isAsked()).toBe(false));
+
+    expect(address()).toBe(studioAddress(LEASE.id));
+    expect(saved.size).toBe(0);
+    expect(unload()).toBe(false);
+    await act(async () => history.push(LIST_ADDRESS));
+    await answer(messages.common.goBackToEditing);
+    await waitFor(() => expect(isAsked()).toBe(false));
+
+    answerSave = null;
+    pressSave();
+    await waitFor(() => expect(saved.get(LEASE.id)).toContain(TYPED));
+    await waitFor(() => expect(lease.getState().isDirty).toBe(false));
+    expect(unload()).toBe(true);
+  });
+}
+
+test("the save shortcut stores an edit from the moment it is made", async () => {
+  const { saved } = await openLease();
+  await type(TYPED);
+  pressSave();
+
+  await waitFor(() => expect(saved.get(LEASE.id)).toContain(TYPED));
 });
 
 test("a saved template is left without a question", async () => {
