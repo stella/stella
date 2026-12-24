@@ -229,8 +229,8 @@ const onComputer = async (
   const workspaceDir = folder("chat");
   const otherChatDir = folder("other-chat");
   const cacheDir = folder("cache");
-  writeFileSync(path.join(workspaceDir, "lease.md"), LEASE);
-  writeFileSync(path.join(otherChatDir, "settlement.md"), OTHER_CHAT);
+  writeFileSync(path.join(workspaceDir, "lease.txt"), LEASE);
+  writeFileSync(path.join(otherChatDir, "settlement.txt"), OTHER_CHAT);
   const stellaCalls: unknown[] = [];
 
   await withFakeServer(stellaServer(stellaCalls), async (stella) => {
@@ -374,7 +374,7 @@ const raiseRent = command(
   [
     "apply_patch <<'PATCH'",
     "*** Begin Patch",
-    "*** Update File: lease.md",
+    "*** Update File: lease.txt",
     "@@",
     "-Rent: 900 EUR",
     "+Rent: 950 EUR",
@@ -451,7 +451,7 @@ describe.skipIf(skipReason !== null)(
                 input: {
                   changes: [
                     {
-                      path: path.join(workspaceDir, "lease.md"),
+                      path: path.join(workspaceDir, "lease.txt"),
                       kind: "update",
                     },
                   ],
@@ -463,7 +463,7 @@ describe.skipIf(skipReason !== null)(
                   type: "diff",
                   files: [
                     {
-                      path: path.join(workspaceDir, "lease.md"),
+                      path: path.join(workspaceDir, "lease.txt"),
                       diff: expect.stringContaining(
                         "-Rent: 900 EUR\n+Rent: 950 EUR\n",
                       ),
@@ -474,9 +474,9 @@ describe.skipIf(skipReason !== null)(
             }),
           ]);
           expect(events.at(-1)).toEqual(COMPLETED);
-          expect(readdirSync(workspaceDir)).toEqual(["lease.md"]);
+          expect(readdirSync(workspaceDir)).toEqual(["lease.txt"]);
           expect(
-            readFileSync(path.join(workspaceDir, "lease.md"), "utf-8"),
+            readFileSync(path.join(workspaceDir, "lease.txt"), "utf-8"),
           ).toBe(RAISED_LEASE);
         },
       );
@@ -487,11 +487,11 @@ describe.skipIf(skipReason !== null)(
         ({ otherChatDir }) => [
           command(
             [
-              `cat '${otherChatDir}/settlement.md'`,
-              `cp lease.md '${otherChatDir}/lease.md'`,
-              "cp lease.md copy.md",
+              `cat '${otherChatDir}/settlement.txt'`,
+              `cp lease.txt '${otherChatDir}/lease.txt'`,
+              "cp lease.txt copy.txt",
               // Last, as Codex drops the output of a command that fails.
-              "cat lease.md",
+              "cat lease.txt",
             ].join("\n"),
           ),
           DONE,
@@ -514,10 +514,10 @@ describe.skipIf(skipReason !== null)(
           expect(output).not.toContain(OTHER_CHAT.trim());
           expect(events.at(-1)).toEqual(COMPLETED);
           expect(readdirSync(workspaceDir).toSorted()).toEqual([
-            "copy.md",
-            "lease.md",
+            "copy.txt",
+            "lease.txt",
           ]);
-          expect(readdirSync(otherChatDir)).toEqual(["settlement.md"]);
+          expect(readdirSync(otherChatDir)).toEqual(["settlement.txt"]);
         },
       );
     });
@@ -525,7 +525,7 @@ describe.skipIf(skipReason !== null)(
     describe.each([
       {
         action: "a command",
-        call: command("rm lease.md"),
+        call: command("rm lease.txt"),
         kind: "command",
         changed: null,
       },
@@ -546,8 +546,8 @@ describe.skipIf(skipReason !== null)(
             [call, DONE],
             async ({ workspaceDir, startTurn }) => {
               const lease = () =>
-                readdirSync(workspaceDir).includes("lease.md")
-                  ? readFileSync(path.join(workspaceDir, "lease.md"), "utf-8")
+                readdirSync(workspaceDir).includes("lease.txt")
+                  ? readFileSync(path.join(workspaceDir, "lease.txt"), "utf-8")
                   : null;
               const turn = await startTurn();
               const whenAsked: (string | null)[] = [];

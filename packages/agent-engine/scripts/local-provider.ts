@@ -154,7 +154,7 @@ export const answerEvents = (text: string, ids: ReplyIds): StreamEvent[] => {
 };
 
 /** A tool as a model request offers it, and as a call names it. */
-export type ProviderTool = { namespace: string | null; name: string };
+type ProviderTool = { namespace: string | null; name: string };
 
 type CallEventsOptions = {
   tool: ProviderTool;
