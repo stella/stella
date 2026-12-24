@@ -251,6 +251,33 @@ for (const { language, width } of [
   });
 }
 
+// The native side shows the window once its page has loaded.
+test("the code of Clips is no part of loading its page", async ({ page }) => {
+  // The page of the test server is hundreds of files, more than are kept.
+  await page.addInitScript(() => {
+    performance.setResourceTimingBufferSize(10_000);
+  });
+  await openWithHeldSnapshot(page);
+  await expect(page.locator(LOADING_CARD).first()).toBeVisible();
+  const { asked, loaded } = await page.evaluate(() => ({
+    asked: performance
+      .getEntriesByType("resource")
+      .filter(({ name }) =>
+        new URL(name).pathname.endsWith("/ClipboardApp.tsx"),
+      )
+      .map(({ startTime }) => startTime),
+    loaded: performance
+      .getEntriesByType("navigation")
+      .map((entry) =>
+        entry instanceof PerformanceNavigationTiming ? entry.loadEventEnd : 0,
+      ),
+  }));
+  expect(loaded).toEqual([expect.any(Number)]);
+  expect(Math.max(...loaded)).toBeGreaterThan(0);
+  expect(asked).not.toEqual([]);
+  expect(Math.min(...asked)).toBeGreaterThanOrEqual(Math.max(...loaded));
+});
+
 test("Clips takes its outline away when its code cannot be loaded", async ({
   page,
 }) => {

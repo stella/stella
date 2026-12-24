@@ -28,7 +28,7 @@ import type { DesktopMessages, SupportedLanguage } from "../i18n";
 import { installAccountActivity } from "../shared/account-activity";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { installNativeContextMenuPolicy } from "../shared/native-context-menu";
-import { loadTypefaces, reportTypeface } from "../shared/typefaces";
+import { loadTypefaces, pageLoaded, reportTypeface } from "../shared/typefaces";
 import {
   DesktopAppearanceProvider,
   useAppliedDesktopAppearance,
@@ -306,29 +306,16 @@ const reportStart = (error: unknown) => {
   });
 };
 
-/** The native side shows the clips window once its page has loaded, and WebKit
- *  counts an import begun before that as part of the page: begun after it, the
- *  import no longer holds back the outline that stands in for it. */
-const clipsOutlineMayShow = async () => {
-  if (
-    windowScreen !== NAMED_WINDOW_SCREENS.clipboard ||
-    document.readyState === "complete"
-  ) {
-    return;
-  }
-  const loaded = Promise.withResolvers<undefined>();
-  window.addEventListener("load", () => loaded.resolve(undefined), {
-    once: true,
-  });
-  await loaded.promise;
-};
-
 /** Loads what the first frame needs before the first render, so a window never
  *  opens in another language or changes the shape of its letters. The screen
  *  comes with it, not through `lazy`: React keeps a screen back for 300 ms once
  *  it has shown a `Suspense` fallback. */
 const openScreen = async () => {
-  await clipsOutlineMayShow();
+  if (windowScreen === NAMED_WINDOW_SCREENS.clipboard) {
+    // Its code would otherwise count as part of the page, and keep the window
+    // with its outline hidden until it is there.
+    await pageLoaded();
+  }
   const [{ default: Screen }, language] = await Promise.all([
     windowScreen.load(),
     // `Root` asks again: it follows a change made since, and reports a
