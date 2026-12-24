@@ -178,16 +178,11 @@ test("every auth endpoint refuses a page that shows another member than it acts 
   expect(await databaseContent(testDb)).toEqual(before);
 });
 
-test("a page that shows another member can still sign in, sign out and open its organization", async () => {
+test("a page that shows another member can still sign in and sign out", async () => {
   const { owner, left } = await createOwner();
   const open = endpointsComparing(null);
   expect(open.map(({ path }) => path)).toEqual(
-    expect.arrayContaining([
-      "/get-session",
-      "/organization/set-active",
-      "/sign-in/email-otp",
-      "/sign-out",
-    ]),
+    expect.arrayContaining(["/get-session", "/sign-in/email-otp", "/sign-out"]),
   );
   for (const endpoint of open) {
     const response = await authRequest({
@@ -204,6 +199,43 @@ test("a page that shows another member can still sign in, sign out and open its 
       endpoint.path,
     ).not.toBe(SESSION_REFUSED_FOR_PAGE);
   }
+});
+
+test("a page opens its organization again, but only for its own account", async () => {
+  const { owner, left, open } = await createOwner();
+  const reopen = {
+    path: "/organization/set-active",
+    method: "POST",
+    body: { organizationId: left.id },
+  } as const;
+  const openIn = async () =>
+    (
+      await getAuth().api.getSession({
+        headers: new Headers({ cookie: owner.cookieHeader() }),
+        query: { disableCookieCache: true },
+      })
+    )?.session.activeOrganizationId;
+
+  await expectPageRefused({
+    ...reopen,
+    headers: {
+      cookie: owner.cookieHeader(),
+      [PAGE_USER_HEADER]: "another-user",
+      [PAGE_ORGANIZATION_HEADER]: left.id,
+    },
+  });
+  expect(await openIn()).toBe(open.id);
+
+  const response = await authRequest({
+    ...reopen,
+    headers: {
+      cookie: owner.cookieHeader(),
+      [PAGE_USER_HEADER]: owner.userId,
+      [PAGE_ORGANIZATION_HEADER]: left.id,
+    },
+  });
+  expect(response.status).toBe(200);
+  expect(await openIn()).toBe(left.id);
 });
 
 test("an account endpoint runs whichever organization is open", async () => {

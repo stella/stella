@@ -8,7 +8,8 @@ import type { ActingOrganizationEndpointPath } from "@/api/lib/auth/sso-organiza
  * - `member`: the endpoint acts on the session's organization, so the page
  *   shows both that account and that organization;
  * - `account`: it acts on the signed-in account, whichever organization is
- *   open; a request without a session has nothing to compare.
+ *   open, which is also how a page opens its own organization again; a
+ *   request without a session has nothing to compare.
  *
  * The others compare nothing, and are named by the reason.
  */
@@ -21,8 +22,6 @@ type PageComparison =
   | "signs-out"
   /** Tells the page which member the session has. */
   | "reads-session"
-  /** How a page opens its own organization again. */
-  | "opens-organization"
   /** Called by apps, directories and the server, never for a page. */
   | "own-credential"
   /** The same for everybody. */
@@ -107,7 +106,7 @@ export const AUTH_ENDPOINT_PAGE_COMPARISON = {
   "/organization/list": "account",
   "/organization/list-user-invitations": "account",
   "/organization/reject-invitation": "account",
-  "/organization/set-active": "opens-organization",
+  "/organization/set-active": "account",
   "/refresh-token": "account",
   "/request-password-reset": "signs-in",
   "/reset-password": "signs-in",
