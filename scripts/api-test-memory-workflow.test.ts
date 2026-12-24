@@ -113,41 +113,31 @@ test("the table is refreshed from whatever was measured, on main alone", () => {
   }
 });
 
-const stepsRun = (job: string, count: string) =>
-  workflowJobSteps(source, job)
-    .filter(({ if: condition }) => {
-      const values = {
-        "github.job": job,
-        ...(job === "measure"
-          ? {}
-          : {
-              "steps.outdated.outputs.count": count,
-              "steps.outdated.outputs.waiting": "0",
-            }),
-      };
-      return (
-        typeof condition !== "string" ||
-        evaluate(condition, contextOf(values, {})) !== false
-      );
-    })
-    .map(({ name }) => name);
-
-test("a night with no outdated file ends after its selection", () => {
-  const steps = (job: string) =>
-    workflowJobSteps(source, job).map(({ name }) => name);
-  expect(stepsRun("measure", "")).toEqual(steps("measure"));
-  expect(stepsRun("measure-outdated", "3")).toEqual(
-    steps("measure-outdated").filter(
-      (name) => name !== "Report the files that wait for the next run",
-    ),
+test("a night with no outdated file measures nothing", () => {
+  const steps = workflowJobSteps(source, "measure-outdated");
+  const stepsRun = (count: string) =>
+    steps
+      .filter(
+        ({ if: condition }) =>
+          typeof condition !== "string" ||
+          evaluate(
+            condition,
+            contextOf(
+              {
+                "steps.outdated.outputs.count": count,
+                "steps.outdated.outputs.waiting": "0",
+              },
+              {},
+            ),
+          ) !== false,
+      )
+      .map(({ name }) => name);
+  const measuring = ["Measure outdated files", "Upload measurements"];
+  const withMeasurements = stepsRun("3");
+  expect(withMeasurements).toEqual(expect.arrayContaining(measuring));
+  expect(stepsRun("0")).toEqual(
+    withMeasurements.filter((name) => !measuring.includes(String(name))),
   );
-  expect(stepsRun("measure-outdated", "0")).toEqual([
-    "Checkout",
-    "Setup Bun",
-    "Install dependencies",
-    "Fetch the table of the last run",
-    "Select outdated files",
-  ]);
 });
 
 test("the last table is the newest that a run on main of this repository left", () => {

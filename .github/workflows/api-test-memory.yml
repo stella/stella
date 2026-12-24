@@ -70,22 +70,18 @@ jobs:
           NPM_TOKEN: ""
         run: bash scripts/retry.sh bun ci --ignore-scripts
 
-      # A night with no outdated file ends after its selection.
       - &prepare_environment
         name: Prepare environment
-        if: github.job == 'measure' || steps.outdated.outputs.count > 0
         run: |
           cp apps/api/.env.example apps/api/.env
           cp apps/web/.env.example apps/web/.env
 
       - &generate_sources
         name: Generate sources
-        if: github.job == 'measure' || steps.outdated.outputs.count > 0
         run: bun run generate
 
       - &configure_quarantine
         name: Configure flaky-test quarantine
-        if: github.job == 'measure' || steps.outdated.outputs.count > 0
         uses: ./.github/actions/flaky-test-quarantine
 
       - name: Measure every test in this shard
