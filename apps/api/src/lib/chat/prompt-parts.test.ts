@@ -64,7 +64,7 @@ const fit = (sections: readonly Section[], maxChars: number): string =>
   });
 
 describe("a prompt fitted into a limit", () => {
-  test("keeps to the limit, or to what its parts are without their content", () => {
+  test("fitted prompt parts keep to the limit", () => {
     assertProperty(
       "fitted prompt parts keep to the limit",
       fc.property(
@@ -84,7 +84,7 @@ describe("a prompt fitted into a limit", () => {
     );
   });
 
-  test("never cuts a whole part, and shows a listed one by its first units with their true number", () => {
+  test("fitted prompt parts are whole or true about what is left out", () => {
     assertProperty(
       "fitted prompt parts are whole or true about what is left out",
       fc.property(

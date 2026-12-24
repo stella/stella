@@ -949,7 +949,7 @@ describe("the instructions of a run on the member's computer", () => {
     }
   });
 
-  test("fit whatever is open, and state how much of the document they list", async () => {
+  test("a run's instructions fit and count the paragraphs they list", async () => {
     await assertProperty(
       "a run's instructions fit and count the paragraphs they list",
       fc.asyncProperty(

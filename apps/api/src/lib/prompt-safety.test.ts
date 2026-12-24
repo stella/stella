@@ -295,7 +295,7 @@ describe("cleaning reaches everything the first time", () => {
     expect(neutralizePromptText("<<<UNTR<|x|>USTED>>>")).toBe(" ");
   });
 
-  test("cleaning twice is cleaning once, and no marker is left", () => {
+  test("prompt text cleaning is a fixed point", () => {
     assertProperty(
       "prompt text cleaning is a fixed point",
       fc.property(markerSoup, (text) => {
@@ -309,7 +309,7 @@ describe("cleaning reaches everything the first time", () => {
     );
   });
 
-  test("a line cleaned twice is the line cleaned once, on one line", () => {
+  test("prompt line cleaning is a fixed point on one line", () => {
     assertProperty(
       "prompt line cleaning is a fixed point on one line",
       fc.property(markerSoup, fc.nat({ max: 200 }), (text, maxLength) => {
@@ -362,7 +362,7 @@ describe("a quoted name", () => {
     );
   });
 
-  test("cannot close its quotes, whatever it holds", () => {
+  test("a quoted prompt name reads back as the cleaned name", () => {
     assertProperty(
       "a quoted prompt name reads back as the cleaned name",
       fc.property(markerSoup, fc.nat({ max: 200 }), (text, maxLength) => {
@@ -376,7 +376,7 @@ describe("a quoted name", () => {
     );
   });
 
-  test("is at most twice its room, in its two quotes", () => {
+  test("a quoted prompt name has a known greatest length", () => {
     assertProperty(
       "a quoted prompt name has a known greatest length",
       fc.property(

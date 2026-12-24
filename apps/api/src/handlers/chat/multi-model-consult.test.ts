@@ -322,7 +322,7 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     expect(instructions).not.toMatch(EMPTY_FENCE);
   });
 
-  test("the answers keep to the room they have, and a shortened one states how much of it is there", () => {
+  test("consult answers keep to the room beside the prompt", () => {
     assertProperty(
       "consult answers keep to the room beside the prompt",
       fc.property(
