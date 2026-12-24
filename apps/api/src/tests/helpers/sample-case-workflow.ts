@@ -1,7 +1,7 @@
 import { and, count, eq, isNotNull, sql } from "drizzle-orm";
 import { deepStrictEqual, ok } from "node:assert";
 
-import { createTestState } from "@stll/test-state";
+import { withTestConfig } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
 import {
@@ -35,8 +35,6 @@ import type { getRlsFixture } from "@/api/tests/security/rls-fixture";
 
 type Fixture = Awaited<ReturnType<typeof getRlsFixture>>;
 type Input = Parameters<typeof createSampleCase.handler>[0];
-
-const testState = createTestState({ file: import.meta.path, config: env });
 
 /** A matter whose loaded sample lost its document. */
 const seedStaleSample = async (
@@ -182,27 +180,28 @@ const seedStaleSample = async (
 export const withStaleSample = async (
   { testDb, ids }: Fixture,
   run: (fixture: Awaited<ReturnType<typeof seedStaleSample>>) => Promise<void>,
-) => {
-  testState.setConfig("FEATURE_LEGAL_LISTS", true);
-  testState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
-  testState.setConfig(
-    "API_FEATURE_ACCESS_GRANTS",
-    organizationFeatureGrants(ids.orgA, [LIST_VERIFICATION_FEATURE_ID]),
-  );
-  const workspaceId = createSafeId<"workspace">();
-  const store = startFakeS3();
-  // An invited feature admits only a verified address.
-  const verifyEmail = async (emailVerified: boolean) =>
-    await testDb
-      .update(user)
-      .set({ emailVerified })
-      .where(eq(user.id, ids.userA1));
-  try {
-    await verifyEmail(true);
-    await run(await seedStaleSample({ testDb, ids, workspaceId }, store));
-  } finally {
-    store.stop();
-    await testDb.delete(workspaces).where(eq(workspaces.id, workspaceId));
-    await verifyEmail(false);
-  }
-};
+) =>
+  await withTestConfig(env, async ({ setConfig }) => {
+    setConfig("FEATURE_LEGAL_LISTS", true);
+    setConfig("FEATURE_FILE_USAGE_LIMITS", false);
+    setConfig(
+      "API_FEATURE_ACCESS_GRANTS",
+      organizationFeatureGrants(ids.orgA, [LIST_VERIFICATION_FEATURE_ID]),
+    );
+    const workspaceId = createSafeId<"workspace">();
+    const store = startFakeS3();
+    // An invited feature admits only a verified address.
+    const verifyEmail = async (emailVerified: boolean) =>
+      await testDb
+        .update(user)
+        .set({ emailVerified })
+        .where(eq(user.id, ids.userA1));
+    try {
+      await verifyEmail(true);
+      await run(await seedStaleSample({ testDb, ids, workspaceId }, store));
+    } finally {
+      store.stop();
+      await testDb.delete(workspaces).where(eq(workspaces.id, workspaceId));
+      await verifyEmail(false);
+    }
+  });
