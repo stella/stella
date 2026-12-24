@@ -229,7 +229,7 @@ test("the chat index repair indexes a new chat and its messages", async () => {
       }),
   );
   if (!("threadId" in created)) {
-    return panic("The chat was not created", created);
+    panic("The chat was not created", created);
   }
   const { threadId } = created;
   const threadDocuments = async () =>
