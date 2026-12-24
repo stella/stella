@@ -1732,6 +1732,40 @@ const memberMessageAcceptanceOf = ({
   }
 };
 
+type PrepareAgentSandboxRunOptions = Pick<
+  Parameters<typeof resolveChatSandboxPlan>[0],
+  "organizationId" | "userId" | "workspaceIds"
+> & { place: ChatTurnPlace };
+
+/** The sandbox run of an agent turn; undefined for a turn of any other kind. */
+const prepareAgentSandboxRun = async ({
+  place,
+  ...run
+}: PrepareAgentSandboxRunOptions) => {
+  if (place.type !== "cloud" || place.sandbox === null) {
+    return Result.ok(undefined);
+  }
+  const { models, sandbox } = place;
+  return await Result.tryPromise({
+    try: async () =>
+      await resolveChatSandboxPlan({
+        ...run,
+        approvals: sandbox.approvals,
+        dataClass: "customer",
+        managedAIResidency: models.managedAIResidency,
+        runId: Bun.randomUUIDv7(),
+      }),
+    catch: (cause) =>
+      cause instanceof HandlerError
+        ? cause
+        : new HandlerError({
+            cause,
+            message: "Failed to prepare agent sandbox run",
+            status: 500,
+          }),
+  });
+};
+
 /** Persists the incoming message and establishes the turn's durable owner. */
 const acceptIncomingTurn = async ({
   source,
@@ -1901,28 +1935,12 @@ const acceptIncomingTurn = async ({
       pinnedIds: effectiveContextMatterIds,
       accessibleWorkspaceIds,
     });
-    const sandboxRunResult =
-      place.type === "cloud" && body.runMode === CHAT_RUN_MODE.agent
-        ? await Result.tryPromise({
-            try: async () =>
-              await resolveChatSandboxPlan({
-                dataClass: "customer",
-                managedAIResidency: place.models.managedAIResidency,
-                organizationId,
-                runId: Bun.randomUUIDv7(),
-                userId,
-                workspaceIds: toolWorkspaceIds,
-              }),
-            catch: (cause) =>
-              cause instanceof HandlerError
-                ? cause
-                : new HandlerError({
-                    cause,
-                    message: "Failed to prepare agent sandbox run",
-                    status: 500,
-                  }),
-          })
-        : Result.ok(undefined);
+    const sandboxRunResult = await prepareAgentSandboxRun({
+      organizationId,
+      place,
+      userId,
+      workspaceIds: toolWorkspaceIds,
+    });
     if (Result.isError(sandboxRunResult)) {
       return yield* Result.err(sandboxRunResult.error);
     }
@@ -3200,8 +3218,9 @@ export const createSendMessage = (
       // thread runs, exactly as one that restates it.
       const body = {
         ...requestedBody,
-        runTarget: yield* Result.await(
+        runTarget: (yield* Result.await(
           turnRunTarget({
+            serverStarted: session.serverStartedTurn,
             send: requestedBody,
             readApprovalCeiling: async () =>
               await readLocalRunApprovalCeiling(
@@ -3210,7 +3229,7 @@ export const createSendMessage = (
               ),
             thread: validationThreadState.runTarget,
           }),
-        ),
+        )).runTarget,
       };
       yield* refuseComputerWhileCoworking(
         body.runTarget,
@@ -3477,7 +3496,6 @@ export const createSendMessage = (
             turn: {
               requested: requestedBody.runTarget,
               resumed: resume !== undefined,
-              runTarget: body.runTarget,
             },
             userId: user.id,
             workspaceId,

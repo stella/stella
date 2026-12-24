@@ -97,8 +97,9 @@ import {
 } from "@stll/api-contract/sso-entry";
 import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-contacts";
 
-import { getCoreTranslator } from "@/i18n/translator";
+import { getCoreTranslator, getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
+import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
 import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
 import { API_ERROR_TAG } from "@/lib/errors/api-tag";
 import { ClientOperationError } from "@/lib/errors/client";
@@ -460,6 +461,7 @@ const CHAT_INPUT_REFUSAL_ERROR_KEYS = {
   [CHAT_INPUT_REFUSAL_CODE.activeFileNoText]: "chat.sendErrorActiveFileNoText",
   [CHAT_INPUT_REFUSAL_CODE.activeFileTooLarge]:
     "chat.sendErrorActiveFileTooLarge",
+  [CHAT_INPUT_REFUSAL_CODE.agentRunAtPlan]: "chat.sendErrorAgentRunAtPlan",
   [CHAT_INPUT_REFUSAL_CODE.agentRunsDisabled]:
     "chat.sendErrorAgentRunsDisabled",
   [CHAT_INPUT_REFUSAL_CODE.attachmentNoText]: "chat.sendErrorAttachmentNoText",
@@ -810,6 +812,16 @@ type KnownErrorCode = AssertApiRefusalCode<keyof typeof CODE_ERROR_KEYS>;
 
 const isKnownErrorCode = (code: string): code is KnownErrorCode =>
   Object.hasOwn(CODE_ERROR_KEYS, code);
+
+/** A known refusal's message; it names a permission level as the menu does. */
+const knownErrorMessage = (code: KnownErrorCode): string =>
+  code === CHAT_INPUT_REFUSAL_CODE.agentRunAtPlan
+    ? getTranslator()(CODE_ERROR_KEYS[code], {
+        askLevel: translateError(CHAT_PERMISSION_LEVEL_LABEL_KEYS.ask),
+        planLevel: translateError(CHAT_PERMISSION_LEVEL_LABEL_KEYS.plan),
+      })
+    : translateError(CODE_ERROR_KEYS[code]);
+
 const isUsageRejectionReason = (
   reason: string,
 ): reason is keyof typeof USAGE_REJECTION_REASON_KEYS =>
@@ -824,7 +836,7 @@ export const sharepointRefusalMessage = (code: SharepointRefusalCode): string =>
  * per-item result of a batch), or `undefined` when the code has no message.
  */
 export const apiCodeMessage = (code: string): string | undefined =>
-  isKnownErrorCode(code) ? translateError(CODE_ERROR_KEYS[code]) : undefined;
+  isKnownErrorCode(code) ? knownErrorMessage(code) : undefined;
 
 /** The message for the first field a rejected request named. */
 const validationIssueMessage = (issue: ApiValidationIssue): string => {
@@ -1013,7 +1025,7 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
     isKnownErrorCode(code) &&
     !(code === API_VALIDATION_ERROR_CODE && !isClientErrorStatus(status))
   ) {
-    return translateError(CODE_ERROR_KEYS[code]);
+    return knownErrorMessage(code);
   }
   if (
     status === 402 &&

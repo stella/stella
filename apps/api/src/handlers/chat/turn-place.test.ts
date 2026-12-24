@@ -1,10 +1,11 @@
 import { panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { AI_FAILURE_CODES } from "@stll/api-contract";
+import { AI_FAILURE_CODES, CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  chatCloudRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { createTestState } from "@stll/test-state";
@@ -181,6 +182,28 @@ describe("where a turn is answered without a model of stella's", () => {
       }),
     ).toEqual({ refused: OWN_KEY_REFUSAL });
   });
+
+  test.each([undefined, LOCAL_CONSULT])(
+    "an agent turn at Plan is refused before anything is read (consult %#)",
+    async (consult) => {
+      const { safeDb } = createScopedDbMock({});
+      const decided = await decideChatTurnPlace({
+        consult,
+        devModelId: undefined,
+        getOrgAISettings: async () => panic("The settings do not matter here"),
+        organizationId,
+        runMode: CHAT_RUN_MODE.agent,
+        runTarget: chatCloudRunTarget("plan"),
+        safeDb,
+        thread: { chatModel: null, chatReasoningEffort: null },
+        userId,
+      });
+      expect(Result.isError(decided) ? decided.error : null).toMatchObject({
+        status: 422,
+        code: CHAT_INPUT_REFUSAL_CODE.agentRunAtPlan,
+      });
+    },
+  );
 
   test("a consult on a computer's thread is refused before anything is stored", async () => {
     const { safeDb } = createScopedDbMock({});

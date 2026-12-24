@@ -55,7 +55,7 @@ import {
   type ChatLocalRunSteerSource,
   type ChatRunTarget,
   chatRunTargetSchema,
-  consultRunTarget,
+  cloudRunTargetWithinThread,
   threadRunTargetToStore,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -986,7 +986,7 @@ export const createChatRuntime = ({
       const mode =
         (turn === null ? null : browserTurnLevel(key.threadId, turn)) ??
         // Not sent from this tab.
-        consultRunTarget(loadedRunTarget).approvals;
+        cloudRunTargetWithinThread(loadedRunTarget).approvals;
       return approvalModeWithin({
         mode,
         ceiling: approvalCeiling.read() ?? CHAT_LOWEST_APPROVAL_CEILING,
@@ -1314,7 +1314,7 @@ export const createChatRuntime = ({
             // The member's own message starts a turn where it was sent to.
             turnRunTarget = postedRun.runTarget;
             const kept = threadRunTargetToStore({
-              ...postedRun,
+              requested: postedRun.requested,
               resumed: false,
               thread: threadRunTarget.read(),
             });
@@ -3544,7 +3544,7 @@ const applyConsultAndRunTarget = ({
     body.consult = pendingConsult;
     // A consult names its own participants, so it names no computer to run on.
     // Without a level picked for stella's models it names no target at all: the
-    // server then runs it within the thread's level (`consultRunTarget`).
+    // server then runs it within the thread's level (`cloudRunTargetWithinThread`).
     if (runTarget?.kind === CHAT_RUN_TARGET_KIND.cloud) {
       body.runTarget = runTarget;
     }

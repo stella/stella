@@ -1,6 +1,6 @@
 import { EventType, type ModelMessage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
@@ -36,6 +36,7 @@ import {
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
 } from "@/api/handlers/chat/local-run-plan";
+import type { ServerStartedChatTurn } from "@/api/lib/auth/member-caller";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   chatRunTargetOf,
@@ -810,10 +811,11 @@ const CONSULT: ChatConsultRequest = {
 };
 
 /**
- * The level a consult that names no target runs at: by where its thread runs,
- * the level stored there, and the organization's ceiling now.
+ * The level a turn runs at on stella's models when its send names no target, a
+ * consult or one for the agent sandbox: by where its thread runs, the level
+ * stored there, and the organization's ceiling now.
  */
-const CONSULT_LEVELS = {
+const STELLA_LEVELS = {
   cloud: {
     plan: { ask: "plan", auto: "plan", full_auto: "plan" },
     ask: { ask: "ask", auto: "ask", full_auto: "ask" },
@@ -833,6 +835,12 @@ const CONSULT_LEVELS = {
     Record<ChatLocalRunApprovalCeiling, DesktopRunnerApprovalMode>
   >
 >;
+
+/** Where the rule places a turn. */
+const placedAt = async <E>(
+  turn: Parameters<typeof turnRunTarget<E>>[0],
+): Promise<Result<ChatRunTarget, E>> =>
+  (await turnRunTarget(turn)).map(({ runTarget }) => runTarget);
 
 describe("a thread's stored run target", () => {
   test("a target survives the thread columns, and the default cloud level stores nothing", () => {
@@ -886,7 +894,7 @@ describe("a thread's stored run target", () => {
       for (const requested of targets) {
         for (const named of [{}, SANDBOX]) {
           expect(
-            await turnRunTarget({
+            await placedAt({
               readApprovalCeiling,
               send: { ...named, runTarget: requested },
               thread,
@@ -894,12 +902,12 @@ describe("a thread's stored run target", () => {
           ).toEqual(Result.ok(requested));
         }
       }
-      expect(
-        await turnRunTarget({ readApprovalCeiling, send: {}, thread }),
-      ).toEqual(Result.ok(thread));
+      expect(await placedAt({ readApprovalCeiling, send: {}, thread })).toEqual(
+        Result.ok(thread),
+      );
       // The agent sandbox is a place of its own, never the thread's computer.
       expect(
-        await turnRunTarget({ readApprovalCeiling, send: SANDBOX, thread }),
+        await placedAt({ readApprovalCeiling, send: SANDBOX, thread }),
       ).toEqual(Result.ok(CHAT_CLOUD_RUN_TARGET));
     }
   });
@@ -919,19 +927,49 @@ describe("a thread's stored run target", () => {
           const approvals = isApprovalModeWithin(mode, ceiling)
             ? mode
             : ceiling;
-          expect(await turnRunTarget({ ...turn, send: {} })).toEqual(
+          expect(await placedAt({ ...turn, send: {} })).toEqual(
             Result.ok({ ...thread, approvals }),
           );
           // A level the send names is never changed for it.
           expect(
-            await turnRunTarget({ ...turn, send: { runTarget: thread } }),
+            await placedAt({ ...turn, send: { runTarget: thread } }),
           ).toEqual(Result.ok(thread));
         }
       }
     }
   });
 
-  test("a consult that names no target runs on stella's models within its thread's level, and leaves the thread as it is", async () => {
+  test("a turn the server started stays where it was placed", async () => {
+    const placement = (
+      await turnRunTarget({
+        readApprovalCeiling: async () =>
+          await Promise.resolve(Result.ok("ask" as const)),
+        send: {},
+        thread: { ...LOCAL, approvals: "full_auto" },
+      })
+    ).unwrap();
+    for (const thread of [
+      chatCloudRunTarget("full_auto"),
+      { ...LOCAL, approvals: "full_auto" },
+    ] satisfies ChatRunTarget[]) {
+      expect(
+        await placedAt({
+          readApprovalCeiling: () => panic("Its placement held the ceiling"),
+          send: {},
+          serverStarted: { placement },
+          thread,
+        }),
+      ).toEqual(Result.ok(LOCAL));
+    }
+  });
+
+  test("only the rule places a turn the server starts", () => {
+    expectTypeOf<{ runTarget: ChatRunTarget }>().not.toExtend<
+      ServerStartedChatTurn["placement"]
+    >();
+  });
+
+  test("a consult or an agent sandbox turn that names no target runs on stella's models within its thread's level", async () => {
     for (const mode of DESKTOP_RUNNER_APPROVAL_MODES) {
       for (const stored of [
         chatCloudRunTarget(mode),
@@ -939,58 +977,61 @@ describe("a thread's stored run target", () => {
       ] satisfies ChatRunTarget[]) {
         const thread = chatRunTargetOf(storedChatRunTarget(stored));
         for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
-          for (const named of [{}, SANDBOX]) {
+          for (const send of [
+            SANDBOX,
+            { consult: CONSULT },
+            { ...SANDBOX, consult: CONSULT },
+          ]) {
             const runTarget = (
-              await turnRunTarget({
+              await placedAt({
                 readApprovalCeiling: async () =>
                   await Promise.resolve(Result.ok(ceiling)),
-                send: { ...named, consult: CONSULT },
+                send,
                 thread,
               })
             ).unwrap();
             expect(runTarget).toEqual({
               kind: "cloud",
-              approvals: CONSULT_LEVELS[stored.kind][mode][ceiling],
+              approvals: STELLA_LEVELS[stored.kind][mode][ceiling],
             });
-            expect(
-              threadRunTargetToStore({
-                requested: undefined,
-                resumed: false,
-                runTarget,
-                thread,
-              }),
-            ).toBeNull();
           }
         }
       }
     }
   });
 
-  test("a thread stores where a computer ran its turn and the level its send names for stella's models", () => {
-    const stores = (
-      turn: Partial<Parameters<typeof threadRunTargetToStore>[0]> & {
-        runTarget: ChatRunTarget;
-      },
-    ) =>
-      threadRunTargetToStore({
-        requested: turn.runTarget,
-        resumed: false,
-        thread: CHAT_CLOUD_RUN_TARGET,
-        ...turn,
-      });
+  test("a thread stores the target its send names, and keeps its own when none is named", () => {
     const auto = chatCloudRunTarget("auto");
-    expect(stores({ runTarget: LOCAL })).toEqual(LOCAL);
-    expect(stores({ runTarget: auto })).toEqual(auto);
+    const fullAuto = { ...LOCAL, approvals: "full_auto" } as const;
+    const stores = (
+      send: Pick<
+        Parameters<typeof threadRunTargetToStore>[0],
+        "requested" | "thread"
+      >,
+    ) => threadRunTargetToStore({ ...send, resumed: false });
+    for (const thread of [CHAT_CLOUD_RUN_TARGET, auto, LOCAL]) {
+      expect(stores({ requested: fullAuto, thread })).toEqual(fullAuto);
+      expect(stores({ requested: thread, thread })).toBeNull();
+      expect(stores({ requested: undefined, thread })).toBeNull();
+      expect(
+        threadRunTargetToStore({
+          requested: fullAuto,
+          resumed: true,
+          thread,
+        }),
+      ).toBeNull();
+    }
+    expect(stores({ requested: auto, thread: CHAT_CLOUD_RUN_TARGET })).toEqual(
+      auto,
+    );
     // One turn on stella's models moves no thread off its computer.
-    expect(stores({ runTarget: auto, thread: LOCAL })).toBeNull();
-    expect(stores({ runTarget: auto, resumed: true })).toBeNull();
-    expect(stores({ runTarget: CHAT_CLOUD_RUN_TARGET })).toBeNull();
+    expect(stores({ requested: auto, thread: LOCAL })).toBeNull();
   });
 
   test("a ceiling that cannot be read lets no turn run above what every one allows", async () => {
     const failure = "unread";
     const read = async (approvals: DesktopRunnerApprovalMode) =>
-      await turnRunTarget({
+      await placedAt({
         readApprovalCeiling: async () =>
           await Promise.resolve(Result.err(failure)),
         send: {},
