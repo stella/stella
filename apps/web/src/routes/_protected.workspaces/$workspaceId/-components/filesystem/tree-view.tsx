@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ComponentProps } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -42,11 +41,11 @@ import { RecordFieldValue } from "@stll/workspace-ui/field-value";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { DocumentIcon } from "@/components/document-icon";
 import type { DragPreviewData } from "@/components/drag-preview";
+import { EntryNameEditor } from "@/components/entry-name-editor";
 import { FileTreeNameCell } from "@/components/file-tree/file-tree";
 import { FileTreeRootDrop } from "@/components/file-tree/file-tree-root-drop";
 import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
 import { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
-import { InlineEdit } from "@/components/inline-edit";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
 import { isPageEscape } from "@/components/page-escape";
 import { ActiveEditBadge } from "@/components/workspaces/active-edit-badge";
@@ -647,17 +646,14 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                               return (
                                 <EntryNameEditor
                                   name={crumb.name}
-                                  onCancel={() => setEditingEntityId(null)}
-                                  onCommit={(trimmed) => {
-                                    setEditingEntityId(null);
-                                    if (trimmed && trimmed !== crumb.name) {
-                                      renameEntity.mutate({
-                                        workspaceId,
-                                        entityId: crumb.id,
-                                        name: trimmed,
-                                      });
-                                    }
-                                  }}
+                                  onClose={() => setEditingEntityId(null)}
+                                  onRename={(typed) =>
+                                    renameEntity.mutate({
+                                      workspaceId,
+                                      entityId: crumb.id,
+                                      name: typed,
+                                    })
+                                  }
                                 />
                               );
                             }
@@ -970,41 +966,6 @@ const ColumnHeaderCell = ({
   );
 };
 
-type EntryNameEditorProps = Pick<
-  ComponentProps<typeof InlineEdit>,
-  "className" | "onCancel" | "suffix"
-> & {
-  name: string;
-  /** Receives what was typed, without outer spaces. */
-  onCommit: (name: string) => void;
-};
-
-/**
- * The name field of the entry being edited. It mounts with that entry's name,
- * so whatever marks an entry as edited needs to set no text.
- */
-const EntryNameEditor = ({
-  className,
-  name,
-  onCancel,
-  onCommit,
-  suffix,
-}: EntryNameEditorProps) => {
-  const t = useTranslations();
-  const [draft, setDraft] = useState(name);
-  return (
-    <InlineEdit
-      className={className}
-      inputAriaLabel={t("common.name")}
-      onCancel={onCancel}
-      onChange={setDraft}
-      onCommit={() => onCommit(draft.trim())}
-      suffix={suffix}
-      value={draft}
-    />
-  );
-};
-
 type FilesystemRowProps = {
   node: TableTreeNode;
   depth: number | undefined;
@@ -1116,26 +1077,18 @@ export const FilesystemRow = ({
     onStartEditing(node.entityId);
   };
 
-  const commitRename = (trimmed: string) => {
-    onStartEditing(null);
-    const fullName = ext ? `${trimmed}${ext}` : trimmed;
-    if (trimmed && fullName !== name) {
-      const pendingRename = { previousName: name, name: fullName };
-      setOptimisticRename(pendingRename);
-      const clearPendingRename = () => {
-        setOptimisticRename((current) =>
-          current === pendingRename ? null : current,
-        );
-      };
-      onRename(node.entityId, fullName, {
-        onError: clearPendingRename,
-        onSuccess: clearPendingRename,
-      });
-    }
-  };
-
-  const cancelEditing = () => {
-    onStartEditing(null);
+  const commitRename = (typed: string) => {
+    const pendingRename = { previousName: name, name: `${typed}${ext}` };
+    setOptimisticRename(pendingRename);
+    const clearPendingRename = () => {
+      setOptimisticRename((current) =>
+        current === pendingRename ? null : current,
+      );
+    };
+    onRename(node.entityId, pendingRename.name, {
+      onError: clearPendingRename,
+      onSuccess: clearPendingRename,
+    });
   };
 
   const isBulkSelected = selectedIds.size > 1 && isSelected;
@@ -1255,8 +1208,8 @@ export const FilesystemRow = ({
         <EntryNameEditor
           className="max-w-full min-w-0"
           name={baseName}
-          onCancel={cancelEditing}
-          onCommit={commitRename}
+          onClose={() => onStartEditing(null)}
+          onRename={commitRename}
           suffix={
             ext ? (
               <span className="text-muted-foreground text-sm">{ext}</span>

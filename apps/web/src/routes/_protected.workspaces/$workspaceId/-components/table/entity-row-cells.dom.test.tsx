@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { RowSelectionState } from "@tanstack/react-table";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
@@ -200,7 +202,7 @@ const TableFixture = ({ contentMode }: { contentMode: TableContentMode }) => {
   );
 };
 
-const renderTable = async (contentMode: TableContentMode) => {
+const mountFixture = async (fixture: ReactNode) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -223,7 +225,7 @@ const renderTable = async (contentMode: TableContentMode) => {
     component: () => (
       <ChatEditorProvider>
         <ActionCapabilitiesProvider value={capabilities}>
-          <TableFixture contentMode={contentMode} />
+          {fixture}
         </ActionCapabilitiesProvider>
       </ChatEditorProvider>
     ),
@@ -234,7 +236,7 @@ const renderTable = async (contentMode: TableContentMode) => {
     isServer: false,
   });
   await appRouter.load();
-  const view = render(
+  return render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <QueryClientProvider client={client}>
         <FormattingProvider locale="en" timeZone="UTC">
@@ -256,6 +258,10 @@ const renderTable = async (contentMode: TableContentMode) => {
       </QueryClientProvider>
     </IntlProvider>,
   );
+};
+
+const renderTable = async (contentMode: TableContentMode) => {
+  const view = await mountFixture(<TableFixture contentMode={contentMode} />);
   const chip = await view.findByRole("button", { name: FILE_NAME });
   const cell = chip.closest('[data-slot="workspace-grid-cell"]');
   if (!(cell instanceof HTMLElement)) {
@@ -415,61 +421,7 @@ describe("a dialog opened from a table cell's menu", () => {
       );
     };
 
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    client.setQueryData(propertiesOptions(WORKSPACE_ID).queryKey, []);
-    client.setQueryData(roleOptions.queryKey, "owner");
-    clients.push(client);
-    const capabilities = resolveActionCapabilities({
-      role: "owner",
-      ai: true,
-      deepl: true,
-      ocr: DOCUMENT_OCR_AVAILABILITY.unconfigured,
-      desktop: "none",
-      settings: undefined,
-    });
-    const root = router.createRootRoute({ component: router.Outlet });
-    const protectedRoute = router.createRoute({
-      getParentRoute: () => root,
-      id: "_protected",
-      beforeLoad: () => ({ user: { activeOrganizationId: "organization" } }),
-      component: () => (
-        <ChatEditorProvider>
-          <ActionCapabilitiesProvider value={capabilities}>
-            <MultiRowFixture />
-          </ActionCapabilitiesProvider>
-        </ChatEditorProvider>
-      ),
-    });
-    const appRouter = router.createRouter({
-      routeTree: root.addChildren([protectedRoute]),
-      history: router.createMemoryHistory({ initialEntries: ["/"] }),
-      isServer: false,
-    });
-    await appRouter.load();
-    const view = render(
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <QueryClientProvider client={client}>
-          <FormattingProvider locale="en" timeZone="UTC">
-            <AuthenticatedUserProvider
-              user={{
-                activeOrganizationId: "organization",
-                id: "user",
-                email: "test@example.test",
-                name: "Row menu tester",
-                image: null,
-                preferredName: null,
-                timezoneId: "UTC",
-                wordEditShortcut: null,
-              }}
-            >
-              <router.RouterProvider router={appRouter} />
-            </AuthenticatedUserProvider>
-          </FormattingProvider>
-        </QueryClientProvider>
-      </IntlProvider>,
-    );
+    const view = await mountFixture(<MultiRowFixture />);
 
     await waitFor(() => {
       expect(cellRenders.get("entity-0")).toBeGreaterThanOrEqual(1);
@@ -497,5 +449,106 @@ describe("a dialog opened from a table cell's menu", () => {
     for (let i = 1; i < rowCount; i += 1) {
       expect(cellRenders.get(`entity-${i}`) ?? 0).toBe(0);
     }
+  });
+});
+
+describe("a folder row's name field", () => {
+  const FOLDER_ID = toSafeId<"entity">("folder-0");
+  // The folder's name takes the first column; the others stay empty.
+  const folderColumns = [...columns, { id: "status", cell: () => null }];
+  const folderNamed = (name: string): TableTreeNode => ({
+    ...documentRow,
+    entityId: FOLDER_ID,
+    kind: "folder",
+    name,
+    fields: {},
+  });
+
+  const renderFolder = async () => {
+    const renames: string[] = [];
+    const FolderFixture = () => {
+      const [folder, setFolder] = useState(folderNamed("Drafts"));
+      const [editingEntityId, setEditingEntityId] = useState<string | null>(
+        null,
+      );
+      const lastSelectedIndex = useRef<number | null>(null);
+      const data = useMemo(() => [folder], [folder]);
+      const table = useTable({
+        features: workspaceTableFeatures,
+        data,
+        columns: folderColumns,
+        getRowId: ({ entityId }) => entityId,
+      });
+      return (
+        <div>
+          <button
+            data-testid="colleague-renames"
+            onClick={() => setFolder(folderNamed("Final versions"))}
+            type="button"
+          />
+          <div role="grid">
+            {table.getRowModel().rows.map((row, index) => (
+              <DraggableRow
+                addPropertyColumn={null}
+                contentMode="fit-content"
+                expandedCellId={null}
+                hasExpandedTableCell={false}
+                index={index}
+                isEditing={editingEntityId === row.original.entityId}
+                isExpanded={false}
+                isSelected={false}
+                key={row.id}
+                lastSelectedIndex={lastSelectedIndex}
+                measureElement={() => undefined}
+                onRename={(_entityId, name) => renames.push(name)}
+                onStartEditing={setEditingEntityId}
+                onStopEditing={() => setEditingEntityId(null)}
+                onToggleExpandedCell={() => undefined}
+                renderColumns={table.getVisibleLeafColumns()}
+                row={row}
+                rowLabel="1"
+                table={table}
+                workspaceId={WORKSPACE_ID}
+              />
+            ))}
+          </div>
+        </div>
+      );
+    };
+    const view = await mountFixture(<FolderFixture />);
+    const openRename = async (name: string) => {
+      fireEvent.doubleClick(await view.findByRole("button", { name }));
+      return await view.findByRole("textbox", { name: messages.common.name });
+    };
+    return { openRename, renames, view };
+  };
+
+  test("opens with the present name and keeps it when left untouched", async () => {
+    const { openRename, renames, view } = await renderFolder();
+    await view.findByText("Drafts");
+    fireEvent.click(view.getByTestId("colleague-renames"));
+    await view.findByText("Final versions");
+
+    const field = await openRename("Final versions");
+    expect(field).toHaveProperty("value", "Final versions");
+    fireEvent.blur(field);
+    await view.findByText("Final versions");
+    expect(renames).toEqual([]);
+
+    fireEvent.change(await openRename("Final versions"), {
+      target: { value: " Signed " },
+    });
+    fireEvent.keyDown(view.getByRole("textbox"), { key: "Enter" });
+    expect(renames).toEqual(["Signed"]);
+  });
+
+  test("saves nothing when another rename arrives in an untouched field", async () => {
+    const { openRename, renames, view } = await renderFolder();
+    const field = await openRename("Drafts");
+    expect(field).toHaveProperty("value", "Drafts");
+    fireEvent.click(view.getByTestId("colleague-renames"));
+    fireEvent.blur(field);
+    await view.findByText("Final versions");
+    expect(renames).toEqual([]);
   });
 });
