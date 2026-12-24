@@ -232,6 +232,6 @@ extracted_content.iv                                        bytea               
 extracted_content.char_count                                integer             not null          templates.ts:919
 extracted_content.language                                  varchar             null              templates.ts:920
 extracted_content.citations_outcome                         text                default,not null  templates.ts:922  Closed citation-indexing outcome for this extraction.
-extracted_content.citations_basis                           text                null              templates.ts:930  What the outcome was read from: the extraction and the practice countries.
+extracted_content.citations_basis                           text                null              templates.ts:930  What the outcome was read from: the extraction, the grammars and the countries.
 extracted_content.extracted_at                              timestamptz         default,not null  templates.ts:931
 ```

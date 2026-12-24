@@ -924,7 +924,7 @@ export const extractedContent = p.pgTable(
       .notNull()
       .default("not_indexed"),
     /**
-     * What the outcome was read from: the extraction and the practice
+     * What the outcome was read from: the extraction, the grammars and the
      * countries. `null` until citations of a text are looked up.
      */
     citationsBasis: p.text("citations_basis"),

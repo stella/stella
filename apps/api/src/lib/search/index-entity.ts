@@ -33,6 +33,7 @@ import {
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
+import { DOCUMENT_CITATION_GRAMMAR_VERSION } from "@/api/lib/document-citations/extract";
 import {
   type PreparedDocumentCitationRow,
   prepareDocumentCitations,
@@ -415,9 +416,8 @@ export const replaceNulBytesWithSpace = (text: string): string =>
   text.replaceAll("\u0000", " ");
 
 /**
- * Whether an index looks up citations itself. Reading a text at the scan limit
- * keeps one thread busy for several hundred milliseconds, so a process that
- * also serves requests leaves it to the job of the repair queue.
+ * Whether an index looks up citations itself. A request does not wait for
+ * them: it leaves the lookup to the job of the repair queue.
  */
 export type CitationLookup = "now" | "later";
 
@@ -462,8 +462,9 @@ const defaultNotifyEntityIndexed = (
 const BASIS_SEPARATOR = "|";
 
 /**
- * Everything the stored citations of a text depend on: the extraction that
- * holds the text and the countries whose short forms are read in it.
+ * What the stored citations of a text depend on: the extraction that holds
+ * the text, the grammars it is read with and the countries whose short forms
+ * are read in it.
  */
 const citationsBasis = (
   extractedAtToken: TimestampCasToken,
@@ -471,6 +472,7 @@ const citationsBasis = (
 ): string =>
   [
     extractedAtToken,
+    `grammar ${DOCUMENT_CITATION_GRAMMAR_VERSION}`,
     ...[...new Set(jurisdictions)].toSorted(compareCodeUnit),
   ].join(BASIS_SEPARATOR);
 

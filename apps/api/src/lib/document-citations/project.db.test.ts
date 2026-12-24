@@ -417,9 +417,24 @@ test("citations are looked up again only when what they were read from changed",
     .set({ practiceJurisdictions: [] })
     .where(eq(organizationSettings.organizationId, ids.orgA));
 
-  await replaceText("ECLI:EU:C:2022:98", "2026-03-01T10:00:00.000008Z");
   await indexDocument("now");
   expect(countLookups()).toBe(3);
+
+  // As an earlier version of the grammars stored it.
+  await db
+    .update(extractedContent)
+    .set({
+      citationsBasis: sql`regexp_replace(${extractedContent.citationsBasis}, 'grammar [0-9]+', 'grammar 0')`,
+    })
+    .where(eq(extractedContent.entityId, ids.entityA1));
+  await indexDocument("now");
+  expect(countLookups()).toBe(4);
+  await indexDocument("now");
+  expect(countLookups()).toBe(4);
+
+  await replaceText("ECLI:EU:C:2022:98", "2026-03-01T10:00:00.000008Z");
+  await indexDocument("now");
+  expect(countLookups()).toBe(5);
   expect(await readMentions()).toMatchObject([
     { rawText: "ECLI:EU:C:2022:98" },
   ]);
