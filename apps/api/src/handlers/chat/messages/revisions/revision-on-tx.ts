@@ -34,6 +34,7 @@ import {
 } from "@/api/lib/chat/thread-access";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 
 export type ChatMessageRevisionChange =
   | {
@@ -303,6 +304,7 @@ export const writeChatMessageRevisionOnTx = async ({
   if (updatedMessages.length === 0 || updatedThreads.length === 0) {
     return panic("A locked chat message was not revised");
   }
+  await enqueueChatThreadSearchRepairs(tx, [threadId]);
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
