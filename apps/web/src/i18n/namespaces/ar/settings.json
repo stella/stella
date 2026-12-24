@@ -752,7 +752,7 @@
       "auditLogsUnknownResource": "عنصر غير معروف",
       "auditResourceKinds": {
         "agent_skill": "مهارة",
-        "agent_skill_comment": "تعليق على المهارة",
+        "agent_skill_comment": "ملاحظة على المهارة",
         "agent_skill_proposal": "اقتراح مهارة",
         "ai_memory": "ذاكرة الذكاء الاصطناعي",
         "announcement": "إعلان",

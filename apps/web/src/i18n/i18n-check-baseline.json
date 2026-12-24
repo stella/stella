@@ -82,7 +82,6 @@
     "caseLaw.decisionTypes.decision",
     "caseLaw.decisionTypes.opinion",
     "caseLaw.decisionTypes.other",
-    "caseLaw.matterLinks.note",
     "caseLaw.research.answers.no",
     "caseLaw.research.answers.yes",
     "caseLaw.research.newQuestionColumn",
@@ -181,7 +180,6 @@
     "internalLibrary.filterShared",
     "internalLibrary.importing",
     "internalLibrary.jurisdictionLabel",
-    "internalLibrary.noteAction",
     "internalLibrary.optionalPlaceholder",
     "internalLibrary.searchTab",
     "internalLibrary.statutesHeading",
@@ -265,7 +263,6 @@
     "settings.organization.practiceJurisdictions",
     "settings.organization.sso.wizard.attributeSurname",
     "settings.organization.usageStatusCancelled",
-    "skillHistory.comments",
     "skillHistory.reject",
     "skillHistory.statusAccepted",
     "skillHistory.statusDraft",
@@ -766,9 +763,6 @@
       "pl",
       "pt-BR",
       "sk"
-    ],
-    "internalLibrary.noteAction": [
-      "fr"
     ],
     "internalLibrary.notesTab": [
       "fr"
@@ -1392,6 +1386,9 @@
       "de",
       "fr",
       "pl"
+    ],
+    "common.note": [
+      "fr"
     ]
   },
   "unusedKeys": []

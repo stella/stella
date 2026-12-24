@@ -19,8 +19,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { AiActionIcon } from "@stll/ui/icons";
-import { Loader } from "@stll/ui/loader";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -58,15 +56,6 @@ export type SkillFileContext = {
   content: string;
   /** The copy of the skill `content` comes from. */
   state: SkillState;
-  /** A change the box offers to propose by itself, while nothing is typed. */
-  suggestion?:
-    | {
-        label: string;
-        pending: boolean;
-        pendingLabel: string;
-        run: () => void;
-      }
-    | undefined;
 };
 type Preview =
   WebApiRoutes["skills"][":skillId"]["resources"]["rewrite"]["post"]["response"][200];
@@ -88,27 +77,6 @@ const runBusy = async (
     setBusy(false);
   }
 };
-
-const SuggestionButton = ({
-  suggestion: { label, pending, pendingLabel, run },
-}: {
-  suggestion: NonNullable<SkillFileContext["suggestion"]>;
-}) => (
-  <Button
-    disabled={pending}
-    disabledReason={pendingLabel}
-    onClick={run}
-    size="xs"
-    variant="ghost"
-  >
-    {pending ? (
-      <Loader size="sm" variant="decorative" />
-    ) : (
-      <AiActionIcon className="size-3.5" />
-    )}
-    {pending ? pendingLabel : label}
-  </Button>
-);
 
 export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const t = useTranslations();
@@ -304,20 +272,14 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
               />
             }
             trailing={
-              <>
-                {file.suggestion !== undefined &&
-                  (!prompt || file.suggestion.pending) && (
-                    <SuggestionButton suggestion={file.suggestion} />
-                  )}
-                <ChatComposerActionButton
-                  canSend={canSend}
-                  isGenerating={false}
-                  onSend={send}
-                  disabledReason={
-                    busy ? t("common.preparing") : t("chat.sendPromptEmpty")
-                  }
-                />
-              </>
+              <ChatComposerActionButton
+                canSend={canSend}
+                isGenerating={false}
+                onSend={send}
+                disabledReason={
+                  busy ? t("common.preparing") : t("chat.sendPromptEmpty")
+                }
+              />
             }
           />
         }

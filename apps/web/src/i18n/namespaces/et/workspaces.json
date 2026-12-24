@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Muudatus puudutab oskuse „<bdi>{skillName}</bdi>“ {count, plural, one {# tekstilõiku} other {# tekstilõiku}}",
-      "openProposal": "Ava ettepanek",
       "openSkill": "Ava oskus",
       "transitional": "Üleminekusätted"
     },

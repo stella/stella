@@ -752,7 +752,7 @@
       "auditLogsUnknownResource": "elemento desconocido",
       "auditResourceKinds": {
         "agent_skill": "habilidad",
-        "agent_skill_comment": "comentario de habilidad",
+        "agent_skill_comment": "nota de habilidad",
         "agent_skill_proposal": "propuesta de habilidad",
         "ai_memory": "memoria de IA",
         "announcement": "anuncio",

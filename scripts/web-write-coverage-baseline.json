@@ -56,7 +56,6 @@
   "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#useSkillHistoryActions/deleteComment DELETE /v1/skills/:/comments/:": 1,
   "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#useSkillHistoryActions/deleteProposal DELETE /v1/skills/:/proposals/:": 1,
   "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#useSkillHistoryActions/setCommentResolved PATCH /v1/skills/:/comments/:": 1,
-  "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#useSuggestSkillImprovements/suggestImprovements POST /v1/skills/:/proposals/suggest-improvements": 1,
   "apps/web/src/components/inspector/skill-history/use-skill-text.ts#sendFile PATCH /v1/skills/:": 1,
   "apps/web/src/components/inspector/skill-history/use-skill-text.ts#sendFile PATCH /v1/skills/:/resources": 1,
   "apps/web/src/components/inspector/use-markdown-file-draft.ts#useMarkdownFileDraft POST /v1/entities/:/upload-version": 1,

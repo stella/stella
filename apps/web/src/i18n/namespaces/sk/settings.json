@@ -752,7 +752,7 @@
       "auditLogsUnknownResource": "neznáma položka",
       "auditResourceKinds": {
         "agent_skill": "zručnosť",
-        "agent_skill_comment": "komentár k zručnosti",
+        "agent_skill_comment": "poznámka k zručnosti",
         "agent_skill_proposal": "návrh zručnosti",
         "ai_memory": "pamäť AI",
         "announcement": "oznámenie",

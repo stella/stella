@@ -483,6 +483,23 @@ export const RESOURCE_MUTATION_WRITES = {
     },
     { type: "handler-route", method: "PATCH", route: "/skills/:skillId" },
   ],
+  draftSkillProposalFromNotes: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/skills/:skillId/proposals/from-comments",
+    },
+  ],
+  suggestSkillImprovements: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/skills/:skillId/proposals/suggest-improvements",
+    },
+  ],
+  takeOverSkillProposal: [
+    { type: "handler-route", method: "PATCH", route: "/skills/:skillId" },
+  ],
   uninstallCatalogueEntry: [
     {
       type: "handler-route",

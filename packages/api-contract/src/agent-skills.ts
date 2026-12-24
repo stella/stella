@@ -54,6 +54,9 @@ export const SKILL_PACKAGE_FILE_EXTENSIONS = [".zip", ".skill"] as const;
 
 export const SKILL_PROPOSAL_SUMMARY_MAX_CHARS = 2000;
 
+/** How many comments one proposal made from comments takes up. */
+export const SKILL_PROPOSAL_COMMENTS_MAX = 50;
+
 /** Why a skill cannot be drafted from a chat. */
 export const SKILL_FROM_CHAT_REFUSAL_CODE = {
   /** No chat of the caller's has this id in this scope. */
@@ -165,6 +168,7 @@ export const SKILL_PROPOSAL_REVIEW_REFUSAL_CODE = {
   notSubmitted: "skill_proposal_not_submitted",
   alreadyDecided: "skill_proposal_already_decided",
   baseChanged: "skill_proposal_base_changed",
+  draftChanged: "skill_proposal_draft_changed",
 } as const;
 
 /**
@@ -173,6 +177,16 @@ export const SKILL_PROPOSAL_REVIEW_REFUSAL_CODE = {
  * or deletes the proposal.
  */
 export const SKILL_PROPOSAL_SELF_REVIEW_CODE = "skill_proposal_self_review";
+
+/** A proposal's text cannot be saved to the draft by this request. */
+export const SKILL_PROPOSAL_TAKE_OVER_REFUSAL_CODE = {
+  /** The request changes something else too. */
+  combined: "skill_proposal_take_over_combined",
+  /** The proposal is published on its own date, with the law it follows. */
+  lawChange: "skill_proposal_take_over_law_change",
+  /** The proposal has the text it started from. */
+  unchanged: "skill_proposal_take_over_unchanged",
+} as const;
 
 /** No proposal with that id hangs off the skill in the caller's organization. */
 export const SKILL_PROPOSAL_NOT_FOUND_CODE = "skill_proposal_not_found";

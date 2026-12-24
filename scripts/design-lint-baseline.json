@@ -42,7 +42,6 @@
     "apps/web/src/components/inspector/inspector-find.tsx": 1,
     "apps/web/src/components/inspector/inspector-rail.tsx": 6,
     "apps/web/src/components/inspector/playbook-facet.tsx": 25,
-    "apps/web/src/components/inspector/skill-history/comment-list.tsx": 1,
     "apps/web/src/components/inspector/skill-history/proposal-panel.tsx": 1,
     "apps/web/src/components/inspector/skill-resource-panel.tsx": 2,
     "apps/web/src/components/inspector/versions-facet.tsx": 9,

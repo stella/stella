@@ -310,7 +310,7 @@ export const createSuggestSkillImprovements = (
         return Result.err(validated.error);
       }
       const markdown = validated.value;
-      const summary = buildSummary(generated.summary);
+      const summary = generated.summary.trim().slice(0, SUMMARY_MAX_CHARS);
 
       const created = yield* Result.await(
         abortableTx(safeDb, async (tx) => {
@@ -403,15 +403,6 @@ const validateSuggestedMarkdown = ({
     );
   }
   return Result.ok(markdown);
-};
-
-const buildSummary = (generated: string): string => {
-  const prefix = "Suggested improvements: ";
-  const trimmed = generated.trim();
-  const room = Math.max(0, SUMMARY_MAX_CHARS - prefix.length);
-  return trimmed.length === 0
-    ? "Suggested improvements to instructions."
-    : `${prefix}${trimmed.slice(0, room)}`;
 };
 
 const buildPrompt = ({

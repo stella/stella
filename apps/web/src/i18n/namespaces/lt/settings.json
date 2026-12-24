@@ -752,7 +752,7 @@
       "auditLogsUnknownResource": "nežinomas elementas",
       "auditResourceKinds": {
         "agent_skill": "įgūdis",
-        "agent_skill_comment": "įgūdžio komentaras",
+        "agent_skill_comment": "įgūdžio pastaba",
         "agent_skill_proposal": "įgūdžio pasiūlymas",
         "ai_memory": "DI atmintis",
         "announcement": "pranešimas",

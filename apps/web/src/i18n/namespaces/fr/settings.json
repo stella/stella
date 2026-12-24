@@ -752,7 +752,7 @@
       "auditLogsUnknownResource": "élément inconnu",
       "auditResourceKinds": {
         "agent_skill": "compétence",
-        "agent_skill_comment": "commentaire sur la compétence",
+        "agent_skill_comment": "note sur la compétence",
         "agent_skill_proposal": "proposition de compétence",
         "ai_memory": "mémoire de l’IA",
         "announcement": "annonce",

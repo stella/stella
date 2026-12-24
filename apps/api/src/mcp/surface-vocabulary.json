@@ -782,6 +782,7 @@
       "skills.proposals.base.update.body.expectedUpdatedAt": "the proposal update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "skills.proposals.review.body.expectedUpdatedAt": "the proposal update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "skills.proposals.update.body.expectedUpdatedAt": "the proposal update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
+      "skills.update.body.proposal.expectedUpdatedAt": "the proposal update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "style-sets.from-editor.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "tasks.create.body.endAt": "the moment an event ends, an ISO date-time",
       "tasks.create.body.occurredAt": "the moment something on a list happened, an ISO date-time",
