@@ -58,6 +58,11 @@ describe("hosts an API test may connect to", () => {
     expect(named.allows(host)).toBe(true);
   });
 
+  test("a service given as an address allows no name like it", () => {
+    const named = testNetworkPolicy({ SMTP_HOST: "10.0.0.8" }, "test-services");
+    expect(named.allows("10.0.0.8.")).toBe(false);
+  });
+
   test("a service that names no host allows none", () => {
     const local = testNetworkPolicy(
       { DATABASE_URL: "postgres:///stella" },
@@ -71,6 +76,7 @@ describe("hosts an API test may connect to", () => {
     "api.example.com",
     "localhost.example.com",
     "notlocalhost",
+    "127.0.0.1.",
     "10.0.0.8",
     "169.254.169.254",
     "::ffff:10.0.0.8",

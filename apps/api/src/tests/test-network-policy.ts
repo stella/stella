@@ -46,10 +46,14 @@ thisMachine.addAddress("::", "ipv6");
  * One spelling per host: a URL writes an IPv6 address in brackets, a socket
  * without them, and a name may end in the dot of the root.
  */
-const plainHost = (host: string): string =>
-  (host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host)
-    .toLowerCase()
-    .replace(/\.$/u, "");
+const plainHost = (host: string): string => {
+  const bare = (
+    host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host
+  ).toLowerCase();
+  const name = bare.replace(/\.$/u, "");
+  // With that dot an address becomes a name, which the resolver asks for.
+  return isIP(name) === 0 ? name : bare;
+};
 
 /** The host of a service, named by a URL, as `host:port` or alone. */
 const serviceHost = (value: string): string => {

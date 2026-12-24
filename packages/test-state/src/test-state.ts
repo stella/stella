@@ -1,5 +1,11 @@
 import { panic } from "better-result";
-import { afterAll, afterEach, beforeAll, beforeEach } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  onTestFinished,
+} from "bun:test";
 
 import { checkEnvWrite } from "./env-write-guard";
 
@@ -41,33 +47,62 @@ type ScopedTestConfig<Config extends object> = ConfigWriter<Config> & {
   forConfig: <Target extends object>(target: Target) => ConfigWriter<Target>;
 };
 
+/** What puts each write of one `withTestConfig` back, in writing order. */
+type ConfigScope = (() => void)[];
+
+const openScopes = new Set<ConfigScope>();
+
+const closeScope = (scope: ConfigScope) => {
+  if (!openScopes.delete(scope)) {
+    return;
+  }
+  for (const undo of scope.toReversed()) {
+    undo();
+  }
+};
+
+/** Innermost first: an outer scope may have written the same key. */
+const closeOpenScopes = () => {
+  for (const scope of Array.from(openScopes).toReversed()) {
+    closeScope(scope);
+  }
+};
+
 /**
- * Configuration writes undone when `run` settles. For helpers shared by test
- * files: a fixture made at a helper's import time belongs to the first file
- * that imports it and is closed for the next one in the same process.
+ * Configuration writes undone when `run` settles or its test ends, whichever
+ * comes first: a run that outlives its test, as after a time limit, neither
+ * leaves its configuration to the next one nor writes there. For helpers
+ * shared by test files: a fixture made at a helper's import time belongs to
+ * the first file that imports it and is closed for the next one in the same
+ * process.
  */
 export const withTestConfig = async <Config extends object, Value>(
   config: Config,
   run: (state: ScopedTestConfig<Config>) => Promise<Value>,
 ): Promise<Value> => {
-  const undos: (() => void)[] = [];
+  const scope: ConfigScope = [];
+  openScopes.add(scope);
+  onTestFinished(closeOpenScopes);
   const forConfig = <Target extends object>(
     target: Target,
   ): ConfigWriter<Target> => ({
     setConfig: (key, value) => {
+      if (!openScopes.has(scope)) {
+        panic(
+          `Could not set test configuration key ${String(key)}: its scope closed when its run settled or its test ended`,
+        );
+      }
       if (target === process.env) {
         checkEnvWrite(String(key));
       }
-      undos.push(propertyRestore(target, key));
+      scope.push(propertyRestore(target, key));
       target[key] = value;
     },
   });
   try {
     return await run({ ...forConfig(config), forConfig });
   } finally {
-    for (const undo of undos.toReversed()) {
-      undo();
-    }
+    closeScope(scope);
   }
 };
 
@@ -195,6 +230,8 @@ export const createTestState = <Config extends object>({
     phase = { type: "test" };
   });
   afterEach(() => {
+    // A scope still open was opened over what the test had set before.
+    closeOpenScopes();
     restore(testRestores);
   });
   afterAll(() => {

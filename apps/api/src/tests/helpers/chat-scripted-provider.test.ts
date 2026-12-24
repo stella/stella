@@ -11,6 +11,7 @@ import {
 } from "@/api/tests/helpers/chat-scripted-provider";
 import { wireChatModel } from "@/api/tests/helpers/provider-wire-contract";
 
+const configured = env.USE_MOCK_AI;
 const testState = createTestState({ file: import.meta.path, config: env });
 
 const asked: string[] = [];
@@ -72,6 +73,32 @@ describe("a provider its test left behind", () => {
     late.restore();
 
     expect(env.USE_MOCK_AI).toBe(false);
+  });
+});
+
+describe("a provider whose run outlives its test", () => {
+  const ended = Promise.withResolvers<undefined>();
+  let outliving: Promise<void> = Promise.resolve();
+
+  test("serves as long as the test runs", () => {
+    outliving = withTestConfig(env, async (scope) => {
+      const provider = install("outliving", scope);
+      await ended.promise;
+      provider.restore();
+    });
+
+    expect(env.USE_MOCK_AI).toBe("force");
+  });
+
+  test("leaves the next test neither its flag nor itself", async () => {
+    expect(env.USE_MOCK_AI).toBe(configured);
+    expect(servedBy()).toBeUndefined();
+    testState.setConfig("USE_MOCK_AI", true);
+
+    ended.resolve(undefined);
+    await outliving;
+
+    expect(env.USE_MOCK_AI).toBe(true);
   });
 });
 

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,7 +23,7 @@ const runLifecycleFixture = (source: string | readonly string[]) => {
       writeFileSync(
         file,
         `import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createTestState } from ${JSON.stringify(helper)};
+import { createTestState, withTestConfig } from ${JSON.stringify(helper)};
 import { guardEnvWrites } from ${JSON.stringify(guard)};
 import { shared } from "./shared-state.ts";
 const existingKey = ${JSON.stringify(existingKey)};
@@ -556,6 +556,63 @@ test("a second guard is refused", () => {
 
   expect(child.output).toContain("GUARDED_RESTORE_VERIFIED");
   expect(child.exitCode).toBe(0);
+});
+
+describe("a scope whose run outlives its test", () => {
+  const config = { mode: "original" };
+  const ended = Promise.withResolvers<undefined>();
+  let outliving: Promise<unknown> = Promise.resolve();
+
+  test("holds as long as the test runs", () => {
+    outliving = withTestConfig(config, async (outer) => {
+      outer.setConfig("mode", "outer");
+      await withTestConfig(config, async (inner) => {
+        inner.setConfig("mode", "inner");
+        await ended.promise;
+      });
+      outer.setConfig("mode", "late");
+    }).catch((error: unknown) => error);
+
+    expect(config.mode).toBe("inner");
+  });
+
+  test("leaves the next test its configuration", async () => {
+    expect(config.mode).toBe("original");
+    config.mode = "of the next test";
+
+    ended.resolve(undefined);
+
+    expect(String(await outliving)).toContain("its scope closed");
+    expect(config.mode).toBe("of the next test");
+  });
+});
+
+test("a time limit closes the scopes of its test before the fixture restores", () => {
+  const child = runLifecycleFixture(`
+const config = { mode: "original" };
+const state = createTestState({ file: import.meta.path, config });
+const ended = Promise.withResolvers();
+let outliving;
+test("runs into its limit", async () => {
+  state.setConfig("mode", "of the test");
+  outliving = withTestConfig(config, async (scope) => {
+    scope.setConfig("mode", "scoped");
+    await ended.promise;
+  });
+  await outliving;
+}, 50);
+test("the next one", async () => {
+  expect(config.mode).toBe("original");
+  state.setConfig("mode", "of the next test");
+  ended.resolve();
+  await outliving;
+  expect(config.mode).toBe("of the next test");
+  console.log("LATE_SCOPE_VERIFIED");
+});
+`);
+
+  expect(child.output).toContain("LATE_SCOPE_VERIFIED");
+  expect(child.output).toContain("1 pass");
 });
 
 test("a scope restores the other objects it wrote to as well", async () => {

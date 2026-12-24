@@ -296,7 +296,7 @@ type Installation = {
   textAdapterFactory: ScriptedProviderOptions["textAdapterFactory"];
 };
 
-/** The calling test file's fixture, which undoes its writes at a test's end. */
+/** The caller's fixture or scope, which undoes its writes at a test's end. */
 export type ScriptedProviderTestState = {
   setConfig: (key: "USE_MOCK_AI", value: (typeof env)["USE_MOCK_AI"]) => void;
   forConfig: (installation: Installation) => {
@@ -323,7 +323,7 @@ const servingInstallation = (): Installation | undefined => {
  * Serves every chat model call from scripts until `restore`. The mock-model
  * flag is the switch the model seam reads, so restoring it hands resolution
  * back to the configured providers. At the end of the test or setup that
- * installed the provider, the fixture restores the flag and closes the
+ * installed the provider, `testState` restores the flag and closes the
  * installation, whether `restore` runs before, later or never.
  */
 export const installScriptedProvider = ({

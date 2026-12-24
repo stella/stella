@@ -16,7 +16,8 @@ import { apiTestNetwork, testNetworkPolicy } from "./test-network-policy";
 // reserved ending are known here not to be found, and answered so. What looks a
 // name up itself before it connects then reports a missing stand-in for such a
 // host as a name not found, and the guard does not fail the test:
-// `safeOutboundFetch`, and `fetchClientMetadataResource` of `@better-auth/cimd`.
+// `lib/safe-outbound-fetch.ts`, and `fetchClientMetadataResource` of
+// `@better-auth/cimd`.
 //
 // Not covered: Bun's own SQL, Redis and S3 clients, which connect natively, a
 // proxy the environment names, a redirect over a host outside that ends on this
@@ -123,12 +124,12 @@ const requestUrl = (input: FetchInput): URL | null => {
   return url === null || url.hostname === "" ? null : url;
 };
 
-/** Bun sends a request with `unix` through that socket file, unless empty. */
+/** Bun connects through the socket file an option names, unless it is empty. */
+const isSocketFile = (option: unknown): boolean =>
+  typeof option === "string" && option !== "";
+
 const usesSocketFile = (init: FetchInit): boolean =>
-  init !== undefined &&
-  "unix" in init &&
-  typeof init.unix === "string" &&
-  init.unix !== "";
+  init !== undefined && "unix" in init && isSocketFile(init.unix);
 
 /** The `proxy` of a request or WebSocket, which it connects to instead. */
 const proxyUrl = (options: unknown): URL | null => {
@@ -228,7 +229,7 @@ const connectTarget = (args: readonly unknown[]): ConnectTarget => {
       : { type: "local" };
   }
   const { host, lookup, path } = first;
-  if (typeof path === "string" || typeof host !== "string") {
+  if (isSocketFile(path) || typeof host !== "string") {
     return { type: "local" };
   }
   return isFunction(lookup) && isIP(host) === 0

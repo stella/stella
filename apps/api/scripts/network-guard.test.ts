@@ -152,6 +152,10 @@ describe("a connection outside this machine fails its test", () => {
     ["https.request", `await failed(https.request("https://${OUTSIDE}/"));`],
     ["http2.connect", `await failed(http2.connect("https://${OUTSIDE}"));`],
     ["net.connect", `await failed(net.connect(443, "${OUTSIDE}"));`],
+    [
+      "net.connect with an empty path",
+      `await failed(net.connect({ host: "${OUTSIDE}", path: "", port: 443 }));`,
+    ],
     ["tls.connect", `await failed(tls.connect(443, "${OUTSIDE}"));`],
     [
       "http.request that brings the dns lookup along",
@@ -362,8 +366,10 @@ test("a name under a reserved ending is not found, without asking DNS", async ()
       }
     });
     test("asks about an address", async () => {
-      expect(await dns.reverse("idp.test").catch(({ code }) => code))
-        .toBe("EINVAL");
+      for (const none of ["idp.test", "192.0.2.7/32"]) {
+        expect(await dns.reverse(none).catch(({ code }) => code))
+          .toBe("EINVAL");
+      }
       expect(() => dns.lookupService("idp.test", 80)).toThrow("'address'");
     });
   `);
@@ -393,6 +399,13 @@ test("reaches servers on this machine", async () => {
         const answer = await fetch(server.url, { unix });
         expect(await answer.text()).toBe("here");
       }
+      const toHost = net.connect({
+        host: "127.0.0.1", path: "", port: server.port,
+      });
+      await new Promise((resolve, reject) => {
+        toHost.once("connect", resolve).once("error", reject);
+      });
+      toHost.destroy();
       expect(await (await fetch(new URL("/moved", server.url))).text()).toBe("here");
       const read = (options) =>
         new Promise((resolve, reject) => {
