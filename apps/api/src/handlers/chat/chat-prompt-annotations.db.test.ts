@@ -7,7 +7,9 @@ import { buildActiveDecisionSection } from "@/api/handlers/chat/chat-prompt";
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { fitPromptParts } from "@/api/lib/chat/prompt-parts";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { EMPTY_FENCE, wholeSections } from "@/api/tests/helpers/whole-prompt";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import {
   getRlsFixture,
@@ -44,8 +46,13 @@ const highlights = (count: number, firstAt = FIRST_MARK_AT): StoredMark[] =>
     createdAt: new Date(firstAt + index * MINUTE_MS),
   }));
 
+const DECISION_WORDING = "The court dismissed the claim.";
+
 /** The section of a decision that carries these marks. */
-const sectionWithMarks = async (marks: readonly StoredMark[]) => {
+const sectionWithMarks = async (
+  marks: readonly StoredMark[],
+  fulltext = DECISION_WORDING,
+) => {
   const decisionId = createSafeId<"caseLawDecision">();
   await testDb.insert(caseLawDecisions).values({
     id: decisionId,
@@ -54,7 +61,7 @@ const sectionWithMarks = async (marks: readonly StoredMark[]) => {
     court: "Test Court",
     country: "CZE",
     language: "cs",
-    fulltext: "The court dismissed the claim.",
+    fulltext,
   });
   await testDb.insert(legalReaderAnnotations).values(
     marks.map((mark) => ({
@@ -85,8 +92,10 @@ const sectionWithMarks = async (marks: readonly StoredMark[]) => {
     safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgB, ids.userB1)),
     userId: ids.userB1,
   });
-  const { prompt } = section.unwrap();
+  const { parts } = section.unwrap();
+  const prompt = wholeSections(parts);
   return {
+    parts,
     prompt,
     marks: [...prompt.matchAll(/mark-\d{3}/gu)].map(([mark]) => mark),
   };
@@ -109,6 +118,58 @@ for (const count of [MARKS_READ, MARKS_READ + 3]) {
     );
   });
 }
+
+test("in any room the prompt lists whole marks, the newest, and counts every other one", async () => {
+  const total = 40;
+  const { parts, prompt } = await sectionWithMarks(highlights(total));
+  const lines = prompt.split("\n").filter((line) => line.includes("mark-"));
+  expect(lines).toHaveLength(total);
+
+  const kept = new Set<number>();
+  for (let maxChars = 0; maxChars <= prompt.length; maxChars += 250) {
+    const text = fitPromptParts({ maxChars, parts, separator: "\n\n" });
+    const listed = text.split("\n").filter((line) => line.includes("mark-"));
+    expect(listed).toEqual(lines.slice(total - listed.length));
+    const omitted = total - listed.length;
+    if (omitted > 0) {
+      expect(text).toContain(
+        listed.length === 0
+          ? `(${total} marks are not listed here`
+          : `(${omitted} older marks are not listed here`,
+      );
+    }
+    kept.add(listed.length);
+  }
+  expect(kept.has(0)).toBe(true);
+  expect(kept.size).toBeGreaterThan(3);
+});
+
+test("a decision whose text has no room says so and claims none of its wording", async () => {
+  const { parts, prompt } = await sectionWithMarks(highlights(1));
+  expect(prompt).toContain(DECISION_WORDING);
+
+  const text = fitPromptParts({ maxChars: 0, parts, separator: "\n\n" });
+  expect(text).not.toContain(DECISION_WORDING);
+  expect(text).toContain("The decision's text did not fit here.");
+  expect(text).not.toContain("follows unanchored");
+  expect(text).not.toMatch(EMPTY_FENCE);
+});
+
+test("a flat decision cut in any room marks the cut and never splits a character", async () => {
+  // Two code units each, so that every odd cut would fall inside one.
+  const { parts, prompt } = await sectionWithMarks(
+    highlights(1),
+    `§${"⚖️😀".repeat(8000)}`,
+  );
+  expect(prompt).toContain("…[truncated]");
+  expect(prompt.isWellFormed()).toBe(true);
+
+  for (let maxChars = 2000; maxChars < 14_000; maxChars += 777) {
+    const text = fitPromptParts({ maxChars, parts, separator: "\n\n" });
+    expect(text.isWellFormed()).toBe(true);
+    expect(text).toContain("…[truncated]");
+  }
+});
 
 test("marks that all fit are the whole list", async () => {
   const { marks, prompt } = await sectionWithMarks(highlights(5));

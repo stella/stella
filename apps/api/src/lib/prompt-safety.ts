@@ -59,21 +59,33 @@ const DEFAULT_CLOSE = UNTRUSTED_CONTENT_CLOSE;
 // never occur in legitimate prose, so callers that store rather than wrap
 // text can treat their presence as a hard signal and reject fail-closed.
 const MODEL_ROLE_CONTROL_TOKENS: readonly RegExp[] = [
-  /<\|[^|]{0,128}\|>/gu,
-  /\[\/?INST\]/giu,
-  /<<\/?SYS>>/gu,
+  /<\|[^|]{0,128}\|>/u,
+  /\[\/?INST\]/iu,
+  /<<\/?SYS>>/u,
 ];
+
+const CONTROL_TOKENS_AT_END = MODEL_ROLE_CONTROL_TOKENS.map(
+  ({ flags, source }) => new RegExp(`${source}$`, flags),
+);
+/** The longest control token: `<|`, 128 characters, `|>`. */
+const CONTROL_TOKEN_MAX_CODE_POINTS = 132;
+
+/** Every character a reader or a tokenizer may take for the end of a line. */
+const LINE_BREAKS: ReadonlySet<string> = new Set([
+  "\n",
+  "\r",
+  "\u0085",
+  "\u2028",
+  "\u2029",
+]);
 
 // A line that opens with a chat role prefix. Strippable in wrapped prompts,
 // but too coincidental with real text (e.g. "Developer: Acme Ltd") to use
 // as a reject signal; callers should collapse newlines first instead.
 const ROLE_PREFIX_LINE =
-  /^[ \t]*(?:system|assistant|user|tool|developer)[ \t]*:/gimu;
-
-const ROLE_MARKERS: readonly RegExp[] = [
-  ...MODEL_ROLE_CONTROL_TOKENS,
-  ROLE_PREFIX_LINE,
-];
+  /(?:^|[\n\r\u0085\u2028\u2029])[ \t]*(?:system|assistant|user|tool|developer)[ \t]*:/iu;
+const ROLE_NAME = /^(?:system|assistant|user|tool|developer)$/iu;
+const ROLE_NAME_MAX_CODE_POINTS = "assistant".length;
 
 const INVISIBLE_OVERRIDES =
   /[\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2066}-\u{2069}\u{feff}]/gu;
@@ -131,14 +143,112 @@ export const stripPromptUnsafeChars = (text: string): string =>
  * those collide with legitimate content; collapse newlines instead.
  */
 export const containsModelRoleControlTokens = (text: string): boolean =>
-  MODEL_ROLE_CONTROL_TOKENS.some((pattern) => {
-    pattern.lastIndex = 0;
-    return pattern.test(text);
-  });
+  MODEL_ROLE_CONTROL_TOKENS.some((pattern) => pattern.test(text));
+
+const isBlank = (char: string | undefined): boolean =>
+  char === " " || char === "\t";
+
+/** Length of the role prefix that the last character of `kept` completes. */
+const rolePrefixLengthAtEnd = (kept: readonly string[]): number => {
+  let nameEnd = kept.length - 1;
+  while (isBlank(kept[nameEnd - 1])) {
+    nameEnd -= 1;
+  }
+  let nameStart = nameEnd;
+  while (
+    nameStart > 0 &&
+    nameEnd - nameStart <= ROLE_NAME_MAX_CODE_POINTS &&
+    !isBlank(kept[nameStart - 1]) &&
+    !LINE_BREAKS.has(kept[nameStart - 1] ?? "")
+  ) {
+    nameStart -= 1;
+  }
+  if (!ROLE_NAME.test(kept.slice(nameStart, nameEnd).join(""))) {
+    return 0;
+  }
+  let lineStart = nameStart;
+  while (isBlank(kept[lineStart - 1])) {
+    lineStart -= 1;
+  }
+  return lineStart === 0 || LINE_BREAKS.has(kept[lineStart - 1] ?? "")
+    ? kept.length - lineStart
+    : 0;
+};
+
+/** Length of the role marker that the last character of `kept` completes. */
+const roleMarkerLengthAtEnd = (kept: readonly string[]): number => {
+  const last = kept.at(-1);
+  if (last === ":") {
+    return rolePrefixLengthAtEnd(kept);
+  }
+  if (last !== ">" && last !== "]") {
+    return 0;
+  }
+  const tail = kept.slice(-CONTROL_TOKEN_MAX_CODE_POINTS).join("");
+  for (const pattern of CONTROL_TOKENS_AT_END) {
+    const token = pattern.exec(tail)?.[0];
+    if (token !== undefined) {
+      return Array.from(token).length;
+    }
+  }
+  return 0;
+};
+
+const endsWith = (
+  kept: readonly string[],
+  delimiter: readonly string[],
+): boolean =>
+  delimiter.length <= kept.length &&
+  delimiter.every(
+    (char, index) => kept[kept.length - delimiter.length + index] === char,
+  );
+
+const DEFAULT_DELIMITERS: readonly string[] = [DEFAULT_OPEN, DEFAULT_CLOSE];
+
+/**
+ * Text without role markers, and with each fence delimiter turned into a
+ * space. What is kept never holds a complete marker, so one that closes only
+ * because another was taken out of its middle goes too, in one pass over the
+ * text: cleaning the result again changes nothing.
+ */
+const removeMarkers = (
+  text: string,
+  delimiters: readonly string[] = DEFAULT_DELIMITERS,
+): string => {
+  if (
+    !containsModelRoleControlTokens(text) &&
+    !ROLE_PREFIX_LINE.test(text) &&
+    !delimiters.some((delimiter) => text.includes(delimiter))
+  ) {
+    return text;
+  }
+
+  const delimiterChars = delimiters.map((delimiter) => Array.from(delimiter));
+  const kept: string[] = [];
+  for (const char of text) {
+    kept.push(char);
+    const markerLength = roleMarkerLengthAtEnd(kept);
+    if (markerLength > 0) {
+      kept.length -= markerLength;
+      continue;
+    }
+    let delimiter = delimiterChars.find((chars) => endsWith(kept, chars));
+    while (delimiter !== undefined) {
+      kept.length -= delimiter.length;
+      kept.push(" ");
+      delimiter = delimiterChars.find((chars) => endsWith(kept, chars));
+    }
+  }
+  return kept.join("");
+};
 
 const TRUNCATION_SUFFIX = "…[truncated]";
 
-const truncateAtUtf16Boundary = (input: string, maxLength: number): string => {
+/** At most `maxLength` code units, never ending inside a surrogate pair. */
+export const truncateAtUtf16Boundary = (
+  input: string,
+  maxLength: number,
+): string => {
   if (maxLength <= 0) {
     return "";
   }
@@ -174,12 +284,22 @@ type SanitizePromptLineOptions = {
 };
 
 /**
+ * Cleaned before the breaks go, for the role prefix a line opens with, and
+ * after, for the one a break kept apart.
+ */
+const cleanWithoutBreaks = (text: string, breaks: RegExp): string =>
+  removeMarkers(
+    removeMarkers(stripPromptUnsafeChars(text)).replace(breaks, " "),
+  );
+
+/**
  * Single-line form for untrusted values interpolated inside a sentence
- * (file names, titles, labels), where the fenced block {@link
- * sanitizeForPrompt} produces would break the surrounding text. Applies the
- * same strips (control chars, bidi/zero-width overrides, role markers, the
- * delimiter sequences) and collapses newlines and tabs so a value cannot
- * open a line of its own in the rendered prompt.
+ * (labels, titles), where the fenced block {@link sanitizeForPrompt} produces
+ * would break the surrounding text. A value the sentence shows in quotation
+ * marks takes {@link quotedPromptName} instead. Applies the same strips
+ * (control chars, bidi/zero-width overrides, role markers, the delimiter
+ * sequences) and collapses line breaks and tabs so a value cannot open a line
+ * of its own in the rendered prompt.
  *
  * Returns a plain string, not `PromptSafeText`: that brand means "fenced and
  * labelled as data", which an inline value is not.
@@ -187,17 +307,40 @@ type SanitizePromptLineOptions = {
 export const sanitizePromptLine = ({
   maxLength,
   text,
-}: SanitizePromptLineOptions): string => {
-  let cleaned = stripPromptUnsafeChars(text);
-  for (const pattern of ROLE_MARKERS) {
-    cleaned = cleaned.replace(pattern, "");
-  }
-  cleaned = cleaned
-    .replace(/[\r\n\t]/gu, " ")
-    .replaceAll(DEFAULT_OPEN, " ")
-    .replaceAll(DEFAULT_CLOSE, " ");
-  return truncateAtUtf16Boundary(cleaned, maxLength);
-};
+}: SanitizePromptLineOptions): string =>
+  truncateAtUtf16Boundary(
+    cleanWithoutBreaks(text, /[\t\n\r\u0085\u2028\u2029]/gu),
+    maxLength,
+  );
+
+/**
+ * Document text for a string field of {@link promptJson}. It keeps the line
+ * separators the document itself holds, which that function escapes, so an
+ * exact match on the text still finds it.
+ */
+export const sanitizePromptJsonText = ({
+  maxLength,
+  text,
+}: SanitizePromptLineOptions): string =>
+  truncateAtUtf16Boundary(cleanWithoutBreaks(text, /[\t\n\r]/gu), maxLength);
+
+/** JSON on one line: `JSON.stringify` leaves these three breaks as they are. */
+export const promptJson = (value: unknown): string =>
+  JSON.stringify(value)
+    .replaceAll("\u0085", () => String.raw`\u0085`)
+    .replaceAll("\u2028", () => String.raw`\u2028`)
+    .replaceAll("\u2029", () => String.raw`\u2029`);
+
+/**
+ * An untrusted name in double quotes, for a sentence that shows it in them.
+ * Written as a JSON string, so a double quote or a backslash in the name is
+ * escaped and cannot close it. The quotation marks of other conventions
+ * (`„…“`, `«…»`) do not close a double quote and stay as they are. The quoted
+ * name has at most twice `maxLength` characters and its two quotes: half of a
+ * surrogate pair, which JSON writes in six, becomes a replacement character.
+ */
+export const quotedPromptName = (options: SanitizePromptLineOptions): string =>
+  promptJson(sanitizePromptLine(options).toWellFormed());
 
 /**
  * Untrusted text with everything stripped that could act on the prompt around
@@ -205,13 +348,8 @@ export const sanitizePromptLine = ({
  * For values that keep their place inside structured data, such as a string
  * field of a connector's JSON result.
  */
-export const neutralizePromptText = (text: string): string => {
-  let cleaned = stripPromptUnsafeChars(text);
-  for (const pattern of ROLE_MARKERS) {
-    cleaned = cleaned.replace(pattern, "");
-  }
-  return cleaned.replaceAll(DEFAULT_OPEN, " ").replaceAll(DEFAULT_CLOSE, " ");
-};
+export const neutralizePromptText = (text: string): string =>
+  removeMarkers(stripPromptUnsafeChars(text));
 
 /**
  * Promote untrusted input to text safe for prompt interpolation.
@@ -228,16 +366,7 @@ export const sanitizeForPrompt = (
   const open = promptDelimiter(options?.open, DEFAULT_OPEN, "open");
   const close = promptDelimiter(options?.close, DEFAULT_CLOSE, "close");
 
-  let cleaned: string = stripPromptUnsafeChars(text);
-  for (const pattern of ROLE_MARKERS) {
-    cleaned = cleaned.replace(pattern, "");
-  }
-  if (open.length > 0) {
-    cleaned = cleaned.replaceAll(open, " ");
-  }
-  if (close.length > 0) {
-    cleaned = cleaned.replaceAll(close, " ");
-  }
+  let cleaned = removeMarkers(stripPromptUnsafeChars(text), [open, close]);
 
   if (options?.maxLength !== undefined && cleaned.length > options.maxLength) {
     cleaned = `${truncateAtUtf16Boundary(

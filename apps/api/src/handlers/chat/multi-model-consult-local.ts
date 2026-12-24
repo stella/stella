@@ -14,7 +14,7 @@ import { Temporal } from "@stll/time";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import type {
   DesktopRunnerControl,
-  LocalRunAttachment,
+  MessageFileAttachment,
   StartLocalRunInput,
 } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
@@ -146,7 +146,7 @@ export type LocalConsultDeps = {
   runBell: Pick<DesktopRunnerRunBell, "listen">;
   owner: RunOwner;
   /** Audited attachments forwarded to harnesses that report `completion_attachments` or tool subagents. */
-  attachments?: readonly LocalRunAttachment[] | undefined;
+  attachments?: readonly MessageFileAttachment[] | undefined;
   /** Optional config enabling detached read-only (`plan`) tool-using local subagents. */
   toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
@@ -197,7 +197,7 @@ export const createDefaultLocalConsultDeps = ({
   recordAudit,
 }: {
   owner: RunOwner;
-  attachments?: readonly LocalRunAttachment[] | undefined;
+  attachments?: readonly MessageFileAttachment[] | undefined;
   toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
 }): LocalConsultDeps => {
