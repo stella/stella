@@ -206,7 +206,7 @@ test("a statement reaches the test's own answer with a common table and without 
     }),
   });
 
-  const answers = await scopedDb(async (tx) => {
+  const answers: unknown = await scopedDb(async (tx) => {
     const statements = [
       tx,
       tx.with(chatThreadSearchRepairMark(tx, threadId)),
@@ -223,7 +223,7 @@ test("a statement reaches the test's own answer with a common table and without 
 
   const write = { table: chatThreads, values: { title: "Renamed" } };
   expect(written).toEqual([write, write]);
-  expect<unknown>(answers).toEqual([["answer"], ["answer"]]);
+  expect(answers).toEqual([["answer"], ["answer"]]);
 });
 
 test("a test that scripts a common table keeps its script", async () => {
