@@ -108,7 +108,10 @@ type ReadInput = McpToolSetInput<
 
 let testDb: TestDatabase;
 let ids: TestIds;
-const workIds: SafeId<"libraryWork">[] = [];
+/** The books `seed` made since they were last removed. */
+const seededWorkIds: SafeId<"libraryWork">[] = [];
+/** The books of `beforeAll`, which every test sees. */
+const sharedWorkIds: SafeId<"libraryWork">[] = [];
 
 const bookPageSchema = v.object({
   books: v.array(v.object({ title: v.string() })),
@@ -166,8 +169,14 @@ const seed = async (options: SeedOptions) => {
     ),
     userId,
   });
-  workIds.push(book.workId);
+  seededWorkIds.push(book.workId);
   return book;
+};
+
+const removeBooks = async (workIds: readonly SafeId<"libraryWork">[]) => {
+  if (workIds.length > 0) {
+    await testDb.delete(libraryWorks).where(inArray(libraryWorks.id, workIds));
+  }
 };
 
 type LibraryContext = {
@@ -300,12 +309,16 @@ beforeAll(async () => {
     title: "Second Commentary",
     revisions: [[{ title: "Only", plainText: "Odlišný výklad" }]],
   });
+  sharedWorkIds.push(...seededWorkIds.splice(0));
+});
+
+// Tests run in any order, so a test's own books go with it.
+afterEach(async () => {
+  await removeBooks(seededWorkIds.splice(0));
 });
 
 afterAll(async () => {
-  if (workIds.length > 0) {
-    await testDb.delete(libraryWorks).where(inArray(libraryWorks.id, workIds));
-  }
+  await removeBooks(sharedWorkIds);
   await releaseRlsFixture();
 });
 
@@ -342,14 +355,8 @@ describe("library tools", () => {
       { length: 30 },
       (_, index) => `Paged ${String(index)}`,
     );
-    const paged: SafeId<"libraryWork">[] = [];
     for (const title of titles) {
-      const { workId } = await seed({
-        title,
-        revisions: [[]],
-        state: "queued",
-      });
-      paged.push(workId);
+      await seed({ title, revisions: [[]], state: "queued" });
     }
     const seen: string[] = [];
     let cursor: string | undefined;
@@ -361,8 +368,6 @@ describe("library tools", () => {
       seen.push(...page.books.map(({ title }) => title));
       cursor = page.nextCursor ?? undefined;
     } while (cursor !== undefined);
-    // The other tests, in any order, see only the shared books.
-    await testDb.delete(libraryWorks).where(inArray(libraryWorks.id, paged));
     expect(seen.toSorted()).toEqual(
       [
         "Contract Commentary",
@@ -422,7 +427,6 @@ describe("library tools", () => {
     const at = part.text.indexOf("Hvozdíkový posudek");
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(1500);
-    await testDb.delete(libraryWorks).where(eq(libraryWorks.id, book.workId));
   });
 
   test("search the current text, with accents and quotes, across books or in one", async () => {
