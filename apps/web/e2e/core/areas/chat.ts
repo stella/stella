@@ -25,6 +25,7 @@ const tags = {
   chatShare: "@core-chat-share",
   chatAboutDocument: "@core-chat-about-document",
   chatCreatesDocument: "@core-chat-creates-document",
+  memory: "@core-memory",
 } as const;
 
 /**
@@ -68,6 +69,7 @@ export const chatArea = {
     [tags.chatAboutDocument]: {
       screens: ["/chat/workspaces/$workspaceId/$threadId"],
     },
+    [tags.memory]: { screens: ["/settings/account/memory"] },
   },
   required: {
     [tags.chatShare]: [
@@ -142,6 +144,17 @@ export const chatArea = {
       "download",
       "navigation",
     ],
+    [tags.memory]: [
+      "create-memory",
+      "navigation",
+      "memories",
+      "send",
+      "delete-memory",
+      "navigation",
+      "memories",
+      "send-second-thread",
+      "second-thread-messages",
+    ],
   },
   writes: {
     "update-skill": {
@@ -184,6 +197,18 @@ export const chatArea = {
         ),
       },
     },
+    "create-memory": {
+      pattern: /^POST \/v1\/memories$/u,
+      domain: "memories",
+      creates: {
+        target: "memoryId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/memories", "post">),
+      },
+    },
+    "delete-memory": {
+      pattern: /^DELETE \/v1\/memories\/(?<memoryId>[^/]+)$/u,
+      domain: "memories",
+    },
   },
   asks: {},
   reads: {
@@ -217,5 +242,6 @@ export const chatArea = {
       pattern: /^GET \/v1\/chat\/threads\/(?<threadId>[^/]+)\/shares$/u,
     },
     messages: { pattern: /^GET \/v1\/chat\/threads\/([^/]+)\/messages$/u },
+    memories: { pattern: /^GET \/v1\/memories$/u },
   },
 } as const satisfies WorkflowArea<typeof tags>;
