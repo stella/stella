@@ -5,6 +5,10 @@ import path from "node:path";
 
 import { escapeRegExp } from "@stll/text-normalize";
 
+import packageJson from "../package.json" with { type: "json" };
+import { apiTestNetwork } from "../src/tests/test-network-policy";
+import { runTestBatches } from "./run-gated-tests";
+
 const OUTSIDE = "outside.example.test";
 const API_ROOT = path.join(import.meta.dirname, "..");
 const IMPORTS = `
@@ -66,14 +70,17 @@ const finished = async (child: Bun.Subprocess<"ignore", "pipe", "pipe">) => {
   return { exitCode, output: `${stdout}${stderr}` };
 };
 
-const runFixtures = async (files: FixtureFiles) =>
+const runFixtures = async (
+  files: FixtureFiles,
+  environment: Readonly<Record<string, string>> = {},
+) =>
   await withFixtureFiles(files, async (paths) =>
     finished(
       Bun.spawn({
         // The package's bunfig.toml loads the guard into every run.
         cmd: [process.execPath, "test", ...paths],
         cwd: API_ROOT,
-        env: process.env,
+        env: { ...process.env, ...environment },
         stdin: "ignore",
         stderr: "pipe",
         stdout: "pipe",
@@ -288,4 +295,73 @@ test("reaches servers on this machine", async () => {
 
   expect(fixture.output).toContain("1 pass");
   expect(fixture.exitCode).toBe(0);
+});
+
+describe("a suite that reads live sources", () => {
+  const LIVE_SUITE = `
+    test("reads the source", async () => {
+      await proxied(async (proxy) => {
+        const response = await fetch("http://${OUTSIDE}/", { proxy });
+        expect(await response.text()).toBe("stand-in");
+      });
+    });
+  `;
+  const smokeRunner = packageJson.ciGateTestRunners["test:smoke"];
+
+  const runWithDeclaration = async (network: string) =>
+    await withFixtureFiles(
+      { "live.smoke.test.ts": LIVE_SUITE },
+      async (paths) => {
+        const outputs: Promise<{ output: string }>[] = [];
+        const exitCode = await runTestBatches({
+          batches: [paths],
+          bunArguments: [],
+          cwd: API_ROOT,
+          gate: smokeRunner.gate,
+          gateValue: smokeRunner.gateValue,
+          network: apiTestNetwork(network),
+          spawn: ({ cmd, cwd, env }) => {
+            const child = Bun.spawn({
+              cmd,
+              cwd,
+              env,
+              stdin: "ignore",
+              stderr: "pipe",
+              stdout: "pipe",
+            });
+            outputs.push(finished(child));
+            return child;
+          },
+        });
+        const [run] = await Promise.all(outputs);
+        return { exitCode, output: run?.output ?? "" };
+      },
+    );
+
+  test("reaches them when its runner's entry says so", async () => {
+    const run = await runWithDeclaration(smokeRunner.network);
+
+    expect(run.output).toContain("1 pass");
+    expect(run.exitCode).toBe(0);
+  });
+
+  test("is refused under the same gate without that entry", async () => {
+    const run = await runWithDeclaration("test-services");
+
+    expect(run.output).toMatch(refusalWhile("live.smoke.test.ts"));
+    expect(run.exitCode).not.toBe(0);
+  });
+
+  test("is refused when only the environment asks for it", async () => {
+    const run = await runFixtures(
+      { "live.smoke.test.ts": LIVE_SUITE },
+      {
+        API_TEST_NETWORK: "live-sources",
+        [smokeRunner.gate]: smokeRunner.gateValue,
+      },
+    );
+
+    expect(run.output).toMatch(refusalWhile("live.smoke.test.ts"));
+    expect(run.exitCode).not.toBe(0);
+  });
 });

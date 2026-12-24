@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { BlockList, isIP } from "node:net";
 
 import type { envBaseServerSchema } from "../env-base-schema";
@@ -9,6 +10,21 @@ type EnvironmentName =
   | keyof typeof envApiServerSchema
   | keyof typeof envBaseServerSchema
   | keyof typeof envConverter;
+
+const API_TEST_NETWORKS = ["test-services", "live-sources"] as const;
+
+/**
+ * What the tests of a run may connect to beside this machine: the services
+ * the test environment names, or live sources as well. `ciGateTestRunners`
+ * in `apps/api/package.json` declares it for each gated runner.
+ */
+export type ApiTestNetwork = (typeof API_TEST_NETWORKS)[number];
+
+export const apiTestNetwork = (declared: string): ApiTestNetwork =>
+  API_TEST_NETWORKS.find((network) => network === declared) ??
+  panic(
+    `Unknown API test network ${declared}; use one of ${API_TEST_NETWORKS.join(", ")}`,
+  );
 
 /** The variables that name a service the API test runners start. */
 const TEST_SERVICE_VARIABLES = [
@@ -40,12 +56,10 @@ const isThisMachine = (host: string): boolean => {
     : thisMachine.check(host, family === 6 ? "ipv6" : "ipv4");
 };
 
-/**
- * Which hosts an API test may connect to: this machine, and the services
- * `environment` names.
- */
+/** Which hosts an API test may connect to in a run with this `network`. */
 export const testNetworkPolicy = (
   environment: Readonly<Record<string, string | undefined>>,
+  network: ApiTestNetwork,
 ) => {
   const services = new Set(
     TEST_SERVICE_VARIABLES.flatMap((name) => {
@@ -60,7 +74,9 @@ export const testNetworkPolicy = (
   return {
     allows: (host: string): boolean => {
       const bare = bareHost(host).toLowerCase();
-      return isThisMachine(bare) || services.has(bare);
+      return (
+        network === "live-sources" || isThisMachine(bare) || services.has(bare)
+      );
     },
   };
 };

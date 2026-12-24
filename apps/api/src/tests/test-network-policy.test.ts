@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { testNetworkPolicy } from "@/api/tests/test-network-policy";
+import {
+  apiTestNetwork,
+  testNetworkPolicy,
+} from "@/api/tests/test-network-policy";
 
-const policy = testNetworkPolicy({
+const environment = {
   CORPUS_INDEX_Q09_ENDPOINT: "",
   DATABASE_URL: "postgres://stella:stella@database.test:5432/stella",
   HUGGINGFACE_BASE_URL: "https://models.test",
   S3_ENDPOINT: "http://[fd00::9]:9000",
   SMTP_HOST: "Mail.test",
-});
+};
+const policy = testNetworkPolicy(environment, "test-services");
 
 describe("hosts an API test may connect to", () => {
   test.each([
@@ -42,5 +46,17 @@ describe("hosts an API test may connect to", () => {
     "",
   ])("refuses %p", (host) => {
     expect(policy.allows(host)).toBe(false);
+  });
+
+  test("allows every host in a run that reads live sources", () => {
+    const live = testNetworkPolicy(environment, "live-sources");
+    expect(live.allows("api.example.com")).toBe(true);
+  });
+
+  test("reads the declared network, refusing a name it does not know", () => {
+    expect(apiTestNetwork("live-sources")).toBe("live-sources");
+    expect(() => apiTestNetwork("live")).toThrow(
+      "Unknown API test network live",
+    );
   });
 });

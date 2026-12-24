@@ -5,7 +5,7 @@ import dns from "node:dns/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { isIP, Socket } from "node:net";
 
-import { testNetworkPolicy } from "./test-network-policy";
+import { apiTestNetwork, testNetworkPolicy } from "./test-network-policy";
 
 // A test-only preload (bunfig.toml `[test].preload`), loaded before anything
 // that keeps a reference to `fetch`: API tests connect to this machine and to
@@ -18,17 +18,26 @@ import { testNetworkPolicy } from "./test-network-policy";
 // and what API code does not use (`Bun.fetch`, `Bun.dns`, UDP sockets) or
 // starts as a process of its own.
 
+/** Set by `buildApiTestCommand` from the runner's `ciGateTestRunners` entry. */
+declare const API_TEST_NETWORK: string | undefined;
+
 const ADVICE = [
   "API tests connect to this machine and to the services of the test run.",
   "Answer the request with a stand-in, such as installTestFetch or a server on 127.0.0.1.",
   "If the run starts this service, name its variable in TEST_SERVICE_VARIABLES (apps/api/src/tests/test-network-policy.ts).",
+  'If the suite reads a live source on purpose, run it through a runner whose ciGateTestRunners entry (apps/api/package.json) says "network": "live-sources".',
 ].join("\n");
 
 class TestConnectionRefusedError extends TaggedError(
   "TestConnectionRefusedError",
 )<{ message: string }> {}
 
-const policy = testNetworkPolicy(process.env);
+const policy = testNetworkPolicy(
+  process.env,
+  typeof API_TEST_NETWORK === "string"
+    ? apiTestNetwork(API_TEST_NETWORK)
+    : "test-services",
+);
 const refusedReports = new Set<string>();
 
 /** Where a connection was opened; the engine writes `stack` when it is read. */
