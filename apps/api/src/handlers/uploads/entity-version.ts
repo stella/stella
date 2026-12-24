@@ -159,6 +159,8 @@ const startVersionFollowUpWork = ({
 }: VersionFollowUpWork) => {
   const { entityId, fieldId, mimeType, organizationId, userId, workspaceId } =
     file;
+  // A file without a native parser has no run to hand over: its search repair
+  // and the document worker's structure census read the version themselves.
   // recovered-by: documentProcessing.dispatchNativeExtraction
   detached(
     async () =>
