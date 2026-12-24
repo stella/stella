@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
+import * as v from "valibot";
 
 import {
   AUDIT_ACTION,
@@ -31,6 +32,7 @@ const ORGANIZATION_PAGE = "/settings/organization/general";
 const AGREEMENT = "Sluice repair agreement.docx";
 // The address and bucket of the store that `apps/api/.env.example` names.
 const LOCAL_BUCKET = "http://localhost:9000/stella";
+const storedFile = v.object({ type: v.literal("file"), id: v.string() });
 
 /** The files of an archive, downloaded the way a person does. */
 const downloadArchive = async (page: Page, timeout: number) => {
@@ -88,8 +90,7 @@ test(
         await readEntity(request, matter.id, entityId),
         matter.filePropertyId,
       ) ?? panic("The uploaded document has no file");
-    const fileId =
-      content.type === "file" ? content.id : panic("The field holds no file");
+    const { id: fileId } = v.parse(storedFile, content);
     const storedFileStatus = async () =>
       await storedObjectStatus(
         request,
