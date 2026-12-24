@@ -70,6 +70,7 @@ const answeredCard = (id: string): PersistedChatMessage => ({
 });
 
 const queryClient = new QueryClient();
+const activitySession = { reportedUnknownActivityTypes: new Set<string>() };
 
 /** A transcript whose loaded page starts at the answer: no question of the
  *  member's stands above it. */
@@ -85,9 +86,7 @@ const transcript = (answer: PersistedChatMessage) => (
               <ChatEditorProvider>
                 <ChatThreadMessages
                   threadAnonymization={{ status: "unknown" }}
-                  activitySession={{
-                    reportedUnknownActivityTypes: new Set<string>(),
-                  }}
+                  activitySession={activitySession}
                   messages={projectCanonicalChatUIMessages([answer])}
                   onAskUserEditAndRerun={() => undefined}
                   onAskUserSubmit={() => undefined}
@@ -118,7 +117,11 @@ test("a card at the top of the loaded page keeps its typed answer while its mess
     fireEvent.change(field(), { target: { value: "Seller" } });
   });
 
-  takeChatMessageRow({ messageId: again.id, replacedId: stored.id });
+  takeChatMessageRow({
+    messageId: again.id,
+    replacedId: stored.id,
+    session: activitySession,
+  });
   view.rerender(transcript(again));
   expect(field()).toHaveProperty("value", "Seller");
   view.rerender(transcript(stored));

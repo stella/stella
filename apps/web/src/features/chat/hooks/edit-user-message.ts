@@ -230,6 +230,7 @@ export const replayFromTruncation = async <TReplayed>({
     takeChatMessageRow({
       messageId: plan.messages.at(-1)?.id ?? panic("The plan keeps the card"),
       replacedId: plan.body.answerAgain.messageId,
+      session: chat,
     });
   }
   showLocalChatMessages(chat, () => plan.messages);
