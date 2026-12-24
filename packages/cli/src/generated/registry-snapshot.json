@@ -15112,6 +15112,9 @@
         },
         "editionsNotProcessedYet": {
           "type": "number"
+        },
+        "editionsWithoutText": {
+          "type": "number"
         }
       }
     },

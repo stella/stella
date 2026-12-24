@@ -5,6 +5,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNull,
@@ -34,6 +35,7 @@ import {
   listLibraryWorkIds,
   type ListLibraryWorkIdsOptions,
 } from "@/api/lib/library/library-work-page";
+import { libraryRevisionBeingRead } from "@/api/lib/library/revision-reading";
 import { LIMITS } from "@/api/lib/limits";
 import type {
   UnbackedProjectionKeys,
@@ -468,13 +470,41 @@ type SearchLibraryEditionOptions = LibrarySectionHitsOptions & {
   editionId: SafeId<"libraryEdition">;
 };
 
-/** Searches one edition, saying when it is unknown or not yet readable. */
+/**
+ * Whether the edition of the query this is part of is being read now. Asked in
+ * that same statement: between two, a reading may end, and its book would look
+ * like one without text.
+ */
+const editionBeingRead = (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+) =>
+  exists(
+    tx
+      .select({ id: libraryRevisions.id })
+      .from(libraryRevisions)
+      .where(
+        libraryRevisionBeingRead({
+          editionId: libraryEditions.id,
+          organizationId,
+        }),
+      ),
+  );
+
+/**
+ * Searches one edition, saying when it is unknown and when it has no text:
+ * `being_read` ends by itself, `without_text` only when somebody has the book
+ * read again or imports it anew.
+ */
 export const searchLibraryEditionSections = async (
   tx: Transaction,
   options: SearchLibraryEditionOptions,
 ) => {
   const [edition] = await tx
-    .select({ activeRevisionId: libraryEditions.activeRevisionId })
+    .select({
+      activeRevisionId: libraryEditions.activeRevisionId,
+      isBeingRead: sql<boolean>`${editionBeingRead(tx, options.organizationId)}`,
+    })
     .from(libraryEditions)
     .where(
       and(
@@ -487,8 +517,10 @@ export const searchLibraryEditionSections = async (
   if (!edition) {
     return { type: "not_found" } as const;
   }
-  if (!edition.activeRevisionId) {
-    return { type: "not_ready" } as const;
+  if (edition.activeRevisionId === null) {
+    return {
+      type: edition.isBeingRead ? "being_read" : "without_text",
+    } as const;
   }
   return {
     type: "searched",
@@ -496,14 +528,20 @@ export const searchLibraryEditionSections = async (
   } as const;
 };
 
-/** Searches every readable edition and counts those that are not yet. */
+/** Searches every readable edition and counts the others by why they are not. */
 export const searchLibrary = async (
   tx: Transaction,
   options: Omit<LibrarySectionHitsOptions, "editionId">,
 ) => {
   const hits = await librarySectionHits(tx, options);
   const [unread] = await tx
-    .select({ total: count() })
+    .select({
+      total: count(),
+      beingRead:
+        sql`count(*) filter (where ${editionBeingRead(tx, options.organizationId)})`.mapWith(
+          Number,
+        ),
+    })
     .from(libraryEditions)
     .where(
       and(
@@ -511,9 +549,10 @@ export const searchLibrary = async (
         isNull(libraryEditions.activeRevisionId),
       ),
     );
+  const { beingRead, total } = unread ?? panic("A count returns one row");
   return {
     ...hits,
-    unreadEditionCount: unread?.total ?? panic("A count returns one row"),
+    unreadEditions: { beingRead, withoutText: total - beingRead },
   };
 };
 

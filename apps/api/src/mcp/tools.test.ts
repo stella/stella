@@ -17367,7 +17367,7 @@ test("the library tools answer an outside client from its organization's books",
         },
       ],
       truncated: false,
-      unreadEditionCount: 0,
+      unreadEditions: { beingRead: 0, withoutText: 0 },
     },
     new Map([
       [sectionId, { path: ["Part one"], pageProvenance, matchOffset: 0 }],

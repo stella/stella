@@ -395,7 +395,8 @@ const searchText = async (
       return Result.ok({
         hits,
         truncated: found.truncated,
-        editionsNotProcessedYet: found.unreadEditionCount,
+        editionsNotProcessedYet: found.unreadEditions.beingRead,
+        editionsWithoutText: found.unreadEditions.withoutText,
       });
     }
     const found = yield* (
@@ -416,14 +417,24 @@ const searchText = async (
             `List the books with ${SEARCH_LIBRARY_TOOL_NAME} and no query.`,
           ),
         );
-      case "not_ready":
+      case "being_read":
         return Result.err(
           structuredErrorResult({
             code: "conflict",
             message:
-              "This book has not been processed yet, so its text cannot be searched.",
+              "This book is still being processed, so its text cannot be searched yet.",
             hint: `Search the other books, and say that this one cannot be read yet. ${SEARCH_LIBRARY_TOOL_NAME} without a query states when it is ready.`,
             retryable: true,
+          }),
+        );
+      case "without_text":
+        return Result.err(
+          structuredErrorResult({
+            code: "conflict",
+            message:
+              "This book has no text to search, and it is not being processed.",
+            hint: "Do not repeat the call. Search the other books, and tell the user that this one has no readable text until its file is read again or imported again in the library.",
+            retryable: false,
           }),
         );
       case "searched": {
@@ -434,6 +445,7 @@ const searchText = async (
           hits,
           truncated: found.truncated,
           editionsNotProcessedYet: 0,
+          editionsWithoutText: 0,
         });
       }
       default:

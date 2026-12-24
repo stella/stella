@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import {
   LIBRARY_EDITION_BEING_READ_CODE,
@@ -18,7 +18,6 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { lockLibraryEdition } from "@/api/lib/db/aggregate-lock";
-import { OCR_TIMEOUT_MS } from "@/api/lib/document-processing-ocr-result";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   assembleMultiPartLibraryRevision,
@@ -30,17 +29,12 @@ import {
   readEditionFiles,
   recordLibraryRevision,
 } from "@/api/lib/library/revision-files";
+import { libraryRevisionBeingRead } from "@/api/lib/library/revision-reading";
 import {
   readMarkdownBooks,
   readStatedLawBeforeSaving,
 } from "@/api/lib/library/stated-law-before-saving";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-
-/**
- * After this a reading that never ended no longer holds the edition. One that
- * still runs is replaced, not mixed: only one can take the active revision.
- */
-const READING_HOLDS_EDITION_MS = 2 * OCR_TIMEOUT_MS;
 
 const config = {
   effect: "write",
@@ -80,18 +74,10 @@ const isBeingRead = async ({
   organizationId,
   editionId,
 }: EditionScope): Promise<boolean> => {
-  // Files added meanwhile make a newer revision, so any may be the one read.
   const [running] = await tx
     .select({ id: libraryRevisions.id })
     .from(libraryRevisions)
-    .where(
-      and(
-        eq(libraryRevisions.editionId, editionId),
-        eq(libraryRevisions.organizationId, organizationId),
-        inArray(libraryRevisions.parseStatus, ["queued", "processing"]),
-        sql`${libraryRevisions.updatedAt} > now() - make_interval(secs => ${READING_HOLDS_EDITION_MS / 1000})`,
-      ),
-    )
+    .where(libraryRevisionBeingRead({ editionId, organizationId }))
     .limit(1);
   return running !== undefined;
 };

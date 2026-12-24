@@ -59,6 +59,7 @@ const LIBRARY_HITS_PROJECTION = v.strictObject({
   ),
   truncated: v.boolean(),
   editionsNotProcessedYet: v.number(),
+  editionsWithoutText: v.number(),
 });
 
 /** search_library. Source of truth: `handleSearchLibrary` (`library-tools.ts`). */

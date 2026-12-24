@@ -19,6 +19,10 @@ import { eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  LIBRARY_EDITION_BEING_READ_CODE,
+  LIBRARY_EDITION_WITHOUT_TEXT_CODE,
+} from "@stll/api-contract/library";
+import {
   UNTRUSTED_CONTENT_CLOSE,
   UNTRUSTED_CONTENT_OPEN,
 } from "@stll/api-contract/untrusted-content-fence";
@@ -41,6 +45,7 @@ import {
 } from "@/api/handlers/chat/tools/library-tool-availability";
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
+import searchLibraryEdition from "@/api/handlers/library/editions/search";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -68,7 +73,9 @@ import {
   seedChatRun,
   seedComputer,
 } from "@/api/tests/helpers/chat-run-fixture";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { seedLibraryBook } from "@/api/tests/helpers/library-book";
+import { libraryActor } from "@/api/tests/helpers/library-rls-actor";
 import { callMcpToolOverHttp } from "@/api/tests/helpers/mcp-http-tool-call";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import type { McpToolSetInput } from "@/api/tests/helpers/mcp-tool-args";
@@ -108,6 +115,7 @@ const bookPageSchema = v.object({
 const hitsSchema = v.object({
   hits: v.array(v.object({ sectionId: v.string() })),
   editionsNotProcessedYet: v.number(),
+  editionsWithoutText: v.number(),
 });
 const sectionPartSchema = v.looseObject({
   text: v.string(),
@@ -143,7 +151,7 @@ const contextOf = (organization: "A" | "B") => {
 
 type SeedOptions = Pick<
   Parameters<typeof seedLibraryBook>[0],
-  "revisions" | "state" | "title"
+  "revisions" | "state" | "stateHoursAgo" | "title"
 >;
 
 const seed = async (options: SeedOptions) => {
@@ -441,12 +449,6 @@ describe("library tools", () => {
     );
     const cases = [
       {
-        call: search({ edition_id: queued.editionId, query: "výklad" }),
-        code: "conflict",
-        message: "has not been processed yet",
-        retryable: true,
-      },
-      {
         call: search({
           edition_id: createSafeId<"libraryEdition">(),
           query: "výklad",
@@ -504,6 +506,74 @@ describe("library tools", () => {
     }
   });
 
+  test.each([
+    { state: "queued", hoursAgo: 0, being: "processed" },
+    { state: "processing", hoursAgo: 0, being: "processed" },
+    // Longer than a reading may take: it ended without saying so.
+    { state: "processing", hoursAgo: 24, being: "without text" },
+    { state: "incomplete", hoursAgo: 0, being: "without text" },
+    { state: "failed", hoursAgo: 0, being: "without text" },
+  ] as const)(
+    "say of a book whose first reading is $state for $hoursAgo hours: being $being",
+    async ({ state, hoursAgo, being }) => {
+      const context = contextOf("A");
+      const { found, search } = handlersFor(context);
+      const counts = async () => {
+        const { editionsNotProcessedYet, editionsWithoutText } = v.parse(
+          hitsSchema,
+          await found({ query: "výklad" }),
+        );
+        return { read: editionsNotProcessedYet, without: editionsWithoutText };
+      };
+      const before = await counts();
+      const book = await seed({
+        title: `Unread Commentary ${state} ${String(hoursAgo)}`,
+        revisions: [[{ title: "Only", plainText: "Odlišný výklad" }]],
+        state,
+        stateHoursAgo: hoursAgo,
+      });
+      const isRead = being === "processed";
+      expect(await counts()).toEqual({
+        read: before.read + (isRead ? 1 : 0),
+        without: before.without + (isRead ? 0 : 1),
+      });
+      expect(
+        errorOf(await search({ edition_id: book.editionId, query: "výklad" })),
+      ).toMatchObject({
+        code: "conflict",
+        message: expect.stringContaining(
+          isRead ? "still being processed" : "is not being processed",
+        ),
+        hint: expect.stringContaining(
+          isRead ? "states when it is ready" : "Do not repeat the call",
+        ),
+        retryable: isRead,
+      });
+      expect(
+        await searchLibraryEdition.handler(
+          createTestHandlerContext<
+            Parameters<typeof searchLibraryEdition.handler>[0]
+          >({
+            ...libraryActor({ testDb, ids }).context({
+              role: "owner",
+              method: "GET",
+              route: "/v1/library/editions/:editionId/search",
+            }),
+            params: { editionId: book.editionId },
+            query: { query: "výklad" },
+          }),
+        ),
+      ).toMatchObject({
+        code: 409,
+        response: {
+          code: isRead
+            ? LIBRARY_EDITION_BEING_READ_CODE
+            : LIBRARY_EDITION_WITHOUT_TEXT_CODE,
+        },
+      });
+    },
+  );
+
   test("never show another organization's book", async () => {
     const context = contextOf("B");
     const { found, read, search } = handlersFor(context);
@@ -511,6 +581,7 @@ describe("library tools", () => {
     expect(await found({ query: "výklad" })).toMatchObject({
       hits: [],
       editionsNotProcessedYet: 0,
+      editionsWithoutText: 0,
     });
     expect(
       errorOf(await search({ edition_id: current.editionId, query: "výklad" })),
@@ -918,6 +989,7 @@ describe("the library in a run of a coding agent", () => {
     expect(answered(await search(run, { query: "výklad" }))).toMatchObject({
       hits: [],
       editionsNotProcessedYet: 0,
+      editionsWithoutText: 0,
     });
     expect(
       refusal(

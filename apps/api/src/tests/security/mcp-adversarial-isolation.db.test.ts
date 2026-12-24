@@ -2390,6 +2390,7 @@ describe("MCP adversarial runtime isolation", () => {
         v.object({ sectionId: v.string(), readFrom: v.nullable(v.string()) }),
       ),
       editionsNotProcessedYet: v.number(),
+      editionsWithoutText: v.number(),
     });
     const answeredBooks = v.object({
       books: v.array(v.object({ title: v.string() })),
@@ -2625,6 +2626,7 @@ describe("MCP adversarial runtime isolation", () => {
         expect(v.parse(answeredHits, found.structuredContent)).toEqual({
           hits: [],
           editionsNotProcessedYet: 0,
+          editionsWithoutText: 0,
         });
       }
     });
