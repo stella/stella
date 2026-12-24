@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ComponentProps } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -164,7 +165,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   const queryClient = useQueryClient();
   const updateView = useUpdateView(workspaceId);
   const [editingEntityId, setEditingEntityId] = useState<string | null>(null);
-  const [breadcrumbEditValue, setBreadcrumbEditValue] = useState("");
   const setFilesystemSelectedIds = useWorkspaceStore(
     (s) => s.setFilesystemSelectedIds,
   );
@@ -645,12 +645,10 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                           {(() => {
                             if (isEditingCrumb) {
                               return (
-                                <InlineEdit
-                                  inputAriaLabel={t("common.name")}
+                                <EntryNameEditor
+                                  name={crumb.name}
                                   onCancel={() => setEditingEntityId(null)}
-                                  onChange={setBreadcrumbEditValue}
-                                  onCommit={() => {
-                                    const trimmed = breadcrumbEditValue.trim();
+                                  onCommit={(trimmed) => {
                                     setEditingEntityId(null);
                                     if (trimmed && trimmed !== crumb.name) {
                                       renameEntity.mutate({
@@ -660,7 +658,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                                       });
                                     }
                                   }}
-                                  value={breadcrumbEditValue}
                                 />
                               );
                             }
@@ -675,7 +672,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
                                   }}
                                   onDoubleClick={(e) => {
                                     e.stopPropagation();
-                                    setBreadcrumbEditValue(crumb.name);
                                     setEditingEntityId(crumb.id);
                                   }}
                                   size="inline"
@@ -974,6 +970,41 @@ const ColumnHeaderCell = ({
   );
 };
 
+type EntryNameEditorProps = Pick<
+  ComponentProps<typeof InlineEdit>,
+  "className" | "onCancel" | "suffix"
+> & {
+  name: string;
+  /** Receives what was typed, without outer spaces. */
+  onCommit: (name: string) => void;
+};
+
+/**
+ * The name field of the entry being edited. It mounts with that entry's name,
+ * so whatever marks an entry as edited needs to set no text.
+ */
+const EntryNameEditor = ({
+  className,
+  name,
+  onCancel,
+  onCommit,
+  suffix,
+}: EntryNameEditorProps) => {
+  const t = useTranslations();
+  const [draft, setDraft] = useState(name);
+  return (
+    <InlineEdit
+      className={className}
+      inputAriaLabel={t("common.name")}
+      onCancel={onCancel}
+      onChange={setDraft}
+      onCommit={() => onCommit(draft.trim())}
+      suffix={suffix}
+      value={draft}
+    />
+  );
+};
+
 type FilesystemRowProps = {
   node: TableTreeNode;
   depth: number | undefined;
@@ -1046,7 +1077,6 @@ export const FilesystemRow = ({
   const isContextOpen = menuState.type !== "closed";
   const contextAnchor =
     menuState.type === "context" ? menuState.anchor : undefined;
-  const [editValue, setEditValue] = useState("");
   const [optimisticRename, setOptimisticRename] = useState<{
     previousName: string;
     name: string;
@@ -1083,13 +1113,11 @@ export const FilesystemRow = ({
     if (optimisticRename !== null) {
       return;
     }
-    setEditValue(baseName);
     onStartEditing(node.entityId);
   };
 
-  const commitRename = () => {
+  const commitRename = (trimmed: string) => {
     onStartEditing(null);
-    const trimmed = editValue.trim();
     const fullName = ext ? `${trimmed}${ext}` : trimmed;
     if (trimmed && fullName !== name) {
       const pendingRename = { previousName: name, name: fullName };
@@ -1224,18 +1252,16 @@ export const FilesystemRow = ({
       isFolder={isFolder}
     >
       {isEditing ? (
-        <InlineEdit
-          inputAriaLabel={t("common.name")}
+        <EntryNameEditor
           className="max-w-full min-w-0"
+          name={baseName}
           onCancel={cancelEditing}
-          onChange={setEditValue}
           onCommit={commitRename}
           suffix={
             ext ? (
               <span className="text-muted-foreground text-sm">{ext}</span>
             ) : undefined
           }
-          value={editValue}
         />
       ) : (
         <span className="flex min-w-0 items-center gap-1.5">
