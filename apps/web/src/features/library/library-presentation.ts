@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { normalizeCountry } from "@stll/agent-input/country";
 import type {
   LibraryCitationStatus,
-  LibraryParseStatus,
+  LibraryEditionReading,
   LibraryWorkKind,
 } from "@stll/api-contract/library";
 
@@ -29,11 +29,8 @@ type LibraryStatusLabel =
 type PresentedEdition = {
   /** The revision people read, which a later one may have failed to replace. */
   activeRevisionId: string | null;
-  latestRevision: {
-    id: string;
-    parseStatus: LibraryParseStatus;
-    citationStatus: LibraryCitationStatus;
-  };
+  /** Where the reading of its files stands, of the newest revision. */
+  reading: LibraryEditionReading;
 };
 
 const presentLinking = (
@@ -65,11 +62,12 @@ const presentLinking = (
  */
 export const presentLibraryEditionStatus = ({
   activeRevisionId,
-  latestRevision: { id, parseStatus, citationStatus },
+  reading,
 }: PresentedEdition): LibraryStatusPresentation => {
-  const isEarlierTextRead =
-    activeRevisionId !== null && activeRevisionId !== id;
-  switch (parseStatus) {
+  // Only a finished reading is what people read, so a reading that did not
+  // finish leaves the earlier one in place.
+  const isEarlierTextRead = activeRevisionId !== null;
+  switch (reading.status) {
     case "queued":
       return { markStatus: "pending", label: "internalLibrary.statusWaiting" };
     case "processing":
@@ -89,10 +87,10 @@ export const presentLibraryEditionStatus = ({
           : "internalLibrary.statusPartlyRead",
       };
     case "ready":
-      return presentLinking(citationStatus);
+      return presentLinking(reading.citationStatus);
     default:
-      parseStatus satisfies never;
-      return panic("Unhandled library parse status");
+      reading satisfies never;
+      return panic("Unhandled library reading status");
   }
 };
 

@@ -499,11 +499,12 @@ describe("Claude Code adapter over stream-json stdio", () => {
           localOutput: { type: "command", output: "notes.md\n" },
         },
       },
-      { type: "text.delta", messageId: "msg-3:0", delta: "Found" },
-      { type: "text.delta", messageId: "msg-3:0", delta: " two" },
+      { type: "text.delta", messageId: "msg-3:text-1", delta: "Found" },
+      { type: "text.delta", messageId: "msg-3:text-1", delta: " two" },
+      { type: "text.delta", messageId: "msg-3:text-1", delta: " leases." },
       {
         type: "text.completed",
-        messageId: "msg-3:0",
+        messageId: "msg-3:text-1",
         text: "Found two leases.",
       },
     ]);
@@ -824,6 +825,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
           : [],
       ),
     ).toMatchObject([
+      { type: "text.delta", delta: "The lease caps arrears." },
       { type: "text.completed", text: "The lease caps arrears." },
     ]);
     expect(terminal(events)).toMatchObject({
@@ -1170,35 +1172,58 @@ describe("Claude Code adapter over stream-json stdio", () => {
     ).toEqual([
       {
         type: "text.delta",
-        messageId: "msg-1:0",
+        messageId: "msg-1:text-1",
         delta: "Reading every lea",
       },
       {
         type: "text.completed",
-        messageId: "msg-1:0",
+        messageId: "msg-1:text-1",
         text: "Reading every lea",
       },
-      { type: "text.delta", messageId: "msg-2:0", delta: "Only the" },
+      { type: "text.delta", messageId: "msg-2:text-2", delta: "Only the" },
+      { type: "text.delta", messageId: "msg-2:text-2", delta: " garage." },
       {
         type: "text.completed",
-        messageId: "msg-2:0",
+        messageId: "msg-2:text-2",
         text: "Only the garage.",
       },
     ]);
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
-  test("each text block of one response ends once, with its own words", async () => {
-    const { events } = await run("two_text_blocks");
-    expect(
-      events.flatMap((event) =>
-        event.type === "text.completed" ? [[event.messageId, event.text]] : [],
-      ),
-    ).toEqual([
-      ["msg-1:0", "The first lease ends."],
-      ["msg-1:1", "The second goes on."],
-    ]);
-  });
+  test.each(["text_in_blocks", "text_in_blocks_unstreamed"])(
+    "text blocks right after one another are one message, and what stands between ends it: %s",
+    async (scenario) => {
+      const { events } = await run(scenario);
+      const texts = events.filter(
+        (event) =>
+          event.type === "text.delta" || event.type === "text.completed",
+      );
+      const messages = [...new Set(texts.map(({ messageId }) => messageId))];
+      expect(
+        messages.map((id) => ({
+          streamed: texts
+            .flatMap((event) =>
+              event.type === "text.delta" && event.messageId === id
+                ? [event.delta]
+                : [],
+            )
+            .join(""),
+          ended: texts.flatMap((event) =>
+            event.type === "text.completed" && event.messageId === id
+              ? [event.text]
+              : [],
+          ),
+        })),
+      ).toEqual([
+        {
+          streamed: "According to the lease, the term ends in 2027.",
+          ended: ["According to the lease, the term ends in 2027."],
+        },
+        { streamed: "The annex is silent.", ended: ["The annex is silent."] },
+      ]);
+    },
+  );
 
   test("an empty text block neither opens a message nor ends the one after it", async () => {
     const { events } = await run("empty_text_block");
@@ -1207,10 +1232,11 @@ describe("Claude Code adapter over stream-json stdio", () => {
         ({ type }) => type === "text.delta" || type === "text.completed",
       ),
     ).toEqual([
-      { type: "text.delta", messageId: "msg-1:1", delta: "The second" },
+      { type: "text.delta", messageId: "msg-1:text-1", delta: "The second" },
+      { type: "text.delta", messageId: "msg-1:text-1", delta: " goes on." },
       {
         type: "text.completed",
-        messageId: "msg-1:1",
+        messageId: "msg-1:text-1",
         text: "The second goes on.",
       },
     ]);

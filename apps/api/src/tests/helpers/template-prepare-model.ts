@@ -1,13 +1,10 @@
-import { withTestConfig } from "@stll/test-state";
-
-import { env } from "@/api/env";
-import { captureTemplateModel } from "@/api/tests/helpers/template-model";
+import { withTemplateModel } from "@/api/tests/helpers/template-model";
 
 export const withPrepareModel = async (
   run: (prompts: readonly string[]) => Promise<void>,
 ) =>
-  await withTestConfig(env, async (testState) => {
-    const model = captureTemplateModel(testState, {
+  await withTemplateModel(
+    {
       suggestions: [
         {
           literalText: "Cedar Dock Partners",
@@ -19,10 +16,6 @@ export const withPrepareModel = async (
           aiPrompt: null,
         },
       ],
-    });
-    try {
-      await run(model.prompts);
-    } finally {
-      model.restore();
-    }
-  });
+    },
+    run,
+  );

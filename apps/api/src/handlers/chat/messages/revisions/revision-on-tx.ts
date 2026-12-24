@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
 import { and, eq, inArray } from "drizzle-orm";
 
@@ -275,10 +275,11 @@ export const writeChatMessageRevisionOnTx = async ({
     edit,
     createdBy: userId,
   });
-  await tx
+  const updatedMessages = await tx
     .update(chatMessages)
     .set({ content, revision })
-    .where(eq(chatMessages.id, messageId));
+    .where(eq(chatMessages.id, messageId))
+    .returning({ id: chatMessages.id });
   await reconcileChatCompactionChainOnTx({
     deletedMessageIds: [],
     persistencePlan: {
@@ -288,7 +289,7 @@ export const writeChatMessageRevisionOnTx = async ({
     threadId,
     tx,
   });
-  await tx
+  const updatedThreads = await tx
     .update(chatThreads)
     .set({
       updatedAt: new Date(),
@@ -297,7 +298,11 @@ export const writeChatMessageRevisionOnTx = async ({
       recapPromptVersion: null,
       recapGeneratedAt: null,
     })
-    .where(eq(chatThreads.id, threadId));
+    .where(eq(chatThreads.id, threadId))
+    .returning({ id: chatThreads.id });
+  if (updatedMessages.length === 0 || updatedThreads.length === 0) {
+    return panic("A locked chat message was not revised");
+  }
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,

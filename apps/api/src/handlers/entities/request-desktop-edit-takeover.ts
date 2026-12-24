@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -71,10 +71,14 @@ export default createSafeHandler(
           editSession.tokenExpiresAt.getTime() <=
             now.getTime() + BROWSER_EDIT_LEASE_MS / 2
         ) {
-          await tx
+          const released = await tx
             .update(desktopEditSessions)
             .set({ tokenExpiresAt: now })
-            .where(eq(desktopEditSessions.id, editSession.id));
+            .where(eq(desktopEditSessions.id, editSession.id))
+            .returning({ id: desktopEditSessions.id });
+          if (released.length === 0) {
+            return panic("A locked edit session was not released");
+          }
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
@@ -90,13 +94,17 @@ export default createSafeHandler(
           return { status: "released" as const, sessionId: editSession.id };
         }
 
-        await tx
+        const requested = await tx
           .update(desktopEditSessions)
           .set({
             takeoverRequestedBy: currentUser.id,
             takeoverRequestedAt: now,
           })
-          .where(eq(desktopEditSessions.id, editSession.id));
+          .where(eq(desktopEditSessions.id, editSession.id))
+          .returning({ id: desktopEditSessions.id });
+        if (requested.length === 0) {
+          return panic("A locked edit session did not take the request");
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,

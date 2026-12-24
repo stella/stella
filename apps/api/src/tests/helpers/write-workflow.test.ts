@@ -599,6 +599,46 @@ test("a document creation receipt must name its persisted file field", async () 
   await rejects(exercise(Bun.randomUUIDv7()), /unexpected creation response/u);
 });
 
+test("an answer naming several created records must match each persisted ID", async () => {
+  const listId = Bun.randomUUIDv7();
+  const documentId = Bun.randomUUIDv7();
+  const exercise = async (returned: string, stored: string) => {
+    const saved = new Map<string, string>();
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          saved.set(listId, stored);
+          return { listId, documentId: returned };
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => saved,
+          before: new Map(),
+          seededIds: [],
+          created: (id) => new Map([[id, stored]]),
+          createdResponse: {
+            idKey: "listId",
+            expected: (id) => ({ listId: id }),
+            readStoredIds: async (id) => ({ documentId: saved.get(id) ?? "" }),
+          },
+        }),
+    );
+  };
+  await exercise(documentId, documentId);
+  await rejects(
+    exercise(Bun.randomUUIDv7(), documentId),
+    /unexpected creation response/u,
+  );
+  await rejects(exercise(listId, listId), /expected distinct persisted IDs/u);
+});
+
 test("a finalization receipt must name the stored file and contain only the declared result", async () => {
   const entityId = Bun.randomUUIDv7();
   const fileId = Bun.randomUUIDv7();
