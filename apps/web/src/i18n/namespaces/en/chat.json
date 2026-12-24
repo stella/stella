@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "This matter isn't available",
       "older": "Older",
-      "previous7Days": "Previous 7 days"
+      "previous7Days": "Previous 7 days",
+      "search": "Search chats"
     },
     "historyContext": {
       "overflow": "+{count, number}",

@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "Este asunto no está disponible",
       "older": "Más antiguas",
-      "previous7Days": "7 días anteriores"
+      "previous7Days": "7 días anteriores",
+      "search": "Buscar en los chats"
     },
     "historyContext": {
       "overflow": "+{count, number}",

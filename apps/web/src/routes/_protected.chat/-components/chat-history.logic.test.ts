@@ -10,7 +10,6 @@ import {
   chatHistoryPeriod,
   chatHistorySearchSchema,
   groupChatHistoryByPeriod,
-  hasChatHistoryFilter,
   initialSearchFieldState,
   isMatterUnavailable,
   isStaleSearchWrite,
@@ -291,12 +290,5 @@ describe("history search params", () => {
         v.parse(chatHistorySearchSchema, { matter: malformed, q: "lease" }),
       ).toEqual({ q: "lease", matter: undefined });
     }
-  });
-
-  test("a blank search is not a filter; a matter or a term is", () => {
-    expect(hasChatHistoryFilter({ q: "   " })).toBe(false);
-    expect(hasChatHistoryFilter({})).toBe(false);
-    expect(hasChatHistoryFilter({ q: "lease" })).toBe(true);
-    expect(hasChatHistoryFilter({ matter: "matter-a" })).toBe(true);
   });
 });

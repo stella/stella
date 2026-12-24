@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "Diese Akte ist nicht verfügbar",
       "older": "Älter",
-      "previous7Days": "Vorherige 7 Tage"
+      "previous7Days": "Vorherige 7 Tage",
+      "search": "Chats durchsuchen"
     },
     "historyContext": {
       "overflow": "+{count, number}",

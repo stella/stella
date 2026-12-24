@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "هذا الملف القانوني غير متاح",
       "older": "أقدم",
-      "previous7Days": "الأيام السبعة السابقة"
+      "previous7Days": "الأيام السبعة السابقة",
+      "search": "البحث في الدردشات"
     },
     "historyContext": {
       "overflow": "+{count, number}",

@@ -1952,6 +1952,7 @@
   "chat.history.matterUnavailable": "This matter isn't available",
   "chat.history.older": "Older",
   "chat.history.previous7Days": "Previous 7 days",
+  "chat.history.search": "Search chats",
   "chat.historyContext.overflow": "+{count, number}",
   "chat.historyContext.unnamed": "{count, plural, one {# more} other {# more}}",
   "chat.historyTrimmed": "Earlier messages could not be summarized, so this answer only took the most recent part of the conversation into account.",

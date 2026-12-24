@@ -83,6 +83,7 @@ const oversizedLookup = {
 const successfulImport = {
   ok: true,
   created: 0,
+  createdEntries: [],
   skipped: 0,
   total: 0,
 } as const;

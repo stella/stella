@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "Ez az ügy nem érhető el",
       "older": "Régebbi",
-      "previous7Days": "Előző 7 nap"
+      "previous7Days": "Előző 7 nap",
+      "search": "Keresés a csevegésekben"
     },
     "historyContext": {
       "overflow": "+{count, number}",
