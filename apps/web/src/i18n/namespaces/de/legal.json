@@ -1408,7 +1408,6 @@
       "tokenPlaceholder": "Token einfügen",
       "urlLabel": "MCP-Server-URL",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Im Chat verwenden",
       "whatIsAnMcpServer": "Was ist ein MCP-Server?"
     },
     "playbooks": {
@@ -1986,6 +1985,7 @@
     "diffRemoved": "Gestrichen:",
     "emptyDocument": "Für diese Fassung ist kein Text verfügbar.",
     "emptyState": "Keine Rechtsvorschriften gefunden.",
+    "endNotStated": "Enddatum nicht angegeben",
     "expression": {
       "invalidWindow": "Widersprüchliche Daten des Herausgebers",
       "promulgated": "Verkündete Fassung",
@@ -1998,7 +1998,6 @@
     "leadingDecision": "Leitentscheidung",
     "leadingDecisionsExplanation": "Die erste Erwähnung in jeder Entscheidung, geordnet nach Zitiergewicht: gewichtete eingehende Zitate, angepasst an Gerichtsrang, Zitierpolarität und Alter.",
     "noVersionInForce": "Am gewählten Tag galt keine Fassung dieses Gesetzes.",
-    "endNotStated": "Enddatum nicht angegeben",
     "openEnded": "heute",
     "outline": "Inhalt",
     "outlineJumpLabel": "Zu einer Vorschrift springen",

@@ -1408,7 +1408,6 @@
       "tokenPlaceholder": "Pegar token",
       "urlLabel": "URL del servidor MCP",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Usar en el chat",
       "whatIsAnMcpServer": "¿Qué es un servidor MCP?"
     },
     "playbooks": {
@@ -1986,6 +1985,7 @@
     "diffRemoved": "Suprimido:",
     "emptyDocument": "Esta versión no tiene texto disponible.",
     "emptyState": "No se han encontrado normas.",
+    "endNotStated": "fecha de fin no indicada",
     "expression": {
       "invalidWindow": "Fechas del editor incoherentes",
       "promulgated": "Texto promulgado",
@@ -1998,7 +1998,6 @@
     "leadingDecision": "Sentencia de referencia",
     "leadingDecisionsExplanation": "La primera mención en cada resolución, ordenada por autoridad de cita: citas recibidas ponderadas y ajustadas según la jerarquía del tribunal, el sentido de la cita y su antigüedad.",
     "noVersionInForce": "Ninguna versión de esta norma estaba vigente en la fecha elegida.",
-    "endNotStated": "fecha de fin no indicada",
     "openEnded": "actualidad",
     "outline": "Índice",
     "outlineJumpLabel": "Ir a una disposición",

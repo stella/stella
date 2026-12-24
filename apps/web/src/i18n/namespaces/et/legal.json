@@ -1408,7 +1408,6 @@
       "tokenPlaceholder": "Kleepige token",
       "urlLabel": "MCP serveri URL",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Kasuta vestluses",
       "whatIsAnMcpServer": "Mis on MCP server?"
     },
     "playbooks": {
@@ -1986,6 +1985,7 @@
     "diffRemoved": "Välja jäetud:",
     "emptyDocument": "Sellel redaktsioonil puudub tekst.",
     "emptyState": "Õigusakte ei leitud.",
+    "endNotStated": "lõppkuupäev märkimata",
     "expression": {
       "invalidWindow": "Väljaandja kuupäevad on vastuolulised",
       "promulgated": "Välja kuulutatud tekst",
@@ -1998,7 +1998,6 @@
     "leadingDecision": "Juhtiv lahend",
     "leadingDecisionsExplanation": "Iga lahendi esimene viide, järjestatud viite kaalukuse järgi: kaalutud saabuvad viited, arvestades kohtu taset, viite polaarsust ja vanust.",
     "noVersionInForce": "Valitud kuupäeval ei kehtinud ükski selle õigusakti redaktsioon.",
-    "endNotStated": "lõppkuupäev märkimata",
     "openEnded": "praeguseni",
     "outline": "Sisukord",
     "outlineJumpLabel": "Liigu sättele",

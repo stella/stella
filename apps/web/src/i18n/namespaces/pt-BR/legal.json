@@ -516,7 +516,7 @@
       "eru": "Licenças de energia (ERÚ)",
       "gcis": "Registro de empresas (GCIS)",
       "vies": "Números de IVA da UE (VIES)",
-      "webSearch": "Pesquisa na web"
+      "webSearch": "Busca na web"
     },
     "unavailable": "Ainda não disponível",
     "useInChat": "Usar no chat",
@@ -1408,7 +1408,6 @@
       "tokenPlaceholder": "Cole o token",
       "urlLabel": "URL do servidor MCP",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Usar no chat",
       "whatIsAnMcpServer": "O que é um servidor MCP?"
     },
     "playbooks": {
@@ -1986,6 +1985,7 @@
     "diffRemoved": "Suprimido:",
     "emptyDocument": "Esta versão não tem texto disponível.",
     "emptyState": "Nenhuma norma encontrada.",
+    "endNotStated": "data de término não informada",
     "expression": {
       "invalidWindow": "Datas do editor inconsistentes",
       "promulgated": "Texto promulgado",
@@ -1998,7 +1998,6 @@
     "leadingDecision": "Decisão de referência",
     "leadingDecisionsExplanation": "A primeira menção em cada decisão, classificada pela autoridade da citação: citações recebidas ponderadas, ajustadas pelo nível do tribunal, pela polaridade da citação e pela idade.",
     "noVersionInForce": "Nenhuma versão desta norma estava em vigor na data escolhida.",
-    "endNotStated": "data de término não informada",
     "openEnded": "hoje",
     "outline": "Sumário",
     "outlineJumpLabel": "Ir para um dispositivo",

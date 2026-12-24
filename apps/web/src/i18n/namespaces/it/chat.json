@@ -1272,7 +1272,6 @@
       "fetchedFrom": "da {source}",
       "sources": "Fonti",
       "toggleDescription": "Consenti al modello di cercare sul web pubblico e leggere pagine per questa conversazione.",
-      "toggleLabel": "Ricerca web",
       "toggleOff": "Disattiva la ricerca web",
       "toggleOn": "Attiva la ricerca web"
     },

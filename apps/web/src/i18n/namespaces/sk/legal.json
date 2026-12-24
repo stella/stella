@@ -1408,7 +1408,6 @@
       "tokenPlaceholder": "Vložte token",
       "urlLabel": "URL MCP servera",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Používať v chate",
       "whatIsAnMcpServer": "Čo je MCP server?"
     },
     "playbooks": {
@@ -1986,6 +1985,7 @@
     "diffRemoved": "Vypustené:",
     "emptyDocument": "Toto znenie nemá dostupný text.",
     "emptyState": "Nenašli sa žiadne predpisy.",
+    "endNotStated": "dátum konca neuvedený",
     "expression": {
       "invalidWindow": "Vydavateľ uvádza rozporné dátumy",
       "promulgated": "Vyhlásené znenie",
@@ -1998,7 +1998,6 @@
     "leadingDecision": "Kľúčové rozhodnutie",
     "leadingDecisionsExplanation": "Prvá zmienka v každom rozhodnutí, zoradená podľa citačnej autority: vážené prichádzajúce citácie so zohľadnením úrovne súdu, polarity citácie a jej veku.",
     "noVersionInForce": "K vybranému dňu nebolo účinné žiadne znenie tohto predpisu.",
-    "endNotStated": "dátum konca neuvedený",
     "openEnded": "súčasnosť",
     "outline": "Obsah",
     "outlineJumpLabel": "Prejsť na ustanovenie",

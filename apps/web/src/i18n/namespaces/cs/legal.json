@@ -1408,7 +1408,6 @@
       "tokenPlaceholder": "Vložte token",
       "urlLabel": "URL MCP serveru",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Používat v chatu",
       "whatIsAnMcpServer": "Co je MCP server?"
     },
     "playbooks": {
@@ -1986,6 +1985,7 @@
     "diffRemoved": "Vypuštěno:",
     "emptyDocument": "Toto znění nemá dostupný text.",
     "emptyState": "Nenalezeny žádné předpisy.",
+    "endNotStated": "datum konce neuvedeno",
     "expression": {
       "invalidWindow": "Vydavatel uvádí rozporná data",
       "promulgated": "Vyhlášené znění",
@@ -1998,7 +1998,6 @@
     "leadingDecision": "Klíčové rozhodnutí",
     "leadingDecisionsExplanation": "První zmínka v každém rozhodnutí, seřazená podle váhy citace: vážené příchozí citace zohledňující úroveň soudu, povahu citace a její stáří.",
     "noVersionInForce": "K vybranému dni nebylo účinné žádné znění tohoto předpisu.",
-    "endNotStated": "datum konce neuvedeno",
     "openEnded": "současnost",
     "outline": "Obsah",
     "outlineJumpLabel": "Přejít na ustanovení",

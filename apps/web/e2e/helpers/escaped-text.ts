@@ -29,16 +29,19 @@ const collectEscapedText = (root: Element): string[] => {
     style.contain === "strict" ||
     style.contain === "content" ||
     style.clipPath !== "none";
+  // `display: contents` generates no box, so it paints none of the borders and
+  // backgrounds its style still computes.
   const drawsBox = (style: CSSStyleDeclaration) =>
-    !isInvisibleColor(style.backgroundColor) ||
-    style.boxShadow !== "none" ||
-    (["Top", "Right", "Bottom", "Left"] as const).some(
-      (side) =>
-        style[`border${side}Style`] !== "none" &&
-        style[`border${side}Style`] !== "hidden" &&
-        Number.parseFloat(style[`border${side}Width`]) > 0 &&
-        !isInvisibleColor(style[`border${side}Color`]),
-    );
+    style.display !== "contents" &&
+    (!isInvisibleColor(style.backgroundColor) ||
+      style.boxShadow !== "none" ||
+      (["Top", "Right", "Bottom", "Left"] as const).some(
+        (side) =>
+          style[`border${side}Style`] !== "none" &&
+          style[`border${side}Style`] !== "hidden" &&
+          Number.parseFloat(style[`border${side}Width`]) > 0 &&
+          !isInvisibleColor(style[`border${side}Color`]),
+      ));
   const describe = (element: Element) => {
     const classes = [...element.classList].slice(0, 6).join(".");
     return classes === ""

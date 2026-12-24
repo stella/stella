@@ -1408,7 +1408,6 @@
       "tokenPlaceholder": "الصق الرمز",
       "urlLabel": "رابط URL لخادم MCP",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "استخدام في الدردشة",
       "whatIsAnMcpServer": "ما هو خادم MCP؟"
     },
     "playbooks": {
@@ -1986,6 +1985,7 @@
     "diffRemoved": "محذوف:",
     "emptyDocument": "لا يتوفر نص لهذه النسخة.",
     "emptyState": "لم يُعثر على تشريعات.",
+    "endNotStated": "تاريخ الانتهاء غير مذكور",
     "expression": {
       "invalidWindow": "تواريخ الناشر متعارضة",
       "promulgated": "النص كما صدر",
@@ -1998,7 +1998,6 @@
     "leadingDecision": "قرار رائد",
     "leadingDecisionsExplanation": "أول إشارة في كل قرار، مرتبة حسب حجية الاستشهاد: الاستشهادات الواردة الموزونة، مع مراعاة مرتبة المحكمة ودلالة الاستشهاد وحداثته.",
     "noVersionInForce": "لم تكن أي نسخة من هذا النص نافذة في التاريخ المحدد.",
-    "endNotStated": "تاريخ الانتهاء غير مذكور",
     "openEnded": "الآن",
     "outline": "المحتويات",
     "outlineJumpLabel": "الانتقال إلى حكم",

@@ -1408,7 +1408,6 @@
       "tokenPlaceholder": "Ielīmējiet tokenu",
       "urlLabel": "MCP servera URL",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Izmantot tērzēšanā",
       "whatIsAnMcpServer": "Kas ir MCP serveris?"
     },
     "playbooks": {
@@ -1986,6 +1985,7 @@
     "diffRemoved": "Svītrots:",
     "emptyDocument": "Šai redakcijai nav pieejams teksts.",
     "emptyState": "Tiesību akti nav atrasti.",
+    "endNotStated": "beigu datums nav norādīts",
     "expression": {
       "invalidWindow": "Izdevēja datumi ir pretrunīgi",
       "promulgated": "Izsludinātais teksts",
@@ -1998,7 +1998,6 @@
     "leadingDecision": "Vadošais nolēmums",
     "leadingDecisionsExplanation": "Pirmā pieminēšana katrā nolēmumā, sarindota pēc citēšanas autoritātes: svērti ienākošie citējumi, ņemot vērā tiesas līmeni, citējuma polaritāti un vecumu.",
     "noVersionInForce": "Izvēlētajā dienā neviena šā akta redakcija nebija spēkā.",
-    "endNotStated": "beigu datums nav norādīts",
     "openEnded": "šobrīd",
     "outline": "Saturs",
     "outlineJumpLabel": "Pāriet uz normu",
