@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "Ta sprawa jest niedostępna",
       "older": "Starsze",
-      "previous7Days": "Poprzednie 7 dni"
+      "previous7Days": "Poprzednie 7 dni",
+      "search": "Szukaj w czatach"
     },
     "historyContext": {
       "overflow": "+{count, number}",

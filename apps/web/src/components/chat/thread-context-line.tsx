@@ -30,9 +30,11 @@ type ThreadContextProps = {
 };
 
 // Chips shrink with the row and truncate their label; the cap keeps one long
-// name from taking the whole line from its neighbours. The column stretches
+// name from taking the whole line from its neighbours, so a chip without any
+// has the line to itself, past the pill's own bound too. The column stretches
 // the chip to the slot, so the chip's own label truncation applies.
-const CHIP_SLOT_CLASS = "flex max-w-32 min-w-0 shrink flex-col";
+const CHIP_SLOT_CLASS =
+  "flex max-w-48 min-w-0 shrink flex-col only:max-w-full only:*:max-w-full";
 
 const matterReference = (matter: ThreadContextMatter): ChatReference => ({
   type: "matter",

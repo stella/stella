@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "Šī lieta nav pieejama",
       "older": "Vecākas",
-      "previous7Days": "Iepriekšējās 7 dienas"
+      "previous7Days": "Iepriekšējās 7 dienas",
+      "search": "Meklēt tērzēšanās"
     },
     "historyContext": {
       "overflow": "+{count, number}",
