@@ -69,9 +69,11 @@ const OPEN_CHAT_COMMAND_LIMIT = 500;
  * may be accepted at any time, also after the server refused a later one. The
  * command is then `unknown` and keeps its id, so the member's next try of the
  * same is a replay if an earlier one was accepted after all. It keeps the id
- * until the server is known to have it: an answer names its turn, or the
- * thread shows it (`stored`). What becomes of another command says nothing of
- * it.
+ * until the member is shown that the server has it: the answer the try goes by
+ * names its turn, or the thread shows it (`stored`). An acceptance that comes
+ * beside that answer (`alsoAnswered`) shows them nothing, so it leaves the id:
+ * their next try of the same joins the accepted turn. What becomes of another
+ * command says nothing of it.
  *
  * At its limit the ledger forgets the command left open the longest: the same
  * said once more goes out under another id. It can then not tell whether a

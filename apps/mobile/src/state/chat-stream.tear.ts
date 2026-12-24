@@ -6,8 +6,11 @@ import {
   host,
   test,
 } from "@anomaly/tear/mbt";
+import { panic } from "better-result";
+import { setImmediate } from "node:timers/promises";
 
 import {
+  CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
 } from "@stll/api-contract/chat-command";
@@ -28,8 +31,6 @@ import {
   type StreamFetch,
 } from "./chat-stream";
 
-const COMMAND_ID = "cmd-stella-1";
-
 const SESSION: StoredSession = {
   serverUrl: "https://app.stella.law",
   issuer: "https://app.stella.law/api/auth",
@@ -43,7 +44,7 @@ const SESSION: StoredSession = {
 
 type PendingRequest = {
   reqId: number;
-  commandHeader: string | null;
+  commandId: string;
   aborted: boolean;
   resolve: (response: Response) => void;
   reject: (error: Error) => void;
@@ -61,8 +62,36 @@ type ActiveStream = {
   enqueuedDeltas: string[];
 };
 
+/** What went out under one command id, over every try of the same words. */
+type CommandTally = {
+  sent: number;
+  refused: number;
+  /** The refusals the phone has read by the end of the try. */
+  refusalsHeard: number;
+};
+
+/** A refusal whose body is still on its way. */
+type HeldRefusal = {
+  reqId: number;
+  turnId: string | null;
+  finish: () => void;
+};
+
 type ChatStreamHarness = {
   controller: AbortController;
+  /** The phone says the same words, once more when the last try ended. */
+  say: () => void;
+  /** The hedges that wait for an answer. */
+  waits: Set<() => void>;
+  commandId: string | null;
+  command: CommandTally;
+  heldRefusals: HeldRefusal[];
+  /** Requests the phone left before the server had decided them. */
+  abandoned: { reqId: number; commandId: string }[];
+  /** The turn of each command the server accepted, by its id. */
+  receipts: Map<string, string>;
+  /** The ids under which the server accepted what the person says now. */
+  acceptedAs: Set<string>;
   aborted: boolean;
   abortedBeforeResponse: boolean;
   nextReqId: number;
@@ -70,7 +99,6 @@ type ChatStreamHarness = {
   nextEventNum: number;
   totalRequests: number;
   failedRequests: number;
-  refusedRequests: number;
   badCommandHeaders: number;
   pendingRequests: PendingRequest[];
   activeStreams: ActiveStream[];
@@ -87,9 +115,18 @@ type ChatStreamHarness = {
 };
 
 type Act =
-  | { op: "failFetch"; reqId: number }
+  | { op: "sayAgain" }
+  | { op: "stall" }
+  | { op: "acceptAbandoned"; reqId: number }
+  | { op: "failFetch"; reqId: number; accepted: boolean }
   | { op: "respondStream"; reqId: number; turnId: string }
-  | { op: "respondRefusal"; reqId: number; turnId: string | null }
+  | {
+      op: "respondRefusal";
+      reqId: number;
+      turnId: string | null;
+      body: "whole" | "held";
+    }
+  | { op: "finishRefusal"; reqId: number }
   | { op: "emitChunk"; streamId: number; split: boolean }
   | { op: "closeStream"; streamId: number }
   | { op: "errorStream"; streamId: number }
@@ -102,7 +139,11 @@ type Snap = {
   abortedBeforeResponse: boolean;
   totalRequests: number;
   failedRequests: number;
-  refusedRequests: number;
+  command: CommandTally;
+  acceptedAs: string[];
+  isWaiting: boolean;
+  heldReqIds: number[];
+  abandonedReqIds: number[];
   badCommandHeaders: number;
   pendingReqIds: number[];
   activeStreams: {
@@ -151,10 +192,150 @@ const summarizeOutcome = (
   };
 };
 
-const flushMicrotasks = async () => {
-  for (let i = 0; i < 10; i += 1) {
-    await Promise.resolve();
+const settleRequests = async () => {
+  for (let turn = 0; turn < 8; turn += 1) {
+    await setImmediate();
   }
+};
+
+const NOTHING_SENT: CommandTally = { sent: 0, refused: 0, refusalsHeard: 0 };
+
+/** The server accepts a request's command, unless it did before: the turn the
+ *  command is in from then on. */
+const acceptCommand = (
+  { acceptedAs, receipts }: ChatStreamHarness,
+  { commandId, turnId }: { commandId: string; turnId: string },
+): { isReplay: boolean; turnId: string } => {
+  const receipt = receipts.get(commandId);
+  if (receipt !== undefined) {
+    return { isReplay: true, turnId: receipt };
+  }
+  receipts.set(commandId, turnId);
+  acceptedAs.add(commandId);
+  return { isReplay: false, turnId };
+};
+
+type RefusalOptions = {
+  body: "whole" | "held";
+  code: string;
+  turnId: string | null;
+};
+
+/** A refusal of `req`, whose body may stay on its way for a while. */
+const refusalOf = (
+  h: ChatStreamHarness,
+  { reqId }: PendingRequest,
+  { body, code, turnId }: RefusalOptions,
+): Response => {
+  const envelope = JSON.stringify({ code });
+  const init = {
+    status: 409,
+    headers: {
+      "Content-Type": "application/json",
+      ...(turnId === null ? {} : { [CHAT_RESPONSE_HEADER.turnId]: turnId }),
+    },
+  };
+  if (body === "whole") {
+    return new Response(envelope, init);
+  }
+  const held = new ReadableStream<Uint8Array>({
+    start: (streamController) => {
+      h.heldRefusals.push({
+        reqId,
+        turnId,
+        finish: () => {
+          streamController.enqueue(encoder.encode(envelope));
+          streamController.close();
+        },
+      });
+    },
+  });
+  return new Response(held, init);
+};
+
+type RequestAct = Extract<
+  Act,
+  { op: "failFetch" | "respondStream" | "respondRefusal" }
+>;
+
+/** Settles a request that is on its way; false when it no longer is. */
+const answerRequest = (h: ChatStreamHarness, a: RequestAct): boolean => {
+  const idx = h.pendingRequests.findIndex((r) => r.reqId === a.reqId);
+  if (idx === -1) {
+    return false;
+  }
+  const [req] = h.pendingRequests.splice(idx, 1);
+  if (req === undefined) {
+    return false;
+  }
+  if (a.op === "failFetch") {
+    h.failedRequests += 1;
+    if (a.accepted) {
+      acceptCommand(h, {
+        commandId: req.commandId,
+        turnId: `turn-${String(req.reqId)}`,
+      });
+    }
+    req.reject(new TypeError("network lost"));
+  } else if (a.op === "respondRefusal") {
+    const { turnId } =
+      a.turnId === null
+        ? a
+        : acceptCommand(h, { commandId: req.commandId, turnId: a.turnId });
+    if (turnId === null) {
+      h.command.refused += 1;
+      h.command.refusalsHeard += a.body === "whole" ? 1 : 0;
+    }
+    req.resolve(refusalOf(h, req, { body: a.body, code: "conflict", turnId }));
+  } else {
+    const { isReplay, turnId } = acceptCommand(h, {
+      commandId: req.commandId,
+      turnId: a.turnId,
+    });
+    if (isReplay) {
+      req.resolve(
+        refusalOf(h, req, {
+          body: "whole",
+          code: CHAT_COMMAND_ERROR_CODE.replayed,
+          turnId,
+        }),
+      );
+      return true;
+    }
+    const streamId = h.nextStreamId++;
+    let entry: ActiveStream | null = null;
+    const body = new ReadableStream<Uint8Array>({
+      start: (streamController) => {
+        entry = {
+          streamId,
+          reqId: req.reqId,
+          turnId: a.turnId,
+          controller: streamController,
+          closed: false,
+          cancelled: false,
+          errored: false,
+          enqueuedEventIds: [],
+          enqueuedDeltas: [],
+        };
+        h.activeStreams.push(entry);
+      },
+      cancel: () => {
+        if (entry !== null) {
+          entry.cancelled = true;
+          entry.closed = true;
+        }
+      },
+    });
+    const res = new Response(body, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream",
+        [CHAT_RESPONSE_HEADER.turnId]: a.turnId,
+      },
+    });
+    req.resolve(res);
+  }
+  return true;
 };
 
 const createSource = () => {
@@ -187,6 +368,14 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
     const controller = new AbortController();
     const h: ChatStreamHarness = {
       controller,
+      say: () => panic("The phone has said nothing yet"),
+      waits: new Set(),
+      commandId: null,
+      command: { ...NOTHING_SENT },
+      heldRefusals: [],
+      abandoned: [],
+      receipts: new Map(),
+      acceptedAs: new Set(),
       aborted: false,
       abortedBeforeResponse: false,
       nextReqId: 1,
@@ -194,7 +383,6 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
       nextEventNum: 1,
       totalRequests: 0,
       failedRequests: 0,
-      refusedRequests: 0,
       badCommandHeaders: 0,
       pendingRequests: [],
       activeStreams: [],
@@ -210,14 +398,17 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
     const fakeFetch: StreamFetch = async (_url, init) => {
       const reqId = h.nextReqId++;
       h.totalRequests += 1;
-      const commandHeader = init.headers[CHAT_COMMAND_ID_HEADER] ?? null;
-      if (commandHeader !== COMMAND_ID) {
+      h.command.sent += 1;
+      const commandId =
+        init.headers[CHAT_COMMAND_ID_HEADER] ??
+        panic("A send that is no command");
+      if (commandId !== h.commandId) {
         h.badCommandHeaders += 1;
       }
       return await new Promise<Response>((resolve, reject) => {
         const entry: PendingRequest = {
           reqId,
-          commandHeader,
+          commandId,
           aborted: init.signal.aborted,
           resolve,
           reject,
@@ -229,6 +420,7 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
             const idx = h.pendingRequests.findIndex((r) => r.reqId === reqId);
             if (idx !== -1) {
               h.pendingRequests.splice(idx, 1);
+              h.abandoned.push({ reqId, commandId });
               reject(new DOMException("Aborted", "AbortError"));
             }
           },
@@ -242,44 +434,79 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
       });
     };
 
-    const run = sendChatMessage({
-      anonymized: false,
-      commands: createChatCommandLedger({
-        digest: async (content) => await Promise.resolve(content),
-      }),
-      fetch: fakeFetch,
-      matterId: undefined,
-      newMessageId: COMMAND_ID,
-      onEvent: (event) => {
-        if (h.turnIds.length === 0) {
-          h.eventsBeforeTurn += 1;
-        }
-        if (event.type === "TEXT_MESSAGE_CONTENT") {
-          h.deliveredDeltas.push(event.delta);
-          if (event.delta.startsWith("d")) {
-            h.deliveredEventIds.push(`ev-${event.delta.slice(1)}`);
-          }
-        }
-      },
-      onMessageId: () => undefined,
-      onTurn: (turnId) => {
-        h.turnIds.push(turnId);
-      },
-      runId: "run-1",
-      signal: controller.signal,
-      source: createSource(),
-      text: "Review the contract",
-      threadId: "thread-1",
-    }).then((result) => {
-      h.settled = true;
-      h.outcome = result.isOk()
-        ? { kind: "ok", value: result.value }
-        : { kind: "err", error: result.error };
-      return true;
+    const commands = createChatCommandLedger({
+      digest: async (content) => await Promise.resolve(content),
     });
-    h.trackedPromises.push(run);
+    const source = createSource();
+    let tries = 0;
+    h.say = () => {
+      tries += 1;
+      h.deliveredDeltas = [];
+      h.deliveredEventIds = [];
+      h.eventsBeforeTurn = 0;
+      h.failedRequests = 0;
+      h.outcome = null;
+      h.settled = false;
+      h.totalRequests = 0;
+      h.turnIds = [];
+      // What the last try left unread it has given up by now.
+      h.command.refusalsHeard = h.command.refused;
+      const run = sendChatMessage({
+        anonymized: false,
+        commands,
+        fetch: fakeFetch,
+        matterId: undefined,
+        newMessageId: `command-${String(tries)}`,
+        onEvent: (event) => {
+          if (h.turnIds.length === 0) {
+            h.eventsBeforeTurn += 1;
+          }
+          if (event.type === "TEXT_MESSAGE_CONTENT") {
+            h.deliveredDeltas.push(event.delta);
+            if (event.delta.startsWith("d")) {
+              h.deliveredEventIds.push(`ev-${event.delta.slice(1)}`);
+            }
+          }
+        },
+        onMessageId: (messageId) => {
+          if (messageId !== h.commandId) {
+            h.commandId = messageId;
+            h.command = { ...NOTHING_SENT };
+          }
+        },
+        onTurn: (turnId) => {
+          h.turnIds.push(turnId);
+          // The person sees it in the thread: the same words from now on say
+          // it once more.
+          h.acceptedAs.clear();
+        },
+        runId: "run-1",
+        signal: controller.signal,
+        source,
+        text: "Review the contract",
+        threadId: "thread-1",
+        wait: async (_ms, signal) => {
+          const { promise, resolve } = Promise.withResolvers<undefined>();
+          const end = () => {
+            h.waits.delete(end);
+            resolve(undefined);
+          };
+          h.waits.add(end);
+          signal.addEventListener("abort", end, { once: true });
+          await promise;
+        },
+      }).then((result) => {
+        h.settled = true;
+        h.outcome = result.isOk()
+          ? { kind: "ok", value: result.value }
+          : { kind: "err", error: result.error };
+        return true;
+      });
+      h.trackedPromises.push(run);
+    };
+    h.say();
 
-    await flushMicrotasks();
+    await settleRequests();
     return h;
   },
   act: async (h, a) => {
@@ -299,8 +526,52 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
           s.controller.error(new DOMException("Aborted", "AbortError"));
         }
       }
-      await flushMicrotasks();
+      await settleRequests();
       return { op: "abort", ok: true };
+    }
+
+    if (a.op === "sayAgain") {
+      if (!h.settled || h.aborted) {
+        return { op: a.op, ok: false };
+      }
+      h.say();
+      await settleRequests();
+      return { op: a.op, ok: true };
+    }
+
+    if (a.op === "stall") {
+      for (const end of h.waits) {
+        end();
+      }
+      await settleRequests();
+      return { op: a.op, ok: true };
+    }
+
+    if (a.op === "acceptAbandoned") {
+      const left = h.abandoned.find(({ reqId }) => reqId === a.reqId);
+      if (left === undefined) {
+        return { op: a.op, ok: false };
+      }
+      h.abandoned = h.abandoned.filter((request) => request !== left);
+      acceptCommand(h, {
+        commandId: left.commandId,
+        turnId: `turn-${String(left.reqId)}`,
+      });
+      return { op: a.op, ok: true };
+    }
+
+    if (a.op === "finishRefusal") {
+      const held = h.heldRefusals.find(({ reqId }) => reqId === a.reqId);
+      if (held === undefined) {
+        return { op: a.op, ok: false };
+      }
+      h.heldRefusals = h.heldRefusals.filter((refusal) => refusal !== held);
+      if (held.turnId === null && !h.settled) {
+        h.command.refusalsHeard += 1;
+      }
+      held.finish();
+      await settleRequests();
+      return { op: a.op, ok: true };
     }
 
     if (
@@ -308,67 +579,9 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
       a.op === "respondStream" ||
       a.op === "respondRefusal"
     ) {
-      const idx = h.pendingRequests.findIndex((r) => r.reqId === a.reqId);
-      if (idx === -1) {
-        return { op: a.op, ok: false };
-      }
-      const [req] = h.pendingRequests.splice(idx, 1);
-      if (req === undefined) {
-        return { op: a.op, ok: false };
-      }
-      if (a.op === "failFetch") {
-        h.failedRequests += 1;
-        req.reject(new TypeError("network lost"));
-      } else if (a.op === "respondRefusal") {
-        if (a.turnId === null) {
-          h.refusedRequests += 1;
-        }
-        const res = new Response(JSON.stringify({ code: "conflict" }), {
-          status: 409,
-          headers: {
-            "Content-Type": "application/json",
-            ...(a.turnId === null
-              ? {}
-              : { [CHAT_RESPONSE_HEADER.turnId]: a.turnId }),
-          },
-        });
-        req.resolve(res);
-      } else {
-        const streamId = h.nextStreamId++;
-        let entry: ActiveStream | null = null;
-        const body = new ReadableStream<Uint8Array>({
-          start: (streamController) => {
-            entry = {
-              streamId,
-              reqId: req.reqId,
-              turnId: a.turnId,
-              controller: streamController,
-              closed: false,
-              cancelled: false,
-              errored: false,
-              enqueuedEventIds: [],
-              enqueuedDeltas: [],
-            };
-            h.activeStreams.push(entry);
-          },
-          cancel: () => {
-            if (entry !== null) {
-              entry.cancelled = true;
-              entry.closed = true;
-            }
-          },
-        });
-        const res = new Response(body, {
-          status: 200,
-          headers: {
-            "Content-Type": "text/event-stream",
-            [CHAT_RESPONSE_HEADER.turnId]: a.turnId,
-          },
-        });
-        req.resolve(res);
-      }
-      await flushMicrotasks();
-      return { op: a.op, ok: true };
+      const ok = answerRequest(h, a);
+      await settleRequests();
+      return { op: a.op, ok };
     }
 
     const stream = h.activeStreams.find(
@@ -396,21 +609,21 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
       } else {
         stream.controller.enqueue(encoder.encode(frame));
       }
-      await flushMicrotasks();
+      await settleRequests();
       return { op: "emitChunk", ok: true };
     }
 
     if (a.op === "closeStream") {
       stream.closed = true;
       stream.controller.close();
-      await flushMicrotasks();
+      await settleRequests();
       return { op: "closeStream", ok: true };
     }
 
     stream.closed = true;
     stream.errored = true;
     stream.controller.error(new TypeError("stream dropped"));
-    await flushMicrotasks();
+    await settleRequests();
     return { op: "errorStream", ok: true };
   },
   observe: (h) => ({
@@ -418,7 +631,11 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
     abortedBeforeResponse: h.abortedBeforeResponse,
     totalRequests: h.totalRequests,
     failedRequests: h.failedRequests,
-    refusedRequests: h.refusedRequests,
+    command: { ...h.command },
+    acceptedAs: [...h.acceptedAs],
+    isWaiting: h.waits.size > 0,
+    heldReqIds: h.heldRefusals.map(({ reqId }) => reqId),
+    abandonedReqIds: h.abandoned.map(({ reqId }) => reqId),
     badCommandHeaders: h.badCommandHeaders,
     pendingReqIds: h.pendingRequests.map((r) => r.reqId),
     activeStreams: h.activeStreams.map((s) => ({
@@ -443,13 +660,16 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
       h.aborted = true;
       h.controller.abort();
     }
+    for (const held of h.heldRefusals) {
+      held.finish();
+    }
     for (const s of h.activeStreams) {
       if (!s.closed && !s.cancelled) {
         s.closed = true;
         s.controller.close();
       }
     }
-    await flushMicrotasks();
+    await settleRequests();
   },
 });
 
@@ -459,25 +679,45 @@ export default test<
   { stream: typeof chatStreamHost }
 >({
   id: "mobile-chat-stream",
-  maxSteps: 14,
+  maxSteps: 20,
   concurrency: 2,
   hosts: { stream: chatStreamHost },
   state: () => ({}),
   choices(w): Choice<Act>[] {
     const snap = w.snapshots.stream;
     const out: Choice<Act>[] = [];
+    if (snap.settled && !snap.aborted) {
+      // Most of all the person says again what may not have arrived.
+      const mayHaveArrived =
+        snap.outcome?.kind === "err" && snap.outcome.undelivered === "unknown";
+      out.push(choice<Act>({ op: "sayAgain" }, mayHaveArrived ? 12 : 2));
+    }
+    if (snap.isWaiting) {
+      out.push(choice<Act>({ op: "stall" }, 8));
+    }
+    for (const reqId of snap.heldReqIds) {
+      out.push(choice<Act>({ op: "finishRefusal", reqId }, 2));
+    }
+    for (const reqId of snap.abandonedReqIds) {
+      out.push(choice<Act>({ op: "acceptAbandoned", reqId }, 2));
+    }
     for (const reqId of snap.pendingReqIds) {
-      out.push(choice<Act>({ op: "failFetch", reqId }, 3));
+      out.push(
+        choice<Act>({ op: "failFetch", reqId, accepted: false }, 2),
+        choice<Act>({ op: "failFetch", reqId, accepted: true }, 1),
+      );
       out.push(
         choice<Act>({ op: "respondStream", reqId, turnId: `turn-${reqId}` }, 3),
       );
-      out.push(
-        choice<Act>(
-          { op: "respondRefusal", reqId, turnId: `turn-${reqId}` },
-          2,
-        ),
-      );
-      out.push(choice<Act>({ op: "respondRefusal", reqId, turnId: null }, 2));
+      for (const body of ["whole", "held"] as const) {
+        out.push(
+          choice<Act>(
+            { op: "respondRefusal", reqId, turnId: `turn-${reqId}`, body },
+            1,
+          ),
+          choice<Act>({ op: "respondRefusal", reqId, turnId: null, body }, 2),
+        );
+      }
     }
     for (const s of snap.activeStreams) {
       if (!s.closed && !s.cancelled) {
@@ -518,6 +758,14 @@ export default test<
       `started ${snap.totalRequests} requests (max ${1 + CHAT_COMMAND_MAX_RETRIES})`,
     );
 
+    // The same words, until the person sees them in the thread, are one
+    // message, whichever attempt or try the server accepted.
+    assert(
+      snap.acceptedAs.length <= 1,
+      "said-once-accepted-once",
+      `the server accepted the words as ${snap.acceptedAs.join(" and ")}`,
+    );
+
     // onTurn always precedes any onEvent.
     expect(snap.eventsBeforeTurn, "turn-before-events").toEqual(0);
 
@@ -530,16 +778,16 @@ export default test<
 
     if (snap.outcome?.kind === "err") {
       const { undelivered } = snap.outcome;
+      const { refusalsHeard, refused, sent } = snap.command;
       assert(
-        undelivered !== "not_sent" ||
-          snap.refusedRequests === snap.totalRequests,
+        undelivered !== "not_sent" || refused === sent,
         "not-sent-only-when-every-request-was-refused",
-        `${snap.refusedRequests} of ${snap.totalRequests} requests were refused`,
+        `${refused} of ${sent} requests were refused`,
       );
       assert(
-        undelivered !== "unknown" || snap.refusedRequests < snap.totalRequests,
+        undelivered !== "unknown" || refusalsHeard < sent,
         "not-sent-once-every-request-was-refused",
-        `all ${snap.totalRequests} requests were refused`,
+        `all ${sent} requests were refused`,
       );
       assert(
         (undelivered === null) === snap.turnIds.length > 0,

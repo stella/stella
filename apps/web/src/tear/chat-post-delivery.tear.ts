@@ -417,8 +417,16 @@ const chat = host<App, Act, Act["op"], Snap>({
     isWaiting: waits.size > 0,
     tries: structuredClone(tries),
   }),
-  close: ({ leaveNetwork }) => {
-    leaveNetwork();
+  close: async (app) => {
+    // An attempt on its way holds its deadline until it is answered; answered,
+    // it is not sent again.
+    for (const { answer, line } of app.attempts) {
+      if (line === "open") {
+        answer(Response.json({ message: "Closed" }, { status: 429 }));
+      }
+    }
+    await settle(app);
+    app.leaveNetwork();
   },
 });
 

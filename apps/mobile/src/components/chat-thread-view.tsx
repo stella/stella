@@ -849,7 +849,7 @@ const useLoadedMessages = ({
   const [cursor, setCursor] = useState(firstPage.olderCursor);
   const [older, setOlder] = useState<PagingState>("idle");
 
-  const hearStored = (page: ChatMessagesPage) => {
+  const hearStored = (page: Pick<ChatMessagesPage, "shown">) => {
     commands.stored(page.shown);
   };
   useMountEffect(() => {
@@ -882,6 +882,7 @@ const useLoadedMessages = ({
       threadId,
     });
     if (Result.isOk(page)) {
+      hearStored(page.value);
       setEntries((loaded) => prependOlderPage(loaded, page.value.entries));
       onOlder(page.value.authorship);
       setCursor(page.value.olderCursor);

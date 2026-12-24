@@ -79,6 +79,22 @@ describe("what a command goes out under and comes to", () => {
     expect(second.conclude(REFUSED)).toMatchObject({ delivery: "not_sent" });
   });
 
+  test.each([ACCEPTED, { type: "replayed", turnId: TURN_ID }] as const)(
+    "$type beside the refusal a try goes by keeps its id, for the next try to join the turn",
+    async (outcome) => {
+      const ledger = openLedger();
+      const first = await ledger.say(SEND);
+      first.showsAs(["message-1"]);
+      first.attempted();
+      first.attempted();
+      first.alsoAnswered(outcome);
+      expect(first.conclude(REFUSED)).toMatchObject({ delivery: "unknown" });
+      expect((await ledger.say(SEND)).id).toBe(first.id);
+      ledger.stored(new Set(["message-1"]));
+      expect((await ledger.say(SEND)).id).not.toBe(first.id);
+    },
+  );
+
   test.each([
     { name: "a send", shown: ["message-1"] },
     { name: "an answer", shown: ["call-1", "call-2"] },

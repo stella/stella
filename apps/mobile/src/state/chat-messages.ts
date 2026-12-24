@@ -169,7 +169,7 @@ const olderMessagesPageSchema = v.object({
 /** A page before the latest, as the thread shows it. */
 type OlderChatMessagesPage = Pick<
   ChatMessagesPage,
-  "authorship" | "entries" | "olderCursor"
+  "authorship" | "entries" | "olderCursor" | "shown"
 >;
 
 /**
@@ -592,6 +592,7 @@ export const readOlderChatMessages = async ({
         page.messages.flatMap((message) => toChatEntry(message) ?? []),
         page.authorship,
       ),
+      shown: shownInChatThread(page.messages),
       olderCursor: page.olderCursor,
       authorship: page.authorship,
     });

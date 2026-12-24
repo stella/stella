@@ -888,6 +888,9 @@ type OpenedChatAttempt = {
   readonly response: Awaited<ReturnType<StreamFetch>>;
 };
 
+/** Resolves after `ms`, or once `signal` is aborted. */
+type HedgeWait = (ms: number, signal: AbortSignal) => Promise<void>;
+
 /**
  * Opens a member's command (a send, an answer) under its command id, as the
  * web does (`@stll/api-contract/chat-command`): an attempt whose response is
@@ -901,12 +904,17 @@ type OpenedChatAttempt = {
  */
 const openChatCommand = async ({
   connectMs,
+  onLateAnswer,
   open,
   signal,
+  wait,
 }: {
   readonly connectMs: number;
+  /** Takes the answer of an attempt the command does not go by. */
+  readonly onLateAnswer: (late: OpenedChatAttempt) => void;
   readonly open: (deadlineMs: number) => Promise<OpenedChatAttempt>;
   readonly signal: AbortSignal;
+  readonly wait: HedgeWait | undefined;
 }) => {
   const hedgeAfterMs = Math.max(CHAT_COMMAND_CONFIRMATION_MS, connectMs);
   return await hedgedAttempts({
@@ -916,13 +924,8 @@ const openChatCommand = async ({
     // Every failure but the member leaving lost the response.
     isLost: () => !signal.aborted,
     maxRetries: CHAT_COMMAND_MAX_RETRIES,
-    onLateAnswer: ({ attempt, response }) => {
-      clearTimeout(attempt.deadline);
-      void response.body
-        ?.getReader()
-        .cancel()
-        .catch(() => undefined);
-    },
+    onLateAnswer,
+    wait,
   });
 };
 
@@ -967,6 +970,65 @@ const readAnswer = async (
   return { code, outcome, refusal, turnId };
 };
 
+type HearLateAnswerOptions = {
+  readonly command: ChatCommandTry;
+  readonly resumed: ReadonlySet<string>;
+};
+
+/** Hears an answer of the command beside the one it goes by, which says as
+ *  much of its own attempt. */
+const hearLateAnswer = async (
+  { attempt, response }: OpenedChatAttempt,
+  { command, resumed }: HearLateAnswerOptions,
+) => {
+  const { outcome } = await readAnswer(response, { attempt, command, resumed });
+  clearTimeout(attempt.deadline);
+  command.alsoAnswered(outcome);
+  // A refusal is read to its end; a stream nobody follows is not.
+  if (response.ok) {
+    await response.body
+      ?.getReader()
+      .cancel()
+      .catch(() => undefined);
+  }
+};
+
+type OpenChatRequestOptions = {
+  readonly command: ChatCommandTry | undefined;
+  readonly connectMs: number;
+  readonly open: (deadlineMs: number) => Promise<OpenedChatAttempt>;
+  readonly resumed: ReadonlySet<string>;
+  readonly signal: AbortSignal;
+  readonly wait: HedgeWait | undefined;
+};
+
+/** The answer a request goes by: of its one attempt, or of a command's. */
+const openChatRequest = async ({
+  command,
+  connectMs,
+  open,
+  resumed,
+  signal,
+  wait,
+}: OpenChatRequestOptions): Promise<Result<OpenedChatAttempt, unknown>> => {
+  if (command === undefined) {
+    return await Result.tryPromise({
+      try: async () => await open(connectMs),
+      catch: (cause) => cause,
+    });
+  }
+  const opened = await openChatCommand({
+    connectMs,
+    onLateAnswer: (late) => {
+      void hearLateAnswer(late, { command, resumed });
+    },
+    open,
+    signal,
+    wait,
+  });
+  return opened.mapError(({ error }) => error);
+};
+
 /** Whether the server may have the request that `answer`, if any, answered;
  *  null once it is known to. */
 const undeliveredOf = (
@@ -1002,6 +1064,7 @@ const readChatStream = async ({
   resumed = NO_INTERRUPTS,
   signal,
   source,
+  wait,
 }: {
   readonly body?: string;
   /**
@@ -1019,6 +1082,7 @@ const readChatStream = async ({
   readonly resumed?: ReadonlySet<string>;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
+  readonly wait?: HedgeWait | undefined;
 }): Promise<Result<StreamEnd, StreamBreak>> => {
   const session = source.session();
   if (session === undefined) {
@@ -1086,15 +1150,14 @@ const readChatStream = async ({
       );
       return { attempt, response };
     };
-    const opened =
-      command === undefined
-        ? await Result.tryPromise({
-            try: async () => await open(connectMs),
-            catch: (cause) => cause,
-          })
-        : (await openChatCommand({ connectMs, open, signal })).mapError(
-            ({ error }) => error,
-          );
+    const opened = await openChatRequest({
+      command,
+      connectMs,
+      open,
+      resumed,
+      signal,
+      wait,
+    });
     const release = (winner?: ChatAttempt) => {
       for (const entry of attempts) {
         clearTimeout(entry.deadline);
@@ -1118,7 +1181,6 @@ const readChatStream = async ({
       );
     }
     const { attempt, response } = opened.value;
-    const abort = attempt.abort;
     const read = await Result.tryPromise({
       try: async () => {
         const { code, outcome, refusal, turnId } = await readAnswer(response, {
@@ -1130,16 +1192,15 @@ const readChatStream = async ({
         if (turnId !== null) {
           onTurn?.(turnId);
         }
+        clearTimeout(attempt.deadline);
         if (!response.ok || response.body === null) {
-          clearTimeout(attempt.deadline);
           return { status: response.status, code, refusal };
         }
-        clearTimeout(attempt.deadline);
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         const parse = createSseParser();
         while (!isAborted(signal)) {
-          const silenceTimer = setTimeout(abort, SSE_SILENCE_BOUND_MS);
+          const silenceTimer = setTimeout(attempt.abort, SSE_SILENCE_BOUND_MS);
           const chunk = await readBeforeAbort(
             reader.read(),
             attempt.signal,
@@ -1249,6 +1310,7 @@ export const sendChatMessage = async ({
   runId,
   signal,
   source,
+  wait,
   ...said
 }: SaidMessage & {
   readonly commands: ChatCommandLedger;
@@ -1262,6 +1324,7 @@ export const sendChatMessage = async ({
   readonly runId: string;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
+  readonly wait?: HedgeWait | undefined;
 }): Promise<Result<StreamEnd, StreamBreak>> => {
   const command = await sayMessage(said, { commands, newId: newMessageId });
   if (Result.isError(command)) {
@@ -1279,6 +1342,7 @@ export const sendChatMessage = async ({
     path: "/v1/chat",
     signal,
     source,
+    wait,
   });
 };
 
