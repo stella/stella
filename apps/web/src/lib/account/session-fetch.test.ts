@@ -4,6 +4,7 @@ import fc from "fast-check";
 import type { Scheduler } from "fast-check";
 
 import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
+import type { TransportRequestInit } from "@stll/fetch";
 import { assertProperty } from "@stll/property-testing";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
@@ -407,13 +408,14 @@ test.each(["with Web Locks", "on plain HTTP"])(
 /** The page's request is refused; the member is still signed in. */
 const refuseOnce = ({ onRead }: { onRead: () => Promise<unknown> }) => {
   setPageMember(ADA);
-  const sent: { path: string; timeoutMs: number | undefined }[] = [];
+  const sent: {
+    path: string;
+    timeout: TransportRequestInit["timeout"];
+    timeoutMs: number | undefined;
+  }[] = [];
   let closed = 0;
   globalThis.fetch = Object.assign(
-    async (
-      input: string | URL | Request,
-      init?: RequestInit & { timeoutMs?: number },
-    ) => {
+    async (input: string | URL | Request, init?: TransportRequestInit) => {
       const path = pathOf(input);
       if (path === SESSION_READ) {
         await onRead();
@@ -423,7 +425,7 @@ const refuseOnce = ({ onRead }: { onRead: () => Promise<unknown> }) => {
         });
       }
       const isFirst = !sent.some((request) => request.path === path);
-      sent.push({ path, timeoutMs: init?.timeoutMs });
+      sent.push({ path, timeout: init?.timeout, timeoutMs: init?.timeoutMs });
       return isFirst
         ? new Response(
             new ReadableStream({
@@ -499,6 +501,13 @@ test("the time a caller gives a request covers the wait and the second send", as
       TIMEOUT.ms,
       TIMEOUT.ms - waitedMs,
     ]);
+
+    // A limit on the headers stays one: it does not cut a long answer.
+    const headers = { type: "headers", ms: TIMEOUT.ms } as const;
+    await sessionFetch(`${ORIGIN}/long`, { timeout: headers });
+    expect(
+      sent.filter(({ path }) => path === "/long").map(({ timeout }) => timeout),
+    ).toEqual([headers, { ...headers, ms: TIMEOUT.ms - waitedMs }]);
   } finally {
     clock.mockRestore();
   }

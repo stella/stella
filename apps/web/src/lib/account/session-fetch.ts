@@ -120,11 +120,18 @@ const readMemberAfterChanges = async (): Promise<PageMember | null> => {
   return await upcomingRead;
 };
 
-/** `shared` for one caller, whose signal ends its wait and not the work. */
+type WaitLimit = {
+  /** The caller's own signals. */
+  signals: readonly AbortSignal[];
+  timeoutMs: number;
+};
+
+/** `shared` for one caller, whose limits end its wait and not the work. */
 const waitWhileWanted = async <T>(
   shared: Promise<T>,
-  signal: AbortSignal,
+  { signals, timeoutMs }: WaitLimit,
 ): Promise<T> => {
+  const signal = AbortSignal.any([...signals, AbortSignal.timeout(timeoutMs)]);
   const { promise: unwanted, reject } = Promise.withResolvers<never>();
   const stop = () => reject(signal.reason);
   signal.addEventListener("abort", stop, { once: true });
@@ -139,9 +146,7 @@ const waitWhileWanted = async <T>(
 };
 
 const timeLimitOf = (init: FetchWithTimeoutInit): FetchTimeout =>
-  init.timeout === undefined
-    ? { type: "total", ms: init.timeoutMs }
-    : init.timeout;
+  init.timeout ?? { type: "total", ms: init.timeoutMs };
 
 /** Closes an answer nobody reads; failing to says nothing about the request. */
 const close = async ({ body }: Response): Promise<void> => {
@@ -168,14 +173,13 @@ const sendForMember =
     if (!response.headers.has(SESSION_REFUSED_HEADER)) {
       return response;
     }
-    const read = waitWhileWanted(
-      readMemberAfterChanges(),
-      AbortSignal.any([
+    const read = waitWhileWanted(readMemberAfterChanges(), {
+      signals: [
         ...(request.signal === undefined ? [] : [request.signal]),
         ...(input instanceof Request ? [input.signal] : []),
-        AbortSignal.timeout(timeLeft()),
-      ]),
-    );
+      ],
+      timeoutMs: timeLeft(),
+    });
     const [settled] = await Promise.allSettled([read]);
     if (settled.status === "rejected") {
       await close(response);
@@ -187,7 +191,8 @@ const sendForMember =
     ) {
       return response;
     }
-    // Sent first: what the browser holds now is what was just read.
+    // Sent first: what the browser holds now is what was just read. The policy
+    // stays the caller's: a limit on the headers never cuts a long answer.
     const [answer] = await Promise.all([
       send(again, { ...request, timeout: { ...limit, ms: timeLeft() } }),
       close(response),
