@@ -426,6 +426,37 @@ const watchWorkerTermination = ({
   });
 };
 
+type FailureAfterStopOptions = {
+  error: unknown;
+  stop: () => void;
+  subprocess: SpawnedWorker;
+};
+
+/**
+ * Stops the worker and resolves once it is gone: the caller may give its
+ * place away right after. The first error is the answer, also when the
+ * request to stop fails; that failure goes along in the cause.
+ */
+const failureAfterStop = async ({
+  error,
+  stop,
+  subprocess,
+}: FailureAfterStopOptions): Promise<SubprocessError> => {
+  const stopped = Result.try(stop);
+  await subprocess.exited;
+  return new SubprocessError({
+    message: error instanceof Error ? error.message : String(error),
+    exitCode: null,
+    termination: null,
+    cause: Result.isError(stopped)
+      ? new AggregateError(
+          [error, stopped.error],
+          "The worker failed, and so did the request to stop it",
+        )
+      : error,
+  });
+};
+
 // The image installs the launcher with the bundled workers. A missing
 // launcher is a start failure in that layout.
 export const DARKLINE_EXECUTABLE = "/usr/local/bin/darkline";
@@ -516,16 +547,11 @@ export const spawnWorker = async ({
     }
     return Result.ok(stdout);
   } catch (error) {
-    // The caller may give the worker's place away as soon as this returns.
-    // The first error is the answer, also when stopping the worker fails.
-    Result.try(getTermination().stop);
-    await subprocess.exited;
     return Result.err(
-      new SubprocessError({
-        message: error instanceof Error ? error.message : String(error),
-        exitCode: null,
-        termination: null,
-        cause: error,
+      await failureAfterStop({
+        error,
+        stop: getTermination().stop,
+        subprocess,
       }),
     );
   } finally {
@@ -578,16 +604,11 @@ export const spawnBinaryWorker = async ({
     }
     return Result.ok(stdout);
   } catch (error) {
-    // The caller may give the worker's place away as soon as this returns.
-    // The first error is the answer, also when stopping the worker fails.
-    Result.try(getTermination().stop);
-    await subprocess.exited;
     return Result.err(
-      new SubprocessError({
-        message: error instanceof Error ? error.message : String(error),
-        exitCode: null,
-        termination: null,
-        cause: error,
+      await failureAfterStop({
+        error,
+        stop: getTermination().stop,
+        subprocess,
       }),
     );
   } finally {

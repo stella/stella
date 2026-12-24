@@ -84,7 +84,7 @@ test("the caller's event loop turns while a long list is searched", async () => 
 });
 
 test.each([
-  ["time", { timeoutMs: 1 }],
+  ["time", { timeoutMs: 1 }], // timeout under test
   ["memory", { maxRssBytes: 1 }],
 ])(
   "a search over its %s limit is stopped and says so",

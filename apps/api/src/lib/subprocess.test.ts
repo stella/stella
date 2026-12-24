@@ -391,6 +391,13 @@ describe("a worker that goes on when asked to stop", () => {
 
     expect(kill).toHaveBeenCalledTimes(2);
     expect(error?.message).toBe("Worker output exceeded the allowed size");
+    // Both failures reach the log.
+    expect(error?.cause).toMatchObject({
+      errors: [
+        { message: "Worker output exceeded the allowed size" },
+        { cause: { message: "the request to stop failed" } },
+      ],
+    });
     expect(await readProcessRss(await writtenPid())).toEqual({
       type: "exited",
     });
