@@ -206,24 +206,6 @@ export const canStartChat = ({
   }
 };
 
-/**
- * Whether something can run an AI action of this kind for the member now: a
- * cloud model, or their own computer while it is ready and runs the kind.
- */
-export const canRunAIAction = (
-  {
-    available,
-    computer,
-    computerActionKinds,
-  }: Pick<
-    OrganizationAIAvailability,
-    "available" | "computer" | "computerActionKinds"
-  >,
-  actionKind: AIActionKind,
-): boolean =>
-  available ||
-  (computer.status === "ready" && computerActionKinds.includes(actionKind));
-
 /** Unknown observations never advertise a flow whose prerequisite was not established. */
 export const resolveActionCapabilities = ({
   role,

@@ -5,6 +5,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { canRunAIAction } from "@stll/api-contract/organization-ai-availability";
 import type { AIActionKind } from "@stll/api-contract/organization-ai-availability";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { MenuItem } from "@stll/ui/menu";
@@ -23,7 +24,6 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
 
 import {
-  canRunAIAction,
   canStartChat,
   CAPABILITY_REASON_KEYS,
   isCapabilityActionVisible,

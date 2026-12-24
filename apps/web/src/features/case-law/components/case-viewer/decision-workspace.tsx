@@ -909,7 +909,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       answers.isSavingLanguage ||
       selection === undefined ||
       props.aiMode !== "enabled" ||
-      !(await props.ensureAIAvailable("case-law.research-answers"))
+      !(await props.ensureAIAvailable("chat.send"))
     ) {
       return;
     }

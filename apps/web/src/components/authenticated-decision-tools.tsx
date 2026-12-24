@@ -23,10 +23,7 @@ import type { SafeId } from "@/lib/safe-id";
 /** What a member's decision reader asks of this chunk before it runs AI. */
 export type DecisionReaderAIGate = {
   ensureAIAvailable: (
-    action: Extract<
-      AIActionKind,
-      "case-law.analysis" | "case-law.research-answers"
-    >,
+    action: Extract<AIActionKind, "case-law.analysis" | "chat.send">,
   ) => Promise<boolean>;
 };
 
@@ -70,9 +67,8 @@ export const AuthenticatedDecisionTools = ({
 const DecisionAIGateHandle = ({ ref }: { ref: Ref<DecisionReaderAIGate> }) => {
   const { ensureAIAvailable: ensureAnalysis } =
     useAIKeyGate("case-law.analysis");
-  const { ensureAIAvailable: ensureAnswers } = useAIKeyGate(
-    "case-law.research-answers",
-  );
+  // The reader's answers are chat turns to the server.
+  const { ensureAIAvailable: ensureAnswers } = useAIKeyGate("chat.send");
   useImperativeHandle(
     ref,
     () => ({

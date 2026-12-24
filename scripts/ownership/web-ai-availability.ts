@@ -12,11 +12,12 @@ export default {
   summary:
     "An AI action runs on the member's computer or on a cloud model, depending on its kind, so the answer's `available` alone hides work the computer would do. " +
     "A control is drawn through `CapabilityAction`, a hook asks `useAIActionAvailability`, and an action that explains itself asks `useAIKeyGate`, each with the action's kind. " +
-    "The files listed here read the answer for something else, and the list only shrinks.",
+    "The files listed here read the answer for something else, and the list only shrinks; " +
+    "that none of them decides an action by `available` is left to review.",
   enforcement: {
     kind: "import",
     specifiers: ["@/lib/organization/ai-config-queries"],
-    names: ["aiAvailabilityOptions"],
+    names: ["aiAvailabilityOptions", "aiConfigKeys"],
     within: ["apps/web/src/"],
     rollout: id,
     allowed: [
@@ -28,6 +29,10 @@ export default {
         path: "apps/web/src/components/workspaces/hooks/use-start-workflow.ts",
         reason:
           "Reads the service tier of a run besides whether it can start, which it asks by kind.",
+      },
+      {
+        path: "apps/web/src/lib/organization/ai-config-cache.ts",
+        reason: "Makes the answer stale after a change; reads nothing.",
       },
       {
         path: "apps/web/src/routes/-protected-guard.ts",

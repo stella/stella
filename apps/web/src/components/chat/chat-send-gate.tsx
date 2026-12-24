@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import { panic } from "better-result";
@@ -10,6 +11,7 @@ import {
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { AI_PROVIDER_CONFIGURATION } from "@stll/api-contract/organization-ai-availability";
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import type { ChatComposerModels } from "@/components/chat/use-chat-composer-models";
 import {
@@ -82,6 +84,27 @@ export const useChatSendGate = ({
         blockReason: cloudBlockReason,
         ensureAvailable,
       };
+};
+
+/**
+ * Asks for a provider when a chat opens that cannot send without one, and
+ * again only if it could send in between. The answer is read again while the
+ * chat stays open; the same "no" does not bring back a dialog the member
+ * closed.
+ */
+export const useChatKeyPrompt = ({
+  availability,
+}: Pick<ChatSendGate, "availability">): void => {
+  const { openIfAIUnavailable } = useAIKeyGate("chat.send");
+  const asked = useRef(false);
+  useExternalSyncEffect(() => {
+    if (availability === "available") {
+      asked.current = false;
+    }
+    if (availability === "unavailable" && !asked.current) {
+      asked.current = openIfAIUnavailable();
+    }
+  }, [availability, openIfAIUnavailable]);
 };
 
 const useCloudBlockReason = () => {

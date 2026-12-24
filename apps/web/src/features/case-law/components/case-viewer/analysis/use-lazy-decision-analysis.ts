@@ -25,12 +25,6 @@ export const useLazyDecisionAnalysis = ({
   });
   const available = eligible && availability === "available";
   const analysis = useDecisionAnalysis({ ...key, enabled: available });
-  const generate = () => {
-    if (!available) {
-      return;
-    }
-    analysis.generate();
-  };
   const chatMode = (() => {
     if (available) {
       return DECISION_AI_MODE.enabled;
@@ -40,5 +34,10 @@ export const useLazyDecisionAnalysis = ({
       ? DECISION_AI_MODE.pending
       : DECISION_AI_MODE.gated;
   })();
-  return { state: analysis.state, generate, available, chatMode };
+  return {
+    state: analysis.state,
+    generate: analysis.generate,
+    available,
+    chatMode,
+  };
 };

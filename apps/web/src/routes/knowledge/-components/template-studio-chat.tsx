@@ -82,6 +82,7 @@ import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import {
   CHAT_PINNED_TO_CLOUD,
+  useChatKeyPrompt,
   useChatSendGate,
 } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
@@ -98,7 +99,6 @@ import type {
 import { DockedChatStackProvider } from "@/components/chat/docked-chat-stack";
 import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { isPageEscape } from "@/components/page-escape";
-import { useAIKeyGate } from "@/components/require-ai-key";
 import { isInputType } from "@/components/templates/template-field-manifest";
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "@/features/chat/chat-query-contract";
 import { THREAD_MESSAGE } from "@/features/chat/chat-question-reply";
@@ -835,11 +835,7 @@ const TemplateStudioChatInner = ({
     sendGate,
     threadRef,
   });
-  const { openIfAIUnavailable } = useAIKeyGate("chat.send");
-
-  useExternalSyncEffect(() => {
-    openIfAIUnavailable();
-  }, [openIfAIUnavailable]);
+  useChatKeyPrompt(sendGate);
 
   // Dispatch a scoped preset send queued by the rotate flow: this
   // instance mounts already bound to the fresh thread, so the send

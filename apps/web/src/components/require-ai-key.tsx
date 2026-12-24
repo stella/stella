@@ -11,6 +11,7 @@ import type {
 } from "@stll/api-contract/organization-ai-availability";
 import {
   AI_PROVIDER_CONFIGURATION,
+  canRunAIAction,
   resolveAIProviderSettings,
 } from "@stll/api-contract/organization-ai-availability";
 import { Button } from "@stll/ui/button";
@@ -65,7 +66,6 @@ import {
   aiDefaultsPreviewOptions,
   updateCachedAIAvailability,
 } from "@/lib/organization/ai-config-queries";
-import { canRunAIAction } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -79,7 +79,8 @@ type AIAvailabilityContextValue = {
   memberBarred: boolean;
   ensureAvailable: (actionKind: AIActionKind) => Promise<boolean>;
   openAIKeyDialog: () => void;
-  openDialogUnlessAvailable: (actionKind: AIActionKind) => void;
+  /** Whether it opened: not while the answer is read, nor for a member who cannot connect. */
+  openDialogUnlessAvailable: (actionKind: AIActionKind) => boolean;
 };
 
 const AIAvailabilityContext = createContext<AIAvailabilityContextValue | null>(
@@ -95,6 +96,9 @@ type AIUnavailableState =
   | { type: "unavailable"; retry: () => void; retrying: boolean };
 
 const AIUnavailableContext = createContext<AIUnavailableState | null>(null);
+
+/** How long a press waits for a newer answer before the known one decides. */
+const ASK_AGAIN_LIMIT_MS = 3000;
 
 /**
  * Provides the AI key gate. Idempotent: under an existing provider it renders
@@ -127,13 +131,18 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
   useQueryViewError(dataView, "AIAvailabilityRoot:query");
   const { isFetching } = dataQuery;
   const data = dataView.type === "items" ? dataView.items : undefined;
+  // A failed read takes back a "yes" but not a "no": the reason already given
+  // stands, and so does the way to change it.
+  const answer =
+    dataQuery.status === "success" || data?.available === false
+      ? data
+      : undefined;
+  const mayConnectProvider =
+    answer?.providerConfiguration === "allowed" &&
+    answer.unavailableReason !== "unreadable";
 
   const openAIKeyDialog = () => {
-    if (
-      dataQuery.status === "success" &&
-      data?.providerConfiguration === "allowed" &&
-      data.unavailableReason !== "unreadable"
-    ) {
+    if (mayConnectProvider) {
       setOpen(true);
     }
   };
@@ -149,23 +158,47 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
       : "unavailable";
   };
 
-  const ensureAvailable = async (actionKind: AIActionKind) => {
-    const availability = await queryClient
+  const reportFailedRead = (error: unknown) => {
+    getAnalytics().captureError(error, {
+      fingerprintKey: "AIAvailabilityRoot:failure",
+      scope: { type: "handler", handlerId: "AIAvailabilityRoot:failure" },
+    });
+  };
+
+  // A press asks again before it refuses: the member may have just opened
+  // stella desktop or signed in there. It waits only a moment, and a read that
+  // fails or comes late leaves the decision to the answer the page has.
+  const askAgain = async (known: OrganizationAIAvailability) => {
+    const late = Promise.withResolvers<OrganizationAIAvailability>();
+    const limit = setTimeout(() => late.resolve(known), ASK_AGAIN_LIMIT_MS);
+    const newer = queryClient
+      .query({ ...availabilityOptions, retry: false, staleTime: 0 })
+      .catch((error: unknown) => {
+        reportFailedRead(error);
+        return known;
+      });
+    return await Promise.race([newer, late.promise]).finally(() =>
+      clearTimeout(limit),
+    );
+  };
+
+  const readAnswer = async () =>
+    await queryClient
       .query({
         ...availabilityOptions,
-        // A press asks again before it refuses: the member may have just
-        // opened stella desktop or signed in there.
-        ...(availabilityOf(actionKind) === "unavailable"
-          ? { staleTime: 0 }
-          : {}),
+        ...(dataQuery.status === "error" ? { staleTime: 0 } : {}),
       })
       .catch((error: unknown) => {
-        getAnalytics().captureError(error, {
-          fingerprintKey: "AIAvailabilityRoot:failure",
-          scope: { type: "handler", handlerId: "AIAvailabilityRoot:failure" },
-        });
+        reportFailedRead(error);
         return null;
       });
+
+  const ensureAvailable = async (actionKind: AIActionKind) => {
+    const known = queryClient.getQueryData(availabilityOptions.queryKey);
+    const availability =
+      known !== undefined && !canRunAIAction(known, actionKind)
+        ? await askAgain(known)
+        : await readAnswer();
     if (availability !== null && canRunAIAction(availability, actionKind)) {
       return true;
     }
@@ -212,35 +245,30 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
 
   const openDialogUnlessAvailable = (actionKind: AIActionKind) => {
     if (
-      dataQuery.status === "success" &&
-      data &&
-      !canRunAIAction(data, actionKind) &&
-      data.providerConfiguration === "allowed" &&
-      data.unavailableReason !== "unreadable" &&
-      !isFetching
+      !mayConnectProvider ||
+      isFetching ||
+      canRunAIAction(answer, actionKind)
     ) {
-      setOpen(true);
+      return false;
     }
+    setOpen(true);
+    return true;
   };
   let aiUnavailable: AIUnavailableState | null = null;
   if (
-    dataQuery.status === "error" ||
-    data?.unavailableReason === "unreadable"
+    answer === undefined
+      ? dataQuery.status === "error"
+      : answer.unavailableReason === "unreadable"
   ) {
     aiUnavailable = {
       type: "unavailable",
       retry: () => detached(dataQuery.refetch(), "ai-availability.retry"),
       retrying: isFetching,
     };
-  } else if (
-    dataQuery.status === "success" &&
-    data &&
-    !data.available &&
-    !isFetching
-  ) {
+  } else if (answer !== undefined && !answer.available) {
     aiUnavailable = {
       type: "configurationRequired",
-      availability: data,
+      availability: answer,
       retry: () => detached(dataQuery.refetch(), "ai-availability.retry"),
       retrying: isFetching,
     };

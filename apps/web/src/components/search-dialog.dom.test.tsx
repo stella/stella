@@ -428,14 +428,17 @@ test("a member's own computer summarizes the results without a cloud model", asy
       name: new RegExp(messages.search.summaryAction, "u"),
     }),
   );
-  await testing.screen.findByText("What the letters say");
+  const title = await testing.screen.findByText("What the letters say");
   expect(summaryRequestBodies).toHaveLength(1);
-  // A chat about them still needs a cloud model.
+  // A chat about them still needs a cloud model, and its row goes with it.
   expect(
     testing.screen.queryByRole("button", {
       name: messages.search.continueInChat,
     }),
   ).toBeNull();
+  expect(title.closest('[data-slot="search-summary"]')?.childElementCount).toBe(
+    1,
+  );
 });
 
 test("a member whose AI nothing can run is offered no summary", async () => {

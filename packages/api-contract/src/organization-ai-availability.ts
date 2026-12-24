@@ -15,7 +15,7 @@ export const AI_UNAVAILABLE_REASON = {
 
 /**
  * An AI action a client offers, by the kind the API records it under. The
- * member's computer runs the first group; the others run on a cloud model.
+ * member's computer can run the first group; the others run on a cloud model.
  */
 export type AIActionKind =
   | (typeof OWNED_COMPLETION_KINDS)[number]
@@ -94,6 +94,25 @@ export type OrganizationAIAvailability = {
   /** The kinds of AI action a member's computer runs. */
   computerActionKinds: readonly string[];
 };
+
+/**
+ * Whether something can run an AI action of this kind for the member now: a
+ * cloud model, or their own computer while it is ready and runs the kind. It
+ * lives in the contract so that every client asks the same rule.
+ */
+export const canRunAIAction = (
+  {
+    available,
+    computer,
+    computerActionKinds,
+  }: Pick<
+    OrganizationAIAvailability,
+    "available" | "computer" | "computerActionKinds"
+  >,
+  actionKind: AIActionKind,
+): boolean =>
+  available ||
+  (computer.status === "ready" && computerActionKinds.includes(actionKind));
 
 export type AIProviderSettingsResolution =
   | { type: "orgSettings" }

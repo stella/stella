@@ -137,7 +137,10 @@ import {
 } from "@/components/chat/chat-edit-mode-menu";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
-import { useChatSendGate } from "@/components/chat/chat-send-gate";
+import {
+  useChatKeyPrompt,
+  useChatSendGate,
+} from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import {
   isApprovalPart,
@@ -169,7 +172,6 @@ import { useInspectorCommandStore } from "@/components/inspector/inspector-comma
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { getLiveEditor } from "@/components/live-editor";
 import { isPageEscape } from "@/components/page-escape";
-import { useAIKeyGate } from "@/components/require-ai-key";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
   type ChatSendDestination,
@@ -1614,8 +1616,6 @@ const FileChatOverlayInner = ({
     threadRef,
     workspaceId,
   });
-  const { openIfAIUnavailable } = useAIKeyGate("chat.send");
-  const sendAvailability = sendGate.availability;
   const [panelOpen, setPanelOpen] = useState(false);
   const isDraftChatFrozen = (): boolean =>
     activeDraft !== undefined &&
@@ -1707,12 +1707,7 @@ const FileChatOverlayInner = ({
     threadRef,
   });
 
-  useExternalSyncEffect(() => {
-    // Only a turn that needs a cloud model is told to connect one.
-    if (sendAvailability === "unavailable") {
-      openIfAIUnavailable();
-    }
-  }, [openIfAIUnavailable, sendAvailability]);
+  useChatKeyPrompt(sendGate);
 
   const {
     placeholder: filePlaceholder,

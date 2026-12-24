@@ -454,6 +454,70 @@ describe("cloud model availability ownership", () => {
   });
 });
 
+describe("web AI availability ownership", () => {
+  // Every line, as once the dated rollout ends.
+  const entries = OWNERSHIP.flatMap((boundary) => {
+    if (
+      boundary.id !== "web-ai-availability" &&
+      boundary.id !== "web-ai-availability-endpoint"
+    ) {
+      return [];
+    }
+    if (
+      boundary.enforcement.kind !== "import" &&
+      boundary.enforcement.kind !== "literal-pattern"
+    ) {
+      return [];
+    }
+    const { rollout: _rollout, ...enforcement } = boundary.enforcement;
+    return [{ ...boundary, enforcement }];
+  });
+  const lint = async (source: string, sourcePath: string) =>
+    await lintSingleRule("confine-owner", source, {
+      // An `@/` import is resolved from the app its file is in.
+      cwd: "scratch",
+      ruleOptions: { entries },
+      sourcePath,
+    });
+
+  test.each([
+    [
+      "the query",
+      'import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";',
+    ],
+    [
+      "the cached answer",
+      'import { aiConfigKeys } from "@/lib/organization/ai-config-queries";',
+    ],
+    [
+      "the endpoint",
+      'api["organization-settings"]["ai-availability"].get({ fetch: { signal } });',
+    ],
+  ])("rejects a control that reads %s itself", async (_way, source) => {
+    expect(
+      await lint(source, "apps/web/src/components/search-dialog.tsx"),
+    ).toEqual([1]);
+  });
+
+  test("admits the owners and the listed readers", async () => {
+    for (const { enforcement, owner } of entries) {
+      const source =
+        enforcement.kind === "import"
+          ? 'import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";'
+          : 'api["organization-settings"]["ai-availability"].get();';
+      for (const sourcePath of [
+        ...owner,
+        ...enforcement.allowed.map((allowed) => allowed.path),
+      ]) {
+        expect({
+          sourcePath,
+          lines: await lint(source, sourcePath),
+        }).toEqual({ sourcePath, lines: [] });
+      }
+    }
+  });
+});
+
 describe("AI config decrypt ownership", () => {
   const boundary = OWNERSHIP.find(({ id }) => id === "ai-config-decrypt");
   const ruleOptions = { entries: [boundary] };
