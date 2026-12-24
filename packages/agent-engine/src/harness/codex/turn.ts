@@ -641,6 +641,8 @@ export class CodexTurnSession {
     // The server only queues the message: the turn may write on before it
     // reads it (`readMessage`), or end without. An input it never read is
     // settled `rejected` with the turn, so the member's message is kept.
+    // Every release stella starts takes the id and gives it back
+    // (`harness-compatibility.json`; Codex 0.164.0 on).
     const steered = client.request(
       "turn/steer",
       {
@@ -912,6 +914,9 @@ export class CodexTurnSession {
    * after them. A message that streamed in part is the exception (Codex keeps
    * no partial item, so the continuation would write it again), so such a
    * turn fails instead.
+   *
+   * Codex reads the messages still waiting into the thread before it reports
+   * a turn's end, so one unread by now is not part of the continuation.
    */
   private retryAtCapacity(error: CodexTurnError | null): boolean {
     const { maxAttempts, baseDelayMs, maxDelayMs } = this.capacityRetry;
@@ -930,6 +935,7 @@ export class CodexTurnSession {
     );
     this.turnId = null;
     this.lastError = null;
+    this.lifecycle.rejectInputs();
     this.emit({
       type: "notice",
       notice: {

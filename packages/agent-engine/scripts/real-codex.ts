@@ -69,9 +69,11 @@ export const runCodex = (...args: readonly string[]) => {
   const executable = codexOnPath ?? panic("Codex is not on PATH");
   // Codex may read and write its home whatever it is asked.
   const home = mkdtempSync(path.join(tmpdir(), "stella-codex-command-"));
-  const ran = Bun.spawnSync([executable, ...args], {
-    env: codexEnvironment({ home, codexHome: home }),
-  });
-  rmSync(home, { recursive: true, force: true });
-  return ran;
+  try {
+    return Bun.spawnSync([executable, ...args], {
+      env: codexEnvironment({ home, codexHome: home }),
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 };

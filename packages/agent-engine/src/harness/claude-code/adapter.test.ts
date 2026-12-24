@@ -1188,6 +1188,18 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
+  test("each text block of one response ends once, with its own words", async () => {
+    const { events } = await run("two_text_blocks");
+    expect(
+      events.flatMap((event) =>
+        event.type === "text.completed" ? [[event.messageId, event.text]] : [],
+      ),
+    ).toEqual([
+      ["msg-1:0", "The first lease ends."],
+      ["msg-1:1", "The second goes on."],
+    ]);
+  });
+
   test("a steer sent with a declined approval joins the turn that asked", async () => {
     const inputId = crypto.randomUUID();
     const { events } = await run("steered_over_approval", {

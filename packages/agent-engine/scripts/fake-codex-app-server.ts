@@ -1224,6 +1224,24 @@ export const FAKE_SCENARIOS = {
       },
     ]),
   ],
+  /**
+   * The server queues the steer, and the model is at capacity before the turn
+   * reads it: nothing of it is in the thread the next turn continues.
+   */
+  capacity_before_steer_is_read: [
+    ...freshTurn(),
+    item("started", command("call-long", "inProgress")),
+    { expect: "turn/steer", result: { turnId: FAKE_TURN_ID } },
+    item("completed", command("call-long", "completed")),
+    completed("failed", OVERLOADED),
+    ...continuation([
+      nextTurnItem(agentMessage("m-r", "Every lease is read.")),
+      {
+        notify: "turn/completed",
+        params: { threadId: FAKE_THREAD_ID, turn: continuedTurn("completed") },
+      },
+    ]),
+  ],
   /** The server queues the steer, and the turn ends before it reads it. */
   steer_never_read: [
     ...freshTurn(),

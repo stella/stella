@@ -322,19 +322,24 @@ const stream = (event: object): FakeStep => ({
   },
 });
 
-/** A response's text as it is written, up to where `text` stops. */
-const streamedText = (messageId: string, text: string): FakeStep[] => [
+/** A response's text blocks as they are written, up to where each stops. */
+const streamedText = (
+  messageId: string,
+  ...blocks: readonly string[]
+): FakeStep[] => [
   stream({ type: "message_start", message: { id: messageId } }),
-  stream({
-    type: "content_block_start",
-    index: 0,
-    content_block: { type: "text", text: "" },
-  }),
-  stream({
-    type: "content_block_delta",
-    index: 0,
-    delta: { type: "text_delta", text },
-  }),
+  ...blocks.flatMap((text, index) => [
+    stream({
+      type: "content_block_start",
+      index,
+      content_block: { type: "text", text: "" },
+    }),
+    stream({
+      type: "content_block_delta",
+      index,
+      delta: { type: "text_delta", text },
+    }),
+  ]),
 ];
 
 const strayAnswer = (requestId: string): FakeStep => ({
@@ -1510,6 +1515,16 @@ export const FAKE_SCENARIOS = {
     },
     ...streamedText("msg-2", "Only the"),
     assistant("msg-2", [{ type: "text", text: "Only the garage." }]),
+    result(),
+  ],
+  /** A response of two text blocks, reported once both are written. */
+  two_text_blocks: [
+    ...freshTurn(),
+    ...streamedText("msg-1", "The first lease ends.", "The second"),
+    assistant("msg-1", [
+      { type: "text", text: "The first lease ends." },
+      { type: "text", text: "The second goes on." },
+    ]),
     result(),
   ],
   /** A message written mid-turn joins the turn after the running tool. */

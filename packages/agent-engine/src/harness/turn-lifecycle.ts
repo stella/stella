@@ -110,6 +110,8 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   private readonly waitingOnMember = new Set<string>();
   /** The message whose text streams now, and what was written of it so far. */
   private message: { id: string; text: string } | null = null;
+  /** The messages that ended: a message ends once, with the words it showed. */
+  private readonly endedMessages = new Set<string>();
   /** How the terminal event left the process: kept, or ended (`null`). */
   private settled: Promise<HarnessLiveSession | null> | null = null;
   /** A kept process was handed to `release`'s caller. */
@@ -239,15 +241,28 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     this.queue.push({ type: "input.settled", inputId, status });
   }
 
+  /**
+   * Hand back every input the harness has not read: the turn of its own that
+   * would have read them is over.
+   */
+  rejectInputs() {
+    for (const inputId of [...this.unsettled]) {
+      this.settleInput(inputId, "rejected");
+    }
+  }
+
   emit(event: HarnessEvent) {
     if (this.hasEnded) {
       return;
     }
+    if (
+      (event.type === "text.delta" || event.type === "text.completed") &&
+      this.endedMessages.has(event.messageId)
+    ) {
+      return;
+    }
     if (isTerminal(event)) {
-      // Every input the turn was handed is settled before the turn ends.
-      for (const inputId of [...this.unsettled]) {
-        this.settleInput(inputId, "rejected");
-      }
+      this.rejectInputs();
     }
     this.watchMessage(event);
     this.watchRetries(event);
@@ -277,24 +292,24 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     this.emit({ type: "text.completed", messageId: id, text });
   }
 
-  /** A harness writes one message at a time: the next one ends the last. */
+  /**
+   * A harness writes one message at a time: the next one, in part or whole,
+   * ends the last.
+   */
   private watchMessage(event: HarnessEvent) {
-    if (event.type === "text.delta") {
-      if (this.message?.id !== event.messageId) {
-        this.endMessage();
-      }
-      this.message = {
-        id: event.messageId,
-        text: (this.message?.text ?? "") + event.delta,
-      };
+    if (event.type !== "text.delta" && event.type !== "text.completed") {
       return;
     }
-    if (
-      event.type === "text.completed" &&
-      this.message?.id === event.messageId
-    ) {
-      this.message = null;
+    const { messageId: id } = event;
+    if (this.message?.id !== id) {
+      this.endMessage();
     }
+    if (event.type === "text.delta") {
+      this.message = { id, text: (this.message?.text ?? "") + event.delta };
+      return;
+    }
+    this.message = null;
+    this.endedMessages.add(id);
   }
 
   /**

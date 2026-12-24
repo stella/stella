@@ -1558,6 +1558,30 @@ describe("Codex adapter over a stdio app-server", () => {
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
+  test("a steer the model's capacity ended the turn without reading is handed back before the turn continues", async () => {
+    const inputId = crypto.randomUUID();
+    const { events } = await run("capacity_before_steer_is_read", {
+      onEvent: async (event, turn) => {
+        if (event.type === "tool.started") {
+          await turn.steer({ inputId, text: "Also check the annex." });
+        }
+      },
+    });
+    expect(events.slice(-4)).toEqual([
+      { type: "input.settled", inputId, status: "rejected" },
+      {
+        type: "notice",
+        notice: { kind: "retrying", attempt: 1, maxAttempts: 5 },
+      },
+      {
+        type: "text.completed",
+        messageId: "m-r",
+        text: "Every lease is read.",
+      },
+      expect.objectContaining({ type: "turn.completed" }),
+    ]);
+  });
+
   test("a steer the server refuses settles rejected and the turn goes on", async () => {
     const inputId = crypto.randomUUID();
     const { events } = await run("steer_refused", {
