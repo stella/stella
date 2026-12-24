@@ -398,6 +398,23 @@ const shownTexts = (name: string): ShownText[] =>
     }));
   });
 
+const FILLED_ANSWERS_FILE = "src/tests/helpers/filled-answers.ts";
+
+/**
+ * What to do about the paths a failed check lists, list by list. A decision
+ * leaves out the parts in angle brackets unless several branches have the path.
+ */
+const REPAIRS = {
+  emptyList: (tool: string) =>
+    `${tool}: give each of these lists an item in FILLED_ANSWERS.${tool} (${FILLED_ANSWERS_FILE})`,
+  kept: (tool: string) =>
+    `${tool}: these texts are still in the masked answer. Declare each in the tool's anonymized.textFields, or withhold it in its redactInAnonymized; if it never holds stored text, add its path to HARMLESS.${tool} in this file, under the reason`,
+  stale: (tool: string) =>
+    `${tool}: these paths name no text of the output schema. Correct or remove them where they are written: HARMLESS.${tool} or REDACTED.${tool} in this file, or the tool's anonymized.textFields`,
+  undecided: (tool: string) =>
+    `${tool}: decide each of these texts of the output schema. Masked: declare it in the tool's anonymized.textFields. Withheld by redactInAnonymized: add its path to REDACTED.${tool} in this file. Never stored text: add it to HARMLESS.${tool} in this file, under the reason. Leave out the parts in angle brackets. An "open" part, or a path in several branches: show it in FILLED_ANSWERS.${tool} (${FILLED_ANSWERS_FILE})`,
+} as const satisfies Record<string, (tool: string) => string>;
+
 describe("every text of the anonymized surface is decided", () => {
   test.each(anonymizing)("$name", ({ name, masked }) => {
     const places = textPlaces(outputSchema(name));
@@ -406,6 +423,7 @@ describe("every text of the anonymized surface is decided", () => {
       (decisionsOf(FILLED_ANSWERS, name)?.() ?? []).flatMap(({ payload }) =>
         emptyLists(payload),
       ),
+      REPAIRS.emptyList(name),
     ).toEqual([]);
     const shown = shownTexts(name);
     const paths = new Set([...places, ...shown].map(({ path }) => path));
@@ -428,6 +446,7 @@ describe("every text of the anonymized surface is decided", () => {
     const settledHarmless = settledBy(harmless);
     expect(
       shown.filter(({ kept, path }) => kept && !settledHarmless.has(path)),
+      REPAIRS.kept(name),
     ).toEqual([]);
 
     // The rest is settled by a decision of its own.
@@ -438,6 +457,7 @@ describe("every text of the anonymized surface is decided", () => {
         ({ kind, path }) =>
           !shownPlaces.has(path) && (kind === "open" || !settled.has(path)),
       ),
+      REPAIRS.undecided(name),
     ).toEqual([]);
 
     // A path that names nothing hides that its field moved or was renamed.
@@ -445,6 +465,7 @@ describe("every text of the anonymized surface is decided", () => {
       written.filter(
         (decision) => ![...paths].some((path) => namesPlace(decision, path)),
       ),
+      REPAIRS.stale(name),
     ).toEqual([]);
   });
 
