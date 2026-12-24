@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -6,6 +8,7 @@ import { Button } from "@stll/ui/button";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { InvoiceComposer } from "@/components/billing/invoice-composer";
+import { InvoiceComposerSkeleton } from "@/components/billing/invoice-composer.pending";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { invoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
@@ -32,7 +35,10 @@ export function NewInvoicePage() {
       pending={null}
       permissions={INVOICE_PREFILL_PERMISSION}
     >
-      {(grant) => <NewInvoice grant={grant} workspaceId={workspaceId} />}
+      {(grant) => (
+        // Keyed so another matter starts from its own read and selection.
+        <NewInvoice grant={grant} key={workspaceId} workspaceId={workspaceId} />
+      )}
     </PermissionGate>
   );
 }
@@ -45,9 +51,11 @@ const NewInvoice = ({
   workspaceId: string;
 }) => {
   const t = useTranslations();
-  const { data: prefill } = useSuspenseQuery(
-    invoicePrefillOptions(grant, { workspaceId }),
-  );
+  const query = useSuspenseQuery(invoicePrefillOptions(grant, { workspaceId }));
+  // A cached answer is not the work to open on: the read under way may add to
+  // it, and that would count as work that arrived later.
+  const [openedOnCache] = useState(query.isFetching);
+  const opening = openedOnCache && !query.isFetchedAfterMount;
   const pendingApprovalCount = usePendingApprovalCount(workspaceId);
   return (
     <NewInvoiceShell
@@ -68,14 +76,16 @@ const NewInvoice = ({
       }
     >
       <ScrollArea className="flex-1">
-        {/* Keyed so another matter starts from its own selection. */}
-        <InvoiceComposer
-          grant={grant}
-          key={workspaceId}
-          prefill={prefill}
-          pendingApprovalCount={pendingApprovalCount}
-          workspaceId={workspaceId}
-        />
+        {opening ? (
+          <InvoiceComposerSkeleton />
+        ) : (
+          <InvoiceComposer
+            grant={grant}
+            prefill={query.data}
+            pendingApprovalCount={pendingApprovalCount}
+            workspaceId={workspaceId}
+          />
+        )}
       </ScrollArea>
     </NewInvoiceShell>
   );

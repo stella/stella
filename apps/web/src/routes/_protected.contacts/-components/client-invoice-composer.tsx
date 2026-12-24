@@ -1,10 +1,11 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { useMountEffect } from "@stll/ui/effects";
 import { Label } from "@stll/ui/label";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import {
@@ -28,7 +29,10 @@ import {
   IssuedState,
 } from "@/components/billing/invoice-composer";
 import type { SavedInvoice } from "@/components/billing/invoice-composer";
-import { billableCurrencies } from "@/components/billing/invoice-composer.logic";
+import {
+  billableCurrencies,
+  heldCurrency,
+} from "@/components/billing/invoice-composer.logic";
 import { ContactReadError } from "@/components/contact-read-error";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -69,6 +73,44 @@ export const ClientInvoiceComposer = ({
   );
 };
 
+/**
+ * The currency being invoiced. One the person chose holds for every period; a
+ * default holds for the period it was offered in.
+ */
+type InvoicedCurrency =
+  | { type: "chosen"; currency: string }
+  | { type: "default"; currency: string; period: string };
+
+/**
+ * The currency to invoice. The one a composer opened in, by choice or by
+ * default, holds for as long as the client's work offers it.
+ */
+const useInvoicedCurrency = (offered: readonly string[], period: string) => {
+  const [invoiced, setInvoiced] = useState<InvoicedCurrency | null>(null);
+  const held =
+    invoiced === null ||
+    (invoiced.type === "default" && invoiced.period !== period)
+      ? null
+      : invoiced.currency;
+  return {
+    currency: heldCurrency({ held, offered, preferred: offered.at(0) }),
+    choose: (currency: string) => setInvoiced({ type: "chosen", currency }),
+    open: (currency: string) => {
+      if (currency !== held) {
+        setInvoiced({ type: "default", currency, period });
+      }
+    },
+  };
+};
+
+const OpenedInvoiceComposer = ({
+  onOpen,
+  ...props
+}: ComponentProps<typeof InvoiceComposer> & { onOpen: () => void }) => {
+  useMountEffect(onOpen);
+  return <InvoiceComposer {...props} />;
+};
+
 const ClientInvoiceSelection = ({
   clientId,
   grant,
@@ -80,7 +122,6 @@ const ClientInvoiceSelection = ({
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const [periodStart, setPeriodStart] = useState<string | null>(null);
   const [periodEnd, setPeriodEnd] = useState<string | null>(null);
-  const [chosenCurrency, setChosenCurrency] = useState<string | null>(null);
   // Saving refreshes the prefill below, which may then offer other work or
   // none, so the confirmation lives above everything the prefill decides.
   const [saved, setSaved] = useState<SavedInvoice | null>(null);
@@ -92,6 +133,7 @@ const ClientInvoiceSelection = ({
       period: { periodStart, periodEnd },
     }),
   );
+  const period = `${periodStart ?? ""}:${periodEnd ?? ""}`;
   const matters = query.data?.matters.filter(
     (matter) => matter.prefill.billingMode !== "flat_fee",
   );
@@ -103,11 +145,7 @@ const ClientInvoiceSelection = ({
     matters === undefined
       ? []
       : billableCurrencies(matters.map((matter) => matter.prefill));
-  // A choice the refreshed work no longer offers falls back to the default.
-  const currency =
-    chosenCurrency !== null && currencies.includes(chosenCurrency)
-      ? chosenCurrency
-      : currencies.at(0);
+  const { currency, choose, open } = useInvoicedCurrency(currencies, period);
   // An invoice has one currency: only the matters with work in it take part.
   const currencyMatters = matters?.filter(
     (matter) =>
@@ -132,7 +170,9 @@ const ClientInvoiceSelection = ({
         {t("billing.clientComposer.invalidPeriod")}
       </p>
     );
-  } else if (query.isPending) {
+  } else if (!query.isFetchedAfterMount) {
+    // A cached answer is not the work to open on: the read under way may add
+    // to it, and that would count as work that arrived later.
     content = (
       <div className="flex flex-col gap-4 p-6">
         <Skeleton className="h-10 w-64" />
@@ -153,9 +193,10 @@ const ClientInvoiceSelection = ({
     );
   } else {
     content = (
-      <InvoiceComposer
+      <OpenedInvoiceComposer
         grant={grant}
-        key={`${clientId}:${periodStart ?? ""}:${periodEnd ?? ""}:${currency}`}
+        onOpen={() => open(currency)}
+        key={`${clientId}:${period}:${currency}`}
         onSaved={setSaved}
         // Approvals are per matter; the client view has no single matter to
         // send an approver to, so it shows no pending-approval hint.
@@ -226,7 +267,7 @@ const ClientInvoiceSelection = ({
               onValueChange={(value) => {
                 const next = currencies.find((option) => option === value);
                 if (next !== undefined) {
-                  setChosenCurrency(next);
+                  choose(next);
                 }
               }}
               value={currency}

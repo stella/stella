@@ -91,6 +91,7 @@ import type {
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 
 import {
+  billableCurrencies,
   clientInvoiceDetails,
   composeTotals,
   dueDateFor,
@@ -100,16 +101,20 @@ import {
   entryChoice,
   expenseAmount,
   hasBillableItems,
+  heldCurrency,
   includedExpenseIdsOf,
   includedMinutes,
   lastIncludedWorkDate,
+  openingEntryChoices,
   parseHoursInput,
   submitComposedInvoice,
   vatOnSupplyDate,
+  withEntryChoice,
 } from "./invoice-composer.logic";
 import type {
   ComposerVatDecision,
   EntryChoice,
+  EntryChoices,
 } from "./invoice-composer.logic";
 import {
   COMPOSER_STEPS,
@@ -312,8 +317,15 @@ export const InvoiceComposer = ({
   pendingApprovalCount,
 }: InvoiceComposerProps) => {
   const t = useTranslations();
-  const currency = prefill.currency;
   const flatFee = prefill.billingMode === "flat_fee";
+  const [openedCurrency] = useState(prefill.currency);
+  const currency = flatFee
+    ? prefill.currency
+    : heldCurrency({
+        held: openedCurrency,
+        offered: billableCurrencies([prefill]),
+        preferred: prefill.currency,
+      });
   const entries = prefill.timeEntries.filter(
     (entry) => entry.currency === currency,
   );
@@ -322,12 +334,12 @@ export const InvoiceComposer = ({
     : prefill.expenses.filter((expense) => expense.currency === currency);
 
   const [step, setStep] = useState<ComposerStep>("items");
-  const [choices, setChoices] = useState<ReadonlyMap<string, EntryChoice>>(
-    () => new Map(),
+  const [choices, setChoices] = useState<EntryChoices>(() =>
+    openingEntryChoices(prefill.timeEntries),
   );
   const [includedExpenseIds, setIncludedExpenseIds] = useState<
     ReadonlySet<string>
-  >(() => new Set(expenses.map((expense) => expense.id)));
+  >(() => new Set(prefill.expenses.map((expense) => expense.id)));
   const [invoiceDate, setInvoiceDate] = useState(prefill.invoiceDate);
   const [dueDays, setDueDays] = useState(prefill.dueDays);
   const [language, setLanguage] = useState(prefill.language);
@@ -507,12 +519,7 @@ export const InvoiceComposer = ({
           expenses={expenses}
           includedExpenseIds={includedExpenseIds}
           onChoice={(entry, change) =>
-            setChoices((current) =>
-              new Map(current).set(entry.id, {
-                ...entryChoice(current, entry),
-                ...change,
-              }),
-            )
+            setChoices((current) => withEntryChoice(current, [entry], change))
           }
           onExpense={(expense, included) =>
             setIncludedExpenseIds((current) => {
@@ -527,16 +534,9 @@ export const InvoiceComposer = ({
           }
           onToggleMatter={(matterEntries, matterExpenses, included) => {
             if (matterEntries.length > 0) {
-              setChoices((current) => {
-                const next = new Map(current);
-                for (const entry of matterEntries) {
-                  next.set(entry.id, {
-                    ...entryChoice(current, entry),
-                    included,
-                  });
-                }
-                return next;
-              });
+              setChoices((current) =>
+                withEntryChoice(current, matterEntries, { included }),
+              );
             }
             if (matterExpenses.length > 0) {
               setIncludedExpenseIds((current) => {
@@ -830,7 +830,7 @@ type ItemsStepProps = {
   currency: string;
   entries: readonly PrefillEntry[];
   expenses: readonly PrefillExpense[];
-  choices: ReadonlyMap<string, EntryChoice>;
+  choices: EntryChoices;
   includedExpenseIds: ReadonlySet<string>;
   onChoice: (entry: PrefillEntry, change: Partial<EntryChoice>) => void;
   onExpense: (expense: PrefillExpense, included: boolean) => void;
@@ -1058,7 +1058,7 @@ const ItemsStep = ({
 
 type TimeEntriesTableProps = {
   entries: readonly PrefillEntry[];
-  choices: ReadonlyMap<string, EntryChoice>;
+  choices: EntryChoices;
   currency: string;
   locked: boolean;
   onChoice: (entry: PrefillEntry, change: Partial<EntryChoice>) => void;

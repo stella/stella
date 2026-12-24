@@ -50,6 +50,12 @@ const LATER_ENTRY_ID = toSafeId<"timeEntry">(
   "00000000-0000-4000-8000-000000000005",
 );
 const INVOICE_ID = toSafeId<"invoice">("00000000-0000-4000-8000-000000000006");
+const ADDED_ENTRY_ID = toSafeId<"timeEntry">(
+  "00000000-0000-4000-8000-000000000008",
+);
+const LATER_EXPENSE_ID = toSafeId<"expense">(
+  "00000000-0000-4000-8000-000000000009",
+);
 const FIRST_NAME = "Earlier matter";
 const LATER_NAME = "Later matter";
 
@@ -336,11 +342,15 @@ const SavesBesideComposer = () => {
   );
 };
 
-const mount = async () => {
+const newClient = () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  return client;
+};
+
+const mount = async (client = newClient()) => {
   client.setQueryData(sessionOptions.queryKey, {
     user: { id: MEMBER.id },
     session: { activeOrganizationId: MEMBER.activeOrganizationId },
@@ -654,4 +664,102 @@ test("a failed refresh keeps the invoice being prepared and says so", async () =
       name: messages.billing.invoiceComposer.continueToIssue,
     }),
   ).toBeDefined();
+});
+
+const saveElsewhere = async (save: string) => {
+  const button = screen.getByTestId(save);
+  await act(async () => {
+    fireEvent.click(button);
+  });
+};
+
+/** Changes the invoice date from Feb 1 to Feb 12, 2025 by hand. */
+const pickInvoiceDate = async () => {
+  await click("Feb 1, 2025");
+  const day = await screen.findByRole("gridcell", { name: /12/u });
+  await act(async () => {
+    fireEvent.click(day);
+  });
+};
+
+const includeBoxes = () =>
+  screen
+    .getAllByRole("checkbox", {
+      name: messages.billing.invoiceComposer.include,
+    })
+    .map((box) => box.getAttribute("aria-checked"));
+
+// An expense saved elsewhere makes koruna the currency with the most work.
+const korunaLargerData = {
+  ...mixedCurrencyData,
+  matters: mixedCurrencyData.matters.map((matter) =>
+    matter.workspaceId === LATER_MATTER_ID
+      ? {
+          ...matter,
+          prefill: {
+            ...matter.prefill,
+            expenses: [
+              {
+                id: LATER_EXPENSE_ID,
+                dateIncurred: "2025-01-02",
+                amount: cents(900_000),
+                markup: 0,
+                currency: "CZK",
+                category: "other",
+                description: "Court fee",
+                invoiceDescription: null,
+              },
+            ],
+          },
+        }
+      : matter,
+  ),
+} satisfies ClientInvoicePrefill;
+
+test("the currency and the details typed stay when other work grows larger", async () => {
+  served = mixedCurrencyData;
+  servedAfterSave = korunaLargerData;
+  await mount();
+  const currency = await screen.findByRole("combobox", {
+    name: messages.common.currency,
+  });
+  expect(currency.textContent).toBe("EUR");
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await pickInvoiceDate();
+  await saveElsewhere(SAVE_EXPENSE);
+  await waitFor(() => expect(prefillReads).toBe(2));
+  await waitFor(() => expect(clients.at(0)?.isFetching()).toBe(0));
+  expect(currency.textContent).toBe("EUR");
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests.at(0)).toMatchObject({
+    currency: "EUR",
+    invoiceDate: "2025-02-12",
+  });
+});
+
+test("reopening bills the work recorded while the sheet was closed", async () => {
+  const client = newClient();
+  await mount(client);
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await act(async () => cleanup());
+  const [first, ...others] = data.matters;
+  const entry = first?.prefill.timeEntries.at(0) ?? panic("Missing entry");
+  served = {
+    ...data,
+    matters: [
+      {
+        ...(first ?? panic("Missing matter")),
+        prefill: {
+          ...(first ?? panic("Missing matter")).prefill,
+          timeEntries: [entry, { ...entry, id: ADDED_ENTRY_ID }],
+        },
+      },
+      ...others,
+    ],
+  };
+  await mount(client);
+  await waitFor(() => expect(includeBoxes()).toHaveLength(3));
+  expect(includeBoxes()).toEqual(["true", "true", "true"]);
 });

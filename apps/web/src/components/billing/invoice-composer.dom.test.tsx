@@ -13,7 +13,7 @@ import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/invoices/new" });
 
-const { act } = await import("react");
+const { act, useSyncExternalStore } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
@@ -29,6 +29,8 @@ const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
+const { formatCurrencyAmount } =
+  await import("@/components/billing/format-currency");
 const { toSafeId } = await import("@/lib/safe-id");
 const { ownerGrant } =
   await import("@/lib/organization/permissions/permission-grant.test-fixtures");
@@ -732,4 +734,141 @@ test("a retried issue stays issued when the invoice cannot be read afterwards", 
     screen.queryByRole("button", { name: messages.common.refresh }),
   ).toBeNull();
   expect(issueRequests()).toHaveLength(2);
+});
+
+const ADDED_ENTRY_ID = toSafeId<"timeEntry">(
+  "00000000-0000-4000-8000-000000000031",
+);
+const ADDED_EXPENSE_ID = toSafeId<"expense">(
+  "00000000-0000-4000-8000-000000000032",
+);
+
+/** Mounts the composer on a prefill a later refresh can replace. */
+const mountRefreshable = async (initial: InvoicePrefill) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  clients.push(client);
+  let served = initial;
+  const readers = new Set<() => void>();
+  const subscribe = (reader: () => void) => {
+    readers.add(reader);
+    return () => readers.delete(reader);
+  };
+  const Refreshable = () => {
+    const current = useSyncExternalStore(subscribe, () => served);
+    return (
+      <InvoiceComposer
+        grant={GRANT}
+        pendingApprovalCount={0}
+        prefill={current}
+        workspaceId={WORKSPACE_ID}
+      />
+    );
+  };
+  const router = createRouter({
+    routeTree: createRootRoute({ component: Refreshable }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: false,
+  });
+  await router.load();
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider user={MEMBER}>
+            <RouterProvider router={router} />
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findAllByRole("checkbox", {
+    name: messages.billing.invoiceComposer.include,
+  });
+  return async (next: InvoicePrefill) => {
+    await act(async () => {
+      served = next;
+      for (const read of readers) {
+        read();
+      }
+    });
+  };
+};
+
+const includeBoxes = () =>
+  screen
+    .getAllByRole("checkbox", {
+      name: messages.billing.invoiceComposer.include,
+    })
+    .map((box) => box.getAttribute("aria-checked"));
+
+const opened = (): InvoicePrefill => prefill([]);
+const openedEntry = () =>
+  opened().timeEntries.at(0) ?? panic("Missing opened entry");
+const addedExpense = (currency: string) => ({
+  id: ADDED_EXPENSE_ID,
+  dateIncurred: "2026-10-29",
+  amount: cents(5000),
+  markup: 0,
+  currency,
+  category: "other" as const,
+  description: "Court fee",
+  invoiceDescription: null,
+});
+
+test("work a refresh adds is listed and billed only once ticked", async () => {
+  const refresh = await mountRefreshable(opened());
+  expect(includeBoxes()).toEqual(["true"]);
+  await refresh({
+    ...opened(),
+    timeEntries: [openedEntry(), { ...openedEntry(), id: ADDED_ENTRY_ID }],
+    expenses: [addedExpense("EUR")],
+  });
+  expect(includeBoxes()).toEqual(["true", "false", "false"]);
+  const added = screen
+    .getAllByRole("checkbox", {
+      name: messages.billing.invoiceComposer.include,
+    })
+    .slice(1);
+  for (const box of added) {
+    await act(async () => {
+      fireEvent.click(box);
+    });
+  }
+  expect(includeBoxes()).toEqual(["true", "true", "true"]);
+});
+
+test("an entry the person re-included follows its time changed elsewhere", async () => {
+  const refresh = await mountRefreshable(opened());
+  const toggle = async () => {
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: messages.billing.invoiceComposer.include,
+        }),
+      );
+    });
+  };
+  await toggle();
+  await toggle();
+  await refresh({
+    ...opened(),
+    timeEntries: [{ ...openedEntry(), billedMinutes: 120 }],
+  });
+  // Two hours at the entry's rate, not the hour it had when ticked.
+  expect(
+    screen.getAllByText(formatCurrencyAmount(40_000, "EUR")).length,
+  ).toBeGreaterThan(0);
+});
+
+test("the composer keeps its currency while work in it is offered", async () => {
+  const refresh = await mountRefreshable(opened());
+  await refresh({
+    ...opened(),
+    currency: "CZK",
+    expenses: [addedExpense("CZK")],
+  });
+  expect(includeBoxes()).toEqual(["true"]);
+  expect(screen.getByText(/another currency than EUR/u)).toBeDefined();
 });
