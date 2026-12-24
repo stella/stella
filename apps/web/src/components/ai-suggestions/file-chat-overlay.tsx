@@ -142,6 +142,7 @@ import {
 } from "@/components/chat/chat-edit-mode-menu";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
+import { useChatSendGate } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import {
   isApprovalPart,
@@ -1158,6 +1159,24 @@ const useFileChatDocxLifecycle = ({
   return { lastSentDocxEditSnapshotRef };
 };
 
+type DocumentSendBlockOptions = {
+  draftPersistence: CreateDocumentDraftPersistence;
+  editorReady: boolean;
+  hasDocxEditSurface: boolean;
+};
+
+/** Why the open document holds a send back; nothing once it does not. */
+const documentSendBlock = ({
+  draftPersistence,
+  editorReady,
+  hasDocxEditSurface,
+}: DocumentSendBlockOptions) => {
+  if (draftPersistence.status === "saving") {
+    return "draft-saving";
+  }
+  return hasDocxEditSurface && !editorReady ? "editor-loading" : undefined;
+};
+
 type OverlayComposerOptions = Omit<
   Parameters<typeof useChatComposerModels>[0],
   "runOn" | "opensNewChats"
@@ -1184,7 +1203,7 @@ const useOverlayComposerModels = ({
   });
   const composerModels = composer.models;
   const readerTargetPending =
-    runOn === "choice" && composerModels.state === "loading";
+    runOn === "choice" && composerModels.state.type === "loading";
   return { composer, composerModels, readerTargetPending };
 };
 
@@ -1508,11 +1527,12 @@ const FileChatOverlayInner = ({
     useOverlayComposerModels({
       activeOrganizationId,
       threadRef,
-      stored: data,
+      stored: { type: "items", items: data },
       queryKey: threadQueryOptions.queryKey,
       activeLegal,
       hasDocxEditSurface,
     });
+  const sendGate = useChatSendGate(composer);
   const chat = useChatThreadRuntime({
     activeOrganizationId,
     context: { ...chatThreadContext, getRunTarget: composer.getRunTarget },
@@ -1594,10 +1614,12 @@ const FileChatOverlayInner = ({
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
+    sendGate,
     threadRef,
     workspaceId,
   });
-  const { ensureAIAvailable, openIfAIUnavailable } = useAIKeyGate();
+  const { openIfAIUnavailable } = useAIKeyGate();
+  const sendAvailability = sendGate.availability;
   const [panelOpen, setPanelOpen] = useState(false);
   const isDraftChatFrozen = (): boolean =>
     activeDraft !== undefined &&
@@ -1606,7 +1628,6 @@ const FileChatOverlayInner = ({
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
       draftSaving: isDraftChatFrozen(),
-      ensureAIAvailable,
       awaitPendingSelection: composer.awaitPendingSelection,
       continueTurn: continuePausedTurn,
     });
@@ -1624,7 +1645,7 @@ const FileChatOverlayInner = ({
       if (isDraftChatFrozen() || readerTargetPending) {
         return CHAT_SEND_KEPT;
       }
-      if (!(await ensureAIAvailable())) {
+      if (!(await sendGate.ensureAvailable())) {
         return CHAT_SEND_KEPT;
       }
       // Don't let a model just chosen from the (+) Models submenu race the
@@ -1677,15 +1698,25 @@ const FileChatOverlayInner = ({
       });
     },
   );
+  const sendDisabledReason = documentSendBlock({
+    draftPersistence,
+    editorReady,
+    hasDocxEditSurface,
+  });
   useQueuedChatSend({
-    ensureAIAvailable,
+    isPageReady: !readerTargetPending && sendDisabledReason === undefined,
+    onSubmitError: capturePromptSubmitError,
+    sendGate,
     submit: handlePromptSubmit,
     threadRef,
   });
 
   useExternalSyncEffect(() => {
-    openIfAIUnavailable();
-  }, [openIfAIUnavailable]);
+    // Only a turn that needs a cloud model is told to connect one.
+    if (sendAvailability === "unavailable") {
+      openIfAIUnavailable();
+    }
+  }, [openIfAIUnavailable, sendAvailability]);
 
   const {
     placeholder: filePlaceholder,
@@ -2346,7 +2377,7 @@ const FileChatOverlayInner = ({
     if (isDraftChatFrozen() || readerTargetPending) {
       return CHAT_SEND_KEPT;
     }
-    if (!(await ensureAIAvailable())) {
+    if (!(await sendGate.ensureAvailable())) {
       return CHAT_SEND_KEPT;
     }
     if (Result.isError(await composer.awaitPendingSelection())) {
@@ -2665,12 +2696,6 @@ const FileChatOverlayInner = ({
     stickToBottomRef.current = true;
     el.scrollTop = el.scrollHeight;
   }, [lastMessageId, panelOpen]);
-  let sendDisabledReason: "draft-saving" | "editor-loading" | undefined;
-  if (draftPersistence.status === "saving") {
-    sendDisabledReason = "draft-saving";
-  } else if ((activeFile || activeDraft) && docxEditorRef && !editorReady) {
-    sendDisabledReason = "editor-loading";
-  }
   // While pinned to the bottom, follow every content growth — streaming tokens
   // during "preparation" steps, the reasoning block expanding, and the async
   // follow-up chips arriving after the answer — so the view tracks the content
@@ -2831,7 +2856,7 @@ const FileChatOverlayInner = ({
                   editorController.setContent(composerStoredMarkdown(prompt));
                   detached(
                     editorController.submit(async (draft) => {
-                      if (!(await ensureAIAvailable())) {
+                      if (!(await sendGate.ensureAvailable())) {
                         return CHAT_SEND_KEPT;
                       }
                       // Same model-race guard as the composer send path.
@@ -2949,6 +2974,7 @@ const FileChatOverlayInner = ({
           }}
           stopping={stopPending}
           onSubmit={handleComposerSubmit}
+          sendGate={sendGate}
           pendingCount={0}
           presets={presets}
           queueWhileGenerating

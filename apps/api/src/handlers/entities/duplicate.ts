@@ -49,8 +49,12 @@ import {
 import {
   flushEntitySearchRepairs,
   flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-flush";
-import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import {
+  enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-queue";
 
 const duplicateEntityBodySchema = v.object({
   entityId: resourceIdSchema("entity"),
@@ -95,6 +99,7 @@ export type DuplicateEntityDependencies = CopyEntitiesDependencies & {
   enqueueDocumentProcessingRun: typeof enqueueDocumentProcessingRun;
   fileUsageDb?: Parameters<typeof copyFileObjects>[0]["fileUsageDb"];
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
+  flushWorkspaceSearchRepairs: typeof flushWorkspaceSearchRepairs;
   lockCopyPublicationIntentsInTransaction: typeof lockCopyPublicationIntentsInTransaction;
   retirePublishedCopyIntentsInTransaction: typeof retirePublishedCopyIntentsInTransaction;
 };
@@ -102,7 +107,9 @@ export type DuplicateEntityDependencies = CopyEntitiesDependencies & {
 const defaultDuplicateEntityDependencies = {
   enqueueDocumentProcessingRun,
   enqueueEntitySearchRepairs,
+  enqueueWorkspaceSearchRepairs,
   flushEntitySearchRepairs,
+  flushWorkspaceSearchRepairs,
   lockCopyPublicationIntentsInTransaction,
   requestNativeExtractionRuns,
   retirePublishedCopyIntentsInTransaction,
@@ -110,6 +117,9 @@ const defaultDuplicateEntityDependencies = {
 
 const DUPLICATE_CAPTURE_CONTEXT = {
   searchRepair: handlerErrorContext("duplicateEntityHandler.rejection"),
+  matterSearchRepair: handlerErrorContext(
+    "duplicateEntityHandler.flushMatterSearch",
+  ),
   documentProcessing: handlerErrorContext(
     "duplicateEntityHandler.handoffCommittedDocumentProcessingRuns",
   ),
@@ -359,6 +369,11 @@ const duplicateEntityHandler = async function* ({
       ],
     ],
     context: DUPLICATE_CAPTURE_CONTEXT.searchRepair,
+  });
+  flushSearchRepairsAfterCommit({
+    flush: dependencies.flushWorkspaceSearchRepairs,
+    ids: txResult.markedWorkspaceIds,
+    context: DUPLICATE_CAPTURE_CONTEXT.matterSearchRepair,
   });
 
   handoffDocumentProcessingRunsAfterCommit({

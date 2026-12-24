@@ -746,12 +746,9 @@ describe("outbound transport ownership", () => {
   });
 
   test("MCP outbound owners require existing transport sources and total census coverage", () => {
-    const sources = new Map(
-      [
-        ...readOutboundProductionSources(
-          path.resolve(import.meta.dirname, ".."),
-        ),
-      ].filter(([file]) => file.startsWith("packages/mcp-apps/src/")),
+    const sources = readOutboundProductionSources(
+      path.resolve(import.meta.dirname, ".."),
+      ["packages/mcp-apps/src"],
     );
     const census = OUTBOUND_TRANSPORT_CENSUS.filter(({ path: file }) =>
       file.startsWith("packages/mcp-apps/src/"),
@@ -1333,6 +1330,7 @@ describe("registry package subpaths", () => {
     }
     const sources = readOutboundProductionSources(
       path.resolve(import.meta.dir, ".."),
+      ["apps/web/src/components/templates", "apps/api/src/lib/docx"],
     );
     const read = (file: string) =>
       outboundTransportReferences({

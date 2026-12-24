@@ -82,6 +82,7 @@ export { default as constraints_reader_answer_constraints } from "./online-migra
 export { default as constraints_redaction_tombstone_constraints } from "./online-migration-entries/constraints-redaction-tombstone-constraints";
 export { default as constraints_sanctions_monitoring_constraints } from "./online-migration-entries/constraints-sanctions-monitoring-constraints";
 export { default as constraints_search_history_country_constraints } from "./online-migration-entries/constraints-search-history-country-constraints";
+export { default as constraints_search_repair_kind_constraints } from "./online-migration-entries/constraints-search-repair-kind-constraints";
 export { default as constraints_seller_profile_invoice_layout_constraints } from "./online-migration-entries/constraints-seller-profile-invoice-layout-constraints";
 export { default as constraints_seller_profile_logo_constraints } from "./online-migration-entries/constraints-seller-profile-logo-constraints";
 export { default as constraints_session_sign_in_location_constraint } from "./online-migration-entries/constraints-session-sign-in-location-constraint";
@@ -374,6 +375,7 @@ export { default as repairs_redaction_tombstone_constraint_validation } from "./
 export { default as repairs_sanctions_monitoring_constraint_validations } from "./online-migration-entries/repairs-sanctions-monitoring-constraint-validations";
 export { default as repairs_search_history_country_constraint_validation } from "./online-migration-entries/repairs-search-history-country-constraint-validation";
 export { default as repairs_search_history_country_repair } from "./online-migration-entries/repairs-search-history-country-repair";
+export { default as repairs_search_repair_kind_constraint_validations } from "./online-migration-entries/repairs-search-repair-kind-constraint-validations";
 export { default as repairs_seller_profile_invoice_layout_constraint_validation } from "./online-migration-entries/repairs-seller-profile-invoice-layout-constraint-validation";
 export { default as repairs_seller_profile_logo_constraint_validation } from "./online-migration-entries/repairs-seller-profile-logo-constraint-validation";
 export { default as repairs_session_sign_in_location_constraint_validation } from "./online-migration-entries/repairs-session-sign-in-location-constraint-validation";

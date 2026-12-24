@@ -876,7 +876,7 @@ export const DECLARED_SCHEDULER_JOBS = [
   },
   {
     description:
-      "Drain the entity, contact, and matter search projection repair queue",
+      "Drain the entity, contact, matter, and chat search projection repair queue",
     id: "search.repairProjections.oneMinute",
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 1000 },
