@@ -526,11 +526,13 @@ const prepareDesktopClose = async (
           versions: await rootDb
             .select({ id: entityVersions.id })
             .from(entityVersions)
-            .where(eq(entityVersions.entityId, document.entityId)),
+            .where(eq(entityVersions.entityId, document.entityId))
+            .orderBy(entityVersions.versionNumber),
           audits: await rootDb
             .select()
             .from(auditLogs)
-            .where(eq(auditLogs.workspaceId, f.workspaceId)),
+            .where(eq(auditLogs.workspaceId, f.workspaceId))
+            .orderBy(auditLogs.id),
           native: await rootDb
             .select()
             .from(documentProcessingRuns)
