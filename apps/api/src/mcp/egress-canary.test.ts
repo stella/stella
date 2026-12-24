@@ -372,6 +372,14 @@ const expectNoSeedLeak = (
   }
 };
 
+/** An error answer, or one without the seeded cell, holds no seed either. */
+const expectReturnedCell = (result: CallToolResult, fieldId: string): void => {
+  expect(result.isError).not.toBe(true);
+  expect(JSON.parse(parseResultText(result))).toMatchObject({
+    version: { fields: [{ id: fieldId }] },
+  });
+};
+
 /**
  * The precise, surgical replacement for a path-walker: every declared field
  * must have actually reached an `anonymizeTextFields` call, proving the
@@ -1351,6 +1359,7 @@ describe("MCP anonymization canary corpus", () => {
         });
         const result = await finalize(context, response);
 
+        expectReturnedCell(result, "field_1");
         expectNoSeedLeak(result, seeds);
       },
     );
