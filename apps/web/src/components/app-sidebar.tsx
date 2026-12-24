@@ -1517,7 +1517,9 @@ export const MatterItem = ({
                 <MatterIcon className="size-4 shrink-0" matter={ws} />
               </MatterColorContextPicker>
             )}
-            <span className="relative flex min-w-0 flex-col">
+            {/* In the rail the faded name lies over the icon and must not take
+                its clicks. */}
+            <span className="relative flex min-w-0 flex-col group-data-[collapsible=icon]:pointer-events-none">
               <IdentityText className="whitespace-pre">{ws.name}</IdentityText>
               <span className="flex min-w-0 items-center gap-1.5">
                 <Tooltip

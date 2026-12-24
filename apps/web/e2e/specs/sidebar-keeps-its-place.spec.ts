@@ -155,15 +155,18 @@ for (const direction of ["ltr", "rtl"] as const) {
 type SidebarPlaces = {
   /** What holds the sidebar. */
   root: string;
-  /** The toggle's glyph, then every row, top to bottom. */
+  /**
+   * The toggle's glyph, the main entries, the separator, the foot. The recent
+   * matters are left out: the server does not know them yet.
+   */
   places: readonly string[];
 };
 
 const REAL_SIDEBAR = {
-  root: '[data-slot="sidebar-inner"]',
+  root: '[data-slot="sidebar-container"]',
   places: [
     '[data-slot="sidebar-header"] [data-sidebar="trigger"] svg',
-    '[data-slot="sidebar-group"]:first-child [data-sidebar="menu-item"]',
+    '[data-slot="sidebar-content"] > [data-slot="sidebar-group"]:first-child [data-sidebar="menu-item"]',
     '[data-slot="sidebar-separator"]',
     '[data-slot="sidebar-footer"] [data-sidebar="menu-item"]',
   ],
