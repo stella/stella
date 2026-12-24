@@ -98,7 +98,7 @@ test("text copied in another program is found again and copied back, also after 
 
   await test.step("history survives a crash, and its files do not give the texts away", async () => {
     await app.kill();
-    const files = app.storedFiles();
+    const files = await app.storedFiles();
     const names = files.map(({ file }) => path.basename(file));
     expect(names).toContain("clipboard-history.json.head.enc");
     expect(holding(files, CLAUSE)).toEqual([]);

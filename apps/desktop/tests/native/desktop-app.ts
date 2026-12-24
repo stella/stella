@@ -258,10 +258,19 @@ class DesktopApp {
 
   /**
    * Every file the app and its web view keep for this person. The app must
-   * have ended: while it runs, some are locked.
+   * have ended: while it runs, some are locked, and Windows lets go of them
+   * a moment after the last process is gone.
    */
-  storedFiles(): readonly StoredFile[] {
+  async storedFiles(): Promise<readonly StoredFile[]> {
     expect(this.#running, "the app has ended").toBeUndefined();
+    let files: readonly StoredFile[] = [];
+    await expect(() => {
+      files = this.#readStoredFiles();
+    }).toPass({ timeout: 30_000 });
+    return files;
+  }
+
+  #readStoredFiles(): readonly StoredFile[] {
     return [this.#folder("APPDATA"), this.#folder("LOCALAPPDATA")]
       .filter((folder) => existsSync(folder))
       .flatMap((folder) =>
