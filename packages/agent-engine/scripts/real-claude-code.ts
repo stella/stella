@@ -98,9 +98,11 @@ export const isolatedClaudeCode = (): IsolatedClaudeCode => {
         env: environment,
       });
       return listed.exitCode === 0
-        ? [...listed.stdout.toString().matchAll(/^\s*(\S+):/gmu)].map(
-            ([, name]) => name ?? "",
-          )
+        ? listed.stdout
+            .toString()
+            .split("\n")
+            .filter((line) => line.includes(":"))
+            .map((line) => line.slice(0, line.indexOf(":")).trim())
         : panic(`The isolation does not start: ${listed.stderr.toString()}`);
     },
     exitCode: () =>
