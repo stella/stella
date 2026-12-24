@@ -493,6 +493,7 @@ const EnableTwoFactorDialog = ({
         {step === "confirm" && requiresPassword === true && (
           <div className="flex flex-col gap-2 px-6 pb-2">
             <SecretInput
+              aria-label={t("auth.password")}
               autoComplete="current-password"
               autoFocus
               onChange={(e) => setPassword(e.target.value)}
@@ -807,6 +808,7 @@ const DisableTwoFactorDialog = ({
         {step === "confirm" && requiresPassword === true && (
           <div className="flex flex-col gap-2 px-6 pb-2">
             <SecretInput
+              aria-label={t("auth.password")}
               autoComplete="current-password"
               autoFocus
               onChange={(e) => setPassword(e.target.value)}
@@ -1031,6 +1033,7 @@ const RegenerateBackupCodesDialog = ({
         {step === "confirm" && requiresPassword === true && (
           <div className="flex flex-col gap-2 px-6 pb-2">
             <SecretInput
+              aria-label={t("auth.password")}
               autoComplete="current-password"
               autoFocus
               onChange={(e) => setPassword(e.target.value)}

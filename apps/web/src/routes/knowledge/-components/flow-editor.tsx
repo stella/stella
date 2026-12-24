@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { SetStateAction } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1277,6 +1277,7 @@ const FileUploadConfig = ({
   onChange: (next: TriggerDraft["fileUpload"]) => void;
 }) => {
   const t = useTranslations();
+  const fieldsId = useId();
 
   const toggleWorkspace = (id: string, checked: boolean) => {
     if (fileUpload.workspaceScope.type !== "selected") {
@@ -1337,8 +1338,14 @@ const FileUploadConfig = ({
 
   return (
     <div className="grid gap-3 rounded-lg border p-3">
-      <div className="grid gap-1.5">
-        <Label>{t("common.matters")}</Label>
+      <div
+        aria-labelledby={`${fieldsId}-matters`}
+        className="grid gap-1.5"
+        role="group"
+      >
+        <Label id={`${fieldsId}-matters`} render={<span />}>
+          {t("common.matters")}
+        </Label>
         <Label className="flex">
           <Checkbox
             checked={fileUpload.workspaceScope.type === "all"}
@@ -1368,8 +1375,14 @@ const FileUploadConfig = ({
         )}
       </div>
 
-      <div className="grid gap-1.5">
-        <Label>{t("flows.fileUpload.extensions")}</Label>
+      <div
+        aria-labelledby={`${fieldsId}-extensions`}
+        className="grid gap-1.5"
+        role="group"
+      >
+        <Label id={`${fieldsId}-extensions`} render={<span />}>
+          {t("flows.fileUpload.extensions")}
+        </Label>
         <Label className="flex">
           <Checkbox
             checked={fileUpload.extensionScope.type === "any"}

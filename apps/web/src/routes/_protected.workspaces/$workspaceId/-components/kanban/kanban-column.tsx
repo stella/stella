@@ -580,9 +580,11 @@ export const KanbanColumnTitle = ({
   onCancel,
   onStartEditing,
 }: ColumnTitleProps) => {
+  const t = useTranslations();
   if (editing) {
     return (
       <InlineEdit
+        inputAriaLabel={t("common.name")}
         className="flex-1"
         onCancel={onCancel}
         onChange={onChange}

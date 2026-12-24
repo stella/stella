@@ -208,6 +208,7 @@ export const FormulaEditor = ({
   return (
     <>
       <Input
+        aria-label={t("templates.fieldFormulaExpression")}
         autoFocus={autoFocus}
         className="h-8 font-mono text-xs"
         dir="ltr"

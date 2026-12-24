@@ -195,6 +195,7 @@ const OptionsTagInput = ({
         </span>
       ))}
       <Input
+        aria-label={t("templates.fieldOptions")}
         className="min-w-24 flex-1"
         dir={contentDir(draft)}
         onChange={(e) => setDraft(e.target.value)}

@@ -197,15 +197,53 @@ const useBillingDraftsQueries = ({
   return { config, files, editor };
 };
 
+type DraftClient = {
+  id: NonNullable<BillingConfigurationUpdate["clientId"]>;
+  displayName: string;
+};
+
+type DraftOwnerChoiceProps = {
+  client: DraftClient | null;
+  onChange: (client: DraftClient | null) => void;
+};
+
+/** The firm's own drafts, or those of one client. */
+const DraftOwnerChoice = ({ client, onChange }: DraftOwnerChoiceProps) => {
+  const t = useTranslations();
+  return (
+    <div className="flex items-center gap-2">
+      <Button
+        aria-pressed={client === null}
+        type="button"
+        variant={client === null ? "secondary" : "outline"}
+        onClick={() => onChange(null)}
+      >
+        {t("settings.organization.billingDrafts.firm")}
+      </Button>
+      <ContactPicker
+        aria-label={t("workspaces.parties.searchContacts")}
+        onSelect={(contact) =>
+          onChange({
+            id: toSafeId<"contact">(contact.id),
+            displayName: contact.displayName,
+          })
+        }
+      />
+      {client && (
+        <span className="text-sm">
+          <BidiText>{client.displayName}</BidiText>
+        </span>
+      )}
+    </div>
+  );
+};
+
 export const BillingDraftsCard = () => {
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
-  const [client, setClient] = useState<{
-    id: NonNullable<BillingConfigurationUpdate["clientId"]>;
-    displayName: string;
-  } | null>(null);
+  const [client, setClient] = useState<DraftClient | null>(null);
   const [savedSkillId, setSavedSkillId] = useState<
     KnowledgeFile["skillId"] | null
   >(null);
@@ -350,29 +388,7 @@ export const BillingDraftsCard = () => {
           {t("settings.organization.billingDrafts.title")}
         </FieldLabel>
       </Field>
-      <div className="flex items-center gap-2">
-        <Button
-          aria-pressed={client === null}
-          type="button"
-          variant={client === null ? "secondary" : "outline"}
-          onClick={() => setClient(null)}
-        >
-          {t("settings.organization.billingDrafts.firm")}
-        </Button>
-        <ContactPicker
-          onSelect={(contact) =>
-            setClient({
-              id: toSafeId<"contact">(contact.id),
-              displayName: contact.displayName,
-            })
-          }
-        />
-        {client && (
-          <span className="text-sm">
-            <BidiText>{client.displayName}</BidiText>
-          </span>
-        )}
-      </div>
+      <DraftOwnerChoice client={client} onChange={setClient} />
       {client && (
         <Field layout="inline">
           <Switch
@@ -431,6 +447,7 @@ export const BillingDraftsCard = () => {
         ),
       )}
       <SearchField
+        aria-label={t("common.search")}
         ref={searchFieldRef}
         value={search}
         onValueChange={(value) => {

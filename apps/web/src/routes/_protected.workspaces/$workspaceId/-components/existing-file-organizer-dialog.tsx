@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
@@ -1062,6 +1062,7 @@ const UserInstructionsSection = ({
   value,
 }: UserInstructionsSectionProps) => {
   const t = useTranslations();
+  const titleId = useId();
   const trimmed = value.trim();
   const summary =
     trimmed.length > 0
@@ -1086,7 +1087,7 @@ const UserInstructionsSection = ({
                 icon={ChevronRightIcon}
               />
             )}
-            <span className="shrink-0 font-medium">
+            <span className="shrink-0 font-medium" id={titleId}>
               {t("workspaces.importOrganizer.instructionsTitle")}
             </span>
             {!expanded && (
@@ -1113,6 +1114,7 @@ const UserInstructionsSection = ({
       {expanded && (
         <div className="border-t p-2">
           <Textarea
+            aria-labelledby={titleId}
             className="min-h-16"
             disabled={disabled}
             maxLength={USER_INSTRUCTIONS_MAX}
@@ -1602,6 +1604,7 @@ const InlineNameInput = ({
   placeholder,
   value,
 }: InlineNameInputProps) => {
+  const t = useTranslations();
   const [draft, setDraft] = useState(value);
 
   // Sync the external value into the local draft. Adjust state during render
@@ -1615,6 +1618,7 @@ const InlineNameInput = ({
 
   return (
     <Input
+      aria-label={t("common.name")}
       className="hover:border-input/40 focus-within:bg-background focus-within:border-input border-transparent bg-transparent shadow-none"
       disabled={disabled}
       onBlur={() => {
@@ -1693,6 +1697,7 @@ const DeleteFoldersSection = ({
               key={folder.entityId}
             >
               <Checkbox
+                aria-label={folder.folderPath}
                 checked={folder.selected}
                 className="mt-0.5"
                 disabled={disabled}
