@@ -295,7 +295,7 @@ import type {
   LoadedExternalMcpConnector,
   LoadedExternalMcpTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
-import { readableOpenLibraryEdition } from "@/api/handlers/chat/tools/library-tools";
+import { readableOpenLibraryEdition } from "@/api/handlers/chat/tools/library-tool-availability";
 import {
   PAST_CHAT_SCOPE_TYPE,
   resolvePastChatScope,
@@ -391,6 +391,7 @@ import {
   storedChatRunTarget,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
+import { headOf } from "@/api/lib/chat/text-head";
 import {
   refuseComputerWhileCoworking,
   sharedScopeRefusalOf,
@@ -4223,6 +4224,8 @@ export const createSendMessage = (
                 threadWorkspaceId: workspaceId,
                 userId: user.id,
               });
+            // loss-ok: the chat keeps its opening words as its title, and the
+            // member can rename it
             detached(
               async () => run.followUpAfterSettlement(title),
               "send-message.generate-thread-title",
@@ -5204,7 +5207,7 @@ const readActiveFileFallbackForModel = async ({
       }
       const fallback: ActiveFileFallbackForModel = {
         type: "extracted-text",
-        content: extracted.value.slice(0, LIMITS.chatContextFileMaxChars),
+        content: headOf(extracted.value, LIMITS.chatContextFileMaxChars),
         fileName: source.fileName,
         sourceVersion,
         truncated: extracted.value.length > LIMITS.chatContextFileMaxChars,

@@ -29,7 +29,9 @@ export const MCP_CHAT_TOOL_POLICY_KINDS = {
   "add_matter_member": "mutation",
   "remove_matter_member": "mutation",
   "update_organization_settings": "mutation",
-  "search_memory": "internal"
+  "search_memory": "internal",
+  "search_library": "internal",
+  "read_library_section": "internal"
 } as const;
 
 export const MCP_CHAT_TOOL_GRANT_POLICIES = {

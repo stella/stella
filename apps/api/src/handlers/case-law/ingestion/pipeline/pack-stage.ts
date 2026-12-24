@@ -130,6 +130,9 @@ export const openPackStage = <Staged = StagedCorpusWrite>({
     checkPending = true;
     setImmediate(() => {
       checkPending = false;
+      // loss-ok: the decisions waiting here have no row yet, and the source
+      // position moves only after they are stored, so the next cycle reads them
+      // again
       detached(flushParked, "pack-stage.flush");
     });
   };

@@ -10,6 +10,7 @@ import { MyWeekHeaderFrame } from "@/routes/-my-week.pending";
 
 type MyWeekHeaderProps = {
   date: string;
+  timezoneId: string;
   totals: WeekTotals | undefined;
   onSelectDate: (date: string) => void;
   onToday: () => void;
@@ -19,6 +20,7 @@ type MyWeekHeaderProps = {
 
 export const MyWeekHeader = ({
   date,
+  timezoneId,
   totals,
   onSelectDate,
   onToday,
@@ -42,6 +44,7 @@ export const MyWeekHeader = ({
       navigator={
         <WeekNavigator
           date={date}
+          timezoneId={timezoneId}
           onSelectDate={onSelectDate}
           onToday={onToday}
         />

@@ -1338,6 +1338,7 @@ const DetailsStep = ({
                 {t("billing.invoices.invoiceDate")}
               </span>
               <DatePickerPopover
+                day="organization"
                 onChange={(value) =>
                   onInvoiceDate(value ?? prefill.invoiceDate)
                 }

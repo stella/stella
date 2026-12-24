@@ -10,7 +10,7 @@ import {
   areWebResearchToolsRegistered,
   resolveRegisteredDocxEditMode,
 } from "@/api/handlers/chat/tools/chat-tools";
-import { libraryToolsOffered } from "@/api/handlers/chat/tools/library-tools";
+import { libraryToolsOffered } from "@/api/handlers/chat/tools/library-tool-availability";
 import type { ChatSkillToolContext } from "@/api/handlers/chat/tools/skill-tool-availability";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/spawn-subagents-tool";
 import {

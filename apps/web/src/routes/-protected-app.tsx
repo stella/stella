@@ -57,6 +57,7 @@ import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
+import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
@@ -97,6 +98,7 @@ import {
   workspaceOptions,
   workspacesNavigationOptions,
 } from "@/lib/workspaces/queries";
+import { useForgetEndedMatters } from "@/lib/workspaces/use-matter-access";
 import { shouldForceSidebarCollapsed } from "@/routes/-inspector-pane-width";
 import { ChatMenuContent } from "@/routes/-protected-app/-components/chat-menu-content";
 import { ExactDuplicateUploadDialog } from "@/routes/-protected-app/-components/exact-duplicate-upload-dialog";
@@ -248,6 +250,14 @@ const ProtectedAppFrameInner = ({
   const routeMatterChromeStyle = matterChromeStyle(activeMatterColor);
   // Restore the authenticated tab scope before any previous scope can paint.
   const reserveRestoredPane = useInspectorTabPersistence({
+    organizationId: inspectorBroadcastOrganizationId,
+    userId: inspectorBroadcastUserId,
+  });
+  useForgetEndedMatters({
+    organizationId: inspectorBroadcastOrganizationId,
+    userId: inspectorBroadcastUserId,
+  });
+  useCloseEndedMatterTabs({
     organizationId: inspectorBroadcastOrganizationId,
     userId: inspectorBroadcastUserId,
   });
@@ -505,7 +515,7 @@ function ProtectedContent() {
         {isMobile && (
           <>
             <SidebarTrigger className="-ms-1" />
-            {inboxPreviewEnabled && <NotificationBell />}
+            {inboxPreviewEnabled && <NotificationBell placement="toolbar" />}
             <Separator className="h-4" orientation="vertical" />
           </>
         )}

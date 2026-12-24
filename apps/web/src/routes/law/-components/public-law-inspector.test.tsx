@@ -149,6 +149,10 @@ describe("inspector tab persistence ownership", () => {
       "routes/-protected-app.tsx",
       "routes/law/-components/public-law-inspector.tsx",
     ]);
+    expect(filesMatching(/\buseCloseEndedMatterTabs\(/u)).toEqual([
+      "routes/-protected-app.tsx",
+      "routes/law/-components/public-law-inspector.tsx",
+    ]);
     // Calls, not the definition: the hook is the only place that starts it.
     expect(filesMatching(/\binitializeInspectorTabBroadcast\(/u)).toEqual([
       "components/inspector/use-inspector-tab-persistence.ts",

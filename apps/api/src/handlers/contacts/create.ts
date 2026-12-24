@@ -16,7 +16,6 @@ import {
   dateOfBirthToColumns,
   validatePersonDetails,
 } from "@/api/handlers/contacts/person-details";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -24,7 +23,6 @@ import { contactTaxIdentifiers } from "@/api/lib/billing/invoice-prefill.logic";
 import { contactMoneyResponse } from "@/api/lib/billing/response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import {
@@ -37,7 +35,10 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { flushContactSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushContactSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { lockOrgUserIdsForAssignment } from "@/api/lib/validated-org-user-id";
 
@@ -278,18 +279,12 @@ export const createContactHandler = async function* ({
 
   const created = outcome.row ?? panic("Contact insert returned no row");
 
-  afterCommit(() => {
-    detached(
-      async () =>
-        flushContactSearchRepairs([created.id]).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "createContactHandler.flushContactSearchRepairs",
-            ),
-          ),
-        ),
-      "contacts-create.flush-contact-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushContactSearchRepairs,
+    ids: [created.id],
+    context: handlerErrorContext(
+      "createContactHandler.flushContactSearchRepairs",
+    ),
   });
 
   announceContactSetChanged(organizationId);

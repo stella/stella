@@ -15,10 +15,10 @@ import {
   MEDIUM_DATE,
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
-import { todayIn } from "@/components/billing/work-week.logic";
 import { useFormatter } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { useDayReading } from "@/lib/organization/day-reading";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
@@ -57,7 +57,9 @@ export const useTimeEntryDates = ({
   // `usePermissions` fails closed while the role is unknown, which here would
   // claim a limit an approver does not have. It also reports the failed read.
   const roleView = queryView(useQuery(roleOptions));
-  const today = todayIn(timezoneId);
+  const day = useDayReading(timezoneId);
+  const recordedInDay = useDayReading(recordedDay?.timezoneId ?? timezoneId);
+  const { today } = day;
   const limits =
     policyView.type !== "items"
       ? UNKNOWN_TIME_ENTRY_DATE_LIMITS
@@ -118,14 +120,15 @@ export const useTimeEntryDates = ({
       ? null
       : timeEntryDateRefusal({
           dateWorked: recordedDay.dateWorked,
-          today: todayIn(recordedDay.timezoneId),
+          today: recordedInDay.today,
           limits,
         });
   const editRefusal =
     storedRefusal === null ? null : explainStored(storedRefusal);
 
   return {
-    today,
+    /** Today in the zone sent: the last day time can be recorded on. */
+    day,
     earliestDate: floor?.earliestDate,
     /** What limits past days; null when nothing known does. */
     limitNote: floor === null ? null : explain(floor.reason),

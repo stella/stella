@@ -4135,6 +4135,62 @@ const processPersistenceSnapshot = ({
   return chunk;
 };
 
+/** The turn's messages as they stand, its answer with `parts`. */
+const answerSnapshot = ({
+  parts,
+  processor,
+  responseMessageId,
+}: Pick<SnapshotProcessorOptions, "processor" | "responseMessageId"> & {
+  parts: UIMessage["parts"];
+}): MessagesSnapshotChunk => ({
+  type: EventType.MESSAGES_SNAPSHOT,
+  messages: processor.getMessages().flatMap((message) => {
+    const partsForMessage =
+      message.id === responseMessageId ? parts : message.parts;
+    switch (message.role) {
+      case "activity":
+        return uiMessagesToWire([message], { includeActivity: true }).map(
+          (wire) => ({
+            ...wire,
+            parts: partsForMessage,
+          }),
+        );
+      case "assistant":
+      case "system":
+      case "user":
+        return [
+          {
+            ...message,
+            role: message.role,
+            content: partsForMessage
+              .flatMap((part) => (part.type === "text" ? [part.content] : []))
+              .join(""),
+            parts: partsForMessage,
+          },
+        ];
+      default:
+        message.role satisfies never;
+        return panic("Unhandled UI message role in a reconciled snapshot");
+    }
+  }),
+});
+
+/**
+ * Whether the answer's next words start a part of their own although a
+ * reader may still write on the text before it. The SDK writes text through a
+ * buffer that a call or a new thought ends, and a result does not.
+ */
+const holdsTextBeforeResult = (parts: UIMessage["parts"]): boolean => {
+  const last = parts.at(-1);
+  return (
+    last !== undefined &&
+    last.type !== "text" &&
+    last.type !== "thinking" &&
+    parts.findLastIndex(({ type }) => type === "text") >
+      parts.findLastIndex(({ type }) => type === "tool-call")
+  );
+};
+
 type ProcessDeltaChunkOptions = SnapshotProcessorOptions & {
   chunk: PublicStreamChunk;
 };
@@ -4147,9 +4203,30 @@ const processPersistenceDelta = ({
 }: ProcessDeltaChunkOptions) => {
   let chunk = sourceChunk;
   const resumeChunks: PublicStreamChunk[] = [];
-  const before = arrayOrEmpty(
-    processor.getMessages().find(({ id }) => id === responseMessageId)?.parts,
-  );
+  const answerParts = () =>
+    arrayOrEmpty(
+      processor.getMessages().find(({ id }) => id === responseMessageId)?.parts,
+    );
+  /** Put `resumed` before the chunk, for this processor and every reader. */
+  const resume = (resumed: PublicStreamChunk) => {
+    processor.processChunk(resumed);
+    resumeChunks.push(resumed);
+  };
+  /** Put the answer at `parts`, for this processor and every reader. */
+  const standAt = (parts: UIMessage["parts"]) => {
+    resume(answerSnapshot({ parts, processor, responseMessageId }));
+    const standing = answerParts();
+    partProvenance.adoptSnapshot(parts, standing);
+    return standing;
+  };
+  let before = answerParts();
+  if (
+    chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
+    chunk.messageId === responseMessageId &&
+    holdsTextBeforeResult(before)
+  ) {
+    before = standAt(before);
+  }
   // Snapshots clear SDK transient routing maps. Rehydrate only a call
   // that is still collecting input, immediately before its next delta;
   // send the same repair to the client so live and persistence agree.
@@ -4166,7 +4243,7 @@ const processPersistenceDelta = ({
       call?.type === "tool-call" &&
       (call.state === "awaiting-input" || call.state === "input-streaming")
     ) {
-      resumeChunks.push({
+      resume({
         type: EventType.TOOL_CALL_START,
         parentMessageId: responseMessageId,
         toolCallId: call.id,
@@ -4174,7 +4251,7 @@ const processPersistenceDelta = ({
         ...(isRecord(call.metadata) ? { metadata: call.metadata } : {}),
       });
       if (call.arguments.length > 0) {
-        resumeChunks.push({
+        resume({
           type: EventType.TOOL_CALL_ARGS,
           toolCallId: call.id,
           delta: call.arguments,
@@ -4182,74 +4259,29 @@ const processPersistenceDelta = ({
       }
     }
   }
-  for (const resume of resumeChunks) {
-    processor.processChunk(resume);
-  }
   processor.processChunk(chunk);
-  const after = arrayOrEmpty(
-    processor.getMessages().find(({ id }) => id === responseMessageId)?.parts,
-  );
+  const after = answerParts();
   const parts = partProvenance.reconcileDelta({ before, after, chunk });
-  partProvenance.observe(before, parts);
-  if (parts !== after) {
-    // Publish the corrected projection atomically instead of a delta whose
-    // SDK accumulation dropped or repeated previously visible content.
+  if (parts === after) {
+    partProvenance.observe(before, after);
+    return { chunk, resumeChunks };
+  }
+  // The SDK wrote the delta over another part. Words are written again, onto
+  // the parts as they stood, so they reach every reader as a delta. A thought
+  // is placed by a step key only its writer holds: its snapshot includes it,
+  // and an empty delta opens the answer again.
+  const writesText = chunk.type === EventType.TEXT_MESSAGE_CONTENT;
+  if (!writesText) {
+    partProvenance.observe(before, parts);
     chunk = {
-      type: EventType.MESSAGES_SNAPSHOT,
-      messages: processor.getMessages().flatMap((message) => {
-        const partsForMessage =
-          message.id === responseMessageId ? parts : message.parts;
-        switch (message.role) {
-          case "activity":
-            return uiMessagesToWire([message], { includeActivity: true }).map(
-              (wire) => ({
-                ...wire,
-                parts: partsForMessage,
-              }),
-            );
-          case "assistant":
-          case "system":
-          case "user":
-            return [
-              {
-                ...message,
-                role: message.role,
-                content: partsForMessage
-                  .flatMap((part) =>
-                    part.type === "text" ? [part.content] : [],
-                  )
-                  .join(""),
-                parts: partsForMessage,
-              },
-            ];
-          default:
-            message.role satisfies never;
-            return panic("Unhandled UI message role in a reconciled snapshot");
-        }
-      }),
-    };
-    processor.processChunk(chunk);
-    partProvenance.adoptSnapshot(
-      parts,
-      processor.getMessages().find(({ id }) => id === responseMessageId)
-        ?.parts ?? panic("Delta reconciliation lost its response"),
-    );
-    const beforeResume = arrayOrEmpty(
-      processor.getMessages().find(({ id }) => id === responseMessageId)?.parts,
-    );
-    processor.processChunk({
       type: EventType.TEXT_MESSAGE_CONTENT,
       messageId: responseMessageId,
       delta: "",
-    });
-    partProvenance.observe(
-      beforeResume,
-      arrayOrEmpty(
-        processor.getMessages().find(({ id }) => id === responseMessageId)
-          ?.parts,
-      ),
-    );
+    };
   }
+  const standing = standAt(writesText ? before : parts);
+  processor.processChunk(chunk);
+  partProvenance.observe(standing, answerParts());
   return { chunk, resumeChunks };
 };
 
@@ -4493,6 +4525,7 @@ const readSourceUntilCut = async function* ({
         // Async generator return waits for its outstanding next. Request
         // cleanup, but let settlement finish while an uncooperative next is
         // still blocked; the race already observes that next's rejection.
+        // loss-ok: the source to close lives in this process and ends with it
         detached(
           async () =>
             Result.tryPromise(async () => await iterator.return?.()).then(

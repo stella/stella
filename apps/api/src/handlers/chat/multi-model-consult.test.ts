@@ -265,6 +265,31 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     ]);
   });
 
+  // One of the two starts puts a two-unit character across the cut.
+  test.each(["", "a"])(
+    "ends the evidence with the message it cut (start %p)",
+    (start) => {
+      const evidence = buildConsultEvidenceSnapshot([
+        {
+          id: "older",
+          role: "user",
+          parts: [{ type: "text", content: "Older question" }],
+        },
+        {
+          id: "newest",
+          role: "user",
+          parts: [
+            { type: "text", content: `${start}${"\u{20BB7}".repeat(30_000)}` },
+          ],
+        },
+      ]);
+
+      expect(evidence.messages.map(({ id }) => id)).toEqual(["newest"]);
+      expect(JSON.stringify(evidence.messages)).not.toMatch(/\\ud[89a-f]/u);
+      expect(JSON.stringify(evidence.messages)).toContain("[truncated]");
+    },
+  );
+
   test("wraps completed worker answers in untrusted fences and discloses failures", () => {
     const prompt = buildConsultSynthesisInstructions([
       {
@@ -376,6 +401,36 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
 });
 
 describe("runConsultWorkers", () => {
+  test("ends a long answer before a character that would not fit whole", async () => {
+    const fitting = "a".repeat(CHAT_CONSULT_MAX_ANSWER_CHARS - 1);
+    const gen = runConsultWorkers({
+      plan: makePlan(),
+      runId: "run-long-answer",
+      history: SAMPLE_HISTORY,
+      abortSignal: new AbortController().signal,
+      executeWorker: async () => ({
+        outcome: "completed",
+        transcript: [],
+        // Two UTF-16 units, the second one past the limit.
+        text: `${fitting}\u{20BB7} and more`,
+        usage: undefined,
+      }),
+    });
+
+    let next = await gen.next();
+    while (!next.done) {
+      next = await gen.next();
+    }
+
+    expect(
+      next.value.snapshot.workers.map((worker) =>
+        worker.status === CHAT_CONSULT_WORKER_STATUS.done
+          ? worker.answer === fitting
+          : worker.status,
+      ),
+    ).toEqual([true, true]);
+  });
+
   test("streams progressive snapshots and synthesizes on partial failure", async () => {
     const chunks: PublicStreamChunk[] = [];
     const gen = runConsultWorkers({

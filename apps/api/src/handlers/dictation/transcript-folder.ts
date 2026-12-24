@@ -5,7 +5,6 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import { resultTx, safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
-import { detached } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -19,9 +18,12 @@ import { resolveSiblingNameForInsert } from "@/api/lib/entities/sibling-name-ins
 import { lockWorkspaceForEntityCreate } from "@/api/lib/entity-cap-lock";
 import { insertEntityBatch } from "@/api/lib/entity-versions/insert-entity-batch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
 
@@ -135,11 +137,12 @@ export const createTranscriptFolder = async ({
     workspaceId,
     resourceRef({ type: RESOURCE_TYPE.ENTITY, id: created.value.folderId }),
   );
-  afterCommit(() => {
-    detached(
-      async () => flushEntitySearchRepairs([created.value.folderId]),
-      "desktop-transcript-folder.flush-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushEntitySearchRepairs,
+    ids: [created.value.folderId],
+    context: handlerErrorContext(
+      "detached.desktop-transcript-folder.flush-search-repairs",
+    ),
   });
   return Result.ok(created.value);
 };

@@ -1,0 +1,19 @@
+{
+  "id": "no-viewer-day-comparison",
+  "rules": ["calendar-day/no-viewer-day-comparison"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-31T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "calendar-day/no-viewer-day-comparison",
+    "apps/web/src"
+  ]
+}

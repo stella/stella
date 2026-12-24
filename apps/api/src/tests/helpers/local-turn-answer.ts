@@ -1,4 +1,4 @@
-import type { StreamChunk } from "@tanstack/ai";
+import type { StreamChunk, UIMessage } from "@tanstack/ai";
 import { panic } from "better-result";
 import { expect } from "bun:test";
 
@@ -24,11 +24,30 @@ import {
 // A local turn's answer, read through the processor that stores a turn:
 // whole, or in two reads when a stopping task released it to another.
 
+/** The answer as the API holds it once it worked off a chunk of the source. */
+export type SettledAnswer = {
+  /** How much of the turn's log had been written by then. */
+  read: number;
+  parts: UIMessage["parts"];
+};
+
 type Processed = {
   /** What the turn's log and viewers receive. */
   emitted: PublicStreamChunk[];
+  settled: SettledAnswer[];
   finished: StreamChatFinishEvent | undefined;
   released: PersistableChatMessage | undefined;
+};
+
+/** `source`, with `note` called each time its reader worked off a chunk. */
+export const notedSource = async function* (
+  source: AsyncIterable<PublicStreamChunk>,
+  note: () => void,
+): AsyncIterable<PublicStreamChunk> {
+  for await (const chunk of source) {
+    yield chunk;
+    note();
+  }
 };
 
 /** Read `source` through the processor that stores a turn. */
@@ -48,6 +67,7 @@ export const processTurn = async ({
   });
   const processed: Processed = {
     emitted: [],
+    settled: [],
     finished: undefined,
     released: undefined,
   };
@@ -63,7 +83,14 @@ export const processTurn = async ({
         : toSafeId<"chatMessage">(initialMessages[0]?.id ?? ""),
     ),
     processor,
-    source,
+    source: notedSource(source, () => {
+      processed.settled.push({
+        read: processed.emitted.length,
+        parts:
+          processor.getMessages().findLast(({ role }) => role === "assistant")
+            ?.parts ?? [],
+      });
+    }),
     answerSoFar: initialMessages.length === 0 ? "none" : "released",
     onFinish: (event) => {
       processed.finished = event;
@@ -95,11 +122,13 @@ export const uninterruptedAnswer = async (chunks: readonly StreamChunk[]) => {
   const computer = createComputer();
   computer.events(chunks);
   computer.finish();
-  const { emitted, finished } = await processTurn({
+  const { emitted, finished, settled } = await processTurn({
     initialMessages: [],
     source: localSource(computer)(new AbortController().signal),
   });
   return {
+    emitted,
+    settled,
     page: pageAnswer(emitted),
     stored: finished ?? panic("The uninterrupted turn did not finish"),
   };
@@ -144,15 +173,14 @@ export const releasedAnswer = async (
   chunks: readonly StreamChunk[],
   cut: number,
 ) => {
-  const { emitted, finished, released, readSeq } = await readAskedToRelease(
-    chunks,
-    cut,
-  );
+  const { emitted, finished, released, readSeq, settled } =
+    await readAskedToRelease(chunks, cut);
   expect(finished).toBeUndefined();
   return {
     answer: released ?? panic("The turn was not released"),
     emitted,
     readSeq,
+    settled,
   };
 };
 
@@ -171,12 +199,13 @@ export const adoptedAnswer = async ({
   computer.finish();
   computer.releaseAt(readSeq);
   const checkpoint = released;
-  const { emitted, finished } = await processTurn({
+  const { emitted, finished, settled } = await processTurn({
     initialMessages: [checkpoint],
     source: adoptedSource(computer)(new AbortController().signal),
   });
   return {
     emitted,
+    settled,
     stored: finished ?? panic("The adopted turn did not finish"),
   };
 };

@@ -36,6 +36,7 @@
 // env at module load), so run under `bun --env-file=apps/api/.env`. Wired into
 // `bun run verify` and CI next to the CLI registry-snapshot drift guard.
 import { panic, Result } from "better-result";
+import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -1114,7 +1115,7 @@ const collectClassGuardErrors = ({
   return errors;
 };
 
-const readFeatureDeclarationSources = async () => {
+const readFeatureDeclarationSources = () => {
   const featureSources = new Map<string, string>();
   for (const file of new Bun.Glob(
     "apps/api/{src,scripts}/**/*.{ts,tsx}",
@@ -1128,7 +1129,7 @@ const readFeatureDeclarationSources = async () => {
     }
     featureSources.set(
       repoFile,
-      await Bun.file(path.join(REPO_ROOT, repoFile)).text(),
+      readFileSync(path.join(REPO_ROOT, repoFile), "utf-8"),
     );
   }
   return featureSources;
@@ -1179,7 +1180,7 @@ const buildCatalog = async (
 ): Promise<BuildResult> => {
   const { endpoints, files, importErrors } = await discoverSafeHandlers();
   const errors: string[] = [];
-  const featureSources = await readFeatureDeclarationSources();
+  const featureSources = readFeatureDeclarationSources();
   const { invoiceSendManagementRoute } =
     await import("../src/handlers/invoices/routes");
   const { classifyRouteGate: classifyManagementGate } =

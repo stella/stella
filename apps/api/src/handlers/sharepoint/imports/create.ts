@@ -211,7 +211,7 @@ const importSharepointFiles = createSafeHandler(
         safeDb,
         recordAuditEvent,
         signal: request.signal,
-        call: async (accessToken) =>
+        call: async (graphAccess) =>
           await Result.gen(async function* () {
             const imported: SharepointImportResult[] = [];
             for (const ref of refs) {
@@ -225,7 +225,7 @@ const importSharepointFiles = createSafeHandler(
               // db-await-in-loop: one file at a time bounds memory to a single document; the request caps files at SHAREPOINT_IMPORT_MAX_ITEMS
               const result = yield* Result.await(
                 importSharepointFile({
-                  accessToken,
+                  graphAccess,
                   ref,
                   target: {
                     safeDb,

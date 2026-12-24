@@ -856,6 +856,8 @@ export const generateAnalysis = async ({
         decisionId,
       );
       if (derivedAi && promptCachingEnabled !== null) {
+        // loss-ok: every opening of a stored analysis checks this again and
+        // renews what is out of date
         detached(
           async () =>
             refreshSignificance({

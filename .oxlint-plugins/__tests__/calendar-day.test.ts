@@ -40,6 +40,48 @@ describe.serial("calendar-day/no-utc-user-day", () => {
   });
 });
 
+describe.serial("calendar-day/no-viewer-day-comparison", () => {
+  const RULE = "no-viewer-day-comparison";
+
+  test("rejects a stored date compared with the device's day", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        [
+          'import { Temporal, todayFor } from "@stll/time";',
+          "declare const localISODate: (date?: Date) => string;",
+          "declare const dueDate: string;",
+          "const today = localISODate();",
+          "export const a = dueDate < localISODate();",
+          "export const b = dueDate < today;",
+          "export const c = todayFor(Temporal.Now.timeZoneId()).toString() > dueDate;",
+          "export const d = Temporal.PlainDate.compare(dueDate, Temporal.Now.plainDateISO());",
+        ].join("\n"),
+        { plugin: PLUGIN },
+      ),
+    ).toEqual([5, 6, 7, 8]);
+  });
+
+  test("permits the day of a named zone and the day of an instant", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        [
+          'import { todayFor } from "@stll/time";',
+          "declare const localISODate: (date?: Date) => string;",
+          "declare const createdAt: Date;",
+          "declare const dueDate: string;",
+          "declare const zone: string;",
+          "export const a = dueDate < todayFor(zone).toString();",
+          "export const b = localISODate(createdAt) === dueDate;",
+          "export const c = [localISODate()];",
+        ].join("\n"),
+        { plugin: PLUGIN },
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe.serial("calendar-day/no-wall-clock-scheduler-decision", () => {
   const RULE = "no-wall-clock-scheduler-decision";
 

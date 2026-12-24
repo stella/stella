@@ -2515,6 +2515,8 @@ async function* readRunChunks({
   const release = () =>
     releasedRead({ pause, position, releaseRun, rewrite, start, stopRun });
   const onCut = () => {
+    // loss-ok: the gateway's sweep cancels every open run whose chat turn has
+    // ended
     detached(held.endForCut, "local-run-chunks.interrupt");
   };
   abortSignal.addEventListener("abort", onCut, { once: true });

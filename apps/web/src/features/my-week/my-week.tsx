@@ -235,6 +235,17 @@ const TeamTimeReportLink = () => {
   ) : null;
 };
 
+type TeamTimeLinksProps = Pick<MyWeekProps, "organizationId" | "userId">;
+
+const TeamTimeLinks = ({ organizationId, userId }: TeamTimeLinksProps) => (
+  <>
+    <TeamTimeReportLink />
+    {/* Members approve what is assigned to them, so the link follows the
+        queue, not the role; it shows nothing while none waits. */}
+    <PendingApprovalsLink organizationId={organizationId} userId={userId} />
+  </>
+);
+
 type LogTimeButtonProps = {
   /** Why time cannot be logged on the day; null when it can. */
   refusal: string | null;
@@ -362,13 +373,7 @@ export const MyWeek = ({
             {canDecide && (
               <LogTimeButton onClick={openCreate} refusal={logTimeRefusal} />
             )}
-            <TeamTimeReportLink />
-            {/* Members approve what is assigned to them, so the link follows
-                the queue, not the role; it shows nothing while none waits. */}
-            <PendingApprovalsLink
-              organizationId={organizationId}
-              userId={userId}
-            />
+            <TeamTimeLinks organizationId={organizationId} userId={userId} />
             <SubmitWeekActions
               canApproveOwn={canApprove}
               canSubmit={ready && canSubmitWeek}
@@ -381,6 +386,7 @@ export const MyWeek = ({
           </>
         }
         date={date}
+        timezoneId={timezoneId}
         onSelectDate={onSelectDate}
         onToday={onToday}
         totals={totals}

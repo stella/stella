@@ -32,6 +32,7 @@ import {
   NotificationBellTrigger,
   NotificationPanel as HistoryPanel,
 } from "@stll/ui/notification-panel";
+import type { NotificationBellPlacement } from "@stll/ui/notification-panel";
 import { Popover, PopoverClose } from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
@@ -67,7 +68,11 @@ import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view
  * Deliberately not a work surface — anything with a deadline or an owner
  * belongs to My Work, not here.
  */
-export const NotificationBell = () => {
+export const NotificationBell = ({
+  placement,
+}: {
+  placement: NotificationBellPlacement;
+}) => {
   const t = useTranslations();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
@@ -149,6 +154,7 @@ export const NotificationBell = () => {
   return (
     <Popover>
       <NotificationBellTrigger
+        placement={placement}
         title={t("notifications.title")}
         unreadLabel={
           unreadCount > 0
@@ -173,6 +179,7 @@ export const NotificationBell = () => {
         onRetry={() => {
           detached(refetch(), "notification-bell.retry");
         }}
+        placement={placement}
         unreadCount={unreadCount}
       />
     </Popover>
@@ -188,6 +195,7 @@ type NotificationPanelProps = {
   onMarkAllRead: () => void;
   onRead: (notification: Notification) => void;
   onRetry: () => void;
+  placement: NotificationBellPlacement;
   unreadCount: number;
 };
 
@@ -205,12 +213,14 @@ export const NotificationPanel = ({
   onMarkAllRead,
   onRead,
   onRetry,
+  placement,
   unreadCount,
 }: NotificationPanelProps) => {
   const t = useTranslations();
   const format = useFormatter();
   return (
     <HistoryPanel
+      placement={placement}
       hasOlder={hasOlder}
       isFetchingOlder={isFetchingOlder}
       items={items}

@@ -535,9 +535,9 @@ const readRoomMove = async ({
 const ROLLED_BACK_SUPERSEDED = Symbol("rolled-back-superseded");
 
 type PullLinkOptions = {
-  accessToken: Parameters<
+  graphAccess: Parameters<
     typeof getSharepointDriveItemIfChanged
-  >[0]["accessToken"];
+  >[0]["graphAccess"];
   link: PullableLink;
   writer: PullWriter;
   trigger: PullTrigger;
@@ -597,7 +597,7 @@ const knownRevisionForPull = (link: PullableLink, target: DocumentTarget) =>
  * an error; anything else is this link's outcome.
  */
 export const pullLink = async ({
-  accessToken,
+  graphAccess,
   link,
   writer,
   trigger,
@@ -629,7 +629,7 @@ export const pullLink = async ({
 
   const ref = { driveId: link.driveId, itemId: link.itemId };
   const read = await getSharepointDriveItemIfChanged({
-    accessToken,
+    graphAccess,
     ...ref,
     ifNoneMatch: knownRevisionForPull(link, target.value),
     retryAfterMaxMs: retryAfterMaxMs ?? REQUEST_RETRY_AFTER_MAX_MS,
@@ -681,7 +681,7 @@ export const pullLink = async ({
     return await settleUnchanged(writer, link, remote);
   }
   const bytes = await downloadSharepointFile({
-    accessToken,
+    graphAccess,
     ...ref,
     maxBytes: FILE_SIZE_LIMIT_BYTES.document,
     retryAfterMaxMs,

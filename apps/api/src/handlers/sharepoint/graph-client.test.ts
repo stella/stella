@@ -35,11 +35,13 @@ import {
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
-import { secretSchema } from "@/api/lib/secret-brands";
+import {
+  testGraphAccess,
+  withOutboundTestFetch,
+} from "@/api/tests/helpers/outbound-test-fetch";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 
-const accessToken = v.parse(secretSchema, "graph-access-token");
+const graphAccess = testGraphAccess("graph-access-token");
 
 const folder = {
   id: "01FOLDER",
@@ -314,7 +316,7 @@ describe("Graph refusals", () => {
   test("a Graph 401 with a non-token error body returns accountRefused and logs the Graph code", async () => {
     const logger = installRecordingLogger();
     try {
-      const result = await withTestFetch(
+      const result = await withOutboundTestFetch(
         graphFetch(
           () =>
             Response.json(
@@ -330,7 +332,7 @@ describe("Graph refusals", () => {
         ),
         async () =>
           await listSharepointSites({
-            accessToken,
+            graphAccess,
             search: null,
             cursor: null,
           }),
@@ -450,7 +452,7 @@ describe("Graph ids", () => {
 describe("listing through Graph", () => {
   test("a folder listing pages through Graph's next link on the same path", async () => {
     const requests: RecordedRequest[] = [];
-    const page = await withTestFetch(
+    const page = await withOutboundTestFetch(
       graphFetch(
         () =>
           Response.json({
@@ -462,7 +464,7 @@ describe("listing through Graph", () => {
       ),
       async () =>
         await listSharepointChildren({
-          accessToken,
+          graphAccess,
           driveId: "b!drive",
           itemId: "01PARENT",
           cursor: null,
@@ -484,11 +486,11 @@ describe("listing through Graph", () => {
       "file",
     ]);
 
-    await withTestFetch(
+    await withOutboundTestFetch(
       graphFetch(() => Response.json({ value: [] }), requests),
       async () =>
         await listSharepointChildren({
-          accessToken,
+          graphAccess,
           driveId: "b!drive",
           itemId: "01PARENT",
           cursor: nextCursor,
@@ -504,11 +506,11 @@ describe("listing through Graph", () => {
 
   test("the root folder lists the drive's top level", async () => {
     const requests: RecordedRequest[] = [];
-    await withTestFetch(
+    await withOutboundTestFetch(
       graphFetch(() => Response.json({ value: [] }), requests),
       async () =>
         await listSharepointChildren({
-          accessToken,
+          graphAccess,
           driveId: "b!drive",
           itemId: SHAREPOINT_ROOT_ITEM_ID,
           cursor: null,
@@ -528,16 +530,16 @@ describe("listing through Graph", () => {
       webUrl: "https://contoso.sharepoint.com/sites/litigation",
     };
     const fake = graphFetch(() => Response.json({ value: [site] }), requests);
-    const searched = await withTestFetch(fake, async () =>
+    const searched = await withOutboundTestFetch(fake, async () =>
       listSharepointSites({
-        accessToken,
+        graphAccess,
         search: "litigation",
         cursor: null,
       }),
     );
-    await withTestFetch(fake, async () =>
+    await withOutboundTestFetch(fake, async () =>
       listSharepointSites({
-        accessToken,
+        graphAccess,
         search: null,
         cursor: null,
       }),
@@ -556,7 +558,7 @@ describe("listing through Graph", () => {
   });
 
   test("Graph throttling reaches the caller as a retryable 429", async () => {
-    const result = await withTestFetch(
+    const result = await withOutboundTestFetch(
       graphFetch(
         () =>
           new Response("{}", { status: 429, headers: { "Retry-After": "4" } }),
@@ -564,7 +566,7 @@ describe("listing through Graph", () => {
       ),
       async () =>
         await listSharepointChildren({
-          accessToken,
+          graphAccess,
           driveId: "b!drive",
           itemId: SHAREPOINT_ROOT_ITEM_ID,
           cursor: null,
@@ -579,11 +581,11 @@ describe("listing through Graph", () => {
   });
 
   test("a body that is not a Graph collection is an upstream error, not an empty page", async () => {
-    const result = await withTestFetch(
+    const result = await withOutboundTestFetch(
       graphFetch(() => Response.json({ error: "nope" }), []),
       async () =>
         await listSharepointChildren({
-          accessToken,
+          graphAccess,
           driveId: "b!drive",
           itemId: SHAREPOINT_ROOT_ITEM_ID,
           cursor: null,
@@ -600,11 +602,11 @@ describe("listing through Graph", () => {
 describe("downloading a file", () => {
   const download = async (respond: (url: URL) => Response, maxBytes = 1024) => {
     const requests: RecordedRequest[] = [];
-    const result = await withTestFetch(
+    const result = await withOutboundTestFetch(
       graphFetch(respond, requests),
       async () =>
         await downloadSharepointFile({
-          accessToken,
+          graphAccess,
           driveId: "b!drive",
           itemId: "01FILE",
           maxBytes,
@@ -643,6 +645,8 @@ describe("downloading a file", () => {
       "http://contoso.sharepoint.com/download.aspx",
       "https://contoso.sharepoint.com:8443/download.aspx",
       "https://evil.example/download.aspx",
+      "https://user:secret@contoso.sharepoint.com/download.aspx",
+      "https://contoso.sharepoint.com./download.aspx",
       "https://sharepoint.com.evil.example/download.aspx",
       "https://169.254.169.254/latest/meta-data",
       "not a url",
@@ -660,6 +664,18 @@ describe("downloading a file", () => {
       });
       expect(requests).toHaveLength(1);
     }
+  });
+
+  test("follows a signed link longer than the usual URL length", async () => {
+    const location = `https://contoso.sharepoint.com/download.aspx?tempauth=${"x".repeat(4096)}`;
+    const { requests, result } = await download((url) =>
+      url.hostname === "graph.microsoft.com"
+        ? new Response(null, { status: 302, headers: { Location: location } })
+        : new Response("file bytes"),
+    );
+
+    expect(new TextDecoder().decode(result.unwrap())).toBe("file bytes");
+    expect(requests.at(1)?.url.toString()).toBe(location);
   });
 
   test("a body over the size limit fails instead of truncating", async () => {
@@ -809,7 +825,7 @@ describe("reading a drive item only if it changed", () => {
   const read = async (respond: () => Response) => {
     const sent: Headers[] = [];
     const urls: URL[] = [];
-    const result = await withTestFetch(
+    const result = await withOutboundTestFetch(
       Object.assign(
         async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
           urls.push(new URL(input instanceof Request ? input.url : input));
@@ -820,7 +836,7 @@ describe("reading a drive item only if it changed", () => {
       ),
       async () =>
         await getSharepointDriveItemIfChanged({
-          accessToken,
+          graphAccess,
           driveId: "b!drive",
           itemId: "01FILE",
           ifNoneMatch: '"{B},2"',

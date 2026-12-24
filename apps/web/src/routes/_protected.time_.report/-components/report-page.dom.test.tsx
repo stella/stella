@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
 
 import type { TimeEntryReport } from "@stll/api-contract/time-entry-report";
 import { TIME_ENTRY_REPORT_INTERNAL_ROW_ID } from "@stll/api-contract/time-entry-report";
@@ -12,7 +12,7 @@ import type { ReportFilter } from "./report-query";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/time/report" });
 const { act } = await import("react");
-const { cleanup, fireEvent, render, screen, within } =
+const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const {
   createRootRoute,
@@ -62,6 +62,7 @@ const data = {
   },
 } satisfies TimeEntryReport;
 afterEach(async () => {
+  setSystemTime();
   await act(async () => cleanup());
 });
 afterAll(async () => {
@@ -78,6 +79,7 @@ const mount = async (
   locale: "en" | "ar" = "en",
   value: TimeEntryReport | "too-large" = data,
   filter: ReportFilter = WEEK,
+  timezoneId = "UTC",
 ) => {
   const result =
     value === "too-large"
@@ -100,6 +102,7 @@ const mount = async (
           <ReportLayout
             data={result}
             filter={filter}
+            timezoneId={timezoneId}
             period="week"
             onChange={() => undefined}
           />
@@ -290,3 +293,28 @@ test("explains a range too large to load instead of failing the page", async () 
     screen.getByRole("heading", { name: "Team time report" }),
   ).toBeTruthy();
 });
+
+test.each([
+  { timezoneId: "Pacific/Pago_Pago", today: "2026-10-27" },
+  { timezoneId: "Pacific/Kiritimati", today: "2026-10-29" },
+])(
+  "both range calendars mark today in $timezoneId, the page's zone",
+  async ({ timezoneId, today }) => {
+    setSystemTime(new Date("2026-10-28T10:30:00.000Z"));
+    await mount("en", data, WEEK, timezoneId);
+    for (const label of [messages.search.dateFrom, messages.search.dateTo]) {
+      const trigger = screen.getByRole("button", {
+        name: new RegExp(`^${label}\\b`, "u"),
+      });
+      fireEvent.click(trigger);
+      // The floating calendar is not laid out here, so it has no visible roles.
+      const todayMarked = () =>
+        document.querySelector(
+          `button[data-date="${today}"][aria-current="date"]`,
+        ) !== null;
+      await waitFor(() => expect(todayMarked()).toBe(true));
+      fireEvent.click(trigger);
+      await waitFor(() => expect(todayMarked()).toBe(false));
+    }
+  },
+);

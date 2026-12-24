@@ -25,6 +25,7 @@ import { todayIn } from "@/components/billing/work-week.logic";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { detached } from "@/lib/detached";
+import { useDayReading } from "@/lib/organization/day-reading";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 
 import { REPORT_LABELS } from "./report-labels.logic";
@@ -66,6 +67,7 @@ export const TimeReportPage = () => {
     <ReportPage
       organizationId={organizationId}
       userId={userId}
+      timezoneId={timezoneId}
       filter={filter}
       period={period}
       onChange={(next, nextPeriod) =>
@@ -81,12 +83,14 @@ export const TimeReportPage = () => {
 const ReportPage = ({
   organizationId,
   userId,
+  timezoneId,
   filter,
   period,
   onChange,
 }: {
   organizationId: string;
   userId: string;
+  timezoneId: string;
   filter: ReportFilter;
   period: ReportPeriod;
   onChange: (filter: ReportFilter, period: ReportPeriod) => void;
@@ -103,6 +107,7 @@ const ReportPage = ({
           <QueryViewFeedback view={view} />
         )
       }
+      timezoneId={timezoneId}
       filter={filter}
       period={period}
       onChange={onChange}
@@ -114,6 +119,8 @@ type ReportLayoutProps = {
   data: TimeReportResult | undefined;
   failed?: boolean;
   feedback?: ReactNode;
+  /** The zone the page reads "today" in. */
+  timezoneId: string;
   filter: ReportFilter;
   period: ReportPeriod;
   onChange: (filter: ReportFilter, period: ReportPeriod) => void;
@@ -122,12 +129,14 @@ export const ReportLayout = ({
   data,
   failed,
   feedback,
+  timezoneId,
   filter,
   period,
   onChange,
 }: ReportLayoutProps) => {
   const t = useTranslations();
   const common = useTranslations("common");
+  const day = useDayReading(timezoneId);
   return (
     <ReportShell
       title={t(REPORT_LABELS.title)}
@@ -171,6 +180,7 @@ export const ReportLayout = ({
             label={t(REPORT_LABELS.from)}
           >
             <DatePickerPopover
+              day={day}
               labelledBy="report-from"
               value={filter.from}
               maxDate={filter.to}
@@ -187,6 +197,7 @@ export const ReportLayout = ({
           </ReportControlField>
           <ReportControlField labelId="report-to" label={t(REPORT_LABELS.to)}>
             <DatePickerPopover
+              day={day}
               labelledBy="report-to"
               value={filter.to}
               minDate={filter.from}

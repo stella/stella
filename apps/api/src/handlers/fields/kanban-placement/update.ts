@@ -5,7 +5,7 @@ import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { kanbanPlacementRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
+import { createErrorCapture } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -17,9 +17,11 @@ import {
 import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
 import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushEntitySearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 import { updateTaskHandler } from "@/api/lib/tasks/update-task";
 
 const fieldAssignmentSchema = v.object({
@@ -154,18 +156,12 @@ export const createUpdateKanbanPlacement = ({
       );
 
       if (body.fields.length > 0) {
-        afterCommit(() => {
-          detached(
-            async () =>
-              flushSearchRepairs([body.entityId]).catch(
-                createErrorCapture(
-                  handlerErrorContext(
-                    "createUpdateKanbanPlacement.flushSearchRepairs",
-                  ),
-                ),
-              ),
-            "kanban-placement-update.flush-search-repairs",
-          );
+        flushSearchRepairsAfterCommit({
+          flush: flushSearchRepairs,
+          ids: [body.entityId],
+          context: handlerErrorContext(
+            "createUpdateKanbanPlacement.flushSearchRepairs",
+          ),
         });
       }
       return Result.ok({});

@@ -1,4 +1,9 @@
-import { QueryClient, type QueryKey, skipToken } from "@tanstack/react-query";
+import {
+  QueryClient,
+  type QueryKey,
+  QueryObserver,
+  skipToken,
+} from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
@@ -69,6 +74,7 @@ import {
   searchPreviewOptions,
 } from "@/lib/search";
 import { usageLaneOptions } from "@/lib/usage-queries";
+import { dropEndedMatterAnswers } from "@/lib/workspaces/delete-matter-queries";
 import {
   DEFAULT_MATTER_ACTIVITY_FILTERS,
   overviewActivityOptions,
@@ -1915,6 +1921,40 @@ describe("per-user reads", () => {
           });
         }
       }
+    }
+  });
+
+  test("no answer keeps naming a matter closed to the reader", () => {
+    const ended = "matter-that-ended";
+    const answer = { pages: [{ items: [{ workspaceId: ended }] }] };
+    for (const watched of [false, true]) {
+      const queryClient = new QueryClient();
+      const stops: (() => void)[] = [];
+      const queryKeys = Object.values(ALL_READS).flatMap((read) =>
+        read.kind === "keyed" ? read.keys() : [],
+      );
+      expect(queryKeys.length).toBeGreaterThan(0);
+      for (const queryKey of queryKeys) {
+        queryClient.setQueryData(queryKey, answer);
+        if (watched) {
+          const observer = new QueryObserver(queryClient, {
+            queryKey,
+            queryFn: skipToken,
+          });
+          stops.push(observer.subscribe(() => undefined));
+        }
+      }
+
+      dropEndedMatterAnswers(queryClient, ended);
+
+      const kept = queryKeys.filter(
+        (queryKey) => queryClient.getQueryData(queryKey) !== undefined,
+      );
+      expect(kept).toEqual([]);
+      for (const stop of stops) {
+        stop();
+      }
+      queryClient.clear();
     }
   });
 

@@ -6,6 +6,7 @@ import postcss from "postcss";
 
 import MCP_APP_MESSAGES from "@stll/api-contract/mcp-app-messages";
 import { repoRelativePath } from "@stll/portable-path";
+import { reportGenerationReads } from "@stll/scripts/src/generation-reads";
 import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plugin";
 import { parseSource } from "@stll/scripts/src/syntax-tree";
 
@@ -35,7 +36,11 @@ import {
   SHARED_GENERATED_MODULE,
 } from "./lib/plugin-filters";
 import { precompiledMessagesPlugin } from "./lib/precompiled-messages";
-import { STYLE_SOURCES_COMMAND, unscannedStyleSources } from "./style-sources";
+import {
+  declaredStyleSources,
+  STYLE_SOURCES_COMMAND,
+  unscannedStyleSources,
+} from "./style-sources";
 
 const checking = Bun.argv.includes("--check");
 const generatedAssets = new Map<string, string>();
@@ -77,17 +82,35 @@ await writeGenerated(
   path.join(generatedRoot, "messages.json"),
   `${JSON.stringify(MCP_APP_MESSAGES, null, 2)}\n`,
 );
+const webRoot = path.resolve(import.meta.dirname, "../../../apps/web");
+const repoRoot = path.resolve(import.meta.dirname, "../../..");
+/** Opens a source the bundler does not list, and reports the read. */
+const sourceFile = (file: string) => {
+  reportGenerationReads(repoRoot, [file]);
+  return Bun.file(file);
+};
 const styleInput = path.resolve(generatedRoot, "../style.css");
-const styleSource = await Bun.file(styleInput).text();
+const styleSource = await sourceFile(styleInput).text();
 const styles = await postcss([tailwindcss()]).process(styleSource, {
   from: styleInput,
 });
-const webRoot = path.resolve(import.meta.dirname, "../../../apps/web");
-const repoRoot = path.resolve(import.meta.dirname, "../../..");
+reportGenerationReads(
+  repoRoot,
+  declaredStyleSources(styleSource).map((file) => path.join(repoRoot, file)),
+);
 const canonicalRepoRoot = realpathSync(repoRoot);
 const readerMessages = new Map<string, Map<string, string>>();
 const { buildCatalogs } = await import("../../scripts/src/i18n-namespaces");
 await buildCatalogs(path.join(webRoot, "src/i18n"));
+// The catalogs read below are derived from these.
+reportGenerationReads(
+  repoRoot,
+  [
+    ...new Bun.Glob("{namespaces.json,namespaces/**/*.json}").scanSync({
+      cwd: path.join(webRoot, "src/i18n"),
+    }),
+  ].map((file) => path.join(webRoot, "src/i18n", file)),
+);
 const localeRoot = path.join(webRoot, "src/i18n/langs");
 for (const file of [
   ...new Bun.Glob("*.json").scanSync({ cwd: localeRoot }),
@@ -141,7 +164,7 @@ const inlineReaderFonts = {
     builder.onLoad(
       { filter: READER_FONT_STYLESHEET },
       async ({ path: cssPath }) => {
-        let contents = await Bun.file(cssPath).text();
+        let contents = await sourceFile(cssPath).text();
         for (const match of [
           ...contents.matchAll(/url\(\s*["']?([^"'()\s]+)["']?\s*\)/gu),
         ]) {
@@ -152,7 +175,7 @@ const inlineReaderFonts = {
           if (!url.endsWith(".woff2")) {
             panic(`Unexpected shared reader font asset: ${url}`);
           }
-          const bytes = await Bun.file(
+          const bytes = await sourceFile(
             path.resolve(path.dirname(cssPath), url),
           ).arrayBuffer();
           contents = contents.replaceAll(
@@ -169,7 +192,7 @@ const inlineReaderFonts = {
 // The resource contract only allows data: fonts. UI text uses upright sans;
 // legal-body emphasis uses the reader's separate serif face, not sans italics.
 const fontStyles = postcss.parse(
-  await Bun.file(path.join(webRoot, "src/fonts.css")).text(),
+  await sourceFile(path.join(webRoot, "src/fonts.css")).text(),
 );
 fontStyles.walkAtRules("font-face", (face) => {
   const italic = face.nodes?.some(
@@ -190,7 +213,7 @@ for (const fontPath of paths) {
   if (fontPath === undefined) {
     panic("Font URL has no path");
   }
-  const bytes = await Bun.file(
+  const bytes = await sourceFile(
     path.join(webRoot, "public", fontPath),
   ).arrayBuffer();
   fonts = fonts.replaceAll(
@@ -224,11 +247,18 @@ const build = async (label: string, config: Bun.BuildConfig) => {
     const messages = result.logs.map(({ message }) => message).join("\n");
     panic(messages || `${label} failed without a diagnostic`);
   }
-  return {
-    outputs: result.outputs,
-    metafile:
-      result.metafile ?? panic(`${label} did not report reachable inputs`),
-  };
+  const metafile =
+    result.metafile ?? panic(`${label} did not report reachable inputs`);
+  reportGenerationReads(
+    repoRoot,
+    Object.keys(metafile.inputs)
+      // Entry modules this script writes have no file behind them.
+      .filter((file) => !file.startsWith("mcp-entry:"))
+      .map((file) =>
+        resolveMetafilePath(file.replace(/^mcp-stylesheet:/u, "")),
+      ),
+  );
+  return { outputs: result.outputs, metafile };
 };
 
 const onlyOutput = async (
@@ -347,7 +377,7 @@ const readModuleGraph = (metafile: Bun.BuildMetafile): ModuleGraph => {
 const MODULE_SCRIPT =
   /<script type="module" src="\.\/([\w-]+\.tsx)"><\/script>/gu;
 const readAppShell = async (directory: string) => {
-  const template = await Bun.file(
+  const template = await sourceFile(
     path.join(appsRoot, directory, "app.html"),
   ).text();
   const scripts = [...template.matchAll(MODULE_SCRIPT)];

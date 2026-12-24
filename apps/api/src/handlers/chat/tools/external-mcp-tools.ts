@@ -460,6 +460,7 @@ const loadConnectorTools = async ({
       // idempotent (safe even if it ends up closing the same client twice).
       // Sequencing only: a late discovery rejection is the fallout of the
       // timeout reported below (often the close above), not a new failure.
+      // loss-ok: the client to close lives in this process and ends with it
       detached(
         async () =>
           Promise.allSettled([discovery]).then(
@@ -554,6 +555,8 @@ const syncCachedToolsFromDiscovery = ({
       };
     }),
   });
+  // loss-ok: the next chat that loads this connection's tools stores their list
+  // again
   detached(async () => {
     await persistCachedMcpToolsForConnection({
       cachedTools,

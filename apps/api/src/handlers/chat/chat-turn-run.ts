@@ -181,6 +181,8 @@ const eagerlyDeliverTurn = (
             source.current = { status: "closed" };
           }
         };
+        // loss-ok: this feeds one open response; a reader whose response breaks
+        // off reads the turn from its stored log
         detached(async () => drain(), "chat-turn-run.delivery");
       },
       pull: () => {
@@ -509,6 +511,7 @@ export class ChatTurnOwnership {
     this.liveRuns.set(run.execution.executionId, run);
     this.noteChange();
     if (this.relinquishing) {
+      // recovered-by: chat.reapOwnerlessTurns
       detached(
         async () => run.relinquish(),
         "chat-turn-run.relinquish-late-run",
@@ -585,6 +588,8 @@ export class ChatTurnOwnership {
       for (const claim of this.claims) {
         if (!shortened.has(claim)) {
           shortened.add(claim);
+          // loss-ok: the claim has a lease that also runs out by itself, only
+          // later
           detached(
             async () => this.followUp(shortenClaimLease(claim)),
             "chat-turn-run.relinquish-claim",
@@ -1229,6 +1234,8 @@ export class ChatTurnRun {
         return;
       }
       const current = beat();
+      // loss-ok: the next beat renews the lease; a process that ends keeps no
+      // turn to renew
       detached(async () => current, "chat-turn-run.heartbeat");
       beating = Promise.allSettled([current]).finally(() => {
         beating = undefined;

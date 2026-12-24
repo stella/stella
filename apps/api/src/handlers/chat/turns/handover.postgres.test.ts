@@ -200,15 +200,13 @@ const toolCall = {
 
 /** The computer's turn, split where the owner stops. */
 const turnHalves = async () => {
-  const before = await harnessChunks([
+  const chunks = await harnessChunks([
     {
       type: "session.started",
       sessionId: harnessSessionId("session-handover"),
       continuation: { type: "fresh" },
     },
     { type: "text.delta", messageId: "answer", delta: "Running the tests. " },
-  ]);
-  const after = await harnessChunks([
     { type: "tool.started", toolCall },
     {
       type: "tool.completed",
@@ -223,7 +221,9 @@ const turnHalves = async () => {
     },
     { type: "turn.completed", usage: null, boundary: null },
   ]);
-  return { before, after };
+  const read =
+    chunks.findIndex(({ type }) => type === EventType.TEXT_MESSAGE_CONTENT) + 1;
+  return { before: chunks.slice(0, read), after: chunks.slice(read) };
 };
 
 /** A new thread of `owner`'s whose first turn a send claimed for its run. */

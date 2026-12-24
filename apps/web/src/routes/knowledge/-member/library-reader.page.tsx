@@ -63,6 +63,7 @@ import { ReaderParagraphsPending } from "@/components/legal-reader/reader-text.p
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { isPageEscape } from "@/components/page-escape";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { bookSearchFailureMessage } from "@/features/library/book-search-failure";
 import { bookInSentence } from "@/features/library/components/book-copy-menu";
 import type { CopiedPassage } from "@/features/library/components/book-copy-menu";
 import {
@@ -501,7 +502,14 @@ const LibraryReaderLeftRail = ({
                 </p>
               ) : null}
               {submittedQuery.length > 0 ? (
-                <QueryViewFeedback view={searchView} />
+                <QueryViewFeedback
+                  message={
+                    searchView.type === "error"
+                      ? t(bookSearchFailureMessage(searchView.error))
+                      : undefined
+                  }
+                  view={searchView}
+                />
               ) : null}
               {submittedQuery.length > 0 &&
               searchView.type === "items" &&

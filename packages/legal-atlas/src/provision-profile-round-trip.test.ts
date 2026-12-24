@@ -30,7 +30,7 @@ describe("every registered provision profile", () => {
       const report = roundTripReport(profile, CITED_ON);
       expect(report.units.length).toBeGreaterThan(0);
       expect(report.checked).toBeGreaterThan(100);
-      // Every unit the profile has terms for is read back with an act alias.
+      // Every unit the profile has terms for is read back with an act name.
       expect(report.skipped.units).toEqual([]);
       expect(
         report.skipped.refusedPaths.length /

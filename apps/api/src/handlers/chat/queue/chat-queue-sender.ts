@@ -38,6 +38,7 @@ export const startChatQueueSender = (): (() => void) => {
     signal: stopping.signal,
   });
   const stopAnswering = answerChatQueueDoorbell((threadId) => {
+    // loss-ok: the sweep below sends the same queue, on any API task
     detached(async () => await drainer.drain(threadId), "chat-queue.ring");
   });
   let sweeping = false;
@@ -46,6 +47,7 @@ export const startChatQueueSender = (): (() => void) => {
       return;
     }
     sweeping = true;
+    // loss-ok: the next sweep, on any API task, reads the same due queues
     detached(async () => {
       const swept = await Result.tryPromise(async () => await drainer.sweep());
       sweeping = false;

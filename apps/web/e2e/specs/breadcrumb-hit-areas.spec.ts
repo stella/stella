@@ -8,7 +8,11 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiDelete, apiGet, apiPost, apiUploadDocx } from "../helpers/api";
 import { expect, test } from "../helpers/test";
-import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import {
+  PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS,
+  PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS,
+  PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+} from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
@@ -16,6 +20,9 @@ const LONG_NAME =
   "Supply agreement for the northern warehouse and its two extensions";
 const PHONE_WIDTH = 390;
 const WIDTHS = [1440, 1024, 800, PHONE_WIDTH] as const;
+
+/** A crumb of a header that has left the page gives up in time to read again. */
+const CRUMB_ACTION = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_2_SECONDS_MS };
 
 const createdSkillSchema = v.object({ id: v.string() });
 const skillCopySchema = v.object({ copyVersion: v.string() });
@@ -78,24 +85,26 @@ const expectSeparateHitAreas = async (
     if (width === PHONE_WIDTH && phonePane === "sheet") {
       await closePhoneSheet(page);
     }
-    const crumbs = await trail
-      .locator('[data-slot="breadcrumb-item"]:visible')
-      .all();
-    expect(crumbs.length).toBeGreaterThan(0);
-    for (const crumb of crumbs) {
-      // A caret may show only while the pointer is on its crumb.
-      await crumb.hover();
-      await expect
-        .poll(async () => await crumb.evaluate(overlappingControls), {
-          message: `controls that overlap at ${width} px`,
-        })
-        .toEqual([]);
-      await expect
-        .poll(async () => await crumb.evaluate(unreachableControls), {
-          message: `controls out of reach at ${width} px`,
-        })
-        .toEqual([]);
-    }
+    // Crossing a breakpoint mounts another header, so read the crumbs and their
+    // boxes again until one mounted header answers for all of them.
+    await expect(async () => {
+      const crumbs = await trail
+        .locator('[data-slot="breadcrumb-item"]:visible')
+        .all();
+      expect(crumbs.length).toBeGreaterThan(0);
+      for (const crumb of crumbs) {
+        // A caret may show only while the pointer is on its crumb.
+        await crumb.hover(CRUMB_ACTION);
+        expect(
+          await crumb.evaluate(overlappingControls, undefined, CRUMB_ACTION),
+          `controls that overlap at ${width} px`,
+        ).toEqual([]);
+        expect(
+          await crumb.evaluate(unreachableControls, undefined, CRUMB_ACTION),
+          `controls out of reach at ${width} px`,
+        ).toEqual([]);
+      }
+    }).toPass({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS });
   }
 };
 

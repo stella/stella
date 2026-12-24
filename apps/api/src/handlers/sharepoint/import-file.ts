@@ -381,7 +381,7 @@ const unchangedItem = async ({
 };
 
 type ImportFileOptions = {
-  accessToken: Parameters<typeof getSharepointDriveItem>[0]["accessToken"];
+  graphAccess: Parameters<typeof getSharepointDriveItem>[0]["graphAccess"];
   ref: { driveId: string; itemId: string };
   target: ImportTarget;
 };
@@ -605,13 +605,13 @@ const storeItem = async ({
  * already copied at their current content are no-ops.
  */
 export const importSharepointFile = async ({
-  accessToken,
+  graphAccess,
   ref,
   target,
 }: ImportFileOptions): Promise<
   Result<SharepointImportResult, SharepointGraphError | SafeDbError>
 > => {
-  const item = await getSharepointDriveItem({ accessToken, ...ref });
+  const item = await getSharepointDriveItem({ graphAccess, ...ref });
   if (Result.isError(item)) {
     return endsSharepointBatch(item.error)
       ? item
@@ -665,7 +665,7 @@ export const importSharepointFile = async ({
     return Result.err(imported.error);
   }
   const bytes = await downloadSharepointFile({
-    accessToken,
+    graphAccess,
     ...ref,
     maxBytes: FILE_SIZE_LIMIT_BYTES.document,
   });

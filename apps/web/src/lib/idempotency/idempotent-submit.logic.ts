@@ -1,3 +1,7 @@
+import { createStore } from "zustand";
+
+import { createSubmitFingerprint } from "@/lib/idempotency/idempotent-submit-fingerprint";
+
 export const createSubmitIntent = (createKey: () => string) => {
   const keys = new Map<string, string>();
   return {
@@ -19,4 +23,177 @@ export const createSubmitIntent = (createKey: () => string) => {
     },
     reset: () => keys.clear(),
   };
+};
+
+type SubmitIntent = ReturnType<typeof createSubmitIntent>;
+type SubmitRequest = ReturnType<SubmitIntent["request"]>;
+
+/** The day of a dated request: the person picked it, or the form filled in today. */
+export type SubmitDay =
+  { type: "picked"; day: string } | { type: "automatic"; today: string };
+
+/** A dated request carries the day it is sent with beside its key. */
+type DatedSubmitRequest = SubmitRequest & { day: string };
+
+export type SubmitOptions<TBody> = { body: TBody; operation: string };
+
+export type SubmitRunOptions<TBody, TResult> = SubmitOptions<TBody> & {
+  request?: SubmitRequest | undefined;
+  send: (body: TBody, request: SubmitRequest) => Promise<TResult>;
+};
+
+/** `body` leaves the day out; `send` writes `request.day` into it. */
+export type DatedSubmitRunOptions<TBody, TResult> = SubmitOptions<TBody> & {
+  day: SubmitDay;
+  send: (body: TBody, request: DatedSubmitRequest) => Promise<TResult>;
+};
+
+const isConfirmed = (result: unknown) =>
+  !(
+    typeof result === "object" &&
+    result !== null &&
+    "error" in result &&
+    result.error !== null
+  );
+
+/** The day an automatic request was first sent with, and the key it has. */
+type SentDay = { day: string; key: string };
+
+/**
+ * The requests that have no confirmed answer yet. A repeated request keeps its
+ * key, and one dated automatically keeps the day it was first sent with.
+ *
+ * Only a confirmed answer to that request releases them. The server records no
+ * refused request, yet a refusal answers one attempt: an earlier attempt can
+ * still be unanswered, and a send of several steps may have recorded its first.
+ * A refused request therefore keeps its key and its day too.
+ */
+export const createSubmitState = (createToken: () => string) => {
+  const fingerprint = createSubmitFingerprint(createToken);
+  const intents = new Map<string, SubmitIntent>();
+  /** By `undatedRequest`; observable, because a form shows the day it sends. */
+  const sentDays = createStore<ReadonlyMap<string, SentDay>>(() => new Map());
+
+  return {
+    /** The last attempt under each key, while it is on its way. */
+    pending: new Map<string, Promise<void>>(),
+    sentDays,
+    intentOf: (operation: string) => intents.get(operation),
+    undatedRequest: <TBody>({ body, operation }: SubmitOptions<TBody>) =>
+      JSON.stringify([operation, fingerprint(body)]),
+    prepare: <TBody>({ body, operation }: SubmitOptions<TBody>) => {
+      let intent = intents.get(operation);
+      if (intent === undefined) {
+        intent = createSubmitIntent(createToken);
+        intents.set(operation, intent);
+      }
+      return { intent, request: intent.request(fingerprint(body)) };
+    },
+    keepDay: (undated: string, sent: SentDay) =>
+      sentDays.setState(
+        (days) => (days.has(undated) ? days : new Map(days).set(undated, sent)),
+        true,
+      ),
+    release: (intent: SubmitIntent | undefined, key: string) => {
+      intent?.complete(key);
+      const days = sentDays.getState();
+      const kept = [...days].filter(([, sent]) => sent.key !== key);
+      if (kept.length < days.size) {
+        sentDays.setState(new Map(kept), true);
+      }
+    },
+    reset: () => {
+      intents.clear();
+      sentDays.setState(new Map(), true);
+    },
+  };
+};
+
+type SubmitState = ReturnType<typeof createSubmitState>;
+
+type DispatchOptions<TResult> = {
+  state: SubmitState;
+  intent: SubmitIntent | undefined;
+  key: string;
+  send: () => Promise<TResult>;
+};
+
+/** Overlapping attempts under one key are sent in submission order. */
+const dispatchSubmit = async <TResult>({
+  state,
+  intent,
+  key,
+  send,
+}: DispatchOptions<TResult>) => {
+  const { pending } = state;
+  const previous = pending.get(key);
+  const execute = async () => {
+    const result = await send();
+    if (isConfirmed(result)) {
+      state.release(intent, key);
+    }
+    return result;
+  };
+  const execution = previous === undefined ? execute() : previous.then(execute);
+  const clear = (): void => {
+    if (pending.get(key) === settled) {
+      pending.delete(key);
+    }
+  };
+  // Each execution reaches its caller; waiters only need its settlement to replay or retry.
+  const settled = Promise.allSettled([execution]).then(clear);
+  pending.set(key, settled);
+  return await execution;
+};
+
+// The two runs are functions of the module and name `send` in their
+// parameters, so the write coverage check can follow a caller's write.
+
+export const runSubmit = async <TBody, TResult>({
+  state,
+  body,
+  operation,
+  request,
+  send,
+}: SubmitRunOptions<TBody, TResult> & { state: SubmitState }) => {
+  const prepared =
+    request === undefined
+      ? state.prepare({ body, operation })
+      : { intent: state.intentOf(operation), request };
+  return await dispatchSubmit({
+    state,
+    intent: prepared.intent,
+    key: prepared.request.headers["Idempotency-Key"],
+    send: async () => await send(body, prepared.request),
+  });
+};
+
+export const runDatedSubmit = async <TBody, TResult>({
+  state,
+  body,
+  day,
+  operation,
+  send,
+}: DatedSubmitRunOptions<TBody, TResult> & { state: SubmitState }) => {
+  const undated = state.undatedRequest({ body, operation });
+  const sentDay =
+    day.type === "picked"
+      ? day.day
+      : (state.sentDays.getState().get(undated)?.day ?? day.today);
+  // The key belongs to the whole request, so picking the day an automatic
+  // request was sent with repeats that request.
+  const { intent, request } = state.prepare({
+    body: { body, day: sentDay },
+    operation,
+  });
+  const key = request.headers["Idempotency-Key"];
+  if (day.type === "automatic") {
+    state.keepDay(undated, { day: sentDay, key });
+  }
+  return await dispatchSubmit({
+    state,
+    intent,
+    key,
+    send: async () => await send(body, { ...request, day: sentDay }),
+  });
 };

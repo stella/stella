@@ -197,12 +197,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
-    path: "apps/api/src/handlers/sharepoint/graph-client.ts",
-    class: "third-party",
-    reason: "Reads Microsoft Graph resources for connected accounts.",
-    transports: ["module:@stll/fetch"],
-  },
-  {
     path: "apps/api/src/handlers/soft-law/publisher-access.ts",
     class: "third-party",
     reason: "Sends publisher requests through the soft-law access policy.",
@@ -1324,7 +1318,7 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/sharepoint/session.ts",
     reason:
-      "Direct route boundary for delegated Microsoft file reads and imports.",
+      "Session boundary for a member's delegated Microsoft file reads and writes.",
   },
   {
     path: "apps/api/src/handlers/reports/report-export-queue.ts",

@@ -57,6 +57,8 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { AddMemberDialog } =
   await import("@/components/workspaces/add-member-dialog");
 const { LeadSection } = await import("@/components/workspaces/lead-section");
@@ -164,6 +166,13 @@ const mount = async (children: () => ReactNode) => {
       activeOrganizationId: ORGANIZATION,
     },
   } satisfies typeof MEMBER_SESSION;
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: ORGANIZATION,
+      userId: USER_ID,
+    }),
+    { timeZone: "UTC" },
+  );
   client.setQueryData(sessionOptions.queryKey, signedInSession);
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({

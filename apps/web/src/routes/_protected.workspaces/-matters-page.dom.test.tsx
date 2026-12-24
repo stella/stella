@@ -1,8 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { parseTimeZoneId } from "@stll/time";
 
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspacesData } from "@/lib/workspaces/queries";
@@ -96,12 +98,16 @@ const serve = (workspaces: readonly Workspace[]) => {
         };
         return Response.json(body);
       }
-      // Each card asks whether the organization numbers its matters; the
-      // page reads nothing else of the settings.
+      // Each card asks whether the organization numbers its matters and
+      // which day it is there; the page reads nothing else of the settings.
       if (url.pathname.endsWith("/organization-settings")) {
         return Response.json({
           matterNumberingEnabled: false,
-        } satisfies Pick<OrganizationSettings, "matterNumberingEnabled">);
+          timeZone: parseTimeZoneId("UTC") ?? panic("UTC fixture must exist"),
+        } satisfies Pick<
+          OrganizationSettings,
+          "matterNumberingEnabled" | "timeZone"
+        >);
       }
       if (url.pathname.endsWith("/search/hits") && request.method === "POST") {
         return Response.json({ hits: [], nextCursor: null });

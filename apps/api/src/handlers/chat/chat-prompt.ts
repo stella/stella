@@ -167,10 +167,6 @@ import {
   scriptReadName,
   scriptReadRefParam,
 } from "@/api/handlers/chat/tools/execute/script-function-name";
-import {
-  READ_LIBRARY_SECTION_TOOL_NAME,
-  SEARCH_LIBRARY_TOOL_NAME,
-} from "@/api/handlers/chat/tools/library-tools";
 import type {
   RegistryReadToolName,
   RegistryWriteToolName,
@@ -238,6 +234,7 @@ import {
   CHAT_ENTITY_REF_PREFIX,
   type ChatRefRegistry,
 } from "@/api/lib/chat/ref-registry";
+import { headOf } from "@/api/lib/chat/text-head";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
@@ -277,11 +274,16 @@ import {
   sanitizeForPrompt,
   sanitizePromptJsonText,
   sanitizePromptLine,
-  truncateAtUtf16Boundary,
   untrustedText,
 } from "@/api/lib/prompt-safety";
 import { OBJECT_READ_TIMEOUT_MS, readS3ObjectBounded } from "@/api/lib/s3";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
+import {
+  READ_LIBRARY_SECTION_INPUT,
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_EDITION_INPUT,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
 import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
 
 export type {
@@ -506,8 +508,8 @@ export type ChatToolAvailability = {
    */
   subagents: boolean;
   /**
-   * `search_library` and `read_library_section` are registered for this
-   * turn (see `areLibraryToolsRegistered` in library-tools.ts).
+   * `search_library` and `read_library_section` are registered for this turn
+   * (see `libraryToolsOffered` in library-tool-availability.ts).
    */
   library: boolean;
 };
@@ -814,7 +816,7 @@ const truncatePromptDescription = (text: string, maxLength: number) => {
   if (text.length <= maxLength) {
     return text;
   }
-  const cut = truncateAtUtf16Boundary(text, maxLength - 1);
+  const cut = headOf(text, maxLength - 1);
   const wordEnd = cut.lastIndexOf(" ");
   return `${(wordEnd > maxLength / 2 ? cut.slice(0, wordEnd) : cut).trimEnd()}…`;
 };
@@ -1517,6 +1519,17 @@ const buildSiteNotesSection = async (
 };
 
 /**
+ * Whether the reader can search the library and read on in it: with its chat
+ * tools on stella's models, over the stella MCP server on the member's
+ * computer.
+ */
+const hasLibraryTools = (promptTarget: ChatPromptTarget): boolean =>
+  promptTarget.type === "local_run"
+    ? promptTarget.stellaTools.has(SEARCH_LIBRARY_TOOL_NAME) &&
+      promptTarget.stellaTools.has(READ_LIBRARY_SECTION_TOOL_NAME)
+    : promptTarget.tools.library;
+
+/**
  * The reads an active skill documents. Their signatures can take half of the
  * room a consult's synthesizer has on a computer, and it calls no tool.
  */
@@ -1623,9 +1636,7 @@ export const buildChatSystemPromptParts = async ({
           activeStatute,
           caseLawDb,
           legislationDb,
-          // An agent on the member's computer has stella's MCP tools instead.
-          libraryToolsOffered:
-            promptTarget.type === "cloud" && promptTarget.tools.library,
+          libraryToolsOffered: hasLibraryTools(promptTarget),
           organizationId,
           safeDb,
           userId,
@@ -1913,7 +1924,7 @@ export const extractTitle = (parts: ChatMessage["parts"]) => {
   const plainText = $.text().replaceAll(/\s+/gu, " ").trim();
 
   if (plainText.length > TITLE_MAX_LENGTH) {
-    return `${plainText.slice(0, TITLE_MAX_LENGTH)}…`;
+    return `${headOf(plainText, TITLE_MAX_LENGTH)}…`;
   }
 
   return plainText || CHAT_THREAD_PLACEHOLDER_TITLE;
@@ -3329,7 +3340,7 @@ const clipAnchoredDecisionText = (
     clipped: true,
     // A first passage longer than the whole budget has no boundary to cut at;
     // it is one paragraph, so its anchor survives a character-level cut.
-    text: truncateAtUtf16Boundary(text, boundary === -1 ? maxChars : boundary),
+    text: headOf(text, boundary === -1 ? maxChars : boundary),
   };
 };
 
@@ -3974,20 +3985,20 @@ const buildActiveLibraryEditionSection = async ({
     const metadata = `${sanitizePromptLine({ maxLength: ACTIVE_LIBRARY_METADATA_MAX_CHARS, text: metadataParts.join("; ") })}.`;
     const outlineLines = outline.map(
       (section) =>
-        `- ${librarySectionTitleLine(section.title)} (sectionId=${section.id})`,
+        `- ${librarySectionTitleLine(section.title)} (${READ_LIBRARY_SECTION_INPUT}=${section.id})`,
     );
     return Result.ok(
       promptSection("openLibraryBook", (maxChars) =>
         fitPromptParts({
           maxChars,
           parts: [
-            `The user is currently reading the internal library book ${quotedPromptName({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })} (${editionPart}editionId=${row.editionId}).`,
+            `The user is currently reading the internal library book ${quotedPromptName({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })} (${editionPart}${SEARCH_LIBRARY_EDITION_INPUT}=${row.editionId}).`,
             wholeOrNotice(
               metadata,
               "Its authors, publisher and year did not fit here.",
             ),
             libraryToolsOffered
-              ? `Before quoting other sections of this book, find them with ${SEARCH_LIBRARY_TOOL_NAME} (editionId) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME}.`
+              ? `Before quoting other sections of this book, find them with ${SEARCH_LIBRARY_TOOL_NAME} (${SEARCH_LIBRARY_EDITION_INPUT}) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME} (${READ_LIBRARY_SECTION_INPUT}).`
               : "",
             currentSection === null
               ? ""
@@ -4025,7 +4036,7 @@ const libraryTextSection = (
     maxTextChars,
     render: (shown) =>
       labelledText({
-        label: `Currently open section: ${quotedPromptName({ maxLength: ACTIVE_LIBRARY_SECTION_TITLE_MAX_CHARS, text: title })} (sectionId=${id})`,
+        label: `Currently open section: ${quotedPromptName({ maxLength: ACTIVE_LIBRARY_SECTION_TITLE_MAX_CHARS, text: title })} (${READ_LIBRARY_SECTION_INPUT}=${id})`,
         most: maxTextChars,
         shown,
         text: plainText,
