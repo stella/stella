@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { runWithSearchCallerSlotWait } from "@/api/handlers/case-law/decisions/search-telemetry";
+import { probedToolCall } from "@/api/http/safe-handler-probe";
 import {
   ActionAdmissionError,
   actionAdmissionRefusal,
@@ -64,7 +65,7 @@ export const runToolHandlerCall = async <R>({
 }: ToolHandlerCallOptions<R>): Promise<R> => {
   const statementBudgetMs = corpusStatementBudgetMs.get(toolName);
   if (statementBudgetMs === undefined) {
-    return await run();
+    return await probedToolCall(toolName, run);
   }
   const admitted = async (): Promise<R> => {
     let waitedMs = 0;

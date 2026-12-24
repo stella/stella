@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import path from "node:path";
 
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
@@ -62,7 +63,7 @@ const sourceFrame = (
     ?.replace(/^.*\/apps\/api\/src\//u, "")
     .replace(/\)?$/u, "");
 
-type Tally = Record<RefusalVerdict["status"] | "requests", number>;
+type Tally = Record<RefusalVerdict["status"] | "requests" | "watchMs", number>;
 
 const tallies = new Map<string, Tally>();
 
@@ -73,6 +74,7 @@ const tallyOf = (file: string) => {
     requests: 0,
     shared: 0,
     unread: 0,
+    watchMs: 0,
   };
   tallies.set(file, tally);
   return tally;
@@ -85,66 +87,116 @@ const report = (kind: string, entry: object) => {
 const currentFile = () => repoRelativePath(SOURCE_ROOT, Bun.main);
 
 type Refusal = {
-  handler: string | undefined;
-  status: number;
+  operation: string | undefined;
+  status: number | "refused";
   test: string | undefined;
 };
 
 const recordVerdict = (refusal: Refusal, verdict: RefusalVerdict) => {
   const file = currentFile();
-  const left =
-    verdict.status === "left" ? unrecorded(verdict.writes) : undefined;
-  const status = left?.length === 0 ? "clean" : verdict.status;
-  tallyOf(file)[status] += 1;
-  if (left !== undefined && left.length > 0) {
-    report("left", {
-      file,
-      ...refusal,
-      writes: left.map(({ replaced, table, written }) => ({
-        replaced,
-        table,
-        written,
-      })),
-    });
-  }
-  if (verdict.status === "unread") {
-    report("unread", { file, ...refusal, reason: verdict.reason });
+  const tally = tallyOf(file);
+  switch (verdict.status) {
+    case "clean":
+      tally.clean += 1;
+      return;
+    case "unread":
+      tally.unread += 1;
+      report("unread", { file, ...refusal, reason: verdict.reason });
+      return;
+    case "left":
+    case "shared": {
+      const writes = unrecorded(verdict.writes);
+      if (writes.length === 0) {
+        tally.clean += 1;
+        return;
+      }
+      tally[verdict.status] += 1;
+      report(verdict.status, {
+        file,
+        ...refusal,
+        engine: verdict.engine,
+        writes: writes.map(({ replaced, table, written }) => ({
+          replaced,
+          table,
+          written,
+        })),
+      });
+      return;
+    }
+    default:
+      verdict satisfies never;
+      panic("Unhandled refusal verdict");
   }
 };
 
-/** Watches every request a safe handler of this process answers. */
+type WatchedOperation<Answer> = {
+  kind: "handler" | "tool";
+  operation: string | undefined;
+  refusedWith: (answer: Answer) => Refusal["status"] | null;
+  run: () => Promise<Answer>;
+};
+
+const watchOperation = async <Answer>({
+  kind,
+  operation,
+  refusedWith,
+  run,
+}: WatchedOperation<Answer>): Promise<Answer> => {
+  const test = sourceFrame(new Error("called").stack, (line) =>
+    line.includes(".test.ts"),
+  );
+  tallyOf(currentFile()).requests += 1;
+  let status: Refusal["status"] | null = null;
+  return await watchRequest({
+    isRefused: (answer) => {
+      status = refusedWith(answer);
+      return status !== null;
+    },
+    judged: (verdict) => {
+      recordVerdict(
+        {
+          operation,
+          status: status ?? panic("An answered request was judged"),
+          test,
+        },
+        verdict,
+      );
+    },
+    kind,
+    run,
+    watchedFor: (milliseconds) => {
+      tallyOf(currentFile()).watchMs += Math.round(milliseconds);
+    },
+  });
+};
+
+/** Watches every request a safe handler or a tool of this process answers. */
 export const installRefusalOracle = (): void => {
   installSafeHandlerProbe({
     defined: (handler) => {
       if (typeof handler !== "function") {
         return handler;
       }
-      const definedAt = sourceFrame(new Error("defined").stack, () => true);
+      const operation = sourceFrame(new Error("defined").stack, () => true);
       return new Proxy(handler, {
-        apply: async (target, self, args: unknown[]): Promise<unknown> => {
-          const calledAt = sourceFrame(new Error("called").stack, (line) =>
-            line.includes(".test.ts"),
-          );
-          const [input] = args;
-          tallyOf(currentFile()).requests += 1;
-          let status: number | null = null;
-          return await watchRequest({
-            isRefused: (answer) => {
-              status = refusedStatus(answer, input);
-              return status !== null;
-            },
-            judged: (verdict) => {
-              recordVerdict(
-                { handler: definedAt, status: status ?? 0, test: calledAt },
-                verdict,
-              );
-            },
+        apply: async (target, self, args: unknown[]): Promise<unknown> =>
+          await watchOperation({
+            kind: "handler",
+            operation,
+            refusedWith: (answer) => refusedStatus(answer, args[0]),
             run: async () => await Reflect.apply(target, self, args),
-          });
-        },
+          }),
       });
     },
     detached: noteDetachedWork,
+    toolCall: async (toolName, run) =>
+      await watchOperation({
+        kind: "tool",
+        operation: `tool:${toolName}`,
+        refusedWith: (answer) =>
+          isRecord(answer) && answer["isError"] === true ? "refused" : null,
+        run,
+      }),
   });
 };
 

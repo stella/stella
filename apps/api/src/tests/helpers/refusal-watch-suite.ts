@@ -34,6 +34,7 @@ const left = (written: number, replaced: number) => ({
 /** The verdict on a request that runs `work` and is refused. */
 const refusedAfter = async (
   work: () => Promise<unknown>,
+  kind: "handler" | "tool" = "handler",
 ): Promise<RefusalVerdict> => {
   let verdict: RefusalVerdict | undefined;
   await watchRequest({
@@ -41,6 +42,7 @@ const refusedAfter = async (
     judged: (judged) => {
       verdict = judged;
     },
+    kind,
     run: work,
   });
   return verdict ?? panic("The refused request was not judged");
@@ -159,6 +161,16 @@ export const testRefusalWatch = ({
       ).toEqual({ status: "clean" });
     });
 
+    probed("answers for the handlers a refused tool ran", async (database) => {
+      expect(
+        await refusedAfter(
+          async () =>
+            await answeredAfter(async () => await database.commit(ADD)),
+          "tool",
+        ),
+      ).toMatchObject(left(1, 0));
+    });
+
     probed("is not blamed for a neighbour's request", async (database) => {
       const entered = latch();
       const wrote = latch();
@@ -172,7 +184,7 @@ export const testRefusalWatch = ({
         await wrote.promise;
       });
       await neighbour;
-      expect(verdict).toEqual({ status: "shared" });
+      expect(verdict).toMatchObject({ status: "shared" });
     });
 
     probed(
@@ -190,7 +202,7 @@ export const testRefusalWatch = ({
             entered.resolve(undefined);
             await wrote.promise;
           }),
-        ).toEqual({ status: "shared" });
+        ).toMatchObject({ status: "shared" });
       },
     );
   });

@@ -9,8 +9,15 @@ type Watch = Awaited<ReturnType<typeof watchCommittedWrites>>;
 
 type Watched = { database: ObservedDatabase; watch: Watch };
 
+/**
+ * What a request nested in this one is: a tool runs handlers as its own steps,
+ * a handler runs none, so one inside it is a test's stand-in for a rival.
+ */
+type RequestKind = "handler" | "tool";
+
 /** One request under way, from before its handler runs to its judgement. */
 type WatchedRequest = {
+  kind: RequestKind;
   parent: WatchedRequest | undefined;
   watched: readonly Watched[];
   /** Detached work it started that has not ended. */
@@ -24,15 +31,15 @@ type WatchedRequest = {
  *
  * - `clean`: every table as it was.
  * - `left`: the request committed `writes`.
- * - `shared`: something changed while another request or its detached work ran
- *   beside this one, so the change has no certain author.
+ * - `shared`: `writes` were committed while another request or its detached work ran
+ *   beside this one, so they have no certain author.
  * - `unread`: no comparison: a transaction held the only session, or a read
  *   failed.
  */
 export type RefusalVerdict =
-  | { status: "clean" | "shared" }
+  | { status: "clean" }
   | {
-      status: "left";
+      status: "left" | "shared";
       engine: ObservedDatabase["engine"];
       writes: readonly TableWrites[];
     }
@@ -121,9 +128,11 @@ const judge = async (request: WatchedRequest): Promise<RefusalVerdict> => {
     // db-await-in-loop: one database, or two in a suite that compares engines.
     const writes = await watch.writes();
     if (writes.length > 0) {
-      return request.isShared
-        ? { status: "shared" }
-        : { engine: database.engine, status: "left", writes };
+      return {
+        engine: database.engine,
+        status: request.isShared ? "shared" : "left",
+        writes,
+      };
     }
   }
   return { status: "clean" };
@@ -133,10 +142,13 @@ const reasonOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 type WatchRequestOptions<Answer> = {
+  kind?: RequestKind;
   run: () => Promise<Answer>;
   isRefused: (answer: Answer) => boolean;
   /** Told of every refusal, before the caller gets the answer. */
   judged: (verdict: RefusalVerdict) => void;
+  /** Told how long the comparison took, refused or not. */
+  watchedFor?: (milliseconds: number) => void;
 };
 
 /**
@@ -146,7 +158,9 @@ type WatchRequestOptions<Answer> = {
 export const watchRequest = async <Answer>({
   isRefused,
   judged,
+  kind = "handler",
   run,
+  watchedFor,
 }: WatchRequestOptions<Answer>): Promise<Answer> => {
   const databases = observedDatabases();
   if (databases.length === 0) {
@@ -161,6 +175,7 @@ export const watchRequest = async <Answer>({
     }
     return answer;
   }
+  const startedAt = performance.now();
   const watched: Watched[] = [];
   try {
     for (const database of databases) {
@@ -180,18 +195,19 @@ export const watchRequest = async <Answer>({
     isShared:
       detachedWork.size > 0 ||
       [...running].some((other) => !isWithin(parent, other)),
+    kind,
     parent,
     watched,
   };
   shareWith(parent);
   running.add(request);
+  let milliseconds = performance.now() - startedAt;
   try {
-    // An answered request inside another one is a rival, or a step the outer
-    // one took: either way its own answer covers its writes.
     const answer = await beside(
-      parent,
+      parent?.kind === "tool" ? undefined : parent,
       async () => await current.run(request, run),
     );
+    const answeredAt = performance.now();
     if (isRefused(answer)) {
       judged(
         await judge(request).catch((error: unknown): RefusalVerdict => ({
@@ -200,8 +216,10 @@ export const watchRequest = async <Answer>({
         })),
       );
     }
+    milliseconds += performance.now() - answeredAt;
     return answer;
   } finally {
+    watchedFor?.(milliseconds);
     running.delete(request);
     if (request.detached.size > 0) {
       // It may still commit, now within whatever encloses this request.
