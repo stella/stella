@@ -1,6 +1,7 @@
 import { type ReactNode, Suspense, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -32,6 +33,8 @@ const { billingCodesOptions } =
   await import("@/lib/workspaces/queries/billing-codes");
 const { rateTablesOptions, resolvedRateOptions } =
   await import("@/lib/workspaces/queries/rates");
+const { rateReadGrantFor } =
+  await import("@/lib/workspaces/queries/rate-read-grant");
 const { BillingCodesDialog } =
   await import("@/components/billing/billing-codes-dialog");
 const { RateManagementDialog } =
@@ -257,6 +260,9 @@ test.each(outcomes)(
     );
     const resolved = (workspaceId: string) =>
       resolvedRateOptions({
+        grant:
+          rateReadGrantFor({ role: "owner", billingAccess: false }) ??
+          panic("An owner reads rates"),
         workspaceId,
         userId: USER,
         date: "2026-10-01",

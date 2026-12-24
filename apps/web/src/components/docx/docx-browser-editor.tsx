@@ -86,7 +86,6 @@ import { useDocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useDocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import { useDocxCheckpointAutosave } from "./use-docx-checkpoint-autosave";
-import { useDocxComments } from "./use-docx-comments";
 import { useDocxCompatibility } from "./use-docx-compatibility";
 import { useDocxEditOpening } from "./use-docx-edit-opening";
 import { useDocxEditorMode } from "./use-docx-editor-mode";
@@ -342,7 +341,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
   });
-  const comments = useDocxComments(autosave.handleChange);
 
   const { handleFinalize } = useDocxSessionFinish({
     finishAfterCheckpoints: autosave.finishAfterCheckpoints,
@@ -435,7 +433,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
 
   const canEdit = isUnlocked && !autosave.isClosing;
   const previewIdentity = previewFile.fileId;
-  comments.resetCommentsForDocument(previewIdentity);
 
   return (
     <div
@@ -466,13 +463,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         citationCheckCard={view.citationCheckCard}
         canSafelyEdit={compatibility?.canSafelyEdit}
         canUnlock={canUnlock}
-        docxComments={comments.docxComments}
         editorRef={editorRef}
         entityId={entityId}
         fieldId={fieldId}
         fileName={previewFile.fileName}
         isUnlocked={canEdit}
-        onDocxCommentsChange={comments.handleAiDocxCommentsChange}
         requestEditMode={requestEditMode}
         workspaceId={workspaceId}
       >
@@ -486,8 +481,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           // press inside the editor; the registry covers the rest.
           keyboardShortcuts={surface === "inspector" ? "none" : "editor"}
           className="folio-docx-preview folio-peek h-full"
-          comments={comments.docxComments}
-          onCommentsChange={comments.handleEditorDocxCommentsChange}
           documentBuffer={editorBuffer}
           initialZoom={zoomMode === "fit-width" ? "fit-width" : targetZoom}
           mode={canEdit ? editorMode : "viewing"}
@@ -962,6 +955,7 @@ const DocxLoadingToolbar = ({
 
 const DocxLoadingPriorityExtra = () => {
   const t = useTranslations("folio");
+  const tFileDetail = useTranslations("fileDetail");
 
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -980,6 +974,7 @@ const DocxLoadingPriorityExtra = () => {
       </Button>
       <StSelect value="all-markup" onValueChange={noop}>
         <StSelectTrigger
+          aria-label={tFileDetail("redlinePreview")}
           size="sm"
           className="h-8 min-h-0 w-[132px] min-w-0 shrink-0 border-transparent bg-transparent text-xs text-[var(--doc-text-muted)] shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)]"
         >

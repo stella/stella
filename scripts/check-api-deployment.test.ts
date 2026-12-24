@@ -21,6 +21,29 @@ import { evaluate } from "./github-expression";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/**
+ * Runs `check` on every case in groups of four. Each case starts a shell: one
+ * after another they near the time limit, and all at once they would crowd a
+ * small runner.
+ */
+const checkInGroups = async <Case, Checked>(
+  cases: readonly Case[],
+  check: (value: Case) => Promise<Checked>,
+): Promise<Checked[]> => {
+  const atOnce = 4;
+  const checked: Checked[] = [];
+  for (let start = 0; start < cases.length; start += atOnce) {
+    checked.push(
+      ...(await Promise.all(
+        cases
+          .slice(start, start + atOnce)
+          .map(async (value) => await check(value)),
+      )),
+    );
+  }
+  return checked;
+};
+
 type WorkflowStep = { run: string; env: Record<string, unknown> };
 
 /** A workflow `${{ … }}` expression, as the parsed YAML holds it. */
@@ -146,7 +169,8 @@ describe("API deployment health receipt", () => {
     *) return 1 ;;
   esac
 }; export -f gh`;
-      const result = Bun.spawnSync(["bash", "-c", `${gh}\n${script}`], {
+      const shell = Bun.spawn(["bash", "-c", `${gh}\n${script}`], {
+        stderr: "pipe",
         env: {
           ...process.env,
           GITHUB_OUTPUT: outputPath,
@@ -176,11 +200,16 @@ describe("API deployment health receipt", () => {
               : JSON.stringify({ workflow_runs: newer.toReversed() }),
         },
       });
+      const [exitCode, , stderr] = await Promise.all([
+        shell.exited,
+        shell.stdout.text(),
+        shell.stderr.text(),
+      ]);
       const calls = (await Bun.file(callsPath).text())
         .split("\n")
         .filter((call) => call !== "");
       const label = `${conclusion} of ${workflow} (${event}) after ${JSON.stringify(history)}`;
-      expect(result.exitCode, `${label}: ${result.stderr.toString()}`).toBe(0);
+      expect(exitCode, `${label}: ${JSON.stringify(stderr)}`).toBe(0);
       // Each lookup is one filtered page; the step never walks a history.
       expect(
         calls.filter((call) => call.includes("--paginate")),
@@ -421,7 +450,7 @@ describe("API deployment health receipt", () => {
       { message: "The operation was canceled." },
       { message: "The run was canceled by @someone." },
     ]);
-    for (const { label, jobs, annotations, unreadable: unreadableCase } of [
+    const cases = [
       {
         label: "other annotations",
         jobs: cancelledJobs,
@@ -470,25 +499,28 @@ describe("API deployment health receipt", () => {
       jobs: unknown;
       annotations: string | undefined;
       unreadable?: boolean;
-    }[]) {
-      for (const history of [["success"], ["failure"]]) {
+    }[];
+    await checkInGroups(
+      cases.flatMap((value) =>
+        ["success", "failure"].map((previous) => ({ ...value, previous })),
+      ),
+      async ({ label, jobs, annotations, unreadable = false, previous }) => {
         const outage = await detectOutage({
           conclusion: "cancelled",
-          history,
+          history: [previous],
           jobs,
           annotations,
           newer: [sameWork()],
         });
-        const unreadable = unreadableCase === true;
         // An unreadable record pages without consulting the outage history;
         // a readable cancel without a supersession follows that history.
-        expect(outage.send, `${label} after ${history.join(",")}`).toBe(
-          unreadable || history[0] === "success",
+        expect(outage.send, `${label} after ${previous}`).toBe(
+          unreadable || previous === "success",
         );
         expect(outage.readsNewer, label).toBe(false);
         expect(outage.readsHistory, label).toBe(!unreadable);
-      }
-    }
+      },
+    );
     // A failure in a step that passed in the previous failed run is new and
     // alerts; the same failed step again is the continuing outage.
     const failedJobs = (...steps: string[]) => ({
@@ -645,19 +677,26 @@ describe("API deployment health receipt", () => {
     if (typeof condition !== "string") {
       expect.unreachable("alerts require a send condition");
     }
-    const sends = (decision: string, failed: boolean) =>
-      evaluate(condition, {
-        values: {
-          "github.event_name": "workflow_run",
-          "steps.outage.outputs.send": decision,
-        },
-        status: { always: true, cancelled: false, failure: failed },
-      });
-    expect(sends("", true)).toBe(true);
-    expect(sends("false", true)).toBe(true);
-    expect(sends("true", false)).toBe(true);
-    expect(sends("false", false)).toBe(false);
-    expect(sends("", false)).toBe(false);
+    // Each event has one deciding step; the other is skipped and says nothing.
+    for (const [event, deciding, skipped] of [
+      ["workflow_run", "outage", "schedules"],
+      ["schedule", "schedules", "outage"],
+    ] as const) {
+      const sends = (decision: string, failed: boolean) =>
+        evaluate(condition, {
+          values: {
+            "github.event_name": event,
+            [`steps.${deciding}.outputs.send`]: decision,
+            [`steps.${skipped}.outputs.send`]: "",
+          },
+          status: { always: true, cancelled: false, failure: failed },
+        });
+      expect(sends("", true), event).toBe(true);
+      expect(sends("false", true), event).toBe(true);
+      expect(sends("true", false), event).toBe(true);
+      expect(sends("false", false), event).toBe(false);
+      expect(sends("", false), event).toBe(false);
+    }
   });
 
   test("every variable an alert step reads is bound, manual runs included", async () => {
@@ -793,17 +832,7 @@ describe("API deployment health receipt", () => {
         stderr: JSON.stringify(stderr),
       };
     };
-    // Each case starts a shell and Bun: one after another they near the time
-    // limit, and all at once they would crowd a small runner.
-    const atOnce = 4;
-    const verdicts: Awaited<ReturnType<typeof verdictOf>>[] = [];
-    for (let start = 0; start < cases.length; start += atOnce) {
-      verdicts.push(
-        ...(await Promise.all(
-          cases.slice(start, start + atOnce).map(verdictOf),
-        )),
-      );
-    }
+    const verdicts = await checkInGroups(cases, verdictOf);
     expect(verdicts).toHaveLength(cases.length);
     for (const { actual, expected, stderr } of verdicts) {
       expect(actual, stderr).toEqual(expected);

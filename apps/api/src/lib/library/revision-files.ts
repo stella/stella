@@ -22,7 +22,7 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { lockLibraryEdition } from "@/api/lib/db/aggregate-lock";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import type { FileKey } from "@/api/lib/file-key";
 
 import { logicalPartIdAt } from "./logical-part-id";
@@ -88,13 +88,16 @@ export const recordLibraryRevision = async ({
       ),
     );
 
-  await tx.insert(librarySourceFiles).values(
-    addedParts.map(({ source, sourceFileId }) => ({
-      ...source,
-      id: sourceFileId,
-      organizationId,
-    })),
-  );
+  // An edition read again brings no file of its own.
+  if (addedParts.length > 0) {
+    await tx.insert(librarySourceFiles).values(
+      addedParts.map(({ source, sourceFileId }) => ({
+        ...source,
+        id: sourceFileId,
+        organizationId,
+      })),
+    );
+  }
   const [revision] = await tx
     .insert(libraryRevisions)
     .values({
@@ -161,7 +164,7 @@ const readListedFiles = async ({
   editionId,
   revisionId,
 }: EditionScope & { revisionId: SafeId<"libraryRevision"> }) =>
-  await readCapped(
+  await readBounded(
     tx
       .select({
         sourceFileId: libraryRevisionParts.sourceFileId,
@@ -287,8 +290,8 @@ const listFileOfFirstRevision = async ({
   const { revisionId, parseStatus, source } = first;
   const scope = { tx, organizationId, editionId, revisionId };
   const listed = await readListedFiles(scope);
-  if (listed.rows.length > 0) {
-    return { revisionId, parseStatus, files: listed.rows };
+  if (listed.type === "overflow" || listed.rows.length > 0) {
+    return { revisionId, parseStatus, listed };
   }
   const sourceFileId = createSafeId<"librarySourceFile">();
   const logicalPartId = logicalPartIdAt(0);
@@ -328,7 +331,7 @@ const listFileOfFirstRevision = async ({
   return {
     revisionId,
     parseStatus,
-    files: (await readListedFiles(scope)).rows,
+    listed: await readListedFiles(scope),
   };
 };
 
@@ -338,6 +341,8 @@ type EditionFiles =
       /** The revision readers see, which a new one replaces. */
       activeRevisionId: SafeId<"libraryRevision"> | null;
       files: ListedRevisionFile[];
+      /** The revision that files missing from the one above come back from. */
+      restoredFromRevisionId: SafeId<"libraryRevision"> | null;
     }
   | { type: "incomplete" };
 
@@ -364,7 +369,12 @@ export const readEditionFiles = async ({
     recordAuditEvent,
   });
   if (!first) {
-    return { type: "complete", activeRevisionId, files: [] };
+    return {
+      type: "complete",
+      activeRevisionId,
+      files: [],
+      restoredFromRevisionId: null,
+    };
   }
   const [latest] = await tx
     .select({ id: libraryRevisions.id })
@@ -379,12 +389,12 @@ export const readEditionFiles = async ({
     .limit(1);
   const revisionId = activeRevisionId ?? latest?.id ?? first.revisionId;
   const scope = { tx, organizationId, editionId, revisionId };
-  const { rows, truncated } = await readListedFiles(scope);
-  if (
-    truncated ||
-    rows.length === 0 ||
-    (await hasSectionOutsideListedFiles(scope))
-  ) {
+  const listed = await readListedFiles(scope);
+  if (first.listed.type === "overflow" || listed.type === "overflow") {
+    return { type: "incomplete" };
+  }
+  const { rows } = listed;
+  if (rows.length === 0 || (await hasSectionOutsideListedFiles(scope))) {
     return { type: "incomplete" };
   }
   // No operation takes a file out of a book, so a file that could be read in
@@ -392,7 +402,7 @@ export const readEditionFiles = async ({
   // one listed its file may be without it.
   const missing =
     first.parseStatus === "ready"
-      ? first.files.filter(
+      ? first.listed.rows.filter(
           ({ sha256Hex }) => !rows.some((row) => row.sha256Hex === sha256Hex),
         )
       : [];
@@ -400,6 +410,7 @@ export const readEditionFiles = async ({
     type: "complete",
     activeRevisionId,
     files: [...withFreePartIds(missing, rows), ...rows],
+    restoredFromRevisionId: missing.length > 0 ? first.revisionId : null,
   };
 };
 

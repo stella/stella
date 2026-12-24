@@ -31,7 +31,6 @@ const TRY_IT_STEP = {
   activityPermissions: [],
   dictationAvailable: false,
   dictationPermissions: [],
-  documentApp: null,
   linked: true,
   mode: { type: "tour" },
   step: "tryIt",

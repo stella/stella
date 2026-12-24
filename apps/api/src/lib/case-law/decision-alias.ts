@@ -1,7 +1,8 @@
 import type { Column, SQL } from "drizzle-orm";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { caseLawDecisionAliases } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 
 /**
@@ -19,3 +20,20 @@ export const canonicalDecisionIdSql = (
   sql`coalesce((SELECT ${caseLawDecisionAliases.canonicalDecisionId}
     FROM ${caseLawDecisionAliases}
     WHERE ${caseLawDecisionAliases.retiredDecisionId} = ${id}), ${id})`;
+
+// parser-output-unchanged: [case-law-citations] Only removals read the retired ids; the citation producer does not call this.
+/**
+ * A canonical decision and every id retired into it: what was stored or
+ * recorded under one of them before the merge still names that one. Whatever
+ * is taken from the decision is taken from all of them.
+ */
+export const readDecisionIdsWithRetiredTx = async (
+  tx: Transaction,
+  canonicalId: SafeId<"caseLawDecision">,
+): Promise<[SafeId<"caseLawDecision">, ...SafeId<"caseLawDecision">[]]> => {
+  const retired = await tx
+    .select({ id: caseLawDecisionAliases.retiredDecisionId })
+    .from(caseLawDecisionAliases)
+    .where(eq(caseLawDecisionAliases.canonicalDecisionId, canonicalId));
+  return [canonicalId, ...retired.map(({ id }) => id)];
+};

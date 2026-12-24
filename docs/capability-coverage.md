@@ -357,6 +357,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `library.editions.coverages.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-coverages-update` |
 | `library.editions.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `source`, which JSON cannot carry. No JSON-transport alternative: A library edition requires an uploaded source file. |
 | `library.editions.get` | read | stella:read | — | generic invoke → `stella capability library editions-get` |
+| `library.editions.readings.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-readings-create` |
 | `library.editions.search` | read | stella:read | — | generic invoke → `stella capability library editions-search` |
 | `library.editions.sections.citations.list` | read | stella:read | — | generic invoke → `stella capability library editions-sections-citations-list` |
 | `library.editions.sections.get` | read | stella:read | — | generic invoke → `stella capability library editions-sections-get` |

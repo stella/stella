@@ -76,6 +76,8 @@ type AIPromptInputProps = {
   /** Which skills the `/` menu offers as chips. */
   skillChips: SkillChipCatalog;
   placeholder?: string | undefined;
+  /** The id of the label drawn beside the editor. */
+  labelledBy?: string | undefined;
   /**
    * Optional pre-configured TipTap extension wired for `@` references
    * (e.g. property or template-field mentions). Owned by the caller so the
@@ -106,6 +108,7 @@ export const AIPromptInput = ({
   valueFormat = "html",
   skillChips,
   placeholder,
+  labelledBy,
   mentionExtension,
   onEditorReady,
   onSubmit,
@@ -201,6 +204,12 @@ export const AIPromptInput = ({
           aiEditAction !== undefined && "pe-24",
         ),
   );
+  const getEditorAttributes = useLatestCallback((): Record<string, string> => ({
+    class: getEditorClassName(),
+    "aria-multiline": "true",
+    role: "textbox",
+    ...(labelledBy === undefined ? {} : { "aria-labelledby": labelledBy }),
+  }));
   const editorRef = useRef<Editor | null>(null);
   const handleEditorKeyDown = useLatestCallback(
     (event: KeyboardEvent): boolean => {
@@ -241,7 +250,7 @@ export const AIPromptInput = ({
     UndoRedo,
   ]);
   const [editorProps] = useState<EditorProps>(() => ({
-    attributes: () => ({ class: getEditorClassName() }),
+    attributes: () => getEditorAttributes(),
     handleKeyDown: (_view, event) => handleEditorKeyDown(event),
   }));
 
@@ -275,7 +284,7 @@ export const AIPromptInput = ({
       return;
     }
     editor.setOptions({});
-  }, [editor, hasAiEditAction, placeholder, variant]);
+  }, [editor, hasAiEditAction, labelledBy, placeholder, variant]);
 
   // `useEditor` only reads `content` once at creation, so a controlled `value`
   // that changes from outside (switching the edited prompt, or a parent reset)

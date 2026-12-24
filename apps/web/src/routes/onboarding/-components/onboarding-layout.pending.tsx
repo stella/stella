@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { BrandGlass } from "./brand-glass.pending";
+import { FlutedGlass } from "@stll/ui/fluted-glass";
 
 export const OnboardingLayoutShell = ({
   children,
@@ -26,9 +26,7 @@ export const OnboardingLayoutShell = ({
         floating Theme/Language buttons (top-4) and the back arrow
         have breathing room above the card. */}
     <div className="bg-muted relative hidden items-center justify-center overflow-hidden px-6 pt-[10svh] pb-10 md:flex md:w-1/2">
-      {/* The landing hero SVGs are the source of truth for these rays;
-          onboarding only lowers their opacity. */}
-      <BrandGlass />
+      <FlutedGlass />
       <div className="relative z-10 flex h-full w-full items-center justify-center">
         {preview}
       </div>

@@ -42,9 +42,9 @@ const AUTOMATED_RUN_START_FAILURE = failureSink({
 /**
  * Shared tail for both automated triggers (schedule + file-upload): guarantee
  * an actor, then insert the run under the daily spend cap atomically and
- * enqueue its first step. Fire-and-forget by design — it never throws and never
- * surfaces to the upload / scheduler caller; every skip or failure is captured
- * through the structured logger.
+ * enqueue its first step. It never throws: every skip or failure is logged and
+ * named in the answer. The scheduler records it on the job; an upload goes on
+ * whatever the answer.
  *
  * Actor guarantee: an automated run is credited to the definition's author
  * (`createdByUserId`). If the author was deleted (`null`), the run is skipped
@@ -125,18 +125,40 @@ export const automatedFlowRunDependencies = (
   enqueueStep: enqueueFlowStep,
 });
 
+/** Why an automated start was refused before a run existed. */
+export type AutomatedFlowRunSkipReason =
+  | "actor_missing"
+  | "actor_two_factor_setup_required"
+  | "actor_unauthorized"
+  | "daily_limit_reached"
+  | "definition_disabled"
+  | "definition_missing";
+
+/**
+ * What came of an automated start. A skip names its reason, so each trigger
+ * decides whom to tell; `failed` is an unexpected error, already reported.
+ */
+export type AutomatedFlowRunStart =
+  | { status: "started" }
+  | { status: "skipped"; reason: AutomatedFlowRunSkipReason }
+  | { status: "failed" };
+
+const skipped = (
+  reason: AutomatedFlowRunSkipReason,
+): AutomatedFlowRunStart => ({ status: "skipped", reason });
+
 /** A start that failed on an unexpected error: reported, and not started. */
 const startFailed = (
   error: unknown,
   operation: Parameters<typeof handlerErrorContext>[0],
   logContext: Record<string, string>,
-): "not_started" => {
+): AutomatedFlowRunStart => {
   captureError(error, handlerErrorContext(operation, logContext));
   logger.error("flow.automated_run_start_failed", {
     ...logContext,
     "error.type": errorTag(error),
   });
-  return "not_started";
+  return { status: "failed" };
 };
 
 /** The refusal audit of a run its author may not start yet, performed by the flow. */
@@ -154,14 +176,6 @@ const automatedRunRefusal = ({
   server: null,
   execution: flowRunAuditExecution(run),
 });
-
-/**
- * What came of an automated start: a run started, the member it runs as must
- * first set up two-factor authentication, or it did not start for another
- * reason the log names.
- */
-export type AutomatedFlowRunStart =
-  "started" | "actor_two_factor_setup_required" | "not_started";
 
 export const startAutomatedFlowRun = async (
   input: StartAutomatedFlowRunArgs,
@@ -186,7 +200,7 @@ export const startAutomatedFlowRun = async (
   } = snapshotOperationInput(input);
   if (createdByUserId === null) {
     logger.warn("flow.automated_run_skipped_no_actor", logContext);
-    return "not_started";
+    return skipped("actor_missing");
   }
 
   // Snapshot fields (name, steps) come from a root read: the automated triggers
@@ -205,11 +219,11 @@ export const startAutomatedFlowRun = async (
   const definition = snapshotOperationInput(definitionResult.value);
   if (!definition) {
     logger.info("flow.automated_run_definition_missing", logContext);
-    return "not_started";
+    return skipped("definition_missing");
   }
   if (!definition.enabled) {
     logger.info("flow.automated_run_definition_disabled", logContext);
-    return "not_started";
+    return skipped("definition_disabled");
   }
 
   // The run will execute as the author against a root-scoped grant for
@@ -243,7 +257,7 @@ export const startAutomatedFlowRun = async (
       ...logContext,
       "error.type": errorTag(authorization.error),
     });
-    return "not_started";
+    return { status: "failed" };
   }
   const currentAuthority = authorization.value;
   const actorId = brandPersistedUserId(createdByUserId);
@@ -253,14 +267,14 @@ export const startAutomatedFlowRun = async (
     !hasCurrentMemberPermission(currentAuthority.role, { flow: ["run"] })
   ) {
     logger.warn("flow.automated_run_actor_unauthorized", logContext);
-    return "not_started";
+    return skipped("actor_unauthorized");
   }
 
   const runId = createSafeId<"flowRun">();
   const createAndEnqueue = async (
     signal?: AbortSignal,
     reservePeriod?: () => Promise<void>,
-  ) => {
+  ): Promise<AutomatedFlowRunStart> => {
     const rows = buildFlowRunRows({
       runId,
       workspaceId,
@@ -309,14 +323,14 @@ export const startAutomatedFlowRun = async (
           actorUserId: actorId,
         }),
       );
-      return "actor_two_factor_setup_required";
+      return skipped("actor_two_factor_setup_required");
     }
     if (insertResult.value.outcome === "capped") {
       logger.info("flow.automated_run_capped", {
         ...logContext,
         dailyRunCount: insertResult.value.dailyRunCount,
       });
-      return "not_started";
+      return skipped("daily_limit_reached");
     }
 
     // Enqueue after the rows commit. A failure here leaves the run `pending`; the
@@ -332,11 +346,13 @@ export const startAutomatedFlowRun = async (
       catch: (cause) => cause,
     });
     if (Result.isError(enqueued)) {
-      return startFailed(
+      startFailed(
         enqueued.error,
         "flows.createAndEnqueue.enqueued_error",
         logContext,
       );
+      // The run is committed and the reconciler picks it up.
+      return { status: "started" };
     }
 
     logger.info("flow.automated_run_started", {
@@ -344,7 +360,7 @@ export const startAutomatedFlowRun = async (
       runId,
       triggerType: triggerSource.type,
     });
-    return "started";
+    return { status: "started" };
   };
   const started = await Result.tryPromise({
     try: async () =>
@@ -363,7 +379,7 @@ export const startAutomatedFlowRun = async (
       sink: AUTOMATED_RUN_START_FAILURE,
       ctx: { workspaceId, organizationId },
     });
-    return "not_started";
+    return { status: "failed" };
   }
   return started.value;
 };

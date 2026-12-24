@@ -41,6 +41,7 @@ const sb = (number: number, year: number): WorkIdentifier => ({
 
 /** The day 89/2012 Sb. replaced 40/1964 Sb. */
 const RECODIFICATION = "2014-01-01";
+const CIVIL_CODE_ABBREVIATIONS = ["obč. zák.", "obč.zák.", "obč. zák"] as const;
 
 /** The day 91/2012 Sb. replaced 97/1963 Sb. */
 const PRIVATE_INTERNATIONAL_LAW_RECODIFICATION = "2014-01-01";
@@ -218,6 +219,84 @@ export const CZ_PROFILE = {
     "do",
     "z",
   ],
+  sharedNameGrammar: {
+    currentLawWords: ["nyní", "aktuálně", "dnes", "v současné době"],
+    pageTerms: ["s.", "str."],
+    inLegalWriting: [
+      {
+        spellings: CIVIL_CODE_ABBREVIATIONS,
+        identifier: CZE.civilCode.work,
+        citedFrom: RECODIFICATION,
+      },
+    ],
+    ofOneAct: [
+      ...[
+        "o. s. ř.",
+        "OSŘ",
+        "obch. zák.",
+        "ObchZ",
+        "z. ř. s.",
+        "s. ř. s.",
+        "NOZ",
+        "ZOK",
+        "tr. zákoníku",
+        "LZPS",
+        "Listiny základních práv a svobod",
+        "Ústavy ČR",
+        "InsZ",
+        "KatZ",
+      ].map((spelling) => ({ spelling, kind: "name" as const })),
+      { spelling: "Listiny", kind: "ordinary_word" },
+    ],
+    stateGenitives: [
+      "republiky",
+      "unie",
+      "království",
+      "federace",
+      "konfederace",
+      "Slovenska",
+      "Německa",
+      "Rakouska",
+      "Polska",
+      "Maďarska",
+      "Švýcarska",
+    ],
+    olderLawStems: [
+      "tehd",
+      "dříve",
+      "dřívěj",
+      "předchoz",
+      "předešl",
+      "původní",
+      "účinném do",
+      "účinného do",
+      "účinné do",
+      "účinných do",
+      "ve znění do",
+      "ve znění před",
+      "ve znění účinn",
+      "ve znění k ",
+      "ve znění ke ",
+      "ve znění platném",
+      "v rozhodném znění",
+      // The bare stem would also be read in "dosavadní judikatura".
+      "dosavadní znění",
+      "dosavadního znění",
+      "dosavadním znění",
+      "do novely",
+      "před novel",
+      "před účinností",
+      "vypuštěn",
+      // The bare stem would also be read in "zrušení rozhodnutí".
+      "zrušení ustanovení",
+      "zrušené ustanovení",
+      "zrušeného ustanovení",
+      "zrušeném ustanovení",
+      "po zrušení",
+      "zrušeno",
+    ],
+  },
+
   versionGrammar: {
     dateStatements: [
       { prefix: "ve znění účinném do", relation: "until" },
@@ -225,6 +304,7 @@ export const CZ_PROFILE = {
       { prefix: "ve znění účinném od", relation: "from" },
     ],
     amendmentPrefixes: ["ve znění zákona č.", "ve znění novely č."],
+    amendmentStems: ["novel", "doplněn", "vložen", "změněn", "znění"],
     currentVersionMarkers: [
       "ve znění pozdějších předpisů",
       "v platném znění",
@@ -344,7 +424,7 @@ export const CZ_PROFILE = {
     }),
     { spellings: ["OZ64"], identifier: sb(40, 1964) },
     ...priorWindowed({
-      spellings: ["obč. zák.", "obč.zák.", "obč. zák"],
+      spellings: CIVIL_CODE_ABBREVIATIONS,
       older: sb(141, 1950),
       olderFrom: CIVIL_CODES_1951,
       newer: sb(40, 1964),

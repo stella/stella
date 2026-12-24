@@ -4,11 +4,10 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
-
 import { getCoreTranslator } from "@/i18n/translator";
+import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { APIError, isUnconfirmedWriteError } from "@/lib/errors/api";
+import { isUnconfirmedWriteError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
@@ -28,6 +27,7 @@ import {
   returnTimeEntries,
   updateTimeEntry,
 } from "@/lib/workspaces/time-entries-api";
+import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 
 /** The selection determines both the write and the readers affected by it. */
 export type TimeEntryReviewTarget = { id: string; workspaceId: string | null };
@@ -133,6 +133,23 @@ export const useReturnTimeEntries = () => {
   });
 };
 
+/**
+ * How a write that prices time reports its failure. A missing rate is left to
+ * the caller, whose form or row says what this person can do about it.
+ */
+const usePricedTimeFailure = (fingerprintKey: ExceptionFingerprintKey) => {
+  const analytics = useAnalytics();
+  return (error: unknown) => {
+    analytics.captureError(error, {
+      fingerprintKey,
+      scope: { type: "handler", handlerId: fingerprintKey },
+    });
+    if (!isTimeEntryRateRequired(error)) {
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+    }
+  };
+};
+
 type CreateTimeEntryVars = {
   workspaceId: string;
   workItemId?: string | null;
@@ -148,7 +165,7 @@ type CreateTimeEntryVars = {
 
 export const useCreateTimeEntry = () => {
   const queryClient = useQueryClient();
-  const analytics = useAnalytics();
+  const reportFailure = usePricedTimeFailure("useCreateTimeEntry:failure");
 
   const create = resourceMutation({
     mutation: "createTimeEntry",
@@ -167,16 +184,7 @@ export const useCreateTimeEntry = () => {
   return useIdempotentMutation({
     mutationFn: async (variables: CreateTimeEntryVars, replayRequest) =>
       await create(variables, replayRequest),
-    onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "useCreateTimeEntry:failure",
-        scope: { type: "handler", handlerId: "useCreateTimeEntry:failure" },
-      });
-      if (APIError.is(error) && error.code === TIME_ENTRY_RATE_REQUIRED_CODE) {
-        return;
-      }
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
-    },
+    onError: reportFailure,
   });
 };
 
@@ -204,7 +212,7 @@ type UpdateTimeEntryVars = {
  * null while no entry is open, when nothing can be saved.
  */
 export const useUpdateTimeEntry = (editedId: string | null) => {
-  const analytics = useAnalytics();
+  const reportFailure = usePricedTimeFailure("useUpdateTimeEntry:failure");
 
   return useResourceMutation({
     resource: { mutation: "updateTimeEntry" },
@@ -218,16 +226,7 @@ export const useUpdateTimeEntry = (editedId: string | null) => {
         ...(moveTo !== undefined && { moveToWorkspaceId: moveTo }),
       });
     },
-    onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "useUpdateTimeEntry:failure",
-        scope: { type: "handler", handlerId: "useUpdateTimeEntry:failure" },
-      });
-      if (APIError.is(error) && error.code === TIME_ENTRY_RATE_REQUIRED_CODE) {
-        return;
-      }
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
-    },
+    onError: reportFailure,
   });
 };
 
@@ -251,7 +250,7 @@ type DecideTimeSuggestionVars = {
 
 export const useDecideTimeSuggestion = () => {
   const queryClient = useQueryClient();
-  const analytics = useAnalytics();
+  const reportFailure = usePricedTimeFailure("useDecideTimeSuggestion:failure");
 
   const decide = resourceMutation({
     mutation: "decideTimeSuggestion",
@@ -266,16 +265,7 @@ export const useDecideTimeSuggestion = () => {
   return useIdempotentMutation({
     mutationFn: async (variables: DecideTimeSuggestionVars, replayRequest) =>
       await decide(variables, replayRequest),
-    onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "useDecideTimeSuggestion:failure",
-        scope: {
-          type: "handler",
-          handlerId: "useDecideTimeSuggestion:failure",
-        },
-      });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
-    },
+    onError: reportFailure,
   });
 };
 

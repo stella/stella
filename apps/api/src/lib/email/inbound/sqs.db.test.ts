@@ -40,6 +40,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { recordCorrespondenceAnnouncements } from "@/api/tests/helpers/correspondence-announcements";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createFakeSqsQueue } from "@/api/tests/helpers/fake-sqs";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
@@ -124,6 +125,8 @@ const drops = async () =>
         .from(correspondenceDropLogs)
         .where(eq(correspondenceDropLogs.organizationId, organizationId)),
   );
+
+let announcements: ReturnType<typeof recordCorrespondenceAnnouncements>;
 
 type DrainHarnessOptions = {
   beforeDelete?: () => Promise<void>;
@@ -217,6 +220,7 @@ if (!databaseUrl || !runPostgresTests) {
 
     beforeAll(async () => {
       s3 = startFakeS3();
+      announcements = recordCorrespondenceAnnouncements();
       await db.insert(user).values({
         id: memberId,
         name: "Member",
@@ -259,10 +263,12 @@ if (!databaseUrl || !runPostgresTests) {
     }, 60_000);
 
     afterAll(() => {
+      announcements.stop();
       s3.stop();
     });
 
     beforeEach(async () => {
+      await announcements.take();
       await fixtureScoped()(
         async (tx) =>
           await tx
@@ -318,6 +324,24 @@ if (!databaseUrl || !runPostgresTests) {
             reason === "message_too_large" || reason === "unauthorized_sender",
         ).toSorted(),
       );
+    });
+
+    test("a filed, repeated or refused delivery reaches the open views of its matter", async () => {
+      const { queue, drain } = drainHarness();
+      for (const [deliveryId, from] of [
+        ["announced", "member@example.test"],
+        ["announced-again", "member@example.test"],
+        ["refused", "outsider@outside.test"],
+      ] as const) {
+        s3.put(bucket, `${keyPrefix}${deliveryId}`, message(from, "announced"));
+        queue.enqueue(notification({ deliveryId, from }));
+        // db-await-in-loop: each delivery is settled before the next arrives
+        expect((await drain()).unwrap()).toMatchObject({ retry: 0 });
+        // db-await-in-loop: the announcements of this delivery alone
+        expect(await announcements.take()).toEqual([workspaceId]);
+      }
+      expect(await records()).toHaveLength(1);
+      expect(await drops()).toHaveLength(1);
     });
 
     test.each([
@@ -385,6 +409,7 @@ if (!databaseUrl || !runPostgresTests) {
       expect((await drain()).unwrap()).toMatchObject({ retry: 1, dropped: 0 });
       expect(await drops()).toHaveLength(0);
       expect(await records()).toHaveLength(0);
+      expect(await announcements.take()).toEqual([]);
       expect(s3.objects.has(`${bucket}/${keyPrefix}${deliveryId}`)).toBe(true);
       expect(queue.remaining()).toHaveLength(1);
       abortCommit = false;

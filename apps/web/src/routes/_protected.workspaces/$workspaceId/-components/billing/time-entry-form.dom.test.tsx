@@ -26,7 +26,10 @@ const { entitySummariesOptions } =
 const { billingCodesOptions } =
   await import("@/lib/workspaces/queries/billing-codes");
 const { resolvedRateOptions } = await import("@/lib/workspaces/queries/rates");
+const { rateReadGrantFor } =
+  await import("@/lib/workspaces/queries/rate-read-grant");
 const { roleOptions, activeMemberOptions } = await import("@/lib/auth-queries");
+const { detached } = await import("@/lib/detached");
 const { toSafeId } = await import("@/lib/safe-id");
 const { DEFAULT_CURRENCY, formatCurrencyAmount } =
   await import("@/components/billing/format-currency");
@@ -53,15 +56,20 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+const OWNER_GRANT =
+  rateReadGrantFor({ role: "owner", billingAccess: false }) ??
+  panic("An owner reads rates");
+
 const rateOptions = (activityCode: string) =>
   resolvedRateOptions({
+    grant: OWNER_GRANT,
     workspaceId: WORKSPACE_ID,
     userId: USER_ID,
     date: DATE_WORKED,
     activityCode,
   });
 
-const mount = (role: "owner" | "member" = "owner") => {
+const mount = (role: "owner" | "member" | "loading" = "owner") => {
   const submitted: TimeEntryFormValues[] = [];
   const client = new QueryClient({
     defaultOptions: {
@@ -70,12 +78,25 @@ const mount = (role: "owner" | "member" = "owner") => {
     },
   });
   clients.push(client);
-  client.setQueryData(roleOptions.queryKey, role);
+  const heldRole = role === "loading" ? "owner" : role;
+  const roleRead = Promise.withResolvers<"owner">();
+  if (role === "loading") {
+    // The form's observers join this read instead of asking the server.
+    detached(
+      client.query({
+        ...roleOptions,
+        queryFn: async () => await roleRead.promise,
+      }),
+      "time-entry-form.load-role",
+    );
+  } else {
+    client.setQueryData(roleOptions.queryKey, role);
+  }
   // The member holds no additional billing grant: their role decides.
   client.setQueryData(activeMemberOptions.queryKey, {
     id: "member-1",
     organizationId: "organization-1",
-    role,
+    role: heldRole,
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     userId: "user-1",
     user: {
@@ -151,7 +172,7 @@ const mount = (role: "owner" | "member" = "owner") => {
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { client, submitted };
+  return { client, submitted, finishRole: () => roleRead.resolve("owner") };
 };
 
 const chooseActivity = async (code: "A1" | "A2") => {
@@ -322,6 +343,24 @@ test("members without monetary visibility submit time independently of cached ra
   expect(client.getQueryState(rateOptions("A1").queryKey)?.fetchStatus).toBe(
     "idle",
   );
+});
+
+test("an owner whose role is still loading cannot save without the price", async () => {
+  const { submitted, finishRole } = mount("loading");
+  const button = screen.getByRole("button", { name: SUBMIT_LABEL });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  await submit();
+  expect(submitted).toEqual([]);
+  await act(async () => {
+    finishRole();
+  });
+  await expectAutomaticRate();
+  await submit();
+  await waitFor(() => expect(submitted).toHaveLength(1));
+  expect(submitted.at(0)).toMatchObject({
+    rateAtEntry: 10_000,
+    currency: "EUR",
+  });
 });
 
 test("an authorized time entry can override an absent automatic rate", async () => {

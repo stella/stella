@@ -206,6 +206,7 @@ export const TableFindBar = ({
       >
         <div className="flex items-center gap-1">
           <Input
+            aria-label={t("workspaces.views.findPlaceholder")}
             aria-describedby={tooShort ? tooShortHintId : undefined}
             autoFocus
             className="flex-1"

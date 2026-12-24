@@ -885,6 +885,7 @@
     "noUpcomingDeadlines": "Eelseisvaid tähtaegu pole",
     "openMatter": "Ava toimik <bdi>{name}</bdi>",
     "placeholder": "Otsi kõigist toimikutest…",
+    "previewBeginningOnly": "Teksti algus. Vaste võib olla kaugemal.",
     "previewUnavailable": "Eelvaade pole saadaval",
     "recentDocuments": "Hiljutised dokumendid",
     "recentSearches": "Hiljutised otsingud",

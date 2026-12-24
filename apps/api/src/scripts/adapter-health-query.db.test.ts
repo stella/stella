@@ -2,6 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -133,6 +134,27 @@ test(
   },
   DB_TEST_TIMEOUT_MS,
 );
+
+test("projection coverage is absent under a provider that does not search it", async () => {
+  const page = { sourceId, sinceDate, afterId: null, limit: 2 };
+  const statementOf = (provider: "corpus-index" | "pg-fts") =>
+    new PgDialect().sqlToQuery(
+      adapterHealthPageStatement({ ...page, provider }),
+    ).sql;
+  expect(statementOf("pg-fts")).toContain("case_law_search_documents");
+  expect(statementOf("corpus-index")).not.toContain(
+    "case_law_search_documents",
+  );
+
+  expect(
+    await readAdapterHealthMetrics({
+      db: metricsDb,
+      sourceId,
+      sinceDate,
+      provider: "corpus-index",
+    }),
+  ).toMatchObject({ total: 3, indexed: null, citationTotal: 3 });
+});
 
 test(
   "the page and both lateral lookups use their key indexes",

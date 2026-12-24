@@ -1397,6 +1397,7 @@ export const MatterItem = ({
         <div className="flex h-8 w-full items-center gap-2 rounded-md px-2">
           <MatterIcon className="size-4 shrink-0" matter={ws} />
           <InlineRenameInput
+            aria-label={t("workspaces.create.matterName")}
             className="text-sm"
             maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
             onCommit={() => {

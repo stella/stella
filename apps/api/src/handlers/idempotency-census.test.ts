@@ -83,6 +83,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/library/editions/:editionId/readings": {
+    type: "non-replay",
+    reason: "external-effect",
+  },
   "POST /v1/library/editions/:editionId/sections/:sectionId/annotations": {
     type: "replay",
   },

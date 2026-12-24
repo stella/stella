@@ -32,6 +32,8 @@ export type OwnershipEnforcement =
       // other exports stay open. For a package whose entry points also
       // carry unrelated exports.
       readonly names?: readonly string[];
+      // Subpaths of a confined package that any file may import.
+      readonly open?: readonly string[];
       readonly within?: readonly string[];
       readonly rollout?: string;
       readonly allowed: readonly AllowedFile[];

@@ -639,6 +639,7 @@
       "disconnectSuccess": "Ühendus rakendusega {clientName} katkestatud",
       "integrationsDescription": "Välised teenused, mida AI saab teie eest kasutada, näiteks dokumendihoidla.",
       "integrationsEmpty": "Lisa esimene teenus",
+      "integrationsOverLimit": "Ühendatud on liiga palju teenuseid. AI kasutab ainult esimese {max} tööriistu; katkestage ühendus teenusega, mida te ei vaja, et teha ruumi teisele.",
       "integrationsTitle": "Ühendatud teenused",
       "mcpAnonymizedLabel": "Anonüümitud lõpp-punkt",
       "mcpAnonymizedShortNote": "Samad tööriistad, isikuandmed maskitud.",

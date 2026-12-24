@@ -281,6 +281,7 @@ export const SearchableFacetGroup = ({
         <QueryViewFeedback view={searchDataView} />
       )}
       <Input
+        aria-label={t("common.search")}
         onChange={(event) => {
           const value = event.target.value;
           setSelectedLabels((current) =>

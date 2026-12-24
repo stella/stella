@@ -4,6 +4,7 @@ import {
   mergeJunitReports,
   missingBatchReport,
   planBatchReporterArguments,
+  takeReportPath,
 } from "./junit-batch-report";
 
 describe("batch reporter arguments", () => {
@@ -45,6 +46,22 @@ describe("batch reporter arguments", () => {
       argumentsByBatch: [["--reporter=junit"], ["--reporter=junit"]],
     });
   });
+});
+
+test("a requested report leaves the batches' arguments", () => {
+  const rest = ["--reporter=junit", "--seed=2"];
+  for (const requested of [
+    ["--reporter-outfile=final.xml"],
+    ["--reporter-outfile", "final.xml"],
+  ]) {
+    expect(
+      takeReportPath(["--reporter=junit", ...requested, "--seed=2"]),
+    ).toEqual({ reportPath: "final.xml", rest });
+  }
+  expect(takeReportPath(rest)).toEqual({ reportPath: undefined, rest });
+  expect(() => takeReportPath(["--reporter-outfile"])).toThrow(
+    "--reporter-outfile requires a path.",
+  );
 });
 
 describe("JUnit batch merging", () => {

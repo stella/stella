@@ -24,6 +24,7 @@ import {
 } from "@stll/api-contract/case-law-browse-hubs";
 import {
   CASE_LAW_RESULT_DEPTH_MAX,
+  MCP_GATEWAY_CONNECTORS_MAX,
   MULTIPART_DOCUMENT_MAX_BYTES,
   READER_PAGE_MAX_CHARS,
   READER_PROVISION_ANCHOR_MAX_CHARS,
@@ -225,6 +226,9 @@ export const LIMITS = {
   reformatRoleBlockIdMaxLength: 64,
   /** Role decisions one reformat call may carry. */
   reformatRoleDecisionsMax: 500,
+  /** Checked under the collection tree's lock when one is created or moved. */
+  libraryCollectionsPerOrganization: 500,
+  libraryCollectionsPerWork: 100,
   /** One export or import may carry an entire organization’s library. */
   clausesPerOrganization: 500,
   clausesPageSizeDefault: 50,
@@ -276,7 +280,7 @@ export const LIMITS = {
   /** Revisions and proposals returned for one skill, newest first. */
   agentSkillRevisionsPageSizeMax: 100,
   agentSkillProposalsPageSizeMax: 100,
-  mcpGatewayConnectorsMax: 20,
+  mcpGatewayConnectorsMax: MCP_GATEWAY_CONNECTORS_MAX,
   /** Max connector rows returned by the connector catalogue listing
    *  (`GET /mcp/connectors` and the custom-MCP slice of `/catalogue`). */
   mcpConnectorsPageSizeMax: 100,
@@ -602,11 +606,6 @@ export const LIMITS = {
    *  organization. Reaching it rejects the deletion rather than dropping the
    *  remainder: an unrecorded page is an object nothing can name again. */
   organizationStorageTeardownPagesMax: 1000,
-  /** Source pixels (width × height) the thumbnail pipeline will decode. The
-   *  encoded file size does not bound the work: a small file can declare a
-   *  surface of any size, so the budget is checked against the header
-   *  dimensions before the surface is allocated. */
-  imageDerivativeSourcePixelsMax: 40_000_000,
   /** Canvas pixels of a tiled HEIF photo (a grid, as phones write) whose
    *  preview is decoded tile by tile straight into the page image, so its
    *  memory is one tile plus `pdfRenderImagePixelsMax`, whatever the canvas.

@@ -19,6 +19,7 @@ import {
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
 import type { ChatSendRequest } from "@stll/api-contract";
+import { askUserOutputSchema } from "@stll/api-contract/chat-ask-user";
 import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
 import {
@@ -193,6 +194,7 @@ export type ChatUserMessageInput = MultimodalContent & {
 };
 export type ChatRouteHandoffMessage = ChatUserMessageInput;
 export type ChatContinuationRequestBody = {
+  answerAgain?: ChatSendRequest["answerAgain"];
   docxEditRepresentation?: DocxEditRepresentation | undefined;
   editApplyMode?: ChatEditApplyMode | undefined;
   /** The target a composer snapshots for a new message on a reused runtime. */
@@ -998,8 +1000,9 @@ export const createChatRuntime = ({
   let postedCommandRunId: string | undefined;
   /** TanStack's delivery of the page's latest send, until it has finished. */
   let clientDelivery: Promise<void> | undefined;
-  /** A new message starts a new turn. Stop waits for its response headers
-   *  to name the turn; a stop of the previous turn is over. */
+  /** A new message, or a question answered again, starts a new turn. Stop
+   *  waits for its response headers to name the turn; a stop of the previous
+   *  turn is over. */
   const startTurn = (): void => {
     turnId = null;
     stoppedTurnId = null;
@@ -2851,6 +2854,10 @@ export const createChatRuntime = ({
           ) {
             return "closed";
           }
+          if (options?.body?.answerAgain !== undefined) {
+            startTurn();
+            browserTool.resume();
+          }
           const settled = Promise.withResolvers<ChatAnswerDelivery>();
           // Settled as soon as the server says it has the answer; the turn's
           // answer streams on, and its failure is the thread's to show.
@@ -2986,6 +2993,7 @@ export const createChatRuntime = ({
     const {
       runId: _runId,
       threadId: _threadId,
+      answerAgain: _answerAgain,
       truncateAfterMessageId: _truncateAfterMessageId,
       turnIntent: _turnIntent,
       ...send
@@ -3055,6 +3063,19 @@ type ChatSendRequestDraft = Omit<
  */
 type ChatSendBodyPurpose = "queue" | "send";
 
+/** The server rebuilds the answered message from its own copy and takes only
+ *  its new id from the page. */
+const addAnswerAgain = (
+  body: ChatSendRequest,
+  answerAgain: ChatSendRequest["answerAgain"],
+): void => {
+  if (answerAgain === undefined) {
+    return;
+  }
+  body.answerAgain = answerAgain;
+  body.message = { id: body.message.id, parts: [], role: "assistant" };
+};
+
 export const buildSendRequestBody = ({
   context,
   key,
@@ -3119,6 +3140,8 @@ export const buildSendRequestBody = ({
   if (requestBody?.turnIntent !== undefined) {
     body.turnIntent = requestBody.turnIntent;
   }
+
+  addAnswerAgain(body, requestBody?.answerAgain);
 
   if (requestBody?.toolScope !== undefined) {
     body.toolScope = requestBody.toolScope;
@@ -3539,6 +3562,12 @@ const getLatestUserMessage = (
   return undefined;
 };
 
+const answerAgainSchema = v.strictObject({
+  messageId: v.string(),
+  output: askUserOutputSchema,
+  toolCallId: v.string(),
+});
+
 const normalizeChatContinuationRequestBody = (
   data: unknown,
 ): ChatContinuationRequestBody | undefined => {
@@ -3576,9 +3605,21 @@ const normalizeChatContinuationRequestBody = (
   }
   if (
     data["turnIntent"] === CHAT_TURN_INTENT.regenerate ||
-    data["turnIntent"] === CHAT_TURN_INTENT.edit
+    data["turnIntent"] === CHAT_TURN_INTENT.edit ||
+    data["turnIntent"] === CHAT_TURN_INTENT.answerAgain
   ) {
     body.turnIntent = data["turnIntent"];
+  }
+  if (data["answerAgain"] !== undefined) {
+    const { messageId, output, toolCallId } = v.parse(
+      answerAgainSchema,
+      data["answerAgain"],
+    );
+    body.answerAgain = {
+      messageId: toSafeId<"chatMessage">(messageId),
+      output,
+      toolCallId,
+    };
   }
 
   return Object.keys(body).length === 0 ? undefined : body;

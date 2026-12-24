@@ -41,6 +41,7 @@
     "chat.sweepCommandReceipts",
     "chat.sweepRunLogs",
     "chat.sweepSubagentRuns",
+    "contacts.sweepExtractionUploads",
     "corpusIndex.backfillJobDetail",
     "corpusIndex.pruneCancelledIntents",
     "corpusIndex.pruneChangeLog",

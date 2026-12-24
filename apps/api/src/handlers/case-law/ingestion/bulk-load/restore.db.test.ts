@@ -210,6 +210,19 @@ const withdraw = async (n: number) =>
     .set({ textWithdrawnAt: new Date("2026-12-01T00:00:00Z") })
     .where(eq(caseLawDecisions.sourceDocumentId, clusterId(n)));
 
+const redact = async (n: number) =>
+  await db
+    .update(caseLawDecisions)
+    .set({
+      redactedAt: new Date("2026-12-01T00:00:00Z"),
+      fulltext: null,
+      sections: null,
+      documentAst: null,
+      contentHash: null,
+      sourceRaw: null,
+    })
+    .where(eq(caseLawDecisions.sourceDocumentId, clusterId(n)));
+
 const isLoaded = async (runId: string) =>
   await scopedDb(
     async (tx) =>
@@ -453,6 +466,45 @@ test("a decision written, taken down or retired since its replacement is left al
   );
 });
 
+test("a redacted decision is never restored, before the comparison or after it", async () => {
+  await insertAll(corpusOf([1, 2, 3]));
+  await replaceAll(editedCorpus([1, 2, 3]), "run-replace");
+  await redact(1);
+  let reads = 0;
+  const interfering: ScopedDb = async (work) => {
+    const value = await scopedDb(work);
+    reads += 1;
+    if (reads === 1) {
+      await redact(2);
+    }
+    return value;
+  };
+  const held = [await rowOf(1), await rowOf(2)].map(({ textS3Key }) => ({
+    textS3Key,
+    contentHash: null,
+  }));
+  const { kinds, log } = leftLog();
+  expect(
+    await restore("run-replace", { write: openDoor(interfering), log }),
+  ).toMatchObject({
+    type: "restored",
+    summary: { restored: 1, left: { redacted: 2 } },
+  });
+  expect(reads).toBeGreaterThan(1);
+  expect(kinds).toEqual(
+    new Map([
+      [clusterId(1), "redacted"],
+      [clusterId(2), "redacted"],
+    ]),
+  );
+  expect(
+    [await rowOf(1), await rowOf(2)].map(({ textS3Key, contentHash }) => ({
+      textS3Key,
+      contentHash,
+    })),
+  ).toEqual(held);
+});
+
 test("a decision taken down between the comparison and the gate is never written", async () => {
   await insertAll(corpusOf([1, 2]));
   await replaceAll(editedCorpus([1, 2]), "run-replace");
@@ -565,7 +617,7 @@ test("saved states the tables no longer take are left and named, and every other
     priors.set(
       key,
       await encodePriorSave(
-        (await decodePriorSave(bytes)).map((decision) => {
+        (await decodePriorSave(bytes)).decisions.map((decision) => {
           if (!refused.includes(decision.sourceDocumentId)) {
             return decision;
           }
@@ -702,7 +754,7 @@ test("of two saves of a decision the newest one is restored", async () => {
   priors.set(
     earlier,
     await encodePriorSave(
-      (await decodePriorSave(bytes)).map((decision) => ({
+      (await decodePriorSave(bytes)).decisions.map((decision) => ({
         ...decision,
         state: decision.state.replaceAll("Petitioner", "Claimant"),
       })),

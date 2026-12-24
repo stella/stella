@@ -145,7 +145,7 @@ export const visualRegistry = {
   ui: { label: "UI components", layout: "plain" },
   "control-sizes": { label: "Control sizes", layout: "control-sizes" },
   "library-contributors": {
-    label: "Library people and citation style",
+    label: "Library people, citation style and selection bars",
     layout: "plain",
   },
   "inspector-pane": { label: "Inspector pane", layout: "inspector-pane" },

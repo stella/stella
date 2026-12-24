@@ -54,6 +54,9 @@ export const BASELINE_PATHS = {
   sourceFingerprint: "scripts/source-fingerprint-baseline.json",
   /** apps/api/src/tests/query-perf/search-score.test.ts */
   searchScore: "apps/api/src/tests/query-perf/search-score.baseline.json",
+  /** apps/api/src/tests/query-perf/global-search-score.test.ts */
+  globalSearchScore:
+    "apps/api/src/tests/query-perf/global-search-score.baseline.json",
   /** apps/api/scripts/mcp-surface-baseline.ts */
   mcpSurface: "apps/api/mcp-surface-baseline.json",
   /** apps/api/scripts/deployment-feature-guard.ts */

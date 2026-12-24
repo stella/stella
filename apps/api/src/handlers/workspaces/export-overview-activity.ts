@@ -2,12 +2,12 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { MatterActivityFilters } from "@stll/api-contract/matter-activity";
+import { escapeCSV } from "@stll/spreadsheet/csv";
 import { Temporal } from "@stll/time";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { escapeCSV } from "@/api/lib/csv";
 import { LIMITS } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";

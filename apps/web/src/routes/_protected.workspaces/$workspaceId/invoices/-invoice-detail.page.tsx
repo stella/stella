@@ -1,4 +1,4 @@
-import { Suspense, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
@@ -17,7 +17,7 @@ import { applyMarkupCents, timeEntryAmount } from "@stll/money";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
@@ -440,7 +440,10 @@ const InvoiceDetail = ({
 
       {/* Edit dialog */}
       <Dialog onOpenChange={setEditOpen} open={editOpen}>
-        <DialogPopup className="max-w-md">
+        <DialogPopup
+          aria-label={t("billing.invoices.editInvoice")}
+          className="max-w-md"
+        >
           <div className="p-4">
             <EditInvoiceForm
               currency={invoice.currency}
@@ -585,24 +588,25 @@ const IssueCreditNoteAction = ({
     invoice.status === "finalized" ||
     invoice.status === "sent" ||
     invoice.status === "paid";
-  if (
-    !canCreateInvoice ||
-    !issued ||
-    invoice.documentType === "credit_note" ||
-    !invoice.lines.some(isCreditableLine)
-  ) {
-    return null;
-  }
+  const offered =
+    canCreateInvoice &&
+    issued &&
+    invoice.documentType !== "credit_note" &&
+    invoice.lines.some(isCreditableLine);
   return (
     <>
-      <InvoiceActionButton
-        onClick={() => setOpen(true)}
-        size="sm"
-        variant="outline"
-      >
-        <UndoIcon className="size-3.5" />
-        {t("billing.invoices.issueCreditNote")}
-      </InvoiceActionButton>
+      {offered && (
+        <InvoiceActionButton
+          onClick={() => setOpen(true)}
+          size="sm"
+          variant="outline"
+        >
+          <UndoIcon className="size-3.5" />
+          {t("billing.invoices.issueCreditNote")}
+        </InvoiceActionButton>
+      )}
+      {/* Outlives its button: a read that shows every line credited must not
+          close the dialog before it opens the new draft. */}
       <CreditNoteDialog
         invoice={invoice}
         onOpenChange={setOpen}
@@ -923,6 +927,7 @@ function InvoiceLinkControls({
   setSendDialog,
   workspaceId,
 }: InvoiceLinkControlsProps) {
+  const t = useTranslations();
   const admission = useCallerFeatureAdmission(CALLER_FEATURE.invoiceLinks);
   if (!canUpdateInvoice) {
     return null;
@@ -954,7 +959,14 @@ function InvoiceLinkControls({
         }}
         open={admission !== undefined && sendDialog.type === "open"}
       >
-        <DialogPopup className="max-w-md">
+        <DialogPopup
+          aria-label={
+            invoiceNumber === null
+              ? undefined
+              : t("billing.invoices.sending.title", { number: invoiceNumber })
+          }
+          className="max-w-md"
+        >
           {admission !== undefined &&
           sendDialog.type === "open" &&
           invoiceNumber !== null ? (
@@ -1140,6 +1152,7 @@ const EditInvoiceForm = ({
   notes: string;
   onClose: () => void;
 }) => {
+  const id = useId();
   const t = useTranslations();
   const queryClient = useQueryClient();
   // Held for as long as the form is open: an edit is a difference from what the
@@ -1223,9 +1236,7 @@ const EditInvoiceForm = ({
         detached(form.handleSubmit(), "invoices.submit");
       }}
     >
-      <h2 className="text-sm font-semibold">
-        {t("billing.invoices.editInvoice")}
-      </h2>
+      <DialogTitle size="sm">{t("billing.invoices.editInvoice")}</DialogTitle>
       <form.Field name="invoiceNumber">
         {(field) => (
           <Field name={field.name}>
@@ -1243,8 +1254,11 @@ const EditInvoiceForm = ({
         <form.Field name="invoiceDate">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("billing.invoices.invoiceDate")}</Label>
+              <Label id={`${id}-invoiceDate`} render={<span />}>
+                {t("billing.invoices.invoiceDate")}
+              </Label>
               <DatePickerPopover
+                labelledBy={`${id}-invoiceDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
               />
@@ -1255,8 +1269,11 @@ const EditInvoiceForm = ({
         <form.Field name="dueDate">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("billing.invoices.dueDate")}</Label>
+              <Label id={`${id}-dueDate`} render={<span />}>
+                {t("billing.invoices.dueDate")}
+              </Label>
               <DatePickerPopover
+                labelledBy={`${id}-dueDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
               />

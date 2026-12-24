@@ -417,6 +417,57 @@ export const priorWindowed = (
   { spellings: options.spellings, identifier: options.newer },
 ];
 
+/**
+ * How long after an act takes over a name a decision still proves nothing of
+ * which act the name means. Courts apply the older act to older facts for
+ * years after the change, so a decision younger than this may discuss either.
+ */
+export const SHARED_NAME_TRANSITION_YEARS = 5;
+
+export type LegalWritingName = {
+  spellings: readonly string[];
+  /** The newer act. */
+  identifier: WorkIdentifier;
+  /** The day it took effect. */
+  citedFrom: string;
+};
+
+export type OneActName = {
+  /** One spelling of the alias; its spacing and last period may vary. */
+  spelling: string;
+  /**
+   * `ordinary_word`: also a common noun (`listiny`), so it names the act only
+   * where nothing goes on after it.
+   */
+  kind: "name" | "ordinary_word";
+};
+
+/** What tells which bearer of a name shared by two acts a text means. */
+export type SharedNameGrammar = {
+  /** Words that say the law in force now is meant (`nyní § 12 …`). */
+  currentLawWords: readonly string[];
+  /** What stands before the page of a cited publication (`s. 12`). */
+  pageTerms: readonly string[];
+  /**
+   * Names courts keep for the older act and legal writing gives to the newer
+   * one too. The aliases carry the courts' use; a reader of books takes these
+   * first.
+   */
+  inLegalWriting: readonly LegalWritingName[];
+  /**
+   * Aliases a book may be linked by when it is about another act: each names
+   * one act only, and was read beside provisions in books before it was added.
+   */
+  ofOneAct: readonly OneActName[];
+  /**
+   * How a state or a union closes its name in the genitive, or that name
+   * itself: after an act's name it says whose act is meant.
+   */
+  stateGenitives: readonly string[];
+  /** How a word begins that says an older wording is meant (`tehdy`). */
+  olderLawStems: readonly string[];
+};
+
 /** Explicit version language; generic as-amended wording has no entry. */
 export type VersionGrammar = {
   dateStatements: readonly {
@@ -427,6 +478,12 @@ export type VersionGrammar = {
     >["relation"];
   }[];
   amendmentPrefixes: readonly string[];
+  /**
+   * How a word begins that says a provision was changed (`novelizace`,
+   * `doplněn`): an act number after it names the act that changed the
+   * provision, not the one the provision is in.
+   */
+  amendmentStems: readonly string[];
   /**
    * Phrases that cite an act as amended to date (`ve znění pozdějších
    * předpisů`); like a date or an amendment, they follow the act's name.
@@ -460,6 +517,7 @@ export type AmendingClauseSpec = {
 
 export type JurisdictionProfile = {
   versionGrammar: VersionGrammar;
+  sharedNameGrammar: SharedNameGrammar;
   jurisdiction: ProfiledProvisionJurisdiction;
   /** BCP-47 primary subtag of the language the profile's vocabulary is in. */
   language: string;
@@ -574,6 +632,15 @@ export const spellingLists = (
   titleHeads: profile.titleHeads.flatMap(({ forms }) => forms),
   currentVersionMarkers: profile.versionGrammar.currentVersionMarkers,
   amendmentPrefixes: profile.versionGrammar.amendmentPrefixes,
+  amendmentStems: profile.versionGrammar.amendmentStems,
+  currentLawWords: profile.sharedNameGrammar.currentLawWords,
+  pageTerms: profile.sharedNameGrammar.pageTerms,
+  inLegalWriting: profile.sharedNameGrammar.inLegalWriting.flatMap(
+    ({ spellings }) => spellings,
+  ),
+  ofOneAct: profile.sharedNameGrammar.ofOneAct.map(({ spelling }) => spelling),
+  stateGenitives: profile.sharedNameGrammar.stateGenitives,
+  olderLawStems: profile.sharedNameGrammar.olderLawStems,
   dateStatements: profile.versionGrammar.dateStatements.map(
     ({ prefix }) => prefix,
   ),

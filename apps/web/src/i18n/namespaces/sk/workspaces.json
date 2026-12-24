@@ -1347,7 +1347,6 @@
       "placeSignatureFirst": "Najprv umiestnite podpis na stránku.",
       "previousPage": "Predchádzajúca strana",
       "selection": {
-        "explainPassagePrompt": "Vysvetli túto pasáž z {citation}:\n\n„{quote}“",
         "pageLocator": "s. {page}",
         "pageRangeLocator": "s. {start}–{end}"
       },

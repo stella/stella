@@ -112,6 +112,10 @@ const colourExemptions = [
     files: ["packages/brand/src/palette.ts"],
   },
   {
+    reason: "The brand's glass, drawn once for every surface.",
+    files: ["packages/ui/src/components/fluted-glass.shared.ts"],
+  },
+  {
     reason:
       "Tests, fixtures and browser-test harnesses assert the colours code " +
       "produces or a file contains; they define no design. Other rules' " +
@@ -180,7 +184,7 @@ const colourExemptions = [
       // Seeded sample emails and documents.
       "apps/api/scripts/seed-content/**",
       // The XLSX comment shape's fill is Excel's own comment default.
-      "apps/api/src/lib/views/table-export.ts",
+      "packages/spreadsheet/src/xlsx.ts",
       // An awareness placeholder the collaboration server replaces; never drawn.
       "apps/web/src/components/docx/use-folio-collaboration-room.ts",
       // A third-party page's computed colours, compared to find hidden text.
@@ -835,8 +839,14 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-hand-rolled-setup-choice.fixture.tsx", [
     "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice",
   ]),
+  fixtureRuleOverride("detached-work-durable-source.fixture.ts", [
+    "detached-work-durable-source/detached-work-durable-source",
+  ]),
   fixtureRuleOverride("no-hand-drawn-voice.fixture.tsx", [
     "no-hand-drawn-voice/no-hand-drawn-voice",
+  ]),
+  fixtureRuleOverride("form-control-name.fixture.tsx", [
+    "form-control-name/form-control-name",
   ]),
   fixtureRuleOverride("no-coloured-gradient.fixture.tsx", [
     "no-coloured-gradient/no-coloured-gradient",
@@ -2627,7 +2637,9 @@ const config = {
     "./.oxlint-plugins/no-raw-reader-scroll.ts",
     "./.oxlint-plugins/no-sm-breakpoint-in-desktop.ts",
     "./.oxlint-plugins/no-hand-rolled-setup-choice.ts",
+    "./.oxlint-plugins/detached-work-durable-source.ts",
     "./.oxlint-plugins/no-hand-drawn-voice.ts",
+    "./.oxlint-plugins/form-control-name.ts",
     "./.oxlint-plugins/no-coloured-gradient.ts",
     "./.oxlint-plugins/dialog-footer-owns-actions.ts",
     "./.oxlint-plugins/field-parts-inside-field.ts",
@@ -5370,15 +5382,33 @@ const config = {
       },
     },
     {
+      // Work a request handler detaches names what makes up for its loss.
+      files: ["apps/api/src/handlers/**/*.ts"],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "detached-work-durable-source/detached-work-durable-source": "error",
+      },
+    },
+    {
       // `FlutedGlass` is the one coloured backdrop on every surface. Colour
       // pickers draw the spectrum they pick from.
       files: [
         "apps/desktop/src/**/*.{ts,tsx}",
+        "apps/landing/src/**/*.{ts,tsx}",
+        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/outlook/src/**/*.{ts,tsx}",
         "apps/web/src/**/*.{ts,tsx}",
         "packages/ui/src/**/*.{ts,tsx}",
         "packages/workspace-ui/src/**/*.{ts,tsx}",
       ],
       excludeFiles: [
+        // The sign-in sky, whose colours the web's `data-sky` rules own.
+        "apps/mobile/src/components/auth-backdrop-view.tsx",
+        // The product pages' scenes still stand on a faint wash of their own.
+        "apps/landing/src/components/react/previews/CliMcpPreview.tsx",
+        // Third-party logos keep their owners' colours.
+        "packages/ui/src/components/brand-icons.tsx",
+        "packages/ui/src/components/fluted-glass.shared.ts",
         "packages/ui/src/components/fluted-glass.tsx",
         "packages/ui/src/components/color-picker.tsx",
         "packages/ui/src/components/hex-color-picker.tsx",
@@ -5659,6 +5689,12 @@ const config = {
       ],
       rules: {
         "require-dir-on-rendered-name/require-dir-on-rendered-name": "error",
+      },
+    },
+    {
+      files: productUiComponentFiles,
+      rules: {
+        "form-control-name/form-control-name": "error",
       },
     },
     {
@@ -7030,9 +7066,9 @@ const config = {
               // e2e infra has no app env module to route through.
               "apps/web/e2e/agent/drive.ts",
               "apps/web/e2e/helpers/api.ts",
-              // Passes its own environment on to the correspondence seed,
-              // adding the local development opt-in seeds require.
-              "apps/web/e2e/helpers/correspondence.ts",
+              // Passes its own environment on to a program of the API, adding
+              // the local development opt-in those programs require.
+              "apps/web/e2e/helpers/api-script.ts",
               // Reads E2E_API_URL (same contract as helpers/api.ts) and the
               // E2E_NETWORK_BASELINE write/rewrite mode switch; e2e infra has
               // no app env module to route through.

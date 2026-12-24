@@ -177,6 +177,8 @@ export const PUBLIC_LAW_PAGE_SIZES = [25, 50, 100] as const;
 
 /** Shared search bounds enforced by the API and its clients. */
 export const SEARCH_QUERY_MAX_LENGTH = 500;
+/** The excerpt of a search hit a preview request may name. */
+export const SEARCH_PREVIEW_EXCERPT_MAX_LENGTH = 500;
 
 /**
  * UTF-8 bytes of a search query carried in a URL. Each byte may be
@@ -268,6 +270,9 @@ export const UPLOAD_FILE_MIN_BYTES = 1;
  * Defined beside the upload transport, which the published CLI copies.
  */
 export { UPLOAD_DOCUMENT_MAX_BYTES };
+
+/** Connected services whose tools the AI gets, in the order they were connected. */
+export const MCP_GATEWAY_CONNECTORS_MAX = 20;
 
 /**
  * What a multipart request may carry besides its file: the boundaries, the

@@ -19,6 +19,7 @@ import {
   toBrowserApiUrl,
 } from "@/lib/api-origins";
 import { APIError, toAPIError } from "@/lib/errors/api";
+import { isNativeFetchTimeout } from "@/lib/errors/native-fetch-failure";
 import type { StorageFetchPurpose } from "@/lib/files/file-metadata-query.logic";
 
 /** Which hop refused a file URL: the API's route, or the storage behind it. */
@@ -171,19 +172,25 @@ const toStorageNetworkError = ({
   error,
   phase,
   purpose,
-}: StorageNetworkErrorOptions) =>
-  new APIError({
+}: StorageNetworkErrorOptions) => {
+  const lost = {
     status: 0,
-    message:
-      phase === "response"
-        ? `Storage fetch failed before response (purpose=${purpose})`
-        : `Storage response body read failed (purpose=${purpose})`,
+    transportKind: isNativeFetchTimeout(error) ? "timeout" : "network",
+  } as const;
+  return new APIError({
+    ...lost,
+    message: toAPIError({
+      status: lost.status,
+      kind: lost.transportKind,
+      value: null,
+    }).message,
     details: {
       causeType: getCauseType(error),
       phase,
       purpose,
     },
   });
+};
 
 const getCauseType = (error: unknown): string => {
   if (error instanceof Error) {

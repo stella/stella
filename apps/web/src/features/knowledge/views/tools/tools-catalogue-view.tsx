@@ -173,6 +173,7 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
         <ResponsiveActionToolbarItem slot="primary">
           <InputGroup className="min-h-11 sm:min-h-0">
             <InputGroupInput
+              aria-label={t("onboarding.catalogueSearchPlaceholder")}
               className="max-sm:h-11 max-sm:leading-11"
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("onboarding.catalogueSearchPlaceholder")}
@@ -221,6 +222,7 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
                     <SearchIcon className="text-muted-foreground" />
                   </InputGroupAddon>
                   <InputGroupInput
+                    aria-label={t("common.search")}
                     autoFocus
                     onChange={(e) => setJurisdictionQuery(e.target.value)}
                     placeholder={t("common.search")}

@@ -361,13 +361,6 @@ impl Onboarding {
   }
 }
 
-/// The installed app that opens Word documents here, so the tour can name it.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DocumentApp {
-  pub name: String,
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OnboardingSnapshot {
@@ -383,7 +376,6 @@ pub struct OnboardingSnapshot {
   pub dictation_available: bool,
   /// Asked on the Dictation step, once dictation is turned on.
   pub dictation_permissions: Vec<Permission>,
-  pub document_app: Option<DocumentApp>,
   /// Read for the last step, which points at the icon.
   pub tray_location: Option<TrayLocation>,
   /// The icon's menu, group by group; read for the last step only.
@@ -461,12 +453,6 @@ async fn snapshot(app: &AppHandle) -> Result<OnboardingSnapshot, String> {
     onboarding.shown = Some(step);
     step
   };
-  #[cfg(target_os = "macos")]
-  let document_app = tauri::async_runtime::spawn_blocking(document_app)
-    .await
-    .unwrap_or(None);
-  #[cfg(not(target_os = "macos"))]
-  let document_app = None;
   let mode = locked(&state)?.mode.clone();
   Ok(OnboardingSnapshot {
     mode,
@@ -480,7 +466,6 @@ async fn snapshot(app: &AppHandle) -> Result<OnboardingSnapshot, String> {
     dictation_available: context.dictation_available,
     dictation_permissions: dictation_step_permissions(context.dictation_available)
       .to_vec(),
-    document_app,
     tray_location: if step == Step::Done {
       read_tray_location(app)
     } else {
@@ -798,17 +783,6 @@ pub async fn onboarding_open_settings(app: AppHandle) -> Result<(), String> {
   Ok(())
 }
 
-/// Where the document-app probe is created. Private files open only under the
-/// app's own roots in production; the temp directory is approved in tests alone.
-#[cfg(target_os = "macos")]
-fn document_app_probe_dir() -> Option<std::path::PathBuf> {
-  dirs::cache_dir().map(|root| {
-    root
-      .join(crate::config::APP_DATA_DIR_NAME)
-      .join("document-app-probe")
-  })
-}
-
 /// The screen edge the app's status icon sits on: the menu bar on macOS,
 /// usually the taskbar's notification area on Windows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -872,59 +846,9 @@ fn read_tray_location(app: &AppHandle) -> Option<TrayLocation> {
   tray_location(placement.frame, placement.screen)
 }
 
-/// The default app for `.docx`, read from the OS. macOS answers for a file,
-/// so a short-lived empty probe file in the app cache carries the type.
-#[cfg(target_os = "macos")]
-fn document_app() -> Option<DocumentApp> {
-  use objc2_app_kit::NSWorkspace;
-  use objc2_foundation::{NSString, NSURL};
-
-  let directory = document_app_probe_dir()?;
-  crate::local_store::create_private_dir(&directory).ok()?;
-  let probe =
-    directory.join(format!("stella-document-app-{}.docx", uuid::Uuid::new_v4()));
-  crate::local_store::open_private(crate::local_store::OpenMode::CreateNew, &probe)
-    .ok()?;
-  let url = NSURL::fileURLWithPath(&NSString::from_str(probe.to_str()?));
-  let app_path = NSWorkspace::sharedWorkspace()
-    .URLForApplicationToOpenURL(&url)
-    .and_then(|app| app.path())
-    .map(|path| std::path::PathBuf::from(path.to_string()));
-  crate::logging::best_effort(
-    std::fs::remove_file(&probe),
-    "remove document application probe",
-  );
-  let app_path = app_path?;
-  let info = plist::Value::from_file(app_path.join("Contents/Info.plist")).ok()?;
-  let info = info.as_dictionary()?;
-  let name = ["CFBundleDisplayName", "CFBundleName"]
-    .iter()
-    .find_map(|key| info.get(key).and_then(plist::Value::as_string))
-    .map(str::to_string)
-    .or_else(|| app_path.file_stem()?.to_str().map(str::to_string))?;
-  Some(DocumentApp { name })
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  /// The probe must sit under a root the production private-file policy
-  /// approves: the temp directory is approved only in test builds, so a probe
-  /// there passes every test while detection fails in the shipped app.
-  #[cfg(target_os = "macos")]
-  #[test]
-  fn document_app_probe_uses_an_approved_production_root() {
-    let directory = document_app_probe_dir().unwrap();
-    assert!(
-      directory.starts_with(
-        dirs::cache_dir()
-          .unwrap()
-          .join(crate::config::APP_DATA_DIR_NAME)
-      )
-    );
-    assert!(!directory.starts_with(std::env::temp_dir()));
-  }
 
   /// Every combination with clipboard history; its absence has its own test.
   const CONTEXTS: [FlowContext; 8] = {

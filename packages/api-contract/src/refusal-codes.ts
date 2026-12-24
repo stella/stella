@@ -74,6 +74,7 @@ import type {
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
   CHAT_THREAD_NOT_FOUND_ERROR_CODE,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
+  ChatAnswerAgainErrorCode,
   ChatInputRefusalCode,
   ChatMessageEditErrorCode,
   CLAUSE_DIRECTIVES_INVALID_CODE,
@@ -106,7 +107,9 @@ import type { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislati
 import type {
   LIBRARY_COLLECTION_CYCLE_CODE,
   LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE,
+  LIBRARY_COLLECTION_LIMIT_REACHED_CODE,
   LIBRARY_COLLECTION_NOT_FOUND_CODE,
+  LIBRARY_EDITION_BEING_READ_CODE,
   LIBRARY_EDITION_CHANGED_CODE,
   LIBRARY_EDITION_FILES_INCOMPLETE_CODE,
   LIBRARY_EDITION_NOT_FOUND_CODE,
@@ -143,6 +146,7 @@ import type { RecordingTranscriptionRunErrorCode } from "./recording-transcripti
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   ChatLocalRunRefusal,
+  TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "./refusal-constants";
 import type { SellerLogoRefusalCode } from "./seller-logo";
@@ -187,6 +191,7 @@ export type DomainApiRefusalCode =
   | ChatLocalRunAwaitedStepRefusal
   | ChatLocalRunRefusal
   | ChatLocalRunSteerRefusal
+  | ChatAnswerAgainErrorCode
   | ChatMessageEditErrorCode
   | ChatQueueErrorCode
   | ChatSendQueuesInsteadCode
@@ -266,7 +271,9 @@ export type DomainApiRefusalCode =
   | typeof LEGAL_HOLD_ACTIVE
   | typeof LIBRARY_COLLECTION_CYCLE_CODE
   | typeof LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE
+  | typeof LIBRARY_COLLECTION_LIMIT_REACHED_CODE
   | typeof LIBRARY_COLLECTION_NOT_FOUND_CODE
+  | typeof LIBRARY_EDITION_BEING_READ_CODE
   | typeof LIBRARY_EDITION_CHANGED_CODE
   | typeof LIBRARY_EDITION_FILES_INCOMPLETE_CODE
   | typeof LIBRARY_EDITION_NOT_FOUND_CODE
@@ -301,6 +308,7 @@ export type DomainApiRefusalCode =
   | typeof SKILL_SOURCE_UNREACHABLE_CODE
   | typeof SSO_SIGN_IN_REQUIRED_CODE
   | typeof STATUTE_LIST_SORT_NEEDS_YEAR_CODE
+  | typeof TIME_ENTRY_RATE_ADMIN_REQUIRED_CODE
   | typeof TIME_ENTRY_RATE_REQUIRED_CODE
   | typeof TIME_ENTRY_REPORT_TOO_LARGE_CODE
   | typeof TWO_FACTOR_SETUP_REQUIRED_CODE;

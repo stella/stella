@@ -16,6 +16,13 @@ export const _b = {
     "linear-gradient(var(--option-blue), transparent)",
 };
 
+export const _e = () => (
+  <svg>
+    {/* oxlint-disable-next-line no-coloured-gradient/no-coloured-gradient */}
+    <linearGradient id="rays" />
+  </svg>
+);
+
 // --- Allowed: a surface fading into itself ---
 export const _c = () => (
   // expect-clean: no-coloured-gradient/no-coloured-gradient

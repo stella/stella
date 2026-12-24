@@ -37,7 +37,7 @@ import {
   lockSkillProposal,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
-import { readCapped } from "@/api/lib/db/read-bounded";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import { SKILL_PROPOSAL_TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { derivedAiLegislationVersion } from "@/api/lib/legal-search/legislation-redistribution";
@@ -243,7 +243,7 @@ const draftAuthor = async (
     return author;
   }
   // Each attempt tries one manager. No more candidates can be reached within the retry budget.
-  const { rows: candidates } = await readCapped(
+  const candidates = await readLeading(
     db
       .select({ userId: member.userId })
       .from(member)

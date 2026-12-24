@@ -46,20 +46,31 @@ test("an untyped failure caught the same way keeps the caller's fallback", async
   expect(userErrorFromThrown(result.error, FALLBACK)).toBe(FALLBACK);
 });
 
-test("a transport failure caught the same way keeps the caller's fallback", async () => {
-  const result = await Result.tryPromise(async () => {
-    await Promise.resolve();
-    throw new APIError({
-      message: "Network error",
+test.each([
+  { reads: "itself", transportKind: "network" },
+  { reads: "itself", transportKind: "timeout" },
+  { reads: "fallback", transportKind: "protocol" },
+  { reads: "fallback", transportKind: "aborted" },
+] as const)(
+  "a caught $transportKind failure reads as $reads",
+  async ({ reads, transportKind }) => {
+    const failure = new APIError({
+      message: "The transport's own message",
       status: 0,
-      transportKind: "network",
+      transportKind,
     });
-  });
-  if (!Result.isError(result)) {
-    throw new TypeError("Expected the call to fail");
-  }
-  expect(userErrorFromThrown(result.error, FALLBACK)).toBe(FALLBACK);
-});
+    const result = await Result.tryPromise(async () => {
+      await Promise.resolve();
+      throw failure;
+    });
+    if (!Result.isError(result)) {
+      throw new TypeError("Expected the call to fail");
+    }
+    expect(userErrorFromThrown(result.error, FALLBACK)).toBe(
+      reads === "itself" ? failure.message : FALLBACK,
+    );
+  },
+);
 
 test.each([
   {
@@ -105,4 +116,14 @@ test.each([
     value: { code: failure.code, message: "Server wording" },
   });
   expect(userErrorFromThrown(error, FALLBACK)).toBe(failure.message);
+});
+
+test("a request that was called off keeps the caller's words", () => {
+  const failure = toAPIError({
+    status: 0,
+    value: null,
+    kind: "aborted",
+    cause: null,
+  });
+  expect(userErrorFromThrown(failure, FALLBACK)).toBe(FALLBACK);
 });

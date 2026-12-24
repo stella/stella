@@ -382,7 +382,7 @@ type ResolveTruncationTargetArgs = {
 
 export type TruncationTarget = {
   /** Retained prefix (rows at or before the target), ascending. */
-  messagesForPersistence: WindowedThreadMessage[];
+  messagesForPersistence: ChatMessagePrefixRow[];
   /** Rows strictly after the target — deleted on replay. */
   deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[];
   /** Whether replaying this target would discard a newer user turn. */

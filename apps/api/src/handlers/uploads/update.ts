@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import type { Err } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
-import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
+import {
+  API_FILE_SECURITY_REJECTED_ERROR_CODE,
+  FINALIZE_CLAIM_TIMEOUT_MS,
+} from "@stll/api-contract";
 import type { ApiFileSecurityRejectionDetails } from "@stll/api-contract";
 import { sha256Base64ToHex } from "@stll/sha256";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -63,7 +66,6 @@ import { headObject, S3ObjectMissingError } from "@/api/lib/s3-presign";
 import { finalizeEntityCreate } from "@/api/lib/uploads/entity-create";
 import { promoteTmpObjectWithUsage } from "@/api/lib/uploads/promote-tmp-object";
 import {
-  FINALIZE_CLAIM_TIMEOUT_MS,
   legacyTmpUploadKey,
   tmpUploadKey,
   tmpUploadKeys,

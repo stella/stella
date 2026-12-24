@@ -1,0 +1,74 @@
+import { expect, spyOn } from "bun:test";
+
+import { settledWithin } from "@stll/test-kit";
+
+import * as diffOwner from "@/api/lib/entity-versions/compute-version-diff";
+import * as derivativeOwner from "@/api/lib/file-derivative-queue";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+
+// Read once, before any spy: a spy left by a fixture that never got to restore
+// it would otherwise end up calling itself.
+const derivative = derivativeOwner.enqueuePdfDerivativeOrMarkFailed;
+const diff = diffOwner.computeVersionDiffStats;
+
+type TailOutcome = { type: "success" } | { type: "failure"; error: unknown };
+
+/**
+ * Observes the work an edit-session finish leaves running after it answers,
+ * through its existing callable boundary. A fixture waits for it before it
+ * deletes the rows that work still writes.
+ */
+export const observeFinishTails = () => {
+  const outcomes: TailOutcome[] = [];
+  const waiting: { count: number; resolve: () => void }[] = [];
+  const settle = (outcome: TailOutcome) => {
+    outcomes.push(outcome);
+    for (const { count, resolve } of waiting) {
+      if (outcomes.length >= count) {
+        resolve();
+      }
+    }
+  };
+  const observed =
+    <TArgs extends unknown[]>(run: (...args: TArgs) => Promise<unknown>) =>
+    async (...args: TArgs) => {
+      try {
+        await run(...args);
+        settle({ type: "success" });
+      } catch (error) {
+        settle({ type: "failure", error });
+        throw error;
+      }
+    };
+  const spies = [
+    spyOn(
+      derivativeOwner,
+      "enqueuePdfDerivativeOrMarkFailed",
+    ).mockImplementation(observed(derivative)),
+    spyOn(diffOwner, "computeVersionDiffStats").mockImplementation(
+      observed(diff),
+    ),
+  ];
+  return {
+    /** Waits for every task of `finishes` published versions to succeed. */
+    settled: async (finishes: number) => {
+      const count = finishes * spies.length;
+      if (outcomes.length < count) {
+        const done = Promise.withResolvers<undefined>();
+        waiting.push({ count, resolve: () => done.resolve(undefined) });
+        await settledWithin(done.promise, {
+          description: "edit-session finish background completion",
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+        });
+      }
+      expect(outcomes).toEqual(
+        Array.from({ length: count }, () => ({ type: "success" })),
+      );
+    },
+    restore: () => {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    },
+  };
+};

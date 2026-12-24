@@ -324,6 +324,10 @@ export const contactExtractionUploads = p.pgTable(
     p
       .index("contact_extraction_uploads_org_user_expiry_idx")
       .on(table.organizationId, table.userId, table.expiresAt),
+    // The expiry sweep walks the oldest uploads first, across organizations.
+    p
+      .index("contact_extraction_uploads_expiry_idx")
+      .on(table.expiresAt, table.id),
     p.check(
       "contact_extraction_uploads_sha256_check",
       sql`${table.declaredSha256} ~ '^[0-9a-f]{64}$'`,

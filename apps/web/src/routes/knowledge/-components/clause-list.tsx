@@ -205,6 +205,7 @@ export const ClauseList = ({
       search={
         <InputGroup className="min-h-11 sm:min-h-0">
           <InputGroupInput
+            aria-label={t("clauses.searchPlaceholder")}
             className="max-sm:h-11 max-sm:leading-11"
             onChange={handleSearchChange}
             placeholder={t("clauses.searchPlaceholder")}

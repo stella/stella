@@ -25,7 +25,7 @@ import type { Transaction } from "@/api/db/types";
 import { ecliKeysMatchSql } from "@/api/lib/case-law/case-number-match-key";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
-import { readCappedByGroup } from "@/api/lib/db/read-bounded";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import {
   HELD_DECISION_ATTACHMENTS,
   type HeldDecisionAttachment,
@@ -104,13 +104,7 @@ const countRows = async (tx: Transaction, rows: Subquery): Promise<number> =>
 const sampleOf = async <TRow>(query: {
   limit: (limit: number) => PromiseLike<TRow[]>;
 }): Promise<TRow[]> =>
-  (
-    await readCappedByGroup(query, {
-      cap: HELD_DECISION_ATTACHMENT_CENSUS_SAMPLE,
-      readRows: async (limited) => await limited,
-      groupKeyOf: () => "sample",
-    })
-  ).rows;
+  await readLeading(query, HELD_DECISION_ATTACHMENT_CENSUS_SAMPLE);
 
 type Declared = readonly [string, HeldDecisionAttachment<string>];
 

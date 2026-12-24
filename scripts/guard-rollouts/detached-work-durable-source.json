@@ -1,0 +1,19 @@
+{
+  "id": "detached-work-durable-source",
+  "rules": ["detached-work-durable-source/detached-work-durable-source"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "detached-work-durable-source/detached-work-durable-source",
+    "apps/api/src/handlers"
+  ]
+}
