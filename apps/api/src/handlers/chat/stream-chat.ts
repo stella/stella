@@ -4456,6 +4456,7 @@ const readSourceUntilCut = async function* ({
         // Async generator return waits for its outstanding next. Request
         // cleanup, but let settlement finish while an uncooperative next is
         // still blocked; the race already observes that next's rejection.
+        // loss-ok: the source to close lives in this process and ends with it
         detached(
           async () =>
             Result.tryPromise(async () => await iterator.return?.()).then(

@@ -4237,6 +4237,8 @@ export const createSendMessage = (
                 threadWorkspaceId: workspaceId,
                 userId: user.id,
               });
+            // loss-ok: the chat keeps its opening words as its title, and the
+            // member can rename it
             detached(
               async () => run.followUpAfterSettlement(title),
               "send-message.generate-thread-title",
