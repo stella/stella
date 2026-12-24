@@ -1889,9 +1889,26 @@ export const isOutboundProductionModule = (
           segment.startsWith("."),
       ));
 
-/** Preserve the API inventory and include the other production source roots. */
+const API_ROOT = "apps/api";
+
+/** The API and the other places with production sources that exist. */
+const outboundProductionRoots = (repoRoot: string): string[] => {
+  const roots = [API_ROOT, "apps/collab/src", "apps/web/src"];
+  const packagesRoot = path.join(repoRoot, "packages");
+  if (existsSync(packagesRoot)) {
+    for (const entry of readdirSync(packagesRoot, { withFileTypes: true })) {
+      if (entry.isDirectory() && !entry.name.startsWith(".")) {
+        roots.push(`packages/${entry.name}/src`);
+      }
+    }
+  }
+  return roots.filter((root) => existsSync(path.join(repoRoot, root)));
+};
+
+/** The production sources under `roots`, each of which has to exist. */
 export const readOutboundProductionSources = (
   repoRoot: string,
+  roots: readonly string[] = outboundProductionRoots(repoRoot),
 ): Map<string, string> => {
   const sources = new Map<string, string>();
   const walk = (relative: string): void => {
@@ -1917,19 +1934,8 @@ export const readOutboundProductionSources = (
       }
     }
   };
-  const roots = ["apps/api", "apps/collab/src", "apps/web/src"];
-  const packagesRoot = path.join(repoRoot, "packages");
-  if (existsSync(packagesRoot)) {
-    for (const entry of readdirSync(packagesRoot, { withFileTypes: true })) {
-      if (entry.isDirectory() && !entry.name.startsWith(".")) {
-        roots.push(`packages/${entry.name}/src`);
-      }
-    }
-  }
   for (const root of roots) {
-    if (existsSync(path.join(repoRoot, root))) {
-      walk(root);
-    }
+    walk(root);
   }
   return sources;
 };
@@ -1937,12 +1943,7 @@ export const readOutboundProductionSources = (
 /** The API's own sources: the scope the third-party permit guards read. */
 export const readApiProductionSources = (
   repoRoot: string,
-): Map<string, string> =>
-  new Map(
-    [...readOutboundProductionSources(repoRoot)].filter(([file]) =>
-      file.startsWith("apps/api/"),
-    ),
-  );
+): Map<string, string> => readOutboundProductionSources(repoRoot, [API_ROOT]);
 
 /** Local transport module identities must resolve to an inventoried source. */
 export const validateOutboundTransportModulePaths = (
