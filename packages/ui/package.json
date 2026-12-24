@@ -377,7 +377,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "rm -rf dist && bun ../../scripts/build-ui-library.ts && cp -R src/styles dist/styles && cp src/components/*.css dist/components/",
+    "build": "rm -rf dist && bun ../../scripts/build-ui-library.ts && bun scripts/copy-stylesheets.ts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun run test:unit",
     "test:unit": "bun test --isolate --path-ignore-patterns '**/*.playwright.spec.ts'",
