@@ -9,17 +9,22 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { harnessEventsToChunks, harnessSessionId } from "@stll/agent-engine";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatLocalRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_TURN_INTENT,
+  type ChatTurnIntent,
+} from "@stll/api-contract/chat-turn-request";
 import {
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_LIMITS,
@@ -33,8 +38,10 @@ import { createTestState } from "@stll/test-state";
 import { user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import {
+  CHAT_TITLE_SOURCE,
   chatMessages,
   chatThreads,
+  chatThreadSearchDocuments,
   chatTurns,
   desktopRunnerCommands,
   desktopRunnerRuns,
@@ -43,6 +50,7 @@ import {
   organizationSettings,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import type {
   agUiSendMessageBodySchema,
   queuedChatSendSchema,
@@ -50,6 +58,10 @@ import type {
 import { startChatQueueSender } from "@/api/handlers/chat/queue/chat-queue-sender";
 import { chatRoute } from "@/api/handlers/chat/routes";
 import { createHttpApp } from "@/api/http/app";
+import {
+  AI_CONFIG_UNREADABLE_ERROR_CODE,
+  AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
+} from "@/api/lib/ai-config-response";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import {
@@ -60,14 +72,20 @@ import { logger } from "@/api/lib/observability/logger";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import {
+  requireAssignedSeats,
+  spendManagedBudget,
+} from "@/api/tests/helpers/organization-usage-limits";
 import { serveForTest } from "@/api/tests/helpers/test-server";
+import { installWatchedCloudModels } from "@/api/tests/helpers/watched-cloud-models";
 
 /**
  * A member whose organization holds no AI key, on a deployment that offers
  * none of its own, asks a harness on their own computer: over the chat routes
- * a client calls, with the server's own runner control and queue sender. The
- * computer is a stand-in that reads its `run.start` and answers in the runner
- * protocol's frames.
+ * a client calls, with the server's own runner control and queue sender. A
+ * budget for stella's models that is spent leaves the same turn; a member the
+ * organization gives no seat gets none anywhere. The computer is a stand-in
+ * that reads its `run.start` and answers in the runner protocol's frames.
  */
 
 // timeout: an email-code sign-in and several turns run against the migrated server.
@@ -89,6 +107,14 @@ const CODEX: ChatLocalRunTarget = {
   model: "gpt-5-codex",
   approvals: "ask",
   reasoningEffort: null,
+};
+
+/** Every participant answers on the member's own computers. */
+const LOCAL_CONSULT: ChatConsultRequest = {
+  workers: [
+    { kind: "local", harness: "claude-code", modelId: "claude-sonnet-4-6" },
+    { kind: "local", harness: "codex", modelId: CODEX.model },
+  ],
 };
 
 const NO_AI_KEYS = {
@@ -123,6 +149,40 @@ type Member = {
   userId: SafeId<"user">;
 };
 
+/**
+ * Resolves once the member's threads are indexed for search as they stand. A
+ * turn indexes its thread after it answered, and rows deleted under that work
+ * would wait on it while it waits on them.
+ */
+const searchIndexed = async ({ organizationId }: Member) =>
+  await waitForExternalState({
+    description: "the threads were indexed for search",
+    timeoutMs: 30_000,
+    read: async () => {
+      const pending = await rootDb
+        .select({ id: chatThreads.id })
+        .from(chatThreads)
+        .leftJoin(
+          chatThreadSearchDocuments,
+          and(
+            eq(chatThreadSearchDocuments.threadId, chatThreads.id),
+            eq(
+              chatThreadSearchDocuments.updatedAt,
+              sql`${chatThreads.updatedAt}::timestamptz`,
+            ),
+            isNotNull(chatThreadSearchDocuments.previewGeneration),
+          ),
+        )
+        .where(
+          and(
+            eq(chatThreads.organizationId, organizationId),
+            isNull(chatThreadSearchDocuments.threadId),
+          ),
+        );
+      return pending.length === 0;
+    },
+  });
+
 /** A signed-in member who turned the feature on, with no AI key anywhere. */
 const signInMember = async (): Promise<Member> => {
   testState.patchConfig(NO_AI_KEYS);
@@ -138,6 +198,7 @@ const signInMember = async (): Promise<Member> => {
   };
   const { organizationId, userId } = signedIn;
   cleanUps.push(async () => {
+    await searchIndexed(signedIn);
     await rootDb
       .delete(chatThreads)
       .where(eq(chatThreads.organizationId, organizationId));
@@ -280,14 +341,19 @@ const connectComputer = async ({ organizationId, userId }: Member) => {
   return { answerNextRun };
 };
 
+/** A send that writes over a stored message: which one, and to what end. */
+type Rewrite = { messageId: string; turnIntent: ChatTurnIntent };
+
 type Send = {
   threadId: SafeId<"chatThread">;
   text: string;
   runTarget: ChatRunTarget;
+  consult?: ChatConsultRequest;
+  rewrite?: Rewrite;
 };
 
-const userMessage = (text: string) => ({
-  id: Bun.randomUUIDv7(),
+const userMessage = (text: string, id = Bun.randomUUIDv7()) => ({
+  id,
   role: "user" as const,
   parts: [{ type: "text" as const, content: text }],
 });
@@ -302,8 +368,11 @@ const post = async (member: Member, path: string, body: unknown) =>
   );
 
 /** One send, as the composer posts it. */
-const send = async (member: Member, { threadId, text, runTarget }: Send) => {
-  const message = userMessage(text);
+const send = async (
+  member: Member,
+  { threadId, text, runTarget, consult, rewrite }: Send,
+) => {
+  const message = userMessage(text, rewrite?.messageId);
   const runId = Bun.randomUUIDv7();
   return await post(member, "", {
     threadId,
@@ -319,6 +388,11 @@ const send = async (member: Member, { threadId, text, runTarget }: Send) => {
       contextMatterIds: [],
       runTarget,
       sendMode: CHAT_SEND_MODE.rawOverride,
+      ...(consult === undefined ? {} : { consult }),
+      ...(rewrite === undefined ? {} : { turnIntent: rewrite.turnIntent }),
+      ...(rewrite?.turnIntent === CHAT_TURN_INTENT.edit
+        ? { truncateAfterMessageId: rewrite.messageId }
+        : {}),
     },
   } satisfies v.InferInput<typeof agUiSendMessageBodySchema>);
 };
@@ -326,6 +400,7 @@ const send = async (member: Member, { threadId, text, runTarget }: Send) => {
 const threadPageSchema = v.looseObject({
   messages: v.array(
     v.looseObject({
+      id: v.string(),
       role: v.string(),
       parts: v.array(v.looseObject({ type: v.string() })),
       metadata: v.optional(
@@ -333,6 +408,7 @@ const threadPageSchema = v.looseObject({
           turnOutcome: v.optional(
             v.looseObject({ type: v.string(), error: v.optional(v.string()) }),
           ),
+          contextNotice: v.optional(v.looseObject({ type: v.string() })),
         }),
       ),
     }),
@@ -390,15 +466,120 @@ const storedRows = async ({ organizationId }: Member) => {
   return { threads, messages: messages.at(0)?.total, turns };
 };
 
+/** Stores AI settings of the organization's that no key decrypts. */
+const breakStoredSettings = async ({ organizationId }: Member) => {
+  await rootDb.insert(organizationSettings).values({
+    id: createSafeId<"organizationSettings">(),
+    organizationId,
+    aiConfigEncrypted: Buffer.from("{not an encrypted config"),
+    aiConfigIv: Buffer.alloc(12, 7),
+  });
+};
+
 const refusalSchema = v.looseObject({ code: v.string() });
-const refusalOf = async (response: Response) => ({
-  status: response.status,
-  code: v.parse(refusalSchema, await response.json()).code,
-});
+const refusalOf = async (response: Response) => {
+  const { ok, status } = response;
+  const answered = await response.text();
+  return {
+    status,
+    code: ok ? null : v.parse(refusalSchema, JSON.parse(answered)).code,
+  };
+};
 /** What a turn on stella's models answers an organization without a key. */
 const NO_MODEL_REFUSAL = {
   status: 403,
   code: AI_FAILURE_CODES.role_not_configured,
+};
+
+/** More text than any chat model's history keeps without a summary. */
+const earlierMessages = ({ userId }: Member, threadId: SafeId<"chatThread">) =>
+  Array.from({ length: 8 }, (_, index) => ({
+    id: createSafeId<"chatMessage">(),
+    threadId,
+    userId,
+    workspaceId: null,
+    role: index % 2 === 0 ? ("user" as const) : ("assistant" as const),
+    content: toPersistedChatMessageContentV3({
+      data: [
+        {
+          type: "text",
+          content: `Clause ${String(index + 1)}. ${"The tenant keeps the premises in good repair. ".repeat(2000)}`,
+        },
+      ],
+    }),
+  }));
+
+/**
+ * Opens a thread on the member's computer and asks on over a history too long
+ * to keep whole. Both turns are answered; the title, the summary and the
+ * summarizer's queue are left out, each for the `refusal` that keeps stella's
+ * models from them.
+ */
+const askOverLongHistory = async (member: Member, refusal: string) => {
+  const computer = await connectComputer(member);
+  const info = spyOn(logger, "info");
+  const threadId = createSafeId<"chatThread">();
+  const skipped = async (work: string) =>
+    await waitForExternalState({
+      description: `the ${work} was skipped for ${refusal}`,
+      timeoutMs: 30_000,
+      read: async () =>
+        await Promise.resolve(
+          info.mock.calls.find(
+            ([event, fields]) =>
+              event === "chat.side_work.skipped" &&
+              fields?.["chat.side_work"] === work &&
+              fields["threadId"] === threadId &&
+              fields["error.code"] === refusal,
+          ),
+        ),
+    });
+  await Promise.all([
+    computer.answerNextRun("The lease ends on 30 April 2027."),
+    sendAnswered(member, {
+      threadId,
+      text: "When does the lease end?",
+      runTarget: CODEX,
+    }),
+  ]);
+  await skipped("thread-title");
+  const earlier = earlierMessages(member, threadId);
+  await rootDb.insert(chatMessages).values(earlier);
+
+  const [asked] = await Promise.all([
+    computer.answerNextRun("The tenant repairs the roof."),
+    sendAnswered(member, {
+      threadId,
+      text: "Who repairs the roof?",
+      runTarget: CODEX,
+    }),
+  ]);
+  await skipped("history-summary");
+  await skipped("compaction-mark");
+
+  const prompt = JSON.stringify(asked);
+  expect(prompt).toContain("Who repairs the roof?");
+  expect(prompt).not.toContain("Clause 1. ");
+  expect((await reload(member, threadId)).at(-1)).toMatchObject({
+    role: "assistant",
+    metadata: {
+      turnOutcome: { type: "completed" },
+      contextNotice: { type: "history-trimmed" },
+    },
+  });
+  // Cut from what the computer reads, never from the thread.
+  expect((await storedRows(member)).messages).toBe(earlier.length + 4);
+  expect(
+    await rootDb
+      .select({
+        compactionScheduledAt: chatThreads.compactionScheduledAt,
+        titleSource: chatThreads.titleSource,
+      })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, threadId)),
+  ).toEqual([
+    { compactionScheduledAt: null, titleSource: CHAT_TITLE_SOURCE.DEFAULT },
+  ]);
 };
 
 describe.skipIf(!runPostgresTests)(
@@ -498,12 +679,7 @@ describe.skipIf(!runPostgresTests)(
     test("is answered while the organization's stored AI settings cannot be read", async () => {
       const member = await signInMember();
       const computer = await connectComputer(member);
-      await rootDb.insert(organizationSettings).values({
-        id: createSafeId<"organizationSettings">(),
-        organizationId: member.organizationId,
-        aiConfigEncrypted: Buffer.from("{not an encrypted config"),
-        aiConfigIv: Buffer.alloc(12, 7),
-      });
+      await breakStoredSettings(member);
       const threadId = createSafeId<"chatThread">();
 
       await Promise.all([
@@ -538,5 +714,105 @@ describe.skipIf(!runPostgresTests)(
       });
       expect((await storedRows(member)).turns).toEqual([{ status: "failed" }]);
     });
+
+    test("answers an edited question and answers it again on the computer", async () => {
+      const member = await signInMember();
+      const computer = await connectComputer(member);
+      const threadId = createSafeId<"chatThread">();
+      const ask = async (
+        question: Pick<Send, "text" | "rewrite">,
+        answer: string,
+      ) => {
+        const [asked] = await Promise.all([
+          computer.answerNextRun(answer),
+          sendAnswered(member, { threadId, runTarget: CODEX, ...question }),
+        ]);
+        expect(JSON.stringify(asked)).toContain(question.text);
+        return await reload(member, threadId);
+      };
+      const [question] = await ask(
+        { text: "When does the lease end?" },
+        "The lease ends on 30 April 2027.",
+      );
+      const messageId = question?.id ?? panic("The question was not stored");
+
+      const text = "When does the sublease end?";
+      const { edit, regenerate } = CHAT_TURN_INTENT;
+      for (const { turnIntent, answer } of [
+        { turnIntent: edit, answer: "It ends with the lease." },
+        { turnIntent: regenerate, answer: "On 30 April 2027, as the lease." },
+      ]) {
+        // db-await-in-loop: each turn writes over the one before
+        expect(
+          transcript(
+            await ask({ text, rewrite: { messageId, turnIntent } }, answer),
+          ),
+        ).toEqual([
+          { role: "user", text },
+          { role: "assistant", text: answer },
+        ]);
+      }
+    });
+
+    test("is answered on what fits of a long history without a key", async () => {
+      const member = await signInMember();
+      await askOverLongHistory(member, NO_MODEL_REFUSAL.code);
+    });
+
+    test("is answered without stella's models once the organization spent its budget for them", async () => {
+      const member = await signInMember();
+      testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
+      cleanUps.push(await spendManagedBudget(member));
+      const cloud = installWatchedCloudModels(testState);
+      try {
+        await askOverLongHistory(member, "usage_limit_exceeded");
+        expect(cloud.called).toEqual([]);
+      } finally {
+        cloud.restore();
+      }
+    });
+
+    test.each([{ settings: "readable" }, { settings: "unreadable" }])(
+      "is refused wherever it would run, and stored nowhere, for a member without a seat ($settings settings)",
+      async ({ settings }) => {
+        const member = await signInMember();
+        testState.setConfig("FEATURE_ORG_ACCESS_STATE", true);
+        cleanUps.push(await requireAssignedSeats(member.organizationId));
+        if (settings === "unreadable") {
+          await breakStoredSettings(member);
+        }
+        const seat = {
+          status: 403,
+          code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
+        };
+        const refused = async (place: Pick<Send, "runTarget" | "consult">) =>
+          await refusalOf(
+            await send(member, {
+              threadId: createSafeId<"chatThread">(),
+              text: "When does the lease end?",
+              ...place,
+            }),
+          );
+        expect(await refused({ runTarget: CODEX })).toEqual(seat);
+        expect(
+          await refused({
+            runTarget: CHAT_CLOUD_RUN_TARGET,
+            consult: LOCAL_CONSULT,
+          }),
+        ).toEqual(seat);
+        // A turn on stella's models says first what keeps it from them.
+        expect(await refused({ runTarget: CHAT_CLOUD_RUN_TARGET })).toEqual(
+          settings === "unreadable"
+            ? { status: 503, code: AI_CONFIG_UNREADABLE_ERROR_CODE }
+            : seat,
+        );
+        expect(await storedRows(member)).toEqual({
+          threads: [],
+          messages: 0,
+          turns: [],
+        });
+      },
+    );
   },
 );
