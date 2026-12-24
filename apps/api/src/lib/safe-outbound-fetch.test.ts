@@ -941,8 +941,9 @@ describe("fetchWithResolvedAddress", () => {
         const result = await fetchStreamWithResolvedAddress({
           permit: grantThirdPartyOutboundPermit(),
           addresses: [
-            // TCP cannot connect to multicast, regardless of local listeners.
-            { address: "ff02::1", family: 6 },
+            // Nothing answers here, whatever listens on this port of 127.0.0.1
+            // or ::1: the address is unused on Linux and unassigned on macOS.
+            { address: "::ffff:127.0.0.2", family: 6 },
             { address: "127.0.0.1", family: 4 },
           ],
           maxBytes: 1024,
