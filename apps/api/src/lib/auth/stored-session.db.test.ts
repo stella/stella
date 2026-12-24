@@ -4,10 +4,12 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
+import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
 import { createTestState } from "@stll/test-state";
 
-import { invitation, session, twoFactor } from "@/api/db/auth-schema";
+import { account, invitation, session, twoFactor } from "@/api/db/auth-schema";
 import {
+  featureEnrolments,
   PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
   workspaces,
 } from "@/api/db/schema";
@@ -16,13 +18,19 @@ import { authCapabilitiesRoute } from "@/api/handlers/auth/routes";
 import { routes } from "@/api/http/route";
 import { getAuth, resolveMemberAuthorization } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
 import type {
   MemberAuthentication,
   MemberAuthorizationLookup,
 } from "@/api/lib/auth/member-authorization";
 import { recordAccountProfessionalUse } from "@/api/lib/auth/professional-use";
+import { SESSION_FREE_AUTH_ENDPOINTS } from "@/api/lib/auth/stored-session-guard";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  createConfirmationOtp,
+  TWO_FACTOR_MANAGE_PATH_OTP_PURPOSE,
+} from "@/api/lib/confirmation-otp";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
@@ -36,7 +44,7 @@ import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
-import { mountedAuthEndpoints } from "@/api/tests/helpers/mounted-auth-endpoints";
+import { servedAuthEndpoints } from "@/api/tests/helpers/mounted-auth-endpoints";
 import type { MountedAuthEndpoint } from "@/api/tests/helpers/mounted-auth-endpoints";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import {
@@ -55,8 +63,8 @@ import {
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // A browser presents a signed snapshot of its session. What answers a request
-// is the stored session behind it: every organization endpoint of the auth
-// server reads that row, and so do the member lookup and every route that
+// is the stored session behind it: every endpoint of the auth server that needs
+// a session reads that row, and so do the member lookup and every route that
 // reads no member. `route-access-lifecycle.db.test.ts` walks the routes.
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -67,6 +75,7 @@ setDefaultTimeout(120_000);
 let testDb: TestDatabase;
 
 testState.beforeAll(async () => {
+  testState.setConfig("FEATURE_TIME_BILLING", true);
   testDb = await initAgentAuthTestDb();
 });
 
@@ -76,6 +85,9 @@ const memberRoutes = serveRoutesForTest(
     "/member": {
       GET: defineEndpoint.member({ effect: "read" }, () => ({ served: true })),
     },
+    "/account": {
+      GET: defineEndpoint.session({ effect: "read" }, () => ({ served: true })),
+    },
     "/matters/:workspaceId": {
       GET: defineEndpoint.workspace({ effect: "read" }, () => ({
         served: true,
@@ -83,10 +95,23 @@ const memberRoutes = serveRoutesForTest(
     },
   }),
 );
+const gatedRoutes = serveRoutesForTest(
+  routes(
+    {
+      "/gated": {
+        GET: defineEndpoint.member({ effect: "read" }, () => ({
+          served: true,
+        })),
+      },
+    },
+    { middleware: [featureAccessGate("time-billing")] },
+  ),
+);
 
 afterAll(async () => {
   await authRoutes.stop();
   await memberRoutes.stop();
+  await gatedRoutes.stop();
   await releaseAgentAuthTestDb();
 });
 
@@ -156,7 +181,7 @@ const authRequest = async (
   );
 };
 
-/** One input that carries what each organization endpoint reads. */
+/** One input that carries what the organization endpoints read. */
 const organizationInput = ({
   colleague,
   invitationId,
@@ -177,18 +202,16 @@ const organizationInput = ({
   },
 });
 
-/** The organization endpoints the auth server serves, from its own list. */
-const organizationEndpoints = () => {
-  const disabled = new Set<string>(getAuth().options.disabledPaths);
-  return mountedAuthEndpoints().filter(
-    ({ path }) => path.startsWith("/organization/") && !disabled.has(path),
-  );
-};
+const SESSION_FREE_PATHS: ReadonlySet<string> = new Set(
+  SESSION_FREE_AUTH_ENDPOINTS,
+);
 
-const SESSION_REFUSAL = {
-  status: 401,
-  body: { code: "UNAUTHORIZED", message: "Unauthorized" },
-};
+/** The endpoints that need a session: every served one not listed as free. */
+const sessionEndpoints = () =>
+  servedAuthEndpoints().filter(({ path }) => !SESSION_FREE_PATHS.has(path));
+
+const sessionFreeEndpoints = () =>
+  servedAuthEndpoints().filter(({ path }) => SESSION_FREE_PATHS.has(path));
 
 const REVOKE_SESSION = { path: "/revoke-session-by-id", method: "POST" };
 
@@ -206,66 +229,135 @@ const expire = async ({ device }: Pick<Team, "device">) => {
     .where(eq(session.id, await sessionIdOf(device)));
 };
 
-/** Each organization endpoint's answer to the first device's cookies. */
-const answersAfter = async (team: Team, end: (team: Team) => Promise<void>) => {
-  const cookie = team.device.cookieHeader();
-  await end(team);
-  const before = await databaseContent(testDb);
-  const answers: Record<string, unknown> = {};
-  for (const endpoint of organizationEndpoints()) {
-    const response = await authRequest(
-      endpoint,
-      cookie,
-      organizationInput(team),
-    );
-    answers[`${endpoint.method} ${endpoint.path}`] = {
-      status: response.status,
-      body: await response.json(),
-    };
+/** A signed-in browser, with an organization where the endpoint acts on one. */
+const signedInFor = async ({ path }: MountedAuthEndpoint) => {
+  if (!path.startsWith("/organization/")) {
+    const browser = await signInHuman(`stored-session-${unique()}@stella.dev`);
+    return { browser, input: {} };
   }
-  return { answers, before, after: await databaseContent(testDb) };
+  const team = await createTeam();
+  return { browser: team.otherDevice, input: organizationInput(team) };
 };
 
-const everyEndpointAnswers = (answer: object) =>
+/** Each endpoint's answer to one browser's cookies. */
+const answersOf = async (
+  endpoints: MountedAuthEndpoint[],
+  cookie: string,
+  input: Parameters<typeof authRequest>[2],
+) => {
+  const answers: Record<string, unknown> = {};
+  for (const { path, method } of endpoints) {
+    const response = await authRequest(
+      { path: path.replaceAll(/:[a-z_]+/giu, "unknown"), method },
+      cookie,
+      input,
+    );
+    const text = await response.text();
+    const body: unknown = text.startsWith("{") ? JSON.parse(text) : text;
+    answers[`${method} ${path}`] = {
+      status: response.status,
+      location: response.headers.get("location"),
+      body,
+    };
+  }
+  return answers;
+};
+
+/** Session-free endpoints whose answer depends on the browser's snapshot. */
+const READS_SNAPSHOT: ReadonlySet<string> = new Set([
+  // Says who is signed in, from the snapshot while that is fresh.
+  "GET /get-session",
+  // Without a provider's answer it only picks the page to open: the app, which
+  // reads the session itself, or the error page.
+  "GET /sso/saml2/sp/acs/:providerId",
+]);
+
+const everySessionEndpointRefuses = () =>
   Object.fromEntries(
-    organizationEndpoints().map(({ method, path }) => [
+    sessionEndpoints().map(({ method, path }) => [
       `${method} ${path}`,
-      answer,
+      {
+        status: 401,
+        location: null,
+        body: { code: "UNAUTHORIZED", message: "Unauthorized" },
+      },
     ]),
   );
 
-describe("organization endpoints read the stored session", () => {
-  test("every endpoint refuses a session signed out elsewhere, and nothing is written", async () => {
-    expect(organizationEndpoints().length).toBeGreaterThan(15);
-    const { answers, before, after } = await answersAfter(
-      await createTeam(),
-      signOutFromOtherDevice,
-    );
-    expect(answers).toEqual(everyEndpointAnswers(SESSION_REFUSAL));
+describe("auth endpoints read the stored session", () => {
+  test("every endpoint that needs one refuses a session signed out elsewhere, and nothing is written", async () => {
+    expect(sessionEndpoints().length).toBeGreaterThan(50);
+    const team = await createTeam();
+    const cookie = team.device.cookieHeader();
+    await signOutFromOtherDevice(team);
+    const before = await databaseContent(testDb);
+
+    expect(
+      await answersOf(sessionEndpoints(), cookie, organizationInput(team)),
+    ).toEqual(everySessionEndpointRefuses());
+
     expect(Object.keys(before).length).toBeGreaterThan(100);
-    expect(after).toEqual(before);
+    expect(await databaseContent(testDb)).toEqual(before);
   });
 
-  test("every endpoint refuses an expired session", async () => {
-    const { answers } = await answersAfter(await createTeam(), expire);
-    expect(answers).toEqual(everyEndpointAnswers(SESSION_REFUSAL));
+  test("every one of them refuses an expired session, and a browser without one", async () => {
+    const team = await createTeam();
+    const cookie = team.device.cookieHeader();
+    await expire(team);
+    for (const sent of [cookie, ""]) {
+      expect(await answersOf(sessionEndpoints(), sent, {})).toEqual(
+        everySessionEndpointRefuses(),
+      );
+    }
   });
 
-  test("no endpoint refuses the session of the device that stays", async () => {
+  test("none of them refuses the session of the device that stays", async () => {
     const refused: string[] = [];
-    for (const endpoint of organizationEndpoints()) {
-      // A team each: some of these requests remove what the next one reads.
-      const team = await createTeam();
+    for (const endpoint of sessionEndpoints()) {
+      // Their own browser each: some of these requests end the session or
+      // remove what the next one reads.
+      const { browser, input } = await signedInFor(endpoint);
       const { status } = await authRequest(
         endpoint,
-        team.otherDevice.cookieHeader(),
-        organizationInput(team),
+        browser.cookieHeader(),
+        input,
       );
       if (status === 401 || status >= 500) {
         refused.push(`${endpoint.method} ${endpoint.path} ${String(status)}`);
       }
     }
     expect(refused).toEqual([]);
+  });
+
+  test("the others answer an ended session as they answer no session", async () => {
+    const endpoints = sessionFreeEndpoints().filter(
+      ({ method, path }) => !READS_SNAPSHOT.has(`${method} ${path}`),
+    );
+    expect(endpoints.length).toBeGreaterThan(20);
+    const team = await createTeam();
+    const cookie = team.device.cookieHeader();
+    await signOutFromOtherDevice(team);
+    expect(await answersOf(endpoints, cookie, {})).toEqual(
+      await answersOf(endpoints, "", {}),
+    );
+  });
+
+  test("a browser whose session ended signs out and in again", async () => {
+    const team = await createTeam();
+    const cookie = team.device.cookieHeader();
+    await signOutFromOtherDevice(team);
+
+    const signedOut = await authRequest(
+      { path: "/sign-out", method: "POST" },
+      cookie,
+    );
+    expect(signedOut.status).toBe(200);
+    expect(await sessionOf(browserJar(signedOut).cookieHeader())).toBeNull();
+
+    const again = await signInHuman(team.device.email);
+    expect((await sessionOf(again.cookieHeader()))?.user.id).toBe(
+      team.device.userId,
+    );
   });
 });
 
@@ -380,7 +472,7 @@ const LIST_MEMBERS = { path: "/organization/list-members", method: "GET" };
 
 type SignedInRequest = { cookie: string; organizationId: string };
 
-const enrolInTwoFactor = async ({ device, organization }: Team) => {
+const turnOnTwoFactor = async ({ device }: Team) => {
   const secret = `stored-session-${unique()}`;
   const key = (await getAuth().$context).secretConfig;
   await testDb.insert(twoFactor).values({
@@ -392,14 +484,19 @@ const enrolInTwoFactor = async ({ device, organization }: Team) => {
   });
   const code = async () =>
     (await getAuth().api.generateTOTP({ body: { secret } })).code;
-  const enrolled = await authRequest(
+  const answer = await authRequest(
     { path: "/two-factor/verify-totp", method: "POST" },
     device.cookieHeader(),
     { body: { code: await code() } },
   );
-  expect(enrolled.status).toBe(200);
-  const browser = browserJar(enrolled);
-  await browser.setActiveOrganization(organization.id);
+  expect(answer.status).toBe(200);
+  return { answer, code };
+};
+
+const enrolInTwoFactor = async (team: Team) => {
+  const { answer, code } = await turnOnTwoFactor(team);
+  const browser = browserJar(answer);
+  await browser.setActiveOrganization(team.organization.id);
   return { browser, code };
 };
 
@@ -428,6 +525,31 @@ const SIGNED_IN: Record<string, () => Promise<SignedInRequest[]>> = {
       cookie,
       organizationId: organization.id,
     }));
+  },
+  "a session renewed by the endpoint it calls": async () => {
+    const { device, organization } = await createTeam();
+    await testDb
+      .update(session)
+      .set({
+        updatedAt: sql`now() - interval '2 days'`,
+        expiresAt: sql`now() + interval '1 day'`,
+      })
+      .where(eq(session.id, await sessionIdOf(device)));
+    // Without the snapshot, the stored session is read, and read again by the
+    // endpoint.
+    const sent = device
+      .cookieHeader()
+      .split("; ")
+      .filter((cookie) => !cookie.includes("session_data"))
+      .join("; ");
+    const answer = await authRequest(
+      { path: "/revoke-other-sessions", method: "POST" },
+      sent,
+    );
+    expect(answer.status).toBe(200);
+    const current = browserJar(answer).cookieHeader();
+    expect(current).toContain("session_token=");
+    return [{ cookie: current, organizationId: organization.id }];
   },
   "a member who changed the active organization": async () => {
     const { device, organization, second } = await createTeam();
@@ -508,6 +630,176 @@ describe("a stored session is admitted", () => {
         member: await memberRouteStatus("/member", cookie),
         matter: await memberRouteStatus(`/matters/${workspaceId}`, cookie),
       }).toEqual({ endpoint: 200, member: 200, matter: 200 });
+    }
+  });
+});
+
+const PASSWORD = "a long enough password";
+
+const setPassword = async (userId: HumanBrowser["userId"]) => {
+  const { password } = await getAuth().$context;
+  // The schema holds one password account at a time.
+  await testDb.delete(account).where(eq(account.providerId, "credential"));
+  await testDb.insert(account).values({
+    id: Bun.randomUUIDv7(),
+    accountId: userId,
+    providerId: "credential",
+    userId,
+    password: await password.hash(PASSWORD),
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  });
+};
+
+type Replacement = { earlier: string; replaced: Response };
+
+/** What a member turns on or off in Settings, under a new session each time. */
+const REPLACES_SESSION: Record<string, (team: Team) => Promise<Replacement>> = {
+  "two-factor turned on": async (team) => {
+    const earlier = team.device.cookieHeader();
+    const { answer } = await turnOnTwoFactor(team);
+    return { earlier, replaced: answer };
+  },
+  "two-factor turned off": async (team) => {
+    const { browser } = await enrolInTwoFactor(team);
+    const earlier = browser.cookieHeader();
+    const otp = await createConfirmationOtp({
+      purpose: TWO_FACTOR_MANAGE_PATH_OTP_PURPOSE["/two-factor/disable"],
+      email: team.device.email,
+    });
+    return {
+      earlier,
+      replaced: await authRequest(
+        { path: "/two-factor/disable", method: "POST" },
+        earlier,
+        { body: { otp: otp.unwrap("The code must be created") } },
+      ),
+    };
+  },
+};
+
+const changePassword = async ({ device }: Team): Promise<Replacement> => {
+  await setPassword(device.userId);
+  const earlier = device.cookieHeader();
+  return {
+    earlier,
+    replaced: await authRequest(
+      { path: "/change-password", method: "POST" },
+      earlier,
+      {
+        body: {
+          currentPassword: PASSWORD,
+          newPassword: `${PASSWORD} again`,
+          revokeOtherSessions: true,
+        },
+      },
+    ),
+  };
+};
+
+const withoutSnapshot = (cookieHeader: string) =>
+  cookieHeader
+    .split("; ")
+    .filter((cookie) => !cookie.includes("session_data"))
+    .join("; ");
+
+/** What every kind of route that reads the session tells one browser. */
+const everyRouteFor = async (cookie: string, workspaceId: string) => {
+  const get = async (server: typeof memberRoutes, path: string) =>
+    await server.fetch(
+      new Request(`http://localhost${path}`, { headers: { cookie } }),
+    );
+  const answers = {
+    endpoint: await authRequest(LIST_MEMBERS, cookie),
+    organizationProviders: await listOrganizationProviders(cookie),
+    account: await get(memberRoutes, "/account"),
+    member: await get(memberRoutes, "/member"),
+    matter: await get(memberRoutes, `/matters/${workspaceId}`),
+    gated: await get(gatedRoutes, "/gated"),
+  };
+  return Object.fromEntries(
+    Object.entries(answers).map(([route, { status, headers }]) => [
+      route,
+      { status, refused: headers.has(SESSION_REFUSED_HEADER) },
+    ]),
+  );
+};
+
+const ROUTES = [
+  "endpoint",
+  "organizationProviders",
+  "account",
+  "member",
+  "matter",
+  "gated",
+] as const;
+
+const everyRoute = (answer: { status: number; refused: boolean }) =>
+  Object.fromEntries(ROUTES.map((route) => [route, answer]));
+
+describe("a request that names a replaced session", () => {
+  test.each(Object.entries(REPLACES_SESSION))(
+    "is told so, and is served in the same organization under the new one: %s",
+    async (_name, replace) => {
+      const team = await createTeam();
+      const organizationId = brandPersistedOrganizationId(team.organization.id);
+      await testDb.insert(featureEnrolments).values({
+        userId: team.device.userId,
+        organizationId,
+        featureId: "time-billing",
+      });
+      const workspaceId = await createMatter(team.organization.id);
+
+      const { earlier, replaced } = await replace(team);
+      expect(replaced.status).toBe(200);
+      const current = browserJar(replaced).cookieHeader();
+
+      expect(await everyRouteFor(earlier, workspaceId)).toEqual(
+        everyRoute({ status: 401, refused: true }),
+      );
+      expect(await everyRouteFor(current, workspaceId)).toEqual(
+        everyRoute({ status: 200, refused: false }),
+      );
+
+      const readSession = async (cookie: string) =>
+        await authRequest({ path: "/get-session", method: "GET" }, cookie);
+      const read = await readSession(withoutSnapshot(earlier));
+      expect(await read.json()).toBeNull();
+      expect(read.headers.has(SESSION_REFUSED_HEADER)).toBe(true);
+      expect(
+        (await readSession(current)).headers.has(SESSION_REFUSED_HEADER),
+      ).toBe(false);
+      expect((await sessionOf(current))?.session.activeOrganizationId).toBe(
+        organizationId,
+      );
+    },
+  );
+
+  test("is told so after a changed password, whose new session names no organization yet", async () => {
+    const team = await createTeam();
+    const workspaceId = await createMatter(team.organization.id);
+    const { earlier, replaced } = await changePassword(team);
+    expect(replaced.status).toBe(200);
+    const current = browserJar(replaced).cookieHeader();
+
+    expect(await everyRouteFor(earlier, workspaceId)).toEqual(
+      everyRoute({ status: 401, refused: true }),
+    );
+    const read = await sessionOf(current);
+    expect(read?.user.id).toBe(team.device.userId);
+    expect(read?.session.activeOrganizationId ?? null).toBeNull();
+  });
+
+  test("a browser that never signed in learns nothing about a gated route", async () => {
+    const forged = "stella.session_token=unknown.signature";
+    for (const cookie of ["", forged]) {
+      const answers = await everyRouteFor(cookie, createSafeId<"workspace">());
+      expect(answers["gated"]).toEqual({ status: 404, refused: false });
+      expect(
+        (
+          await authRequest({ path: "/get-session", method: "GET" }, cookie)
+        ).headers.has(SESSION_REFUSED_HEADER),
+      ).toBe(false);
     }
   });
 });

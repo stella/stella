@@ -1,3 +1,7 @@
+import {
+  SESSION_REFUSED,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { discoverSsoBodySchema } from "@stll/api-contract/sso";
 import type { AuthSocialProviderId } from "@stll/auth-model";
 
@@ -133,6 +137,7 @@ export const readMemberOrganizationSsoProviders = defineEndpoint.public(
   async ({ request, set }) => {
     const authSession = await readLiveSession({ request, set });
     if (authSession === null) {
+      set.headers[SESSION_REFUSED_HEADER] = SESSION_REFUSED;
       return status(401, {
         code: "unauthorized",
         message: "Authentication required",

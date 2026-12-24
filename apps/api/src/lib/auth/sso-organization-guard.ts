@@ -171,28 +171,13 @@ const decidedOrganizations = (
   }
 };
 
-/** The session one request presents, by the ids its stored row is read by. */
-export type SessionLookup = {
-  sessionId: string;
-  userId: SafeId<"user">;
-};
-
-type SsoOrganizationGuardOptions = {
-  /** Whether the stored session still holds; a failed read rejects. */
-  hasLiveSession: (lookup: SessionLookup) => Promise<boolean>;
-};
-
 /**
- * Holds the organization plugin's endpoints to what the product's routes
- * ask. Every endpoint, recovery ones included, reads the stored session
- * behind the request, not only its cached snapshot. Then the SSO decision: a
- * session an organization's requirement refuses can neither read nor change
- * that organization through them. That session is not ended, and the
- * recovery endpoints stay open to it.
+ * Holds the organization plugin's endpoints to the same SSO decision as the
+ * product's routes: a session an organization's SSO requirement refuses can
+ * neither read nor change that organization through them. The session is
+ * not ended, and the recovery endpoints stay open.
  */
-export const createSsoOrganizationGuardPlugin = ({
-  hasLiveSession,
-}: SsoOrganizationGuardOptions) =>
+export const createSsoOrganizationGuardPlugin = () =>
   ({
     id: "stella-sso-organization-guard",
     hooks: {
@@ -201,23 +186,12 @@ export const createSsoOrganizationGuardPlugin = ({
           matcher: (ctx) =>
             ctx.path?.startsWith(ORGANIZATION_PATH_PREFIX) ?? false,
           handler: createAuthMiddleware(async (ctx) => {
-            const current = await getSessionFromCtx(ctx);
-            // The endpoint itself answers a request without a session.
-            if (current === null) {
-              return;
-            }
-            const session = {
-              sessionId: current.session.id,
-              userId: brandPersistedUserId(current.user.id),
-            };
-            if (!(await hasLiveSession(session))) {
-              throw APIError.from("UNAUTHORIZED", {
-                code: "UNAUTHORIZED",
-                message: "Unauthorized",
-              });
-            }
             const endpoint = ENDPOINT_SSO_BY_PATH.get(ctx.path);
             if (endpoint === "recovery") {
+              return;
+            }
+            const current = await getSessionFromCtx(ctx);
+            if (current === null) {
               return;
             }
             const active: unknown = current.session["activeOrganizationId"];
@@ -229,7 +203,8 @@ export const createSsoOrganizationGuardPlugin = ({
                   ? active
                   : undefined,
               ),
-              ...session,
+              userId: brandPersistedUserId(current.user.id),
+              sessionId: current.session.id,
             };
             if (await readOrganizationRequestSsoRefusal(lookup)) {
               throw new APIError("FORBIDDEN", {

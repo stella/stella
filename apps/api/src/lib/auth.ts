@@ -41,6 +41,10 @@ import {
 } from "@stll/api-contract/professional-use";
 import { canonicalRedirectPath } from "@stll/api-contract/redirect-path";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
+import {
+  SESSION_REFUSED,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
 import {
   TWO_FACTOR_ACCESS_STATUS,
@@ -348,7 +352,6 @@ import {
 } from "@/api/lib/auth/social-sign-in-outcome";
 import { socialTokenExchangePlugin } from "@/api/lib/auth/social-token-exchange";
 import { readCurrentLiveSseSessions } from "@/api/lib/auth/sse-session-liveness-reader";
-import type { SessionLookup } from "@/api/lib/auth/sso-organization-guard";
 import {
   createSsoOrganizationGuardPlugin,
   refuseConsentUnlessSsoAdmits,
@@ -365,6 +368,8 @@ import {
   ssoSessionProvenance,
   ssoUserCreateFields,
 } from "@/api/lib/auth/sso-sign-in";
+import { requireStoredSession } from "@/api/lib/auth/stored-session-guard";
+import type { SessionLookup } from "@/api/lib/auth/stored-session-guard";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { withoutTrustedDeviceBypass } from "@/api/lib/auth/two-factor-trusted-device";
 import { unlinkAccountWithConfirmation } from "@/api/lib/auth/unlink-account-runtime";
@@ -2751,9 +2756,9 @@ export const createAuth = (
       ...AUTH_SESSION_STORAGE_OPTIONS,
       // A signed snapshot names the session without a database read; its
       // lifetime bounds how old the fields it carries may be. Member, matter
-      // and session routes and the organization endpoints read the stored
-      // session by primary key before they answer. Startup reads bypass the
-      // snapshot.
+      // and session routes and every auth endpoint that needs a session read
+      // the stored one by primary key before they answer. Startup reads
+      // bypass the snapshot.
       cookieCache: {
         enabled: true,
         version: sessionLifetime.cookieCacheVersion,
@@ -3254,9 +3259,8 @@ export const createAuth = (
       createScimProvisioningPlugin({
         credentialHashSecret: scimCredentialHashSecret(),
       }),
-      // Holds the organization endpoints to a stored session and to the same
-      // SSO decision.
-      createSsoOrganizationGuardPlugin({ hasLiveSession }),
+      // Holds the organization endpoints to the same SSO decision.
+      createSsoOrganizationGuardPlugin(),
       createMemberInvitationSectionsPlugin(
         createAuthMiddleware,
         () => new Date(),
@@ -3562,6 +3566,13 @@ export const createAuth = (
         if (!ctx.path || ctx.path === "/") {
           return undefined;
         }
+        // First, so a refused request has reached nothing else.
+        const admitted = await requireStoredSession({ ctx, hasLiveSession });
+        // Better Auth rejects a request from a `before` hook by the APIError
+        // it throws.
+        if (Result.isError(admitted)) {
+          throw admitted.error;
+        }
         if (demoConfig.email) {
           const body: unknown = ctx.body;
           const email = isRecord(body) ? body["email"] : undefined;
@@ -3655,8 +3666,6 @@ export const createAuth = (
             resolveSession: async ({ path, request }) =>
               await getAuthoritativeSessionFromCtx({ ...ctx, path, request }),
           });
-        // Better Auth rejects a request from a `before` hook by the APIError
-        // it throws.
         if (Result.isError(authoritative)) {
           throw authoritative.error;
         }
@@ -3874,13 +3883,19 @@ const getSessionAndMemberAuthorization = async ({
       returnHeaders: true,
     });
     appendSetCookieHeaders(responseHeaders, resolved.headers);
-    return resolved.response;
+    return {
+      current: resolved.response,
+      refused: resolved.headers.has(SESSION_REFUSED_HEADER)
+        ? ("ended_session" as const)
+        : ("no_session" as const),
+    };
   });
 
-  const session = Result.isOk(sessionResult)
-    ? sessionResult.value?.session
+  const current = Result.isOk(sessionResult)
+    ? sessionResult.value.current
     : null;
-  const user = Result.isOk(sessionResult) ? sessionResult.value?.user : null;
+  const session = current?.session;
+  const user = current?.user;
   const activeOrganizationId = getSessionActiveOrganizationId(session);
 
   const memberAuthorizationResult =
@@ -4070,7 +4085,17 @@ const refusedCredentialOf = ({
  */
 type ValidateAuthRefusal =
   | {
-      statusCode: 401 | 403;
+      statusCode: 401;
+      /**
+       * What did not hold: an app's access token, or the browser session. An
+       * ended one is a session this server signed that is no longer stored,
+       * or no longer a member's.
+       */
+      refused: "token" | "no_session" | "ended_session";
+      body?: undefined;
+    }
+  | {
+      statusCode: 403;
       body?:
         | typeof PROFESSIONAL_USE_REJECTION_BODY
         | typeof SSO_SIGN_IN_REJECTION_BODY
@@ -4087,6 +4112,12 @@ const rejectValidateAuth = (
   ok: false,
   ...rejection,
 });
+
+/** The answer to a browser without a live session, before anything ran. */
+export const refuseSession = (headers: ResponseHeaders) => {
+  headers[SESSION_REFUSED_HEADER] = SESSION_REFUSED;
+  return status(401, AUTH_REJECTION_BODY[401]);
+};
 
 /** A caller an access step admitted, or the answer refusing it. */
 export type CallerOutcome<TCaller> =
@@ -4140,7 +4171,7 @@ export const authenticateSession = async (
     return { ok: false, answer: authUnavailableAnswer(sessionResult.error) };
   }
   if (sessionResult.value === null) {
-    return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
+    return { ok: false, answer: refuseSession(set.headers) };
   }
   const { session, user } = sessionResult.value;
   const userId = toSafeId<"user">(user.id);
@@ -4890,16 +4921,17 @@ const resolveSessionIdentity = async ({
       cause: sessionResult.error,
     };
   }
-  const session = sessionResult.value?.session;
-  const user = sessionResult.value?.user;
+  const { current, refused } = sessionResult.value;
+  const session = current?.session;
+  const user = current?.user;
   const rawOrgId = session?.activeOrganizationId;
 
   if (!session || !user || !rawOrgId) {
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused };
   }
 
   if (!(await hasSyntheticSessionAuthority({ session, user }))) {
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "ended_session" };
   }
 
   if (Result.isError(memberAuthorizationResult)) {
@@ -4912,7 +4944,7 @@ const resolveSessionIdentity = async ({
 
   const authorization = memberAuthorizationResult.value;
   if (!authorization) {
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "ended_session" };
   }
   return {
     ok: true,
@@ -4951,12 +4983,12 @@ const resolveAccessTokenIdentity = async ({
       return { ok: false, statusCode: 500, cause: authenticated.error };
     }
     responseHeaders["www-authenticate"] = 'Bearer error="invalid_token"';
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "token" };
   }
   const tokenSession = authenticated.value;
   if (!isApiResourceClient(tokenSession.clientId)) {
     responseHeaders["www-authenticate"] = 'Bearer error="invalid_token"';
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "token" };
   }
   const admission = admitApiAccessTokenRoute({
     client: isMobileAppClient(tokenSession.clientId) ? "mobile" : undefined,
@@ -4999,7 +5031,7 @@ const resolveAccessTokenIdentity = async ({
     authorization.memberId !== tokenSession.memberId
   ) {
     responseHeaders["www-authenticate"] = 'Bearer error="invalid_token"';
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "token" };
   }
   // The monitoring principal signs in through its own controlled sessions
   // only; an app grant would outlive revoking them.
@@ -5007,7 +5039,7 @@ const resolveAccessTokenIdentity = async ({
     isSyntheticPrincipal({ userId, organizationId, email: authorization.email })
   ) {
     responseHeaders["www-authenticate"] = 'Bearer error="invalid_token"';
-    return { ok: false, statusCode: 401 };
+    return { ok: false, statusCode: 401, refused: "token" };
   }
   const accountAccess = checkDemoAccountOperation(authorization.email).andThen(
     () =>
@@ -5498,6 +5530,9 @@ export const createMemberAuthenticator = ({
     access: HandoffAccessMetadata,
   ): Promise<CallerOutcome<ValidateAuthValue>> => {
     const result = await resolveAuth(ctx);
+    if (!result.ok && result.statusCode === 401 && result.refused !== "token") {
+      return { ok: false, answer: refuseSession(ctx.set.headers) };
+    }
     if (!result.ok) {
       return {
         ok: false,

@@ -306,6 +306,7 @@
     "./legislation-wording-publication": "./src/legislation-wording-publication.ts",
     "./hosted-checkout": "./src/hosted-checkout.ts",
     "./professional-use": "./src/professional-use.ts",
+    "./session-refusal": "./src/session-refusal.ts",
     "./sso": "./src/sso.ts",
     "./sso-entry": "./src/sso-entry.ts",
     "./two-factor-policy": "./src/two-factor-policy.ts",
