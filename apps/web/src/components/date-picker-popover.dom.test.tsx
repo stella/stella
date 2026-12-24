@@ -6,10 +6,12 @@ import {
   beforeEach,
   expect,
   setSystemTime,
+  spyOn,
   test,
 } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { Temporal } from "@stll/time";
 
 import messages from "@/i18n/langs/en.json";
 
@@ -26,6 +28,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
+const { useDayReading } = await import("@/lib/day-reading");
 const { DatePickerPopover, getPickerToday } =
   await import("./date-picker-popover");
 
@@ -42,12 +45,24 @@ afterEach(async () => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
+type PickerProps = Parameters<typeof DatePickerPopover>[0];
+
+/** Reads the day of a zone the way a page does. */
+const ZonedPicker = ({
+  timeZone,
+  ...props
+}: Omit<PickerProps, "day"> & { timeZone: string }) => (
+  <DatePickerPopover {...props} day={useDayReading(timeZone)} />
+);
+
 const renderPicker = (
-  day: Parameters<typeof DatePickerPopover>[0]["day"],
+  day: "organization" | "personal" | { timeZone: string },
   timeZone: string | null,
 ) => {
   const picked: (string | null)[] = [];
-  const client = new QueryClient();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   if (timeZone !== null) {
     client.setQueryData(
       organizationSettingsKeys.byCaller({
@@ -57,6 +72,13 @@ const renderPicker = (
       { timeZone },
     );
   }
+  const props = {
+    defaultOpen: true,
+    onChange: (value: string | null) => {
+      picked.push(value);
+    },
+    value: null,
+  };
   render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -73,14 +95,11 @@ const renderPicker = (
               wordEditShortcut: null,
             }}
           >
-            <DatePickerPopover
-              day={day}
-              defaultOpen
-              onChange={(value) => {
-                picked.push(value);
-              }}
-              value={null}
-            />
+            {typeof day === "string" ? (
+              <DatePickerPopover {...props} day={day} />
+            ) : (
+              <ZonedPicker {...props} timeZone={day.timeZone} />
+            )}
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -128,4 +147,34 @@ test("no day is offered before the organization's day is known", async () => {
   settings.resolve(Response.json({ timeZone: "Pacific/Kiritimati" }));
   await pickToday();
   expect(picked).toEqual(["2026-01-07"]);
+});
+
+test("a failed read of the organization's day is named and can be retried", async () => {
+  // A minute before the organization's midnight; the browser stays on 5 January.
+  setSystemTime(new Date("2026-01-06T09:59:00.000Z"));
+  const zone = spyOn(Temporal.Now, "timeZoneId").mockReturnValue(
+    "Pacific/Pago_Pago",
+  );
+  try {
+    let answer = () => new Response(null, { status: 503 });
+    globalThis.fetch = Object.assign(async () => answer(), {
+      preconnect: originalFetch.preconnect,
+    });
+    const picked = renderPicker("organization", null);
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      messages.common.somethingWentWrong,
+    );
+    expect(todayCell()).toBeNull();
+
+    setSystemTime(new Date("2026-01-06T10:01:00.000Z"));
+    answer = () => Response.json({ timeZone: "Pacific/Kiritimati" });
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.retry }),
+    );
+    await pickToday();
+    expect(picked).toEqual(["2026-01-07"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  } finally {
+    zone.mockRestore();
+  }
 });

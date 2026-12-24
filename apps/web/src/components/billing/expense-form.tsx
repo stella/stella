@@ -35,13 +35,13 @@ import { Textarea } from "@stll/ui/textarea";
 
 import { DEFAULT_CURRENCY } from "@/components/billing/format-currency";
 import { MatterCombobox } from "@/components/billing/matter-combobox";
-import { todayIn } from "@/components/billing/work-week.logic";
 import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useDayReading } from "@/lib/day-reading";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
 export type ExpenseFormValues = {
@@ -89,6 +89,18 @@ const normalizeAmount = ({
         locale,
       });
 };
+
+type InitialAmountOptions = {
+  amount: number | undefined;
+  currency: string;
+  locale: string;
+};
+
+/** The recorded amount as the currency writes it; empty for a new expense. */
+const initialAmount = ({ amount, currency, locale }: InitialAmountOptions) =>
+  amount === undefined || amount <= 0
+    ? EMPTY_LOCALE_INPUT_TEXT
+    : formatLocaleMinorUnitsInput({ amountCents: amount, currency, locale });
 
 type AmountPlaceholderOptions = { currency: string; locale: string };
 
@@ -181,26 +193,24 @@ export const ExpenseForm = ({
     }),
   );
 
+  const day = useDayReading(timezoneId);
   const form = useForm(
     schemaFormOptions({
       schema,
       submitValues: "schema-output",
       defaultValues: {
         matterId: defaultValues?.matterId ?? "",
-        dateIncurred: defaultValues?.dateIncurred ?? todayIn(timezoneId),
+        dateIncurred: defaultValues?.dateIncurred ?? day.today,
         currency: initialCurrency,
         category: defaultValues?.category ?? "other",
         description: defaultValues?.description ?? "",
         billable: defaultValues?.billable ?? true,
         markup: defaultValues?.markup ?? 0,
-        amountInputValue:
-          (defaultValues?.amount ?? 0) > 0
-            ? formatLocaleMinorUnitsInput({
-                amountCents: defaultValues?.amount ?? 0,
-                currency: initialCurrency,
-                locale,
-              })
-            : EMPTY_LOCALE_INPUT_TEXT,
+        amountInputValue: initialAmount({
+          amount: defaultValues?.amount,
+          currency: initialCurrency,
+          locale,
+        }),
       },
       onSubmit: async ({ value }) => {
         await onSubmit(value);
@@ -254,7 +264,7 @@ export const ExpenseForm = ({
             <form.Field name="dateIncurred">
               {(field) => (
                 <DatePickerPopover
-                  day={{ timeZone: timezoneId }}
+                  day={day}
                   {...submission.picker(field.name)}
                   id={`${fieldId}-date`}
                   labelledBy={`${fieldId}-date-label`}

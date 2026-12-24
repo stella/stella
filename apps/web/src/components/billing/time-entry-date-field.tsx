@@ -50,11 +50,11 @@ export const TimeEntryDateField = ({
         </output>
       ) : (
         <DatePickerPopover
-          day={{ timeZone: dates.timezoneId }}
+          day={dates.day}
           {...picker}
           id={id}
           labelledBy={`${id}-label`}
-          maxDate={dates.today}
+          maxDate={dates.day.today}
           minDate={dates.earliestDate}
           onChange={(date) => onChange(date ?? "")}
           value={value}

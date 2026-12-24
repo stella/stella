@@ -12,4 +12,5 @@ expectTypeOf<Omit<Props, "day">>().not.toExtend<Props>();
 // Neither a loose function nor a copied date is the choice.
 expectTypeOf<() => string>().not.toExtend<Props["day"]>();
 expectTypeOf<string>().not.toExtend<Props["day"]>();
+expectTypeOf<{ today: string }>().not.toExtend<Props["day"]>();
 expectTypeOf<Props>().not.toHaveProperty("getToday");

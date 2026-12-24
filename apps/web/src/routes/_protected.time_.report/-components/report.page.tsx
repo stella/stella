@@ -24,6 +24,7 @@ import { Tabs, TabsList, TabsTrigger } from "@stll/ui/tabs";
 import { todayIn } from "@/components/billing/work-week.logic";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useDayReading } from "@/lib/day-reading";
 import { detached } from "@/lib/detached";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 
@@ -135,6 +136,7 @@ export const ReportLayout = ({
 }: ReportLayoutProps) => {
   const t = useTranslations();
   const common = useTranslations("common");
+  const day = useDayReading(timezoneId);
   return (
     <ReportShell
       title={t(REPORT_LABELS.title)}
@@ -178,7 +180,7 @@ export const ReportLayout = ({
             label={t(REPORT_LABELS.from)}
           >
             <DatePickerPopover
-              day={{ timeZone: timezoneId }}
+              day={day}
               labelledBy="report-from"
               value={filter.from}
               maxDate={filter.to}
@@ -195,7 +197,7 @@ export const ReportLayout = ({
           </ReportControlField>
           <ReportControlField labelId="report-to" label={t(REPORT_LABELS.to)}>
             <DatePickerPopover
-              day={{ timeZone: timezoneId }}
+              day={day}
               labelledBy="report-to"
               value={filter.to}
               minDate={filter.from}

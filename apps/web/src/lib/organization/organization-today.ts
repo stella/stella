@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { todayFor } from "@stll/time";
-import { useClockReading } from "@stll/ui/effects";
 
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { useDayReading } from "@/lib/day-reading";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
@@ -26,15 +26,11 @@ export const readOrganizationToday = async (
   return todayFor(timeZone).toString();
 };
 
-const DAY_CHECK_INTERVAL_MS = 60_000;
-
 /**
- * The organization's calendar day while the component is mounted; it moves on
- * at the organization's midnight. A form that starts on it mounts inside
- * `OrganizationTodayGate` and keeps null, not a copy of the day, until the
- * person picks a date: null follows the day.
+ * The organization's calendar day and the time zone it is read in, for a
+ * reader that also places a day on the clock.
  */
-export const useOrganizationToday = () => {
+export const useOrganizationCalendar = () => {
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const view = queryView(
     useQuery({
@@ -48,8 +44,29 @@ export const useOrganizationToday = () => {
   useQueryViewError(view, "useOrganizationToday:query");
   // Before the settings are read no day is returned, whatever zone is asked.
   const timeZone = view.type === "items" ? view.items : "UTC";
-  const today = useClockReading(DAY_CHECK_INTERVAL_MS, () =>
-    todayFor(timeZone).toString(),
-  );
-  return view.type === "items" ? { ...view, items: today } : view;
+  const { today } = useDayReading(timeZone);
+  return view.type === "items" ? { ...view, items: { timeZone, today } } : view;
+};
+
+/**
+ * The organization's calendar day while the component is mounted; it moves on
+ * at the organization's midnight. A form that starts on it mounts inside
+ * `OrganizationTodayGate` and keeps null, not a copy of the day, until the
+ * person picks a date: null follows the day.
+ */
+export const useOrganizationToday = () => {
+  const calendar = useOrganizationCalendar();
+  return calendar.type === "items"
+    ? { ...calendar, items: calendar.items.today }
+    : calendar;
+};
+
+/**
+ * Whether a date the organization keeps, such as a due date, is over on its
+ * calendar. Nothing is claimed to be over before the organization's day is
+ * known.
+ */
+export const useIsPastOrganizationDay = () => {
+  const today = useOrganizationToday();
+  return (date: string) => today.type === "items" && date < today.items;
 };

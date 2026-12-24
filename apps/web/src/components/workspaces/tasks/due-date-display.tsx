@@ -1,13 +1,15 @@
 import { useTranslations } from "use-intl";
 
-import { useFormatter } from "@/i18n/formatting-context";
-import { UTC_MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
+import { isClosedTaskStatus } from "@stll/api-contract/entity-options";
 
-import { isTaskOverdue } from "./task-overdue";
+import { useFormatter } from "@/i18n/formatting-context";
+import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
+import { UTC_MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 
 export const DueDateDisplay = ({ date, taskStatus }: DueDateDisplayProps) => {
   const format = useFormatter();
   const t = useTranslations();
+  const isPast = useIsPastOrganizationDay();
   const label = format.dateTime(
     new Date(`${date}T00:00:00Z`),
     UTC_MEDIUM_DATE_FORMAT,
@@ -15,7 +17,9 @@ export const DueDateDisplay = ({ date, taskStatus }: DueDateDisplayProps) => {
 
   return (
     <time dateTime={date}>
-      {taskStatus !== undefined && isTaskOverdue(date, taskStatus)
+      {taskStatus !== undefined &&
+      !isClosedTaskStatus(taskStatus) &&
+      isPast(date)
         ? t.rich("tasks.overdueDueDate", {
             date: label,
             status: (text) => <span className="text-destructive">{text}</span>,

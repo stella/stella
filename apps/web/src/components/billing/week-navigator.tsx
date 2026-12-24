@@ -12,6 +12,7 @@ import { WeekNavigatorFrame } from "@/components/billing/week-navigator.pending"
 import { shiftWeeks, weekOf } from "@/components/billing/work-week.logic";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useFormatter } from "@/i18n/formatting-context";
+import { useDayReading } from "@/lib/day-reading";
 
 type WeekNavigatorProps = {
   /** Any day of the week on show. */
@@ -32,6 +33,7 @@ export const WeekNavigator = ({
   const t = useTranslations("timesheets.week");
   const tCommon = useTranslations("common");
   const format = useFormatter();
+  const day = useDayReading(timezoneId);
   const week = weekOf(date);
 
   return (
@@ -53,7 +55,7 @@ export const WeekNavigator = ({
       }
       range={
         <DatePickerPopover
-          day={{ timeZone: timezoneId }}
+          day={day}
           hideClear
           onChange={(value) => {
             if (value !== null) {
