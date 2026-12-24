@@ -30,6 +30,7 @@ import {
   parseRetryAfterMs,
   sendGraphPost,
 } from "@/api/handlers/sharepoint/graph-client";
+import { isReconnectRequired } from "@/api/lib/auth/microsoft365/graph-token";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -238,8 +239,6 @@ const sessionRefusal = <TRefusal extends UploadRefusal>(
     return target.conflict;
   }
   switch (response.status) {
-    case 401:
-      return { kind: SHAREPOINT_WRITE_REFUSAL.reconnectRequired };
     case 403:
       return { kind: SHAREPOINT_WRITE_REFUSAL.accessDenied };
     case 404:
@@ -346,7 +345,11 @@ const createUploadSession = async <TRefusal extends UploadRefusal>(
     },
   });
   if (Result.isError(response)) {
-    return Result.err(upstream(response.error.message, response.error));
+    return Result.err(
+      isReconnectRequired(response.error)
+        ? { kind: SHAREPOINT_WRITE_REFUSAL.reconnectRequired }
+        : upstream(response.error.message, response.error),
+    );
   }
   if (!response.value.ok) {
     await discard(response.value);

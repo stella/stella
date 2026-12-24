@@ -525,7 +525,7 @@ export const clearLinkedAgentWrite = async ({
   }
 
   // Set when the edit may be in SharePoint. The call still fails with the
-  // refusal itself, so a revoked grant marks the connection for reconnect.
+  // refusal itself.
   const upload: { unconfirmed: SharepointWriteRefusal | null } = {
     unconfirmed: null,
   };
@@ -578,8 +578,6 @@ export const clearLinkedAgentWrite = async ({
             refusal satisfies never;
             return panic("Unhandled SharePoint write refusal");
         }
-        // A refusal fails the call, so a revoked grant marks the connection
-        // for reconnect.
         return Result.err(writeRefusalError(refusal));
       }
       return Result.ok({

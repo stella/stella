@@ -245,7 +245,6 @@ describe("Graph refusals", () => {
 
   test("each Graph status maps to the client outcome it stands for", () => {
     const cases = [
-      [401, 409, SHAREPOINT_REFUSAL_CODE.reconnectRequired],
       [403, 403, SHAREPOINT_REFUSAL_CODE.accessDenied],
       [404, 404, SHAREPOINT_REFUSAL_CODE.notFound],
       [410, 404, SHAREPOINT_REFUSAL_CODE.notFound],
@@ -270,48 +269,57 @@ describe("Graph refusals", () => {
     });
   });
 
-  test("a 401 with a non-token Graph error code reports account refusal instead of reconnect", () => {
-    for (const graphErrorCode of [
-      "unauthenticated",
-      "accessDenied",
-      "generalException",
-    ]) {
-      expect(
-        pick(
-          graphRefusal({
-            status: 401,
-            retryAfter: null,
-            retryAfterMaxMs: REQUEST_MAX_MS,
-            cursorSent: false,
-            graphErrorCode,
-          }),
-        ),
-      ).toEqual({
+  /** Graph refuses "first-token" with `graphErrorCode` and takes any other. */
+  const readSites = async (graphErrorCode: string | null) => {
+    const requests: RecordedRequest[] = [];
+    const result = await withOutboundTestFetch(
+      graphFetch(
+        () =>
+          requests.at(-1)?.authorization === "Bearer first-token"
+            ? Response.json(
+                graphErrorCode === null
+                  ? {}
+                  : { error: { code: graphErrorCode } },
+                { status: 401 },
+              )
+            : Response.json({ value: [] }),
+        requests,
+      ),
+      async () =>
+        await listSharepointSites({
+          graphAccess: testGraphAccess("first-token", () => "renewed-token"),
+          search: null,
+          cursor: null,
+        }),
+    );
+    return {
+      result,
+      sent: requests.map(({ authorization }) => authorization),
+    };
+  };
+
+  test.each(["InvalidAuthenticationToken", "ExpiredAuthenticationToken", null])(
+    "a 401 that names the token (%p) renews it and repeats the request once",
+    async (graphErrorCode) => {
+      const { result, sent } = await readSites(graphErrorCode);
+
+      expect(result.unwrap().items).toEqual([]);
+      expect(sent).toEqual(["Bearer first-token", "Bearer renewed-token"]);
+    },
+  );
+
+  test.each(["unauthenticated", "accessDenied", "generalException"])(
+    "a 401 that names something else (%p) refuses the account at once",
+    async (graphErrorCode) => {
+      const { result, sent } = await readSites(graphErrorCode);
+
+      expect(Result.isError(result) && pick(result.error)).toEqual({
         status: 403,
         code: SHAREPOINT_REFUSAL_CODE.accountRefused,
       });
-    }
-    for (const graphErrorCode of [
-      "InvalidAuthenticationToken",
-      "ExpiredAuthenticationToken",
-      null,
-    ]) {
-      expect(
-        pick(
-          graphRefusal({
-            status: 401,
-            retryAfter: null,
-            retryAfterMaxMs: REQUEST_MAX_MS,
-            cursorSent: false,
-            graphErrorCode,
-          }),
-        ),
-      ).toEqual({
-        status: 409,
-        code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
-      });
-    }
-  });
+      expect(sent).toEqual(["Bearer first-token"]);
+    },
+  );
 
   test("a Graph 401 with a non-token error body returns accountRefused and logs the Graph code", async () => {
     const logger = installRecordingLogger();
@@ -710,7 +718,7 @@ describe("downloading a file", () => {
     }
   });
 
-  test("a 401 from Graph itself still asks for a reconnect", async () => {
+  test("a 401 from Graph itself asks for a reconnect when the grant cannot be renewed", async () => {
     const { result } = await download(
       () => new Response(null, { status: 401 }),
     );

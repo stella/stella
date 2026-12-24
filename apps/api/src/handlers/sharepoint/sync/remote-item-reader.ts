@@ -92,8 +92,8 @@ type ReadRemoteItemsOptions = {
 };
 
 /**
- * Reads a batch of items as one member. A revoked grant fails the whole
- * batch, so the Graph session marks the connection for reconnect.
+ * Reads a batch of items as one member. A connection that ended fails the
+ * whole batch.
  */
 export type RemoteItemReader = (
   options: ReadRemoteItemsOptions,
@@ -143,6 +143,7 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
       continue;
     }
     switch (code) {
+      case SHAREPOINT_GRAPH_REFUSAL_CODE.notConnected:
       case SHAREPOINT_GRAPH_REFUSAL_CODE.reconnectRequired:
       case SHAREPOINT_GRAPH_REFUSAL_CODE.accountRefused:
         return Result.err(read.error);
@@ -170,7 +171,6 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
           observation: { type: REMOTE_OBSERVATION.accessLost },
         });
         break;
-      case SHAREPOINT_GRAPH_REFUSAL_CODE.notConnected:
       case SHAREPOINT_GRAPH_REFUSAL_CODE.invalidCursor:
       case SHAREPOINT_GRAPH_REFUSAL_CODE.notAFile:
       case SHAREPOINT_GRAPH_REFUSAL_CODE.fileTooLarge:

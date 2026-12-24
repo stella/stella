@@ -384,7 +384,7 @@ const findOwnFile = async ({
     ...attempt.destination,
   });
   if (Result.isError(child)) {
-    return child.error.status === 404
+    return child.error.code === SHAREPOINT_REFUSAL_CODE.notFound
       ? Result.ok({ type: FOUND.missing })
       : Result.err(child.error);
   }

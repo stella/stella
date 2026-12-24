@@ -41,6 +41,12 @@ import type { AccessToken } from "@/api/lib/secret-brands";
 
 // Refresh before Graph can observe expiry mid-request.
 const TOKEN_EXPIRY_BUFFER_MS = 60_000;
+
+/** Whether a token that ends at `expiresAt` may end before its request does. */
+export const expiresSoon = (expiresAt: Date): boolean =>
+  expiresAt.getTime() - Temporal.Now.instant().epochMilliseconds <=
+  TOKEN_EXPIRY_BUFFER_MS;
+
 const TOKEN_COLLABORATORS = {
   getSharepointOAuthConfig,
   refreshAccessToken: refreshSharepointAccessToken,
@@ -121,11 +127,11 @@ export const isReconnectRequired = (error: unknown) =>
 
 /**
  * Flags the connection for reconnect, but only while it still holds the
- * access token the failing call used: a reconnect or refresh that replaced
- * the tokens in the meantime must not be undone by a late failure of the old
- * grant.
+ * access token of the snapshot that could not be renewed: a reconnect or
+ * refresh that replaced the tokens in the meantime must not be undone by a
+ * late failure of the old grant.
  */
-export const markReconnectRequired = async ({
+const markReconnectRequired = async ({
   connection,
   safeDb,
   recordAuditEvent,
@@ -161,14 +167,12 @@ export const markReconnectRequired = async ({
       }),
   );
 
-/**
- * A usable token and the ciphertext it is stored under, which names that
- * grant: a caller whose Graph read was refused passes it to
- * `markReconnectRequired` so only this grant is flagged.
- */
-type UsableSharepointToken = {
+/** A usable token and the ciphertext it is stored under, which names it. */
+export type UsableSharepointToken = {
   accessToken: AccessToken;
   accessTokenEncrypted: Buffer;
+  /** Null when Microsoft did not say. */
+  expiresAt: Date | null;
 };
 
 /**
@@ -187,6 +191,8 @@ type TokenOptions = {
   capability: Microsoft365Capability;
   permit: ThirdPartyOutboundPermit;
   recordAuditEvent: AuditRecorder;
+  /** A token Graph refused: the grant is renewed while it still stores it. */
+  refused?: UsableSharepointToken | undefined;
   signal?: AbortSignal | undefined;
 };
 
@@ -252,6 +258,7 @@ const refreshStoredSharepointAccessToken = async (
     }
 
     const token = refreshed.value;
+    const expiresAt = tokenExpiresAt(token);
     const encryptedAccess = await encryptSharepointSecret({
       purpose: "sharepoint_access_token",
       secret: token.access_token,
@@ -295,7 +302,7 @@ const refreshStoredSharepointAccessToken = async (
               : {}),
             tokenType: token.token_type ?? "Bearer",
             scope,
-            expiresAt: tokenExpiresAt(token),
+            expiresAt,
             lastUsedAt: new Date(),
             updatedAt: new Date(),
           })
@@ -360,7 +367,11 @@ const refreshStoredSharepointAccessToken = async (
     );
     return Result.ok({
       type: TOKEN_PASS.token,
-      token: { accessToken, accessTokenEncrypted: encryptedAccess.ciphertext },
+      token: {
+        accessToken,
+        accessTokenEncrypted: encryptedAccess.ciphertext,
+        expiresAt,
+      },
     });
   });
 
@@ -371,6 +382,7 @@ const acquireFromSnapshot = async (
     capability,
     permit,
     recordAuditEvent,
+    refused,
     signal,
   }: TokenOptions,
   collaborators: typeof TOKEN_COLLABORATORS,
@@ -410,9 +422,9 @@ const acquireFromSnapshot = async (
     });
     const stillValid =
       connection.expiresAt !== null &&
-      connection.expiresAt.getTime() -
-        Temporal.Now.instant().epochMilliseconds >
-        TOKEN_EXPIRY_BUFFER_MS;
+      !expiresSoon(connection.expiresAt) &&
+      refused?.accessTokenEncrypted.equals(connection.accessTokenEncrypted) !==
+        true;
 
     if (stillValid) {
       // A consent replacement can race the caller's connection read. Check
@@ -497,6 +509,7 @@ const acquireFromSnapshot = async (
         token: {
           accessToken,
           accessTokenEncrypted: connection.accessTokenEncrypted,
+          expiresAt: connection.expiresAt,
         },
       });
     }
