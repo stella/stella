@@ -164,7 +164,7 @@ const selectionOf = (text: string): ProvisionSelectionData | null =>
 /** An envelope around any payload, keys in the order given: what storage may hold. */
 const stored = (
   selection: unknown,
-  envelope: { version?: unknown; kind?: unknown } = {},
+  envelope: { version?: unknown; kind?: unknown; extra?: unknown } = {},
 ) =>
   JSON.stringify({
     version: 1,
@@ -1221,6 +1221,19 @@ const profileReasonOf = (
 /** A selection the Czech and Slovak profiles refuse but the wire stores. */
 const PROFILE_INVALID = { ...BASE, book: "6" };
 
+type PlacedText = { profile: typeof CZECH; raw: unknown };
+
+/** One stored text for each outcome the comparison below must have met. */
+const PLACED_OUTCOMES: Readonly<Record<string, unknown>> = {
+  "ok:null": stored(BASE),
+  "unknown-variant:null": stored(BASE, { version: 2 }),
+  "malformed:too-large": stored({ ...BASE, subsection: "1".repeat(9000) }),
+  "malformed:not-text": null,
+  "malformed:envelope": stored(BASE, { extra: 1 }),
+  "malformed:undeclared-book": stored(PROFILE_INVALID),
+  "malformed:schema": stored("not a selection"),
+};
+
 /**
  * Stored texts for one profile: its readers' selections and their
  * mutations, stored canonically or not, and texts wrong in two ways at
@@ -1300,17 +1313,14 @@ describe("the stored form before a profile is known", () => {
           }
         },
       ),
+      // Every outcome is compared in every run, whatever the draw holds.
+      {
+        examples: Object.values(PLACED_OUTCOMES).flatMap((raw) =>
+          [CZECH, SLOVAK].map((profile): [PlacedText] => [{ profile, raw }]),
+        ),
+      },
     );
-    // Ok, each envelope refusal, and payload refusals were all compared.
-    for (const outcomeSeen of [
-      "ok:null",
-      "unknown-variant:null",
-      "malformed:too-large",
-      "malformed:not-text",
-      "malformed:envelope",
-      "malformed:undeclared-book",
-      "malformed:schema",
-    ]) {
+    for (const outcomeSeen of Object.keys(PLACED_OUTCOMES)) {
       expect([...seen]).toContain(outcomeSeen);
     }
   });
