@@ -19,6 +19,7 @@ import { runnerFeatureAccess } from "@/api/lib/desktop-runner/feature-access";
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import {
   type FeatureAccessSnapshot,
+  isFeatureAccessSnapshotForPrincipal,
   isFeatureEnabled,
 } from "@/api/lib/feature-access/policy";
 
@@ -100,13 +101,15 @@ export type RequestComputerFacts = {
 
 /**
  * The same access from what the member's request already read, without a query;
- * null when that does not say.
+ * null when that does not say, or says it of someone other than the owner.
  */
 export const requestComputerAccess = async (
   { desktopAIActions, featureAccessSnapshot }: RequestComputerFacts,
   owner: RunOwner,
 ): Promise<ComputerAccess | null> =>
-  desktopAIActions === null || featureAccessSnapshot === undefined
+  desktopAIActions === null ||
+  featureAccessSnapshot === undefined ||
+  !isFeatureAccessSnapshotForPrincipal(featureAccessSnapshot, owner)
     ? null
     : await computerAccessUnder(desktopAIActions, () =>
         isFeatureEnabled(

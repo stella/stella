@@ -210,7 +210,9 @@ export const useStickToBottom = () => {
       });
     });
 
-    observer.observe(content);
+    // The content's padding is the room a docked composer covers. It grows
+    // with a notice above the bar, and resizes the border box alone.
+    observer.observe(content, { box: "border-box" });
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
