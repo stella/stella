@@ -33,6 +33,7 @@ import type {
   ReviewChangeMembers,
 } from "@/components/ai-suggestions/review-bar.logic";
 import {
+  ACCEPTED_IN_DRAFT_KEYS,
   mapReviewChangeMembers,
   reviewChangeStatus,
 } from "@/components/ai-suggestions/review-bar.logic";
@@ -477,8 +478,9 @@ export const useReviewActions = ({
       case "session_ended":
         return { rank: 3, show: warn(t("docxReview.notApplied")) };
       case "applied_by_other":
+        return { rank: 4, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.other)) };
       case "held_in_draft":
-        return { rank: 4, show: warn(t("inspector.review.acceptedInDraft")) };
+        return { rank: 4, show: warn(t(ACCEPTED_IN_DRAFT_KEYS.self)) };
       case "decided":
       case "not_found":
         return { rank: 5, show: warn(t("docxReview.staleResolution")) };

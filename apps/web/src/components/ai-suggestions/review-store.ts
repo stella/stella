@@ -222,16 +222,26 @@ export type ReviewSuggestion = {
   resumedFromDraft?: true | undefined;
 };
 
-/** Accepted in a draft, the reader's own or another person's, that no version
- *  holds yet. */
-export const isAcceptedInDraft = ({
+export type ReviewSuggestionAcceptance = Pick<
+  ReviewSuggestion,
+  "status" | "draftApply" | "resumedFromDraft"
+>;
+
+/** Whose draft, which no version holds yet, the suggestion was accepted in;
+ *  null when in none. */
+export const acceptedInDraftOf = ({
   status,
   draftApply,
   resumedFromDraft,
-}: ReviewSuggestion): boolean =>
-  status === "accepted-by-other" ||
-  (status === "accepted" &&
-    (draftApply !== undefined || resumedFromDraft === true));
+}: ReviewSuggestionAcceptance): "self" | "other" | null => {
+  if (status === "accepted-by-other") {
+    return "other";
+  }
+  return status === "accepted" &&
+    (draftApply !== undefined || resumedFromDraft === true)
+    ? "self"
+    : null;
+};
 
 /** Accepted in a draft only the server knows about, not by this list. */
 const isReadFromDraft = ({ status, resumedFromDraft }: ReviewSuggestion) =>

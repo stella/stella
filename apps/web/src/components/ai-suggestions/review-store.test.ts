@@ -13,8 +13,8 @@ import {
   showReviewInspector,
 } from "@/components/ai-suggestions/review-inspector";
 import {
+  acceptedInDraftOf,
   findLiveSuggestion,
-  isAcceptedInDraft,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
@@ -258,7 +258,7 @@ describe("a suggestion accepted in another person's draft", () => {
         stub("a", "accepted", { resumedFromDraft: true }),
         stub("a", "accepted"),
         stub("a", "pending"),
-      ].map(isAcceptedInDraft),
-    ).toEqual([true, true, true, false, false]);
+      ].map(acceptedInDraftOf),
+    ).toEqual(["other", "self", "self", null, null]);
   });
 });

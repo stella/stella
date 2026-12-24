@@ -70,6 +70,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { AcceptAllButton } from "@/components/ai-suggestions/accept-all-button";
+import { AcceptedSuggestion } from "@/components/ai-suggestions/accepted-suggestion";
 import {
   activeDocxKey,
   useActiveDocxStore,
@@ -145,6 +146,7 @@ import type {
   StartReviewResult,
 } from "@/components/ai-suggestions/playbook-review-store";
 import {
+  ACCEPTED_IN_DRAFT_KEYS,
   describeReviewChangeSummary,
   filterReviewChanges,
   groupReviewChanges,
@@ -173,8 +175,8 @@ import {
 } from "@/components/ai-suggestions/review-position-row";
 import { RedlinePreview } from "@/components/ai-suggestions/review-redline-preview";
 import {
+  acceptedInDraftOf,
   getReviewFocusedId,
-  isAcceptedInDraft,
   REVIEW_SUGGESTION_ORIGIN,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
@@ -4137,8 +4139,10 @@ const ReviewResultCard = ({
       ? undefined
       : t("inspector.review.standardColumnFrom", { name: singleReferenceName });
   const decisionText = (() => {
-    if (suggestion !== undefined && isAcceptedInDraft(suggestion)) {
-      return t("inspector.review.acceptedInDraft");
+    const draftHolder =
+      suggestion === undefined ? null : acceptedInDraftOf(suggestion);
+    if (draftHolder !== null) {
+      return t(ACCEPTED_IN_DRAFT_KEYS[draftHolder]);
     }
     return item.decision === REVIEW_DECISION.OPEN
       ? null
@@ -4774,26 +4778,10 @@ const SuggestionButtons = ({
     case "accepted":
     case "accepted-by-other":
       return (
-        <>
-          <span className="text-muted-foreground flex items-center gap-1 text-xs">
-            <CheckIcon className="size-3 shrink-0" />
-            {t(
-              isAcceptedInDraft(suggestion)
-                ? "inspector.review.acceptedInDraft"
-                : "inspector.review.decisions.accepted",
-            )}
-          </span>
-          {suggestion.resumedFromDraft === true && continueDraft !== null && (
-            <Button
-              className="h-7 px-2.5"
-              onClick={continueDraft}
-              size="sm"
-              variant="outline"
-            >
-              {t("inspector.review.continueDraft")}
-            </Button>
-          )}
-        </>
+        <AcceptedSuggestion
+          continueDraft={continueDraft}
+          suggestion={suggestion}
+        />
       );
     case "rejected":
       return (
