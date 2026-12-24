@@ -408,6 +408,33 @@ const withSearchMarks = (tx: unknown) => {
   };
 };
 
+/** What the real builder offers after `with`, all of it. */
+const STATEMENTS_AFTER_WITH = {
+  delete: true,
+  insert: true,
+  select: true,
+  selectDistinct: true,
+  selectDistinctOn: true,
+  update: true,
+} as const satisfies Record<keyof ReturnType<Transaction["with"]>, true>;
+
+/**
+ * A statement can carry a common table, as the search mark of a chat does:
+ * `tx.with(mark).update(...)`. The statements after `with` are the double's
+ * own, so a test's answer to a statement holds with a common table and
+ * without one. A test that scripts `$with` and `with` keeps its script.
+ */
+const withCommonTables = <Members extends Record<string, unknown>>(
+  members: Members,
+) => ({
+  $with: () => ({ as: (query: unknown) => query }),
+  with: () =>
+    Object.fromEntries(
+      Object.entries(members).filter(([name]) => name in STATEMENTS_AFTER_WITH),
+    ),
+  ...members,
+});
+
 export const createScopedDbMock = (
   tx: unknown,
   options?: ScopedDbMockOptions,
@@ -433,7 +460,7 @@ export const createScopedDbMock = (
       providedQuery.documentProcessingRuns !== null
         ? providedQuery.documentProcessingRuns
         : {};
-    const transaction = {
+    const transaction = withCommonTables({
       ...(options?.authorizedWorkspaceIds === undefined
         ? {}
         : {
@@ -454,7 +481,7 @@ export const createScopedDbMock = (
         },
       },
       select: fixtureSelect(tx, options),
-    };
+    });
     return await callback(transactionDouble(transaction));
   };
 
