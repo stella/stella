@@ -718,7 +718,7 @@
       "checks": "Point vérifié :",
       "commentFailed": "Impossible d’ajouter le commentaire",
       "completePositionIssues": "Saisissez un point à examiner pour chaque position sélectionnée.",
-      "continueDraft": "Continuer à modifier",
+      "continueDraft": "Reprendre la modification",
       "decidedCount": "{count, number} décidé",
       "decision": "Décision",
       "decisionFailed": "Impossible d’enregistrer votre décision",
