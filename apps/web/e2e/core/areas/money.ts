@@ -13,12 +13,24 @@ const tags = {
   invoiceExport: "@core-invoice-export",
   clientInvoice: "@core-client-invoice",
   ratesAndCodes: "@core-rates-and-codes",
+  billingSettings: "@core-billing-settings",
 } as const;
 
 const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
 
 export const moneyArea = {
   tags,
+  covers: {
+    [tags.billingSettings]: {
+      screens: [
+        "/admin/number-series",
+        "/admin/time-policy",
+        "/admin/vat-rates",
+        "/settings/organization/number-series",
+        "/settings/organization/time-policy",
+      ],
+    },
+  },
   required: {
     [tags.timeApproval]: [
       "log-time",
@@ -101,6 +113,24 @@ export const moneyArea = {
       "navigation",
       "arrangement",
       "time-entry",
+    ],
+    [tags.billingSettings]: [
+      "update-org-settings",
+      "org-settings",
+      "create-vat-rate",
+      "vat-rates",
+      "create-number-series",
+      "default-number-series",
+      "default-seller",
+      "start-logo-upload",
+      "save-logo",
+      "navigation",
+      "seller-profiles",
+      "number-series",
+      "create-invoice",
+      "invoice-status",
+      "navigation",
+      "invoice",
     ],
   },
   writes: {
@@ -226,6 +256,36 @@ export const moneyArea = {
       pattern: /^PUT \/v1\/rates\/(?<workspaceId>[^/]+)\/arrangement$/u,
       domain: "rates",
     },
+    "create-vat-rate": {
+      pattern: /^POST \/v1\/vat-rates$/u,
+      domain: "vat-rates",
+    },
+    "create-number-series": {
+      pattern: /^POST \/v1\/number-series$/u,
+      domain: "number-series",
+      creates: {
+        target: "numberSeriesId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/number-series", "post">),
+      },
+    },
+    "default-number-series": {
+      pattern: /^POST \/v1\/number-series\/(?<numberSeriesId>[^/]+)\/default$/u,
+      domain: "number-series",
+    },
+    "default-seller": {
+      pattern:
+        /^POST \/v1\/seller-profiles\/(?<sellerProfileId>[^/]+)\/default$/u,
+      domain: "seller-profiles",
+    },
+    "start-logo-upload": {
+      pattern:
+        /^POST \/v1\/seller-profiles\/(?<sellerProfileId>[^/]+)\/logo\/uploads$/u,
+      domain: "seller-profiles",
+    },
+    "save-logo": {
+      pattern: /^PUT \/v1\/seller-profiles\/(?<sellerProfileId>[^/]+)\/logo$/u,
+      domain: "seller-profiles",
+    },
   },
   asks: {
     "export-invoice-pdf": {
@@ -267,5 +327,6 @@ export const moneyArea = {
     arrangement: {
       pattern: /^GET \/v1\/rates\/(?<workspaceId>[^/]+)\/arrangement$/u,
     },
+    "number-series": { pattern: /^GET \/v1\/number-series$/u },
   },
 } as const satisfies WorkflowArea<typeof tags>;
