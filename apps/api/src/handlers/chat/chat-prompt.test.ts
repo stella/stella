@@ -42,6 +42,10 @@ import type {
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  wholeChatPrompt,
+  wholeSections,
+} from "@/api/tests/helpers/whole-prompt";
 
 import {
   ANNOTATIONS_SECTION_MAX_CHARS,
@@ -64,7 +68,6 @@ import {
   buildWorkspacePromptParts,
   buildWorkspacePromptText,
   chatSafePromptText,
-  chatVolatilePromptSection,
   DOCUMENT_PASSAGE_CITATIONS_RULE,
   extractTitle,
   formatAnnotationsForPrompt,
@@ -148,8 +151,8 @@ test("not-paired browser state names the connect step only on a website request"
 });
 
 describe("browser extension line in the chat prompt", () => {
-  const promptFor = async (status: BrowserExtensionStatus) =>
-    (
+  const promptFor = async (status: BrowserExtensionStatus) => {
+    const prompt = (
       await buildChatSystemPromptParts({
         activeDecision: undefined,
         activeExternal: undefined,
@@ -194,6 +197,8 @@ describe("browser extension line in the chat prompt", () => {
         workspaceId: null,
       })
     ).unwrap();
+    return wholeChatPrompt(prompt);
+  };
 
   test("an ordinary request without the extension gets the conditional line, not an install instruction", async () => {
     const prompt = await promptFor(BROWSER_EXTENSION_STATUS.notInstalled);
@@ -202,13 +207,13 @@ describe("browser extension line in the chat prompt", () => {
       status: BROWSER_EXTENSION_STATUS.notInstalled,
     });
 
-    expect(prompt.fullPrompt).toContain(line);
-    expect(prompt.fullPrompt).toContain(
+    expect(prompt).toContain(line);
+    expect(prompt).toContain(
       `${ONLY_ON_A_WEBSITE_REQUEST}to install the stella browser extension for Chrome`,
     );
-    expect(prompt.fullPrompt).toContain(OTHERWISE_NO_EXTENSION_MENTION);
-    expect(prompt.fullPrompt).not.toMatch(/tell the user[^.]*\binstall\b/iu);
-    expect(prompt.fullPrompt).not.toMatch(/BROWSER: Tell\b/u);
+    expect(prompt).toContain(OTHERWISE_NO_EXTENSION_MENTION);
+    expect(prompt).not.toMatch(/tell the user[^.]*\binstall\b/iu);
+    expect(prompt).not.toMatch(/BROWSER: Tell\b/u);
   });
 
   test.each(
@@ -219,7 +224,7 @@ describe("browser extension line in the chat prompt", () => {
     "%s reaches the prompt only behind the website-request condition",
     async (status) => {
       const prompt = await promptFor(status);
-      const browserLines = prompt.fullPrompt
+      const browserLines = prompt
         .split("\n")
         .filter((promptLine) => promptLine.includes("BROWSER:"));
 
@@ -763,7 +768,7 @@ describe("active decision section", () => {
       userId: undefined,
     });
 
-    const prompt = section.unwrap().prompt;
+    const prompt = wholeSections(section.unwrap().parts);
     expect(prompt).toContain("22 Cdo 1/2026");
     expect(prompt).toContain("Nejvyšší soud");
     expect(prompt).toContain("Dovolání se zamítá.");
@@ -778,7 +783,7 @@ describe("active decision section", () => {
       userId: undefined,
     });
 
-    const prompt = section.unwrap().prompt;
+    const prompt = wholeSections(section.unwrap().parts);
     expect(prompt).toContain("stored as flat text without structure");
     expect(prompt).toContain("never by an anchor");
     expect(prompt).not.toContain(CHAT_DECISION_PASSAGE_HREF_PREFIX);
@@ -796,7 +801,8 @@ describe("active decision section", () => {
       userId: undefined,
     });
 
-    const { passageNumbers, prompt } = section.unwrap();
+    const { parts, passageNumbers } = section.unwrap();
+    const prompt = wholeSections(parts);
     // The prompt offers every block's anchor, numbered or not.
     expect(prompt).toContain("[h-1]");
     expect(prompt).toContain("[p-3]");
@@ -1346,7 +1352,6 @@ describe("chat prompt builders", () => {
       timezone: "Europe/Prague",
       userName: "First User",
     });
-    const turnSection = chatVolatilePromptSection("Connected to a matter.");
     const layers = (value: ChatSafePromptLayers) => value;
 
     expect(layers(prompt.safeLayers)).toBe(prompt.safeLayers);
@@ -1357,7 +1362,7 @@ describe("chat prompt builders", () => {
     });
     layers({
       // @ts-expect-error a turn's section is not the organization layer
-      organization: turnSection,
+      organization: "Connected to a matter.",
       static: prompt.safeLayers.static,
     });
     layers({
@@ -1955,7 +1960,7 @@ describe("chat prompt builders", () => {
           fileName,
           docxEditSnapshot,
         },
-        FULL_TOOL_AVAILABILITY,
+        { type: "cloud", tools: FULL_TOOL_AVAILABILITY },
       ),
       buildActiveTemplatePrompt(
         {
@@ -1963,7 +1968,7 @@ describe("chat prompt builders", () => {
           fileName,
           docxEditSnapshot,
         },
-        FULL_TOOL_AVAILABILITY,
+        { type: "cloud", tools: FULL_TOOL_AVAILABILITY },
       ),
     ];
 

@@ -15,6 +15,10 @@ import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  wholeChatPrompt,
+  wholeUntrustedPrompt,
+} from "@/api/tests/helpers/whole-prompt";
 
 const MESSAGE_ID = toSafeId<"chatMessage">(
   "00000000-0000-4000-8000-000000000001",
@@ -73,13 +77,15 @@ describe("accepted answer edits in later-turn context", () => {
     ).unwrap();
     const unedited = (await assemble([])).unwrap();
 
-    expect(edited.fullPrompt).toContain("user replaced «Monday» with «Friday»");
-    expect(edited.untrustedSuffix).toContain(
+    expect(wholeChatPrompt(edited)).toContain(
+      "user replaced «Monday» with «Friday»",
+    );
+    expect(wholeUntrustedPrompt(edited)).toContain(
       "user replaced «Monday» with «Friday»",
     );
     expect(edited.safePrompt).not.toContain("ACCEPTED ANSWER EDITS");
     expect(edited.cacheStablePrefix).toBe(unedited.cacheStablePrefix);
-    expect(unedited.fullPrompt).not.toContain("ACCEPTED ANSWER EDITS");
+    expect(wholeChatPrompt(unedited)).not.toContain("ACCEPTED ANSWER EDITS");
   });
 
   test("caps the entire attached section and each changed excerpt", async () => {
@@ -93,7 +99,7 @@ describe("accepted answer edits in later-turn context", () => {
     expect(section.length).toBeLessThanOrEqual(CHAT_REVISION_NOTE_MAX_CHARS);
     expect(section).toContain("Further accepted edits omitted.");
     expect(section).not.toContain("x".repeat(181));
-    expect(prompt.untrustedSuffix).toContain(section);
+    expect(wholeUntrustedPrompt(prompt)).toContain(section);
   });
 
   test("counts the exact attached note in conversation context while retaining the cached-prefix floor", () => {

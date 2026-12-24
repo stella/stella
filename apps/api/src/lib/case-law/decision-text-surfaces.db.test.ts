@@ -120,6 +120,7 @@ import {
   testTransaction,
   transactionScopedDb,
 } from "@/api/tests/helpers/test-transaction";
+import { wholeSections } from "@/api/tests/helpers/whole-prompt";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -564,14 +565,19 @@ const PROBES = {
       ? { status: access.status, blocks: await access.readBlocks() }
       : access;
   },
-  "chat-open-decision": async (id) =>
-    await buildActiveDecisionSection({
+  "chat-open-decision": async (id) => {
+    const section = await buildActiveDecisionSection({
       activeDecision: asTestRaw<IncomingActiveDecision>({ decisionId: id }),
       caseLawDb,
       organizationId: undefined,
       safeDb: noSafeDb,
       userId: undefined,
-    }),
+    });
+    return section.map(({ parts, passageNumbers }) => ({
+      passageNumbers,
+      prompt: wholeSections(parts),
+    }));
+  },
   "provisions-of-decision": async (id) =>
     await inSubject(
       id,

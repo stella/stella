@@ -96,15 +96,14 @@ import {
   appendAnonymizedModeHintToChatSafePrompt,
   buildChatPromptCacheKey,
   buildChatSystemPromptParts,
-  chatVolatilePromptSection,
-  extendChatUntrustedPromptSuffix,
   extractTitle,
+  fitChatUntrustedPrompt,
 } from "@/api/handlers/chat/chat-prompt";
 import type {
   ChatPromptTarget,
   ChatSafePromptLayers,
   ChatToolAvailability,
-  ChatUntrustedPromptSuffix,
+  ChatUntrustedPromptParts,
 } from "@/api/handlers/chat/chat-prompt";
 import { resolveChatSandboxPlan } from "@/api/handlers/chat/chat-sandbox-plan";
 import type {
@@ -216,6 +215,11 @@ import {
   requestedSkillNames,
 } from "@/api/handlers/chat/requested-skills-prompt";
 import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
+import {
+  systemPromptMaxChars,
+  systemPromptReaderOf,
+} from "@/api/handlers/chat/run-instructions";
+import type { SystemPromptReader } from "@/api/handlers/chat/run-instructions";
 import {
   compactMessagesForContext,
   historyForResponse,
@@ -371,6 +375,8 @@ import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credenti
 import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
+import { fittedPart } from "@/api/lib/chat/prompt-parts";
+import type { PromptPart } from "@/api/lib/chat/prompt-parts";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   CHAT_REF_INPUT_STATE,
@@ -2594,13 +2600,14 @@ const prepareValidatedIncomingMessage = async ({
 type AssembleTurnSystemPromptOptions = {
   chatContext: {
     systemSafe: ChatSafePromptLayers;
-    systemUntrusted: ChatUntrustedPromptSuffix;
+    systemUntrusted: ChatUntrustedPromptParts;
   };
   /** The connectors the turn may call, after its source chips. */
   externalMcpConnectors: readonly LoadedExternalMcpConnector[];
   /** Offered only when the turn registers `connect_connector`. */
   connectableConnectors: ConnectableMcpConnectorCatalog | undefined;
-  requestedSkillsPrompt: string;
+  reader: SystemPromptReader;
+  requestedSkillsPrompt: PromptPart;
   sendMode: ChatSendMode;
 };
 
@@ -2614,22 +2621,30 @@ const assembleTurnSystemPrompt = ({
   chatContext,
   externalMcpConnectors,
   connectableConnectors,
+  reader,
   requestedSkillsPrompt,
   sendMode,
-}: AssembleTurnSystemPromptOptions) => ({
-  systemSafe:
+}: AssembleTurnSystemPromptOptions) => {
+  const systemSafe =
     sendMode === CHAT_SEND_MODE.anonymized
       ? appendAnonymizedModeHintToChatSafePrompt(chatContext.systemSafe)
-      : chatContext.systemSafe,
-  systemUntrusted: extendChatUntrustedPromptSuffix(
-    chatContext.systemUntrusted,
-    [
-      buildExternalMcpSystemHint(externalMcpConnectors),
-      buildConnectableMcpConnectorsSystemHint(connectableConnectors),
-      requestedSkillsPrompt,
-    ].map(chatVolatilePromptSection),
-  ),
-});
+      : chatContext.systemSafe;
+  return {
+    systemSafe,
+    systemUntrusted: fitChatUntrustedPrompt({
+      maxChars: systemPromptMaxChars(reader),
+      parts: [
+        ...chatContext.systemUntrusted,
+        fittedPart((maxChars) =>
+          buildExternalMcpSystemHint(externalMcpConnectors, maxChars),
+        ),
+        buildConnectableMcpConnectorsSystemHint(connectableConnectors),
+        requestedSkillsPrompt,
+      ],
+      safeLayers: systemSafe,
+    }),
+  };
+};
 
 // An approval or question can split one answer over several sends. Only
 // carry loads from this answer, after the history binding check has removed
@@ -4097,6 +4112,10 @@ export const createSendMessage = (
             sourceScopes,
             externalConnectors,
           ),
+          reader: systemPromptReaderOf({
+            consult: body.consult,
+            runsOnComputer: promptTarget.type === "local_run",
+          }),
           requestedSkillsPrompt: promptSources.value.requestedSkills.section,
           sendMode: body.sendMode,
         });
@@ -4563,7 +4582,7 @@ type PrepareChatContextResult = Result<
      * boundary in anonymized mode before concatenating with
      * `systemSafe`.
      */
-    systemUntrusted: ChatUntrustedPromptSuffix;
+    systemUntrusted: ChatUntrustedPromptParts;
     skillMetadata: ModelOfferedSkills<SkillMetadata>;
     /**
      * Where this turn may use a bound skill: the thread's matter, and only
@@ -4796,7 +4815,7 @@ const prepareChatContext = async ({
       organizationAIInstructions,
       promptCacheKey: buildChatPromptCacheKey(systemPrompt.cacheStablePrefix),
       systemSafe: systemPrompt.safeLayers,
-      systemUntrusted: systemPrompt.untrustedSuffix,
+      systemUntrusted: systemPrompt.untrustedParts,
       skillMetadata: systemPrompt.skillMetadata,
       skillBindingScope,
       activeSkillContext: systemPrompt.activeSkillContext,

@@ -9,6 +9,7 @@ import {
   CHAT_CONSULT_WORKER_STATUS,
   parseChatConsultActivityContent,
 } from "@stll/api-contract/chat-consult";
+import { DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH } from "@stll/api-contract/desktop-runner";
 import { assertProperty } from "@stll/property-testing";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -1249,7 +1250,7 @@ describe("local-only multi-model consult", () => {
         }
         expect(
           baseSystemChars + 2 + outcome.synthesisInstructions.length,
-        ).toBeLessThanOrEqual(65_536);
+        ).toBeLessThanOrEqual(DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH);
       }
       // Tool workers receive the read-only tool prompt, not the conversation-only line.
       for (const instr of seenInstructions) {

@@ -1,8 +1,9 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
@@ -36,10 +37,7 @@ import {
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
-import {
-  chatVolatilePromptSection,
-  extendChatUntrustedPromptSuffix,
-} from "@/api/handlers/chat/chat-prompt";
+import { fitChatUntrustedPrompt } from "@/api/handlers/chat/chat-prompt";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
@@ -57,12 +55,20 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { TENANT_ID_REDACTION_PLACEHOLDER } from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { chatRunTargetOf } from "@/api/lib/chat/run-target";
+import {
+  createDesktopRunnerControl,
+  fitsRunStartWireFrame,
+} from "@/api/lib/desktop-runner/control";
 import type {
   DesktopRunnerControl,
   PickedDesktop,
   StartLocalRunInput,
 } from "@/api/lib/desktop-runner/control";
-import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
+import {
+  createLocalDoorbell,
+  createLocalRunBell,
+} from "@/api/lib/desktop-runner/doorbell";
+import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -649,23 +655,31 @@ const sendThroughStream = async (
   {
     alsoNamed,
     runTarget = CODEX,
+    runtime = sendDependencies.localRunRuntime,
   }: {
     alsoNamed?: SafeId<"workspace">;
     runTarget?: ChatRunTarget;
+    runtime?: typeof sendDependencies.localRunRuntime;
   } = {},
 ) => {
   const refusals: unknown[] = [];
   const settled: Promise<unknown>[] = [];
   const streaming = createSendMessage({
     ...sendDependencies,
+    localRunRuntime: runtime,
     streamResponse: async (props) => {
       settled.push(props.run.settled);
       const systemUntrusted =
         alsoNamed === undefined
           ? props.systemUntrusted
-          : extendChatUntrustedPromptSuffix(props.systemUntrusted, [
-              chatVolatilePromptSection(`The matter with id ${alsoNamed}.`),
-            ]);
+          : fitChatUntrustedPrompt({
+              maxChars: Number.POSITIVE_INFINITY,
+              parts: [
+                props.systemUntrusted.trimStart(),
+                `The matter with id ${alsoNamed}.`,
+              ],
+              safeLayers: props.systemSafe,
+            });
       const streamed = await Result.tryPromise({
         try: async () => await streamChat({ ...props, systemUntrusted }),
         catch: (error) => error,
@@ -683,12 +697,86 @@ const sendThroughStream = async (
       await streaming.handler(firstSend(newThreadId(), runTarget, options)),
     catch: (error) => error,
   });
-  if (Result.isOk(answered) && answered.value instanceof Response) {
-    await answered.value.text();
-  }
+  const streamedText =
+    Result.isOk(answered) && answered.value instanceof Response
+      ? await answered.value.text()
+      : "";
   await Promise.all(settled);
-  return { refusals, started: [...starts] };
+  return { refusals, started: [...starts], streamedText };
 };
+
+/** A lease of numbered clauses, each about as long as a listed one may be. */
+const longLease = (paragraphs: number) =>
+  Array.from({ length: paragraphs }, (_, index) => ({
+    id: `p-${String(index + 1)}`,
+    kind: "paragraph" as const,
+    text: `${String(index + 1)}. ${"The Tenant shall keep the Premises in good repair and shall not assign, underlet or part with possession of them without the Landlord's prior written consent. ".repeat(7)}`,
+  }));
+
+/** The JSON list a prompt shows under a label. */
+const listedBlocks = (instructions: string, label: string): unknown => {
+  const [, afterLabel = ""] = instructions.split(`${label}:\n\`\`\`json\n`);
+  return JSON.parse(afterLabel.slice(0, afterLabel.indexOf("\n```")));
+};
+
+describe("a long document open beside a chat bound for the member's computer", () => {
+  test("is listed as far as the run's instructions hold it, and the run starts", async () => {
+    const document = await storedDocument({
+      fileName: "Lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+    const realControl = createDesktopRunnerControl({
+      db: asTestRaw<DesktopRunnerDb>(testDb),
+      doorbell: createLocalDoorbell(),
+    });
+
+    const { refusals, started, streamedText } = await sendThroughStream(
+      {
+        opened: {
+          entityId: document.entityId,
+          fileFieldId: document.fieldId,
+          fileName: document.fileName,
+          supportsDocxEdits: true,
+          docxEditSnapshot: { blocks: longLease(620) },
+        },
+      },
+      {
+        runtime: {
+          ...sendDependencies.localRunRuntime,
+          control: asTestRaw<DesktopRunnerControl>({
+            ...sendDependencies.localRunRuntime.control,
+            startRun: async (input: StartLocalRunInput) => {
+              starts.push(input);
+              return await realControl.startRun(input);
+            },
+          }),
+        },
+      },
+    );
+
+    expect(refusals).toEqual([]);
+    const [start] = started;
+    if (start === undefined) {
+      panic("The send started no run");
+    }
+    expect(fitsRunStartWireFrame(start)).toBe(true);
+    // The store knows no such computer: the run's own reason, not the frame's.
+    expect(streamedText).toContain(
+      `"code":"${"local_runner_no_computer" satisfies AIErrorKind}"`,
+    );
+    const listed = listedBlocks(start.instructions, "Open document blocks");
+    const count = Array.isArray(listed) ? listed.length : 0;
+    expect(count).toBeGreaterThan(20);
+    expect(start.instructions).toContain(
+      `the list holds its first ${String(count)} of 620 paragraphs`,
+    );
+
+    await testDb.delete(entities).where(eq(entities.id, document.entityId));
+    await testDb
+      .delete(properties)
+      .where(eq(properties.id, document.propertyId));
+  });
+});
 
 describe("the matters a prompt names by id to a run on the member's computer", () => {
   test("are the chat's own, with a document of it open, and no other the member can open", async () => {

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH } from "@stll/api-contract/desktop-runner";
+
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
 import {
   buildActiveSkillSection,
@@ -10,8 +12,8 @@ import {
   CLOUD_PROMPT_TARGET,
   LOCAL_RUN_SKILL_CATALOG_MAX_CHARS,
 } from "@/api/handlers/chat/chat-prompt";
-import { LOCAL_RUN_OUTPUTS_INSTRUCTIONS } from "@/api/handlers/chat/local-run-chunks";
 import type { LocalRunSkillTool } from "@/api/handlers/chat/local-run-skills";
+import { localRunInstructions } from "@/api/handlers/chat/run-instructions";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import {
   ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
@@ -19,9 +21,6 @@ import {
 } from "@/api/lib/agent-skills/skills";
 import { toSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
-
-/** The cap a run's instructions are validated against (`desktop-runner.ts`). */
-const LOCAL_RUN_INSTRUCTIONS_MAX_CHARS = 65_536;
 
 const localTarget = (
   skillTools: readonly LocalRunSkillTool[],
@@ -135,13 +134,15 @@ describe("skills on a run on the member's computer", () => {
       promptTarget: localTarget([builtInTool, ...skillTools]),
       userContext: null,
     });
-    const instructions = `${parts.fullPrompt}\n\n${LOCAL_RUN_OUTPUTS_INSTRUCTIONS}`;
+    const instructions = localRunInstructions(parts.fullPrompt);
     const catalog = buildLocalRunSkillCatalog([builtInTool, ...skillTools]);
 
     expect(
       `${catalog.builtIn}\n${catalog.installed}`.length,
     ).toBeLessThanOrEqual(LOCAL_RUN_SKILL_CATALOG_MAX_CHARS);
-    expect(instructions.length).toBeLessThan(LOCAL_RUN_INSTRUCTIONS_MAX_CHARS);
+    expect(instructions.length).toBeLessThan(
+      DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH,
+    );
     // Every listed skill is named by its tool; any past the budget are
     // counted, never silently dropped.
     const listed = catalogToolNames(catalog.installed).length;

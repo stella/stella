@@ -18,10 +18,10 @@ import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import {
   createLocalChatRun,
-  LOCAL_RUN_OUTPUTS_INSTRUCTIONS,
   type LocalChatRun,
   type LocalRunContext,
 } from "@/api/handlers/chat/local-run-chunks";
+import { LOCAL_RUN_OUTPUTS_INSTRUCTIONS } from "@/api/handlers/chat/run-instructions";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { PickedDesktop } from "@/api/lib/desktop-runner/control";

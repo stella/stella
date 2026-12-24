@@ -24,6 +24,7 @@ import {
   executeRowsSafeDb,
   executeRowsScopedDb,
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { wholeUntrustedPrompt } from "@/api/tests/helpers/whole-prompt";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -75,8 +76,8 @@ type OpenBook = {
 const promptFor = async (
   activeLibraryEdition: OpenBook,
   options: { library?: boolean; promptTarget?: ChatPromptTarget } = {},
-) =>
-  (
+) => {
+  const prompt = (
     await buildChatSystemPromptParts({
       activeDecision: undefined,
       activeExternal: undefined,
@@ -113,7 +114,9 @@ const promptFor = async (
       userId: ids.userA1,
       workspaceId: null,
     })
-  ).unwrap().untrustedSuffix;
+  ).unwrap();
+  return wholeUntrustedPrompt(prompt);
+};
 
 const listedChapters = (prompt: string): string[] =>
   [...prompt.matchAll(/^- (Chapter \d+) \(sectionId=/gmu)].flatMap(

@@ -7,7 +7,9 @@ import { buildActiveDecisionSection } from "@/api/handlers/chat/chat-prompt";
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { fitPromptParts } from "@/api/lib/chat/prompt-parts";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { wholeSections } from "@/api/tests/helpers/whole-prompt";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import {
   getRlsFixture,
@@ -85,8 +87,10 @@ const sectionWithMarks = async (marks: readonly StoredMark[]) => {
     safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgB, ids.userB1)),
     userId: ids.userB1,
   });
-  const { prompt } = section.unwrap();
+  const { parts } = section.unwrap();
+  const prompt = wholeSections(parts);
   return {
+    parts,
     prompt,
     marks: [...prompt.matchAll(/mark-\d{3}/gu)].map(([mark]) => mark),
   };
@@ -109,6 +113,42 @@ for (const count of [MARKS_READ, MARKS_READ + 3]) {
     );
   });
 }
+
+test("in any room the prompt lists whole marks, the newest, and counts every other one", async () => {
+  const total = 40;
+  const { parts, prompt } = await sectionWithMarks(highlights(total));
+  const lines = prompt.split("\n").filter((line) => line.includes("mark-"));
+  expect(lines).toHaveLength(total);
+
+  const kept = new Set<number>();
+  for (let maxChars = 0; maxChars <= prompt.length; maxChars += 250) {
+    const text = fitPromptParts({ maxChars, parts, separator: "\n\n" });
+    const listed = text.split("\n").filter((line) => line.includes("mark-"));
+    expect(listed).toEqual(lines.slice(total - listed.length));
+    const omitted = total - listed.length;
+    if (omitted > 0) {
+      expect(text).toContain(
+        listed.length === 0
+          ? `(${total} marks are not listed here`
+          : `(${omitted} older marks are not listed here`,
+      );
+    }
+    kept.add(listed.length);
+  }
+  expect(kept.has(0)).toBe(true);
+  expect(kept.size).toBeGreaterThan(3);
+});
+
+test("a decision whose text has no room says so and claims none of its wording", async () => {
+  const { parts, prompt } = await sectionWithMarks(highlights(1));
+  const wording = "The court dismissed the claim.";
+  expect(prompt).toContain(wording);
+
+  const text = fitPromptParts({ maxChars: 0, parts, separator: "\n\n" });
+  expect(text).not.toContain(wording);
+  expect(text).toContain("The decision's text did not fit here.");
+  expect(text).not.toContain("follows unanchored");
+});
 
 test("marks that all fit are the whole list", async () => {
   const { marks, prompt } = await sectionWithMarks(highlights(5));

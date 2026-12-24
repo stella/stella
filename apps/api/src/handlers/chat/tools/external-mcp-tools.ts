@@ -24,6 +24,7 @@ import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { registeredChatTool } from "@/api/lib/chat/chat-tool-types";
+import { fitUnits } from "@/api/lib/chat/prompt-parts";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { normalizeDiscoveredMcpTools } from "@/api/lib/mcp-upstream/cached-tools";
@@ -593,6 +594,7 @@ const loadMcpConnectorTools = async ({
 
 export const buildExternalMcpSystemHint = (
   connectors: readonly LoadedExternalMcpConnector[],
+  maxChars = Number.POSITIVE_INFINITY,
 ): string => {
   if (connectors.length === 0) {
     return "";
@@ -606,10 +608,20 @@ export const buildExternalMcpSystemHint = (
     return `- ${connector.displayName} (\`mcp__${connector.slug}__*\`): ${description}`;
   });
 
-  return [
-    "CONNECTED MCP SERVERS: Use these external connectors only when relevant. Prefer the connector whose short description matches the user's jurisdiction or data need; rely on each tool's schema for exact inputs.",
-    ...lines,
-  ].join("\n");
+  return fitUnits({
+    maxChars,
+    render: (shown) =>
+      [
+        "CONNECTED MCP SERVERS: Use these external connectors only when relevant. Prefer the connector whose short description matches the user's jurisdiction or data need; rely on each tool's schema for exact inputs.",
+        ...lines.slice(0, shown),
+        ...(shown < lines.length
+          ? [
+              `${String(lines.length - shown)} more connectors are not listed here.`,
+            ]
+          : []),
+      ].join("\n"),
+    size: lines.length,
+  });
 };
 
 /**

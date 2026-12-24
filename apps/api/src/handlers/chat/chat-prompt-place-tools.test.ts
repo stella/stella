@@ -588,6 +588,14 @@ describe("a prompt names only the tools of its place", () => {
               }).toEqual({ fileName, scopeName, setName, named: [] });
               // Its MCP tools take ids, not the chat's refs.
               expect(prompt).not.toMatch(/\b(?:mat|ent|prop)_\d+\b/u);
+              // What the prompt lists is not also called unreadable.
+              expect({
+                fileName,
+                setName,
+                both:
+                  prompt.includes("The lease runs for five years.") &&
+                  /you cannot read it/iu.test(prompt),
+              }).toEqual({ fileName, setName, both: false });
             }
           }
         }
@@ -714,7 +722,11 @@ describe("a prompt names only the tools of its place", () => {
           version: "current",
           copy: { type: "too_large" },
         }),
-      ).toContain("You cannot read it in this run");
+      ).toContain(
+        openName === "docx in the editor"
+          ? "of its text you see only what OPEN DOCUMENT TEXT below lists"
+          : "You cannot read it in this run",
+      );
       expect(
         section(openName, everyTool, {
           version: "historical",
@@ -739,7 +751,7 @@ describe("a prompt names only the tools of its place", () => {
       copy: inFolder(RUN_FILE_PATH),
     };
     expect(section("docx in the editor", everyTool, copied)).toContain(
-      "are not in it, only in the block list below",
+      "are not in it: OPEN DOCUMENT TEXT below is what you see of them",
     );
     expect(
       section("docx before its editor is ready", everyTool, copied),

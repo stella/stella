@@ -28,6 +28,7 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { loadCourtParagraphNumbers } from "@/api/lib/case-law/court-paragraph-numbers";
+import { fitPromptParts } from "@/api/lib/chat/prompt-parts";
 import type { CorpusSourceDescriptor } from "@/api/lib/legal-search/corpus-source";
 import { readStoredVersionAst } from "@/api/lib/legal-search/legislation-version-blocks";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
@@ -37,6 +38,7 @@ import type {
 } from "@/api/lib/legislation-public-read-db";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { wholeSections } from "@/api/tests/helpers/whole-prompt";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -296,8 +298,8 @@ test.each(fixtures)(
       fixture.statuteExpected === "available" ? EMPTY_AST : null,
     );
     for (const [prompt, expected] of [
-      [decision.unwrap().prompt, fixture.decisionExpected],
-      [statute.unwrap(), fixture.statuteExpected],
+      [wholeSections(decision.unwrap().parts), fixture.decisionExpected],
+      [wholeSections(statute.unwrap()), fixture.statuteExpected],
     ] as const) {
       switch (expected) {
         case "available":
@@ -332,7 +334,7 @@ test("client-provided active decision ids cannot disclose unpublished or missing
       safeDb: tenantDb,
       userId: undefined,
     });
-    expect(prompt.unwrap().prompt).toBe("");
+    expect(wholeSections(prompt.unwrap().parts)).toBe("");
   }
 });
 
@@ -377,8 +379,20 @@ test.each([
       userId: undefined,
       safeDb: tenantDb,
     });
-    expect(section.unwrap()).toContain(WORDING);
-    expect(section.unwrap()).toContain("stored as flat text without structure");
+    expect(wholeSections(section.unwrap())).toContain(WORDING);
+    expect(wholeSections(section.unwrap())).toContain(
+      "stored as flat text without structure",
+    );
+    const withoutRoom = fitPromptParts({
+      maxChars: 0,
+      parts: section.unwrap(),
+      separator: "\n\n",
+    });
+    expect(withoutRoom).not.toContain(WORDING);
+    expect(withoutRoom).not.toContain("stored as flat text without structure");
+    expect(withoutRoom).toContain(
+      "This consolidation's wording is not available to this chat",
+    );
   },
 );
 
@@ -408,6 +422,8 @@ test("statute fallback withholds wording and marks when AI permission changes be
     safeDb: tenantDb,
   });
   expect(reads).toBe(2);
-  expect(result.unwrap()).toContain("does not permit derived AI");
-  expect(result.unwrap()).not.toContain(WORDING);
+  expect(wholeSections(result.unwrap())).toContain(
+    "does not permit derived AI",
+  );
+  expect(wholeSections(result.unwrap())).not.toContain(WORDING);
 });

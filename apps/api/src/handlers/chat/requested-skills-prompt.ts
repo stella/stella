@@ -17,6 +17,8 @@ import type {
   LoadedChatSkill,
 } from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
+import { fittedPart } from "@/api/lib/chat/prompt-parts";
+import type { PromptPart } from "@/api/lib/chat/prompt-parts";
 import { tryLibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import type {
   LibraryUse,
@@ -36,7 +38,7 @@ type RequestedSkillsPromptOptions = Omit<
 /** The requested skills' prompt section, and the uses the turn amounts to
  *  once it is dispatched. */
 export type RequestedSkillsPrompt = {
-  section: string;
+  section: PromptPart;
   uses: readonly LibraryUse[];
 };
 
@@ -66,7 +68,9 @@ export const loadRequestedSkillsPrompt = async ({
     messageText: messageText(latest),
   });
   return requested.map((skills) => ({
-    section: buildRequestedSkillsSection(skills, promptTarget),
+    section: fittedPart((maxChars) =>
+      buildRequestedSkillsSection(skills, promptTarget, maxChars),
+    ),
     uses:
       operationKey === undefined
         ? []

@@ -171,7 +171,6 @@ import {
 } from "@/api/handlers/chat/draft-verification-model";
 import {
   isChatTurnReleasedChunk,
-  LOCAL_RUN_OUTPUTS_INSTRUCTIONS,
   type LocalChatRun,
   reportsSessionNotResumed,
 } from "@/api/handlers/chat/local-run-chunks";
@@ -199,6 +198,10 @@ import type { ChatPassageStamper } from "@/api/handlers/chat/passage-stamper";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { GuardedProviderHistory } from "@/api/handlers/chat/provider-history";
 import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import {
+  consultSynthesisInstructions,
+  localRunInstructions,
+} from "@/api/handlers/chat/run-instructions";
 import {
   SnapshotPartReconciler,
   type SnapshotReconciliationError,
@@ -2485,7 +2488,10 @@ const runConsultChatAttempt = async function* ({
       stream: streamLocalConsultSynthesis({
         deps: localDeps,
         target: consultOutcome.synthesizer.target,
-        instructions: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
+        instructions: consultSynthesisInstructions(
+          surfaces.system,
+          consultOutcome.synthesisInstructions,
+        ),
         evidence: buildConsultEvidenceSnapshot(surfaces.messages),
         runId,
         threadId,
@@ -2532,7 +2538,10 @@ const runConsultChatAttempt = async function* ({
       surfaces: {
         ...surfaces,
         system: guardModelSystemPrompt({
-          system: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
+          system: consultSynthesisInstructions(
+            surfaces.system,
+            consultOutcome.synthesisInstructions,
+          ),
           workspaceIds: surfaces.tenantWorkspaceIds,
         }),
         tools: guardModelToolSchemas({
@@ -2593,7 +2602,7 @@ const runComputerAttempt = async function* ({
     chatRunId: runId,
     chatTurnId,
     messages: convertMessagesToModelMessages([...surfaces.messages]),
-    instructions: `${surfaces.system}\n\n${LOCAL_RUN_OUTPUTS_INSTRUCTIONS}`,
+    instructions: localRunInstructions(surfaces.system),
     resume,
     // The run's own cut: a stop on any task, a lost owner or admission, a
     // failed production. A local run has no deadline (`ChatTurnRunBound`).

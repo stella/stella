@@ -121,6 +121,7 @@ import {
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { wholeChatPrompt } from "@/api/tests/helpers/whole-prompt";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -1810,7 +1811,7 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
       });
       expect({ label, isOk: promptRes.isOk() }).toEqual({ label, isOk: true });
       if (promptRes.isOk()) {
-        const combined = String(promptRes.value.fullPrompt);
+        const combined = wholeChatPrompt(promptRes.value);
         expect(combined).not.toContain(forbiddenName);
         expect(combined).not.toContain("spoofed-client-name.pdf");
         expect(combined).not.toContain("ALPHA_MATTER_RESTRICTED_MEMORY");

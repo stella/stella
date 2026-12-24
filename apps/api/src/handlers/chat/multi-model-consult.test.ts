@@ -6,11 +6,14 @@ import fc from "fast-check";
 import {
   CHAT_CONSULT_ACTIVITY_TYPE,
   CHAT_CONSULT_ERROR_CODE,
+  CHAT_CONSULT_MAX_ANSWER_CHARS,
   CHAT_CONSULT_MAX_PREVIEW_BYTES,
+  CHAT_CONSULT_MAX_WORKERS,
   CHAT_CONSULT_STATUS,
   CHAT_CONSULT_WORKER_STATUS,
   parseChatConsultActivityContent,
 } from "@stll/api-contract/chat-consult";
+import { DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH } from "@stll/api-contract/desktop-runner";
 import {
   UNTRUSTED_CONTENT_CLOSE,
   UNTRUSTED_CONTENT_OPEN,
@@ -34,6 +37,11 @@ import {
   tailPreviewBytes,
   withConsultTerminalSnapshot,
 } from "@/api/handlers/chat/multi-model-consult";
+import {
+  consultSynthesisInstructions,
+  localConsultAnswersMaxChars,
+  systemPromptMaxChars,
+} from "@/api/handlers/chat/run-instructions";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -288,6 +296,58 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     expect(prompt).toContain("Unavailable participants:");
     expect(prompt).toContain("openai:gpt-5.4");
     expect(prompt).toContain("timeout");
+  });
+
+  test("the answers keep to the room they have, and a shortened one states how much of it is there", () => {
+    assertProperty(
+      "consult answers keep to the room beside the prompt",
+      fc.property(
+        fc.array(fc.nat({ max: CHAT_CONSULT_MAX_ANSWER_CHARS }), {
+          minLength: 1,
+          maxLength: CHAT_CONSULT_MAX_WORKERS,
+        }),
+        fc.nat({ max: systemPromptMaxChars("local_consult_synthesizer") }),
+        (lengths, systemChars) => {
+          const system = "s".repeat(systemChars);
+          const answers = lengths.map((length, index) =>
+            `Answer ${index}. `.padEnd(length, "The notice is valid. "),
+          );
+          const instructions = consultSynthesisInstructions(
+            system,
+            buildConsultSynthesisInstructions(
+              answers.map((answer, index) => ({
+                id: `worker-${index}`,
+                target: {
+                  kind: "cloud",
+                  provider: "anthropic",
+                  modelId: "claude-sonnet-5",
+                },
+                actualProvider: "anthropic",
+                actualModelId: "claude-sonnet-5",
+                status: CHAT_CONSULT_WORKER_STATUS.done,
+                answer,
+              })),
+              localConsultAnswersMaxChars(system.length),
+            ),
+          );
+          expect(instructions.length).toBeLessThanOrEqual(
+            DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH,
+          );
+          for (const [index, answer] of answers.entries()) {
+            const [, stated] =
+              new RegExp(
+                `Participant worker-${index} [^\\]]*, the first (\\d+) characters`,
+                "u",
+              ).exec(instructions) ?? [];
+            const shown = stated === undefined ? answer.length : Number(stated);
+            expect(instructions).toContain(answer.slice(0, shown).trim());
+            if (stated !== undefined) {
+              expect(instructions).not.toContain(answer.slice(0, shown + 40));
+            }
+          }
+        },
+      ),
+    );
   });
 });
 
