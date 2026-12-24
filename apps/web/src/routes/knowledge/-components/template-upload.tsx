@@ -137,22 +137,24 @@ export const TemplateUpload = ({
   const disabledReason = loading ? t("common.loading") : undefined;
   if (!canCreate) {
     return (
-      <CollectionEmpty
-        elsewhere={null}
-        filters={null}
-        layout="page"
-        noRecords={
-          <EmptyScreen
-            description={t("templates.emptyDescription")}
-            disabledReason={t("errors.api.forbidden")}
-            icon={PlusIcon}
-            label={t("templates.newTemplate")}
-            onClick={onCreateBlank}
-            preview={<TemplatesPreview />}
-          />
-        }
-        search={null}
-      />
+      <ScrollArea axis="vertical">
+        <CollectionEmpty
+          elsewhere={null}
+          filters={null}
+          layout="page"
+          noRecords={
+            <EmptyScreen
+              description={t("templates.emptyDescription")}
+              disabledReason={t("errors.api.forbidden")}
+              icon={PlusIcon}
+              label={t("templates.newTemplate")}
+              onClick={onCreateBlank}
+              preview={<TemplatesPreview />}
+            />
+          }
+          search={null}
+        />
+      </ScrollArea>
     );
   }
   return (

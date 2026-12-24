@@ -25,7 +25,7 @@ import {
   collectionEmptyReason,
   toSearchQuery,
 } from "@/components/collection-empty.logic";
-import { EmptyScreen } from "@/components/empty-screen";
+import { EmptyScreen, EmptyScreenShell } from "@/components/empty-screen";
 import { MattersPreview } from "@/components/empty-screen-scenes";
 import { isPageEscape } from "@/components/page-escape";
 import {
@@ -115,7 +115,6 @@ const MattersContent = ({
     workspacesRouteOptions(activeOrganizationId, status),
   );
   const canCreateMatter = usePermissions({ workspace: ["create"] });
-  const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
   const resetMatterVisibilityState = useConfigStore((s) => s.updateMatters);
   const toggleGroupCollapsed = useConfigStore((s) => s.toggleGroupCollapsed);
   const clearAllMattersFilters = useConfigStore(
@@ -384,17 +383,9 @@ const MattersContent = ({
               layout="page"
               noRecords={
                 status === WORKSPACE_STATUS.active ? (
-                  <EmptyScreen
-                    description={t("workspaces.emptyMatters.description")}
-                    disabledReason={
-                      canCreateMatter ? undefined : t("errors.api.forbidden")
-                    }
-                    icon={PlusIcon}
-                    label={t("workspaces.emptyMatters.title")}
-                    onClick={(event) =>
-                      openCreateMatter({ opener: event.currentTarget })
-                    }
-                    preview={<MattersPreview />}
+                  <MattersFirstUseScreen
+                    canCreateMatter={canCreateMatter}
+                    capacityLeft={data.creationCapacity.canCreate}
                   />
                 ) : (
                   t("workspaces.emptyArchivedMatters")
@@ -410,6 +401,35 @@ const MattersContent = ({
         })()}
       </MattersPageShell>
     </MattersPageContextMenu>
+  );
+};
+
+const MattersFirstUseScreen = ({
+  canCreateMatter,
+  capacityLeft,
+}: {
+  canCreateMatter: boolean;
+  capacityLeft: boolean;
+}) => {
+  const t = useTranslations();
+  const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
+  const description = t("workspaces.emptyMatters.description");
+  if (!capacityLeft) {
+    return (
+      <EmptyScreenShell description={description} preview={<MattersPreview />}>
+        {null}
+      </EmptyScreenShell>
+    );
+  }
+  return (
+    <EmptyScreen
+      description={description}
+      disabledReason={canCreateMatter ? undefined : t("errors.api.forbidden")}
+      icon={PlusIcon}
+      label={t("workspaces.emptyMatters.title")}
+      onClick={(event) => openCreateMatter({ opener: event.currentTarget })}
+      preview={<MattersPreview />}
+    />
   );
 };
 
