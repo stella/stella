@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { ChatActivitySession } from "@/features/chat/chat-runtime";
 
 /**
@@ -33,7 +35,8 @@ export const takeChatMessageRow = ({
   rowKeysBySession.set(session, rowKeys);
 };
 
-/** `session` takes over the thread from the runtimes in `replaced`. */
+/** `session` takes over the thread from the runtimes in `replaced`, each of
+ *  which was given its row keys here when it was built. */
 export const keepChatMessageRows = ({
   replaced,
   session,
@@ -44,7 +47,10 @@ export const keepChatMessageRows = ({
   rowKeysBySession.set(
     session,
     new Map(
-      replaced.flatMap((from) => [...(rowKeysBySession.get(from) ?? [])]),
+      replaced.flatMap((from) => [
+        ...(rowKeysBySession.get(from) ??
+          panic("A replaced chat runtime has no row keys")),
+      ]),
     ),
   );
 };
