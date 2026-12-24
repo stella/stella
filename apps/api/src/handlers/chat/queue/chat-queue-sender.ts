@@ -36,7 +36,6 @@ export const startChatQueueSender = (): (() => void) => {
         target,
       }),
     signal: stopping.signal,
-    now: () => new Date(),
   });
   const stopAnswering = answerChatQueueDoorbell((threadId) => {
     // loss-ok: the sweep below sends the same queue, on any API task

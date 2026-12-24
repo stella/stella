@@ -34,6 +34,7 @@ import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
   type ChatQueueHoldWrite,
+  type DueQueuedChatMessage,
   holdDueChatQueueOnTx,
   readDrainableChatQueueHeadOnTx,
   releaseComputerAwayHoldOfHeadOnTx,
@@ -70,8 +71,6 @@ export type ChatQueueDrainDependencies = {
   }) => Promise<Result<LocalRunRoute, unknown>>;
   /** Ends sends this process starts when it stops. */
   signal: AbortSignal;
-  /** The clock this drainer uses. */
-  now: () => Date;
 };
 
 /** What one attempt to send a thread's next queued message did. */
@@ -119,7 +118,7 @@ const releaseHeldComputerAway = async ({
   threadId,
 }: {
   caller: { safeDb: Parameters<typeof readLocalRunApprovalCeiling>[0] };
-  head: { id: SafeId<"chatMessage">; revision: number };
+  head: DueQueuedChatMessage;
   owner: { organizationId: SafeId<"organization">; userId: SafeId<"user"> };
   threadId: SafeId<"chatThread">;
 }): Promise<"released" | "not-due" | "retry-later"> => {
@@ -153,8 +152,8 @@ const holdDueChatQueue = async ({
   threadId,
   write,
 }: {
-  caller: ResolvedServerStartedMember["caller"];
-  head: { id: SafeId<"chatQueuedMessage">; revision: number };
+  caller: { safeDb: Parameters<typeof readLocalRunApprovalCeiling>[0] };
+  head: DueQueuedChatMessage;
   owner: {
     organizationId: SafeId<"organization">;
     userId: SafeId<"user">;

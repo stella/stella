@@ -237,7 +237,6 @@ const drainerWith = (route: LocalRunRoute) => {
       return await Promise.resolve(Result.ok(route));
     },
     signal: new AbortController().signal,
-    now: () => new Date(clock.now()),
   };
   return { drainer: createChatQueueDrainer(dependencies), routed, sent };
 };
@@ -345,7 +344,6 @@ const realDrainer = (now: () => Date) => {
       return await routeLocalRun({ control, owner, target });
     },
     signal: new AbortController().signal,
-    now,
   };
   return {
     drainer: createChatQueueDrainer(dependencies),
