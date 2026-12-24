@@ -304,6 +304,7 @@
       "gateValue": "true",
       "runner": "scripts/run-corpus-engine-suites.ts",
       "requiredEnv": [],
+      "network": "test-services",
       "testFileGlob": "src/**/*.test.ts"
     },
     "test:postgres": {
@@ -314,6 +315,7 @@
         "DATABASE_URL",
         "REDIS_URL"
       ],
+      "network": "test-services",
       "testFileGlob": "{src,evals,scripts}/**/*.test.{ts,tsx}"
     },
     "test:valkey": {
@@ -323,6 +325,7 @@
       "requiredEnv": [
         "REDIS_URL"
       ],
+      "network": "test-services",
       "testFileGlob": "src/**/*.test.{ts,tsx}"
     },
     "test:smoke": {
@@ -330,6 +333,7 @@
       "gateValue": "1",
       "runner": "scripts/run-smoke-tests.ts",
       "requiredEnv": [],
+      "network": "live-sources",
       "testFileGlob": "src/**/*.smoke.test.ts"
     },
     "test:perf": {
@@ -339,6 +343,7 @@
       "requiredEnv": [
         "DATABASE_URL"
       ],
+      "network": "test-services",
       "testFileGlob": "src/tests/query-perf/**/*.test.ts"
     }
   },
