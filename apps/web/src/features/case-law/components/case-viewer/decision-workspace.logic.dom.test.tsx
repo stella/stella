@@ -145,20 +145,29 @@ describe("the visitor's notes column", () => {
   test("never asks for an account from the reader's own comments", () => {
     const view = renderVisitorColumn();
     const form = view.container.querySelector("form");
-    const comment = view.getByText(COMMENT_TEXT).parentElement;
-    if (form === null || comment === null) {
+    if (form === null) {
       throw new Error("the comment notes did not render");
     }
+    const composer = within(form);
+    const visibility = view.getAllByRole("button", {
+      name: messages.knowledge.agentSkills.scopePrivate,
+    });
+    // One on the comment being written, one on the comment that stands.
+    expect(visibility).toHaveLength(2);
+    expect(visibility.filter((button) => form.contains(button))).toHaveLength(
+      1,
+    );
     const controls = [
+      ...visibility,
+      composer.getByRole("textbox"),
+      composer.getByRole("button", { name: messages.common.cancel }),
+      composer.getByRole("button", { name: messages.common.save }),
+      view.getByRole("button", { name: messages.common.delete }),
       ...form.querySelectorAll(FOCUSABLE),
-      ...comment.querySelectorAll(FOCUSABLE),
       form,
       view.getByText(COMMENT_TEXT),
     ];
 
-    // Composer textarea, visibility toggle, Cancel, Save; the comment's
-    // visibility toggle and Delete.
-    expect(controls.length).toBeGreaterThanOrEqual(8);
     for (const control of controls) {
       expect(clickOpensVisitorOffer(control)).toBe(false);
     }
