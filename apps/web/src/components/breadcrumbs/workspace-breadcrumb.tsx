@@ -247,6 +247,7 @@ export const WorkspaceBreadcrumb = ({
     if (isEditingRef) {
       return (
         <InlineRenameInput
+          aria-label={t("workspaces.reference")}
           className="text-sm"
           onCommit={() => {
             detached(refRename.commit(), "workspace-breadcrumb.commit");
@@ -314,6 +315,7 @@ export const WorkspaceBreadcrumb = ({
                     <MatterIcon className="size-3.5" matter={workspace} />
                   </MatterColorContextPicker>
                   <InlineRenameInput
+                    aria-label={t("workspaces.create.matterName")}
                     className="text-sm font-semibold"
                     disabled={updateWorkspace.isPending}
                     maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
@@ -399,6 +401,7 @@ export const WorkspaceBreadcrumb = ({
         <BreadcrumbItem className="shrink-0">
           {colorPicker}
           <InlineRenameInput
+            aria-label={t("workspaces.create.matterName")}
             className="text-sm font-semibold"
             disabled={updateWorkspace.isPending}
             maxLength={DEFAULT_VARCHAR_MAX_LENGTH}

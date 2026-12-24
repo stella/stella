@@ -12,7 +12,7 @@ import { useLayoutSyncEffect } from "@stll/ui/effects";
 import { Form, type FormProps } from "@stll/ui/form";
 import { cn } from "@stll/ui/utils";
 
-import { useSingleFlight } from "@/hooks/use-single-flight";
+import { type SharedFlight, useSingleFlight } from "@/hooks/use-single-flight";
 import { detached } from "@/lib/detached";
 
 const SubmissionContext = createContext<ReturnType<
@@ -21,6 +21,8 @@ const SubmissionContext = createContext<ReturnType<
 
 type SubmissionOptions = {
   busy?: boolean | undefined;
+  /** For a write that must stay single after its dialog closes and reopens. */
+  sharedFlight?: SharedFlight | undefined;
   /** Decline invalid input before the pending fieldset blurs the editor. */
   validate?: (() => boolean) | undefined;
   onSubmit: () => Promise<unknown>;
@@ -30,11 +32,13 @@ type SubmissionOptions = {
  * A button-driven financial action must not become an implicit Enter submit. */
 export const useBlockingSubmission = ({
   busy = false,
+  sharedFlight,
   validate,
   onSubmit,
 }: SubmissionOptions) => {
   const localFlight = useSingleFlight();
-  const flight = useContext(SubmissionContext) ?? localFlight;
+  const groupFlight = useContext(SubmissionContext);
+  const flight = sharedFlight ?? groupFlight ?? localFlight;
   const pending = busy || flight.pending;
   const restoreFocus = useRef<HTMLElement | null>(null);
   useLayoutSyncEffect(() => {
@@ -144,6 +148,7 @@ type BlockingFormProps = Pick<
  * The caller owns validation and user-visible mutation errors. */
 export const BlockingForm = ({
   busy = false,
+  sharedFlight,
   validate,
   onSubmit,
   children,
@@ -156,6 +161,7 @@ export const BlockingForm = ({
 }: BlockingFormProps) => {
   const { pending, submit } = useBlockingSubmission({
     busy,
+    sharedFlight,
     validate,
     onSubmit,
   });

@@ -41,6 +41,7 @@ const after = (
     statementTimeout: isPgStatementTimeout(error),
     job: { schedule, consecutiveStatementTimeouts: count },
     finishedAt: FINISHED_AT,
+    continuationAt: undefined,
     release: "release-a",
   });
 

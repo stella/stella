@@ -15,6 +15,7 @@ import { memberSessionFor } from "@/lib/account/auth-session.test-fixtures";
 
 // The network these reads go to: the signed-in member (or nobody) answers.
 let signedIn: string | null = "member-a";
+let activeOrganizationId = "org-x";
 const threadListRequests: (string | null)[] = [];
 
 const ROLE_OF: Record<string, string> = {
@@ -27,7 +28,7 @@ const sessionBody = () => {
   return member === null
     ? null
     : {
-        session: { userId: member, activeOrganizationId: "org-x" },
+        session: { userId: member, activeOrganizationId },
         user: { id: member, email: "member@example.test", name: "" },
       };
 };
@@ -59,6 +60,7 @@ globalThis.fetch = Object.assign(
 const { refreshAuthQueries, roleOptions, sessionOptions } =
   await import("@/lib/auth-queries");
 const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { clientKeyedState } = await import("@/lib/account/query-client-state");
 const { isAuthFlowPathname } = await import("@/lib/redirect");
 const {
   installSessionCacheGuard,
@@ -174,6 +176,7 @@ const nextNavigation = async (
 /** The client with member-a's reads cached. */
 const clientWithMemberA = async (page: string) => {
   signedIn = "member-a";
+  activeOrganizationId = "org-x";
   const client = createClient(page);
   await client.queryClient.query(sessionOptions);
   await client.queryClient.query(roleOptions);
@@ -430,6 +433,105 @@ describe("a member's page on screen when the session ends", () => {
     await readSession(queryClient);
     await signOutTakesPage(queryClient);
     leave();
+  });
+});
+
+describe("state kept per key beside the cache", () => {
+  const drafts = clientKeyedState(() => ({ written: false }));
+  const key = ["invoices", "one"];
+
+  /** Whether member-a's state is still there once the session is read again. */
+  const keptAfter = async (next: {
+    member: string | null;
+    organization: string;
+  }) => {
+    const { queryClient } = await clientWithMemberA("/chat");
+    drafts(queryClient, key).written = true;
+    signedIn = next.member;
+    activeOrganizationId = next.organization;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    return drafts(queryClient, key).written;
+  };
+
+  test("it stays while the same member works in the same organization", async () => {
+    expect(await keptAfter({ member: "member-a", organization: "org-x" })).toBe(
+      true,
+    );
+  });
+
+  test("it is released when the member opens another organization", async () => {
+    expect(await keptAfter({ member: "member-a", organization: "org-y" })).toBe(
+      false,
+    );
+  });
+
+  test("it is released when the member signs out", async () => {
+    expect(await keptAfter({ member: null, organization: "org-x" })).toBe(
+      false,
+    );
+  });
+
+  test("it is released when another member signs in", async () => {
+    expect(await keptAfter({ member: "member-b", organization: "org-x" })).toBe(
+      false,
+    );
+  });
+
+  test("what the leaving frame still writes is released once it is gone", async () => {
+    const { queryClient } = await clientWithMemberA("/chat");
+    activeOrganizationId = "org-y";
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    drafts(queryClient, key).written = true;
+
+    await resetAuthTransition(queryClient, "member:member-a:org-y");
+
+    expect(drafts(queryClient, key).written).toBe(false);
+  });
+
+  test("it stays with a member's page that outlives the session, and goes with it", async () => {
+    const { queryClient } = await clientWithMemberA("/chat");
+    const leavePage = showMemberPage(queryClient, {
+      userId: "member-a",
+      organizationId: "org-x",
+    });
+    drafts(queryClient, key).written = true;
+
+    signedIn = null;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    expect(drafts(queryClient, key).written).toBe(true);
+    signedIn = "member-a";
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    expect(drafts(queryClient, key).written).toBe(true);
+
+    signedIn = null;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+    leavePage();
+    expect(drafts(queryClient, key).written).toBe(false);
+  });
+
+  test("a sign-out takes it with the page still on screen", async () => {
+    const { queryClient } = await clientWithMemberA("/chat");
+    const leavePage = showMemberPage(queryClient, {
+      userId: "member-a",
+      organizationId: "org-x",
+    });
+    drafts(queryClient, key).written = true;
+    signedIn = null;
+    await queryClient.refetchQueries({ queryKey: sessionOptions.queryKey });
+
+    await signOutOfTab(queryClient);
+
+    expect(drafts(queryClient, key).written).toBe(false);
+    leavePage();
+  });
+
+  test("the same member signing in again finds it", async () => {
+    const client = await clientWithMemberA("/chat");
+    drafts(client.queryClient, key).written = true;
+
+    await signInAs(client, "member-a");
+
+    expect(drafts(client.queryClient, key).written).toBe(true);
   });
 });
 

@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 /**
  * Inspector chat tab — full-fat chat surface backed by the same
  * `/chat` endpoint, persistence layer, and `useChat` runtime as the
@@ -103,10 +103,7 @@ import {
 } from "@/components/require-ai-key";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
-import {
-  type ChatSendDestination,
-  THREAD_MESSAGE,
-} from "@/features/chat/chat-question-reply";
+import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
@@ -114,6 +111,7 @@ import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-re
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
+import { useQueuedChatSend } from "@/features/chat/hooks/use-queued-chat-send";
 import { useRenameChatThread } from "@/features/chat/hooks/use-rename-chat-thread";
 import { useSuggestChatThreadTitle } from "@/features/chat/hooks/use-suggest-chat-thread-title";
 import { useSuggestedFollowupPrompts } from "@/features/chat/hooks/use-suggested-followup-prompts";
@@ -128,12 +126,6 @@ import {
   chatThreadTitleOptions,
   localRunnersOptions,
 } from "@/features/chat/queries";
-import {
-  claimQueuedChatSend,
-  hasQueuedChatSend,
-  settleQueuedChatSend,
-  subscribeQueuedChatSend,
-} from "@/features/chat/queued-chat-sends";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import {
   useMakeSkillFromChat,
@@ -238,16 +230,13 @@ const LoadedChatTabPanel = ({
   const tabActiveSkill = tab.activeSkill;
   const getActiveSkill = useLatestCallback(() => tabActiveSkill);
   const t = useTranslations();
-  const capturePromptSubmitError = useCallback(
-    (error: unknown): void => {
-      getAnalytics().captureError(error, {
-        fingerprintKey: "ChatTabPanel:failure",
-        scope: { type: "handler", handlerId: "ChatTabPanel:failure" },
-      });
-      notifyUserError(error, t("common.somethingWentWrong"));
-    },
-    [t],
-  );
+  const capturePromptSubmitError = (error: unknown): void => {
+    getAnalytics().captureError(error, {
+      fingerprintKey: "ChatTabPanel:failure",
+      scope: { type: "handler", handlerId: "ChatTabPanel:failure" },
+    });
+    notifyUserError(error, t("common.somethingWentWrong"));
+  };
   const { availability, ensureAIAvailable } = useAIKeyGate();
 
   // Read live tab state on every send. The Chat instance is created
@@ -641,45 +630,10 @@ const LoadedChatTabPanel = ({
     return useInspectorCommandStore.subscribe(consumeRenameRequest);
   });
 
-  // A surface that opened this tab with its question queued ("Ask in chat"):
-  // send it once, through the same AI check and session a typed message takes.
-  // The question is claimed only once that check passes: while it fails (no
-  // key yet, or the check itself failed) the question stays queued, and asking
-  // again retries here instead of losing it.
-  const queuedSendInFlight = useRef(false);
-  const sendQueuedQuestion = useLatestCallback(async () => {
-    if (queuedSendInFlight.current || !hasQueuedChatSend(threadRef)) {
-      return;
-    }
-    queuedSendInFlight.current = true;
-    try {
-      if (!(await ensureAIAvailable())) {
-        return;
-      }
-      const queuedHtml = claimQueuedChatSend(threadRef);
-      if (queuedHtml === null) {
-        return;
-      }
-      const outcome = await handlePromptSubmit({
-        destination: THREAD_MESSAGE,
-        prompt: queuedHtml,
-        files: [],
-      });
-      // A question that was not sent waits again, so the next attempt sends
-      // it instead of losing it.
-      settleQueuedChatSend(
-        threadRef,
-        outcome.kind === "sent" ? "sent" : "not-sent",
-      );
-    } finally {
-      queuedSendInFlight.current = false;
-    }
-  });
-  useMountEffect(() => {
-    detached(sendQueuedQuestion(), "chat-tab-panel.queued-send");
-    return subscribeQueuedChatSend(threadRef, () => {
-      detached(sendQueuedQuestion(), "chat-tab-panel.queued-send");
-    });
+  useQueuedChatSend({
+    ensureAIAvailable,
+    submit: handlePromptSubmit,
+    threadRef,
   });
 
   const handleComposerSubmit = useLatestCallback(
@@ -786,57 +740,28 @@ const LoadedChatTabPanel = ({
     },
   );
 
-  // Bailed out of the React Compiler (scripts/react-compiler-bailouts.json),
-  // so the provider values are memoized by hand: a new object per render
-  // would re-render every consumer whenever this component renders.
-  const chatMatters = useMemo(
-    () => ({ createDocumentMattersView }),
-    [createDocumentMattersView],
-  );
-  const chatApproval = useMemo(
-    () => ({
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
-      handleAllowInConversation,
-      handleAlwaysAllow,
-      handleApprove,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-    }),
-    [
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
-      handleAllowInConversation,
-      handleAlwaysAllow,
-      handleApprove,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-    ],
-  );
+  const chatMatters = { createDocumentMattersView };
+  const chatApproval = {
+    activeOrganizationId,
+    threadRef,
+    approvalIdsAwaitedAtOpen,
+    questionAnswers,
+    browserGate,
+    alwaysApprovedTools,
+    conversationApprovedTools,
+    confirmStoredApprovalGrant,
+    handleAllowInConversation,
+    handleAlwaysAllow,
+    handleApprove,
+    handleDeny,
+    handleApproveForRun,
+    handleRequestSecret,
+    continueRequestSecret,
+    handleConnectConnector,
+    continueConnectConnector,
+    resolveSecretTarget,
+    secretAvailabilityKey,
+  };
   return (
     <ChatMattersContext value={chatMatters}>
       <AIUnavailableDialogTrigger />

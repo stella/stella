@@ -16,6 +16,7 @@ import {
   desktopRunnerServerMessageSchema,
   parseDesktopRunnerFrame,
 } from "@stll/api-contract/desktop-runner";
+import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -92,7 +93,6 @@ import {
   recordAIExecution,
   UNRECORDED_RAN_ON,
 } from "@/api/lib/ai-execution/execution-records";
-import { OWNED_COMPLETION_KINDS } from "@/api/lib/ai-execution/owned-kinds";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";

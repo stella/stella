@@ -20,8 +20,11 @@ import {
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import { showReadChatMessages } from "@/features/chat/chat-runtime-registry";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { getDesktopLaunch } from "@/features/chat/desktop-launch";
+import { answerAskUserAgain } from "@/features/chat/hooks/edit-user-message";
+import { nextChatThreadTick } from "@/features/chat/queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import * as desktopBridge from "@/lib/desktop-bridge";
 import { toSafeId } from "@/lib/safe-id";
@@ -380,6 +383,83 @@ describe("the composer's Stop", () => {
     await tick();
     expect(server.chats.at(0)?.aborted()).toBe(true);
     expect(await sent).toEqual(Result.ok(undefined));
+  });
+
+  test("Stop before the headers of a question answered again cancels the new turn, not the last one", async () => {
+    const server = installServer([TURN_A, TURN_B]);
+    const page = openPage();
+    const sent = send(page, "018f0000-0000-7000-8000-000000000009");
+    await tick();
+    server.chats.at(0)?.end();
+    expect(await sent).toEqual(Result.ok(undefined));
+    const input = {
+      analysis: "The draft depends on the side.",
+      questions: [{ question: "Which side?", reason: "It decides the draft." }],
+    };
+    const callId = "call-ask";
+    const output = { answers: [{ answer: "Buyer", question: "Which side?" }] };
+    showReadChatMessages(
+      page.runtime,
+      [
+        {
+          id: "018f0000-0000-7000-8000-000000000009",
+          parts: [{ content: "Draft the NDA", type: "text" }],
+          role: "user",
+        },
+        {
+          id: "018f0000-0000-7000-8000-0000000000d1",
+          parts: [
+            {
+              arguments: JSON.stringify(input),
+              id: callId,
+              input,
+              name: "ask-user",
+              output,
+              state: "complete",
+              type: "tool-call",
+            },
+            {
+              content: JSON.stringify(output),
+              state: "complete",
+              toolCallId: callId,
+              type: "tool-result",
+            },
+          ],
+          role: "assistant",
+        },
+      ],
+      nextChatThreadTick(),
+    );
+    const serverFetch = globalThis.fetch;
+    const headers = Promise.withResolvers<undefined>();
+    globalThis.fetch = Object.assign(
+      async (request: RequestInfo | URL, init?: RequestInit) => {
+        const response = await serverFetch(request, init);
+        const url = new URL(request instanceof Request ? request.url : request);
+        if (url.pathname.endsWith("/chat")) {
+          await headers.promise;
+        }
+        return response;
+      },
+      { preconnect: () => undefined },
+    );
+
+    const answered = answerAskUserAgain({
+      chat: page.runtime,
+      output: { answers: [{ answer: "Seller", question: "Which side?" }] },
+      sendMode: undefined,
+      toolCallId: callId,
+    });
+    await waitForChats(server, 2);
+    page.runtime.stop();
+    await tick();
+    expect(server.cancels).toHaveLength(0);
+
+    headers.resolve(undefined);
+    await server.cancelsReceived(1);
+    expect(server.cancels.map(({ turnId }) => turnId)).toEqual([TURN_B]);
+    server.cancels.at(0)?.answer.resolve(settled(TURN_B, "cancelled"));
+    expect(await answered).toEqual({ delivery: "sent", error: undefined });
   });
 
   test("keeps Stop available when the server refuses it", async () => {

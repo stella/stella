@@ -415,7 +415,10 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
                 }
                 value={selectedPropertyId}
               >
-                <SelectTrigger className="w-44">
+                <SelectTrigger
+                  aria-label={t("common.columns")}
+                  className="w-44"
+                >
                   <SelectValue>
                     {(value) =>
                       propertiesData.find((property) => property.id === value)
@@ -774,7 +777,10 @@ const ListCreateItemForm = ({
           }
           value={selectedSectionId}
         >
-          <SelectTrigger className="w-48">
+          <SelectTrigger
+            aria-label={t("workspaces.views.group")}
+            className="w-48"
+          >
             <SelectValue>
               {(value) =>
                 sections.find((section) => section.id === value)?.name ??

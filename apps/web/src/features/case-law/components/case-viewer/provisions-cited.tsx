@@ -45,13 +45,13 @@ import {
   publisherInconsistentCitedWorks,
   statuteByCitedWork,
   statutesResolveOptions,
-  statuteVersionsOptions,
 } from "@/features/case-law/queries/provisions";
 import type {
   CitedWorkAtDate,
   ResolvedCitedStatute,
 } from "@/features/case-law/queries/provisions";
 import { useProvisionPartRenderer } from "@/features/case-law/use-provision-part-renderer";
+import { statuteVersionsOptions } from "@/features/statutes/queries/statutes";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { optionalArray } from "@/lib/arrays";
 import { decisionDateToIso } from "@/lib/decision-date";

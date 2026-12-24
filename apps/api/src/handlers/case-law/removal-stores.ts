@@ -250,6 +250,11 @@ export const CASE_LAW_REMOVAL_STORES = {
     owner: "corpus tombstone writer",
   },
   case_law_raw_sweeps: { type: "tombstone", owner: "raw sweep owner" },
+  case_law_dropped_copies: {
+    type: "tombstone",
+    owner: "eraseCaseLawCopiesTx",
+  },
+  case_law_saved_states: { type: "tombstone", owner: "eraseCaseLawCopiesTx" },
   corpus_objects: { type: "tombstone", owner: "eraseCorpusObjects" },
   raw_objects: { type: "removed-by-owner", owner: "sweepCaseLawRawDecision" },
   corpus_index_projection_states: {

@@ -10,6 +10,10 @@ export const TABLE_RETENTION = {
     ttlColumn: "claimed_at",
     sweeper: "requests.sweepReceipts",
   },
+  contact_extraction_uploads: {
+    ttlColumn: "expires_at",
+    sweeper: "contacts.sweepExtractionUploads",
+  },
   desktop_time_entry_batches: {
     boundedBy:
       "One receipt per authenticated account, organization and idempotency key; cascade-deleted with its account or organization.",

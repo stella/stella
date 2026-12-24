@@ -80,6 +80,8 @@ jobs:
       - name: Start docker stack and API server
         id: e2e-stack
         uses: ./.github/actions/setup-e2e-stack
+        with:
+          journey-services: mail
 
       - name: Login to GitHub Container Registry for browser images
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
@@ -309,7 +311,8 @@ jobs:
             --second-run "$SECOND_RUN_FILE" \
             --local-runs "$LOCAL_RUNS_FILE" \
             --commit "$GITHUB_SHA" \
-            --ref "$GITHUB_REF"
+            --ref "$GITHUB_REF" \
+            --today "$(date -u +%F)"
 
       - name: Upload the merged report
         if: ${{ !cancelled() && steps.verdict.outcome == 'failure' }}

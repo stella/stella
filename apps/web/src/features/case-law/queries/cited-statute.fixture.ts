@@ -4,8 +4,8 @@ import type {
   CitedWorkAtDate,
   ResolvedCitedStatute,
   ResolvedCitedWork,
-  statuteVersionsOptions,
 } from "@/features/case-law/queries/provisions";
+import type { statuteVersionsOptions } from "@/features/statutes/queries/statutes";
 
 type CitedStatuteFixture = Omit<
   ResolvedCitedStatute,

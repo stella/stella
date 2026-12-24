@@ -172,14 +172,15 @@ const isInitializer = <T>(initial: T | (() => T)): initial is () => T =>
  * It replaces an effect that resets state when a prop changes. The reset
  * happens during the render that sees the new key, before anything
  * commits, so no stale value is ever shown and no extra commit happens.
- * For a record backed by a replaceable resource, pass [key, stableRef].
- * The pair is compared by parts. Never allocate a fresh resource per render.
+ * For a record backed by a replaceable resource, pass [key, resource], where
+ * the resource is any object: a stable ref, the bytes of a file. The pair is
+ * compared by parts. Never allocate a fresh resource per render.
  * The setter stays stable until the key changes. A retained setter cannot
  * write into another visit, even after the original key returns. Include
  * the setter in dependencies of subscriptions that write to this state.
  */
 export const useKeyedState = <T>(
-  scope: StateKey | readonly [StateKey, RefObject<unknown>],
+  scope: StateKey | readonly [StateKey, object],
   initial: T | (() => T),
 ): readonly [T, Dispatch<SetStateAction<T>>] => {
   const [key, resource] =
@@ -188,7 +189,7 @@ export const useKeyedState = <T>(
       : ([scope, undefined] as const);
   type Slot = {
     key: StateKey;
-    resource: RefObject<unknown> | undefined;
+    resource: object | undefined;
     value: T;
     setValue: Dispatch<SetStateAction<T>>;
   };

@@ -21,11 +21,10 @@ const { cleanup, renderHook, waitFor } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const {
-  decisionProvisionsForLinkingOptions,
-  statutesResolveOptions,
-  statuteVersionsOptions,
-} = await import("@/features/case-law/queries/provisions");
+const { decisionProvisionsForLinkingOptions, statutesResolveOptions } =
+  await import("@/features/case-law/queries/provisions");
+const { statuteVersionsOptions } =
+  await import("@/features/statutes/queries/statutes");
 const { useDecisionProvisionAnchors } =
   await import("./use-decision-provision-anchors");
 const { AnalyticsProvider } =

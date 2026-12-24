@@ -919,6 +919,7 @@ const PropertyComposerBody = ({
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-5 pb-4">
         <Input
+          aria-label={t("workspaces.properties.newColumnName")}
           autoComplete="off"
           autoFocus
           className="text-foreground placeholder:text-foreground-placeholder w-full text-base font-semibold tracking-tight"
@@ -1231,7 +1232,11 @@ const DocumentTypeScopeRow = ({
         }
         value={value ?? SCOPE_ALL_VALUE}
       >
-        <SelectTrigger className="h-7 min-h-0 w-auto min-w-40" size="sm">
+        <SelectTrigger
+          aria-label={classifierName}
+          className="h-7 min-h-0 w-auto min-w-40"
+          size="sm"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>

@@ -55,7 +55,7 @@ import {
   safeDbFromScoped,
 } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
-import { LIST_ITEM_TYPES } from "@/api/db/schema";
+import { entityLinks, LIST_ITEM_TYPES } from "@/api/db/schema";
 import { createContactHandler } from "@/api/handlers/contacts/create";
 import { deleteContactHandler } from "@/api/handlers/contacts/delete";
 import { listContactsPage } from "@/api/handlers/contacts/list-query";
@@ -117,6 +117,7 @@ import {
   SAVE_TASK_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import {
   emailColumnMatches,
   normalizeEmail,
@@ -1616,65 +1617,80 @@ const readTaskDetail = async ({
   // Serialize on one scopedDb client: a single pooled connection cannot
   // multiplex concurrent queries, so these run sequentially rather than under
   // Promise.all on the shared tx.
-  const { assigneeRows, linksAsSource, linksAsTarget, taskRow } =
-    await context.scopedDb(async (tx) => {
-      const task = await tx.query.entities.findFirst({
-        where: { id: { eq: taskId }, workspaceId: { eq: workspaceId } },
-        columns: {
-          id: true,
-          name: true,
-          status: true,
-          priority: true,
-          listItemType: true,
-          dueDate: true,
-          startAt: true,
-          endAt: true,
-          location: true,
-          agendaKind: true,
-        },
-      });
-
-      const assignees = await tx.query.taskAssignees.findMany({
-        where: {
-          entityId: { eq: taskId },
-          workspaceId: { eq: workspaceId },
-        },
-        columns: { role: true },
-        with: { user: { columns: { id: true, name: true } } },
-        limit: LIMITS.workspaceMembersCount,
-      });
-      const outgoing = await tx.query.entityLinks.findMany({
-        where: {
-          workspaceId: { eq: workspaceId },
-          sourceEntityId: { eq: taskId },
-        },
-        columns: linkColumns,
-        with: linkWith,
-        limit: LIMITS.taskEntityLinksPerDirectionMax,
-      });
-
-      const incoming = await tx.query.entityLinks.findMany({
-        where: {
-          workspaceId: { eq: workspaceId },
-          targetEntityId: { eq: taskId },
-        },
-        columns: linkColumns,
-        with: linkWith,
-        limit: LIMITS.taskEntityLinksPerDirectionMax,
-      });
-      return {
-        assigneeRows: assignees,
-        linksAsSource: outgoing,
-        linksAsTarget: incoming,
-        taskRow: task,
-      };
+  return await context.scopedDb(async (tx) => {
+    const task = await tx.query.entities.findFirst({
+      where: { id: { eq: taskId }, workspaceId: { eq: workspaceId } },
+      columns: {
+        id: true,
+        name: true,
+        status: true,
+        priority: true,
+        listItemType: true,
+        dueDate: true,
+        startAt: true,
+        endAt: true,
+        location: true,
+        agendaKind: true,
+      },
     });
 
-  return {
-    taskRow,
-    assigneeRows,
-    linkRows: [...linksAsSource, ...linksAsTarget],
-  };
+    const assignees = await tx.query.taskAssignees.findMany({
+      where: {
+        entityId: { eq: taskId },
+        workspaceId: { eq: workspaceId },
+      },
+      columns: { role: true },
+      with: { user: { columns: { id: true, name: true } } },
+      limit: LIMITS.workspaceMembersCount,
+    });
+    const linksWhere = async (
+      end:
+        | { sourceEntityId: { eq: SafeId<"entity"> } }
+        | { targetEntityId: { eq: SafeId<"entity"> } },
+    ) =>
+      await readCapped(
+        (limit) =>
+          tx.query.entityLinks.findMany({
+            where: { workspaceId: { eq: workspaceId }, ...end },
+            columns: linkColumns,
+            with: linkWith,
+            orderBy: { id: "asc" },
+            limit,
+          }),
+        LIMITS.taskEntityLinksPerDirectionMax,
+      );
+    const outgoing = await linksWhere({ sourceEntityId: { eq: taskId } });
+    const incoming = await linksWhere({ targetEntityId: { eq: taskId } });
+    const linkReads = [outgoing, incoming];
+    const linkRows = linkReads.flatMap((read) =>
+      read.type === "complete" ? read.rows : read.shown,
+    );
+    const partialReads = linkReads.filter(({ type }) => type === "partial");
+    return {
+      assigneeRows: assignees,
+      linkRows,
+      linksTotal:
+        partialReads.length === 0
+          ? linkRows.length
+          : // The count is a later statement: links removed in between must
+            // not bring it below the links returned here and the one each
+            // partial read saw beyond its own.
+            Math.max(
+              await tx.$count(
+                entityLinks,
+                and(
+                  eq(entityLinks.workspaceId, workspaceId),
+                  or(
+                    eq(entityLinks.sourceEntityId, taskId),
+                    eq(entityLinks.targetEntityId, taskId),
+                  ),
+                ),
+              ),
+              linkRows.length + partialReads.length,
+            ),
+      taskRow: task,
+    };
+  });
 };
 
 const handleListTasksTool: TypedMcpToolHandler<
@@ -1815,7 +1831,7 @@ const readFullTask = async ({
       refusal: errorResult("The task does not belong to matter_id"),
     };
   }
-  const { taskRow, assigneeRows, linkRows } = await readTaskDetail({
+  const { taskRow, assigneeRows, linkRows, linksTotal } = await readTaskDetail({
     context,
     taskId,
     workspaceId: owner.workspaceId,
@@ -1859,6 +1875,7 @@ const readFullTask = async ({
       agendaKind: taskRow.agendaKind,
       assignees,
       links,
+      linksTotal,
     },
   };
 };
@@ -3015,11 +3032,9 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List tasks. Pass matter_id to list one matter's tasks, or omit it to " +
-      "list tasks across every matter you can read; filter by status, due " +
-      "date, or assignee. Soonest due first, undated last. " +
-      'detail "full" adds the task\'s ' +
-      "fields, assignees, and linked entities.",
+      "List tasks. Omit matter_id to cover every matter you can read; filter " +
+      "by status, due date, or assignee. Soonest due first, undated last. " +
+      'detail "full" adds the task\'s fields, assignees, and linked entities.',
     inputSchema: listTasksArgsSchema,
     inputAbsence: {
       matter_id: AGENT_INPUT_ABSENCE.noFilter,

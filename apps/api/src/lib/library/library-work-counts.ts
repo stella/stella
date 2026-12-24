@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, count, eq, sql } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 
 import {
   libraryCollections,
@@ -8,8 +8,6 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readLeading } from "@/api/lib/db/read-bounded";
-import { LIMITS } from "@/api/lib/limits";
 
 import {
   isLibraryWorkUnfiled,
@@ -44,42 +42,32 @@ export const countLibraryWorks = async (
     .where(eq(libraryWorks.organizationId, organizationId));
 
   // A book in several collections of one branch counts once for the branch.
-  // The collections the list shows: it reports when the organization has more.
-  const collections = await readLeading(
-    tx
-      .select({
-        collectionId: sql<SafeId<"libraryCollection">>`branch.root`,
-        works:
-          sql<number>`count(DISTINCT ${libraryCollectionWorks.workId})`.mapWith(
-            Number,
-          ),
-      })
-      .from(
-        sql`(
-          WITH RECURSIVE tree AS (
-            (
-              SELECT id AS root, id FROM ${libraryCollections}
-              WHERE organization_id = ${organizationId}
-              ORDER BY name, id LIMIT ${sql.raw(String(LIMITS.libraryCollectionsPerOrganization))}
-            )
-            UNION
-            SELECT tree.root, child.id FROM ${libraryCollections} child
-            JOIN tree ON child.parent_id = tree.id
-            WHERE child.organization_id = ${organizationId}
-          )
-          SELECT root, id FROM tree
-        ) branch`,
-      )
-      .innerJoin(
-        libraryCollectionWorks,
-        and(
-          eq(libraryCollectionWorks.organizationId, organizationId),
-          eq(libraryCollectionWorks.collectionId, sql`branch.id`),
-        ),
-      )
-      .groupBy(sql`branch.root`),
-    LIMITS.libraryCollectionsPerOrganization,
-  );
+  // One row holds every collection's count, so none is left out and read as 0.
+  const [{ collections } = panic("An aggregate returns one row")] = await tx
+    .select({
+      collections: sql<
+        { collectionId: SafeId<"libraryCollection">; works: number }[]
+      >`coalesce(jsonb_agg(jsonb_build_object('collectionId', counted.root, 'works', counted.works)), '[]'::jsonb)`,
+    })
+    .from(
+      sql`(
+        WITH RECURSIVE tree AS (
+          SELECT id AS root, id FROM ${libraryCollections}
+          WHERE organization_id = ${organizationId}
+          UNION
+          SELECT tree.root, child.id FROM ${libraryCollections} child
+          JOIN tree ON child.parent_id = tree.id
+          WHERE child.organization_id = ${organizationId}
+        )
+        SELECT tree.root, count(DISTINCT filed.work_id) AS works
+        FROM tree
+        JOIN ${libraryCollectionWorks} filed
+          ON filed.organization_id = ${organizationId}
+          AND filed.collection_id = tree.id
+        GROUP BY tree.root
+      ) counted`,
+    )
+    .limit(1);
 
   return {
     ...totals,

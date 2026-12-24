@@ -22,6 +22,7 @@ const mount = (action?: React.ReactNode) => {
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <InlineEdit
         action={action}
+        inputAriaLabel={messages.common.name}
         onCancel={() => {
           outcomes.push("cancel");
         }}
@@ -34,7 +35,7 @@ const mount = (action?: React.ReactNode) => {
       />
     </IntlProvider>,
   );
-  const field = screen.getByRole("textbox", { name: messages.common.rename });
+  const field = screen.getByRole("textbox", { name: messages.common.name });
   return { field, outcomes };
 };
 

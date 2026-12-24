@@ -142,6 +142,7 @@ export const InspectorTabHeader = ({
           />
           {rename?.active ? (
             <InlineEdit
+              inputAriaLabel={tCommon("name")}
               className="text-xs font-medium"
               action={rename.action}
               maxLength={rename.maxLength}

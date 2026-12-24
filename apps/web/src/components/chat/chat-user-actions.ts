@@ -1,9 +1,13 @@
 import {
+  CHAT_ANSWER_AGAIN_ERROR_CODE,
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_MESSAGE_EDIT_ERROR_CODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
 } from "@stll/api-contract";
-import type { ChatMessageEditErrorCode } from "@stll/api-contract";
+import type {
+  ChatAnswerAgainErrorCode,
+  ChatMessageEditErrorCode,
+} from "@stll/api-contract";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
@@ -260,10 +264,40 @@ export const chatMessageEditRefusalCode = (
 export const isChatMessageEditRefusal = (error: Error | undefined): boolean =>
   chatMessageEditRefusalCode(error) !== null;
 
-/** A final refusal stays final when replayed, and replaying a refused edit
- *  would answer the history it left in place. */
+/** What the user is told when the server refused to answer a question again. */
+const ANSWER_AGAIN_REFUSAL_KEYS = {
+  [CHAT_ANSWER_AGAIN_ERROR_CODE.answerInvalid]: "chat.askUser.rerunRefused",
+  [CHAT_ANSWER_AGAIN_ERROR_CODE.historyChanged]:
+    "chat.askUser.rerunRefusedHistoryChanged",
+  [CHAT_ANSWER_AGAIN_ERROR_CODE.messageIdTaken]: "chat.askUser.rerunRefused",
+  [CHAT_ANSWER_AGAIN_ERROR_CODE.notAnswered]: "chat.askUser.rerunRefused",
+  [CHAT_ANSWER_AGAIN_ERROR_CODE.targetMissing]:
+    "chat.askUser.rerunRefusedTargetMissing",
+  [CHAT_ANSWER_AGAIN_ERROR_CODE.turnRunning]:
+    "chat.askUser.rerunRefusedTurnRunning",
+} as const satisfies Record<ChatAnswerAgainErrorCode, TranslationKey>;
+
+const isAnswerAgainErrorCode = (
+  code: string | undefined,
+): code is ChatAnswerAgainErrorCode =>
+  code !== undefined && Object.hasOwn(ANSWER_AGAIN_REFUSAL_KEYS, code);
+
+/** The message for a refusal to answer a question again, if `error` is one. */
+export const answerAgainRefusalKey = (
+  error: Error | undefined,
+): (typeof ANSWER_AGAIN_REFUSAL_KEYS)[ChatAnswerAgainErrorCode] | undefined => {
+  const code = chatRefusal(error)?.code;
+  return isAnswerAgainErrorCode(code)
+    ? ANSWER_AGAIN_REFUSAL_KEYS[code]
+    : undefined;
+};
+
+/** A final refusal stays final when replayed, and replaying a refused edit or
+ *  new answer would answer the history it left in place. */
 export const canRetryChatRequest = (error: Error | undefined): boolean =>
-  finalChatRefusalKey(error) === undefined && !isChatMessageEditRefusal(error);
+  finalChatRefusalKey(error) === undefined &&
+  !isChatMessageEditRefusal(error) &&
+  answerAgainRefusalKey(error) === undefined;
 
 /**
  * Retry regenerates the latest answer, once no turn runs. A turn waiting on an

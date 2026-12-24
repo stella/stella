@@ -1237,6 +1237,9 @@ const CreateContactDialog = ({
                             <Field name={field.name}>
                               <div className="flex gap-2">
                                 <Input
+                                  aria-label={t(
+                                    "contacts.fields.registrationNumber",
+                                  )}
                                   dir="ltr"
                                   inputMode="numeric"
                                   onBlur={field.handleBlur}
