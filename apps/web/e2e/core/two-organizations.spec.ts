@@ -76,7 +76,8 @@ const typeWhileAnotherTabSwitches = async ({
   const text = page.getByRole("region", {
     name: messages.markdownEditor.rawLabel,
   });
-  await text.locator('[contenteditable="true"]').click(ready);
+  // Typing reaches its EditContext; the field itself is not contenteditable.
+  await text.locator(".md-editor").click(ready);
   await page.keyboard.type(TYPED);
   await expect(text).toContainText(TYPED);
 
