@@ -196,9 +196,6 @@ export const backfillDocumentCitations = async (
       });
       const pageEnd = page.items.at(-1)?.entityId;
       for (const { entityId } of dryRun ? [] : page.items) {
-        // A page stopped here is taken up again from its beginning, where the
-        // documents it finished no longer wait.
-        stop.signal.throwIfAborted();
         // Each entity rebuild owns its locks and decrypted text. One that fails
         // leaves its document waiting and does not hold up the others.
         const refreshed = await Result.tryPromise(
