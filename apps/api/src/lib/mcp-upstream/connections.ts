@@ -759,6 +759,7 @@ export const createMcpClientForConnection = async ({
   permit,
   organizationId,
   dependencies = DEFAULT_CONNECTION_DEPENDENCIES,
+  onRequest,
   outboundFetch = DEFAULT_OUTBOUND_FETCH_DEPENDENCIES,
   row,
   safeDb,
@@ -768,6 +769,7 @@ export const createMcpClientForConnection = async ({
   organizationId: SafeId<"organization">;
   outboundFetch?: OutboundFetchDependencies;
   dependencies?: ConnectionDependencies;
+  onRequest?: (() => void) | undefined;
   row: LoadedMcpConnection;
   safeDb: SafeDb;
   userId: SafeId<"user">;
@@ -823,6 +825,7 @@ export const createMcpClientForConnection = async ({
         safeFetch: outboundFetch.safeOutboundFetchStream,
         permit,
       }),
+      onRequest,
     }),
   };
 };

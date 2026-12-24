@@ -85,7 +85,10 @@ const endSession = async (
 };
 
 /** Notes the session the server opens on the requests that pass through. */
-const trackSession = (endpoint: ConnectorEndpoint) => {
+const trackSession = (
+  endpoint: ConnectorEndpoint,
+  onRequest: (() => void) | undefined,
+) => {
   let session: ConnectorSession | null = null;
 
   const trackedFetch: typeof fetch = Object.assign(
@@ -100,6 +103,7 @@ const trackSession = (endpoint: ConnectorEndpoint) => {
       if (session !== null && isInSession) {
         session.protocolVersion = sent.get(PROTOCOL_VERSION_HEADER);
       }
+      onRequest?.();
       const response = await endpoint.fetch(input, init);
       // As the library's transport does: a session opens with an accepted
       // handshake, the request that carries no session id itself.
@@ -131,13 +135,16 @@ const trackSession = (endpoint: ConnectorEndpoint) => {
 type OpenConnectorClientOptions = {
   createClient: typeof createMCPClient;
   endpoint: ConnectorEndpoint;
+  /** Called for each request of the client, not for the end of its session. */
+  onRequest?: (() => void) | undefined;
 };
 
 export const openConnectorClient = async ({
   createClient,
   endpoint,
+  onRequest,
 }: OpenConnectorClientOptions): Promise<MCPClient> => {
-  const session = trackSession(endpoint);
+  const session = trackSession(endpoint, onRequest);
   let connected = false;
   try {
     const client = await createClient({
