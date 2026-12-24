@@ -3676,7 +3676,6 @@ export const createAuth = (
         );
         // The endpoint goes by the session just read from storage, whose
         // organization can be newer than the browser's snapshot.
-        valueOrThrow(await requirePageMember(ctx));
         if (authoritative) {
           return authoritative;
         }
