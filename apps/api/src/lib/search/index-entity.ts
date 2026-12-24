@@ -33,7 +33,6 @@ import {
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
-import { DOCUMENT_CITATION_GRAMMAR_VERSION } from "@/api/lib/document-citations/extract";
 import {
   type PreparedDocumentCitationRow,
   prepareDocumentCitations,
@@ -472,7 +471,6 @@ const citationsBasis = (
 ): string =>
   [
     extractedAtToken,
-    `grammar ${DOCUMENT_CITATION_GRAMMAR_VERSION}`,
     ...[...new Set(jurisdictions)].toSorted(compareCodeUnit),
   ].join(BASIS_SEPARATOR);
 
