@@ -207,7 +207,7 @@ afterAll(async () => {
 
 const hydrate = async (message: ChatMessage) =>
   await hydrateMessages({
-    copiesFilesToComputer: false,
+    filesPlace: { type: "in_messages" },
     messages: [message],
     safeDb,
     sendMode: CHAT_SEND_MODE.rawOverride,
@@ -255,8 +255,12 @@ describe("chat attachment hydration provenance", () => {
 
   test("a turn on the computer names the file's place beside its text", async () => {
     const message = attachmentMessage(ownFileId, "renamed-by-client.txt");
+    const attachments = await localRunAttachmentsOf({
+      messages: [message, message],
+      safeDb,
+    });
     const hydrated = await hydrateMessages({
-      copiesFilesToComputer: true,
+      filesPlace: { type: "in_run_folder", copied: attachments.unwrap() },
       messages: [message],
       safeDb,
       sendMode: CHAT_SEND_MODE.rawOverride,
@@ -268,10 +272,6 @@ describe("chat attachment hydration provenance", () => {
     expect(text).toContain(`attachments/${ownFileId}/`);
     expect(text).toContain("Attachment body");
 
-    const attachments = await localRunAttachmentsOf({
-      messages: [message, message],
-      safeDb,
-    });
     expect(attachments.unwrap()).toEqual([
       {
         path: `attachments/${ownFileId}/${STORED_NAME}`,
@@ -293,6 +293,58 @@ describe("chat attachment hydration provenance", () => {
       safeDb,
     });
     expect(attachments.unwrap()).toEqual([]);
+  });
+
+  test("beyond what a run takes the newest files are copied, and the text names the others as not copied", async () => {
+    const attached = (fileIds: readonly SafeId<"userFile">[]): ChatMessage =>
+      asTestRaw<ChatMessage>({
+        id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+        role: "user",
+        parts: fileIds.map((fileId) =>
+          createChatAttachmentPart({
+            filename: "renamed-by-client",
+            mimeType: PLAIN_TEXT_MIME_TYPE,
+            url: toUserFileUrl(fileId),
+          }),
+        ),
+      });
+    // Oldest first: one message, then a later one with two files.
+    const messages = [
+      attached([coworkerFileId]),
+      attached([ownFileId, ownXlsxFileId]),
+    ];
+    for (const [maxFiles, copied] of [
+      [0, []],
+      [1, [ownXlsxFileId]],
+      [2, [ownFileId, ownXlsxFileId]],
+      [3, [ownFileId, ownXlsxFileId, coworkerFileId]],
+    ] as const) {
+      const attachments = (
+        await localRunAttachmentsOf({ maxFiles, messages, safeDb })
+      ).unwrap();
+      expect(attachments.map(({ fileId }) => fileId)).toEqual([...copied]);
+      const text = textOf(
+        await hydrateMessages({
+          filesPlace: { type: "in_run_folder", copied: attachments },
+          messages,
+          safeDb,
+          sendMode: CHAT_SEND_MODE.rawOverride,
+          sentMessageId: undefined,
+          userId: ids.userA1,
+          zipNameCodePage: "ibm437",
+        }),
+      );
+      expect(text.split("was not copied for this turn")).toHaveLength(
+        4 - maxFiles,
+      );
+      for (const { path } of attachments) {
+        expect(text).toContain(`is in your folder at ${path}.`);
+      }
+      // As JSON text: the name's closing quotation mark, then the claim.
+      expect(text.split(String.raw`\" is in your folder at `)).toHaveLength(
+        maxFiles + 1,
+      );
+    }
   });
 
   test("a turn on the computer copies no file of a thread the member does not read", async () => {
@@ -349,18 +401,24 @@ describe("chat attachment hydration provenance", () => {
     /** No such row: the answer's file may be gone without breaking the turn. */
     const goneFileId = toSafeId<"userFile">(Bun.randomUUIDv7());
 
-    test.each([
-      { copiesFilesToComputer: false, sendMode: CHAT_SEND_MODE.rawOverride },
-      { copiesFilesToComputer: true, sendMode: CHAT_SEND_MODE.rawOverride },
-      { copiesFilesToComputer: false, sendMode: CHAT_SEND_MODE.anonymized },
-      { copiesFilesToComputer: true, sendMode: CHAT_SEND_MODE.anonymized },
-    ])(
-      "is not fetched, not refused and stays on the message: $copiesFilesToComputer, $sendMode",
-      async ({ copiesFilesToComputer, sendMode }) => {
+    test.each(
+      (
+        [
+          { type: "in_messages" },
+          { type: "in_run_folder", copied: [] },
+        ] as const
+      ).flatMap((filesPlace) =>
+        [CHAT_SEND_MODE.rawOverride, CHAT_SEND_MODE.anonymized].map(
+          (sendMode) => ({ filesPlace, place: filesPlace.type, sendMode }),
+        ),
+      ),
+    )(
+      "is not fetched, not refused and stays on the message: $place, $sendMode",
+      async ({ filesPlace, sendMode }) => {
         const readsBefore = objectReadCount();
         const message = answerWith(ownFileId);
         const hydrated = await hydrateMessages({
-          copiesFilesToComputer,
+          filesPlace,
           messages: [answerWith(goneFileId), message],
           safeDb,
           sendMode,

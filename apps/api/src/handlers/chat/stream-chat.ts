@@ -6737,12 +6737,17 @@ const toChatParts = (
   return budgeted.parts;
 };
 
-type HydrateMessagesProps = {
+/** Where the model that answers reads the files attached to the messages. */
+export type AttachedFilesPlace =
+  | { type: "in_messages" }
   /**
-   * The turn runs on the member's computer, whose agent gets each file in its
-   * folder. Never with anonymized text, which a raw copy would defeat.
+   * In the folder of a run on the member's computer, which gets these copies.
+   * Never with anonymized text, which a raw copy would defeat.
    */
-  copiesFilesToComputer: boolean;
+  | { type: "in_run_folder"; copied: readonly LocalRunAttachment[] };
+
+type HydrateMessagesProps = {
+  filesPlace: AttachedFilesPlace;
   messages: ChatMessage[];
   safeDb: SafeDb;
   sendMode: ChatSendMode;
@@ -6759,10 +6764,7 @@ type HydrateMessagesProps = {
 const localRunFilePath = (file: Pick<StoredUserFile, "fileName" | "id">) =>
   desktopRunnerAttachmentPath(file.id, sanitizeFilename(file.fileName));
 
-/**
- * The attached files of the turn's messages, newest first. Beyond the cap,
- * older files were copied on the turn that attached them.
- */
+/** What a completion run's model takes as input beside text. */
 const COMPLETION_ATTACHMENT_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -6771,6 +6773,11 @@ const COMPLETION_ATTACHMENT_MIME_TYPES = new Set([
   "application/pdf",
 ]);
 
+/**
+ * The attached files of the turn's messages that a run takes, by message from
+ * the newest. Beyond the cap the newest files win, the last attached ones of a
+ * message among them; an older one was copied on the turn that attached it.
+ */
 export const localRunAttachmentsOf = async ({
   messages,
   safeDb,
@@ -6785,6 +6792,7 @@ export const localRunAttachmentsOf = async ({
     const files = yield* Result.await(readUserFilesByIds({ messages, safeDb }));
     const attachments = new Map<string, LocalRunAttachment>();
     for (const message of messages.toReversed()) {
+      const attached = new Map<string, LocalRunAttachment>();
       for (const part of message.parts) {
         const fileId =
           isChatAttachmentPart(part) && !isAnswerFilePart(message.role, part)
@@ -6793,19 +6801,21 @@ export const localRunAttachmentsOf = async ({
         const file = fileId === null ? undefined : files.get(fileId);
         if (
           file !== undefined &&
+          !attachments.has(file.id) &&
           (!binaryOnly ||
-            COMPLETION_ATTACHMENT_MIME_TYPES.has(
-              file.mimeType.toLowerCase(),
-            )) &&
-          attachments.size < maxFiles
+            COMPLETION_ATTACHMENT_MIME_TYPES.has(file.mimeType.toLowerCase()))
         ) {
-          attachments.set(file.id, {
+          attached.set(file.id, {
             path: localRunFilePath(file),
             fileId: file.id,
             fileName: sanitizeFilename(file.fileName),
             s3Key: file.s3Key,
           });
         }
+      }
+      const over = attachments.size + attached.size - maxFiles;
+      for (const [id, attachment] of [...attached].slice(Math.max(0, over))) {
+        attachments.set(id, attachment);
       }
     }
     return Result.ok([...attachments.values()]);
@@ -6857,8 +6867,26 @@ const persistAttachmentTextCacheWrites = async ({
   });
 };
 
+/**
+ * What a run on the computer is told of an attached file, from the list of
+ * the copies it gets.
+ */
+const attachedFileLine = (
+  file: StoredUserFile,
+  copied: readonly LocalRunAttachment[],
+): string => {
+  const name = quotedPromptName({
+    maxLength: MAX_FILENAME_LENGTH,
+    text: file.fileName,
+  });
+  const copy = copied.find(({ fileId }) => fileId === file.id);
+  return copy === undefined
+    ? `Attached file ${name} was not copied for this turn, which takes only the newest files. If an earlier turn copied it, it is in your folder at ${localRunFilePath(file)}; otherwise you do not have the file itself: say so when it matters, and ask the user to attach it again.`
+    : `Attached file ${name} is in your folder at ${copy.path}.`;
+};
+
 export const hydrateMessages = async ({
-  copiesFilesToComputer,
+  filesPlace,
   messages,
   safeDb,
   sendMode,
@@ -6896,11 +6924,9 @@ export const hydrateMessages = async ({
           panic("Persisted chat file reference missing user_files row");
         }
 
-        if (copiesFilesToComputer) {
+        if (filesPlace.type === "in_run_folder") {
           parts.push(
-            createChatTextPart(
-              `Attached file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: userFile.fileName })} is in your folder at ${localRunFilePath(userFile)}.`,
-            ),
+            createChatTextPart(attachedFileLine(userFile, filesPlace.copied)),
           );
           // An image or PDF stays out of the run's stored messages: the agent
           // reads the copy. Text it could not extract without tools stays too.

@@ -4602,47 +4602,35 @@ type PrepareChatContextResult = Result<
 >;
 
 /**
- * The files this turn copies to the member's computer, each recorded as their
+ * Records the files this turn copies to the member's computer, each as their
  * download. The run's links are signed later, when its command is sent.
  */
-const auditedLocalRunAttachments = async ({
-  binaryOnly = false,
-  maxFiles,
-  messages,
+const recordLocalRunAttachments = async ({
+  attachments,
   recordAuditEvent,
   safeDb,
   workspaceId,
 }: {
-  binaryOnly?: boolean | undefined;
-  maxFiles?: number | undefined;
-  messages: ChatMessage[];
+  attachments: readonly LocalRunAttachment[];
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace"> | null;
-}) =>
-  await Result.gen(async function* () {
-    const attachments = yield* Result.await(
-      localRunAttachmentsOf({ binaryOnly, maxFiles, messages, safeDb }),
-    );
-    if (attachments.length > 0) {
-      yield* Result.await(
-        safeDb(
-          async (tx) =>
-            await recordAuditEvent(
-              tx,
-              attachments.map(({ fileId, fileName }) => ({
-                action: CONTENT_DELIVERY_AUDIT_ACTION.attachment,
-                resourceType: AUDIT_RESOURCE_TYPE.USER_FILE,
-                resourceId: fileId,
-                workspaceId,
-                metadata: { fileName, destination: "local_run" },
-              })),
-            ),
-        ),
+}): Promise<Result<void, SafeDbError>> =>
+  attachments.length === 0
+    ? Result.ok(undefined)
+    : await safeDb(
+        async (tx) =>
+          await recordAuditEvent(
+            tx,
+            attachments.map(({ fileId, fileName }) => ({
+              action: CONTENT_DELIVERY_AUDIT_ACTION.attachment,
+              resourceType: AUDIT_RESOURCE_TYPE.USER_FILE,
+              resourceId: fileId,
+              workspaceId,
+              metadata: { fileName, destination: "local_run" },
+            })),
+          ),
       );
-    }
-    return Result.ok(attachments);
-  });
 
 const prepareChatContext = async ({
   caseLawDb,
@@ -4709,6 +4697,19 @@ const prepareChatContext = async ({
         : null;
     const openFileAttachments =
       openFile?.copy.type === "in_folder" ? [openFile.copy.attachment] : [];
+    // One list: what the run is handed is what its messages are told of.
+    const messageAttachments =
+      copiesFilesToComputer || readsLocalConsultAttachments
+        ? yield* Result.await(
+            localRunAttachmentsOf({
+              binaryOnly:
+                !copiesFilesToComputer && readsLocalConsultAttachments,
+              maxFiles: MAX_RUN_ATTACHMENTS - openFileAttachments.length,
+              messages: messageWindow,
+              safeDb,
+            }),
+          )
+        : [];
 
     const promptAndMessagesResult = await Result.allAsync([
       buildChatSystemPromptParts({
@@ -4746,7 +4747,9 @@ const prepareChatContext = async ({
         workspaceId,
       }),
       hydrateMessages({
-        copiesFilesToComputer,
+        filesPlace: copiesFilesToComputer
+          ? { type: "in_run_folder", copied: messageAttachments }
+          : { type: "in_messages" },
         messages: messageWindow,
         safeDb,
         sendMode,
@@ -4765,20 +4768,14 @@ const prepareChatContext = async ({
             })
           : error,
       );
-    const messageAttachments =
-      copiesFilesToComputer || readsLocalConsultAttachments
-        ? yield* Result.await(
-            auditedLocalRunAttachments({
-              binaryOnly:
-                !copiesFilesToComputer && readsLocalConsultAttachments,
-              maxFiles: MAX_RUN_ATTACHMENTS - openFileAttachments.length,
-              messages: messageWindow,
-              recordAuditEvent,
-              safeDb,
-              workspaceId,
-            }),
-          )
-        : [];
+    yield* Result.await(
+      recordLocalRunAttachments({
+        attachments: messageAttachments,
+        recordAuditEvent,
+        safeDb,
+        workspaceId,
+      }),
+    );
 
     const messagesWithActiveFileFallback = yield* Result.await(
       attachActiveFileFallbackWhenExtractionIsEmpty({

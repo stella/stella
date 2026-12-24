@@ -19,6 +19,7 @@ import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-st
 import {
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerHarnessReport,
+  MAX_RUN_ATTACHMENTS,
 } from "@stll/api-contract/desktop-runner";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestState } from "@stll/test-state";
@@ -26,6 +27,7 @@ import { createTestState } from "@stll/test-state";
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
+  chatMessages,
   chatThreads,
   chatTurns,
   entities,
@@ -33,14 +35,18 @@ import {
   featureEnrolments,
   fields,
   properties,
+  userFiles,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
+import {
+  createChatAttachmentPart,
+  toPersistedChatMessageContentV3,
+} from "@/api/handlers/chat/chat-message-parts";
 import { fitChatUntrustedPrompt } from "@/api/handlers/chat/chat-prompt";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
-import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
 import {
   rollbackUnpersistedChatSideEffects,
   uploadMessageFilesWithRollback,
@@ -48,6 +54,7 @@ import {
 import { streamChat } from "@/api/handlers/chat/stream-chat";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ChatStreamPlace } from "@/api/handlers/chat/turn-stream-place";
+import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -69,9 +76,11 @@ import {
   createLocalRunBell,
 } from "@/api/lib/desktop-runner/doorbell";
 import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
+import { createUserFileKey } from "@/api/lib/file-key";
 import { createFileKey } from "@/api/lib/files/utils";
-import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
@@ -153,7 +162,9 @@ const control = asTestRaw<DesktopRunnerControl>({
 });
 
 const sendDependencies = {
-  compactMessagesForContext,
+  // Summarising a long history asks a model, which no test here may do.
+  compactMessagesForContext: async ({ messages }) =>
+    await Promise.resolve({ messages, notice: null }),
   createRefRegistry: createChatRefRegistry,
   indexThread: async () => undefined,
   loadExternalMcpTools: async () => {
@@ -253,11 +264,21 @@ const newThreadId = () => {
   return threadId;
 };
 
+type AttachedPdf = { fileName: string; id: SafeId<"userFile"> };
+
+const attachmentPart = ({ fileName, id }: AttachedPdf) =>
+  createChatAttachmentPart({
+    filename: fileName,
+    mimeType: PDF_MIME_TYPE,
+    url: toUserFileUrl(id),
+  });
+
 /** The first send of a new chat, as the composer posts it. */
 const firstSend = (
   threadId: SafeId<"chatThread">,
   runTarget: ChatSendRequest["runTarget"],
   {
+    attached = [],
     commandId,
     messageId,
     opened,
@@ -266,6 +287,8 @@ const firstSend = (
     runMode,
     text = "Run the tests",
   }: {
+    /** The files the message carries, oldest first. */
+    attached?: readonly AttachedPdf[];
     /** The member's command id, which the client sends on every retry. */
     commandId?: string;
     /** A retry resends its message under the first attempt's id. */
@@ -281,7 +304,7 @@ const firstSend = (
 ): SendMessageCtx => {
   const message: ChatSendRequest["message"] = {
     id: messageId ?? toSafeId<"chatMessage">(Bun.randomUUIDv7()),
-    parts: [{ content: text, type: "text" }],
+    parts: [{ content: text, type: "text" }, ...attached.map(attachmentPart)],
     role: "user",
   };
   const forwardedProps = {
@@ -519,10 +542,17 @@ type StoredDocument = Awaited<ReturnType<typeof storedDocument>>;
 const sendWithOpen = async (
   document: StoredDocument,
   runTarget: ChatSendRequest["runTarget"],
+  {
+    attached = [],
+    threadId = newThreadId(),
+  }: Pick<NonNullable<Parameters<typeof firstSend>[2]>, "attached"> & {
+    threadId?: SafeId<"chatThread">;
+  } = {},
 ) => {
   streamChatMock.mockClear();
   const result = await sendMessage.handler(
-    firstSend(newThreadId(), runTarget, {
+    firstSend(threadId, runTarget, {
+      attached,
       opened: {
         entityId: document.entityId,
         fileFieldId: document.fieldId,
@@ -628,6 +658,105 @@ describe("a document open beside a chat bound for the member's computer", () => 
     } finally {
       s3.stop();
     }
+  });
+
+  test("a chat with more files than fit beside it names exactly the files that are copied", async () => {
+    const document = await stored({
+      fileName: "Lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+    const exhibits = Array.from({ length: MAX_RUN_ATTACHMENTS }, (_, index) => {
+      const id = toSafeId<"userFile">(Bun.randomUUIDv7());
+      const fileName = `Exhibit ${String(index + 1)}.pdf`;
+      return { fileName, id, path: `attachments/${id}/${fileName}` };
+    });
+    // An uploaded file belongs to its thread, which the draft already has.
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+      workspaceId: ids.wsA1,
+      contextMatterIds: [],
+      dataWorkspaceIds: [ids.wsA1],
+      chatLocalRunTarget: CODEX,
+    });
+    await testDb.insert(userFiles).values(
+      exhibits.map(({ fileName, id }) => ({
+        id,
+        threadId,
+        userId: ids.userA1,
+        fileName,
+        mimeType: PDF_MIME_TYPE,
+        sizeBytes: 2048,
+        sha256Hex: "e".repeat(64),
+        s3Key: createUserFileKey({
+          fileId: id,
+          mimeType: PDF_MIME_TYPE,
+          organizationId: ids.orgA,
+        }),
+      })),
+    );
+
+    // The chat's earlier messages hold all but the last ones.
+    const perMessage = LIMITS.chatContextFilesPerMessage;
+    const earlier = exhibits.slice(0, -perMessage);
+    const firstSentAt = Date.UTC(2026, 0, 5, 9);
+    await testDb.insert(chatMessages).values(
+      Array.from(
+        { length: Math.ceil(earlier.length / perMessage) },
+        (_, index) => {
+          const message = (
+            role: "assistant" | "user",
+            minute: number,
+            data: ChatMessage["parts"],
+          ) => ({
+            content: toPersistedChatMessageContentV3({ data }),
+            createdAt: new Date(firstSentAt + minute * 60_000),
+            id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+            role,
+            threadId,
+            userId: ids.userA1,
+            workspaceId: ids.wsA1,
+          });
+          return [
+            message("user", 2 * index, [
+              { type: "text", content: "These belong to the lease." },
+              ...earlier
+                .slice(index * perMessage, (index + 1) * perMessage)
+                .map(attachmentPart),
+            ]),
+            message("assistant", 2 * index + 1, [
+              { type: "text", content: "Noted." },
+            ]),
+          ];
+        },
+      ).flat(),
+    );
+
+    const { call, result } = await sendWithOpen(document, CODEX, {
+      attached: exhibits.slice(-perMessage),
+      threadId,
+    });
+    await testDb.delete(userFiles).where(eq(userFiles.threadId, threadId));
+
+    expect(result).toBeInstanceOf(Response);
+    const [started = []] = await startedWith(call);
+    expect(started).toHaveLength(MAX_RUN_ATTACHMENTS);
+    const [oldest, ...newer] = exhibits;
+    expect(started.toSorted()).toEqual(
+      [
+        `attachments/${document.fileId}/Lease.docx`,
+        ...newer.map(({ path }) => path),
+      ].toSorted(),
+    );
+    const told = JSON.stringify(call?.messages);
+    for (const { path } of newer) {
+      expect(told).toContain(`is in your folder at ${path}.`);
+    }
+    expect(told).not.toContain(`is in your folder at ${oldest?.path ?? ""}.`);
+    expect(told).toContain("was not copied for this turn");
   });
 
   test("a file too large to copy is named as not copied and the send goes on", async () => {

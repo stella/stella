@@ -6740,7 +6740,7 @@ describe("chat message hydration", () => {
       });
 
       const result = await hydrateMessages({
-        copiesFilesToComputer: false,
+        filesPlace: { type: "in_messages" },
         messages: [
           {
             id: "msg_1",
@@ -6795,7 +6795,17 @@ describe("chat message hydration", () => {
     });
 
     const result = await hydrateMessages({
-      copiesFilesToComputer: true,
+      filesPlace: {
+        type: "in_run_folder",
+        copied: [
+          {
+            path: `attachments/${userFileId}/draft.pdf`,
+            fileId: userFileId,
+            fileName: "draft.pdf",
+            s3Key: "user/file",
+          },
+        ],
+      },
       messages: [
         {
           id: "msg_1",
