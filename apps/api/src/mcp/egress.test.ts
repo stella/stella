@@ -865,10 +865,12 @@ describe("an anonymizer failure at egress", () => {
 });
 
 describe("a refusal of a tool that anonymizes", () => {
+  const STORED_NAME = "Ludmila Hlaváčová";
+
   const refusalOf = (code: McpErrorCode) => {
     const words = {
-      message: "No single match for John Smith",
-      hint: "Pass the id of John Smith",
+      message: `No single match for ${STORED_NAME}`,
+      hint: `Pass the id of ${STORED_NAME}`,
       retryable: false,
     };
     return code === "validation_error"
@@ -878,7 +880,7 @@ describe("a refusal of a tool that anonymizes", () => {
           issues: [
             {
               path: "name",
-              message: "John Smith is not a name here",
+              message: `${STORED_NAME} is not a name here`,
               reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
             },
           ],
@@ -928,8 +930,8 @@ describe("a refusal of a tool that anonymizes", () => {
           status: "error",
           error: { code, message: REFUSAL_SENTENCES[code], retryable: false },
         });
-        expect(JSON.stringify(finished)).not.toContain("John Smith");
-        expect(JSON.stringify(refusal)).toContain("John Smith");
+        expect(JSON.stringify(finished)).not.toContain(STORED_NAME);
+        expect(JSON.stringify(refusal)).toContain(STORED_NAME);
       }
     });
   }
