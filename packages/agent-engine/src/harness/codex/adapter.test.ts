@@ -1425,6 +1425,7 @@ describe("Codex adapter over a stdio app-server", () => {
     ).toEqual({
       threadId: FAKE_THREAD_ID,
       expectedTurnId: "turn-1",
+      clientUserMessageId: inputId,
       input: [
         { type: "text", text: "Also check the annex.", text_elements: [] },
       ],
@@ -1435,7 +1436,11 @@ describe("Codex adapter over a stdio app-server", () => {
       inputId,
       status: "accepted",
     });
-    // What the turn did after it took the message follows the settlement.
+    // What the turn did before it took the message precedes the settlement,
+    // and what it did after follows it.
+    expect(
+      events.findIndex(({ type }) => type === "tool.completed"),
+    ).toBeLessThan(settled);
     expect(
       events.findIndex(
         (event) =>
@@ -1467,6 +1472,89 @@ describe("Codex adapter over a stdio app-server", () => {
     expect(events.filter(({ type }) => type === "input.settled")).toEqual([
       { type: "input.settled", inputId, status: "accepted" },
     ]);
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  /** Runs a scenario steered at its first word; the text and steers it told. */
+  const runSteeredAtFirstWord = async (scenario: FakeScenario) => {
+    const inputId = crypto.randomUUID();
+    const { events } = await run(scenario, {
+      onEvent: async (event, turn) => {
+        if (event.type === "text.delta") {
+          await turn.steer({ inputId, text: "Only the garage." });
+        }
+      },
+    });
+    return {
+      events,
+      told: events.flatMap((event) => {
+        if (event.type === "text.delta") {
+          return [`${event.messageId} writes ${event.delta}`];
+        }
+        if (event.type === "text.completed") {
+          return [`${event.messageId} ended: ${event.text}`];
+        }
+        return event.type === "input.settled" && event.inputId === inputId
+          ? [`message ${event.status}`]
+          : [];
+      }),
+    };
+  };
+
+  test("a reply Codex leaves for a steer ends with the words it wrote, before the message", async () => {
+    const { events, told } = await runSteeredAtFirstWord("steered_mid_message");
+    expect(told).toEqual([
+      "m-1 writes Reading ",
+      "m-1 writes every lea",
+      "m-1 ended: Reading every lea",
+      "message accepted",
+      "m-2 writes Only",
+      "m-2 ended: Only the garage.",
+    ]);
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("a reply that ends before Codex reads the steer is told once, whole, before the message", async () => {
+    const { told } = await runSteeredAtFirstWord("steered_as_message_ends");
+    expect(told).toEqual([
+      "m-1 writes Reading ",
+      "m-1 writes every lease.",
+      "m-1 ended: Reading every lease.",
+      "message accepted",
+      "m-2 ended: Only the garage.",
+    ]);
+  });
+
+  test("a steer the turn ends without reading settles rejected, so the message is still to be sent", async () => {
+    const inputId = crypto.randomUUID();
+    const { events } = await run("steer_never_read", {
+      onEvent: async (event, turn) => {
+        if (event.type === "tool.started") {
+          await turn.steer({ inputId, text: "Also check the annex." });
+        }
+      },
+    });
+    expect(events.slice(-2)).toEqual([
+      { type: "input.settled", inputId, status: "rejected" },
+      { type: "turn.interrupted" },
+    ]);
+  });
+
+  test("a turn at capacity after a steer ended the reply it was writing continues", async () => {
+    const { events, told } = await runSteeredAtFirstWord(
+      "capacity_after_steer",
+    );
+    expect(told).toEqual([
+      "m-1 writes Reading ",
+      "m-1 writes every lea",
+      "m-1 ended: Reading every lea",
+      "message accepted",
+      "m-r ended: Only the garage.",
+    ]);
+    expect(events).toContainEqual({
+      type: "notice",
+      notice: { kind: "retrying", attempt: 1, maxAttempts: 5 },
+    });
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 

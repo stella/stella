@@ -1161,6 +1161,33 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(terminal(events)).toEqual({ type: "turn.interrupted" });
   });
 
+  test("a reply the CLI starts over ends with the words it wrote, before the next one", async () => {
+    const { events } = await run("reply_started_over");
+    expect(
+      events.filter(
+        ({ type }) => type === "text.delta" || type === "text.completed",
+      ),
+    ).toEqual([
+      {
+        type: "text.delta",
+        messageId: "msg-1:0",
+        delta: "Reading every lea",
+      },
+      {
+        type: "text.completed",
+        messageId: "msg-1:0",
+        text: "Reading every lea",
+      },
+      { type: "text.delta", messageId: "msg-2:0", delta: "Only the" },
+      {
+        type: "text.completed",
+        messageId: "msg-2:0",
+        text: "Only the garage.",
+      },
+    ]);
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
   test("a steer sent with a declined approval joins the turn that asked", async () => {
     const inputId = crypto.randomUUID();
     const { events } = await run("steered_over_approval", {

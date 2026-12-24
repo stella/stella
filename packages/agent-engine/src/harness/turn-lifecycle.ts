@@ -108,6 +108,8 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   private readonly runningTools = new Set<string>();
   /** Approvals and questions waiting on the member. */
   private readonly waitingOnMember = new Set<string>();
+  /** The message whose text streams now, and what was written of it so far. */
+  private message: { id: string; text: string } | null = null;
   /** How the terminal event left the process: kept, or ended (`null`). */
   private settled: Promise<HarnessLiveSession | null> | null = null;
   /** A kept process was handed to `release`'s caller. */
@@ -153,6 +155,11 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   /** The user stopped the turn; whatever the harness reports next ends it. */
   get interrupting(): boolean {
     return this.isInterrupting;
+  }
+
+  /** The message whose text streamed in part and has not ended, by id. */
+  get openMessage(): string | null {
+    return this.message?.id ?? null;
   }
 
   attach(client: TClient) {
@@ -242,6 +249,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
         this.settleInput(inputId, "rejected");
       }
     }
+    this.watchMessage(event);
     this.watchRetries(event);
     this.watchSilence(event);
     this.queue.push(event);
@@ -253,6 +261,39 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
       const settled = this.settle(event);
       this.settled = settled;
       this.detached(settled, this.shutdownContext);
+    }
+  }
+
+  /**
+   * End the message being written with the words written so far: the harness
+   * writes no more of it, and may never say so itself.
+   */
+  endMessage() {
+    if (this.message === null) {
+      return;
+    }
+    const { id, text } = this.message;
+    this.message = null;
+    this.emit({ type: "text.completed", messageId: id, text });
+  }
+
+  /** A harness writes one message at a time: the next one ends the last. */
+  private watchMessage(event: HarnessEvent) {
+    if (event.type === "text.delta") {
+      if (this.message?.id !== event.messageId) {
+        this.endMessage();
+      }
+      this.message = {
+        id: event.messageId,
+        text: (this.message?.text ?? "") + event.delta,
+      };
+      return;
+    }
+    if (
+      event.type === "text.completed" &&
+      this.message?.id === event.messageId
+    ) {
+      this.message = null;
     }
   }
 

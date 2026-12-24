@@ -663,47 +663,73 @@ describe.skipIf(skipReason !== null)(
       );
     });
 
-    test("a message steers the running turn, which answers it before it ends", async () => {
-      const rest = deferred();
-      await onComputer(
-        [
-          {
-            type: "answer",
-            text: "Reading every lease.",
-            heldUntil: rest.promise,
-          },
-          DONE,
-        ],
-        async ({ provider, startTurn }) => {
-          const turn = await startTurn();
-          const events = await eventsOf(turn, {
-            onText: async () => {
-              if (rest.settled()) {
-                return;
-              }
-              const steered = await turn.steer({
-                inputId: "input-1",
-                text: "Only the garage.",
-              });
-              expect(Result.isOk(steered)).toBe(true);
-              rest.resolve();
+    // The reply the message arrives in is held: let go once the message was
+    // handed over, it may end first; never let go, Codex leaves it unfinished.
+    test.each([
+      { reply: "goes on", released: true },
+      { reply: "stays unfinished", released: false },
+    ])(
+      "a message steers the running turn while its reply $reply, and is answered after it",
+      async ({ released }) => {
+        const rest = deferred();
+        await onComputer(
+          [
+            {
+              type: "answer",
+              text: "Reading every lease.",
+              heldUntil: rest.promise,
             },
-          });
+            DONE,
+          ],
+          async ({ provider, startTurn }) => {
+            const turn = await startTurn();
+            const events = await eventsOf(turn, {
+              onText: async () => {
+                const steered = await turn.steer({
+                  inputId: "input-1",
+                  text: "Only the garage.",
+                });
+                expect(Result.isOk(steered)).toBe(true);
+                if (released) {
+                  rest.resolve();
+                }
+              },
+            });
 
-          expect(ofType(events, "input.settled")).toEqual([
-            { type: "input.settled", inputId: "input-1", status: "accepted" },
-          ]);
-          expect(textsOf(provider.requests[0])).not.toContain(
-            "Only the garage.",
-          );
-          expect(textsOf(provider.requests[1]).at(-1)).toBe("Only the garage.");
-          // Codex may drop the reply it was steered in or let it end first; the
-          // answer to the message is the turn's last word either way.
-          expect(ofType(events, "text.completed").at(-1)?.text).toBe(DONE.text);
-          expect(events.at(-1)).toEqual(COMPLETED);
-        },
-      );
-    });
+            expect(textsOf(provider.requests[0])).not.toContain(
+              "Only the garage.",
+            );
+            expect(textsOf(provider.requests[1]).at(-1)).toBe(
+              "Only the garage.",
+            );
+            const taken = events.findIndex(
+              ({ type }) => type === "input.settled",
+            );
+            expect(events[taken]).toEqual({
+              type: "input.settled",
+              inputId: "input-1",
+              status: "accepted",
+            });
+            // Codex may still leave a reply that goes on. Either way it ends
+            // before the message, with every word that was shown.
+            const before = events.slice(0, taken);
+            const shown = ofType(before, "text.delta")
+              .map(({ delta }) => delta)
+              .join("");
+            expect("Reading every lease.").toStartWith(shown);
+            expect(shown).not.toBe("");
+            expect(ofType(before, "text.completed")).toEqual([
+              expect.objectContaining({ text: shown }),
+            ]);
+            const after = events.slice(taken);
+            expect(
+              ofType(after, "text.completed").map(({ text }) => text),
+            ).toEqual([DONE.text]);
+            expect(events.at(-1)).toEqual(COMPLETED);
+          },
+        );
+      },
+    );
 
     test("a used-up plan ends the turn as a usage limit with its reset", async () => {
       await onComputer(

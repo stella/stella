@@ -322,6 +322,21 @@ const stream = (event: object): FakeStep => ({
   },
 });
 
+/** A response's text as it is written, up to where `text` stops. */
+const streamedText = (messageId: string, text: string): FakeStep[] => [
+  stream({ type: "message_start", message: { id: messageId } }),
+  stream({
+    type: "content_block_start",
+    index: 0,
+    content_block: { type: "text", text: "" },
+  }),
+  stream({
+    type: "content_block_delta",
+    index: 0,
+    delta: { type: "text_delta", text },
+  }),
+];
+
 const strayAnswer = (requestId: string): FakeStep => ({
   emit: {
     type: "control_response",
@@ -1473,6 +1488,28 @@ export const FAKE_SCENARIOS = {
     { sleep: 50 },
     { cancelLast: true },
     { sleep: 50 },
+    result(),
+  ],
+  /**
+   * A reply that streams in part, then starts over as a new response: the
+   * CLI never completes the first one.
+   */
+  reply_started_over: [
+    ...freshTurn(),
+    ...streamedText("msg-1", "Reading every lea"),
+    {
+      emit: {
+        type: "system",
+        subtype: "api_retry",
+        attempt: 1,
+        max_retries: 10,
+        retry_delay_ms: 500,
+        error_status: null,
+        error: "unknown",
+      },
+    },
+    ...streamedText("msg-2", "Only the"),
+    assistant("msg-2", [{ type: "text", text: "Only the garage." }]),
     result(),
   ],
   /** A message written mid-turn joins the turn after the running tool. */

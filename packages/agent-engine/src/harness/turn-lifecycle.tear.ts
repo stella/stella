@@ -52,7 +52,9 @@ type Act =
       inputId: "in-1" | "in-2";
       status: "accepted" | "rejected";
     }
-  | { op: "emitDelta" }
+  | { op: "emitDelta"; messageId: "m1" | "m2"; delta: string }
+  | { op: "emitText"; messageId: "m1" | "m2" }
+  | { op: "endMessage" }
   | { op: "emitComplete" }
   | { op: "emitFail" }
   | { op: "interrupt" }
@@ -60,6 +62,9 @@ type Act =
   | { op: "processExit" }
   | { op: "release" }
   | { op: "dispose" };
+
+/** What a harness says a message reads once it ended it itself. */
+const WHOLE_TEXT = "whole";
 
 type Reply = { op: Act["op"]; ok: boolean };
 
@@ -81,6 +86,7 @@ type Snap = {
   exited: boolean;
   interruptReqPending: boolean;
   detachedErrors: number;
+  openMessage: string | null;
 };
 
 const flushMicrotasks = async () => {
@@ -238,9 +244,23 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
     }
 
     if (a.op === "emitDelta") {
-      lifecycle.emit({ type: "text.delta", messageId: "m1", delta: "hi" });
+      const { messageId, delta } = a;
+      lifecycle.emit({ type: "text.delta", messageId, delta });
       await flushMicrotasks();
       return { op: "emitDelta", ok: true };
+    }
+
+    if (a.op === "emitText") {
+      const { messageId } = a;
+      lifecycle.emit({ type: "text.completed", messageId, text: WHOLE_TEXT });
+      await flushMicrotasks();
+      return { op: "emitText", ok: true };
+    }
+
+    if (a.op === "endMessage") {
+      lifecycle.endMessage();
+      await flushMicrotasks();
+      return { op: "endMessage", ok: true };
     }
 
     if (a.op === "emitComplete") {
@@ -324,6 +344,7 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
     exited: state.exited,
     interruptReqPending: state.resolveInterruptReq !== null,
     detachedErrors: state.detachedErrors,
+    openMessage: lifecycle.openMessage,
   }),
   close: async ({ turn, state }) => {
     if (state.resolveInterruptReq !== null) {
@@ -363,7 +384,12 @@ export default test<
         { op: "settleInput", inputId: "in-2", status: "rejected" },
         2,
       ),
-      choice<Act>({ op: "emitDelta" }, 2),
+      choice<Act>({ op: "emitDelta", messageId: "m1", delta: "a" }, 2),
+      choice<Act>({ op: "emitDelta", messageId: "m1", delta: "b" }, 2),
+      choice<Act>({ op: "emitDelta", messageId: "m2", delta: "c" }, 2),
+      choice<Act>({ op: "emitText", messageId: "m1" }, 1),
+      choice<Act>({ op: "emitText", messageId: "m2" }, 1),
+      choice<Act>({ op: "endMessage" }, 2),
       choice<Act>({ op: "emitComplete" }, 2),
       choice<Act>({ op: "emitFail" }, 1),
       choice<Act>({ op: "interrupt" }, 2),
@@ -434,6 +460,31 @@ export default test<
           `handed input ${id} was never settled before turn ended`,
         );
       }
+    }
+
+    // One message is written at a time: it ends before the next one begins,
+    // with the harness's own text or exactly the words that streamed.
+    let openId: string | null = null;
+    let streamed = "";
+    for (const ev of snap.events) {
+      if (ev.type === "text.delta") {
+        openId ??= ev.messageId;
+        expect(ev.messageId, "message-ends-before-the-next").toEqual(openId);
+        streamed += ev.delta;
+      } else if (ev.type === "text.completed" && ev.messageId === openId) {
+        assert(
+          ev.text === streamed || ev.text === WHOLE_TEXT,
+          "message-ends-with-its-words",
+          `streamed ${streamed}, ended ${ev.text}`,
+        );
+        openId = null;
+        streamed = "";
+      }
+    }
+    if (!snap.ended) {
+      expect(snap.openMessage, "open-message-is-the-unended-one").toEqual(
+        openId,
+      );
     }
 
     // A kept live session is handed out by release() at most once, and never both released and ended by dispose().
