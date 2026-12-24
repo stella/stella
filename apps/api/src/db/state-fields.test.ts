@@ -18,7 +18,7 @@ test.each([
     ],
   },
   {
-    migration: "20261224110410_docx_suggestion_drafts",
+    migration: "20261224225452_docx_suggestion_drafts",
     cases: [
       { table: docxSuggestions, name: "docx_suggestions_state_fields_check" },
     ],
