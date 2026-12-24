@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterEach, describe, expect, jest, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import type { Scheduler } from "fast-check";
 
@@ -355,11 +355,10 @@ test("a session that cannot be read fails the request instead of ending it", asy
     { preconnect: originalFetch.preconnect },
   );
 
-  const failure = await write("/write").then(
-    () => panic("The request must fail"),
-    (error: unknown) => error,
+  expect(await failureOf(write("/write"))).toHaveProperty(
+    "_tag",
+    "SessionReadError",
   );
-  expect(failure).toHaveProperty("_tag", "SessionReadError");
   // Nobody receives the refusal, so its body is not left open.
   expect(closed).toBe(1);
 });
@@ -404,6 +403,122 @@ test.each(["with Web Locks", "on plain HTTP"])(
     }
   },
 );
+
+/** The page's request is refused; the member is still signed in. */
+const refuseOnce = ({ onRead }: { onRead: () => Promise<unknown> }) => {
+  setPageMember(ADA);
+  const sent: { path: string; timeoutMs: number | undefined }[] = [];
+  let closed = 0;
+  globalThis.fetch = Object.assign(
+    async (
+      input: string | URL | Request,
+      init?: RequestInit & { timeoutMs?: number },
+    ) => {
+      const path = pathOf(input);
+      if (path === SESSION_READ) {
+        await onRead();
+        return Response.json({
+          user: { id: ADA.userId },
+          session: { activeOrganizationId: ADA.organizationId },
+        });
+      }
+      const isFirst = !sent.some((request) => request.path === path);
+      sent.push({ path, timeoutMs: init?.timeoutMs });
+      return isFirst
+        ? new Response(
+            new ReadableStream({
+              cancel: () => {
+                closed += 1;
+              },
+            }),
+            { status: 401, headers: { [SESSION_REFUSED_HEADER]: "1" } },
+          )
+        : Response.json({ written: path });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  return { sent, closed: () => closed };
+};
+
+const failureOf = async (request: Promise<unknown>) =>
+  await request.then(
+    () => panic("The request must fail"),
+    (error: unknown) => error,
+  );
+
+test("a caller that gives up stops waiting, and the others go on", async () => {
+  const reading = Promise.withResolvers<undefined>();
+  const answered = Promise.withResolvers<undefined>();
+  const { sent, closed } = refuseOnce({
+    onRead: async () => {
+      reading.resolve(undefined);
+      await answered.promise;
+    },
+  });
+  const caller = new AbortController();
+  const given = sessionFetch(`${ORIGIN}/given-up`, {
+    signal: caller.signal,
+    timeout: TIMEOUT,
+  });
+  const asRequest = sessionFetch(
+    new Request(`${ORIGIN}/given-up-request`, { signal: caller.signal }),
+    { timeout: TIMEOUT },
+  );
+  const kept = write("/kept");
+  await reading.promise;
+
+  caller.abort(new DOMException("The page moved on", "AbortError"));
+  for (const request of [given, asRequest]) {
+    expect(await failureOf(request)).toHaveProperty("name", "AbortError");
+  }
+  expect(closed()).toBe(2);
+
+  answered.resolve(undefined);
+  expect(await (await kept).json()).toEqual({ written: "/kept" });
+  expect(sent.map(({ path }) => path).toSorted()).toEqual([
+    "/given-up",
+    "/given-up-request",
+    "/kept",
+    "/kept",
+  ]);
+});
+
+test("the time a caller gives a request covers the wait and the second send", async () => {
+  const waitedMs = TIMEOUT.ms / 4;
+  let now = 1000;
+  const clock = spyOn(performance, "now").mockImplementation(() => now);
+  try {
+    const { sent } = refuseOnce({
+      onRead: async () => {
+        now += waitedMs;
+        await Promise.resolve();
+      },
+    });
+    expect((await write("/write")).status).toBe(200);
+    expect(sent.map(({ timeoutMs }) => timeoutMs)).toEqual([
+      TIMEOUT.ms,
+      TIMEOUT.ms - waitedMs,
+    ]);
+  } finally {
+    clock.mockRestore();
+  }
+
+  const stuck = refuseOnce({
+    onRead: async () => await Promise.withResolvers<undefined>().promise,
+  });
+  for (const timeout of [
+    { type: "total", ms: 40 },
+    { type: "headers", ms: 40 },
+  ] as const) {
+    const path = `/stuck-${timeout.type}`;
+    expect(
+      await failureOf(sessionFetch(`${ORIGIN}${path}`, { timeout })),
+    ).toHaveProperty("name", "TimeoutError");
+    expect(stuck.sent.filter((request) => request.path === path)).toHaveLength(
+      1,
+    );
+  }
+});
 
 /** A Request that counts its copies. */
 class CountedRequest extends Request {

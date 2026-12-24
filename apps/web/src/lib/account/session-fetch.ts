@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { fetchWithTimeout } from "@stll/fetch";
+import type { FetchTimeout, FetchWithTimeoutInit } from "@stll/fetch";
 
 import { AUTH_REQUEST_TIMEOUT_MS, sessionReadUrl } from "@/boot-prefetch";
 import { readPageMember } from "@/lib/account/page-member";
@@ -16,7 +17,8 @@ import { browserAuthBaseUrl } from "@/lib/api-url";
  * Turning two-factor sign-in on or off replaces the session. A request on its
  * way then still names the one before, and the server refuses it without
  * running it. It is sent once more when the same member is signed in, in the
- * same organization; otherwise the refusal stands.
+ * same organization; otherwise the refusal stands. The caller's signal and time
+ * limit cover the whole of it, as they do one request.
  */
 
 type SendRequest = typeof fetchWithTimeout;
@@ -118,6 +120,29 @@ const readMemberAfterChanges = async (): Promise<PageMember | null> => {
   return await upcomingRead;
 };
 
+/** `shared` for one caller, whose signal ends its wait and not the work. */
+const waitWhileWanted = async <T>(
+  shared: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> => {
+  const { promise: unwanted, reject } = Promise.withResolvers<never>();
+  const stop = () => reject(signal.reason);
+  signal.addEventListener("abort", stop, { once: true });
+  if (signal.aborted) {
+    stop();
+  }
+  try {
+    return await Promise.race([shared, unwanted]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+};
+
+const timeLimitOf = (init: FetchWithTimeoutInit): FetchTimeout =>
+  init.timeout === undefined
+    ? { type: "total", ms: init.timeoutMs }
+    : init.timeout;
+
 /** Closes an answer nobody reads; failing to says nothing about the request. */
 const close = async ({ body }: Response): Promise<void> => {
   await Promise.allSettled([body?.cancel()]);
@@ -135,11 +160,22 @@ const sendForMember =
     // A Request's body is read once too: this copy keeps it for a second send.
     const again =
       input instanceof Request && input.body !== null ? input.clone() : input;
+    const startedAt = performance.now();
+    const limit = timeLimitOf(request);
+    const timeLeft = () =>
+      Math.max(0, limit.ms - (performance.now() - startedAt));
     const response = await send(input, request);
     if (!response.headers.has(SESSION_REFUSED_HEADER)) {
       return response;
     }
-    const read = readMemberAfterChanges();
+    const read = waitWhileWanted(
+      readMemberAfterChanges(),
+      AbortSignal.any([
+        ...(request.signal === undefined ? [] : [request.signal]),
+        ...(input instanceof Request ? [input.signal] : []),
+        AbortSignal.timeout(timeLeft()),
+      ]),
+    );
     const [settled] = await Promise.allSettled([read]);
     if (settled.status === "rejected") {
       await close(response);
@@ -151,8 +187,12 @@ const sendForMember =
     ) {
       return response;
     }
-    await close(response);
-    return await send(again, request);
+    // Sent first: what the browser holds now is what was just read.
+    const [answer] = await Promise.all([
+      send(again, { ...request, timeout: { ...limit, ms: timeLeft() } }),
+      close(response),
+    ]);
+    return answer;
   };
 
 export const sessionFetch = sendForMember(fetchWithTimeout);
