@@ -589,6 +589,7 @@
       "deeplKeyRejected": "La chiave DeepL salvata è stata rifiutata. Sostituiscila nelle impostazioni dell’organizzazione.",
       "deeplQuotaExceeded": "La quota di caratteri DeepL di questa organizzazione è esaurita.",
       "disposableEmailNotAllowed": "Gli indirizzi email temporanei non sono ammessi. Usa un indirizzo email permanente.",
+      "documentMaskOverLimit": "Questo documento è troppo lungo per il numero di termini nell’elenco della tua organizzazione. Rimuovi quelli che non ti servono più o dividi il documento.",
       "encryptedContent": "Non è possibile estrarre il contenuto di un documento cifrato. Rimuovi la password dal file e riprova.",
       "filePropertyTypeImmutable": "Il tipo di una proprietà dei file non può essere modificato. Mantieni il tipo esistente; crea una proprietà personalizzata per altri valori.",
       "fileSecurityRejected": "Il file è stato rifiutato da un controllo di sicurezza. Rimuovi il contenuto segnalato e carica una copia ripulita.",

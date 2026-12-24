@@ -589,6 +589,7 @@
       "deeplKeyRejected": "Salvestatud DeepL-i võti lükati tagasi. Asendage see organisatsiooni seadetes.",
       "deeplQuotaExceeded": "Selle organisatsiooni DeepL-i tähemärgikvoot on ammendatud.",
       "disposableEmailNotAllowed": "Ajutised e-posti aadressid ei ole lubatud. Kasutage püsivat e-posti aadressi.",
+      "documentMaskOverLimit": "See dokument on teie organisatsiooni loendis olevate terminite arvu jaoks liiga pikk. Eemaldage terminid, mida te enam ei vaja, või jagage dokument osadeks.",
       "encryptedContent": "Krüpteeritud dokumendi sisu ei saa välja võtta. Eemalda faililt parool ja proovi uuesti.",
       "filePropertyTypeImmutable": "Faili omaduse tüüpi ei saa muuta. Säilitage praegune tüüp; muude väärtuste jaoks looge kohandatud omadus.",
       "fileSecurityRejected": "Turvakontroll lükkas faili tagasi. Eemalda märgitud sisu ja laadi üles puhastatud koopia.",

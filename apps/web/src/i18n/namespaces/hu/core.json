@@ -589,6 +589,7 @@
       "deeplKeyRejected": "A mentett DeepL-kulcsot a szolgáltató elutasította. Cserélje le a szervezet beállításaiban.",
       "deeplQuotaExceeded": "A szervezet DeepL-karakterkerete elfogyott.",
       "disposableEmailNotAllowed": "Az ideiglenes e-mail-címek nem engedélyezettek. Használjon állandó e-mail-címet.",
+      "documentMaskOverLimit": "Ez a dokumentum túl hosszú a szervezet listáján szereplő kifejezések számához képest. Távolítsa el a már nem szükséges kifejezéseket, vagy ossza fel a dokumentumot.",
       "encryptedContent": "A titkosított dokumentum tartalma nem nyerhető ki. Távolítsa el a jelszót a fájlból, és próbálja újra.",
       "filePropertyTypeImmutable": "A fájltulajdonság típusa nem módosítható. Tartsa meg a jelenlegi típust; más értékekhez hozzon létre egyéni tulajdonságot.",
       "fileSecurityRejected": "A fájlt egy biztonsági ellenőrzés elutasította. Távolítsa el a megjelölt tartalmat, és töltsön fel egy megtisztított másolatot.",

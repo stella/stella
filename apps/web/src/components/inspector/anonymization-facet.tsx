@@ -88,6 +88,7 @@ import {
   UnsupportedAnonymizedExportError,
 } from "@/lib/pdf/anonymized-export-errors";
 import { toSafeId } from "@/lib/safe-id";
+import { documentMaskLimitMessage } from "@/lib/workspaces/queries/document-mask";
 
 const ManualRedactionSection = lazy(async () => {
   const m =
@@ -431,7 +432,10 @@ const useAnonymizationPolicy = ({
   const organizationMatches =
     policy?.organization.matches ?? EMPTY_ANONYMIZATION_ENTRIES;
   const matchSnapshot = useAnonymizationMatches(activeFieldId);
-  const pipelineStatus = useAnonymizationPipelineStatus(activeFieldId);
+  const scanStatus = useAnonymizationPipelineStatus(activeFieldId);
+  // No scan starts without the whole policy, so its last status is not the
+  // answer once a policy read failed.
+  const pipelineStatus = policyError ? "error" : scanStatus;
   const matchesReady = policy !== null && pipelineStatus === "ready";
   const retryPolicy = (fieldId: string) => {
     detached(
@@ -459,6 +463,7 @@ const useAnonymizationPolicy = ({
     termsQueryView,
     allowlistQueryView,
     documentMaskView,
+    documentMaskLimit: documentMaskLimitMessage(documentMaskQuery.error),
     organizationMatches,
     pipelineStatus,
     matchesReady,
@@ -466,7 +471,6 @@ const useAnonymizationPolicy = ({
     allEntries,
     matchSnapshot,
     retryPolicy,
-    policyError,
   };
 };
 
@@ -649,6 +653,7 @@ export const AnonymizationFacet = ({
     termsQueryView,
     allowlistQueryView,
     documentMaskView,
+    documentMaskLimit,
     organizationMatches,
     pipelineStatus,
     matchesReady,
@@ -656,7 +661,6 @@ export const AnonymizationFacet = ({
     allEntries,
     matchSnapshot,
     retryPolicy,
-    policyError,
   } = useAnonymizationPolicy({ workspaceId, entityId, activeFieldId });
   const createAllowlistMutation = useIdempotentMutation({
     mutationFn: async (
@@ -747,6 +751,9 @@ export const AnonymizationFacet = ({
     if (downloadStatus === "running") {
       return t("common.preparing");
     }
+    if (documentMaskLimit !== undefined) {
+      return documentMaskLimit;
+    }
     return pipelineStatus === "no-text"
       ? t("inspector.anonymization.noText")
       : t("inspector.anonymization.waitForMatches");
@@ -804,6 +811,13 @@ export const AnonymizationFacet = ({
       notifyUserProblem("expected", t("browserUpdate.pdfTitle"), {
         description: `${t("browserUpdate.minimums", minimumVersions("pdf"))} ${t("browserUpdate.otherBrowser")}`,
       });
+      return;
+    }
+    const exportLimit = download.isErr()
+      ? documentMaskLimitMessage(download.error)
+      : undefined;
+    if (exportLimit !== undefined) {
+      notifyUserProblem("expected", exportLimit);
       return;
     }
     if (download.isErr()) {
@@ -924,7 +938,10 @@ export const AnonymizationFacet = ({
       {activeFieldId !== null && (
         <>
           <QueryViewFeedback view={allowlistQueryView} />
-          <QueryViewFeedback view={documentMaskView} />
+          <QueryViewFeedback
+            message={documentMaskLimit}
+            view={documentMaskView}
+          />
         </>
       )}
       <h3 className="text-foreground text-sm font-medium">
@@ -971,21 +988,20 @@ export const AnonymizationFacet = ({
           <ManualRedactionSection fieldId={activeFieldId} />
         </Suspense>
       )}
-      {(pipelineStatus === "error" || policyError) &&
-        activeFieldId !== null && (
-          <Button
-            aria-label={t("common.retry")}
-            className="w-full justify-start"
-            onClick={() => {
-              retryPolicy(activeFieldId);
-            }}
-            size="sm"
-            variant="outline"
-          >
-            <RotateCcw />
-            {t("common.retry")}
-          </Button>
-        )}
+      {pipelineStatus === "error" && activeFieldId !== null && (
+        <Button
+          aria-label={t("common.retry")}
+          className="w-full justify-start"
+          onClick={() => {
+            retryPolicy(activeFieldId);
+          }}
+          size="sm"
+          variant="outline"
+        >
+          <RotateCcw />
+          {t("common.retry")}
+        </Button>
+      )}
 
       <Form action={submitTerm}>
         <div className="flex flex-col gap-2 rounded-md border p-3">
@@ -1068,6 +1084,9 @@ export const AnonymizationFacet = ({
               </div>
             );
           })();
+        }
+        if (documentMaskLimit !== undefined) {
+          return null;
         }
         return (
           <AnonymizationMatchStatus
