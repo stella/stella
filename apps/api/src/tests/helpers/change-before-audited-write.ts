@@ -30,14 +30,14 @@ export const changeBeforeAuditedWrite = <TTransaction>({
 
   const safeDb = interceptSafeDb(base, (run) => async (operation, retry) => {
     let events: AuditEvent[] = [];
-    let isTheWrite = false;
+    const found = { theWrite: false };
     const attempt = async () =>
       await run(async (tx) => {
         events = [];
         eventsByTransaction.set(tx, events);
         const value = await operation(tx);
-        isTheWrite = !changed && events.some(isAudited);
-        if (isTheWrite) {
+        found.theWrite = !changed && events.some(isAudited);
+        if (found.theWrite) {
           throw new RolledBackForChange({
             message: "Runs again on the change",
           });
@@ -46,7 +46,7 @@ export const changeBeforeAuditedWrite = <TTransaction>({
       }, retry);
 
     let result = await attempt();
-    if (isTheWrite) {
+    if (found.theWrite) {
       changed = true;
       await change();
       result = await attempt();
