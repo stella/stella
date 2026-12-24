@@ -380,7 +380,6 @@
     "apps/api/src/handlers/lists/items/sources/verification/update.ts": 1,
     "apps/api/src/handlers/lists/items/update.ts": 1,
     "apps/api/src/handlers/lists/update.ts": 1,
-    "apps/api/src/handlers/lists/verifications/create.ts": 1,
     "apps/api/src/handlers/mcp-connectors/approve-authorization.ts": 1,
     "apps/api/src/handlers/mcp-connectors/connect.ts": 1,
     "apps/api/src/handlers/mcp-connectors/create-connection.ts": 1,
