@@ -335,6 +335,7 @@
       "SIDE_RAIL_WIDTH",
       "SKELETON_ROW_KEYS",
       "ScrollArea",
+      "ScrollAreaContent",
       "ScrollBar",
       "ScrollToTop",
       "SearchField",
@@ -939,7 +940,11 @@
       "PreviewCardTrigger"
     ],
     "./components/preview-pane": ["MenuPreviewLayout", "PreviewPane"],
-    "./components/scroll-area": ["ScrollArea", "ScrollBar"],
+    "./components/scroll-area": [
+      "ScrollArea",
+      "ScrollAreaContent",
+      "ScrollBar"
+    ],
     "./components/scroll-to-top": ["ScrollToTop"],
     "./components/secret-input": ["SecretInput"],
     "./components/segmented-icon-toggle": ["SegmentedIconToggle"],
@@ -1943,7 +1948,7 @@
     ],
     "./rows-shell": ["RowsPage", "RowsPanel", "RowsSection", "RowsSkeleton"],
     "./run-state-mark": ["RunStateMark"],
-    "./scroll-area": ["ScrollArea", "ScrollBar"],
+    "./scroll-area": ["ScrollArea", "ScrollAreaContent", "ScrollBar"],
     "./scroll-edge-fade": [
       "SCROLL_EDGE_FADE_CLASS",
       "fadeScrollEdges",

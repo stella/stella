@@ -1,0 +1,16 @@
+{
+  "ar": { "space": "المسافة" },
+  "cs": { "space": "Mezerník" },
+  "de": { "control": "Strg", "shift": "Umschalt", "space": "Leertaste" },
+  "en": { "space": "Space" },
+  "es": { "shift": "Mayús", "space": "Espacio" },
+  "et": { "space": "Tühik" },
+  "fr": { "shift": "Maj", "space": "Espace" },
+  "hu": { "space": "Szóköz" },
+  "it": { "space": "Spazio" },
+  "lt": { "space": "Tarpas" },
+  "lv": { "space": "Atstarpe" },
+  "pl": { "space": "Spacja" },
+  "pt": { "space": "Espaço" },
+  "sk": { "space": "Medzerník" }
+}

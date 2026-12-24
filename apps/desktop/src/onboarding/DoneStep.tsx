@@ -104,6 +104,7 @@ export const DoneStep = ({
         highlighted={pointed ?? features.at(0)?.id ?? null}
         icons={snapshot.menuBarIcons}
         menu={snapshot.trayMenu}
+        taskbarDate={snapshot.taskbarDate}
         trayLocation={snapshot.trayLocation}
       />
       <h1 className="text-3xl font-light tracking-tight">{t("doneTitle")}</h1>

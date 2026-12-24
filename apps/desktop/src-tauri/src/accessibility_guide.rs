@@ -82,10 +82,8 @@ mod macos {
     .transparent(true)
     .shadow(true)
     .always_on_top(true)
-    .focused(false)
-    .skip_taskbar(true)
-    .visible(false);
-    if builder.build().is_err() {
+    .skip_taskbar(true);
+    if crate::app_window::hidden(builder).build().is_err() {
       tracing::warn!("accessibility guide could not be created");
       return;
     }

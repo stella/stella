@@ -43,6 +43,7 @@ const TRY_IT_STEP = {
     search: null,
     wifi: null,
   },
+  taskbarDate: null,
 } satisfies OnboardingSnapshot;
 
 const settle = async () => {

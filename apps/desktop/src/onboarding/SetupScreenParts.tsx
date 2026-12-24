@@ -7,7 +7,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { LockIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
-import { ScrollArea } from "@stll/ui/scroll-area";
+import { ScrollArea, ScrollAreaContent } from "@stll/ui/scroll-area";
 import { Switch } from "@stll/ui/switch";
 
 /**
@@ -45,11 +45,13 @@ export const ScreenHeader = ({
  * The scroll clips at its edges, and a card draws its edge, its shadow and
  * its focus ring outside its box: the cards sit one inset in from every
  * edge, and the area reaches out by as much, so they line up with the title
- * and still show whole.
+ * and still show whole. Where cards wait past an edge, that edge fades.
  */
 export const ScreenContent = ({ children }: { children: ReactNode }) => (
-  <ScrollArea axis="vertical" className="-mx-1 mt-3 w-auto">
-    <div className="flex flex-col gap-3 p-1">{children}</div>
+  <ScrollArea axis="vertical" className="-mx-1 mt-3 w-auto" scrollFade>
+    <ScrollAreaContent className="flex flex-col gap-3 p-1">
+      {children}
+    </ScrollAreaContent>
   </ScrollArea>
 );
 
@@ -116,8 +118,9 @@ export const ChoiceGroup = ({
 
 /** One answer of a choice with its name and what it means, as a card of
  *  its own inside a `ChoiceGroup`. A `note` says why an answer is not
- *  offered; `details` sit under the card, lined up with its text, for
- *  controls that belong to the answer (a download, a model). */
+ *  offered; one that cannot be chosen shows it in place of what the answer
+ *  means. `details` sit under the card, lined up with its text, for controls
+ *  that belong to the answer (a download, a model). */
 export const ChoiceCard = ({
   checked,
   description,
@@ -156,9 +159,11 @@ export const ChoiceCard = ({
         <span className="text-foreground block text-sm font-medium">
           {title}
         </span>
-        <span className="text-muted-foreground mt-0.5 block text-sm leading-relaxed text-pretty">
-          {description}
-        </span>
+        {note !== undefined && disabled && !checked ? null : (
+          <span className="text-muted-foreground mt-0.5 block text-sm leading-relaxed text-pretty">
+            {description}
+          </span>
+        )}
         {note === undefined ? null : (
           <span
             className="text-muted-foreground mt-1 flex items-center gap-1.5 text-xs"

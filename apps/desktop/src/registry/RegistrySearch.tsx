@@ -51,6 +51,7 @@ import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { disconnectStepAfter } from "../shared/disconnect-step";
 import type { DisconnectStep } from "../shared/disconnect-step";
 import { DisconnectDialog } from "../shared/DisconnectDialog";
+import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import {
   describeError,
   DESKTOP_TELEMETRY_ERROR_CODES,
@@ -70,7 +71,10 @@ const CONNECTION_FAILURE_MESSAGES = {
   lookup: "registryErrorState",
   connect: "registryErrorConnect",
   role: "registryErrorRole",
-  keychain: "registryErrorKeychain",
+  keychain:
+    DESKTOP_PLATFORM === "mac"
+      ? "registryErrorKeychainMac"
+      : "registryErrorKeychainPc",
 } as const satisfies Record<
   ReturnType<typeof registryConnectionFailure> | "connect",
   string

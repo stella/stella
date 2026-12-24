@@ -39,7 +39,9 @@ const Scene = ({ children, name }: { children: ReactNode; name: string }) => (
   </OnStage>
 );
 
-/** A scene of one group, held in the middle of the stage. */
+/** A scene of one group, held in the middle of the stage. The column may be
+ *  narrower than the longest line in it, so words wrap and the group stays on
+ *  the stage. */
 const Centered = ({
   children,
   className,
@@ -47,7 +49,7 @@ const Centered = ({
   children: ReactNode;
   className?: string;
 }) => (
-  <div className="absolute inset-0 grid content-center">
+  <div className="absolute inset-0 grid grid-cols-[minmax(0,1fr)] content-center">
     <div className={cn("flex flex-col gap-3", className)}>{children}</div>
   </div>
 );
@@ -121,7 +123,7 @@ const SampleDictation = ({
   return (
     <DictationBubble
       className={cn(
-        "w-56 shadow-xl transition-opacity duration-300 motion-safe:data-[film=typed]:opacity-0",
+        "w-max min-w-56 shrink-0 shadow-xl transition-opacity duration-300 motion-safe:data-[film=typed]:opacity-0",
         className,
       )}
       film={stage}
@@ -131,16 +133,20 @@ const SampleDictation = ({
           ? { label: t("finishing"), phase: DOT_SCOPE_PHASES.finishing }
           : { label: t("listening"), phase: DOT_SCOPE_PHASES.listening }
       }
+      statuses={[t("listening"), t("finishing")]}
     />
   );
 };
 
-/** The sample phrase and the moment its film is at. */
-const useSamplePhrase = () => {
+/** The sample phrase and the moment its film is at. `corrected`: the speaker
+ *  changes a word on the way, for the cleanup to take out. `plain`: the
+ *  sentence is said as it is typed. */
+const useSamplePhrase = (said: "corrected" | "plain") => {
   const t = useTranslations("onboarding.scenes");
-  const heard = t("heard");
-  const words = alignSpokenWords(heard, t("typed"));
-  return { film: useDictationFilm(words.length), heard, words };
+  const typed = t("typed");
+  const heard = said === "plain" ? typed : t("heard");
+  const words = alignSpokenWords(heard, typed);
+  return { film: useDictationFilm(words.length), words };
 };
 
 type SamplePhrase = ReturnType<typeof useSamplePhrase>;
@@ -200,11 +206,24 @@ const useClosingUp = (
   return sentence;
 };
 
+const CARET_CLASS = "inline-block h-6 w-0.5 translate-y-1";
+
+/** The room a sentence takes, its words and its caret laid out as they are
+ *  shown. */
+const SentenceRoom = ({ words }: { words: readonly string[] }) => (
+  <span className="invisible col-start-1 row-start-1" data-sentence-room="">
+    {words.map((word, index) => (
+      <span key={`${String(index)}-${word}`}>{word}</span>
+    ))}
+    <span className={CARET_CLASS} />
+  </span>
+);
+
 /** The phrase as it is said, word by word. With the cleanup, the words it
  *  drops are crossed out and close up, and the sentence is left. */
 const DictatedText = ({
   cleanup,
-  phrase: { film, heard, words },
+  phrase: { film, words },
 }: {
   cleanup: boolean;
   phrase: SamplePhrase;
@@ -213,8 +232,10 @@ const DictatedText = ({
   const sentence = useClosingUp(state, film.spoken);
   return (
     <span className="grid" data-dictated-text={state}>
-      {/* Holds the height of all that is said, so nothing moves around it. */}
-      <span className="invisible col-start-1 row-start-1">{heard}</span>
+      {/* The card is as tall from the first word as it ever gets, so nothing
+          moves around the sentence. */}
+      <SentenceRoom words={words.map(({ heard }) => heard)} />
+      <SentenceRoom words={words.flatMap(({ typed }) => typed ?? [])} />
       <span className="col-start-1 row-start-1" ref={sentence}>
         {words.slice(0, film.spoken).map((word) => (
           <span
@@ -225,7 +246,7 @@ const DictatedText = ({
           </span>
         ))}
         <span
-          className="inline-block h-6 w-0.5 translate-y-1 bg-(--option-blue)"
+          className={cn(CARET_CLASS, "bg-(--option-blue)")}
           data-setup-caret=""
         />
       </span>
@@ -338,7 +359,7 @@ export const ConnectScene = ({
   connection: ConnectionState;
 }) => {
   const t = useTranslations("onboarding.scenes");
-  const destinationT = useTranslations("dictation.destination");
+  const transcribeT = useTranslations("transcribe");
   const lease = useMatterName();
   const focus = connection === "joined" ? "shown" : "hidden";
   const matters = [lease, t("matterShares"), t("matterEmployment")];
@@ -347,7 +368,9 @@ export const ConnectScene = ({
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <Surface className="flex items-center gap-3 px-5 py-3.5">
           <LaptopIcon className="text-muted-foreground size-5 shrink-0" />
-          <span className="text-sm font-medium">{destinationT("local")}</span>
+          <span className="text-sm font-medium">
+            {transcribeT("result.thisComputer")}
+          </span>
         </Surface>
         <ConnectionLine connection={connection} />
         <SidebarPreviewFrame
@@ -510,7 +533,7 @@ export const ClipboardScene = ({ pressed }: { pressed: boolean }) => {
 
 /** A dictation from its first word to the finished sentence. */
 export const SpeakScene = () => {
-  const phrase = useSamplePhrase();
+  const phrase = useSamplePhrase("plain");
   const matter = useMatterName();
   return (
     <Scene name="speak">
@@ -521,7 +544,7 @@ export const SpeakScene = () => {
             <span className="text-sm font-medium">{matter}</span>
           </span>
           <span className="mt-6 block text-2xl leading-snug font-light tracking-tight">
-            <DictatedText cleanup phrase={phrase} />
+            <DictatedText cleanup={false} phrase={phrase} />
           </span>
         </Surface>
         <SampleDictation
@@ -533,16 +556,13 @@ export const SpeakScene = () => {
   );
 };
 
-/** The same dictation with and without the cleanup, and where the speech
- *  goes. */
-export const CleanupScene = ({
-  cleanup,
+/** The same dictation, and where the speech goes to become text. */
+export const TranscriptionScene = ({
   destination,
 }: {
-  cleanup: boolean;
   destination: "cloud" | "local";
 }) => {
-  const phrase = useSamplePhrase();
+  const phrase = useSamplePhrase("plain");
   const transcriptionT = useTranslations(
     "onboarding.dictationSetup.transcription",
   );
@@ -551,7 +571,7 @@ export const CleanupScene = ({
     { icon: CloudIcon, id: "cloud", label: transcriptionT("cloudTitle") },
   ] as const;
   return (
-    <Scene name="cleanup">
+    <Scene name="transcription">
       <Centered className="mx-12 gap-5">
         <span className="flex min-h-10 items-center justify-between gap-3">
           <span className="grid text-sm font-medium">
@@ -568,6 +588,22 @@ export const CleanupScene = ({
           </span>
           <SampleDictation stage={phrase.film.stage} />
         </span>
+        <Surface className="p-7 text-2xl leading-snug font-light tracking-tight">
+          <DictatedText cleanup={false} phrase={phrase} />
+        </Surface>
+      </Centered>
+    </Scene>
+  );
+};
+
+/** A dictation in which the speaker changes a word: the cleanup crosses out
+ *  what was taken back; without it, every word stays. */
+export const CleanupScene = ({ cleanup }: { cleanup: boolean }) => {
+  const phrase = useSamplePhrase("corrected");
+  return (
+    <Scene name="cleanup">
+      <Centered className="mx-12 gap-5">
+        <SampleDictation className="self-center" stage={phrase.film.stage} />
         <Surface className="p-7 text-2xl leading-snug font-light tracking-tight">
           <DictatedText cleanup={cleanup} phrase={phrase} />
         </Surface>
@@ -587,15 +623,19 @@ const TimeEntry = ({ className }: { className: string }) => {
   const matter = useMatterName();
   return (
     <Surface className={cn("p-5", className)}>
-      <span className="flex items-center gap-2 text-sm">
-        <SampleMatterIcon name={matter} />
-        <PictureText className="flex-1 font-medium">{matter}</PictureText>
+      <span className="flex justify-between gap-4 text-sm">
         <span className="text-muted-foreground">{t("activityStoryDraft")}</span>
-        <span className="font-medium tabular-nums">
+        <span className="shrink-0 font-medium tabular-nums">
           {activityT("hours", {
             hours: format.number(SAMPLE_HOURS, { minimumFractionDigits: 1 }),
           })}
         </span>
+      </span>
+      <span className="mt-2 flex gap-2 text-sm font-medium">
+        <span className="flex h-lh items-center">
+          <SampleMatterIcon name={matter} />
+        </span>
+        <span className="min-w-0 text-pretty">{matter}</span>
       </span>
       <span className="text-muted-foreground mt-2 block text-sm leading-relaxed">
         {scenesT("entry")}
@@ -692,11 +732,13 @@ export const DoneScene = ({
   highlighted,
   icons,
   menu,
+  taskbarDate,
   trayLocation,
 }: {
   highlighted: TrayMenuEntry["feature"];
   icons: OnboardingSnapshot["menuBarIcons"];
   menu: OnboardingSnapshot["trayMenu"];
+  taskbarDate: OnboardingSnapshot["taskbarDate"];
   trayLocation: OnboardingSnapshot["trayLocation"];
 }) =>
   trayLocation === null ? (
@@ -708,6 +750,7 @@ export const DoneScene = ({
         icons={icons}
         location={trayLocation}
         menu={menu}
+        taskbarDate={taskbarDate}
       />
     </Scene>
   );
