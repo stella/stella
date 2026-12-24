@@ -18,6 +18,9 @@ import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 
 const NOW = new Date("2026-12-24T00:00:00Z");
 const UNSCHEDULED_FLOWS = 25;
+const ORPHANED_SCHEDULES = 25;
+/** Behind every random id: the flows of the last page. */
+const LAST_PAGE_CURSOR = "ffffffff-0000-7000-8000-000000000000";
 const STEPS = [
   {
     kind: "ai" as const,
@@ -33,7 +36,8 @@ const TRIGGER = {
 };
 
 /**
- * The first page of a lap: 25 flows without their schedule, beside 1,000 and
+ * The run that reads both sides: the last 25 flows, all without a schedule,
+ * and the first 75 schedules, 25 of them without a flow, beside 1,000 and
  * 10,000 flows whose schedule is right.
  */
 export const measureFlowScheduleReconcileHistory = async (
@@ -51,6 +55,7 @@ export const measureFlowScheduleReconcileHistory = async (
     id: "measured.reconcileFlowSchedules",
     task: RECONCILE_FLOW_SCHEDULES_TASK,
     nextRunAt: NOW,
+    payload: { walkCursor: `flows:${LAST_PAGE_CURSOR}` },
   });
   await db.insert(schedulerJobs).values(job);
   const measurements = [];
@@ -61,7 +66,7 @@ export const measureFlowScheduleReconcileHistory = async (
       .where(eq(flowDefinitions.organizationId, organizationId));
     // db-await-in-loop: the schedules of the flows deleted above.
     await db.delete(schedulerJobs).where(eq(schedulerJobs.task, FLOW_RUN_TASK));
-    // db-await-in-loop: flows the first page mostly does not reach.
+    // db-await-in-loop: flows in front of the measured page.
     await db.execute(sql`INSERT INTO flow_definitions
       (id, organization_id, name, steps, trigger, enabled)
       SELECT gen_random_uuid(), ${organizationId}, 'Measured flow',
@@ -74,17 +79,35 @@ export const measureFlowScheduleReconcileHistory = async (
         '{"type":"daily","hour":9,"minute":0,"timeZone":"UTC"}'::jsonb,
         jsonb_build_object('definitionId', id), ${NOW.toISOString()}::timestamptz
       FROM flow_definitions WHERE organization_id = ${organizationId}`);
-    // db-await-in-loop: the same flows without a schedule open the lap at both sizes.
+    // db-await-in-loop: the same flows without a schedule are the last page at both sizes.
     await db.insert(flowDefinitions).values(
       Array.from({ length: UNSCHEDULED_FLOWS }, (_unused, index) => ({
         id: toSafeId<"flowDefinition">(
-          `00000000-0000-7000-8000-${String(index).padStart(12, "0")}`,
+          `ffffffff-ffff-7000-8000-${String(index).padStart(12, "0")}`,
         ),
         organizationId,
         name: "Measured flow",
         steps: STEPS,
         trigger: TRIGGER,
       })),
+    );
+    // db-await-in-loop: the same schedules without a flow come first at both sizes.
+    await db.insert(schedulerJobs).values(
+      Array.from({ length: ORPHANED_SCHEDULES }, (_unused, index) => {
+        const definitionId = `00000000-0000-7000-8000-${String(index).padStart(12, "0")}`;
+        return {
+          id: flowScheduleJobId(definitionId),
+          task: FLOW_RUN_TASK,
+          schedule: {
+            type: "daily" as const,
+            hour: 9,
+            minute: 0,
+            timeZone: "UTC",
+          },
+          payload: { definitionId },
+          nextRunAt: NOW,
+        };
+      }),
     );
     // db-await-in-loop: each scenario gets current statistics before its run.
     await db.execute(sql`ANALYZE flow_definitions, scheduler_jobs`);

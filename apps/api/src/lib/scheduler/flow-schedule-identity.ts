@@ -1,3 +1,5 @@
+import { isUuid } from "@stll/uuid-codec";
+
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedFlowDefinitionId } from "@/api/lib/safe-id-boundaries";
 
@@ -12,8 +14,16 @@ const JOB_ID_PREFIX = `${FLOW_RUN_TASK}.`;
 export const flowScheduleJobId = (definitionId: string): string =>
   `${JOB_ID_PREFIX}${definitionId}`;
 
-/** The definition that owns a row whose id `flowScheduleJobId` made. */
+/**
+ * The definition that owns a scheduler row; null when `flowScheduleJobId` did
+ * not make the row's id. The id has to come out the same again: one in another
+ * spelling names a definition whose own row is a different one.
+ */
 export const flowDefinitionIdOfJob = (
   jobId: string,
-): SafeId<"flowDefinition"> =>
-  brandPersistedFlowDefinitionId(jobId.slice(JOB_ID_PREFIX.length));
+): SafeId<"flowDefinition"> | null => {
+  const id = jobId.slice(JOB_ID_PREFIX.length).toLowerCase();
+  return isUuid(id) && flowScheduleJobId(id) === jobId
+    ? brandPersistedFlowDefinitionId(id)
+    : null;
+};

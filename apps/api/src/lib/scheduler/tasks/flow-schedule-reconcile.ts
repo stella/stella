@@ -21,30 +21,39 @@ import {
   wantedFlowSchedule,
 } from "@/api/lib/scheduler/reconcile-flow-schedule";
 import { sameSchedule } from "@/api/lib/scheduler/schedule";
-import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
+import type {
+  SchedulerDb,
+  SchedulerTask,
+  SchedulerTaskContext,
+} from "@/api/lib/scheduler/types";
 
-/** Flows, and schedules, that one run compares at most. */
+/** Flows and schedules together that one run compares at most. */
 export const FLOW_SCHEDULE_PAGE_SIZE = 100;
 
 /**
- * Where a lap stopped: the flow compared last, while going through every flow
- * and then, for schedules whose flow is gone, through every schedule.
+ * Where a lap stopped, while going through every flow and then, for schedules
+ * whose flow is gone, through every schedule: the flow, or the scheduler row,
+ * compared last. A scheduler row is named by its id as stored, whatever it is.
  */
-type LapCursor = {
-  side: "flows" | "schedules";
-  after: SafeId<"flowDefinition">;
-};
+type LapCursor =
+  | { side: "flows"; after: SafeId<"flowDefinition"> }
+  | { side: "schedules"; after: string };
+
+/** Before every scheduler row: ids sort behind the empty text. */
+const FIRST_SCHEDULE = "";
 
 const flowIdCursor = rowIdCursor(brandPersistedFlowDefinitionId);
 
 const encodeCursor = ({ side, after }: LapCursor): string => `${side}:${after}`;
 
 const decodeCursor = (text: string): LapCursor | null => {
-  const [side, id] = text.split(":");
-  const after = flowIdCursor(id);
-  return after !== null && (side === "flows" || side === "schedules")
-    ? { side, after }
-    : null;
+  const [side, ...rest] = text.split(":");
+  const id = rest.join(":");
+  if (side === "schedules") {
+    return { side, after: id };
+  }
+  const after = side === "flows" ? flowIdCursor(id) : null;
+  return after === null ? null : { side: "flows", after };
 };
 
 /** A flow and its schedule that do not agree. */
@@ -52,13 +61,11 @@ type Mismatch =
   | { type: "flow"; identity: AggregateIdentities["definition"] }
   | { type: "missing-flow"; definitionId: SafeId<"flowDefinition"> };
 
-type ReadSideOptions = {
-  after: SafeId<"flowDefinition"> | null;
-  db: SchedulerDb;
+type ReadPageOptions = Pick<SchedulerTaskContext, "db" | "logger"> & {
   pageSize: number;
 };
 
-type ReadSideResult = {
+type ReadPageResult = {
   items: Mismatch[];
   nextCursor: string | null;
 };
@@ -79,7 +86,9 @@ const readFlows = async ({
   after,
   db,
   pageSize,
-}: ReadSideOptions): Promise<ReadSideResult> => {
+}: Pick<ReadPageOptions, "db" | "pageSize"> & {
+  after: SafeId<"flowDefinition"> | null;
+}): Promise<ReadPageResult & { compared: number }> => {
   const { items: flows, nextCursor } = createCursorPage({
     rows: await db
       .select({
@@ -107,6 +116,7 @@ const readFlows = async ({
     .limit(pageSize);
   const scheduleByJob = new Map(jobs.map(({ id, schedule }) => [id, schedule]));
   return {
+    compared: flows.length,
     items: flows
       .filter(
         (flow) =>
@@ -126,27 +136,33 @@ const readFlows = async ({
 const readSchedules = async ({
   after,
   db,
+  logger,
   pageSize,
-}: ReadSideOptions): Promise<ReadSideResult> => {
-  const { items: definitionIds, nextCursor } = createCursorPage({
-    rows: (
-      await db
-        .select({ id: schedulerJobs.id })
-        .from(schedulerJobs)
-        .where(
-          and(
-            eq(schedulerJobs.task, FLOW_RUN_TASK),
-            after === null
-              ? undefined
-              : gt(schedulerJobs.id, flowScheduleJobId(after)),
-          ),
-        )
-        .orderBy(asc(schedulerJobs.id))
-        .limit(pageSize + 1)
-    ).map(({ id }) => flowDefinitionIdOfJob(id)),
+}: ReadPageOptions & { after: string }): Promise<ReadPageResult> => {
+  const { items: jobs, nextCursor } = createCursorPage({
+    rows: await db
+      .select({ id: schedulerJobs.id })
+      .from(schedulerJobs)
+      .where(
+        and(eq(schedulerJobs.task, FLOW_RUN_TASK), gt(schedulerJobs.id, after)),
+      )
+      .orderBy(asc(schedulerJobs.id))
+      .limit(pageSize + 1),
     limit: pageSize,
-    cursorForItem: (id) => encodeCursor({ side: "schedules", after: id }),
+    cursorForItem: ({ id }) => encodeCursor({ side: "schedules", after: id }),
   });
+  const definitionIds: SafeId<"flowDefinition">[] = [];
+  for (const { id } of jobs) {
+    const definitionId = flowDefinitionIdOfJob(id);
+    if (definitionId === null) {
+      // It names no flow to compare it with, so it stays as it is.
+      logger.warn("flow.schedule_job_id_unreadable", {
+        "scheduler.job_id": id,
+      });
+    } else {
+      definitionIds.push(definitionId);
+    }
+  }
   const present = await db
     .select({ id: flowDefinitions.id })
     .from(flowDefinitions)
@@ -161,21 +177,36 @@ const readSchedules = async ({
   };
 };
 
-/** One page of flows; behind the last one, a page of schedules. */
+/**
+ * One page of flows; the page behind the last flow is filled up with
+ * schedules, so no run compares more than `pageSize` rows.
+ */
 const readMismatches = async ({
   cursor,
   ...options
-}: Omit<ReadSideOptions, "after"> & {
+}: ReadPageOptions & {
   cursor: LapCursor | null;
-}): Promise<ReadSideResult> => {
+}): Promise<ReadPageResult> => {
   if (cursor?.side === "schedules") {
     return await readSchedules({ ...options, after: cursor.after });
   }
-  const flows = await readFlows({ ...options, after: cursor?.after ?? null });
+  const { db, pageSize } = options;
+  const flows = await readFlows({ db, pageSize, after: cursor?.after ?? null });
   if (flows.nextCursor !== null) {
     return flows;
   }
-  const schedules = await readSchedules({ ...options, after: null });
+  const remaining = pageSize - flows.compared;
+  if (remaining === 0) {
+    return {
+      items: flows.items,
+      nextCursor: encodeCursor({ side: "schedules", after: FIRST_SCHEDULE }),
+    };
+  }
+  const schedules = await readSchedules({
+    ...options,
+    after: FIRST_SCHEDULE,
+    pageSize: remaining,
+  });
   return {
     items: [...flows.items, ...schedules.items],
     nextCursor: schedules.nextCursor,
@@ -210,7 +241,10 @@ const repairMismatch = async (
  * ended before `syncFlowScheduleTrigger` ran. What it reads only names the
  * flows to look at: each repair reads the flow again under the scheduler's own
  * locks and writes what is true by then. A schedule that is right keeps its
- * next run, and a repaired one gets a future one, so no run happens twice.
+ * next run, and a repaired one gets the next slot from now on.
+ *
+ * A repair that fails fails the run once the rest of its page is done; the
+ * lap goes on behind that page after one interval.
  */
 export const createReconcileFlowSchedulesTask =
   ({ pageSize = FLOW_SCHEDULE_PAGE_SIZE } = {}): SchedulerTask =>
@@ -221,7 +255,7 @@ export const createReconcileFlowSchedulesTask =
       context,
       decodeCursor,
       readPage: async (cursor) =>
-        await readMismatches({ cursor, db, pageSize }),
+        await readMismatches({ cursor, db, logger, pageSize }),
       work: async (mismatches) => {
         await runIndependentSteps({
           logger,

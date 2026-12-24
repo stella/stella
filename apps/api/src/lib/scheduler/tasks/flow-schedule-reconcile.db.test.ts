@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { asc, eq, inArray } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { organization } from "@/api/db/auth-schema";
 import { flowDefinitions, schedulerJobs, workspaces } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -54,16 +56,18 @@ const planAt = (hour: number) => ({
   timeZone: "UTC",
 });
 
+/** The scheduler rows this file wrote or had written. */
+const seededJobIds = new Set<string>([JOB_ID]);
+
 const clear = async () => {
-  await testDb.delete(flowDefinitions);
+  await testDb
+    .delete(flowDefinitions)
+    .where(inArray(flowDefinitions.organizationId, [...organizationIds]));
   await testDb
     .delete(schedulerJobs)
-    .where(
-      inArray(schedulerJobs.task, [
-        FLOW_RUN_TASK,
-        RECONCILE_FLOW_SCHEDULES_TASK,
-      ]),
-    );
+    .where(inArray(schedulerJobs.id, [...seededJobIds]));
+  seededJobIds.clear();
+  seededJobIds.add(JOB_ID);
 };
 
 beforeAll(async () => {
@@ -115,6 +119,7 @@ const addFlow = async ({
   trigger = dailyAt(12),
 }: FlowOptions = {}) => {
   const id = createSafeId<"flowDefinition">();
+  seededJobIds.add(flowScheduleJobId(id));
   await testDb.insert(flowDefinitions).values({
     id,
     organizationId: owner,
@@ -133,9 +138,13 @@ const addFlow = async ({
   return id;
 };
 
-const addSchedule = async (id: SafeId<"flowDefinition">, hour: number) => {
+const addScheduleRow = async (
+  jobId: string,
+  { hour, id }: { hour: number; id: SafeId<"flowDefinition"> },
+) => {
+  seededJobIds.add(jobId);
   await testDb.insert(schedulerJobs).values({
-    id: flowScheduleJobId(id),
+    id: jobId,
     task: FLOW_RUN_TASK,
     description: `Scheduled flow run for definition ${id}`,
     schedule: planAt(hour),
@@ -144,12 +153,19 @@ const addSchedule = async (id: SafeId<"flowDefinition">, hour: number) => {
   });
 };
 
-const schedules = async () =>
+const addSchedule = async (id: SafeId<"flowDefinition">, hour: number) => {
+  await addScheduleRow(flowScheduleJobId(id), { hour, id });
+};
+
+const seededRows = async () =>
   await testDb
     .select()
     .from(schedulerJobs)
-    .where(eq(schedulerJobs.task, FLOW_RUN_TASK))
+    .where(inArray(schedulerJobs.id, [...seededJobIds]))
     .orderBy(asc(schedulerJobs.id));
+
+const schedules = async () =>
+  (await seededRows()).filter(({ task }) => task === FLOW_RUN_TASK);
 
 const scheduleOf = async (id: SafeId<"flowDefinition">) =>
   (await schedules()).find((row) => row.id === flowScheduleJobId(id));
@@ -162,10 +178,16 @@ type RunOptions = {
   /** Runs once, after the page was read and before the first repair. */
   beforeRepair?: () => Promise<void>;
   pageSize?: number;
+  /** What the run writes to its log. */
+  log?: SchedulerTaskContext["logger"];
 };
 
 /** One run as the scheduler starts it, from what its job row holds. */
-const runOnce = async ({ beforeRepair, pageSize }: RunOptions = {}) => {
+const runOnce = async ({
+  beforeRepair,
+  log = logger,
+  pageSize,
+}: RunOptions = {}) => {
   const [job] = await testDb
     .select()
     .from(schedulerJobs)
@@ -191,7 +213,7 @@ const runOnce = async ({ beforeRepair, pageSize }: RunOptions = {}) => {
       },
       dueAt: DueSlot.of(job),
       job,
-      logger,
+      logger: log,
       payload: job.payload,
       runId: createSafeId<"schedulerJobRun">(),
       scheduleContinuation: () => {
@@ -295,11 +317,11 @@ test("a second run over the same flows writes nothing", async () => {
   await addFlow({ enabled: false });
   await addSchedule(createSafeId<"flowDefinition">(), 9);
   expect((await runOnce()).transactions).toBeGreaterThan(0);
-  const before = await testDb.select().from(schedulerJobs);
+  const before = await seededRows();
 
   expect(await runOnce()).toEqual({ continued: false, transactions: 0 });
 
-  expect(await testDb.select().from(schedulerJobs)).toEqual(before);
+  expect(await seededRows()).toEqual(before);
 });
 
 test("a lap over several pages meets every flow and every schedule", async () => {
@@ -321,4 +343,109 @@ test("a lap over several pages meets every flow and every schedule", async () =>
   expect((await schedules()).map(({ id }) => id)).toEqual(
     unscheduled.map((id) => flowScheduleJobId(id)).toSorted(),
   );
+});
+
+test("a run compares one page of flows and schedules together", async () => {
+  // Every row needs a repair, so a run's transactions count what it compared.
+  for (let index = 0; index < 3; index += 1) {
+    await addFlow();
+  }
+  for (let index = 0; index < 5; index += 1) {
+    await addSchedule(createSafeId<"flowDefinition">(), 9);
+  }
+
+  const pageSize = 4;
+  const runs = [await runOnce({ pageSize })];
+  while (runs.at(-1)?.continued) {
+    runs.push(await runOnce({ pageSize }));
+    expect(runs.length).toBeLessThan(10);
+  }
+
+  // Storing the cursor is a transaction of its own.
+  const [first, ...later] = runs;
+  expect(first).toEqual({ continued: true, transactions: pageSize + 1 });
+  for (const { transactions } of later) {
+    expect(transactions).toBeLessThanOrEqual(pageSize + 1);
+  }
+  expect(await schedules()).toHaveLength(3);
+});
+
+test("a page that ends with the last flow leaves the schedules to the next run", async () => {
+  await addFlow();
+  await addFlow();
+  await addSchedule(createSafeId<"flowDefinition">(), 9);
+
+  expect(await runOnce({ pageSize: 2 })).toEqual({
+    continued: true,
+    transactions: 3,
+  });
+  expect(await schedules()).toHaveLength(3);
+
+  while ((await runOnce({ pageSize: 2 })).continued) {
+    expect((await schedules()).length).toBeGreaterThan(1);
+  }
+  expect(await schedules()).toHaveLength(2);
+});
+
+test("a schedule under an id that names no flow is passed over and reported", async () => {
+  const gone = createSafeId<"flowDefinition">();
+  const spelledOtherwise = await addFlow();
+  await addSchedule(spelledOtherwise, 12);
+  const foreignIds = [
+    `${FLOW_RUN_TASK}.!`,
+    `${FLOW_RUN_TASK}.a:b`,
+    `${FLOW_RUN_TASK}.${spelledOtherwise.toUpperCase()}`,
+    "other",
+  ];
+  for (const jobId of foreignIds) {
+    await addScheduleRow(jobId, { hour: 9, id: gone });
+  }
+  await addSchedule(gone, 9);
+  const reported: unknown[] = [];
+
+  let runs = 1;
+  const log = {
+    ...logger,
+    warn: (event: string, attributes?: Record<string, unknown>) => {
+      if (event === "flow.schedule_job_id_unreadable") {
+        reported.push(attributes?.["scheduler.job_id"]);
+      }
+    },
+  };
+  // One row a page: each of these rows is a cursor once.
+  while ((await runOnce({ log, pageSize: 1 })).continued) {
+    runs += 1;
+    expect(runs).toBeLessThan(20);
+  }
+
+  expect(reported).toHaveLength(foreignIds.length);
+  expect(new Set(reported)).toEqual(new Set(foreignIds));
+  expect((await schedules()).map(({ id }) => id).toSorted()).toEqual(
+    [...foreignIds, flowScheduleJobId(spelledOtherwise)].toSorted(),
+  );
+});
+
+test("a repair that fails leaves the rest of its page repaired and fails the run", async () => {
+  const before = await addFlow();
+  // No daily plan has this hour, so the scheduler refuses to write it.
+  const refused = await addFlow({ trigger: dailyAt(24) });
+  const after = await addFlow();
+  const failedSteps: unknown[] = [];
+  const recordStep = (event: string, attributes?: Record<string, unknown>) => {
+    if (event === "scheduler.step_failed") {
+      failedSteps.push(attributes?.["scheduler.step"]);
+    }
+  };
+
+  const failure = await rejectionOf(
+    runOnce({ log: { ...logger, error: recordStep, warn: recordStep } }),
+  );
+
+  expect(failure).toMatchObject({
+    message: "Scheduler daily hour must be between 0 and 23",
+  });
+  expect(failedSteps).toEqual(["flow"]);
+  expect((await scheduleOf(before))?.schedule).toEqual(planAt(12));
+  expect(await scheduleOf(refused)).toBeUndefined();
+  expect((await scheduleOf(after))?.schedule).toEqual(planAt(12));
 });
