@@ -24,8 +24,8 @@ import { Tabs, TabsList, TabsTrigger } from "@stll/ui/tabs";
 import { todayIn } from "@/components/billing/work-week.logic";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { useDayReading } from "@/lib/day-reading";
 import { detached } from "@/lib/detached";
+import { useDayReading } from "@/lib/organization/day-reading";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 
 import { REPORT_LABELS } from "./report-labels.logic";

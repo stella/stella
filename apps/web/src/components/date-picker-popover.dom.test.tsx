@@ -28,7 +28,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
-const { useDayReading } = await import("@/lib/day-reading");
+const { useDayReading } = await import("@/lib/organization/day-reading");
 const { DatePickerPopover, getPickerToday } =
   await import("./date-picker-popover");
 

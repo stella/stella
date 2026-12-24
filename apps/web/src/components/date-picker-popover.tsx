@@ -6,7 +6,7 @@ import type { DatePickerPopoverProps as UIDatePickerPopoverProps } from "@stll/u
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormattingLocale } from "@/i18n/formatting-context";
-import type { DayReading } from "@/lib/day-reading";
+import type { DayReading } from "@/lib/organization/day-reading";
 import { useOrganizationToday } from "@/lib/organization/organization-today";
 
 /**

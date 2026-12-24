@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { todayFor } from "@stll/time";
 
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { useDayReading } from "@/lib/day-reading";
+import { useDayReading } from "@/lib/organization/day-reading";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { organizationSettingsOptions } from "@/queries/organization-settings";

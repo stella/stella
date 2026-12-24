@@ -41,7 +41,7 @@ import {
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useFormattingLocale } from "@/i18n/formatting-context";
-import { useDayReading } from "@/lib/day-reading";
+import { useDayReading } from "@/lib/organization/day-reading";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
 export type ExpenseFormValues = {

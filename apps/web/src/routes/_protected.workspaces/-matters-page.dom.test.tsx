@@ -96,12 +96,16 @@ const serve = (workspaces: readonly Workspace[]) => {
         };
         return Response.json(body);
       }
-      // Each card asks whether the organization numbers its matters; the
-      // page reads nothing else of the settings.
+      // Each card asks whether the organization numbers its matters and
+      // which day it is there; the page reads nothing else of the settings.
       if (url.pathname.endsWith("/organization-settings")) {
         return Response.json({
           matterNumberingEnabled: false,
-        } satisfies Pick<OrganizationSettings, "matterNumberingEnabled">);
+          timeZone: "UTC",
+        } satisfies Pick<
+          OrganizationSettings,
+          "matterNumberingEnabled" | "timeZone"
+        >);
       }
       if (url.pathname.endsWith("/search/hits") && request.method === "POST") {
         return Response.json({ hits: [], nextCursor: null });

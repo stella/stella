@@ -12,7 +12,7 @@ import { WeekNavigatorFrame } from "@/components/billing/week-navigator.pending"
 import { shiftWeeks, weekOf } from "@/components/billing/work-week.logic";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useFormatter } from "@/i18n/formatting-context";
-import { useDayReading } from "@/lib/day-reading";
+import { useDayReading } from "@/lib/organization/day-reading";
 
 type WeekNavigatorProps = {
   /** Any day of the week on show. */
