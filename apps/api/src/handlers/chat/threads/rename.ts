@@ -4,14 +4,15 @@ import * as v from "valibot";
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import { writeThreadSettings } from "@/api/handlers/chat/threads/write-settings";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushChatThreadSearchRepairs,
+  flushSearchRepairsAfterCommit,
+} from "@/api/lib/search/projection-repair-flush";
 
 const config = {
   effect: "write",
@@ -97,17 +98,10 @@ const renameThread = createSafeRootHandler(
 
     // Acceleration only: the rename committed its search mark, and the
     // standing drain repairs whatever a lost flush leaves behind.
-    afterCommit(() => {
-      // recovered-by: search.repairProjections
-      detached(
-        async () =>
-          flushChatThreadSearchRepairs([params.threadId]).catch(
-            createErrorCapture(
-              handlerErrorContext("renameThread.flushChatThreadSearchRepairs"),
-            ),
-          ),
-        "thread-rename.flush-search-repairs",
-      );
+    flushSearchRepairsAfterCommit({
+      flush: flushChatThreadSearchRepairs,
+      ids: [params.threadId],
+      context: handlerErrorContext("renameThread.flushChatThreadSearchRepairs"),
     });
 
     return Result.ok({ title });

@@ -7,7 +7,6 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities, workspaces } from "@/api/db/schema";
 import type { EntityKind } from "@/api/db/schema-validators";
 import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -22,10 +21,12 @@ import {
   treeParentCycleError,
 } from "@/api/lib/db/tree-parent-guard";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -269,17 +270,10 @@ export const moveEntityHandler = async function* ({
   const moved = yield* attempt;
   yield* moved;
 
-  afterCommit(() => {
-    // recovered-by: search.repairProjections
-    detached(
-      async () =>
-        flushSearchRepairs([workspaceId]).catch(
-          createErrorCapture(
-            handlerErrorContext("moveEntityHandler.flushSearchRepairs"),
-          ),
-        ),
-      "entities-move.flush-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushSearchRepairs,
+    ids: [workspaceId],
+    context: handlerErrorContext("moveEntityHandler.flushSearchRepairs"),
   });
 
   return Result.ok({});

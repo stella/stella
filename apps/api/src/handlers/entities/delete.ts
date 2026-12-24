@@ -20,11 +20,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -50,7 +46,6 @@ import {
   createOcrSearchablePdfKey,
 } from "@/api/lib/files/utils";
 import { collectFolioCollabStoredRoomFiles } from "@/api/lib/folio-collab-rooms";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
@@ -59,7 +54,10 @@ import {
   ocrDerivativePageOrder,
 } from "@/api/lib/ocr-derivative-pages";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import {
@@ -456,17 +454,10 @@ export const deleteEntitiesHandler = async function* ({
   });
 
   // The items' own search documents went with their rows.
-  afterCommit(() => {
-    // recovered-by: search.repairProjections
-    detached(
-      async () =>
-        flushSearchRepairs([workspaceId]).catch(
-          createErrorCapture(
-            handlerErrorContext("deleteEntitiesHandler.flushSearchRepairs"),
-          ),
-        ),
-      "entities-delete.flush-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushSearchRepairs,
+    ids: [workspaceId],
+    context: handlerErrorContext("deleteEntitiesHandler.flushSearchRepairs"),
   });
 
   return Result.ok({});
