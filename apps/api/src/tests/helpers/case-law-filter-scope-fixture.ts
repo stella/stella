@@ -2,8 +2,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
-
 import { caseLawSources } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
@@ -19,9 +17,6 @@ import {
 
 export const openSourceId = createSafeId<"caseLawSource">();
 export const withheldSourceId = createSafeId<"caseLawSource">();
-
-const [firstCountry] = PUBLIC_CASE_LAW_COUNTRIES;
-export const homeCountry = firstCountry ?? panic("No public case-law country");
 
 export const WITHHELD_DESCRIPTOR = {
   allowsDerivedAi: false,

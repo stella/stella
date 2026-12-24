@@ -18,7 +18,6 @@ import {
   capturingReaderDb,
   createFilterScopeDatabase,
   drainPopulation,
-  homeCountry,
   openSourceId,
   planSharedBlocks,
   plansOf,
@@ -38,7 +37,8 @@ import {
 } from "@/api/tests/query-plans/plan-walker";
 import { scaleTableToProfile } from "@/api/tests/query-plans/scale-profile";
 
-const [, secondCountry, thirdCountry] = PUBLIC_CASE_LAW_COUNTRIES;
+const [firstCountry, secondCountry, thirdCountry] = PUBLIC_CASE_LAW_COUNTRIES;
+const homeCountry = firstCountry ?? panic("No public case-law country");
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
 

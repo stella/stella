@@ -39,7 +39,6 @@ import {
   createFilterScopeDatabase,
   drainPopulation,
   foldPopulation,
-  homeCountry,
   openSourceId,
   planSharedBlocks,
   plansOf,
@@ -83,6 +82,7 @@ const [firstCountry, secondCountry, thirdCountry] = PUBLIC_CASE_LAW_COUNTRIES;
 const publicCountries = [firstCountry, secondCountry, thirdCountry].filter(
   (country) => country !== undefined,
 );
+const homeCountry = firstCountry ?? panic("No public case-law country");
 // Decisions of a country no public surface admits must never name a holder.
 const nonPublicCountry =
   ["ISL", "LIE", "MLT", "CYP", "LUX"].find(
