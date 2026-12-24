@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
-import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
@@ -107,7 +107,9 @@ const runOver = async (
           stop.signal.throwIfAborted();
         },
       },
-      print: (page) => pages.push(page),
+      print: (page) => {
+        pages.push(page);
+      },
     },
   );
   return { pages, report };
@@ -278,77 +280,73 @@ test("a walk that cannot read its documents fails instead of answering a status"
   expect(error).toBe(unreadable);
 });
 
-test(
-  "document citation backfill names every document it leaves waiting",
-  async () => {
-    const setbacksArb = fc.array(
-      fc.constantFrom<Setback>("lookup_failed", "superseded", "threw"),
-      { maxLength: 3 },
-    );
-    await assertProperty(
-      "document citation backfill names every document it leaves waiting",
-      fc.asyncProperty(
-        fc.array(
-          fc.oneof<fc.Arbitrary<Setbacks>[]>(
-            setbacksArb,
-            fc.constant<Setbacks>("never"),
-          ),
-          { minLength: 1, maxLength: 260 },
+test("document citation backfill names every document it leaves waiting", async () => {
+  const setbacksArb = fc.array(
+    fc.constantFrom<Setback>("lookup_failed", "superseded", "threw"),
+    { maxLength: 3 },
+  );
+  await assertProperty(
+    "document citation backfill names every document it leaves waiting",
+    fc.asyncProperty(
+      fc.array(
+        fc.oneof<fc.Arbitrary<Setbacks>[]>(
+          setbacksArb,
+          fc.constant<Setbacks>("never"),
         ),
-        // Which admissions the load check holds, counted over all runs.
-        fc.array(fc.boolean(), { maxLength: 12 }),
-        async (documents, holds) => {
-          const ids = createIds(documents.length);
-          const setbacks = new Map(
-            ids.map((id, index) => [id, documents.at(index) ?? []]),
-          );
-          const stored = storedDocuments(setbacks);
-          let asked = 0;
-          const isAdmitted = () => {
-            const isHeld = asked < holds.length && holds.at(asked) === true;
-            asked += 1;
-            return !isHeld;
-          };
-          // A document has at most three setbacks before it is indexed.
-          for (let walk = 1; walk <= 4; walk++) {
-            const attemptsDue = [...stored.waiting].map((id) => [
-              id,
-              (stored.attempts.get(id) ?? 0) + 1,
-            ]);
-            const named = new Set<string>();
-            let run = await runOver(stored, { isAdmitted });
-            for (;;) {
-              for (const id of run.pages.flatMap((page) => page.unfinished)) {
-                named.add(id);
-              }
-              if (run.report.status !== "held") {
-                break;
-              }
-              run = await runOver(stored, {
-                after: run.report.nextCursor,
-                isAdmitted,
-              });
-            }
-            const left = [...stored.waiting];
-            expect([...named].toSorted()).toEqual(left);
-            expect(run.report).toMatchObject({
-              status: left.length === 0 ? "done" : "unfinished",
-              unfinished: entityIds(left.slice(0, PAGE_SIZE)),
-            });
-            // However often it is held, a walk tries each document once.
-            expect(
-              attemptsDue.map(([id]) => [id, stored.attempts.get(String(id))]),
-            ).toEqual(attemptsDue);
-          }
-          expect([...stored.waiting]).toEqual(
-            ids.filter((id) => setbacks.get(id) === "never"),
-          );
-        },
+        { minLength: 1, maxLength: 260 },
       ),
-    );
-  },
-  propertyTestTimeout(15_000),
-);
+      // Which admissions the load check holds, counted over all runs.
+      fc.array(fc.boolean(), { maxLength: 12 }),
+      async (documents, holds) => {
+        const ids = createIds(documents.length);
+        const setbacks = new Map(
+          ids.map((id, index) => [id, documents.at(index) ?? []]),
+        );
+        const stored = storedDocuments(setbacks);
+        let asked = 0;
+        const isAdmitted = () => {
+          const isHeld = asked < holds.length && holds.at(asked) === true;
+          asked += 1;
+          return !isHeld;
+        };
+        // A document has at most three setbacks before it is indexed.
+        for (let walk = 1; walk <= 4; walk++) {
+          const attemptsDue = [...stored.waiting].map((id) => [
+            id,
+            (stored.attempts.get(id) ?? 0) + 1,
+          ]);
+          const named = new Set<string>();
+          let run = await runOver(stored, { isAdmitted });
+          for (;;) {
+            for (const id of run.pages.flatMap((page) => page.unfinished)) {
+              named.add(id);
+            }
+            if (run.report.status !== "held") {
+              break;
+            }
+            run = await runOver(stored, {
+              after: run.report.nextCursor,
+              isAdmitted,
+            });
+          }
+          const left = [...stored.waiting];
+          expect([...named].toSorted()).toEqual(left);
+          expect(run.report).toMatchObject({
+            status: left.length === 0 ? "done" : "unfinished",
+            unfinished: entityIds(left.slice(0, PAGE_SIZE)),
+          });
+          // However often it is held, a walk tries each document once.
+          expect(
+            attemptsDue.map(([id]) => [id, stored.attempts.get(String(id))]),
+          ).toEqual(attemptsDue);
+        }
+        expect([...stored.waiting]).toEqual(
+          ids.filter((id) => setbacks.get(id) === "never"),
+        );
+      },
+    ),
+  );
+});
 
 test("an invalid resume cursor cannot restart the scan", async () => {
   const stored = readyDocuments(1);

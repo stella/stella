@@ -145,14 +145,14 @@ type CitationPageReport = {
   nextCursor: SafeId<"entity"> | null;
 };
 
+type CompletedWalk = CitationPageReport & { nextCursor: null };
+type InterruptedWalk = Omit<CitationPageReport, "unfinished">;
+
 type CitationWalkReport =
-  | (CitationPageReport & { status: "done" | "unfinished"; nextCursor: null })
-  | {
-      status: "held" | "stopped";
-      dryRun: boolean;
-      scanned: number;
-      nextCursor: SafeId<"entity"> | null;
-    };
+  | (CompletedWalk & { status: "done" })
+  | (CompletedWalk & { status: "unfinished" })
+  | (InterruptedWalk & { status: "held" })
+  | (InterruptedWalk & { status: "stopped" });
 
 type BackfillDependencies = {
   database?: BackfillDatabase;
@@ -184,7 +184,10 @@ export const backfillDocumentCitations = async (
   const pass = await runBackfillPass({
     step: async () => {
       const { sleepMs } = await admitScriptPage({
-        health: { readVerdict: readLoadVerdict, settle: async () => undefined },
+        health: {
+          readVerdict: readLoadVerdict,
+          settle: async () => await Promise.resolve(),
+        },
         config,
         clock: () => Temporal.Now.instant().epochMilliseconds,
         signal: stop.signal,
