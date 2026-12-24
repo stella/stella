@@ -1109,7 +1109,12 @@ if (!databaseUrl || !runPostgresTests) {
       },
     );
 
-    test("in the middle of a call's arguments, then a stop, stores the arguments the member saw", async () => {
+    test("releases a turn once the call being reported has its whole input, and a stop in the middle of the next call keeps what the member saw of both", async () => {
+      const nextCall = {
+        ...toolCall,
+        id: `${toolCall.id}-next`,
+        input: { command: "bun run lint" },
+      };
       const chunks = await harnessChunks([
         {
           type: "session.started",
@@ -1117,23 +1122,25 @@ if (!databaseUrl || !runPostgresTests) {
           continuation: { type: "fresh" },
         },
         { type: "tool.started", toolCall },
+        { type: "tool.started", toolCall: nextCall },
       ]);
-      const argsAt = chunks.findIndex(
-        ({ type }) => type === EventType.TOOL_CALL_ARGS,
+      const [ownersCallAt, adoptersCallAt] = chunks.flatMap(
+        ({ type }, index) => (type === EventType.TOOL_CALL_ARGS ? [index] : []),
       );
-      const started = chunks.slice(0, argsAt);
-      // The call's input arrives in three parts: one the owner reads, one its
-      // adopter reads, and one the stop leaves unread.
-      const input = JSON.stringify(toolCall.input);
-      const [ownersPart, adoptersPart] = [
-        input.slice(0, 6),
-        input.slice(6, 14),
-      ];
-      const argumentsChunk = (delta: string): StreamChunk => ({
-        type: EventType.TOOL_CALL_ARGS,
-        toolCallId: toolCall.id,
-        delta,
-      });
+      if (ownersCallAt === undefined || adoptersCallAt === undefined) {
+        panic("Expected the arguments of two calls");
+      }
+      // A harness reports a call's input whole, in three events. Another task
+      // reads on only from between two calls.
+      const inputHalfRead = chunks.slice(0, ownersCallAt + 1);
+      const inputEnd = chunks.slice(ownersCallAt + 1, ownersCallAt + 2);
+      const nextInputHalfRead = chunks.slice(
+        ownersCallAt + 2,
+        adoptersCallAt + 1,
+      );
+      expect(inputEnd.map(({ type }) => type)).toEqual([
+        EventType.TOOL_CALL_END,
+      ]);
       const seeded = await seedClaimedTurn(staying);
       const computer = createComputer();
       const { control } = computer.context;
@@ -1146,15 +1153,26 @@ if (!databaseUrl || !runPostgresTests) {
           return await control.readRun(options);
         },
       };
-      computer.events([...started, argumentsChunk(ownersPart)]);
+      computer.events(inputHalfRead);
       const owner = await startOwner({ computer, seeded });
       await settledWithin(caughtUp.promise, {
         description: "the owner's read to catch up with the computer",
         timeoutMs: STEP_TIMEOUT_MS,
       });
+      caughtUp = Promise.withResolvers<undefined>();
+      const relinquished = owner.ownership.relinquish(
+        chatTurnRelinquishmentOf(true),
+      );
+      // Asked to release, the read goes on until the input is whole.
+      await settledWithin(caughtUp.promise, {
+        description: "the owner's read to look for the rest of the input",
+        timeoutMs: STEP_TIMEOUT_MS,
+      });
       expect(
-        await owner.ownership.relinquish(chatTurnRelinquishmentOf(true)),
-      ).toBe("stored");
+        (await readTurn(seeded.execution.id)).assistantMessageId,
+      ).toBeNull();
+      computer.events(inputEnd);
+      expect(await relinquished).toBe("stored");
       const answerId =
         (await readTurn(seeded.execution.id)).assistantMessageId ??
         panic("Expected the answer so far");
@@ -1163,11 +1181,11 @@ if (!databaseUrl || !runPostgresTests) {
           part.type === "tool-call" ? [part.arguments] : [],
         );
       expect(argumentsIn((await readAnswer(answerId)).parts)).toEqual([
-        ownersPart,
+        JSON.stringify(toolCall.input),
       ]);
 
       caughtUp = Promise.withResolvers<undefined>();
-      computer.events([argumentsChunk(adoptersPart)]);
+      computer.events(nextInputHalfRead);
       const ownership = new ChatTurnOwnership();
       await createChatTurnAdopter({
         signal: new AbortController().signal,
@@ -1201,7 +1219,10 @@ if (!databaseUrl || !runPostgresTests) {
 
       expect((await readTurn(seeded.execution.id)).status).toBe("cancelled");
       const seen = pageAnswer(await readLog(seeded.runId));
-      expect(argumentsIn(seen.parts)).toEqual([ownersPart + adoptersPart]);
+      expect(argumentsIn(seen.parts)).toEqual([
+        JSON.stringify(toolCall.input),
+        JSON.stringify(nextCall.input),
+      ]);
       expect(argumentsIn((await readAnswer(answerId)).parts)).toEqual(
         argumentsIn(seen.parts),
       );
