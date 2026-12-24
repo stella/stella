@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import {
+  SettingsPanel,
   SettingsRow,
   settingsRowIds,
   SettingsSection,
@@ -85,7 +86,13 @@ export const TimePolicyCard = () => {
     (APIError.is(query.error) &&
       (query.error.status === 401 || query.error.status === 403))
   ) {
-    return error ?? <TimePolicyCardPending />;
+    return error === null ? (
+      <TimePolicyCardPending />
+    ) : (
+      <SettingsSection title={t("settings.organization.timePolicy.title")}>
+        <SettingsPanel>{error}</SettingsPanel>
+      </SettingsSection>
+    );
   }
   return (
     <>
