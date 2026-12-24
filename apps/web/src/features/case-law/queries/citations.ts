@@ -6,6 +6,7 @@ import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import { unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** The graph direction accepted by the decision citations endpoint. */
 export type CitationDirection = NonNullable<
@@ -42,78 +43,87 @@ export const decisionCitationsInfiniteOptions = (
   decisionId: string,
   direction: CitationDirection,
 ) =>
-  infiniteQueryOptions({
-    queryKey: decisionCitationKeys.forDecision(decisionId, direction),
-    queryFn: async ({ pageParam, signal }) => {
-      const response = await api.case
-        .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
-        .citations.get({
-          query: {
-            direction,
-            ...(pageParam !== null && { cursor: pageParam }),
-          },
-          fetch: { signal },
-        });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: decisionCitationKeys.forDecision(decisionId, direction),
+      queryFn: async ({ pageParam, signal }) => {
+        const response = await api.case
+          .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
+          .citations.get({
+            query: {
+              direction,
+              ...(pageParam !== null && { cursor: pageParam }),
+            },
+            fetch: { signal },
+          });
 
-      const data = unwrapPublicLawResponse(
-        response,
-        "listPublicDecisionCitations",
-      );
+        const data = unwrapPublicLawResponse(
+          response,
+          "listPublicDecisionCitations",
+        );
 
-      return data;
-    },
-    initialPageParam: nullableStringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return data;
+      },
+      initialPageParam: nullableStringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /**
  * Every citation a decision's text makes, for linking that text. The kind of
  * a citation decides what it counts for, never whether the reader links it.
  */
 export const decisionInTextCitationsInfiniteOptions = (decisionId: string) =>
-  infiniteQueryOptions({
-    queryKey: decisionCitationKeys.inText(decisionId),
-    queryFn: async ({ pageParam, signal }) => {
-      const response = await api.case
-        .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
-        .citations.get({
-          query: {
-            direction: "outgoing",
-            kinds: "all",
-            ...(pageParam !== null && { cursor: pageParam }),
-          },
-          fetch: { signal },
-        });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: decisionCitationKeys.inText(decisionId),
+      queryFn: async ({ pageParam, signal }) => {
+        const response = await api.case
+          .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
+          .citations.get({
+            query: {
+              direction: "outgoing",
+              kinds: "all",
+              ...(pageParam !== null && { cursor: pageParam }),
+            },
+            fetch: { signal },
+          });
 
-      return unwrapPublicLawResponse(response, "listPublicDecisionCitations");
-    },
-    initialPageParam: nullableStringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return unwrapPublicLawResponse(response, "listPublicDecisionCitations");
+      },
+      initialPageParam: nullableStringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /** The few most authoritative decisions per treatment, one direction. */
 export const decisionLeadingCitationsOptions = (
   decisionId: string,
   direction: CitationDirection,
 ) =>
-  queryOptions({
-    queryKey: decisionCitationKeys.leading(decisionId, direction),
-    queryFn: async ({ signal }) => {
-      const response = await api.case
-        .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
-        .citations.leading.get({ query: { direction }, fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: decisionCitationKeys.leading(decisionId, direction),
+      queryFn: async ({ signal }) => {
+        const response = await api.case
+          .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
+          .citations.leading.get({ query: { direction }, fetch: { signal } });
 
-      const data = unwrapPublicLawResponse(
-        response,
-        "listLeadingDecisionCitations",
-      );
+        const data = unwrapPublicLawResponse(
+          response,
+          "listLeadingDecisionCitations",
+        );
 
-      return data.items;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return data.items;
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 export type LeadingCitation = Awaited<
   ReturnType<
@@ -134,27 +144,30 @@ const chartCounts = (counts: Partial<Record<CitationTreatment, number>>) =>
 
 /** How many citations each direction holds, by treatment. */
 export const decisionCitationSummaryOptions = (decisionId: string) =>
-  queryOptions({
-    queryKey: decisionCitationKeys.summary(decisionId),
-    queryFn: async ({ signal }) => {
-      const response = await api.case
-        .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
-        .citations.summary.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: decisionCitationKeys.summary(decisionId),
+      queryFn: async ({ signal }) => {
+        const response = await api.case
+          .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
+          .citations.summary.get({ fetch: { signal } });
 
-      const data = unwrapPublicLawResponse(
-        response,
-        "summarizePublicDecisionCitations",
-      );
+        const data = unwrapPublicLawResponse(
+          response,
+          "summarizePublicDecisionCitations",
+        );
 
-      return {
-        ...data,
-        incoming: chartCounts(data.incoming),
-        outgoing: chartCounts(data.outgoing),
-        incomingByYear: data.incomingByYear.map((row) => ({
-          year: row.year,
-          ...chartCounts(row),
-        })),
-      };
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return {
+          ...data,
+          incoming: chartCounts(data.incoming),
+          outgoing: chartCounts(data.outgoing),
+          incomingByYear: data.incomingByYear.map((row) => ({
+            year: row.year,
+            ...chartCounts(row),
+          })),
+        };
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );

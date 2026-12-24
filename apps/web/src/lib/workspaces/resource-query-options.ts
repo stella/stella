@@ -24,13 +24,16 @@ export type ResourceReads =
         ...ResourceMutationName[],
       ];
     }
-  | { type: "independent" };
+  | { type: "independent" }
+  /** The read runs a model or starts paid work: a save or a live event leaves
+   *  its answer in place, and only the person asks for another one. */
+  | { type: "no-live-refresh" };
 
 export type ResourceQueryMeta = Record<string, unknown> & {
   resourceReads?: ResourceReads;
 };
 
-/** Declares resource dependencies or independence without changing cache identity. */
+/** Declares resource dependencies, or why it has none, without changing cache identity. */
 export const resourceQueryOptions = <
   TOptions extends { queryKey: QueryKey; meta?: ResourceQueryMeta },
   TReads extends ResourceReads,
