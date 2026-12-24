@@ -213,7 +213,7 @@ export const backfillDocumentCitations = async (
         }
       }
       return {
-        done: page.nextCursor === null,
+        done: true,
         sleepMs,
         value: {
           dryRun,
