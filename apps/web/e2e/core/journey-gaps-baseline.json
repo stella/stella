@@ -60,8 +60,6 @@
   "screen:/chat/workspaces/$workspaceId/$threadId": "chat",
   "screen:/chat/workspaces/$workspaceId/new": "chat",
   "screen:/consent": "access",
-  "screen:/contacts": "contacts",
-  "screen:/contacts/$contactId": "contacts",
   "screen:/contacts/import": "contacts",
   "screen:/guidance/$guidanceId": "legal",
   "screen:/inbox": "email",
