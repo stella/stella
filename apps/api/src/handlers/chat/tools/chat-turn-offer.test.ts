@@ -69,16 +69,6 @@ describe("what a turn offers its model", () => {
     expect(namesOf(offer.callable())).toEqual([READ_TOOL.name]);
   });
 
-  test.each(["computer", "local_consult"] as const)(
-    "a turn answered on a computer keeps the browser itself (%s)",
-    async (place) => {
-      const offer = await offerOf({ place, tools: BROWSING_TOOLS });
-
-      expect(offer.subagents.size).toBe(0);
-      expect(namesOf(offer.callable())).toEqual(namesOf(BROWSING_TOOLS));
-    },
-  );
-
   const CONNECTOR_TOOL = {
     __toolSide: "server",
     description: "Looks a company up.",
@@ -115,19 +105,21 @@ describe("what a turn offers its model", () => {
   });
 
   test.each([
-    { place: "cloud", sandboxRun: SANDBOX_RUN },
-    { place: "computer", sandboxRun: undefined },
+    { answeredBy: "sandbox", place: "cloud", sandboxRun: SANDBOX_RUN },
+    { answeredBy: "computer", place: "computer", sandboxRun: undefined },
+    { answeredBy: "consult", place: "local_consult", sandboxRun: undefined },
   ] as const)(
-    "a harness is offered no tool it would have to find ($place)",
-    async (answeredBy) => {
+    "an answer from elsewhere is offered none of the turn's tools ($answeredBy)",
+    async ({ place, sandboxRun }) => {
       const offer = await offerOf({
-        ...answeredBy,
         connectorTools,
+        place,
+        sandboxRun,
         tools: { ...WITH_CONNECTOR, ...BROWSING_TOOLS },
       });
 
-      expect(offer.subagents.size).toBe(0);
-      expect(namesOf(offer.callable())).toEqual(namesOf(BROWSING_TOOLS));
+      expect(offer).toEqual(ChatTurnOffer.none());
+      expect(namesOf(offer.callable())).toEqual([]);
     },
   );
 

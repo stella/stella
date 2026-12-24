@@ -44,16 +44,15 @@ type ChatTurnOfferOptions = {
 /**
  * What a turn hands its model to call. The run builds its requests from it,
  * and the answer's calls are checked against it before they are stored, so a
- * call the model was offered is one the thread can hold.
+ * call the model was offered is one the thread can hold. Only stella's own
+ * runtime hands a model tools: an agent on the member's computer or in a
+ * sandbox reaches stella's over MCP, so its turn offers none here.
  */
 export class ChatTurnOffer {
   /** The connector tools its model may find; none without one to find. */
   readonly connectors: FoundConnectorTools | undefined;
-  /**
-   * The sub-agents the model may call, with the turn's own tools each child
-   * gets. stella's models call them; a run on the member's computer or in a
-   * sandbox has none, and keeps those tools itself.
-   */
+  /** The sub-agents the model may call, with the turn's own tools each child
+   *  gets. */
   readonly subagents: OfferedSubagents;
   /** The tools the model is handed from the start. */
   readonly tools: ChatToolMap;
@@ -72,7 +71,8 @@ export class ChatTurnOffer {
     this.tools = tools;
   }
 
-  /** What a consult offers: its models answer without calling anything. */
+  /** An offer of nothing, as a consult's: its models answer without calling
+   *  anything. */
   static none(): ChatTurnOffer {
     return new ChatTurnOffer({
       connectors: undefined,
@@ -87,20 +87,19 @@ export class ChatTurnOffer {
     sandboxRun,
     tools,
   }: ChatTurnOfferOptions): Promise<ChatTurnOffer> {
+    if (place !== "cloud" || sandboxRun !== undefined) {
+      return ChatTurnOffer.none();
+    }
     const { connectors, direct } = await partitionConnectorTools(
       tools,
       connectorTools,
     );
-    // Only stella's own runtime finds connector tools and runs sub-agents.
-    const answeredByStella = place === "cloud" && sandboxRun === undefined;
-    const subagents = answeredByStella
-      ? offeredSubagents(tools)
-      : new Map<ChatSubagentName, ChatToolMap>();
+    const subagents = offeredSubagents(tools);
     const childNames = new Set(
       [...subagents.values()].flatMap((childTools) => Object.keys(childTools)),
     );
     return new ChatTurnOffer({
-      connectors: answeredByStella ? connectors : undefined,
+      connectors,
       subagents,
       tools: Object.fromEntries(
         Object.entries(direct).filter(([name]) => !childNames.has(name)),
