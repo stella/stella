@@ -151,8 +151,11 @@ export const provisionPreviewOptions = (key: ProvisionPreviewKey) =>
  * answer.
  */
 export const provisionInVersionOptions = (key: ProvisionInVersionKey) =>
-  queryOptions({
-    queryKey: provisionPreviewKeys.inVersion(key),
-    queryFn: async ({ signal }) => await readProvisionInVersion(key, signal),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: provisionPreviewKeys.inVersion(key),
+      queryFn: async ({ signal }) => await readProvisionInVersion(key, signal),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
