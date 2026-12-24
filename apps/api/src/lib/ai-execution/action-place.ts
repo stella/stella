@@ -232,6 +232,28 @@ export const readCloudSide = ({
   }
 };
 
+/**
+ * The cloud side under a caller's own reason to ask no cloud model, such as a
+ * spent budget. It takes away a model that would answer; what the settings say
+ * about the member stands, so it admits nobody they keep out.
+ */
+export const withoutCloudModel = (
+  cloud: CloudSide,
+  refusal: HandlerError,
+): CloudSide => {
+  switch (cloud.type) {
+    case "usable":
+    case "no_model":
+      return { type: "no_model", refusal };
+    case "unreadable":
+    case "barred":
+      return cloud;
+    default:
+      cloud satisfies never;
+      return panic("Unknown cloud side");
+  }
+};
+
 const gapSide = <TGap extends ComputerGap>(gap: TGap) =>
   ({ type: "gap", gap }) as const;
 

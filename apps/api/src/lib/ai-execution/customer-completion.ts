@@ -30,6 +30,7 @@ import {
   settleCloudSide,
   type SettledCloudSide,
   standingGap,
+  withoutCloudModel,
 } from "@/api/lib/ai-execution/action-place";
 import { actionPlaceDeps } from "@/api/lib/ai-execution/action-place-deps";
 import {
@@ -643,13 +644,13 @@ const runOnDesktop = async ({
 };
 
 /**
- * What the cloud side is read from: the settings' status, or the refusal of a
- * caller that already knows no cloud model may answer. None can say that one
- * may.
+ * What the cloud side is read from: always the settings' status, which also
+ * says whether the member may start AI work. A caller that knows a reason why
+ * no cloud model may answer adds it; none can say that one may.
  */
-export type CloudCheck =
-  | (Pick<CloudSideOptions, "orgAIConfigStatus"> & { cloudRefusal?: undefined })
-  | { cloudRefusal: HandlerError; orgAIConfigStatus?: undefined };
+export type CloudCheck = Pick<CloudSideOptions, "orgAIConfigStatus"> & {
+  cloudRefusal?: HandlerError | undefined;
+};
 
 type OwnedOptions = {
   admission: {
@@ -671,7 +672,7 @@ type OwnedOptions = {
   messages?: ModelMessage[] | undefined;
   prompt?: string | undefined;
   system?: string | undefined;
-} & Omit<CloudSideOptions, "orgAIConfigStatus"> &
+} & CloudSideOptions &
   CloudCheck;
 
 /** The messages a completion answers, from the caller's prompt or messages. */
@@ -752,10 +753,11 @@ const startCall = async (
   budget: ReturnType<typeof completionBudget>;
   cloud: SettledCloudSide;
 }> => {
-  const cloud: CloudSide =
+  const read = deps.readCloud(options);
+  const cloud =
     options.cloudRefusal === undefined
-      ? deps.readCloud(options)
-      : { type: "no_model", refusal: options.cloudRefusal };
+      ? read
+      : withoutCloudModel(read, options.cloudRefusal);
   const budget = completionBudget(deps, options.deadlineMs, cloud);
   return {
     budget,

@@ -303,7 +303,10 @@ const titleModels = (
     return { cloud: { orgAIConfigStatus }, ...models };
   }
   return {
-    cloud: { cloudRefusal: sideModels.reason },
+    cloud: {
+      orgAIConfigStatus: sideModels.orgAIConfigStatus,
+      cloudRefusal: sideModels.reason,
+    },
     managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,
     orgAIConfig: null,
     promptCachingEnabled: false,

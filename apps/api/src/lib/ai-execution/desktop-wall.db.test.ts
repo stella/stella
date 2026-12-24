@@ -45,6 +45,7 @@ import {
   extractedContent,
   featureEnrolments,
   fields,
+  organizationAccessStates,
   organizationSettings,
   workspaceSearchDocuments,
 } from "@/api/db/schema";
@@ -58,7 +59,7 @@ import { createSummarizeEmail } from "@/api/handlers/ai/summarize";
 import { createExpandCaseLawSearch } from "@/api/handlers/case-law/decisions/search-expand";
 import { createRefineCaseLawSearch } from "@/api/handlers/case-law/decisions/search-refine";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
-import { generateAdmittedThreadTitle } from "@/api/handlers/chat/generate-thread-title";
+import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import { createGetSuggestedPrompts } from "@/api/handlers/chat/get-suggested-prompts";
 import { createGetThreadRecap } from "@/api/handlers/chat/get-thread-recap";
 import { createImprovePrompt } from "@/api/handlers/chat/improve-prompt";
@@ -66,6 +67,7 @@ import { createProposeMessageSpanEdit } from "@/api/handlers/chat/messages/revis
 import { createSuggestThreadTitle } from "@/api/handlers/chat/suggest-thread-title";
 import { createTableChart } from "@/api/handlers/chat/table-chart";
 import { RECAP_PROMPT_VERSION } from "@/api/handlers/chat/thread-recap";
+import { admitChatSideModels } from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createRewriteClause } from "@/api/handlers/clauses/rewrite";
 import { createClauseVersionSummarize } from "@/api/handlers/clauses/versions/summarize";
@@ -638,6 +640,22 @@ const organization: { status: OrgAIConfigStatus } = {
   status: ORG_AI_CONFIG_STATUS.ok,
 };
 
+/** An organization's settings that hold no key, as a request reads them. */
+const keylessSettings = (orgAIConfigStatus: OrgAIConfigStatus) =>
+  orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable
+    ? ({
+        orgAIConfig: null,
+        orgAIConfigStatus,
+        managedAIResidency: null,
+        promptCachingEnabled: null,
+      } as const)
+    : ({
+        orgAIConfig: null,
+        orgAIConfigStatus,
+        managedAIResidency: "eu",
+        promptCachingEnabled: false,
+      } as const);
+
 /** A kind that answered no result, with the code its caller got instead. */
 class KindRefusedError extends Error {
   readonly code: string | null;
@@ -1034,25 +1052,22 @@ const OWNED_KIND_DRIVERS: Record<
   },
   "chat.generate-thread-title": async (deps) => {
     const { threadId, messages } = await seedChatThread();
-    await generateAdmittedThreadTitle({
+    await generateThreadTitle({
       completionDeps: deps,
-      admissionSignal: new AbortController().signal,
-      modelAdmission: admitFixtureModelDispatch({
-        userId: ids.userA1,
-        organizationId: ids.orgA,
-        actionKind: "chat.generate-thread-title",
-        modelTier: MANAGED_MODEL_TIER.standard,
-      }),
       indexThread: async () => {
         await Promise.resolve();
       },
       initialTitle: SEEDED_THREAD_TITLE,
       messages,
       organizationId: ids.orgA,
-      cloud: { orgAIConfigStatus: organization.status },
-      orgAIConfig: null,
-      managedAIResidency: "eu",
-      promptCachingEnabled: false,
+      // What a turn answered on the member's computer leaves its title.
+      sideModels: await admitChatSideModels({
+        organizationId: ids.orgA,
+        safeDb: memberSafeDb(),
+        settings: keylessSettings(organization.status),
+        thread: { chatModel: null, chatReasoningEffort: null },
+        userId: ids.userA1,
+      }),
       recordAuditEvent: async () => {
         await Promise.resolve();
       },
@@ -1528,6 +1543,22 @@ const dropRuns = async (runIds: readonly string[]) => {
     .where(inArray(desktopRunnerRuns.runId, [...runIds]));
 };
 
+/** Admits nobody of the organization to AI work until it is disposed. */
+const takeSeatsAway = async () => {
+  testState.setConfig("FEATURE_ORG_ACCESS_STATE", true);
+  const taken = await testDb
+    .delete(organizationAccessStates)
+    .where(eq(organizationAccessStates.organizationId, ids.orgA))
+    .returning();
+  return {
+    [Symbol.asyncDispose]: async () => {
+      if (taken.length > 0) {
+        await testDb.insert(organizationAccessStates).values(taken);
+      }
+    },
+  };
+};
+
 const setPolicy = async (policy: "preferred" | "off") => {
   await testDb
     .insert(organizationSettings)
@@ -1723,12 +1754,16 @@ describe("every owned completion kind runs on the member's computer", () => {
   }
 });
 
-/** The kinds that no request waits for: their caller settles without them. */
-const NO_RESPONSE_KINDS: ReadonlySet<ActionKind> = new Set<ActionKind>([
+/**
+ * Every other kind's response says a refusal as the refusal it is, so a kind
+ * whose handler answers one with a success fails below. These two answer no
+ * request at all. `chat.thread-recap` and `chat.suggested-prompts`, which
+ * nobody asked for, answer an absence that carries the refusal's code
+ * (`KindRefusedError` reads it).
+ */
+const KINDS_WITHOUT_A_RESPONSE: ReadonlySet<ActionKind> = new Set<ActionKind>([
   "documents.describe",
   "chat.generate-thread-title",
-  // Its search goes on as typed, whatever kept the alternatives away.
-  "case-law.search-expand",
 ]);
 
 const RESETS_AT = "2099-01-01T00:00:00.000Z";
@@ -1895,7 +1930,9 @@ describe("without an organization key, the member's computer alone answers", () 
           ),
         );
         told[name] = refused instanceof KindRefusedError ? refused.code : null;
-        expected[name] = NO_RESPONSE_KINDS.has(kind) ? null : failure.code;
+        expected[name] = KINDS_WITHOUT_A_RESPONSE.has(kind)
+          ? null
+          : failure.code;
         expect(cloud.dispatches).toBe(0);
         expect(computer.received.length > 0).toBe(
           failure.behaviour !== undefined,
@@ -1929,7 +1966,7 @@ describe("without an organization key, the member's computer alone answers", () 
           ).finally(() => {
             organization.status = ORG_AI_CONFIG_STATUS.ok;
           });
-          if (!NO_RESPONSE_KINDS.has(kind)) {
+          if (!KINDS_WITHOUT_A_RESPONSE.has(kind)) {
             expect(refused).toMatchObject({
               code: AI_FAILURE_CODES.local_runner_no_computer,
             });
@@ -1939,26 +1976,34 @@ describe("without an organization key, the member's computer alone answers", () 
       });
     }
 
-    if (!NO_RESPONSE_KINDS.has(kind)) {
-      test(`${kind}: a member without AI access is refused before any computer is asked`, async () => {
+    if (kind !== LOADS_OWN_SETTINGS) {
+      test(`${kind}: a member without AI access is refused before any computer is asked, also when only the seat can be read`, async () => {
         withoutKey();
         await setPolicy("preferred");
-        organization.status = ORG_AI_CONFIG_STATUS.memberAssignmentRequired;
-        const runBell = createLocalRunBell();
-        const binding = await connectComputer();
-        const bell = createComputerBell();
-        const { cloud, deps } = proofDeps(runBell, bell);
-        const refused = await rejectionOf(
-          OWNED_KIND_DRIVERS[kind](deps),
-        ).finally(() => {
-          organization.status = ORG_AI_CONFIG_STATUS.ok;
-        });
-        expect(refused).toMatchObject({
-          code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
-        });
-        expect(await runsOn(binding.desktopId)).toEqual([]);
-        expect(cloud.dispatches).toBe(0);
-        await disconnect(binding.desktopId);
+        await using _seats = await takeSeatsAway();
+        for (const status of [
+          ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
+          ORG_AI_CONFIG_STATUS.unreadable,
+        ]) {
+          organization.status = status;
+          const runBell = createLocalRunBell();
+          const binding = await connectComputer();
+          const bell = createComputerBell();
+          const { cloud, deps } = proofDeps(runBell, bell);
+          const refused = await rejectionOf(
+            OWNED_KIND_DRIVERS[kind](deps),
+          ).finally(() => {
+            organization.status = ORG_AI_CONFIG_STATUS.ok;
+          });
+          if (!KINDS_WITHOUT_A_RESPONSE.has(kind)) {
+            expect(refused).toMatchObject({
+              code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
+            });
+          }
+          expect(await runsOn(binding.desktopId)).toEqual([]);
+          expect(cloud.dispatches).toBe(0);
+          await disconnect(binding.desktopId);
+        }
       });
     }
   }

@@ -230,6 +230,7 @@ describe("the work beside a turn no model may do", () => {
   const sideModels: ChatSideModels = {
     type: "unavailable",
     reason: ownAIKeyRequiredError(),
+    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ownKeyRequired,
   };
   const message = (index: number): ChatMessage => ({
     id: createSafeId<"chatMessage">(),

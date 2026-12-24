@@ -22,6 +22,7 @@ import {
 } from "@/api/handlers/chat/cloud-turn-model";
 import { CONSULT_LOCAL_TARGET_CONFLICT } from "@/api/handlers/chat/multi-model-consult";
 import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { readCloudSide } from "@/api/lib/ai-execution/action-place";
 import {
   type AIWorkSettings,
@@ -57,7 +58,12 @@ export type ChatSideModels =
       modelId: string | undefined;
       readonly [BUDGETED]: true;
     }
-  | { type: "unavailable"; reason: HandlerError };
+  | {
+      type: "unavailable";
+      reason: HandlerError;
+      /** Beside the reason: whether the member may start AI work at all. */
+      orgAIConfigStatus: OrgAIConfigStatus;
+    };
 
 /** A turn a harness on the member's computer answers. */
 type ComputerTurn = { type: "computer" };
@@ -175,14 +181,15 @@ export const admitChatSideModels = async ({
   thread,
   ...member
 }: AdmitChatSideModelsOptions): Promise<ChatSideModels> => {
+  const { orgAIConfigStatus } = settings;
   const admitted = admitChatCloudModels(settings);
   if (Result.isError(admitted)) {
-    return { type: "unavailable", reason: admitted.error };
+    return { type: "unavailable", reason: admitted.error, orgAIConfigStatus };
   }
   const models = admitted.value;
   const lane = await admitChatBudget({ models, routesLane: false, ...member });
   if (Result.isError(lane)) {
-    return { type: "unavailable", reason: lane.error };
+    return { type: "unavailable", reason: lane.error, orgAIConfigStatus };
   }
   return {
     type: "available",

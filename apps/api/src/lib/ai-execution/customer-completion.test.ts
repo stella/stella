@@ -925,7 +925,6 @@ describe("with no usable cloud model", () => {
   test("a caller's own refusal keeps the cloud away, whatever the settings allow", async () => {
     const refused = {
       ...textOptions(),
-      orgAIConfigStatus: undefined,
       cloudRefusal: cloud.refusal,
     };
     const answered = fakeDeps({
@@ -941,6 +940,35 @@ describe("with no usable cloud model", () => {
       type: "failed",
     });
     expect([...answered.cloudCalls, ...silent.cloudCalls]).toEqual([]);
+  });
+
+  test("a caller's own refusal admits no member the settings or the seat keep out", async () => {
+    const refused = { ...textOptions(), cloudRefusal: cloud.refusal };
+    const noSeat = new HandlerError({ status: 403, message: "No seat" });
+    const answers = [{ type: "text", text: "never" }] as const;
+    const kept = [
+      fakeDeps({ cloud: { type: "barred", refusal: noSeat }, answers }),
+      fakeDeps({
+        cloud: { type: "unreadable", refusal: cloud.refusal },
+        seat: Result.err(noSeat),
+        answers,
+      }),
+    ];
+    for (const fake of kept) {
+      expect(await refusalOf(fake, refused)).toMatchObject({
+        reason: { type: "barred" },
+        message: noSeat.message,
+      });
+      expect(fake.started).toEqual([]);
+      expect(fake.cloudCalls).toEqual([]);
+    }
+
+    const admitted = fakeDeps({
+      cloud: { type: "unreadable", refusal: cloud.refusal },
+      answers: [{ type: "text", text: "Drafted the lease." }],
+    });
+    const result = await generateCustomerText(refused, admitted.deps);
+    expect(result.execution.target).toBe("desktop");
   });
 });
 

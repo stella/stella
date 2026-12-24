@@ -188,7 +188,7 @@ const expand = async (orgAIConfig: OrgAIConfig) => {
     functionWordsFor(corpusMorphologyLanguage(COUNTRY)),
   );
   sent.length = 0;
-  return await proposeLegalAlternatives({
+  const proposed = await proposeLegalAlternatives({
     abortSignal: new AbortController().signal,
     admission: testModelAdmission(organizationId, "case-law.search-expand"),
     country: COUNTRY,
@@ -202,6 +202,7 @@ const expand = async (orgAIConfig: OrgAIConfig) => {
     safeDb: recordingSafeDb,
     userId: mintAuthProviderId<"user">(),
   });
+  return proposed.unwrap().answer;
 };
 
 const orgConfig = (name: Provider, fastModelId?: string): OrgAIConfig => ({
@@ -216,7 +217,7 @@ const orgConfig = (name: Provider, fastModelId?: string): OrgAIConfig => ({
 const EXPANDED = {
   alternatives: [{ term: "kauce", alternatives: ["jistota"] }],
   outcome: "expanded",
-} satisfies Awaited<ReturnType<typeof proposeLegalAlternatives>>;
+} satisfies Awaited<ReturnType<typeof expand>>;
 
 const onlyRequest = () => {
   expect(sent).toHaveLength(1);
