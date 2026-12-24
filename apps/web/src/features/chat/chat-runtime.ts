@@ -13,7 +13,6 @@ import * as v from "valibot";
 
 import { CHAT_SEND_MODE, isChatSendMode } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
-import { CHAT_TRANSPORT_ERROR_CODES } from "@stll/anonymize-chat/transport-error";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
@@ -780,11 +779,6 @@ export const hasChatErrorCode = (error: unknown, code: string): boolean => {
 const isRejectedChatContinuation = (error: unknown): boolean =>
   hasChatErrorCode(error, CHAT_CONTINUATION_REJECTED_ERROR_CODE);
 
-/** The server refused to go on at the anonymized boundary, which it checks
- *  once the answers a continuation carries are stored. */
-const isRefusedAfterAnswersStored = (error: unknown): boolean =>
-  CHAT_TRANSPORT_ERROR_CODES.some((code) => hasChatErrorCode(error, code));
-
 /** The server refused a request for a turn it already settled (failed,
  *  completed or superseded): its stored outcome is the answer. */
 const isSettledTurnRefusal = (error: unknown): boolean =>
@@ -1361,10 +1355,9 @@ export const createChatRuntime = ({
             }).approvals,
           );
         }
-        // A refusal that kept the answers comes back as a response
-        // (`committedAnswersResponse`) or names the boundary; every other one
-        // put them back.
-        if (failure === null || isRefusedAfterAnswersStored(failure.error)) {
+        // Answers the server keeps come back as a response, also of a turn
+        // that failed with them (`chat-fetch.ts`); every failure put them back.
+        if (failure === null) {
           for (const answer of carried) {
             heldAnswers.delete(answer);
             answer.settle("sent");

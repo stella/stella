@@ -1911,7 +1911,13 @@ describe("chat runtime", () => {
             code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
             message: "This request cannot cross the configured AI boundary",
           }),
-          { headers: { "Content-Type": "application/json" }, status: 422 },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              [CHAT_RESPONSE_HEADER.turnId]: "turn-refused-at-boundary",
+            },
+            status: 422,
+          },
         ),
     );
     const runtime = createChatRuntime({
@@ -1968,7 +1974,13 @@ describe("chat runtime", () => {
             code: CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
             message: "The turn could not be anonymized",
           }),
-          { headers: { "Content-Type": "application/json" }, status: 422 },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              [CHAT_RESPONSE_HEADER.turnId]: "turn-refused-at-boundary",
+            },
+            status: 422,
+          },
         ),
       delivery: "sent",
       state: "complete",
@@ -4016,7 +4028,7 @@ describe("chat runtime", () => {
   });
 
   // A refused chat request must not reach the user as the connection
-  // adapter's opaque `HTTP error! status: 400`. chatFetchClient reads the body
+  // adapter's opaque `HTTP error! status: 400`. `postChatRequest` reads the body
   // while the response is whole and rejects with an APIError; TanStack wraps
   // that rejection in its own StreamReadError, so the API's status and code
   // survive on the cause the error reporter walks, not on the top-level error.

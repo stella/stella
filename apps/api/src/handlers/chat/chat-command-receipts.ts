@@ -165,7 +165,7 @@ export const insertChatCommandReceiptOnTx = async ({
 
 /**
  * The answer to a replayed command: a 409 a client reads as success (see
- * `chatCommandOutcomeOf`), naming the turn the first attempt started or
+ * `chatRequestOutcomeOf`), naming the turn the first attempt started or
  * continued in the turn header, so the client joins that turn. A receipt
  * whose turn has since left the thread names none: the client reads that as
  * a refusal and keeps the member's text, and nothing runs twice.

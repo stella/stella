@@ -13,7 +13,10 @@ import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
 } from "@stll/api-contract/chat-command";
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import {
+  CHAT_RESPONSE_HEADER,
+  formatCommittedInterruptsHeader,
+} from "@stll/api-contract/chat-response-headers";
 
 // The reply loads this on its first use, outside the model's schedule.
 import "@stll/chat/html-to-markdown";
@@ -66,6 +69,10 @@ const REPLIES = {
   /** Something ahead of the server's receipts refuses it (a sign-in check, a
    *  rate limit, a proxy), whatever became of earlier attempts. */
   turnedAway: "turnedAway",
+  /** The server stores it in a turn that then fails before its stream. */
+  failed: "failed",
+  /** The same, and the turn asks for its approvals again. */
+  givenBack: "givenBack",
 } as const;
 type Reply = keyof typeof REPLIES;
 
@@ -111,6 +118,7 @@ type Snap = {
 
 const requestSchema = v.object({
   runId: v.string(),
+  resume: v.optional(v.array(v.object({ interruptId: v.string() }))),
   forwardedProps: v.object({
     message: v.object({
       role: v.picklist(["user", "assistant"]),
@@ -224,6 +232,27 @@ const ASKED: PersistedChatMessage = {
   parts: [{ type: "text", content: "Save both playbooks" }],
   role: "user",
 };
+
+/** The refusal of a turn `accepted` started, which keeps the answers `kept`
+ *  names. */
+const failedTurnOf = (accepted: Response, kept: readonly string[]): Response =>
+  Response.json(
+    { message: "Too many requests" },
+    {
+      headers: {
+        [CHAT_RESPONSE_HEADER.turnId]:
+          accepted.headers.get(CHAT_RESPONSE_HEADER.turnId) ??
+          panic("An accepted request names its turn"),
+        ...(kept.length === 0
+          ? {}
+          : {
+              [CHAT_RESPONSE_HEADER.interruptsCommitted]:
+                formatCommittedInterruptsHeader(kept),
+            }),
+      },
+      status: 429,
+    },
+  );
 
 /** The server: what the thread's turn asks, and what it took. */
 const createServer = () => {
@@ -365,6 +394,30 @@ const createServer = () => {
     return accept(TURN_ID);
   };
 
+  /** What the server says of a request whose turn fails once it stored it;
+   *  one it does not store is answered as any other. */
+  const failTurnOf = (post: Post, reply: "failed" | "givenBack"): Response => {
+    const decided = decisions.size;
+    const response = decide(post);
+    const isAnswer = decisions.size > decided;
+    if (!response.ok) {
+      return response;
+    }
+    // The page hears which answers are kept by the interrupts it resumed. A
+    // thread loaded without its run resumes none, and reads the thread again.
+    const isGivenBack =
+      isAnswer &&
+      reply === "givenBack" &&
+      (post.request.resume ?? []).length > 0;
+    if (isGivenBack) {
+      decisions.clear();
+    }
+    return failedTurnOf(
+      response,
+      isAnswer && !isGivenBack ? CARDS.map(approvalIdOf) : [],
+    );
+  };
+
   return {
     ask: (runId: string) => {
       askingRunId = runId;
@@ -397,6 +450,10 @@ const createServer = () => {
           post.answer(
             Response.json({ message: "Not allowed" }, { status: 403 }),
           );
+          return undefined;
+        case "failed":
+        case "givenBack":
+          post.answer(failTurnOf(post, reply));
           return undefined;
         default:
           reply satisfies never;
@@ -706,6 +763,8 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
         choice<Act>({ op: "reply", reply: REPLIES.dropped }, 2),
         choice<Act>({ op: "reply", reply: REPLIES.refused }, 2),
         choice<Act>({ op: "reply", reply: REPLIES.turnedAway }, 2),
+        choice<Act>({ op: "reply", reply: REPLIES.failed }, 2),
+        choice<Act>({ op: "reply", reply: REPLIES.givenBack }, 2),
       );
     }
     return out;

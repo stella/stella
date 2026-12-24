@@ -1,6 +1,7 @@
 import { DAY_IN_MS } from "@stll/time";
 
 import { CHAT_COMMAND_ERROR_CODE } from "./chat-command-codes";
+import { mayHaveReachedServer } from "./request-delivery";
 
 export { CHAT_COMMAND_ERROR_CODE } from "./chat-command-codes";
 
@@ -44,30 +45,36 @@ export const CHAT_COMMAND_MAX_RETRIES = 2;
 export const CHAT_COMMAND_CONFIRMATION_MS = 60_000;
 
 /**
- * What a refusal says of the command's receipt:
- * - `none`: the server looked for one and holds none: no attempt of the
- *   command was accepted;
- * - `used`: it holds one. This attempt was accepted before it failed, or an
- *   earlier one was and its turn has left the thread since: the id is spent,
- *   and the same action sent again needs another;
+ * What a refusal that names no turn says of the request it answers:
+ * - `none`: nothing of it was accepted. For a command, the server looked for
+ *   a receipt and holds none, of any attempt; a request that is no command
+ *   is sent once, so a 4xx speaks for all of it;
+ * - `used`: the command was accepted earlier, and its turn has left the
+ *   thread since: the id is spent, and the same action sent again needs
+ *   another;
  * - `unknown`: it does not say. The request was refused before anything
- *   looked (sign-in, a rate limit), or something ahead of the API answered.
+ *   looked (sign-in, a rate limit), or the server broke off.
  */
 export type ChatCommandReceiptState = "none" | "used" | "unknown";
 
 /**
- * What became of a command whose response arrived: accepted (a 2xx stream);
- * replayed, when an earlier attempt of it was accepted and the server names
- * that turn, which the client joins as its own; or refused. A replay is never
- * a refusal, and a refusal alone never says that an earlier attempt was not
- * accepted: this is the one place that tells them apart.
+ * What became of a chat request whose response arrived, a command or not:
+ * - `accepted`: a 2xx stream;
+ * - `taken`: the server stored the request in the turn the response names,
+ *   and that turn failed before its stream opened. Every answer from then on
+ *   names the turn, so this holds whatever the status and the code;
+ * - `replayed`: an earlier attempt of the command was accepted, and the
+ *   client joins the named turn as its own;
+ * - `refused`: no turn is named, and `receipt` says what is known instead.
+ * This is the one place that tells them apart.
  */
-export type ChatCommandOutcome =
+export type ChatRequestOutcome =
   | { type: "accepted" }
+  | { type: "taken" }
   | { type: "replayed"; turnId: string }
   | { type: "refused"; receipt: ChatCommandReceiptState };
 
-export const chatCommandOutcomeOf = ({
+export const chatRequestOutcomeOf = ({
   code,
   commandId,
   notAccepted,
@@ -76,26 +83,27 @@ export const chatCommandOutcomeOf = ({
 }: {
   /** The refusal's error code, when its body carried one. */
   code: string | undefined;
-  /** The id the command was sent under. */
-  commandId: string;
+  /** The id the request was sent under; null for one that is no command. */
+  commandId: string | null;
   /** The not-accepted header of the response, if any. */
   notAccepted: string | null;
   status: number;
   /** The chat turn id header of the response, if any. */
   turnId: string | null;
-}): ChatCommandOutcome => {
+}): ChatRequestOutcome => {
   if (status >= 200 && status < 300) {
     return { type: "accepted" };
   }
   const isReplay = status === 409 && code === CHAT_COMMAND_ERROR_CODE.replayed;
-  if (isReplay && turnId !== null) {
-    return { type: "replayed", turnId };
+  if (turnId !== null) {
+    return isReplay ? { type: "replayed", turnId } : { type: "taken" };
   }
-  if (isReplay || turnId !== null) {
+  if (isReplay) {
     return { type: "refused", receipt: "used" };
   }
-  return {
-    type: "refused",
-    receipt: notAccepted === commandId ? "none" : "unknown",
-  };
+  const isNotAccepted =
+    commandId === null
+      ? !mayHaveReachedServer(status)
+      : notAccepted === commandId;
+  return { type: "refused", receipt: isNotAccepted ? "none" : "unknown" };
 };

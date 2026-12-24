@@ -5,7 +5,7 @@ import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
   CHAT_COMMAND_MAX_RETRIES,
-  chatCommandOutcomeOf,
+  chatRequestOutcomeOf,
 } from "@stll/api-contract/chat-command";
 import {
   CHAT_CONTEXT_NOTICE_EVENTS,
@@ -1309,7 +1309,7 @@ describe("a send whose response is lost", () => {
     expect(named).toEqual([TURN_ID]);
     expect(
       Result.isError(sent) && sent.error.error._tag === "ApiRequestError"
-        ? chatCommandOutcomeOf({
+        ? chatRequestOutcomeOf({
             code: sent.error.error.code,
             commandId: COMMAND_ID,
             notAccepted: null,
