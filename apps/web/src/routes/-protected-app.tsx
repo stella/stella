@@ -505,7 +505,7 @@ function ProtectedContent() {
         {isMobile && (
           <>
             <SidebarTrigger className="-ms-1" />
-            {inboxPreviewEnabled && <NotificationBell />}
+            {inboxPreviewEnabled && <NotificationBell placement="toolbar" />}
             <Separator className="h-4" orientation="vertical" />
           </>
         )}

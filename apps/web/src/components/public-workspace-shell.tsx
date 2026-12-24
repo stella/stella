@@ -15,10 +15,10 @@ import { Avatar, AvatarFallback } from "@stll/ui/avatar";
 import { CircleUserRoundIcon } from "@stll/ui/icons";
 import { matterChromeStyle } from "@stll/ui/matter-colors";
 import { SidebarIdentityButton } from "@stll/ui/sidebar";
-import { cn } from "@stll/ui/utils";
 import { WorkspaceShell } from "@stll/ui/workspace-shell";
 
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
+import { AppSidebarHeader } from "@/components/app-sidebar-header";
 import {
   appSidebarSurfaceProps,
   UNTINTED_APP_SIDEBAR_SURFACE,
@@ -33,7 +33,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
   SidebarMenuButton,
@@ -42,8 +41,6 @@ import {
   SidebarToggleHotkey,
   useSidebarLayout,
 } from "@/components/sidebar";
-import { SidebarHeaderToggle } from "@/components/sidebar-header-toggle";
-import { StellaWordmark } from "@/components/stella-wordmark";
 import Tooltip from "@/components/tooltip";
 import { getWorkspacePrimaryNavItems } from "@/components/workspace-primary-nav";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
@@ -293,18 +290,7 @@ const PublicSidebar = ({
       aria-label={t("navigation.toggleSidebar")}
       collapsible="icon"
     >
-      <SidebarHeader className="h-12 border-b p-0">
-        <div
-          className={cn(
-            isCollapsed
-              ? "flex h-full items-center justify-center"
-              : "flex h-full items-center justify-between ps-3 pe-2",
-          )}
-        >
-          {!isCollapsed && <StellaWordmark className="h-5 w-auto" />}
-          <SidebarHeaderToggle label={t("navigation.toggleSidebar")} />
-        </div>
-      </SidebarHeader>
+      <AppSidebarHeader />
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>

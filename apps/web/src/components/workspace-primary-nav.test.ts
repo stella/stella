@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   getWorkspacePrimaryNavItems,
-  layoutMemberSidebar,
+  memberSidebarLayout,
 } from "@/components/workspace-primary-nav";
 
 const ALL_GATES_OPEN = {
@@ -24,25 +24,41 @@ const publicNavIds = (overrides: Partial<typeof ALL_GATES_OPEN>) =>
     .map((item) => item.id);
 
 describe("workspace primary nav", () => {
-  test("moving search into the header keeps one entry per shortcut and destination", () => {
+  test("keeps one entry per shortcut and destination in the sidebar's rows", () => {
     for (const includeInbox of [true, false]) {
       const items = getWorkspacePrimaryNavItems({
         ...ALL_GATES_OPEN,
         includeInbox,
       });
-      for (const collapsed of [true, false]) {
-        const { headerSearch, rows } = layoutMemberSidebar(items, collapsed);
-        expect(headerSearch?.id).toBe(collapsed ? undefined : "search");
-        const visible = headerSearch ? [headerSearch, ...rows] : rows;
-        expect(visible.map(({ id, digit }) => [id, digit])).toEqual(
-          items.map(({ id }, index) => [id, index + 1]),
-        );
-        expect(rows.find(({ id }) => id === "chat")).toMatchObject({
-          digit: 2,
-          labelKey: "chat.newChat",
-          to: "/chat",
-        });
-      }
+      const rows = memberSidebarLayout(items).groups.flatMap(
+        (group) => group.rows,
+      );
+      expect(rows.map(({ digit, id }) => [id, digit])).toEqual(
+        items.map(({ id }, index) => [id, index + 1]),
+      );
+      expect(rows.find(({ id }) => id === "chat")).toMatchObject({
+        digit: 2,
+        labelKey: "chat.newChat",
+        to: "/chat",
+      });
+    }
+  });
+
+  test("leads with what the member does, then where they go", () => {
+    const [actions, places] = memberSidebarLayout(
+      getWorkspacePrimaryNavItems(ALL_GATES_OPEN),
+    ).groups;
+    expect(actions.rows.map(({ id }) => id)).toEqual(["search", "chat"]);
+    expect(places.rows.at(0)?.id).toBe("inbox");
+  });
+
+  test("shows the bell only beside an inbox", () => {
+    for (const includeInbox of [true, false]) {
+      expect(
+        memberSidebarLayout(
+          getWorkspacePrimaryNavItems({ ...ALL_GATES_OPEN, includeInbox }),
+        ).hasBell,
+      ).toBe(includeInbox);
     }
   });
 

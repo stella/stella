@@ -1,34 +1,57 @@
+import type { ComponentType } from "react";
+
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { ButtonFace } from "@stll/ui/control-face";
-import { BellIcon, CircleHelpIcon } from "@stll/ui/icons";
+import { CircleHelpIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
+import { cn } from "@stll/ui/utils";
 
+import { AppSidebarHeader } from "@/components/app-sidebar-header";
 import {
   appSidebarSurfaceProps,
   UNTINTED_APP_SIDEBAR_SURFACE,
 } from "@/components/app-sidebar-surface";
-import { MemberSidebarHeader } from "@/components/member-sidebar-header";
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  sidebarIdentityTriggerClassName,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
+  useSidebar,
   useSidebarLayout,
 } from "@/components/sidebar";
 import {
   getWorkspacePrimaryNavItems,
-  layoutMemberSidebar,
+  memberSidebarLayout,
+  SIDEBAR_BELL,
+  SIDEBAR_GROUPS_CLASS,
 } from "@/components/workspace-primary-nav";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
+
+type WaitingRowProps = {
+  icon: ComponentType<{ className?: string }>;
+  label: string;
+  size?: "default" | "sm";
+};
+
+/** An entry that needs the member: in its place and its colours, not yet a
+ *  control. */
+const WaitingRow = ({ icon: Icon, label, size }: WaitingRowProps) => (
+  <SidebarMenuButton asChild className="pointer-events-none" size={size}>
+    <div>
+      <Icon />
+      <span>{label}</span>
+    </div>
+  </SidebarMenuButton>
+);
 
 /**
  * `AppSidebar` on a public page before the member's session or the sidebar's
@@ -39,7 +62,9 @@ import { isPublicLawEnabled } from "@/lib/public-law-launch";
 export const MemberSidebarLoading = () => {
   const t = useTranslations();
   const { prefs } = usePresentationPrefs();
-  const isCollapsed = useSidebarLayout() === "rail";
+  const layout = useSidebarLayout();
+  const isCollapsed = layout === "rail";
+  const { isMobile } = useSidebar();
   const items = getWorkspacePrimaryNavItems({
     includeInbox: usePublicShellInboxEntryEnabled(),
     includePublicLaw: isPublicLawEnabled(),
@@ -48,13 +73,7 @@ export const MemberSidebarLoading = () => {
     includeTimesheets: prefs.timeBillingHint,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
-  const { headerSearch, rows } = layoutMemberSidebar(items, isCollapsed);
-  const showBell = items.some(({ id }) => id === "inbox");
-  const bell = (
-    <ButtonFace size="icon-sm" variant="ghost">
-      <BellIcon className="size-4" />
-    </ButtonFace>
-  );
+  const { groups, hasBell } = memberSidebarLayout(items);
 
   return (
     <Sidebar
@@ -62,84 +81,67 @@ export const MemberSidebarLoading = () => {
       collapsible="icon"
       data-audience="member-loading"
     >
-      <MemberSidebarHeader
-        bell={showBell ? bell : null}
-        isCollapsed={isCollapsed}
-      >
-        {headerSearch && (
-          <ButtonFace size="icon" variant="ghost">
-            <headerSearch.icon className="size-4" />
-          </ButtonFace>
-        )}
-      </MemberSidebarHeader>
+      <AppSidebarHeader />
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu>
-            {isCollapsed && showBell && (
-              <SidebarMenuItem className="grid size-8 place-items-center">
-                {bell}
-              </SidebarMenuItem>
-            )}
-            {rows.map((item) => {
-              const Icon = item.icon;
-              const label = t(item.labelKey);
-              if (item.kind === "action") {
+        <SidebarGroup className={SIDEBAR_GROUPS_CLASS}>
+          {groups.map(({ id, rows }) => (
+            <SidebarMenu key={id}>
+              {rows.map((item) => {
+                const Icon = item.icon;
+                const label = t(item.labelKey);
+                if (item.kind !== "route") {
+                  return (
+                    <SidebarMenuItem key={item.id}>
+                      <WaitingRow icon={Icon} label={label} />
+                    </SidebarMenuItem>
+                  );
+                }
                 return (
                   <SidebarMenuItem key={item.id}>
-                    <SidebarMenuButton aria-label={label} disabled>
-                      <Icon />
-                      <span>{label}</span>
+                    <SidebarMenuButton
+                      asChild
+                      tooltip={label}
+                      variant={item.id === "chat" ? "outline" : "default"}
+                    >
+                      <Link
+                        activeProps={{ "data-active": true }}
+                        aria-label={label}
+                        to={item.to}
+                      >
+                        <Icon />
+                        <span>{label}</span>
+                      </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 );
-              }
-              if (item.id === "chat") {
-                return (
-                  <SidebarMenuItem key={item.id}>
-                    <ButtonFace
-                      size={item.button.size}
-                      variant={item.button.variant}
-                    >
-                      <Icon className="size-4" />
-                      {!isCollapsed && <span>{label}</span>}
-                    </ButtonFace>
-                  </SidebarMenuItem>
-                );
-              }
-              return (
-                <SidebarMenuItem key={item.id}>
-                  <SidebarMenuButton asChild tooltip={label}>
-                    <Link
-                      activeProps={{ "data-active": true }}
-                      aria-label={label}
-                      to={item.to}
-                    >
-                      <Icon />
-                      <span>{label}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
+              })}
+            </SidebarMenu>
+          ))}
         </SidebarGroup>
         <SidebarSeparator />
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
+          {/* On compact layouts the page's own bar carries the bell. */}
+          {hasBell && !isMobile && (
+            <SidebarMenuItem>
+              <WaitingRow
+                icon={SIDEBAR_BELL.icon}
+                label={t(SIDEBAR_BELL.labelKey)}
+                size="sm"
+              />
+            </SidebarMenuItem>
+          )}
           <SidebarMenuItem>
-            <SidebarMenuButton
-              aria-label={t("guides.help.buttonLabel")}
-              disabled
+            <WaitingRow
+              icon={CircleHelpIcon}
+              label={t("guides.help.buttonLabel")}
               size="sm"
-            >
-              <CircleHelpIcon className="size-4" />
-              <span>{t("guides.help.buttonLabel")}</span>
-            </SidebarMenuButton>
+            />
           </SidebarMenuItem>
           <SidebarMenuItem>
-            <div className="flex h-12 items-center gap-2">
-              <Skeleton className="size-8 shrink-0 rounded-full" />
+            <div className={cn(sidebarIdentityTriggerClassName(layout))}>
+              <Skeleton className="size-7 shrink-0 rounded-full" />
               {!isCollapsed && <Skeleton className="h-3 w-24" />}
             </div>
           </SidebarMenuItem>

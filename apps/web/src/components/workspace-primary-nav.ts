@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
 import {
+  BellIcon,
   BlocksIcon,
   CaseLawIcon,
   Clock3Icon,
@@ -168,31 +169,46 @@ export const getWorkspacePrimaryNavItems = ({
     return [item];
   });
 
-/** Assign shortcut numbers before moving search into the expanded header. */
-export const layoutMemberSidebar = (
-  items: readonly WorkspacePrimaryNavEntry[],
-  collapsed: boolean,
-) => {
-  const numbered = items.map((item, index) => {
-    const digit = index + 1;
-    if (item.id === "chat") {
-      return {
+/** The bell calls the member when something arrives, so it waits at the
+ *  sidebar's foot with help and the account, not among the entries they go
+ *  looking for. */
+export const SIDEBAR_BELL = {
+  icon: BellIcon,
+  labelKey: "notifications.title",
+} as const;
+
+const numberedRow = (item: WorkspacePrimaryNavEntry, index: number) => {
+  const digit = index + 1;
+  return item.id === "chat"
+    ? ({
         ...item,
         digit,
         icon: NewChatIcon,
         labelKey: "chat.newChat",
-        button: collapsed
-          ? ({ size: "icon", variant: "default" } as const)
-          : ({ size: "row", variant: "outline" } as const),
-      } as const;
-    }
-    return { ...item, digit };
-  });
-  const headerSearch = collapsed
-    ? undefined
-    : numbered.find((item) => item.id === "search");
+      } as const)
+    : { ...item, digit };
+};
+
+/** Drawn between the two groups of rows wherever the sidebar is drawn. */
+export const SIDEBAR_GROUPS_CLASS = "flex flex-col gap-3";
+
+/**
+ * The member sidebar, top to bottom: what the member does (search, a new
+ * chat), then where they go. The rail, the open sidebar and both loading views
+ * draw this one layout, so opening the sidebar never moves an icon: none has an
+ * order of its own. The digits number the rows across both groups.
+ */
+export const memberSidebarLayout = (
+  items: readonly WorkspacePrimaryNavEntry[],
+) => {
+  const rows = items.map(numberedRow);
+  const isAction = ({ id }: (typeof rows)[number]) =>
+    id === "search" || id === "chat";
   return {
-    headerSearch,
-    rows: numbered.filter((item) => item !== headerSearch),
-  };
+    groups: [
+      { id: "actions", rows: rows.filter(isAction) },
+      { id: "places", rows: rows.filter((row) => !isAction(row)) },
+    ],
+    hasBell: items.some(({ id }) => id === "inbox"),
+  } as const;
 };
