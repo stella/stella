@@ -80,7 +80,15 @@ type VatRateValidationMessages = {
   invalidRate: string;
   invalidPeriod: string;
 };
-export const vatRateFormSchema = (messages: VatRateValidationMessages) =>
+type VatRateFormSchemaOptions = {
+  messages: VatRateValidationMessages;
+  /** The day a rate starts on when no date was picked (null). */
+  today: string;
+};
+export const vatRateFormSchema = ({
+  messages,
+  today,
+}: VatRateFormSchemaOptions) =>
   v.pipe(
     v.object({
       code: v.pipe(
@@ -106,12 +114,15 @@ export const vatRateFormSchema = (messages: VatRateValidationMessages) =>
           return rateBps;
         }),
       ),
-      validFrom: v.pipe(
-        v.string(),
-        v.check(
-          (date) => parsePlainDate(date) !== null,
-          messages.invalidPeriod,
+      validFrom: v.nullable(
+        v.pipe(
+          v.string(),
+          v.check(
+            (date) => parsePlainDate(date) !== null,
+            messages.invalidPeriod,
+          ),
         ),
+        today,
       ),
       validTo: v.pipe(
         v.string(),

@@ -12,10 +12,13 @@ import { WeekNavigatorFrame } from "@/components/billing/week-navigator.pending"
 import { shiftWeeks, weekOf } from "@/components/billing/work-week.logic";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useFormatter } from "@/i18n/formatting-context";
+import { useDayReading } from "@/lib/organization/day-reading";
 
 type WeekNavigatorProps = {
   /** Any day of the week on show. */
   date: string;
+  /** The zone the page reads "today" in. */
+  timezoneId: string;
   onSelectDate: (date: string) => void;
   onToday: () => void;
 };
@@ -23,12 +26,14 @@ type WeekNavigatorProps = {
 /** Move a week at a time, or open the calendar to jump to any week. */
 export const WeekNavigator = ({
   date,
+  timezoneId,
   onSelectDate,
   onToday,
 }: WeekNavigatorProps) => {
   const t = useTranslations("timesheets.week");
   const tCommon = useTranslations("common");
   const format = useFormatter();
+  const day = useDayReading(timezoneId);
   const week = weekOf(date);
 
   return (
@@ -50,6 +55,7 @@ export const WeekNavigator = ({
       }
       range={
         <DatePickerPopover
+          day={day}
           hideClear
           onChange={(value) => {
             if (value !== null) {

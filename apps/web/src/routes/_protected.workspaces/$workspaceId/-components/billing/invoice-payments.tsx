@@ -53,6 +53,7 @@ import {
   useBlockingSubmission,
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { OrganizationTodayGate } from "@/components/organization-today-gate";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
@@ -63,7 +64,6 @@ import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { localISODate } from "@/lib/local-iso-date";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
@@ -336,32 +336,64 @@ export const RecordPaymentDialog = ({
   onOpenChange,
   ...form
 }: RecordPaymentDialogProps) => {
+  const t = useTranslations();
   const { id, activeOrganizationId } = useAuthenticatedUser();
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-md">
         {open && (
-          <RecordPaymentForm
-            key={JSON.stringify([
-              id,
-              activeOrganizationId,
-              form.workspaceId,
-              form.invoiceId,
-            ])}
-            invoice={form}
-            onClose={() => onOpenChange(false)}
-          />
+          <>
+            {/* Outside the gate: the dialog has its name while it waits. */}
+            <div className="px-4 pt-4">
+              <DialogTitle size="sm">
+                {t(
+                  form.kind === "refund"
+                    ? "billing.refunds.record"
+                    : "billing.invoices.payments.record",
+                )}
+              </DialogTitle>
+            </div>
+            <OrganizationTodayGate>
+              {(today) => (
+                <RecordPaymentForm
+                  key={JSON.stringify([
+                    id,
+                    activeOrganizationId,
+                    form.workspaceId,
+                    form.invoiceId,
+                  ])}
+                  invoice={form}
+                  today={today}
+                  onClose={() => onOpenChange(false)}
+                />
+              )}
+            </OrganizationTodayGate>
+          </>
         )}
       </DialogPopup>
     </Dialog>
   );
 };
 
+type UndatedPayment = {
+  amount: number;
+  method: InvoicePaymentMethod;
+  reference: string;
+};
+
+const undatedPayment = ({ amount, method, reference }: UndatedPayment) => ({
+  amount,
+  method,
+  reference: reference === "" ? null : reference,
+});
+
 const RecordPaymentForm = ({
   invoice: { workspaceId, invoiceId, currency, outstandingAmount, kind },
+  today,
   onClose,
 }: {
   invoice: Omit<RecordPaymentDialogProps, "open" | "onOpenChange">;
+  today: string;
   onClose: () => void;
 }) => {
   const paymentKey = recordPaymentKey(workspaceId, invoiceId);
@@ -373,6 +405,7 @@ const RecordPaymentForm = ({
   const refund = kind === "refund";
   const paidOnLabelId = useId();
   const isMounted = useIsMounted();
+  const operation = `invoices.${workspaceId}.${invoiceId}.payments.create`;
   // An unconfirmed request may already be recorded and counted in the refreshed
   // limit. Sending the same amount again replays it; the server has the last word.
   const [unconfirmedAmount, setUnconfirmedAmount] = useState(0);
@@ -380,7 +413,8 @@ const RecordPaymentForm = ({
   const schema = v.pipe(
     v.strictObject({
       amountInputValue: v.string(),
-      paidOn: v.pipe(v.string(), v.isoDate()),
+      // Null until a date is picked: the payment is dated automatically.
+      paidOn: v.nullable(v.pipe(v.string(), v.isoDate())),
       method: v.picklist(INVOICE_PAYMENT_METHODS),
       reference: v.pipe(
         v.string(),
@@ -434,20 +468,19 @@ const RecordPaymentForm = ({
       submitValues: "schema-output",
       defaultValues: {
         amountInputValue: majorUnitInput(outstandingAmount, currency, locale),
-        paidOn: localISODate(),
+        paidOn: null,
         method: DEFAULT_PAYMENT_METHOD,
         reference: "",
       },
       onSubmit: async ({ value }) => {
         setUnconfirmedAmount(value.amount);
-        const response = await submit.run({
-          operation: `invoices.${workspaceId}.${invoiceId}.payments.create`,
-          body: {
-            amount: value.amount,
-            paidOn: value.paidOn,
-            method: value.method,
-            reference: value.reference === "" ? null : value.reference,
-          },
+        const response = await submit.runDated({
+          operation,
+          day:
+            value.paidOn === null
+              ? { type: "automatic", today }
+              : { type: "picked", day: value.paidOn },
+          body: undatedPayment(value),
           send: async (body, replay) =>
             await invokeCapability(
               "invoices.payments.create",
@@ -456,10 +489,13 @@ const RecordPaymentForm = ({
                   .invoices({
                     workspaceId: toSafeId<"workspace">(workspaceId),
                   })({ invoiceId: toSafeId<"invoice">(invoiceId) })
-                  .payments.post(body, {
-                    ...request,
-                    fetch: { headers: replay.headers },
-                  }),
+                  .payments.post(
+                    { ...body, paidOn: replay.day },
+                    {
+                      ...request,
+                      fetch: { headers: replay.headers },
+                    },
+                  ),
             ),
         });
         invalidate();
@@ -483,6 +519,14 @@ const RecordPaymentForm = ({
       },
     }),
   );
+
+  // The date shown is the date sent: a repeated payment keeps its first day.
+  const sentDay = useSelector(form.store, ({ values }) => {
+    const payment = v.safeParse(schema, values);
+    return payment.success
+      ? submit.sentDay({ operation, body: undatedPayment(payment.output) })
+      : null;
+  });
 
   const { formErrors, dirty, isSubmitting } = useSelector(form.store, (s) => ({
     isSubmitting: s.isSubmitting,
@@ -514,13 +558,6 @@ const RecordPaymentForm = ({
         aria-busy={submission.pending}
         onSubmit={submission.submit}
       >
-        <DialogTitle size="sm">
-          {t(
-            refund
-              ? "billing.refunds.record"
-              : "billing.invoices.payments.record",
-          )}
-        </DialogTitle>
         <BlockingFields pending={submission.pending}>
           <div className="flex gap-3">
             <form.Field name="amountInputValue">
@@ -565,6 +602,7 @@ const RecordPaymentForm = ({
                     )}
                   </FieldLabel>
                   <DatePickerPopover
+                    day="organization"
                     {...submission.picker(field.name)}
                     labelledBy={paidOnLabelId}
                     onChange={(value) => {
@@ -572,7 +610,7 @@ const RecordPaymentForm = ({
                         field.handleChange(value ?? "");
                       }
                     }}
-                    value={field.state.value}
+                    value={field.state.value ?? sentDay ?? today}
                   />
                 </Field>
               )}

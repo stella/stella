@@ -195,6 +195,7 @@ const ClientInvoiceSelection = ({
             {t("billing.clientComposer.periodStart")}
           </Label>
           <DatePickerPopover
+            day="organization"
             id="client-invoice-period-start"
             value={periodStart}
             onChange={setPeriodStart}
@@ -205,6 +206,7 @@ const ClientInvoiceSelection = ({
             {t("billing.clientComposer.periodEnd")}
           </Label>
           <DatePickerPopover
+            day="organization"
             id="client-invoice-period-end"
             value={periodEnd}
             onChange={setPeriodEnd}

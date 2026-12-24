@@ -2,11 +2,20 @@ import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { TASK_STATUS } from "@stll/api-contract/entity-options";
 import { ENTITY_VIEW_WORK_RISK } from "@stll/api-contract/entity-views";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { Temporal } from "@stll/time";
 
 import type { EntityViewEntry } from "@/components/entity-views/types";
 import ar from "@/i18n/langs/ar.json" with { type: "json" };
@@ -15,15 +24,22 @@ import en from "@/i18n/langs/en.json" with { type: "json" };
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { cleanup, render, screen, within } =
+const { act, cleanup, render, screen, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { EntityViewDueDateCell } =
   await import("@/components/entity-views/due-date-cell");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { DueDateDisplay } = await import("./due-date-display");
 const { TaskBadges } = await import("./task-badges");
 
+beforeEach(() => {
+  setSystemTime(new Date(`${today}T12:00:00Z`));
+});
 afterEach(() => {
   cleanup();
   setSystemTime();
@@ -37,17 +53,46 @@ const dueDate = "2026-08-14";
 const today = "2026-08-16";
 const timeZone = "America/Los_Angeles";
 
-const renderDates = (children: ReactNode, locale: keyof typeof messages) => {
-  setSystemTime(new Date(`${today}T12:00:00Z`));
+const member = {
+  id: "member",
+  activeOrganizationId: "organization-1",
+  email: "member@example.test",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+
+const renderDates = (
+  children: ReactNode,
+  locale: keyof typeof messages,
+  organizationZone = timeZone,
+) => {
+  const client = new QueryClient();
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: member.activeOrganizationId,
+      userId: member.id,
+    }),
+    {
+      timeZone: organizationZone,
+      declaredFeatureIds: [],
+      deploymentFeatures: { legalLists: false, invoiceLinks: false },
+      capabilities: {},
+    },
+  );
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <IntlProvider
         locale={locale}
         messages={messages[locale]}
         timeZone={timeZone}
       >
         <FormattingProvider locale={locale} timeZone={timeZone}>
-          {children}
+          <AuthenticatedUserProvider user={member}>
+            {children}
+          </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -180,3 +225,42 @@ test("a dated document is displayed without task due state", () => {
     formattedDate("en", dueDate),
   );
 });
+
+// 25 hours apart: the two are never on the same calendar day.
+test.each([
+  {
+    browser: "Pacific/Pago_Pago",
+    organization: "Pacific/Kiritimati",
+    midnight: "2026-08-14T10:00:00Z",
+  },
+  {
+    browser: "Pacific/Kiritimati",
+    organization: "Pacific/Pago_Pago",
+    midnight: "2026-08-15T11:00:00Z",
+  },
+])(
+  "a due date passes at midnight in $organization, not in $browser",
+  async ({ browser, organization, midnight }) => {
+    const at = (offset: number) =>
+      new Date(Temporal.Instant.from(midnight).epochMilliseconds + offset);
+    const zone = spyOn(Temporal.Now, "timeZoneId").mockReturnValue(browser);
+    try {
+      setSystemTime(at(-60_000));
+      renderDates(
+        <DueDateDisplay date={dueDate} taskStatus={TASK_STATUS.OPEN} />,
+        "en",
+        organization,
+      );
+      const shown = formattedDate("en", dueDate);
+      expect(screen.getByRole("time").textContent).toBe(shown);
+
+      setSystemTime(at(60_000));
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(screen.getByRole("time").textContent).toBe(`Overdue · ${shown}`);
+    } finally {
+      zone.mockRestore();
+    }
+  },
+);

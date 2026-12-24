@@ -56,6 +56,7 @@ import {
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
+import { OrganizationTodayGate } from "@/components/organization-today-gate";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UserIdentity } from "@/components/user-avatar";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
@@ -78,7 +79,6 @@ import {
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
-import { localISODate } from "@/lib/local-iso-date";
 import { roleTranslationKeys } from "@/lib/organization/consts";
 import type { RateCardReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { organizationOptions } from "@/lib/organization/queries";
@@ -1177,8 +1177,6 @@ const RateEntriesView = ({
     setShowForm(false);
   };
 
-  const today = localISODate();
-
   return (
     <div className="flex flex-col gap-4">
       <QueryViewFeedback view={entriesView} />
@@ -1207,15 +1205,19 @@ const RateEntriesView = ({
       </Button>
 
       {showForm && (
-        <CreateRateEntryForm
-          grant={grant}
-          currency={table.currency}
-          owner={owner}
-          members={members}
-          onCancel={() => setShowForm(false)}
-          onSubmit={submitRateEntry}
-          today={today}
-        />
+        <OrganizationTodayGate>
+          {(today) => (
+            <CreateRateEntryForm
+              grant={grant}
+              currency={table.currency}
+              owner={owner}
+              members={members}
+              onCancel={() => setShowForm(false)}
+              onSubmit={submitRateEntry}
+              today={today}
+            />
+          )}
+        </OrganizationTodayGate>
       )}
 
       {entries && entries.length > 0 ? (
@@ -1314,7 +1316,8 @@ const CreateRateEntryForm = ({
         return hourlyRate.value;
       }),
     ),
-    effectiveFrom: v.string(),
+    // Null until a date is picked: the rate starts on the current day.
+    effectiveFrom: v.nullable(v.string(), today),
     effectiveTo: v.pipe(
       v.string(),
       v.transform((value) => value || null),
@@ -1330,7 +1333,7 @@ const CreateRateEntryForm = ({
         role: null,
         activityCodeId: "",
         hourlyRate: EMPTY_LOCALE_INPUT_TEXT,
-        effectiveFrom: today,
+        effectiveFrom: null,
         effectiveTo: "",
       },
       onSubmit: async ({ value }) => {
@@ -1441,10 +1444,11 @@ const CreateRateEntryForm = ({
               <form.Field name="effectiveFrom">
                 {(field) => (
                   <DatePickerPopover
+                    day="organization"
                     {...submission.picker(field.name)}
                     labelledBy={`${datesId}-from`}
                     onChange={(value) => field.handleChange(value ?? "")}
-                    value={field.state.value}
+                    value={field.state.value ?? today}
                   />
                 )}
               </form.Field>
@@ -1456,6 +1460,7 @@ const CreateRateEntryForm = ({
               <form.Field name="effectiveTo">
                 {(field) => (
                   <DatePickerPopover
+                    day="organization"
                     {...submission.picker(field.name)}
                     labelledBy={`${datesId}-to`}
                     onChange={(value) => field.handleChange(value ?? "")}
