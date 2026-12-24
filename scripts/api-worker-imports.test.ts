@@ -369,7 +369,7 @@ for (const [index, [file]] of launchSources.entries()) {
   }
 }
 launch(
-  "lib/subprocess.ts:453",
+  "lib/subprocess.ts:454",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );

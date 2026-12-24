@@ -1,5 +1,13 @@
 import { Result, TaggedError } from "better-result";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -335,6 +343,7 @@ describe("a worker that goes on when asked to stop", () => {
   });
 
   afterEach(async () => {
+    mock.restore();
     await rm(directory, { recursive: true });
   });
 
@@ -353,6 +362,35 @@ describe("a worker that goes on when asked to stop", () => {
     });
 
     expect(Result.isError(result)).toBe(true);
+    expect(await readProcessRss(await writtenPid())).toEqual({
+      type: "exited",
+    });
+  });
+
+  test("answers with the first error when the request to stop fails", async () => {
+    const child = Bun.spawn(["bun", "run", "--no-env-file", ECHO_WORKER], {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    await child.exited;
+    const kill = spyOn(Object.getPrototypeOf(child), "kill");
+    kill.mockImplementationOnce(() => {
+      throw new TypeError("the request to stop failed");
+    });
+
+    const error = errorOf(
+      await spawnBinaryWorker({
+        workerPath: STUBBORN_WORKER,
+        args: [pidFile],
+        stdin: new Blob([""]),
+        timeoutMs: 60_000,
+        maxOutputBytes: 1024,
+      }),
+    );
+
+    expect(kill).toHaveBeenCalledTimes(2);
+    expect(error?.message).toBe("Worker output exceeded the allowed size");
     expect(await readProcessRss(await writtenPid())).toEqual({
       type: "exited",
     });

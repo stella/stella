@@ -383,10 +383,11 @@ const watchWorkerTermination = ({
   let timeoutAbort = false;
   let force: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
-    subprocess.kill();
+    // Set first, so a request to stop that fails is still followed by the kill.
     force ??= setTimeout(() => {
       subprocess.kill("SIGKILL");
     }, WORKER_STOP_GRACE_MS);
+    subprocess.kill();
   };
   const killForCallerAbort = () => {
     callerAbort = true;
@@ -516,7 +517,8 @@ export const spawnWorker = async ({
     return Result.ok(stdout);
   } catch (error) {
     // The caller may give the worker's place away as soon as this returns.
-    getTermination().stop();
+    // The first error is the answer, also when stopping the worker fails.
+    Result.try(getTermination().stop);
     await subprocess.exited;
     return Result.err(
       new SubprocessError({
@@ -577,7 +579,8 @@ export const spawnBinaryWorker = async ({
     return Result.ok(stdout);
   } catch (error) {
     // The caller may give the worker's place away as soon as this returns.
-    getTermination().stop();
+    // The first error is the answer, also when stopping the worker fails.
+    Result.try(getTermination().stop);
     await subprocess.exited;
     return Result.err(
       new SubprocessError({
