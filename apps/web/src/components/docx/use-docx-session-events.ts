@@ -18,14 +18,18 @@ import { apiUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
 import { readSSEEventChunks } from "@/lib/sse-events";
 
-import type { EditSessionState } from "./use-edit-session.logic";
+import type { EditSession } from "./use-edit-session";
+import { useEndedSession } from "./use-ended-session";
 
 const RECONNECT_MS = 3000;
 
+/** Follows what others and the server say about the open session. */
 export const useDocxSessionEvents = (
-  state: EditSessionState,
+  editSession: Pick<EditSession, "releaseEnded" | "state">,
   finish: () => Promise<boolean>,
 ) => {
+  useEndedSession(editSession, finish);
+  const { state } = editSession;
   const t = useTranslations();
   const sessionId = state.status === "editing" ? state.sessionId : null;
   const token = state.status === "editing" ? state.sessionToken : null;

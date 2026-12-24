@@ -37,6 +37,7 @@ const {
   noteDraftSaved,
   noteDraftSaveFailed,
   noteDraftSent,
+  noteOwnEditsStored,
   openDocxDraft,
   readDraftSuggestions,
 } = await import("./docx-draft-suggestions");
@@ -55,6 +56,13 @@ afterAll(async () => {
 const SESSION_ID = "session";
 const ENTITY_ID = "document";
 const NO_PLUGINS: never[] = [];
+const EDITING = {
+  status: "editing",
+  sessionId: SESSION_ID,
+  sessionToken: "session-token",
+  buffer: new ArrayBuffer(0),
+  fileName: "letter.docx",
+} as const;
 
 const mountEditor = async () => {
   const document = await parseDocx(
@@ -66,7 +74,7 @@ const mountEditor = async () => {
       <DocxEditor
         accessibleName="Draft"
         document={document}
-        {...useDraftHistory(NO_PLUGINS, SESSION_ID)}
+        {...useDraftHistory(NO_PLUGINS, EDITING, editorRef)}
         ref={editorRef}
         showOutline={false}
         showToolbar={false}
@@ -192,6 +200,79 @@ test("only the person's own edits count as text to keep", async () => {
   expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
   replace("Pay", "Settle");
   expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(true);
+});
+
+const storeOwnEdits = () => {
+  captureDraftSuggestions(SESSION_ID);
+  noteOwnEditsStored(SESSION_ID);
+};
+
+const addComment = (editor: DocxEditorRef) => {
+  const added = editor.getEditor()?.applyCanonicalComment({
+    type: "create",
+    author: "Reviewer",
+    text: "Check",
+    // The first word of the first paragraph.
+    anchor: { kind: "selection", from: 1, to: 4, story: "main" },
+  });
+  return added?.status === "applied" && added.commentId !== undefined
+    ? added.commentId
+    : panic("The comment was not added");
+};
+
+test("every kind of change a person makes counts at once", async () => {
+  const { editor, replace } = await mountEditor();
+  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+  let commentId: number | null = null;
+  const comment = (change: "reply" | "resolve" | "delete") => {
+    const id = commentId ?? panic("Missing comment");
+    const session = editor().getEditor() ?? panic("Missing editor");
+    const result = (() => {
+      switch (change) {
+        case "reply":
+          return editor().replyToComment(id, { author: "B", text: "Agreed" });
+        case "resolve":
+          return session.applyCanonicalComment({
+            type: "resolve",
+            id,
+            status: "resolved",
+          });
+        case "delete":
+          return session.applyCanonicalComment({ type: "delete", id });
+        default:
+          change satisfies never;
+          return panic("Unknown change");
+      }
+    })();
+    expect(result?.status).toBe("applied");
+  };
+  const changes = {
+    "the first comment": () => {
+      commentId = addComment(editor());
+    },
+    "a reply": () => comment("reply"),
+    "a resolved comment": () => comment("resolve"),
+    "a deleted comment": () => comment("delete"),
+    text: () => replace("Pay", "Settle"),
+    undo: () => {
+      expect(editor().undo()).toBe(true);
+    },
+    redo: () => {
+      expect(editor().redo()).toBe(true);
+    },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    storeOwnEdits();
+    expect({ name, unstored: hasUnstoredOwnEdits(SESSION_ID) }).toEqual({
+      name,
+      unstored: false,
+    });
+    act(change);
+    expect({ name, unstored: hasUnstoredOwnEdits(SESSION_ID) }).toEqual({
+      name,
+      unstored: true,
+    });
+  }
 });
 
 test("an undone step takes back only its own changes, once", () => {

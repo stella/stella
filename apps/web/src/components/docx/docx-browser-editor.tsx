@@ -106,7 +106,6 @@ import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
 import { useDraftHistory } from "./use-draft-history";
 import { activeEditSessionId } from "./use-edit-session.logic";
 import type { EditSessionState } from "./use-edit-session.logic";
-import { useEndedSession } from "./use-ended-session";
 import { useEvidenceReferenceInsertion } from "./use-evidence-reference-insertion";
 import type {
   EvidenceReferenceInsertion,
@@ -353,8 +352,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     requestEditMode,
   });
 
-  const draftSessionId = activeEditSessionId(state);
-  const historyProps = useDraftHistory(evidence.plugins, draftSessionId);
+  const historyProps = useDraftHistory(evidence.plugins, state, editorRef);
 
   useExternalSyncEffect(() => {
     onUnlockedChange?.(isUnlocked);
@@ -376,7 +374,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     isUnlocked,
     record: editSession.record,
     saveCheckpoint: editSession.saveCheckpoint,
-    sessionId: draftSessionId,
+    sessionId: activeEditSessionId(state),
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
   });
@@ -398,8 +396,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     setAutosaveStatus,
   });
 
-  useDocxSessionEvents(state, handleFinalize);
-  useEndedSession(editSession, handleFinalize);
+  useDocxSessionEvents(editSession, handleFinalize);
   useDocxBrowserEditorActions({
     hostActionsRef: props.hostActionsRef,
     actionsKey,

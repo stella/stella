@@ -1,10 +1,17 @@
 import { useState } from "react";
+import type { RefObject } from "react";
 
 import type { Plugin } from "@tiptap/pm/state";
 
+import type { DocxEditorRef } from "@stll/folio-react";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 
-import { createDraftHistoryFollower } from "./docx-draft-suggestions";
+import {
+  createDraftHistoryFollower,
+  followOwnEdits,
+} from "./docx-draft-suggestions";
+import { activeEditSessionId } from "./use-edit-session.logic";
+import type { EditSessionState } from "./use-edit-session.logic";
 
 const createSessionHistory = (basePlugins: readonly Plugin[]) => {
   let sessionId: string | null = null;
@@ -20,16 +27,29 @@ const createSessionHistory = (basePlugins: readonly Plugin[]) => {
   };
 };
 
-/** Editor props, with `basePlugins`, that tie its undo history to the open edit session. */
+/**
+ * Editor props, with `basePlugins`, that tie its undo history to the open edit
+ * session. The session also counts what the person changes in that editor.
+ */
 export const useDraftHistory = (
   basePlugins: readonly Plugin[],
-  sessionId: string | null,
+  state: EditSessionState,
+  editorRef: RefObject<DocxEditorRef | null>,
 ) => {
+  const sessionId = activeEditSessionId(state);
   const [{ editorProps, follow }] = useState(() =>
     createSessionHistory(basePlugins),
   );
   useLayoutSyncEffect(() => {
     follow(sessionId);
-  }, [follow, sessionId]);
+    return sessionId === null
+      ? undefined
+      : followOwnEdits(
+          sessionId,
+          () =>
+            editorRef.current?.getEditor()?.getCanonicalCommittedVersion() ??
+            null,
+        );
+  }, [editorRef, follow, sessionId]);
   return editorProps;
 };

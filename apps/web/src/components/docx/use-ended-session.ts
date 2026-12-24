@@ -2,7 +2,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { detached } from "@/lib/detached";
 
-import { useDocxDraftStore } from "./docx-draft-suggestions";
+import { takeSessionEnded, useDocxDraftStore } from "./docx-draft-suggestions";
 import type { EditSession } from "./use-edit-session";
 import { activeEditSessionId } from "./use-edit-session.logic";
 
@@ -25,7 +25,9 @@ export const useEndedSession = (
     }
   });
   useExternalSyncEffect(() => {
-    if (sessionId !== null && reports > 0) {
+    // Taken once: a session that stays open is asked about again only when
+    // another acceptance is refused.
+    if (sessionId !== null && reports > 0 && takeSessionEnded(sessionId)) {
       detached(settle(sessionId), "docx.settle-ended-session");
     }
   }, [reports, sessionId, settle]);

@@ -46,6 +46,10 @@ import {
   hashDesktopEditSessionToken,
   SESSION_TOKEN_TTL_MS,
 } from "@/api/lib/desktop-edit-sessions";
+import type {
+  SuggestionDecision,
+  SuggestionRefusal,
+} from "@/api/lib/docx/suggestion-state";
 import { createFileKey } from "@/api/lib/files/utils";
 import {
   mintAuthProviderId,
@@ -1241,7 +1245,9 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
           };
           const resume = async () => {
             const resumed = await openBrowser();
-            if (resumed.sessionId !== opened.sessionId) {
+            const continues = session.live || session.saved;
+            expect(resumed.sessionId === opened.sessionId).toBe(continues);
+            if (!continues) {
               expect(held()).toEqual([]);
               freeClaims();
               session.saved = false;
@@ -1257,8 +1263,13 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
               ? "free"
               : place;
           };
-          const refusal = (reason: string) => ({ updated: false, reason });
-          const expectAccept = (id: SafeId<"docxSuggestion">) => {
+          const refusal = (reason: SuggestionRefusal): SuggestionDecision => ({
+            updated: false,
+            reason,
+          });
+          const expectAccept = (
+            id: SafeId<"docxSuggestion">,
+          ): SuggestionDecision => {
             if (!session.live && !session.saved) {
               return refusal("session_ended");
             }
@@ -1271,7 +1282,10 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
             }
             return { updated: true };
           };
-          const expectReject = (id: SafeId<"docxSuggestion">, by: Actor) => {
+          const expectReject = (
+            id: SafeId<"docxSuggestion">,
+            by: Actor,
+          ): SuggestionDecision => {
             const place = placeOf(id);
             if (place === "rejected") {
               return refusal("decided");
@@ -1285,7 +1299,10 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
             places.set(id, "rejected");
             return { updated: true };
           };
-          const expectRevert = (id: SafeId<"docxSuggestion">, by: Actor) => {
+          const expectRevert = (
+            id: SafeId<"docxSuggestion">,
+            by: Actor,
+          ): SuggestionDecision => {
             const place = placeOf(id);
             if (place === "free") {
               return refusal("already_open");
@@ -1306,7 +1323,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
             switch (event.type) {
               case "accept": {
                 const id = at(event.which);
-                expect<unknown>(await accept(id, opened.sessionId)).toEqual(
+                expect(await accept(id, opened.sessionId)).toEqual(
                   expectAccept(id),
                 );
                 return;
@@ -1315,7 +1332,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
               case "colleague-reject": {
                 const id = at(event.which);
                 const own = event.type === "reject";
-                expect<unknown>(
+                expect(
                   await decide(
                     id,
                     { status: "rejected" },
@@ -1328,9 +1345,9 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
               case "colleague-revert": {
                 const id = at(event.which);
                 const own = event.type === "revert";
-                expect<unknown>(
-                  await revert(id, own ? undefined : colleague),
-                ).toEqual(expectRevert(id, own ? "self" : "colleague"));
+                expect(await revert(id, own ? undefined : colleague)).toEqual(
+                  expectRevert(id, own ? "self" : "colleague"),
+                );
                 return;
               }
               case "save": {

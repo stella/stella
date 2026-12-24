@@ -43,7 +43,7 @@ type Draft = {
   saved: ReadonlySet<string>;
   /** Saves that ended without storing the draft. */
   failedSaves: number;
-  /** Acceptances the server refused because the edit session is over. */
+  /** Acceptances refused for the session's end that nobody has acted on yet. */
   endedReports: number;
 };
 
@@ -51,27 +51,74 @@ type State = { drafts: Readonly<Record<string, Draft>> };
 
 export const useDocxDraftStore = create<State>()(() => ({ drafts: {} }));
 
+/** Reads the editor's committed version, `load:changes`; null without one. */
+type ReadVersion = () => string | null;
+
 /**
  * The person's own edits of one draft, as opposed to the ones the review list
- * makes for them. Counted outside the store: it moves with every keystroke.
+ * makes for them. The document's version is the one count of changes: it moves
+ * at once with every change of text, table, note, header or comment. Kept
+ * outside the store because it moves with every keystroke.
  */
 type OwnEdits = {
+  /** The version up to which changes are counted. */
+  seen: { load: string; changes: number } | null;
   made: number;
   /** `made` when the last save started reading the document. */
   captured: number;
   /** `made` in the copy the server confirmed. */
   stored: number;
-  /** The review list is editing the document right now. */
-  byReview: boolean;
 };
 
 const ownEdits = new Map<string, OwnEdits>();
+/** The editor that shows each open session's document. */
+const versionReaders = new Map<string, ReadVersion>();
 
-export const noteOwnEdit = (sessionId: string | null) => {
-  const edits = sessionId === null ? undefined : ownEdits.get(sessionId);
-  if (edits !== undefined && !edits.byReview) {
-    edits.made += 1;
+const readSeen = (sessionId: string): OwnEdits["seen"] => {
+  const version = versionReaders.get(sessionId)?.() ?? null;
+  if (version === null) {
+    return null;
   }
+  const split = version.indexOf(":");
+  return {
+    load: version.slice(0, split),
+    changes: Number(version.slice(split + 1)),
+  };
+};
+
+/** The changes since the last call. A newly loaded document starts at none. */
+const takeChanges = (sessionId: string, edits: OwnEdits): number => {
+  const now = readSeen(sessionId);
+  if (now === null) {
+    return 0;
+  }
+  const before = edits.seen?.load === now.load ? edits.seen.changes : 0;
+  edits.seen = now;
+  return now.changes - before;
+};
+
+/** The session's own edits, counted up to now. */
+const countOwnEdits = (sessionId: string): OwnEdits | undefined => {
+  const edits = ownEdits.get(sessionId);
+  if (edits !== undefined) {
+    edits.made += takeChanges(sessionId, edits);
+  }
+  return edits;
+};
+
+/** Counts the changes of an editor from here on; returns how to stop. */
+export const followOwnEdits = (sessionId: string, readVersion: ReadVersion) => {
+  versionReaders.set(sessionId, readVersion);
+  const edits = ownEdits.get(sessionId);
+  if (edits !== undefined) {
+    edits.seen = readSeen(sessionId);
+  }
+  return () => {
+    countOwnEdits(sessionId);
+    if (versionReaders.get(sessionId) === readVersion) {
+      versionReaders.delete(sessionId);
+    }
+  };
 };
 
 /** The server confirmed the save whose reading began last. */
@@ -84,7 +131,7 @@ export const noteOwnEditsStored = (sessionId: string) => {
 
 /** Whether the document may hold text of the person's own the server lacks. */
 export const hasUnstoredOwnEdits = (sessionId: string): boolean => {
-  const edits = ownEdits.get(sessionId);
+  const edits = countOwnEdits(sessionId);
   return edits === undefined || edits.made > edits.stored;
 };
 
@@ -114,9 +161,9 @@ export const addDraftSuggestion = (
   apply: DraftApply,
 ) => {
   if (!apply.undone) {
-    changeEntries(apply.sessionId, (entries) =>
-      entries.set(id, { id, appliedMode, apply }),
-    );
+    changeEntries(apply.sessionId, (entries) => {
+      entries.set(id, { id, appliedMode, apply });
+    });
   }
 };
 
@@ -185,6 +232,18 @@ export const reportSessionEnded = (sessionId: string) =>
         };
   });
 
+/** Takes the reports of the session's end; false when there is none. */
+export const takeSessionEnded = (sessionId: string): boolean => {
+  const draft = useDocxDraftStore.getState().drafts[sessionId];
+  if (draft === undefined || draft.endedReports === 0) {
+    return false;
+  }
+  useDocxDraftStore.setState(({ drafts }) => ({
+    drafts: { ...drafts, [sessionId]: { ...draft, endedReports: 0 } },
+  }));
+  return true;
+};
+
 /** The longest a decision waits for a save that may never start. */
 const LEAVE_SAVED_DRAFT_WAIT_MS = 15_000;
 
@@ -249,7 +308,7 @@ export const readDraftSuggestions = (
  */
 export const captureDraftSuggestions = (sessionId: string) => {
   const before = readDraftSuggestions(sessionId);
-  const edits = ownEdits.get(sessionId);
+  const edits = countOwnEdits(sessionId);
   if (edits !== undefined) {
     edits.captured = edits.made;
   }
@@ -372,10 +431,10 @@ export const openDocxDraft = ({
         };
   });
   ownEdits.set(sessionId, {
+    seen: readSeen(sessionId),
     made: 0,
     captured: 0,
     stored: 0,
-    byReview: false,
   });
   useDocxDraftStore.setState((state) => ({
     drafts: {
@@ -482,15 +541,15 @@ export const asReviewEdit = <T>(
 ): T => {
   const view = editor?.getEditorRef()?.getView();
   const sessionId = (view && editorHistories.get(view))?.readSession() ?? null;
-  const edits = sessionId === null ? undefined : ownEdits.get(sessionId);
-  if (edits === undefined || edits.byReview) {
+  const edits = sessionId === null ? undefined : countOwnEdits(sessionId);
+  if (sessionId === null || edits === undefined) {
     return edit();
   }
-  edits.byReview = true;
   try {
     return edit();
   } finally {
-    edits.byReview = false;
+    // Its changes are seen, and not counted as the person's.
+    takeChanges(sessionId, edits);
   }
 };
 
@@ -556,7 +615,6 @@ export const createDraftHistoryFollower = (
       },
     }),
     onCanonicalHistory: (effect: HistoryEffect) => {
-      noteOwnEdit(readSession());
       const undone = history.follow(effect);
       if (undone.length > 0) {
         reopenUndone(undone);

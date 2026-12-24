@@ -303,6 +303,7 @@ const openBrowserEditor = async (
           resumedFromCheckpoint: draft !== undefined,
           downloadUrl: draft === undefined ? DOWNLOAD_URL : DRAFT_URL,
           fileName: "letter.docx",
+          heldSuggestions: [],
         });
       }
       if (pathname.endsWith("/checkpoint")) {

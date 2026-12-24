@@ -55,7 +55,7 @@ const { useReviewStore } =
 const {
   addDraftSuggestion,
   captureDraftSuggestions,
-  noteOwnEdit,
+  followOwnEdits,
   readDraftSuggestions,
   reportSessionEnded,
 } = await import("./docx-draft-suggestions");
@@ -299,12 +299,12 @@ const mount = (
         finalizedRequests.push({ request, keepalive: init?.keepalive });
         releases.push(pathname);
         finalizeSent.resolve(undefined);
+        if (holdFinalize) {
+          await answerFinalize.promise;
+        }
         const lost = finalizeFailures.shift();
         if (lost) {
           throw lost;
-        }
-        if (holdFinalize) {
-          await answerFinalize.promise;
         }
         if (finalized.outcome === "diverged") {
           return finalizedRequests.length === 1
@@ -1166,7 +1166,9 @@ const accept = (id: string) => {
   showRows(reviewRow(id, { status: "accepted", draftApply: apply }));
   addDraftSuggestion(accepted(id), apply);
 };
-const sentSuggestions = async (request: Request | undefined) => {
+const sentSuggestions = async (
+  request: Request | undefined,
+): Promise<unknown> => {
   const list = (await request?.formData())?.get("suggestions");
   return typeof list === "string" ? JSON.parse(list) : list;
 };
@@ -1288,10 +1290,12 @@ test("a session the server ended is left with a way back in", async () => {
 test("an ended session keeps text only this tab has, every time it is reported", async () => {
   const server = mount();
   const session = await server.opened();
-  noteOwnEdit(SESSION_ID);
+  let version = 0;
+  const unfollow = followOwnEdits(SESSION_ID, () => `1:${version}`);
+  version += 1;
   captureDraftSuggestions(SESSION_ID);
   // Typed while the save was on its way.
-  noteOwnEdit(SESSION_ID);
+  version += 1;
   await act(async () => {
     await session().saveCheckpoint(new ArrayBuffer(4), []);
   });
@@ -1301,6 +1305,20 @@ test("an ended session keeps text only this tab has, every time it is reported",
   }
   expect(session().state.status).toBe("editing");
 
+  // A finish that fails brings the session back without asking again. Its
+  // answer waits until the page has drawn that the session was being saved.
+  const held = server.holdFinalizeAnswer();
+  server.finalizeFailures.push(lostReply(), lostReply());
+  const finished = session().finalize();
+  await waitFor(() => expect(session().state.status).toBe("saving"));
+  held.answer();
+  await act(async () => {
+    expect(await finished).toBe(false);
+  });
+  await waitFor(() => expect(session().state.status).toBe("editing"));
+  await act(async () => await Promise.resolve());
+  expect(server.leave).toHaveBeenCalledTimes(2);
+
   captureDraftSuggestions(SESSION_ID);
   await act(async () => {
     await session().saveCheckpoint(new ArrayBuffer(8), []);
@@ -1308,4 +1326,5 @@ test("an ended session keeps text only this tab has, every time it is reported",
   });
   await waitFor(() => expect(session().state.status).toBe("released"));
   expect(server.leave).toHaveBeenCalledTimes(2);
+  unfollow();
 });
