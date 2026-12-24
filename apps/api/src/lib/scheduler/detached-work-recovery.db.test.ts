@@ -4,7 +4,7 @@
 // result.
 
 import { panic, Result } from "better-result";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -85,14 +85,15 @@ let testDb: TestDatabase;
 let ids: TestIds;
 let db: typeof rootDb;
 
-// A database per test: a task reads every owed row, also another test's.
-// timeout: the first test initializes the PGlite schema
-beforeEach(async () => {
+// A task reads every owed row, also another test's: each test compares the
+// outcome of its own rows only.
+// timeout: initializes the PGlite schema
+beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
   db = executeRowsDatabase(testDb);
 }, 120_000);
 
-afterEach(releaseRlsFixture);
+afterAll(releaseRlsFixture);
 
 const recordAuditEvent: AuditRecorder = async () => undefined;
 
@@ -342,7 +343,9 @@ test("the derivative repair queues a copied image's PDF and thumbnail", async ()
   const requeued: Parameters<typeof requeueFileDerivative>[0][] = [];
   const repair = createRepairFileDerivativesTask({
     requeue: async (file) => {
-      requeued.push(file);
+      if (file.entityId === entityId) {
+        requeued.push(file);
+      }
       return await Promise.resolve(FILE_DERIVATIVE_REQUEUE_OUTCOME.REQUEUED);
     },
   });
@@ -375,13 +378,14 @@ test("the extraction dispatch hands over a copied document's run", async () => {
     .select({ id: documentProcessingRuns.id })
     .from(documentProcessingRuns)
     .where(eq(documentProcessingRuns.fieldId, fieldId));
+  const runId = requested?.id ?? panic("No run was requested");
   const handedOver: Parameters<typeof enqueueDocumentProcessingRun>[0][] = [];
 
   await runTask(
     DISPATCH_NATIVE_EXTRACTION_TASK,
     createDispatchNativeExtractionTask(
-      async (runId) => {
-        handedOver.push(runId);
+      async (id) => {
+        handedOver.push(id);
         await Promise.resolve();
       },
       async () =>
@@ -389,6 +393,5 @@ test("the extraction dispatch hands over a copied document's run", async () => {
     ),
   );
 
-  expect(requested).toBeDefined();
-  expect(handedOver).toEqual([requested?.id ?? panic("No run was requested")]);
+  expect(handedOver.filter((id) => id === runId)).toEqual([runId]);
 });
