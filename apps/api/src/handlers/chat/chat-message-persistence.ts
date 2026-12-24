@@ -1681,7 +1681,6 @@ export const persistAcceptedMessageWithClaim = async ({
   const result = await withChatRunPings(
     async (pings) =>
       await safeDb(async (tx): Promise<AcceptedMessageClaimOutcome> => {
-        await fenceMarkedContentOnTx({ ...persistenceProps, tx });
         // A retry that lost the race to its own first attempt is refused
         // below (the thread changed, or its turn runs); the first attempt's
         // receipt, committed before the thread lock was released, says so.
@@ -1946,8 +1945,6 @@ export const claimStoredMessageTurn = async ({
 > => {
   const { recordAuditEvent, threadId, userId, workspaceId } = persistenceProps;
   const claimed = await withClaimedChatTurnExecution({
-    beforeClaim: async (tx) =>
-      await fenceMarkedContentOnTx({ ...persistenceProps, tx }),
     claim,
     mutate: async ({ pings, tx }) => {
       const persisted = await runPersistMessage({
@@ -1995,8 +1992,6 @@ export const persistClaimedReplayMessage = async ({
   Result<ClaimedReplay, HandlerError | ChatCommandReplayedError | SafeDbError>
 > => {
   const result = await withClaimedChatTurnExecution({
-    beforeClaim: async (tx) =>
-      await fenceMarkedContentOnTx({ ...persistenceProps, tx }),
     claim,
     safeDb,
     mutate: async ({ execution, pings, tx }) => {

@@ -21,7 +21,6 @@ import {
   storedChatRunTarget,
 } from "@/api/lib/chat/run-target";
 import { lockChatThreadSettings } from "@/api/lib/db/aggregate-lock";
-import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 
 /** The matters a send leaves its thread drawing from. */
 export type SendMatters =
@@ -198,7 +197,6 @@ export const applySendThreadSettingsOnTx = async ({
   const [saved] = await tx
     .update(chatThreads)
     .set({
-      ...(adoption === null ? {} : next),
       ...(matterIds === null ? {} : { contextMatterIds: matterIds }),
       ...(title === null ? {} : { title }),
       ...runsOn,
@@ -207,10 +205,6 @@ export const applySendThreadSettingsOnTx = async ({
     .returning({ id: chatThreads.id });
   if (!saved) {
     return panic("Locked chat thread was not updated");
-  }
-  // The title is the one of these the chat's search document holds.
-  if (title !== null) {
-    await enqueueChatThreadSearchRepairs(tx, [threadId]);
   }
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
