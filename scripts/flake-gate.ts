@@ -15,6 +15,7 @@ import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 import {
   gitRenameArguments,
+  parseGitChangedLines,
   parseGitRenames,
 } from "@stll/scripts/src/git-renames";
 import { parseJunitTestCases } from "@stll/scripts/src/junit-test-cases";
@@ -54,7 +55,7 @@ import {
 } from "./test-time-limits";
 
 export const REPEATS = 5;
-export const MAX_CHANGED_TEST_FILES = 10;
+export const MAX_REPEATED_TEST_FILES = 10;
 export const BUDGET_MS = 5 * 60 * 1000;
 /**
  * A repeat that the budget ends is a hang, and fails, once it has run this many
@@ -1037,6 +1038,78 @@ export const executeGate = async ({
   return report;
 };
 
+const gitOutput = async (repository: string, args: readonly string[]) => {
+  const child = Bun.spawn(["git", ...args], {
+    cwd: repository,
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  const output = await new Response(child.stdout).text();
+  if ((await child.exited) !== 0) {
+    throw new FlakeGateError({ message: `git ${args.join(" ")} failed` });
+  }
+  return output;
+};
+
+type ChangeSizes = {
+  /** Files the base does not hold under this or an earlier name. */
+  added: ReadonlySet<string>;
+  /** Changed lines per file. A file the diff does not list changes none. */
+  lines: ReadonlyMap<string, number>;
+};
+
+/** How much of each file the commits since the merge base wrote. */
+export const readChangeSizes = async (
+  base: string,
+  repository = root,
+): Promise<ChangeSizes> => {
+  const diff = async (...flags: string[]) =>
+    await gitOutput(repository, [
+      "diff",
+      "-z",
+      "--find-renames",
+      ...flags,
+      `${base}...HEAD`,
+    ]);
+  const added = await diff("--name-only", "--diff-filter=A");
+  return {
+    added: new Set(added.split("\0").filter(Boolean)),
+    lines: parseGitChangedLines(await diff("--numstat")),
+  };
+};
+
+type RiskiestTargetsOptions = {
+  targets: readonly Target[];
+  skipped: readonly Skipped[];
+  sizes: ChangeSizes;
+};
+
+/**
+ * Keeps as many targets as the gate repeats: new files first, then those with
+ * the most changed lines. The others are reported as not gated.
+ */
+export const riskiestTargets = ({
+  targets,
+  skipped,
+  sizes: { added, lines },
+}: RiskiestTargetsOptions) => {
+  const ranked = targets.toSorted(
+    (left, right) =>
+      Number(added.has(right.file)) - Number(added.has(left.file)) ||
+      (lines.get(right.file) ?? 0) - (lines.get(left.file) ?? 0),
+  );
+  return {
+    targets: ranked.slice(0, MAX_REPEATED_TEST_FILES),
+    skipped: [
+      ...ranked.slice(MAX_REPEATED_TEST_FILES).map(({ file }) => ({
+        file,
+        reason: `not gated (repeated ${MAX_REPEATED_TEST_FILES} of ${targets.length} changed test files: new ones first, then the most changed lines)`,
+      })),
+      ...skipped,
+    ],
+  };
+};
+
 /**
  * Reads the file before the change at the merge base. A file the base does not
  * hold is new; any other failure to read it is an error of that file.
@@ -1044,18 +1117,8 @@ export const executeGate = async ({
 export const readChangedSource =
   (base: string, repository = root): ReadTestSource =>
   async (file) => {
-    const git = async (args: readonly string[]) => {
-      const child = Bun.spawn(["git", ...args], {
-        cwd: repository,
-        stdout: "pipe",
-        stderr: "inherit",
-      });
-      const output = await new Response(child.stdout).text();
-      if ((await child.exited) !== 0) {
-        throw new FlakeGateError({ message: `git ${args.join(" ")} failed` });
-      }
-      return output;
-    };
+    const git = async (args: readonly string[]) =>
+      await gitOutput(repository, args);
     const mergeBase = (await git(["merge-base", base, "HEAD"])).trim();
     const renames = parseGitRenames(await git(gitRenameArguments(mergeBase)));
     const previous = renames.find(({ to }) => to === file)?.from ?? file;
@@ -1114,23 +1177,10 @@ if (import.meta.main) {
       changed,
       hasDb: Boolean(process.env["DATABASE_URL"]),
     });
-    if (selection.targets.length > MAX_CHANGED_TEST_FILES) {
-      return {
-        cleanup: cleanupCapability(),
-        results: [],
-        skipped: [
-          ...selection.targets.map(({ file }) => ({
-            file,
-            reason: `not gated (more than ${MAX_CHANGED_TEST_FILES} changed test files)`,
-          })),
-          ...selection.skipped,
-        ],
-        errors: [],
-        elapsedMs: 0,
-      } satisfies Report;
-    }
     return executeGate({
-      ...selection,
+      ...(selection.targets.length > MAX_REPEATED_TEST_FILES
+        ? riskiestTargets({ ...selection, sizes: await readChangeSizes(base) })
+        : selection),
       readSource: readChangedSource(base),
       budgetMs: gateBudgetMs(process.env["CI_T0"], Date.now()),
     });
