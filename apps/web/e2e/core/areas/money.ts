@@ -13,6 +13,7 @@ const tags = {
   invoiceExport: "@core-invoice-export",
   invoiceClientLink: "@core-invoice-client-link",
   draftInvoiceEdit: "@core-draft-invoice-edit",
+  timeTimer: "@core-time-timer",
 } as const;
 
 const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
@@ -103,6 +104,22 @@ export const moneyArea = {
       "time-entry",
       "navigation",
       "invoice",
+    ],
+    [tags.timeTimer]: [
+      "start-timer",
+      "timers",
+      "navigation",
+      "timers",
+      "discard-timer",
+      "timers",
+      "confirm-timer",
+      "timers",
+      "time-entry",
+      "navigation",
+      "save-narrative",
+      "saved-narratives",
+      "navigation",
+      "time-entry",
     ],
   },
   writes: {
@@ -204,6 +221,29 @@ export const moneyArea = {
         /^DELETE \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/lines\/[^/]+$/u,
       domain: "invoices",
     },
+    "start-timer": {
+      pattern: /^POST \/v1\/time-timers\/start$/u,
+      domain: "time-timers",
+    },
+    "discard-timer": {
+      pattern: /^DELETE \/v1\/time-timers\/[^/]+$/u,
+      domain: "time-timers",
+    },
+    // A confirmed timer turns into the time entry its reply names.
+    "confirm-timer": {
+      pattern: /^POST \/v1\/time-timers\/[^/]+\/confirm$/u,
+      domain: "time-timers",
+      creates: {
+        target: "timeEntryId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/time-timers/:id/confirm", "post">,
+        ),
+      },
+    },
+    "save-narrative": {
+      pattern: /^POST \/v1\/saved-time-narratives$/u,
+      domain: "saved-time-narratives",
+    },
     "add-rate": {
       pattern: /^PUT \/v1\/rate-cards\/(?<rateTableId>[^/]+)\/entries$/u,
       domain: "rates",
@@ -236,6 +276,12 @@ export const moneyArea = {
     "invoice-sends": {
       pattern:
         /^GET \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/sends$/u,
+    },
+    timers: {
+      pattern: /^GET \/v1\/time-timers$/u,
+    },
+    "saved-narratives": {
+      pattern: /^GET \/v1\/saved-time-narratives$/u,
     },
     expenses: {
       pattern: /^GET \/v1\/expenses\/(?<workspaceId>[^/]+)$/u,
