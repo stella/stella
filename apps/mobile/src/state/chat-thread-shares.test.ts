@@ -275,12 +275,22 @@ describe("a shared chat's refusals", () => {
   });
 
   test("tells a refused send apart from a plain failure", () => {
-    expect(sendRefusal(refused("chat_share_view_only"), false)).toEqual({
+    expect(
+      sendRefusal(
+        { error: refused("chat_share_view_only"), undelivered: "not_sent" },
+        false,
+      ),
+    ).toEqual({
       type: "shared-chat",
       code: "chat_share_view_only",
       matters: [],
     });
-    expect(sendRefusal(refused(undefined), false)).toBe("failed");
+    expect(
+      sendRefusal(
+        { error: refused(undefined), undelivered: "not_sent" },
+        false,
+      ),
+    ).toBe("failed");
   });
 });
 

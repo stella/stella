@@ -18,6 +18,7 @@ export const ChatMockModelBadge = () => {
   const availabilityQuery = useChromeQuery({
     ...aiAvailabilityOptions({
       organizationId: user?.activeOrganizationId ?? "",
+      userId: user?.id ?? "",
     }),
     enabled: user !== null,
     // The app shell already keeps this answer fresh; a composer mounting must

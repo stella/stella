@@ -713,7 +713,7 @@ const SURFACE_SHOWS = {
     const [first, second] = chatMessagesOf(TRANSCRIPT);
     await generateThreadTitle({
       completionDeps: cloudOnlyCompletionDeps,
-      indexThread: async () => await Promise.resolve(),
+      flushSearchRepairs: async () => await Promise.resolve(),
       initialTitle: INITIAL_TITLE,
       messages: [
         first ?? panic("The transcript opens with a user message"),
@@ -747,6 +747,7 @@ const SURFACE_SHOWS = {
       organizationId: ids.orgA,
       admission: testModelAdmission(ids.orgA),
       orgAIConfig,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       managedAIResidency: "eu" as const,
       promptCachingEnabled: false,
       threadId: await seedThread(),

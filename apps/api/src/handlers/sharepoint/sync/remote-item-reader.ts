@@ -14,6 +14,8 @@ import {
   DRIVE_ITEM_READ,
   getSharepointDriveItemIfChanged,
   type GraphAccess,
+  GraphAccessRefused,
+  type GraphRequestError,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -84,29 +86,25 @@ export type ItemReadEnd =
       type: typeof ITEM_READ_END.observed;
       observation: RemoteItemObservation;
       /** The refusal that says so, when no item came back. */
-      refusal: SharepointGraphError | null;
+      refusal: GraphRequestError | null;
     }
   | {
-      type: Exclude<
-        (typeof ITEM_READ_END)[keyof typeof ITEM_READ_END],
-        typeof ITEM_READ_END.observed
-      >;
-      error: SharepointGraphError;
+      type: typeof ITEM_READ_END.failed | typeof ITEM_READ_END.throttled;
+      error: GraphRequestError;
+    }
+  | {
+      type: typeof ITEM_READ_END.connectionRefused;
+      error: GraphAccessRefused;
     };
 
 /**
  * What each refusal of a read says about the item. A refusal that names the
  * item is an observation of it; any other leaves the item unread.
  */
-export const ITEM_READ_REFUSAL = {
+const ITEM_READ_REFUSAL = {
   [SHAREPOINT_GRAPH_REFUSAL_CODE.notFound]: REMOTE_OBSERVATION.unavailable,
   [SHAREPOINT_GRAPH_REFUSAL_CODE.accessDenied]: REMOTE_OBSERVATION.accessLost,
   [SHAREPOINT_GRAPH_REFUSAL_CODE.throttled]: ITEM_READ_END.throttled,
-  [SHAREPOINT_GRAPH_REFUSAL_CODE.reconnectRequired]:
-    ITEM_READ_END.connectionRefused,
-  [SHAREPOINT_GRAPH_REFUSAL_CODE.accountRefused]:
-    ITEM_READ_END.connectionRefused,
-  [SHAREPOINT_GRAPH_REFUSAL_CODE.notConnected]: ITEM_READ_END.failed,
   [SHAREPOINT_GRAPH_REFUSAL_CODE.invalidCursor]: ITEM_READ_END.failed,
   [SHAREPOINT_GRAPH_REFUSAL_CODE.notAFile]: ITEM_READ_END.failed,
   [SHAREPOINT_GRAPH_REFUSAL_CODE.fileTooLarge]: ITEM_READ_END.failed,
@@ -114,7 +112,8 @@ export const ITEM_READ_REFUSAL = {
   SharepointGraphRefusalCode,
   | typeof REMOTE_OBSERVATION.unavailable
   | typeof REMOTE_OBSERVATION.accessLost
-  | ItemReadEnd["type"]
+  | typeof ITEM_READ_END.failed
+  | typeof ITEM_READ_END.throttled
 >;
 
 export const REMOTE_READ_END = {
@@ -140,13 +139,10 @@ type ReadRemoteItemsOptions = {
   signal: AbortSignal;
 };
 
-/**
- * Reads a batch of items as one member. A revoked grant fails the whole
- * batch, so the Graph session marks the connection for reconnect.
- */
+/** Reads a batch of items as one member; losing the access fails it whole. */
 export type RemoteItemReader = (
   options: ReadRemoteItemsOptions,
-) => Promise<Result<RemoteReadBatch, SharepointGraphError>>;
+) => Promise<Result<RemoteReadBatch, GraphAccessRefused>>;
 
 const SHAREPOINT_GRAPH_REFUSAL_CODES: ReadonlySet<string> = new Set(
   Object.values(SHAREPOINT_GRAPH_REFUSAL_CODE),
@@ -158,6 +154,9 @@ const isSharepointGraphRefusal = (
   code !== undefined && SHAREPOINT_GRAPH_REFUSAL_CODES.has(code);
 
 export const refusedItemRead = (error: SharepointGraphError): ItemReadEnd => {
+  if (GraphAccessRefused.is(error)) {
+    return { type: ITEM_READ_END.connectionRefused, error };
+  }
   if (!isSharepointGraphRefusal(error.code)) {
     return { type: ITEM_READ_END.failed, error };
   }
@@ -172,7 +171,6 @@ export const refusedItemRead = (error: SharepointGraphError): ItemReadEnd => {
       };
     case ITEM_READ_END.failed:
     case ITEM_READ_END.throttled:
-    case ITEM_READ_END.connectionRefused:
       return { type: said, error };
     default:
       said satisfies never;

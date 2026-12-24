@@ -3,8 +3,10 @@ import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 
 import type { rootDb, Transaction } from "@/api/db/root";
 import {
+  chatThreads,
   contacts,
   entities,
+  SEARCH_PROJECTION_KINDS,
   searchProjectionRepairQueue,
   workspaceContacts,
   workspaces,
@@ -18,16 +20,23 @@ import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scop
 import { errorTag } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
-import { repairSearchDocument } from "@/api/lib/search/index-entity";
+import { repairChatThreadSearchDocument } from "@/api/lib/search/index-chat";
+import {
+  type CitationLookup,
+  type IndexEntityDependencies,
+  repairSearchDocument,
+  upsertSearchDocument,
+} from "@/api/lib/search/index-entity";
 import {
   repairContactSearchDocument,
   repairWorkspaceSearchDocument,
 } from "@/api/lib/search/index-global";
 import { lockCurrentSearchProjectionRepair } from "@/api/lib/search/projection-repair-fence";
+import type { SearchProjectionRepairFence } from "@/api/lib/search/projection-repair-fence";
 
 /**
- * The one path by which an entity, contact, or matter search projection is
- * brought up to date.
+ * The one path by which the search projection of an edited entity, contact,
+ * matter, or chat is brought up to date.
  *
  * A mutation marks its source dirty inside its own transaction, so the mark
  * commits or rolls back with the edit. After the commit the caller flushes
@@ -63,6 +72,7 @@ const RELATED_WORKSPACE_REPAIR_BATCH_SIZE = 100;
 const REPAIR_MAX_ATTEMPTS = 8;
 
 export const SEARCH_PROJECTION_KIND = {
+  "chat-thread": "chat-thread",
   contact: "contact",
   entity: "entity",
   workspace: "workspace",
@@ -102,12 +112,21 @@ type SearchProjectionRepairClaimOf<Kind extends SearchProjectionKind> = Extract<
 
 type ClaimedRepair = SearchProjectionRepairClaim & { attempts: number };
 
+/**
+ * An `unfinished` repair published what it could, and its source still waits
+ * for the rest: the mark stays and follows the schedule of a failed repair.
+ * A `deferred` one left the rest to the job: its mark stays as it is.
+ */
+export type SearchProjectionRepairResult =
+  "repaired" | "unfinished" | "deferred";
+
 export type SearchProjectionRepairDeps = {
   db: SearchProjectionRepairDb;
   repair: {
     [Kind in SearchProjectionKind]: (
       claim: SearchProjectionRepairClaimOf<Kind>,
-    ) => Promise<void>;
+      lookup: CitationLookup,
+    ) => Promise<SearchProjectionRepairResult>;
   };
 };
 
@@ -201,6 +220,26 @@ const repairContactProjection = async (
   await enqueueAndFlushContactWorkspaces(claim, database);
 };
 
+/** A document whose citations are left to look up stays queued for them. */
+export const repairEntityProjection = async (
+  claim: SearchProjectionRepairFence<"entity">,
+  lookup: CitationLookup,
+  dependencies: IndexEntityDependencies,
+): Promise<SearchProjectionRepairResult> => {
+  const left = await repairSearchDocument(claim, lookup, dependencies);
+  switch (left) {
+    case "none":
+      return "repaired";
+    case "failed":
+      return "unfinished";
+    case "due":
+      return "deferred";
+    default:
+      left satisfies never;
+      return panic("Unknown rest of a document repair");
+  }
+};
+
 /**
  * Claims, settlements and every projection rebuild bound to one connection,
  * so no part of a drain or a flush reaches for a connection of its own.
@@ -212,8 +251,16 @@ export const createSearchProjectionRepairDeps = (
 ): SearchProjectionRepairDeps => ({
   db: database,
   repair: {
-    contact: async (claim) => await repairContactProjection(claim, database),
-    entity: async (claim) => await repairSearchDocument(claim, { database }),
+    "chat-thread": async (claim) => {
+      await repairChatThreadSearchDocument(claim, database);
+      return "repaired";
+    },
+    contact: async (claim) => {
+      await repairContactProjection(claim, database);
+      return "repaired";
+    },
+    entity: async (claim, lookup) =>
+      await repairEntityProjection(claim, lookup, { database }),
     workspace: async (claim) => {
       const { organizationId } = claim;
       await withOwnerOrganizationScope(
@@ -221,6 +268,7 @@ export const createSearchProjectionRepairDeps = (
         organizationId,
         async (tx) => await repairWorkspaceSearchDocument(claim, tx),
       );
+      return "repaired";
     },
   },
 });
@@ -286,6 +334,95 @@ export const enqueueEntitySearchRepairs = async (
     .onConflictDoUpdate(onRepeatedMark);
 };
 
+type IndexEntityProjectionOptions = {
+  entityId: SafeId<"entity">;
+  lookup: CitationLookup;
+};
+
+/**
+ * Rebuilds one entity's projection now, for a caller that holds no mark. The
+ * text is published in any case; when citations are left to look up, the mark
+ * that repeats or runs the lookup commits with it.
+ */
+export const indexEntityProjection = async (
+  database: NonNullable<IndexEntityDependencies["database"]>,
+  { entityId, lookup }: IndexEntityProjectionOptions,
+  dependencies: Omit<IndexEntityDependencies, "database"> = {},
+): Promise<void> => {
+  await upsertSearchDocument(
+    entityId,
+    { ...dependencies, database },
+    {
+      type: "queueing",
+      lookup,
+      queueUnfinished: async (tx) =>
+        await enqueueEntitySearchRepairs(tx, [entityId]),
+    },
+  );
+};
+
+/** Whether the queue is going to repeat a document's repair by itself. */
+export type EntityRepairOutlook = "pending" | "none";
+
+export const readEntityRepairOutlook = async (
+  tx: Pick<Transaction, "select">,
+  entityId: SafeId<"entity">,
+): Promise<EntityRepairOutlook> => {
+  const marks = await tx
+    .select({ sourceId: searchProjectionRepairQueue.sourceId })
+    .from(searchProjectionRepairQueue)
+    .where(
+      and(
+        eq(searchProjectionRepairQueue.kind, SEARCH_PROJECTION_KIND.entity),
+        eq(searchProjectionRepairQueue.sourceId, entityId),
+        // A parked repair waits for another change of its document.
+        sql`${searchProjectionRepairQueue.nextAttemptAt} < 'infinity'::timestamptz`,
+      ),
+    )
+    .limit(1);
+  return marks.length === 0 ? "none" : "pending";
+};
+
+const markChatThreads = (
+  tx: Transaction,
+  ids: readonly SafeId<"chatThread">[],
+) =>
+  // audit: skip - a work mark; the edit in the same transaction is audited
+  tx
+    .insert(searchProjectionRepairQueue)
+    .select(
+      tx
+        .select({
+          ...markedFrom(SEARCH_PROJECTION_KIND["chat-thread"]),
+          organizationId: chatThreads.organizationId,
+          sourceId: chatThreads.id,
+        })
+        .from(chatThreads)
+        .where(inArray(chatThreads.id, ids)),
+    )
+    .onConflictDoUpdate(onRepeatedMark);
+
+/** For a chat's title and for the text of its messages. */
+export const enqueueChatThreadSearchRepairs = async (
+  tx: Transaction,
+  threadIds: readonly SafeId<"chatThread">[],
+): Promise<void> => {
+  const ids = uniqueIds(threadIds);
+  if (ids.length > 0) {
+    await markChatThreads(tx, ids);
+  }
+};
+
+/**
+ * The same mark inside the statement that writes the chat, for the paths that
+ * run on every message: `tx.with(mark).update(chatThreads)`. It needs no
+ * reference in that statement: PostgreSQL always completes it.
+ */
+export const chatThreadSearchRepairMark = (
+  tx: Transaction,
+  threadId: SafeId<"chatThread">,
+) => tx.$with("marked_chat_thread").as(markChatThreads(tx, [threadId]));
+
 export const enqueueContactSearchRepairs = async (
   tx: Transaction,
   contactIds: readonly SafeId<"contact">[],
@@ -347,6 +484,7 @@ type ClaimedRepairRow = Pick<
 
 const claimedRepairFromRow = (row: ClaimedRepairRow): ClaimedRepair => {
   switch (row.kind) {
+    case SEARCH_PROJECTION_KIND["chat-thread"]:
     case SEARCH_PROJECTION_KIND.contact:
     case SEARCH_PROJECTION_KIND.entity:
     case SEARCH_PROJECTION_KIND.workspace:
@@ -362,6 +500,13 @@ const claimedRepairFromRow = (row: ClaimedRepairRow): ClaimedRepair => {
 // A delayed post-commit flush can arrive after a worker already backed off.
 const repairDue = () =>
   lte(searchProjectionRepairQueue.nextAttemptAt, sql`now()`);
+
+/**
+ * Servers of two versions share the queue, so a row can carry a kind that only
+ * the other one repairs. It stays queued for that version.
+ */
+const repairKnown = () =>
+  inArray(searchProjectionRepairQueue.kind, [...SEARCH_PROJECTION_KINDS]);
 
 const claimQueuedRepairs = async ({
   db,
@@ -387,9 +532,11 @@ const claimQueuedRepairs = async ({
   ).map(claimedRepairFromRow);
 
 /**
- * Due rows, oldest dirt first. A row the repair could not fix carries a
- * retry time in the future and is skipped until it arrives, so one
- * unrepairable source cannot hold the head of every batch.
+ * Due rows, one of each kind in turn and the oldest of a kind first, so a kind
+ * with many due rows holds up no other, and what a kind leaves of its share
+ * goes to the rest. A row the repair could not fix carries a retry time in the
+ * future and is skipped until it arrives, so one unrepairable source cannot
+ * hold the head of every batch.
  */
 const claimDueRepairs = async ({
   db,
@@ -397,19 +544,33 @@ const claimDueRepairs = async ({
 }: {
   db: SearchProjectionRepairDb;
   limit: number;
-}): Promise<ClaimedRepair[]> =>
-  (
-    await db
-      .select(claimedColumns)
-      .from(searchProjectionRepairQueue)
-      .where(repairDue())
-      .orderBy(
-        asc(searchProjectionRepairQueue.enqueuedAt),
-        asc(searchProjectionRepairQueue.kind),
-        asc(searchProjectionRepairQueue.sourceId),
-      )
-      .limit(limit)
-  ).map(claimedRepairFromRow);
+}): Promise<ClaimedRepair[]> => {
+  const due = db
+    .select({
+      ...claimedColumns,
+      enqueuedAt: searchProjectionRepairQueue.enqueuedAt,
+      turn: sql<number>`row_number() OVER (
+        PARTITION BY ${searchProjectionRepairQueue.kind}
+        ORDER BY ${searchProjectionRepairQueue.enqueuedAt},
+          ${searchProjectionRepairQueue.sourceId}
+      )`.as("turn"),
+    })
+    .from(searchProjectionRepairQueue)
+    .where(and(repairDue(), repairKnown()))
+    .as("due");
+  const rows = await db
+    .select({
+      attempts: due.attempts,
+      kind: due.kind,
+      organizationId: due.organizationId,
+      revision: due.revision,
+      sourceId: due.sourceId,
+    })
+    .from(due)
+    .orderBy(asc(due.turn), asc(due.enqueuedAt), asc(due.kind))
+    .limit(limit);
+  return rows.map(claimedRepairFromRow);
+};
 
 /**
  * Both settlements match on the revision that was claimed. A mutation that
@@ -470,35 +631,30 @@ const settleFailed = async (
 
 type RepairRun = {
   deps: SearchProjectionRepairDeps;
+  lookup: CitationLookup;
   outcome: SearchProjectionRepairOutcome;
   pending: ClaimedRepair[];
   signal: AbortSignal | undefined;
 };
 
-const repairClaim = async ({
-  claim,
-  deps,
-  outcome,
-}: {
-  claim: ClaimedRepair;
-  deps: SearchProjectionRepairDeps;
-  outcome: SearchProjectionRepairOutcome;
-}): Promise<void> => {
+const repairClaim = async (
+  claim: ClaimedRepair,
+  { deps, lookup, outcome }: Pick<RepairRun, "deps" | "lookup" | "outcome">,
+): Promise<void> => {
   const attempt = await Result.tryPromise({
     try: async () => {
       switch (claim.kind) {
+        case SEARCH_PROJECTION_KIND["chat-thread"]:
+          return await deps.repair["chat-thread"](claim, lookup);
         case SEARCH_PROJECTION_KIND.contact:
-          await deps.repair.contact(claim);
-          return;
+          return await deps.repair.contact(claim, lookup);
         case SEARCH_PROJECTION_KIND.entity:
-          await deps.repair.entity(claim);
-          return;
+          return await deps.repair.entity(claim, lookup);
         case SEARCH_PROJECTION_KIND.workspace:
-          await deps.repair.workspace(claim);
-          return;
+          return await deps.repair.workspace(claim, lookup);
         default:
           claim satisfies never;
-          panic("Unknown search projection kind");
+          return panic("Unknown search projection kind");
       }
     },
     catch: (cause) =>
@@ -523,8 +679,22 @@ const repairClaim = async ({
     return;
   }
 
-  outcome.repaired += 1;
-  await settleRepaired(deps.db, claim);
+  switch (attempt.value) {
+    case "repaired":
+      outcome.repaired += 1;
+      await settleRepaired(deps.db, claim);
+      return;
+    case "unfinished":
+      // The part that did not answer reported its own failure.
+      outcome.failed += 1;
+      await settleFailed(deps.db, claim);
+      return;
+    case "deferred":
+      return;
+    default:
+      attempt.value satisfies never;
+      panic("Unknown repair result");
+  }
 };
 
 /**
@@ -540,21 +710,24 @@ const runRepairWorker = async (run: RepairRun): Promise<void> => {
   if (!claim) {
     return;
   }
-  await repairClaim({ claim, deps: run.deps, outcome: run.outcome });
+  await repairClaim(claim, run);
   await runRepairWorker(run);
 };
 
 const repairClaimed = async ({
   claims,
   deps,
+  lookup,
   signal,
 }: {
   claims: ClaimedRepair[];
   deps: SearchProjectionRepairDeps;
+  lookup: CitationLookup;
   signal: AbortSignal | undefined;
 }): Promise<SearchProjectionRepairOutcome> => {
   const run: RepairRun = {
     deps,
+    lookup,
     outcome: { failed: 0, repaired: 0 },
     pending: claims,
     signal,
@@ -572,7 +745,8 @@ const repairClaimed = async ({
 /**
  * Repair the queued marks of exactly these sources, and no others. A
  * request's post-commit flush reaches this through
- * `projection-repair-flush.ts`.
+ * `projection-repair-flush.ts`, so it looks up no citations: a document that
+ * needs that keeps its mark for the drain and counts as neither.
  */
 export const flushSearchRepairs = async ({
   deps,
@@ -592,7 +766,12 @@ export const flushSearchRepairs = async ({
     kind,
     sourceIds: ids,
   });
-  return await repairClaimed({ claims, deps, signal: undefined });
+  return await repairClaimed({
+    claims,
+    deps,
+    lookup: "later",
+    signal: undefined,
+  });
 };
 
 type DrainSearchProjectionRepairOptions = {
@@ -615,5 +794,5 @@ export const drainSearchProjectionRepairQueue = async ({
     return { failed: 0, repaired: 0 };
   }
   const claims = await claimDueRepairs({ db: deps.db, limit });
-  return await repairClaimed({ claims, deps, signal });
+  return await repairClaimed({ claims, deps, lookup: "now", signal });
 };

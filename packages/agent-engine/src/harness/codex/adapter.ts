@@ -28,6 +28,7 @@ import {
   limitsNetwork,
   networkPolicyRefusal,
 } from "../adapter";
+import type { CoalesceSchedule } from "../chunk-coalescer";
 import { type HarnessContinuation, sessionHoldsHistory } from "../events";
 import { packageCacheEnvironment } from "../package-cache";
 import { redactingSkillPaths } from "../skill-redaction";
@@ -109,6 +110,8 @@ export type CodexHarnessAdapterOptions = {
   requestTimeoutMs: number;
   /** See `HarnessProcessDeadlines.startupRequestMs`. */
   startupRequestTimeoutMs?: number;
+  /** See `HarnessProcessDeadlines.schedule`. */
+  scheduleRequestTimeout?: CoalesceSchedule;
   /** Receives failures of background work, such as a process shutdown. */
   onBackgroundError: DetachedRejectionSink;
   /** Where the app server's protocol lines go, redacted. */
@@ -262,6 +265,7 @@ const connect = async ({
       requestMs: options.requestTimeoutMs,
       startupRequestMs: options.startupRequestTimeoutMs,
       terminateMs: options.gracePeriodMs,
+      schedule: options.scheduleRequestTimeout,
     },
     cwd,
     env: {

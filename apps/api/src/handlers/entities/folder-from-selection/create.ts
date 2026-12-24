@@ -4,7 +4,6 @@ import * as v from "valibot";
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -22,13 +21,12 @@ import { resolveSiblingNameForInsert } from "@/api/lib/entities/sibling-name-ins
 import { validateParentIdForInsert } from "@/api/lib/entities/validate-parent-id";
 import { insertEntityBatch } from "@/api/lib/entity-versions/insert-entity-batch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { syncWorkspaceSearchActivity } from "@/api/lib/search/index-global";
 import {
   flushEntitySearchRepairs,
   flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
@@ -55,8 +53,8 @@ export type CreateFolderFromSelectionHandlerProps = {
   userId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   body: CreateFolderFromSelectionBodySchema;
+  flushMatterSearchRepairs?: typeof flushWorkspaceSearchRepairs;
   flushSearchRepairs?: typeof flushEntitySearchRepairs;
-  syncSearchActivity?: typeof syncWorkspaceSearchActivity;
 };
 
 // Create a folder and move the selected entities into it in one transaction.
@@ -67,8 +65,8 @@ export const createFolderFromSelectionHandler = async function* ({
   userId,
   recordAuditEvent,
   body,
+  flushMatterSearchRepairs = flushWorkspaceSearchRepairs,
   flushSearchRepairs = flushEntitySearchRepairs,
-  syncSearchActivity = syncWorkspaceSearchActivity,
 }: CreateFolderFromSelectionHandlerProps) {
   const requestedName = body.name.trim();
   if (requestedName.length === 0) {
@@ -180,12 +178,12 @@ export const createFolderFromSelectionHandler = async function* ({
       "detached.folder-from-selection.flush-search-repairs",
     ),
   });
-  afterCommit(() => {
-    // recovered-by: search.repairProjections
-    detached(
-      async () => syncSearchActivity(workspaceId),
-      "folder-from-selection.sync-search-activity",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushMatterSearchRepairs,
+    ids: [workspaceId],
+    context: handlerErrorContext(
+      "detached.folder-from-selection.flush-matter-search",
+    ),
   });
 
   return Result.ok({ entityId });

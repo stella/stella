@@ -21,8 +21,6 @@ import {
   validateSkillPreview,
 } from "@/api/lib/agent-skills/skill-snapshot";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   createCompletionSession,
   type CustomerCompletionDeps,
@@ -30,6 +28,7 @@ import {
   type CustomerTextDeps,
   generateCustomerText,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -39,6 +38,7 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import {
   deadlineCutOf,
   ModelDeadlineExceededError,
@@ -46,7 +46,6 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const REWRITE_PROMPT_MAX_CHARS = 2000;
 const REWRITE_MAX_OUTPUT_TOKENS = 8192;
@@ -155,17 +154,7 @@ export const createRewriteSkillResource = (
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
+      } = aiWorkSettings(await getOrgAISettings());
 
       if (!body.preview) {
         yield* Result.await(
@@ -230,6 +219,7 @@ export const createRewriteSkillResource = (
                 task: "short-text",
                 serviceTier: "standard",
                 orgAIConfig,
+                orgAIConfigStatus,
                 managedAIResidency,
                 organizationId: session.activeOrganizationId,
                 // Root-scoped handler: no workspace id is available here.
@@ -250,12 +240,13 @@ export const createRewriteSkillResource = (
               },
             ),
           catch: (cause) => {
-            const timeout =
+            const answered =
+              cause instanceof ActionUnavailableError ||
               cause instanceof ModelDeadlineExceededError
                 ? cause
                 : deadlineCutOf(cause);
-            if (timeout) {
-              return timeout;
+            if (answered) {
+              return answered;
             }
             const left = remaining();
             if (Result.isError(left)) {

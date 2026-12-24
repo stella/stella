@@ -49,6 +49,7 @@ import {
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
 import { headOf } from "@/api/lib/chat/text-head";
 import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
+import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { readManagedModelTierOnTx } from "@/api/lib/usage/organization-access-state";
 import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
 
@@ -486,6 +487,7 @@ export const createFileChatThread = async ({
           title: headOf(content.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
         })
         .where(eq(chatThreads.id, occupant.id));
+      await enqueueChatThreadSearchRepairs(tx, [occupant.id]);
       await insertFileChatThread(
         tx,
         { entityId, fieldId, organizationId, userId, workspaceId },

@@ -4,7 +4,10 @@ import { GlassView } from "expo-glass-effect";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
+import {
+  CHAT_CONTEXT_FILE_MAX_MEGABYTES,
+  CHAT_FILES_PER_MESSAGE,
+} from "@stll/chat-limits";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -39,10 +42,7 @@ import {
 import type { LucideIcon } from "@/icons.gen";
 import { deviceAccountStore } from "@/native/account-store";
 import { canScan, canTakePhoto } from "@/native/document-scanner";
-import {
-  asWrittenGetsPast,
-  CHAT_FILES_PER_MESSAGE,
-} from "@/state/chat-attachments";
+import { asWrittenGetsPast } from "@/state/chat-attachments";
 import type {
   ChatAttachment,
   DraftSendMode,
@@ -523,6 +523,9 @@ function useNoticeText({
     }
     if (sendError.type === "shared-chat") {
       return { of: "send", text: refusalText(sendError) };
+    }
+    if (sendError.type === "unconfirmed") {
+      return { of: "send", text: t("steerRefused.unconfirmed") };
     }
     const steerRefusalText = {
       turn_not_running: t("steerRefused.turnNotRunning"),

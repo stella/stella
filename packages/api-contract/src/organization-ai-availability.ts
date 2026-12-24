@@ -11,8 +11,59 @@ export const AI_UNAVAILABLE_REASON = {
   unreadable: "unreadable",
 } as const;
 
+/**
+ * What the member's own computers can do now with the AI actions in
+ * `computerActionKinds`, from what they last reported. One that just went to
+ * sleep still reads as ready for a while, so an action's own answer is final.
+ */
+export type ComputerAIAvailability =
+  | { status: "ready" }
+  /** Connected; the coding agent there needs the member to sign in. */
+  | { status: "needs_login" }
+  /** Connected; the coding agent is at its usage limit, with its reset if known. */
+  | { status: "limited"; resetsAt: string | null }
+  /** Connected, without a coding agent that takes these actions. */
+  | { status: "harness_unavailable" }
+  /** The member has a computer, and none is connected. */
+  | { status: "offline" }
+  /** The member has no computer with stella desktop. */
+  | { status: "none" }
+  /** The organization keeps AI off members' computers. */
+  | { status: "organization_off" }
+  /** The member did not turn on agents on their computer. */
+  | { status: "feature_off" }
+  /** The member may start no AI work anywhere: `unavailableReason` says why. */
+  | { status: "not_permitted" }
+  /** It could not be read; nothing is known about the member's computers. */
+  | { status: "unreadable" };
+
+/**
+ * What the server does with a chat turn sent to the member's computer in each
+ * state. It takes one whose computer cannot run it now, and ends it saying
+ * what to do there; it refuses one while turns may not run there at all.
+ */
+export const CHAT_TURN_ON_COMPUTER = {
+  ready: "taken",
+  needs_login: "taken",
+  limited: "taken",
+  harness_unavailable: "taken",
+  offline: "taken",
+  none: "taken",
+  organization_off: "refused",
+  feature_off: "refused",
+  not_permitted: "refused",
+  unreadable: "unknown",
+} as const satisfies Record<
+  ComputerAIAvailability["status"],
+  "taken" | "refused" | "unknown"
+>;
+
 /** Member-visible AI availability, without provider credentials or configuration. */
 export type OrganizationAIAvailability = {
+  /**
+   * Whether a cloud model answers this member. The actions in
+   * `computerActionKinds` do not need one while `computer` is ready.
+   */
   available: boolean;
   instanceProvisioned: boolean;
   orgConfigured: boolean;
@@ -21,6 +72,9 @@ export type OrganizationAIAvailability = {
   providerConfiguration: (typeof AI_PROVIDER_CONFIGURATION)[keyof typeof AI_PROVIDER_CONFIGURATION];
   deferredServiceTierAvailable: boolean;
   mockAnswers: boolean;
+  computer: ComputerAIAvailability;
+  /** The kinds of AI action a member's computer runs. */
+  computerActionKinds: readonly string[];
 };
 
 export type AIProviderSettingsResolution =

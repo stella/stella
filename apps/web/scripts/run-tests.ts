@@ -20,12 +20,18 @@ import { spawnTestProcess } from "@stll/scripts/src/process-spawn";
 import { forwardTestStderr } from "@stll/scripts/src/process-stderr";
 import { warmReactCompilerCache } from "@stll/scripts/src/react-compiler-bun-plugin";
 
-import { planTestRuns, runCoversFile, withJunitReport } from "./test-run-plan";
+import { testRunMemoryLines } from "./test-run-memory";
+import {
+  planTestRuns,
+  runCoversFile,
+  SUITE_PARTS,
+  webTestFilesIn,
+  withJunitReport,
+} from "./test-run-plan";
 import type { PathKind } from "./test-run-plan";
 import { writeChunks } from "./write-chunks";
 
 const WEB_ROOT_PATH = fileURLToPath(new URL("../", import.meta.url));
-const TEST_FILE_GLOB = new Bun.Glob("**/*.test.{ts,tsx}");
 
 const pathKind = (arg: string): PathKind => {
   try {
@@ -36,24 +42,14 @@ const pathKind = (arg: string): PathKind => {
   }
 };
 
-const testFilesIn = (directory: string): readonly string[] =>
-  [
-    ...TEST_FILE_GLOB.scanSync({
-      cwd: path.resolve(WEB_ROOT_PATH, directory),
-    }),
-  ]
-    .filter((file) => !file.split(path.sep).includes("node_modules"))
-    .map((file) => path.join(directory, file))
-    .toSorted();
-
 const laneCount =
   process.env["CI"] === "true" && availableParallelism() >= 4 ? 2 : 1;
 
 const { runs, missingPaths } = planTestRuns({
   argv: Bun.argv.slice(2),
   pathKind,
-  testFilesIn,
-  domShards: laneCount,
+  testFilesIn: webTestFilesIn(WEB_ROOT_PATH),
+  parts: SUITE_PARTS,
 });
 if (missingPaths.length > 0) {
   console.error(`No such test path: ${missingPaths.join(", ")}`);
@@ -223,9 +219,11 @@ const executeRun = async (
         const lines = pending.split("\n");
         pending = (lines.pop() ?? "").slice(-16 * 1024);
         for (const line of lines) {
-          const match = /^(.+\.(?:test|spec)\.[cm]?[jt]sx?):\s*$/u.exec(
-            Bun.stripANSI(line),
-          );
+          // On GitHub Actions Bun opens a log group with the file name.
+          const match =
+            /^(?:::group::)?(.+\.(?:test|spec)\.[cm]?[jt]sx?):\s*$/u.exec(
+              Bun.stripANSI(line),
+            );
           if (match?.[1] !== undefined) {
             currentFile = match[1];
           }
@@ -281,6 +279,14 @@ const executeRun = async (
       exitCode: interruptedExitCode,
       interrupted: true,
     };
+  }
+  // Printed for every finished run, so growth shows in passing runs too.
+  for (const line of testRunMemoryLines({
+    label: run.label,
+    peakBytes: watchdog.peakBytes(),
+    limitBytes,
+  })) {
+    process.stdout.write(`${line}\n`);
   }
   const status = childExitStatus(child);
   if (

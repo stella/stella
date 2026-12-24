@@ -69,6 +69,7 @@ import {
   workspaceMembers,
   workspaces,
 } from "./contacts";
+import { documentCitations } from "./document-citations";
 import { documentProcessingRuns } from "./document-processing";
 import {
   desktopEditHandoffs,
@@ -221,6 +222,7 @@ export const relations = defineRelations(
     matterCounters,
     documentCounters,
     documentReferenceCounters,
+    documentCitations,
     documentProcessingRuns,
     organizationSettings,
     businessRegistryCredentials,
@@ -1251,7 +1253,20 @@ export const relations = defineRelations(
         to: r.workspaces.id,
       }),
     },
+    documentCitations: {},
     extractedContent: {
+      citations: r.many.documentCitations({
+        from: [
+          r.extractedContent.entityId,
+          r.extractedContent.workspaceId,
+          r.extractedContent.extractedAt,
+        ],
+        to: [
+          r.documentCitations.entityId,
+          r.documentCitations.workspaceId,
+          r.documentCitations.extractedAt,
+        ],
+      }),
       entity: r.one.entities({
         from: r.extractedContent.entityId,
         to: r.entities.id,

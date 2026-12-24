@@ -14,6 +14,11 @@ type OrganizationAIConfigKey = {
   organizationId: string;
 };
 
+/** The answer covers the member's own computers, so it is theirs alone. */
+type AIAvailabilityKey = OrganizationAIConfigKey & {
+  userId: string;
+};
+
 export const aiConfigKeys = {
   all: ["organization-ai-config"] as const,
   defaultsPreview: ({
@@ -23,19 +28,21 @@ export const aiConfigKeys = {
     providers: readonly OrganizationAIProvider[];
   }) =>
     ["organization-ai-defaults-preview", organizationId, providers] as const,
-  availabilityRoot: ["organization-ai-availability"] as const,
   byOrganization: ({ organizationId }: OrganizationAIConfigKey) => [
     ...aiConfigKeys.all,
     organizationId,
   ],
-  availability: ({ organizationId }: OrganizationAIConfigKey) => [
-    ...aiConfigKeys.availabilityRoot,
-    organizationId,
-  ],
+  availabilityByOrganization: ({ organizationId }: OrganizationAIConfigKey) =>
+    ["organization-ai-availability", organizationId] as const,
+  availability: ({ organizationId, userId }: AIAvailabilityKey) =>
+    [
+      ...aiConfigKeys.availabilityByOrganization({ organizationId }),
+      userId,
+    ] as const,
 };
 
 type AIConfigOptionsInput = QueryOptionsInput<OrganizationAIConfigKey>;
-type AIAvailabilityOptionsInput = QueryOptionsInput<OrganizationAIConfigKey>;
+type AIAvailabilityOptionsInput = QueryOptionsInput<AIAvailabilityKey>;
 type GetAIConfig = (typeof api)["organization-settings"]["ai-config"]["get"];
 
 export type OrganizationAIConfig = NonNullable<
@@ -88,6 +95,34 @@ export const aiDefaultsPreviewOptions = ({
     },
   );
 
+type ComputerAnswer = Pick<
+  OrganizationAIAvailability,
+  "computer" | "computerActionKinds"
+>;
+
+/**
+ * The answer as the endpoint gives it. What it says of the member's computers
+ * is optional while API and web revisions overlap during a rolling deploy.
+ * Remove once `computer` and `computerActionKinds` are part of the minimum
+ * supported API contract.
+ */
+type AIAvailabilityAnswer = Omit<
+  OrganizationAIAvailability,
+  keyof ComputerAnswer
+> &
+  Partial<ComputerAnswer>;
+
+/** An answer that says nothing of the member's computers leaves them unknown. */
+const readAIAvailability = ({
+  computer = { status: "unreadable" },
+  computerActionKinds = [],
+  ...answer
+}: AIAvailabilityAnswer): OrganizationAIAvailability => ({
+  ...answer,
+  computer,
+  computerActionKinds,
+});
+
 /**
  * AI availability for any org member, regardless of admin
  * permissions on the full AI config. Returns just the booleans
@@ -95,10 +130,11 @@ export const aiDefaultsPreviewOptions = ({
  */
 export const aiAvailabilityOptions = ({
   organizationId,
+  userId,
 }: AIAvailabilityOptionsInput) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: aiConfigKeys.availability({ organizationId }),
+      queryKey: aiConfigKeys.availability({ organizationId, userId }),
       queryFn: async ({ signal }) => {
         const response = await api["organization-settings"][
           "ai-availability"
@@ -106,13 +142,13 @@ export const aiAvailabilityOptions = ({
           fetch: { signal },
         });
 
-        return unwrapApiResponse(response);
+        return readAIAvailability(unwrapApiResponse(response));
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
       resources: [RESOURCE_TYPE.ORGANIZATION],
-      scope: { type: "organization", organizationId },
+      scope: { type: "organization", organizationId, userId },
     },
   );
 

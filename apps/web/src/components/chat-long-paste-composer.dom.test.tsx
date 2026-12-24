@@ -22,6 +22,7 @@ const { act, cleanup, fireEvent, render, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { CHAT_SEND_SENT, ChatEditorProvider, useChatEditor } =
   await import("./chat-editor-provider");
@@ -72,11 +73,13 @@ const mount = async () => {
   const ui = render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages}>
-        <ChatThreadTestRouter>
-          <ChatEditorProvider>
-            <ComposerHarness ref={ref} />
-          </ChatEditorProvider>
-        </ChatThreadTestRouter>
+        <FormattingProvider locale="en" timeZone="UTC">
+          <ChatThreadTestRouter>
+            <ChatEditorProvider>
+              <ComposerHarness ref={ref} />
+            </ChatEditorProvider>
+          </ChatThreadTestRouter>
+        </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );

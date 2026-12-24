@@ -120,7 +120,9 @@ const duplicateEntity = createDuplicateEntity({
   fileUsageDb: {
     transaction: async (run) => await testFileUsageDb().transaction(run),
   },
+  enqueueWorkspaceSearchRepairs: async () => undefined,
   flushEntitySearchRepairs: flushEntitySearchRepairsMock,
+  flushWorkspaceSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
   lockCopyPublicationIntentsInTransaction: lockCopyPublicationIntentsMock,
   requestNativeExtractionRuns: requestNativeExtractionRunsMock,
   retirePublishedCopyIntentsInTransaction: retirePublishedCopyIntentsMock,

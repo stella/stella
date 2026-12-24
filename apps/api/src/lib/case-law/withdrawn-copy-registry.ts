@@ -405,6 +405,34 @@ export const WITHDRAWN_COPY_REGISTRY = {
     decision: "threadId->chatThreads.subjectDecisionId;chatMessages.content",
     fields: { content: { kind: "generated", projection: "marker" } },
   },
+  // The cited words come from the tenant's own document. Resolution adds
+  // a target identity without copying the decision's text or storing links.
+  documentCitations: {
+    metadata: [
+      "entityFeatureGate",
+      "organizationId",
+      "workspaceId",
+      "entityId",
+      "entityVersionId",
+      "extractedAt",
+      "ordinal",
+      "start",
+      "end",
+      "rawText",
+      "page",
+      "jurisdiction",
+      "kind",
+      "identifier",
+      "reference",
+      "eli",
+      "anchor",
+      "resolution",
+      "decisionId",
+      "legislationDocumentId",
+    ],
+    decision: "decisionId",
+    fields: {},
+  },
   libraryCitationOccurrences: {
     metadata: [
       "id",

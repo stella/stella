@@ -428,6 +428,12 @@
     "extractingContent": "Wyodrębnianie treści…",
     "fileThreadRebound": "Czat dotyczący tego pliku został już rozpoczęty w innej sesji. Twoja wiadomość została zachowana; wyślij ją ponownie.",
     "fileTooLarge": "Plik przekracza limit {maxSize}",
+    "filesRefused": {
+      "title": "{count, plural, one {Nie dodano # pliku} few {Nie dodano # plików} many {Nie dodano # plików} other {Nie dodano # pliku}}",
+      "tooLarge": "Plik może mieć maksymalnie {maxSize}.",
+      "tooMany": "Do jednej wiadomości można załączyć maksymalnie {count} plików.",
+      "unreadable": "stella nie potrafi odczytać plików tego typu."
+    },
     "focusSuggestion": "Ustaw fokus na sugestii: {topic}",
     "folioCitationFallback": "s. {n}",
     "forkFromHere": "Utwórz stąd nowy czat",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "Ta sprawa jest niedostępna",
       "older": "Starsze",
-      "previous7Days": "Poprzednie 7 dni"
+      "previous7Days": "Poprzednie 7 dni",
+      "search": "Szukaj w czatach"
     },
     "historyContext": {
       "overflow": "+{count, number}",

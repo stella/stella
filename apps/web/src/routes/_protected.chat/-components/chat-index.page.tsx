@@ -45,6 +45,7 @@ import {
 import { ChatInputSurface } from "@/components/chat-input-surface";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
+import { useChatSendGate } from "@/components/chat/chat-send-gate";
 import {
   ChatThreadDecisionLabel,
   drawableChatThreadDecision,
@@ -53,7 +54,6 @@ import {
 import { ChatThreadOriginPrefix } from "@/components/chat/chat-thread-origin-prefix";
 import { McpReconnectNotice } from "@/components/chat/mcp-reconnect-notice";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
-import { useAIKeyGate } from "@/components/require-ai-key";
 import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { chatKeys } from "@/features/chat/chat-query-contract";
@@ -193,7 +193,6 @@ const MatterColleagues = ({
 export function ChatIndexPage() {
   const t = useTranslations();
   const { focusThread } = useChatEditorManager();
-  const { availability, ensureAIAvailable } = useAIKeyGate();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const userContext = useChatUserContext();
@@ -250,10 +249,12 @@ export function ChatIndexPage() {
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
   const [contextMatterIds, setContextMatterIds] = useState<string[]>([]);
   const getContextMatterIds = useLatestCallback(() => contextMatterIds);
-  const { draftMeta: chatDraftMeta, draftMetaQueryKey } = useChatDraftMeta({
+  const { draftMetaView, draftMetaQueryKey } = useChatDraftMeta({
     activeOrganizationId,
     threadRef,
   });
+  const chatDraftMeta =
+    draftMetaView.type === "items" ? draftMetaView.items : undefined;
 
   // The draft's model and where its turns run. A choice is stored on the
   // draft's row, the first send carries it, and the route-handoff send below
@@ -262,11 +263,12 @@ export function ChatIndexPage() {
   const composerModels = useChatComposerModels({
     activeOrganizationId,
     threadRef,
-    stored: chatDraftMeta,
+    stored: draftMetaView,
     queryKey: draftMetaQueryKey,
     opensNewChats: true,
   });
   const { getRunTarget } = composerModels;
+  const sendGate = useChatSendGate(composerModels);
   // The capability set `ChatThreadPage` passes, so the runtime the first
   // send registers is the one the thread page reattaches to.
   const chatThreadContext = {
@@ -479,7 +481,7 @@ export function ChatIndexPage() {
       if (newThreadMessage === undefined) {
         return CHAT_SEND_SENT;
       }
-      if (!(await ensureAIAvailable())) {
+      if (!(await sendGate.ensureAvailable())) {
         return CHAT_SEND_KEPT;
       }
       if (Result.isError(await composerModels.awaitPendingSelection())) {
@@ -507,7 +509,7 @@ export function ChatIndexPage() {
       );
       return CHAT_SEND_SENT;
     }
-    if (!(await ensureAIAvailable())) {
+    if (!(await sendGate.ensureAvailable())) {
       return CHAT_SEND_KEPT;
     }
     // A model just picked in the (+) menu may still be
@@ -612,7 +614,7 @@ export function ChatIndexPage() {
           />
           <McpReconnectNotice editor={controller.editor} />
           <ChatInputSurface
-            sendDisabled={availability !== "available"}
+            sendGate={sendGate}
             anonymized={anonymized}
             autoFocus
             context={{ activeOrganizationId, threadRef }}
@@ -642,7 +644,7 @@ export function ChatIndexPage() {
                   guideAnchorsEnabled
                   leadingContext={matterPicker}
                   models={composerModels.models}
-                  status="pending"
+                  status={draftMetaView.type === "error" ? "failed" : "pending"}
                   threadRef={threadRef}
                 />
               ) : (

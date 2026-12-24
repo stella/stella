@@ -22,6 +22,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
 
 import {
+  canStartChat,
   CAPABILITY_REASON_KEYS,
   isCapabilityActionVisible,
   resolveActionCapabilities,
@@ -73,8 +74,8 @@ const useLiveActionCapabilities = (
       capability === value ||
       (capability === "translation" && (value === "ai" || value === "deepl")));
   const aiQuery = useQuery({
-    ...aiAvailabilityOptions({ organizationId }),
-    enabled: needs("ai"),
+    ...aiAvailabilityOptions({ organizationId, userId: user?.id ?? "" }),
+    enabled: needs("ai") || needs("chat"),
     retry: false,
   });
   const deeplQuery = useQuery(
@@ -112,6 +113,7 @@ const useLiveActionCapabilities = (
   return resolveActionCapabilities({
     role: role.type === "items" ? role.items : undefined,
     ai: capabilityObservation(ai, (items) => items.available),
+    chat: capabilityObservation(ai, canStartChat),
     deepl: capabilityObservation(deepl, (items) => items.configured),
     ocr: capabilityObservation(ocr, (items) => items),
     desktop: capabilityObservation(desktop, (items) => items.type),

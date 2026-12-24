@@ -34,9 +34,10 @@ export const useStartWorkflow = (workspaceId: string) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const aiAvailabilityQueryOptions = aiAvailabilityOptions({
     organizationId: activeOrganizationId,
+    userId,
   });
   const aiAvailabilityQuery = useQuery(aiAvailabilityQueryOptions);
   const aiAvailabilityView = queryView(aiAvailabilityQuery);

@@ -124,6 +124,7 @@ const seedFolders = async () => {
         deleteEntitiesHandler({
           body,
           enqueueCleanup: async () => undefined,
+          flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
           organizationId,
           recordAuditEvent: async (_tx, event) => {
             events.push(...(Array.isArray(event) ? event : [event]));

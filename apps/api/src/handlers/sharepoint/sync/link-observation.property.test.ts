@@ -5,12 +5,14 @@ import fc from "fast-check";
 import {
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_GRAPH_REFUSAL_CODE,
+  SHAREPOINT_REFUSAL_CODE,
   type SharepointFileLinkStatus,
   type SharepointGraphRefusalCode,
   type SharepointLinkLastCheck,
 } from "@stll/api-contract/sharepoint";
 import { assertProperty } from "@stll/property-testing";
 
+import { GraphAccessRefused } from "@/api/handlers/sharepoint/graph-client";
 import {
   knownEtagOf,
   lastCheckOf,
@@ -21,6 +23,7 @@ import {
   observeLink,
 } from "@/api/handlers/sharepoint/sync/link-observation";
 import {
+  ITEM_READ_END,
   refusedItemRead,
   REMOTE_OBSERVATION,
   type RemoteItemObservation,
@@ -136,9 +139,6 @@ describe("the ways a check of a link ends", () => {
     sharepoint_not_found: { change: "remote_unavailable", lastCheck: "read" },
     sharepoint_access_denied: { change: "access_lost", lastCheck: "read" },
     sharepoint_throttled: { change: "unchanged", lastCheck: "missed" },
-    sharepoint_reconnect_required: { change: "unchanged", lastCheck: "missed" },
-    sharepoint_account_refused: { change: "unchanged", lastCheck: "missed" },
-    sharepoint_not_connected: { change: "unchanged", lastCheck: "missed" },
     sharepoint_invalid_cursor: { change: "unchanged", lastCheck: "missed" },
     sharepoint_not_a_file: { change: "unchanged", lastCheck: "missed" },
     sharepoint_file_too_large: { change: "unchanged", lastCheck: "missed" },
@@ -165,6 +165,29 @@ describe("the ways a check of a link ends", () => {
       );
     }
   });
+
+  // The same statuses as an item's own refusals, which say something of it.
+  test.each([
+    { status: 409, code: SHAREPOINT_REFUSAL_CODE.reconnectRequired },
+    { status: 403, code: SHAREPOINT_REFUSAL_CODE.accountRefused },
+    { status: 404, code: SHAREPOINT_REFUSAL_CODE.notConnected },
+  ] as const)(
+    "a connection refused with $code says nothing of the item",
+    ({ status, code }) => {
+      const read = refusedItemRead(
+        new GraphAccessRefused(
+          new HandlerError({ status, code, message: "Refused" }),
+        ),
+      );
+      expect(read.type).toBe(ITEM_READ_END.connectionRefused);
+      for (const linkStatus of Object.values(SHAREPOINT_FILE_LINK_STATUS)) {
+        expect(linkAfterRead(linkIn(linkStatus), read)).toEqual({
+          change: { type: LINK_CHANGE.unchanged },
+          lastCheck: "missed",
+        });
+      }
+    },
+  );
 
   test("a count of missed checks says missed until one reads the file", () => {
     expect([0, 1, 7].map(lastCheckOf)).toEqual(["read", "missed", "missed"]);

@@ -395,6 +395,8 @@ const installFixtureNetwork = () => {
           orgConfigured: true,
           deferredServiceTierAvailable: false,
           mockAnswers: false,
+          computer: { status: "none" },
+          computerActionKinds: [],
         } satisfies NonNullable<
           Awaited<
             ReturnType<

@@ -9,6 +9,7 @@ import {
   oauthConsent,
   organization,
   organizationTrustedIssuer,
+  session,
   user,
 } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -23,6 +24,7 @@ import {
   chatBrowserSiteNotes,
   contacts,
   desktopEditSessions,
+  documentCitations,
   documentProcessingRuns,
   entities,
   entityVersions,
@@ -107,6 +109,7 @@ export const prepareEntityReadScalingTables = async (db: GatedTestDb) =>
     user,
     member,
     organizationTrustedIssuer,
+    session,
     workspaces,
     properties,
     entities,
@@ -115,6 +118,7 @@ export const prepareEntityReadScalingTables = async (db: GatedTestDb) =>
     cellMetadata,
     desktopEditSessions,
     extractedContent,
+    documentCitations,
     documentProcessingRuns,
     oauthClient,
     oauthConsent,

@@ -45,8 +45,8 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { loadStoredTemplateSource } from "@/api/lib/templates/template-fill-service";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
 import type {
+  CloudOnlyDecisionGeneration,
   Decision,
-  DecisionGenerationOptions,
   DecisionGenerator,
 } from "@/api/lib/workflow/decisions/decide";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
@@ -141,7 +141,7 @@ const toConditionDecision = (
 
 type TemplateDecisionRuntime =
   | {
-      generation: Extract<DecisionGenerationOptions, { dataClass: "customer" }>;
+      generation: CloudOnlyDecisionGeneration;
       generator?: DecisionGenerator | undefined;
     }
   | { generation?: never; generator: DecisionGenerator };

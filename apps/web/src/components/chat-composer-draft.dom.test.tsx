@@ -25,6 +25,7 @@ const { act, cleanup, fireEvent, render, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { CHAT_SEND_KEPT, CHAT_SEND_SENT, ChatEditorProvider, useChatEditor } =
   await import("./chat-editor-provider");
@@ -92,11 +93,13 @@ const mount = async (threadRef: ChatThreadRef) => {
   const tree = (target: ChatThreadRef, key = "initial") => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages}>
-        <ChatThreadTestRouter>
-          <ChatEditorProvider>
-            <ComposerHarness key={key} ref={ref} threadRef={target} />
-          </ChatEditorProvider>
-        </ChatThreadTestRouter>
+        <FormattingProvider locale="en" timeZone="UTC">
+          <ChatThreadTestRouter>
+            <ChatEditorProvider>
+              <ComposerHarness key={key} ref={ref} threadRef={target} />
+            </ChatEditorProvider>
+          </ChatThreadTestRouter>
+        </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>
   );
@@ -555,21 +558,23 @@ const openNewChatThenItsPage = async ({
   const tree = (route: "index" | "thread") => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages}>
-        <ChatThreadTestRouter>
-          <ChatEditorProvider>
-            <ComposerPage
-              key={route}
-              {...(route === "thread" && keysAtCommit !== undefined
-                ? { keysAtCommit }
-                : {})}
-              onCommit={(view) => {
-                commits.set(route, view);
-              }}
-              ref={route === "index" ? indexRef : pageRef}
-              threadRef={firstThread}
-            />
-          </ChatEditorProvider>
-        </ChatThreadTestRouter>
+        <FormattingProvider locale="en" timeZone="UTC">
+          <ChatThreadTestRouter>
+            <ChatEditorProvider>
+              <ComposerPage
+                key={route}
+                {...(route === "thread" && keysAtCommit !== undefined
+                  ? { keysAtCommit }
+                  : {})}
+                onCommit={(view) => {
+                  commits.set(route, view);
+                }}
+                ref={route === "index" ? indexRef : pageRef}
+                threadRef={firstThread}
+              />
+            </ChatEditorProvider>
+          </ChatThreadTestRouter>
+        </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>
   );

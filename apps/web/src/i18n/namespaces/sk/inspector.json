@@ -521,18 +521,18 @@
   },
   "inspector": {
     "anonymization": {
-      "addPlaceholder": "Výraz na anonymizáciu",
+      "addPlaceholder": "Meno alebo slovo na anonymizáciu",
       "blackoutAction": "Stiahnuť PDF so začiernenými stranami",
       "blackoutHint": "Na týchto stranách sú obrázky alebo kresby, pri ktorých nemožno overiť, či obsahujú citlivý text. Môžete si stiahnuť kópiu, v ktorej budú všetky uvedené strany úplne začiernené.",
       "contextMenuAddAction": "Anonymizovať výber",
-      "deleteAction": "Vymazať výraz",
+      "deleteAction": "Odstrániť zo zoznamu",
       "deleteConsequence": "V tomto spise sa už nebude anonymizovať, kým ho znova nepridáte.",
       "detectedHeading": "Nájdené v dokumente ({count})",
       "detectingMatches": "Vyhľadávajú sa údaje v tomto dokumente…",
       "downloadAction": "Stiahnuť anonymizované PDF",
       "downloadHint": "Exportuje uloženú verziu ako PDF s textom, ktorý sa nedá označiť.",
-      "emptyState": "Zatiaľ žiadne výrazy pre tento pracovný priestor. Pridajte niektorý vyššie.",
-      "enterTerm": "Zadajte výraz na anonymizáciu.",
+      "emptyState": "Zoznam je zatiaľ prázdny. Pridajte prvé meno alebo slovo vyššie.",
+      "enterTerm": "Zadajte meno alebo slovo, ktoré sa má anonymizovať.",
       "ignoreAction": "Ignorovať v tomto dokumente",
       "ignoreScopeMatter": "Ignorovať v tomto spise",
       "ignoreScopeMenuAriaLabel": "Rozsah ignorovania",
@@ -540,9 +540,9 @@
       "labelPickerEmpty": "Žiadne zodpovedajúce označenie.",
       "labelPickerPlaceholder": "Označenie",
       "matchCount": "{count, plural, one {V tomto dokumente je zvýraznený # údaj.} few {V tomto dokumente sú zvýraznené # údaje.} many {V tomto dokumente je zvýraznených # údajov.} other {V tomto dokumente je zvýraznených # údajov.}}",
-      "matchedOrganizationTermsHeading": "Výrazy organizácie v tomto dokumente ({count})",
-      "matchedWorkspaceTermsHeading": "Zodpovedajúce výrazy pracovného priestoru ({count})",
-      "noMatchesInDocument": "Žiadny z výrazov vášho pracovného priestoru sa v tomto dokumente nevyskytuje.",
+      "matchedOrganizationTermsHeading": "Vždy anonymizovať v celej organizácii ({count})",
+      "matchedWorkspaceTermsHeading": "Vždy anonymizovať v tomto spise ({count})",
+      "noMatchesInDocument": "Nič zo zoznamu pre tento spis sa v dokumente nevyskytuje.",
       "noText": "V tomto dokumente nie je text na anonymizáciu. Ak ide o sken, najprv na ňom spustite rozpoznávanie textu.",
       "openFullViewHint": "Otvorte súbor v plnom zobrazení, aby ste videli anonymizačné zvýraznenie a počty nájdených pojmov v dokumente.",
       "organizationException": "Ignorované v celej organizácii",
@@ -550,12 +550,12 @@
       "removeDocumentException": "Odstrániť výnimku pre dokument",
       "removeMatterException": "Odstrániť výnimku pre spis",
       "scanFailed": "Kontrola zlyhala. Skúste ju znova a vyhľadajte zhody.",
-      "termAddedToast": "Výraz „{value}“ bol pridaný medzi anonymizačné výrazy pracovného priestoru.",
+      "termAddedToast": "„{value}“ sa teraz bude v tomto spise vždy anonymizovať.",
       "termMatchCountAriaLabel": "Zhoda {count, plural, one {#-krát} few {#-krát} many {#-krát} other {#-krát}} v tomto dokumente.",
-      "title": "Anonymizačný slovník",
+      "title": "Čo sa má anonymizovať",
       "unsupportedVisualContent": "Tento súbor obsahuje obrázky alebo vektorovú grafiku, pri ktorých nemožno overiť citlivý text. Export nie je k dispozícii.",
       "waitForMatches": "Počkajte na dokončenie kontroly na anonymizáciu.",
-      "workspaceTermsHeading": "Výrazy pracovného priestoru ({count})"
+      "workspaceTermsHeading": "Vždy anonymizovať v tomto spise ({count})"
     },
     "audioUnplayable": "Tento záznam sa tu nedá prehrať. Stiahnite si ho a vypočujte.",
     "closeAllTabs": "Zavrieť {count, plural, one {# kartu} few {všetky # karty} many {# karty} other {všetkých # kariet}}",
@@ -642,6 +642,19 @@
         "downloaded": "Stiahnuté",
         "file": "Adresa súboru",
         "page": "Stiahnuté z"
+      },
+      "citations": {
+        "failed": "Niektoré citácie sa teraz nepodarilo overiť.",
+        "itemStates": {
+          "ambiguous": "Nie je jasné, ktorý predpis",
+          "notChecked": "Neoverené",
+          "unresolved": "Nenašlo sa v knižnici"
+        },
+        "loadMoreFailed": "Ďalšie citácie sa nepodarilo načítať.",
+        "loadingMore": "Načítavanie ďalších citácií…",
+        "maximumReached": "Zoznam nemusí byť úplný: dokument má viac textu alebo citácií, než stella dokáže skontrolovať.",
+        "noneFound": "V tomto dokumente sa nenašli žiadne právne citácie.",
+        "notIndexed": "Citácie v tomto dokumente ešte neboli skontrolované."
       },
       "documentProperties": {
         "empty": "Tento súbor neobsahuje žiadne vlastné vlastnosti",

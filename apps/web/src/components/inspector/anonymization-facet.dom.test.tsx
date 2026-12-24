@@ -10,7 +10,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 const originalFetch = globalThis.fetch;
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, focusManager } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -19,6 +19,7 @@ const { useInspectorAnonymizationStore } =
 const { AnonymizedExportNotice } = await import("./anonymized-export-notice");
 const { useInspectorCommandStore } = await import("./inspector-command-store");
 const { AnonymizationFacet } = await import("./anonymization-facet");
+const { stellaToast } = await import("@stll/ui/toast");
 
 afterEach(() => {
   cleanup();
@@ -88,11 +89,14 @@ const mountTerms = ({
   entityId = "document",
   matches = [],
   entries = [],
+  refuseMask,
 }: {
   exceptions?: readonly unknown[];
   entityId?: string | null;
   matches?: readonly { surface: string; label: string }[];
   entries?: readonly { id: string; canonical: string; label: string }[];
+  /** Answers the search for the organization's terms while it returns one. */
+  refuseMask?: () => Response | undefined;
 } = {}) => {
   const removed: string[] = [];
   const client = new QueryClient({
@@ -121,6 +125,10 @@ const mountTerms = ({
       }
       const path = new URL(request.url).pathname;
       if (path === "/v1/files/workspace/document-mask/active") {
+        const refusal = refuseMask?.();
+        if (refusal !== undefined) {
+          return refusal;
+        }
         return Response.json({
           matches,
           textSha256: matches.length ? "a".repeat(64) : null,
@@ -202,6 +210,7 @@ const mountTerms = ({
     }
   };
   return {
+    client,
     input,
     select,
     submit,
@@ -468,3 +477,138 @@ for (const [action, id] of [
     );
   });
 }
+
+const overLimit = () =>
+  Response.json(
+    { code: "document_mask_over_limit", message: "Too long to search" },
+    { status: 422 },
+  );
+const overLimitMessage = messages.errors.apiCodes.documentMaskOverLimit;
+
+test("a document too long for the organization's terms says so until the terms change", async () => {
+  let refused = true;
+  const { view } = mountTerms({
+    refuseMask: () => (refused ? overLimit() : undefined),
+  });
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toContain(overLimitMessage);
+  expect(view.queryByText(messages.common.somethingWentWrong)).toBeNull();
+  expect(
+    view.queryByText(messages.inspector.anonymization.scanFailed),
+  ).toBeNull();
+  expect(
+    view.queryByText(messages.inspector.anonymization.detectingMatches),
+  ).toBeNull();
+  expect(
+    view
+      .getByRole("button", {
+        name: messages.inspector.anonymization.downloadAction,
+      })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
+
+  refused = false;
+  fireEvent.click(
+    within(alert).getByRole("button", { name: messages.common.retry }),
+  );
+  await waitFor(() =>
+    expect(view.queryAllByText(overLimitMessage).length).toBe(0),
+  );
+});
+
+test.each([
+  { title: "a search over its limit", refusal: overLimit, repeats: false },
+  {
+    title: "a search that failed otherwise",
+    refusal: () =>
+      Response.json(
+        { code: "upstream_unavailable", message: "Unavailable" },
+        { status: 502 },
+      ),
+    repeats: true,
+  },
+])(
+  "returning to the window: $title runs again: $repeats",
+  async ({ refusal, repeats }) => {
+    let searches = 0;
+    const { view, client } = mountTerms({
+      refuseMask: () => {
+        searches++;
+        return refusal();
+      },
+    });
+    const settled = async () =>
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+    await view.findAllByRole("button", { name: messages.common.retry });
+    await settled();
+    const before = searches;
+    try {
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      await settled();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+    expect(searches > before).toBe(repeats);
+  },
+);
+
+test("a failed search for the organization's terms is not shown as still running", async () => {
+  const { view } = mountTerms({
+    refuseMask: () =>
+      Response.json(
+        { code: "upstream_unavailable", message: "Unavailable" },
+        { status: 502 },
+      ),
+  });
+  await view.findByText(messages.inspector.anonymization.scanFailed);
+  expect(
+    view.queryByText(messages.inspector.anonymization.detectingMatches),
+  ).toBeNull();
+  expect(view.queryByText(overLimitMessage)).toBeNull();
+});
+
+test("an export names the limit its own search ran into", async () => {
+  const download = await import("./anonymized-file-download");
+  const { ClientOperationError } = await import("@/lib/errors/client");
+  const { toAPIError } = await import("@/lib/errors/api");
+  const attempt = spyOn(download, "downloadAnonymizedFile").mockResolvedValue(
+    Result.err(
+      new ClientOperationError({
+        action: "anonymized-export",
+        message: "The anonymized PDF could not be prepared",
+        cause: toAPIError({
+          status: 422,
+          value: { code: "document_mask_over_limit", message: "Too long" },
+        }),
+      }),
+    ),
+  );
+  const notify = spyOn(stellaToast, "add");
+  try {
+    const { view } = mountTerms();
+    act(() =>
+      useInspectorAnonymizationStore
+        .getState()
+        .markAnonymizationPipelineRan(FIELD),
+    );
+    const button = view.getByRole("button", {
+      name: messages.inspector.anonymization.downloadAction,
+    });
+    await waitFor(() =>
+      expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    expect(notify.mock.calls.at(0)?.at(0)).toMatchObject({
+      title: overLimitMessage,
+    });
+  } finally {
+    notify.mockRestore();
+    attempt.mockRestore();
+  }
+});

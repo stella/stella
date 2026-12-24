@@ -188,7 +188,7 @@ describe("chat run admission follows owned settlement", () => {
         heartbeat: { intervalMs: 60_000, renewEvery: 1000 },
         ownership,
         owner: {
-          indexThread: async () => {},
+          flushSearchRepairs: async () => {},
           execution: {
             id: toSafeId<"chatTurn">("turn_blocked_source"),
             executionId: "execution_blocked_source",
@@ -356,7 +356,7 @@ describe("chat run admission follows owned settlement", () => {
       heartbeat: { intervalMs: 60_000, renewEvery: 1000 },
       ownership: new ChatTurnOwnership(),
       owner: {
-        indexThread: async () => {},
+        flushSearchRepairs: async () => {},
         execution: {
           id: toSafeId<"chatTurn">("turn_delivery_failure"),
           executionId: "execution_delivery_failure",
@@ -425,7 +425,7 @@ describe("chat run admission follows owned settlement", () => {
         heartbeat: { intervalMs: 60_000, renewEvery: 1000 },
         ownership: new ChatTurnOwnership(),
         owner: {
-          indexThread: async () => await Promise.resolve(),
+          flushSearchRepairs: async () => await Promise.resolve(),
           execution: {
             id: toSafeId<"chatTurn">("turn_processor_failure"),
             executionId: "execution_processor_failure",
@@ -566,7 +566,7 @@ describe("chat run admission follows owned settlement", () => {
       heartbeat: { intervalMs: 1, renewEvery: 1000 },
       ownership: new ChatTurnOwnership(),
       owner: {
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         execution: {
           id: toSafeId<"chatTurn">("turn_admission"),
           executionId: "execution_admission",
@@ -656,7 +656,7 @@ describe("chat run admission follows owned settlement", () => {
       heartbeat: { intervalMs: 60_000, renewEvery: 1000 },
       ownership: new ChatTurnOwnership(),
       owner: {
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         execution: {
           id: toSafeId<"chatTurn">("turn_finalizer"),
           executionId: "execution_finalizer",
@@ -791,7 +791,7 @@ describe("chat run admission follows owned settlement", () => {
         mode: "raw",
         ownership: new ChatTurnOwnership(),
         owner: {
-          indexThread: async () => await Promise.resolve(),
+          flushSearchRepairs: async () => await Promise.resolve(),
           execution: {
             id: toSafeId<"chatTurn">("turn_checkpoint"),
             executionId: "execution_checkpoint",
@@ -868,6 +868,7 @@ describe("chat run admission follows owned settlement", () => {
       const writtenMessages: Record<string, unknown>[] = [];
       const writtenTurns: Record<string, unknown>[] = [];
       const db = createScopedDbMock({
+        insert: () => ({ values: async () => undefined }),
         select: () => createSelectQueryMock([]),
         query: {
           chatThreadCompactions: {
@@ -938,7 +939,7 @@ describe("chat run admission follows owned settlement", () => {
           recordAuditEvent: async () => {
             await Promise.resolve();
           },
-          indexThread: async () => {
+          flushSearchRepairs: async () => {
             await Promise.resolve();
           },
           safeDb: db.safeDb,
@@ -1128,7 +1129,7 @@ describe("chat run admission follows owned settlement", () => {
         ]);
       },
       owner: {
-        indexThread: async () => await Promise.resolve(),
+        flushSearchRepairs: async () => await Promise.resolve(),
         execution: {
           id: toSafeId<"chatTurn">("turn_hanging"),
           executionId: "execution_hanging",

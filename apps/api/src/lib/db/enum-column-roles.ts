@@ -418,6 +418,11 @@ export const ENUM_COLUMN_ROLES = {
   desktop_runners: {
     connection: ATTRIBUTE,
   },
+  document_citations: {
+    entity_feature_gate: ATTRIBUTE,
+    kind: ATTRIBUTE,
+    resolution: ATTRIBUTE,
+  },
   document_naming_runs: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -492,6 +497,7 @@ export const ENUM_COLUMN_ROLES = {
     category: ATTRIBUTE,
   },
   extracted_content: {
+    citations_outcome: ATTRIBUTE,
     entity_feature_gate: ATTRIBUTE,
   },
   extraction_runs: {

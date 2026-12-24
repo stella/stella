@@ -1,5 +1,12 @@
 # @stll/chat
 
+## 0.6.72
+
+### Patch Changes
+
+- Updated dependencies [[`2f7b89c`](https://github.com/stella/stella/commit/2f7b89cc459f3e614556f7d6c3d364a441c46b11), [`8ca627f`](https://github.com/stella/stella/commit/8ca627fcace54af72830584b4d3bf7ae8fb13ef5), [`eeff341`](https://github.com/stella/stella/commit/eeff341ad807b3d07c78bbba4c6ffedbfd71f042), [`b645657`](https://github.com/stella/stella/commit/b645657d7b084771530f1a94c82e2200b311305f), [`8d115af`](https://github.com/stella/stella/commit/8d115af0b106fa37929a527bbda04fff3019af79), [`7a416de`](https://github.com/stella/stella/commit/7a416debc675bc74f867596c6f48d0a11d3b3a7f)]:
+  - @stll/ui@0.132.0
+
 ## 0.6.71
 
 ### Patch Changes

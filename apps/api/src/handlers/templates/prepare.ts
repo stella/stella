@@ -5,12 +5,11 @@ import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { prepareTemplateFromDocument } from "@/api/handlers/templates/prepare-template";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   customerCompletionDeps,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -19,6 +18,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema } from "@/api/lib/custom-schema";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -94,10 +94,7 @@ export const createPrepareTemplate = (
       getOrgAISettings,
     }) {
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
-        await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+        aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
       const { file } = body;
@@ -148,6 +145,7 @@ export const createPrepareTemplate = (
                   admission: configuredModelAdmission({ modelAdmission }),
                   documentText,
                   orgAIConfig,
+                  orgAIConfigStatus,
                   managedAIResidency,
                   organizationId,
                   aiAnalytics,
@@ -161,6 +159,9 @@ export const createPrepareTemplate = (
             }),
           catch: (cause) => {
             aiAnalytics.captureError(cause);
+            if (cause instanceof ActionUnavailableError) {
+              return cause;
+            }
             return new HandlerError({
               status: 500,
               message: "Failed to prepare template from document",

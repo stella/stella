@@ -4,9 +4,8 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { LeaveConfirmDialog } from "@/features/knowledge/leave-confirm-dialog";
 import {
   memberKnowledgeActions,
   memberKnowledgeSource,
@@ -22,7 +21,6 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { TemplateList } from "@/routes/knowledge/-components/template-list";
 import { TemplateStudioPage } from "@/routes/knowledge/-components/template-studio";
-import { useOpenTemplateStudio } from "@/routes/knowledge/-components/template-studio-store";
 import { useOpenTemplate } from "@/routes/knowledge/-member/use-open-template";
 import { useTemplateNavStore } from "@/stores/knowledge/template-nav-store";
 
@@ -131,7 +129,7 @@ export function MemberTemplatesPage({
         // document it opened.
         key={openTemplateId}
         organizationId={activeOrganizationId}
-        onClose={closeStudio}
+        onLeave={closeStudio}
         templateId={openTemplateId}
       />
     );
@@ -187,17 +185,15 @@ export function MemberTemplatesPage({
  *  (published via the nav store). */
 const TemplateDetail = ({
   templateId,
-  onClose,
+  onLeave,
   organizationId: activeOrganizationId,
 }: {
   organizationId: string;
   templateId: string;
-  /** Takes the template out of the URL, which shows the list. */
-  onClose: () => void;
+  /** Goes to the list; the Studio asks first about unsaved edits. */
+  onLeave: () => void;
 }) => {
   const t = useTranslations();
-  const studio = useOpenTemplateStudio(templateId);
-  const [confirmLeave, setConfirmLeave] = useState(false);
   const format = useFormatter();
   const setNavOpen = useTemplateNavStore((s) => s.setOpen);
   const clearNav = useTemplateNavStore((s) => s.clear);
@@ -213,36 +209,21 @@ const TemplateDetail = ({
   const missing = APIError.is(error) && error.status === NOT_FOUND_STATUS;
   useExternalSyncEffect(() => {
     if (missing) {
-      onClose();
+      onLeave();
     }
-  }, [missing, onClose]);
+  }, [missing, onLeave]);
 
   // Publish the open template to the breadcrumb (Knowledge › Templates › Name)
   // and wire its "Templates" crumb back to the list; clear on leave. The name
   // arrives with the detail, so the crumb grows its tail once it loads.
   const openName = detail?.name ?? null;
-  const leave = useLatestCallback(() => {
-    // Leaving the Studio discards unsaved document/manifest edits.
-    if (studio?.getState().isDirty === true) {
-      setConfirmLeave(true);
-      return;
-    }
-    onClose();
-  });
-  const saveAndLeave = async () => {
-    // A newer edit can arrive while the previous revision is uploading.
-    const saved = await studio?.getState().actions?.save();
-    if (saved) {
-      onClose();
-    }
-  };
   useExternalSyncEffect(() => {
     if (openName === null) {
       return undefined;
     }
-    setNavOpen({ id: templateId, name: openName, exit: leave });
+    setNavOpen({ id: templateId, name: openName, exit: onLeave });
     return () => clearNav();
-  }, [templateId, openName, leave, setNavOpen, clearNav]);
+  }, [templateId, openName, onLeave, setNavOpen, clearNav]);
 
   const fieldCount = detail
     ? (detail.manifest?.fields.length ?? detail.fieldCount)
@@ -250,7 +231,7 @@ const TemplateDetail = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {(state === "loading" || missing) && (
+      {(state === "loading" || (missing && state !== "ready")) && (
         <div className="flex flex-1 items-center justify-center p-8">
           <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
         </div>
@@ -274,21 +255,6 @@ const TemplateDetail = ({
           templateId={templateId}
         />
       )}
-      <LeaveConfirmDialog
-        cancelLabel={t("common.goBackToEditing")}
-        description={t("common.unsavedLeaveConfirm")}
-        onOpenChange={setConfirmLeave}
-        open={confirmLeave}
-        primary={{
-          label: t("common.saveAndLeave"),
-          onClick: () => detached(saveAndLeave(), "knowledge-templates.save"),
-        }}
-        secondary={{
-          label: t("folio.discardChanges"),
-          variant: "destructive",
-          onClick: onClose,
-        }}
-      />
     </div>
   );
 };

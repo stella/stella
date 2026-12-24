@@ -90,8 +90,10 @@ const clientWithAvailability = (available = true) => {
   });
   clients.push(client);
   client.setQueryData(
-    aiAvailabilityOptions({ organizationId: user.activeOrganizationId })
-      .queryKey,
+    aiAvailabilityOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
     {
       available,
       unavailableReason: available ? null : "provider_not_configured",
@@ -100,6 +102,8 @@ const clientWithAvailability = (available = true) => {
       instanceProvisioned: false,
       deferredServiceTierAvailable: false,
       mockAnswers: false,
+      computer: { status: "none" },
+      computerActionKinds: [],
     },
   );
   return client;
@@ -319,6 +323,7 @@ describe("shared lazy decision analysis", () => {
     const client = clientWithAvailability();
     const availabilityKey = aiAvailabilityOptions({
       organizationId: user.activeOrganizationId,
+      userId: user.id,
     }).queryKey;
     client.removeQueries({ queryKey: availabilityKey });
     const paths: string[] = [];

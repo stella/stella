@@ -13,11 +13,7 @@ import messages from "@/i18n/langs/en.json";
 
 const noop = () => undefined;
 
-const ACTIONS: KnowledgeActions<"playbooks"> = {
-  open: noop,
-  loadMore: noop,
-  refresh: noop,
-};
+const ACTIONS: KnowledgeActions<"playbooks"> = { open: noop };
 
 const STARTERS: KnowledgeSource<"playbooks">["starters"] = {
   status: "ready",
@@ -58,10 +54,10 @@ describe("playbooks page", () => {
         { starters: STARTERS },
         { ...ACTIONS, startFrom: noop, buildWithAi: noop },
       ),
-    ).toContain("Build with AI");
+    ).toContain(messages.knowledge.playbooks.buildWithAi.title);
     expect(
       render({ starters: STARTERS }, { ...ACTIONS, startFrom: noop }),
-    ).not.toContain("Build with AI");
+    ).not.toContain(messages.knowledge.playbooks.buildWithAi.title);
   });
 
   // Where there is no library there is nothing recent and no full list; the
@@ -72,7 +68,23 @@ describe("playbooks page", () => {
       { ...ACTIONS, startFrom: noop },
     );
     expect(html).not.toContain("Recently used");
-    expect(html).not.toContain("All playbooks");
+    expect(html).not.toContain(messages.knowledge.playbooks.all);
+  });
+
+  test("a contract can be checked against a playbook where the page offers it", () => {
+    const library = {
+      starters: STARTERS,
+      library: {
+        playbooks: [
+          { id: "p1", name: "NDA review", description: null, status: "draft" },
+        ],
+      },
+    } as const;
+    const renderCheck = ({ name }: { name: string }) => `Check with ${name}`;
+    expect(render(library, { ...ACTIONS, renderCheck })).toContain(
+      "Check with NDA review",
+    );
+    expect(render(library)).not.toContain("Check with");
   });
 
   test("a playbook without a description or known edit time shows neither", () => {
@@ -82,8 +94,6 @@ describe("playbooks page", () => {
         playbooks: [
           { id: "p1", name: "NDA review", description: null, status: "draft" },
         ],
-        hasNextPage: false,
-        isFetchingNextPage: false,
       },
     });
     expect(html).toContain("NDA review");

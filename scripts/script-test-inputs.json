@@ -4,6 +4,7 @@
     "scripts/api-suite-checkout.test.ts": [".github/workflows/**"],
     "scripts/api-test-durations-workflow.test.ts": ["**"],
     "scripts/api-test-impact.test.ts": ["**"],
+    "scripts/api-test-memory-workflow.test.ts": [".github/workflows/**"],
     "scripts/api-test-preloads.test.ts": ["**"],
     "scripts/api-test-timeout-guard.test.ts": ["**"],
     "scripts/api-worker-imports.test.ts": ["**"],
@@ -242,6 +243,7 @@
     "scripts/core-journeys-playwright.test.ts": ["**"],
     "scripts/core-journeys.test.ts": [
       ".github/workflows/core-journeys.yml",
+      ".github/workflows/local-run-e2e.yml",
       "docs/capability-coverage.md"
     ],
     "scripts/create-release-manifest.test.sh": ["**"],

@@ -295,7 +295,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--matter-id` — Matter ID to list properties for. (string)
 - `stella document read`
   - `--document-id` — Document ID (string)
-  - optional: --version-id, --compare-with-version-id, --include-versions, --versions-cursor
+  - optional: --version-id, --compare-with-version-id, --include-versions, --versions-cursor, --citations-cursor
 - `stella document read-delivery-text`
   - `--download-url` — The downloadUrl returned by a stella file tool. Use it before expiresAt. (string)
   - `--text-cursor` — Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning. (int 0..9007199254740991)

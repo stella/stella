@@ -24,6 +24,7 @@ import {
   summarizeEmailBodySchema,
 } from "@/api/handlers/ai/schema";
 import summarizeEmail from "@/api/handlers/ai/summarize";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
@@ -244,6 +245,7 @@ const generate = async (
     organizationId,
     userId: toSafeId<"user">("user_email_helpers"),
     orgAIConfig: null,
+    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
     managedAIResidency: "eu",
     caching: { enabled: false, reason: "org-disabled" },
     analytics: createTanStackAIAnalyticsCallbacks({

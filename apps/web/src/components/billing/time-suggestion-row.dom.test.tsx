@@ -78,9 +78,21 @@ test("the row answers its plain shortcuts once per press", () => {
   fireEvent.keyDown(body, { key: "Backspace" });
 
   expect(calls).toEqual(["edit", "dismiss"]);
-  expect(body.getAttribute("aria-keyshortcuts")).toBe(
-    "Enter E Delete Backspace",
+  expect(
+    body.closest("[role=toolbar]")?.getAttribute("aria-keyshortcuts"),
+  ).toBe("E Delete Backspace");
+});
+
+test("time is logged only by the button that says so", () => {
+  const { body, calls, view } = renderRow();
+
+  fireEvent.click(
+    view.getByText("Lease review", { exact: false, selector: "li > span *" }),
   );
+  expect(calls).toEqual([]);
+
+  fireEvent.click(body);
+  expect(calls).toEqual(["accept"]);
 });
 
 test("command chords, modified deletes and held keys leave the row alone", () => {
@@ -98,15 +110,22 @@ test("command chords, modified deletes and held keys leave the row alone", () =>
   expect(calls).toEqual([]);
 });
 
-test("a suggestion inside one minute shows two different times", () => {
+test("a suggestion inside one minute shows its time once, without seconds", () => {
   const { view } = renderRow({
     ...suggestion,
     startedAt: "2026-11-11T08:19:06.121Z",
     endedAt: "2026-11-11T08:19:38.253Z",
   });
 
-  expect(view.container.textContent).toContain("08:19:06 – 08:19:38");
-  expect(view.container.textContent).not.toContain("08:19 – 08:19");
+  expect(view.container.textContent.split("08:19")).toHaveLength(2);
+  expect(view.container.textContent).not.toContain("08:19:");
+});
+
+test("the work is named once, then when it was and whether it is logged", () => {
+  const { view } = renderRow();
+
+  expect(view.container.textContent.split("Lease review")).toHaveLength(2);
+  expect(view.container.textContent).toContain("09:00 – 09:07 · ");
 });
 
 test("a suggestion across minutes keeps the short range", () => {
