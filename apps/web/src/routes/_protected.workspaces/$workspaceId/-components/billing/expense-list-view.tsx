@@ -12,7 +12,8 @@ import { ExpenseForm } from "@/components/billing/expense-form";
 import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
-import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useSharedFlight } from "@/hooks/use-single-flight";
+import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import {
   useCreateExpense,
   useDeleteExpense,
@@ -51,13 +52,16 @@ export const ExpenseListView = ({
 
   const matterNameMap = useMatterNameMap(workspaceId);
 
-  const createExpense = useCreateExpense();
+  const saveKey = (id: string) => [
+    ...expensesQueryRoot(workspaceId),
+    "saveExpense",
+    id,
+  ];
+  const createExpense = useCreateExpense(saveKey("new"));
   const owner = useAsyncOwner(
     JSON.stringify([workspaceId, formOpen, editingId]),
   );
-  // Validation can finish after the dialog has been replaced. Only its
-  // current visit may start a write or dismiss the editor.
-  const save = useSingleFlight(owner);
+  const save = useSharedFlight(saveKey(editingId ?? "new"));
   const updateExpense = useUpdateExpense();
   const deleteExpense = useDeleteExpense();
 
@@ -79,7 +83,12 @@ export const ExpenseListView = ({
     ? expenses.find((e) => e.id === editingId)
     : null;
 
+  // Validation can finish after the dialog has been replaced. Only its
+  // current visit may start a write or dismiss the editor.
   const handleCreate = async (values: ExpenseFormValues) => {
+    if (!owner.isCurrent()) {
+      return;
+    }
     await save.run(async () => {
       const result = await Result.tryPromise(
         async () =>
@@ -99,7 +108,7 @@ export const ExpenseListView = ({
     matterId: selectedId,
     ...values
   }: ExpenseFormValues) => {
-    if (!editingId) {
+    if (!editingId || !owner.isCurrent()) {
       return;
     }
     const id = editingId;
@@ -177,6 +186,7 @@ export const ExpenseListView = ({
             </DialogTitle>
             <ExpenseForm
               defaultValues={{ dateIncurred: dateFrom }}
+              busy={save.pending}
               onCancel={() => setFormOpen(false)}
               onSubmit={handleCreate}
               workspaceId={workspaceId}
@@ -216,6 +226,7 @@ export const ExpenseListView = ({
                   billable: editingExpense.billable,
                   markup: editingExpense.markup,
                 }}
+                busy={save.pending}
                 onCancel={() => setEditingId(null)}
                 onSubmit={handleEdit}
                 workspaceId={workspaceId}

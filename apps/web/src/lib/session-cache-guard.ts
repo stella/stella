@@ -8,6 +8,7 @@ import {
   isAuthBootstrapQuery,
   observeAuthQueryOwner,
 } from "@/lib/account/auth-query-owner";
+import { releaseClientKeyedState } from "@/lib/account/query-client-state";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import { memberKnowledgeKeys } from "@/lib/knowledge/knowledge-cache";
@@ -100,6 +101,15 @@ const removedBy =
     return !isSessionQuery(query);
   };
 
+/** Everything the client holds for the visitor it leaves. */
+const leaveVisitor = async (
+  queryClient: QueryClient,
+  policy: TransitionPolicy,
+) => {
+  releaseClientKeyedState(queryClient);
+  await cleanup(queryClient, removedBy(queryClient, policy));
+};
+
 const removeUnownedAuthQueries = (queryClient: QueryClient) => {
   queryClient.removeQueries({
     predicate: (query) =>
@@ -140,7 +150,7 @@ const observeAuthTransition = async (
       current.phase === "awaiting-frame" && current.policy === "identity"
         ? "identity"
         : transitionPolicy(current, visitor);
-    const pending = cleanup(queryClient, removedBy(queryClient, policy));
+    const pending = leaveVisitor(queryClient, policy);
     const lastMember = memberIdentity(visitor) ?? current.lastMember;
     // Sign-in and onboarding pages render no frame, so nothing read for the
     // previous visitor can be rebuilt after this pass. A second pass when the
@@ -193,7 +203,7 @@ export const resetAuthTransition = async (
       : transitionPolicy(current, visitor);
   // Observers may have rebuilt queries after the early session cleanup.
   // This pass is deliberately not deduplicated against that earlier pass.
-  const pending = cleanup(queryClient, removedBy(queryClient, policy));
+  const pending = leaveVisitor(queryClient, policy);
   transitions.set(queryClient, {
     visitor,
     lastMember: memberIdentity(visitor) ?? current.lastMember,
