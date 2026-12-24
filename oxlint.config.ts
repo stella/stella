@@ -543,16 +543,15 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-ambient-nondeterminism.fixture.ts", [
     "no-ambient-nondeterminism/no-ambient-nondeterminism",
   ]),
-  ...[
-    "calendar-day.fixture.ts",
-    "calendar-day.fixture.legacy.ts",
-    "calendar-day.fixture.stale.ts",
-  ].map((file) => fixtureRuleOverride(file, ["calendar-day/no-utc-user-day"])),
+  fixtureRuleOverride("calendar-day.fixture.ts", [
+    "calendar-day/no-utc-user-day",
+    "calendar-day/no-viewer-day-comparison",
+  ]),
+  ...["calendar-day.fixture.legacy.ts", "calendar-day.fixture.stale.ts"].map(
+    (file) => fixtureRuleOverride(file, ["calendar-day/no-utc-user-day"]),
+  ),
   fixtureRuleOverride("calendar-day.fixture.scheduler.ts", [
     "calendar-day/no-wall-clock-scheduler-decision",
-  ]),
-  fixtureRuleOverride("calendar-day.fixture.viewer.ts", [
-    "calendar-day/no-viewer-day-comparison",
   ]),
   ...[
     "refusal-code.fixture.ts",
