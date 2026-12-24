@@ -3567,7 +3567,7 @@
   {
     "access": "read",
     "command": ["capability", "sharepoint", "links-get"],
-    "description": "Read the SharePoint link of a document imported with sharepoint.imports.create: the file it came from, its mode (snapshot or synced), who keeps a synced file up to date, and what the last check found (in_sync, remote_ahead, remote_unavailable, access_lost, pull_failed with its failureCode). Returns link: null for a document without a link.",
+    "description": "Read the SharePoint link of a document imported with sharepoint.imports.create: the file it came from, its mode (snapshot or synced), who keeps a synced file up to date, and what the last check found (in_sync, remote_ahead, remote_unavailable, access_lost, pull_failed with its failureCode). lastCheck missed means the last check could not read the file, so an in_sync document may be out of date. Returns link: null for a document without a link.",
     "name": "capability:sharepoint.links.get",
     "title": "sharepoint.links.get"
   },
@@ -3581,7 +3581,7 @@
   {
     "access": "write",
     "command": ["capability", "sharepoint", "links-sync"],
-    "description": "Bring a document imported from SharePoint up to date now, reading the file with the caller's own Microsoft account: a new document version when the file's content changed (result pulled), nothing when it did not (in_sync). While the document is open for editing nothing is written (deferred); superseded means another update landed first. Works for snapshot and synced documents.",
+    "description": "Bring a document imported from SharePoint up to date now, reading the file with the caller's own Microsoft account: a new document version when the file's content changed (result pulled), nothing when it did not (in_sync). While the document is open for editing nothing is written (deferred); superseded means another update landed first. Works for snapshot and synced documents. For the member who keeps a synced document up to date, what the check finds is recorded on the link, also when it is refused.",
     "name": "capability:sharepoint.links.sync",
     "title": "sharepoint.links.sync"
   },
