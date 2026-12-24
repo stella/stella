@@ -1,0 +1,542 @@
+import { panic } from "better-result";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  setDefaultTimeout,
+  spyOn,
+  test,
+} from "bun:test";
+import { and, count, eq, sql } from "drizzle-orm";
+import * as v from "valibot";
+
+import { harnessEventsToChunks, harnessSessionId } from "@stll/agent-engine";
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { AI_FAILURE_CODES } from "@stll/api-contract";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatLocalRunTarget,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
+import {
+  DESKTOP_RUNNER_FEATURE_ID,
+  DESKTOP_RUNNER_LIMITS,
+  DESKTOP_RUNNER_PROTOCOL,
+  DESKTOP_RUNNER_TIMING,
+  parseDesktopRunnerFrame,
+} from "@stll/api-contract/desktop-runner";
+import { waitForExternalState } from "@stll/property-testing/external-state";
+import { createTestState } from "@stll/test-state";
+
+import { user } from "@/api/db/auth-schema";
+import { rootDb } from "@/api/db/root";
+import {
+  chatMessages,
+  chatThreads,
+  chatTurns,
+  desktopRunnerCommands,
+  desktopRunnerRuns,
+  desktopRunners,
+  featureEnrolments,
+  organizationSettings,
+} from "@/api/db/schema";
+import { env } from "@/api/env";
+import type {
+  agUiSendMessageBodySchema,
+  queuedChatSendSchema,
+} from "@/api/handlers/chat/chat-schema";
+import { startChatQueueSender } from "@/api/handlers/chat/queue/chat-queue-sender";
+import { chatRoute } from "@/api/handlers/chat/routes";
+import { createHttpApp } from "@/api/http/app";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
+import {
+  persistRunMessage,
+  recordRunAccepted,
+} from "@/api/lib/desktop-runner/store";
+import { logger } from "@/api/lib/observability/logger";
+import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import { createHumanSession } from "@/api/tests/helpers/human-session";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { serveForTest } from "@/api/tests/helpers/test-server";
+
+/**
+ * A member whose organization holds no AI key, on a deployment that offers
+ * none of its own, asks a harness on their own computer: over the chat routes
+ * a client calls, with the server's own runner control and queue sender. The
+ * computer is a stand-in that reads its `run.start` and answers in the runner
+ * protocol's frames.
+ */
+
+// timeout: an email-code sign-in and several turns run against the migrated server.
+setDefaultTimeout(120_000);
+
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+const testState = createTestState({ file: import.meta.path, config: env });
+// The routes without the pipeline's per-request statement ceiling: a turn's
+// response stays open for as long as the turn runs and reads its run's events
+// as they come, so its statement count is not one request's fixed plan.
+const server = serveForTest(
+  createHttpApp({ routes: chatRoute, middleware: [errorBoundary] }),
+);
+
+const HARNESS_VERSION = "0.50.0";
+const CODEX: ChatLocalRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+};
+
+const NO_AI_KEYS = {
+  REQUIRE_PERSONAL_AI_KEY: true,
+  USE_MOCK_AI: false,
+  AI_PROVIDER: undefined,
+  ANTHROPIC_API_KEY: undefined,
+  BEDROCK_API_KEY: undefined,
+  GOOGLE_GENERATIVE_AI_API_KEY: undefined,
+  HUGGINGFACE_API_KEY: undefined,
+  MISTRAL_API_KEY: undefined,
+  OPENAI_API_KEY: undefined,
+  OPENROUTER_API_KEY: undefined,
+  OPENROUTER_FAST_TIER_API_KEY: undefined,
+} as const;
+
+const cleanUps: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  mock.restore();
+  for (const cleanUp of cleanUps.splice(0).toReversed()) {
+    // db-await-in-loop: undone one by one, newest first
+    await cleanUp();
+  }
+});
+afterAll(async () => {
+  await server.stop();
+});
+
+type Member = {
+  cookie: string;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
+/** A signed-in member who turned the feature on, with no AI key anywhere. */
+const signInMember = async (): Promise<Member> => {
+  testState.patchConfig(NO_AI_KEYS);
+  const session = await createHumanSession({
+    email: `marta.vesela-${Bun.randomUUIDv7()}@example.test`,
+    orgName: "Computer turn fixture",
+    orgSlugPrefix: "computer-turn",
+  });
+  const signedIn = {
+    cookie: session.cookieHeader,
+    organizationId: toSafeId<"organization">(session.organizationId),
+    userId: session.userId,
+  };
+  const { organizationId, userId } = signedIn;
+  cleanUps.push(async () => {
+    await rootDb
+      .delete(chatThreads)
+      .where(eq(chatThreads.organizationId, organizationId));
+    await deleteOrganizationsForTest(rootDb, [organizationId]);
+    await rootDb.delete(user).where(eq(user.id, userId));
+  });
+  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
+    [DESKTOP_RUNNER_FEATURE_ID]: [{ type: "organization", organizationId }],
+  });
+  await rootDb.insert(featureEnrolments).values({
+    featureId: DESKTOP_RUNNER_FEATURE_ID,
+    organizationId,
+    userId,
+  });
+  return signedIn;
+};
+
+/** The member's computer, connected with Codex ready. */
+const connectComputer = async ({ organizationId, userId }: Member) => {
+  const desktopId = Bun.randomUUIDv7();
+  const binding = {
+    userId,
+    organizationId,
+    desktopId,
+    deviceJkt: `jkt-${desktopId}`,
+    keyId: `key-${desktopId}`,
+  };
+  await rootDb.insert(desktopRunners).values({
+    ...binding,
+    connection: "connected",
+    sessionId: Bun.randomUUIDv7(),
+    instanceId: "computer-turn-fixture",
+    protocol: DESKTOP_RUNNER_PROTOCOL.current,
+    appVersion: "1.4.0",
+    sidecarVersion: "1.4.0",
+    harnesses: [
+      {
+        id: "codex",
+        state: "ready",
+        version: HARNESS_VERSION,
+        capabilities: ["approvals"],
+        approvalModes: ["ask"],
+        models: [{ id: CODEX.model, label: "GPT-5 Codex", isDefault: true }],
+      },
+    ],
+    connectedAt: sql`now()`,
+    lastSeenAt: sql`now()`,
+  });
+  const answered = new Set<string>();
+
+  /** The next run the server queued for this computer, as its row holds it. */
+  const nextRunStart = async () => {
+    const queuedRun = await waitForExternalState({
+      description: "a run was queued for the computer",
+      timeoutMs: 30_000,
+      read: async () => {
+        const queued = await rootDb
+          .select({
+            runId: desktopRunnerCommands.runId,
+            payload: desktopRunnerCommands.payload,
+            queuedAt: desktopRunnerCommands.createdAt,
+          })
+          .from(desktopRunnerCommands)
+          .innerJoin(
+            desktopRunnerRuns,
+            eq(desktopRunnerRuns.runId, desktopRunnerCommands.runId),
+          )
+          .where(
+            and(
+              eq(desktopRunnerRuns.desktopId, desktopId),
+              eq(desktopRunnerCommands.kind, "run.start"),
+            ),
+          );
+        return queued.find((command) => !answered.has(command.runId));
+      },
+    });
+    answered.add(queuedRun.runId);
+    return queuedRun;
+  };
+
+  /** Take the next run and answer it with `text`; resolves to what was asked. */
+  const answerNextRun = async (text: string) => {
+    const { runId, payload, queuedAt } = await nextRunStart();
+    // Answered at the server's own time: the moment it queued the run.
+    const at = { leaseMs: DESKTOP_RUNNER_TIMING.leaseMs, now: queuedAt };
+    await recordRunAccepted(rootDb, { binding, runId, ...at });
+    const chunks = harnessEventsToChunks(
+      (async function* () {
+        await Promise.resolve();
+        yield {
+          type: "session.started" as const,
+          sessionId: harnessSessionId(`session-${runId}`),
+          continuation: { type: "fresh" as const },
+        };
+        yield { type: "text.completed" as const, messageId: "answer", text };
+        yield { type: "turn.completed" as const, usage: null, boundary: null };
+      })(),
+      {
+        harness: "codex",
+        model: CODEX.model,
+        runId,
+        threadId: `session-${runId}`,
+        workspaceDir: "/workspace",
+        generateId: () => Bun.randomUUIDv7(),
+        now: () => queuedAt.getTime(),
+      },
+    );
+    let seq = 0;
+    const report = async (message: Record<string, unknown>) => {
+      seq += 1;
+      const frame = parseDesktopRunnerFrame(
+        JSON.stringify({ ...message, runId, seq }),
+      );
+      if (
+        frame.type !== "message" ||
+        (frame.message.type !== "run.event" &&
+          frame.message.type !== "run.finished")
+      ) {
+        return panic(`The computer sent a frame of type ${frame.type}`);
+      }
+      await persistRunMessage(rootDb, {
+        binding,
+        message: frame.message,
+        limits: DESKTOP_RUNNER_LIMITS,
+        ...at,
+      });
+      return undefined;
+    };
+    for await (const chunk of chunks) {
+      await report({ type: "run.event", chunk });
+    }
+    await report({
+      type: "run.finished",
+      outcome: "completed",
+      harnessSessionId: null,
+    });
+    getDesktopRunnerControl().runBell.ring(runId);
+    return payload;
+  };
+  return { answerNextRun };
+};
+
+type Send = {
+  threadId: SafeId<"chatThread">;
+  text: string;
+  runTarget: ChatRunTarget;
+};
+
+const userMessage = (text: string) => ({
+  id: Bun.randomUUIDv7(),
+  role: "user" as const,
+  parts: [{ type: "text" as const, content: text }],
+});
+
+const post = async (member: Member, path: string, body: unknown) =>
+  await server.fetch(
+    new Request(`http://localhost/chat${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: member.cookie },
+      body: JSON.stringify(body),
+    }),
+  );
+
+/** One send, as the composer posts it. */
+const send = async (member: Member, { threadId, text, runTarget }: Send) => {
+  const message = userMessage(text);
+  const runId = Bun.randomUUIDv7();
+  return await post(member, "", {
+    threadId,
+    runId,
+    state: {},
+    messages: [message],
+    tools: [],
+    context: [],
+    forwardedProps: {
+      threadId,
+      runId,
+      message,
+      contextMatterIds: [],
+      runTarget,
+      sendMode: CHAT_SEND_MODE.rawOverride,
+    },
+  } satisfies v.InferInput<typeof agUiSendMessageBodySchema>);
+};
+
+const threadPageSchema = v.looseObject({
+  messages: v.array(
+    v.looseObject({
+      role: v.string(),
+      parts: v.array(v.looseObject({ type: v.string() })),
+      metadata: v.optional(
+        v.looseObject({
+          turnOutcome: v.optional(
+            v.looseObject({ type: v.string(), error: v.optional(v.string()) }),
+          ),
+        }),
+      ),
+    }),
+  ),
+});
+
+/** A send its turn answers: read to the end, and any refusal named at once. */
+const sendAnswered = async (member: Member, message: Send) => {
+  const response = await send(member, message);
+  const stream = await response.text();
+  expect(response.status, stream).toBe(200);
+};
+
+/** What a reload of the thread shows. */
+const reload = async (member: Member, threadId: SafeId<"chatThread">) => {
+  const response = await server.fetch(
+    new Request(`http://localhost/chat/threads/${threadId}/messages`, {
+      headers: { cookie: member.cookie },
+    }),
+  );
+  expect(response.status, await response.clone().text()).toBe(200);
+  return v.parse(threadPageSchema, await response.json()).messages;
+};
+
+/** Who said what, in order. */
+const transcript = (messages: Awaited<ReturnType<typeof reload>>) =>
+  messages.map(({ role, parts }) => ({
+    role,
+    text: parts
+      .flatMap((part) =>
+        part.type === "text" && typeof part["content"] === "string"
+          ? [part["content"]]
+          : [],
+      )
+      .join(""),
+  }));
+
+/** The rows a send leaves behind. */
+const storedRows = async ({ organizationId }: Member) => {
+  const [threads, messages, turns] = await Promise.all([
+    rootDb
+      .select({ id: chatThreads.id, runsOn: chatThreads.chatLocalRunTarget })
+      .from(chatThreads)
+      .where(eq(chatThreads.organizationId, organizationId)),
+    rootDb
+      .select({ total: count() })
+      .from(chatMessages)
+      .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
+      .where(eq(chatThreads.organizationId, organizationId)),
+    rootDb
+      .select({ status: chatTurns.status })
+      .from(chatTurns)
+      .where(eq(chatTurns.organizationId, organizationId)),
+  ]);
+  return { threads, messages: messages.at(0)?.total, turns };
+};
+
+const refusalSchema = v.looseObject({ code: v.string() });
+const refusalOf = async (response: Response) => ({
+  status: response.status,
+  code: v.parse(refusalSchema, await response.json()).code,
+});
+/** What a turn on stella's models answers an organization without a key. */
+const NO_MODEL_REFUSAL = {
+  status: 403,
+  code: AI_FAILURE_CODES.role_not_configured,
+};
+
+describe.skipIf(!runPostgresTests)(
+  "a turn on the member's computer without an AI key (postgres)",
+  () => {
+    test("is answered and stored, while the same thread's cloud turn is refused and its queued message reaches the computer", async () => {
+      const member = await signInMember();
+      const computer = await connectComputer(member);
+      const info = spyOn(logger, "info");
+      const threadId = createSafeId<"chatThread">();
+
+      const [asked] = await Promise.all([
+        computer.answerNextRun("The lease ends on 30 April 2027."),
+        sendAnswered(member, {
+          threadId,
+          text: "When does the lease end?",
+          runTarget: CODEX,
+        }),
+      ]);
+      expect(JSON.stringify(asked)).toContain("When does the lease end?");
+      const answered = [
+        { role: "user", text: "When does the lease end?" },
+        { role: "assistant", text: "The lease ends on 30 April 2027." },
+      ];
+      expect(transcript(await reload(member, threadId))).toEqual(answered);
+      // The title is stella's models' work: left out, and said why.
+      await waitForExternalState({
+        description: "the title was skipped with its reason",
+        timeoutMs: 30_000,
+        read: async () =>
+          await Promise.resolve(
+            info.mock.calls.find(
+              ([event, fields]) =>
+                event === "chat.side_work.skipped" &&
+                fields?.["chat.side_work"] === "thread-title" &&
+                fields["threadId"] === threadId &&
+                fields["error.code"] === NO_MODEL_REFUSAL.code,
+            ),
+          ),
+      });
+
+      const beforeCloud = await storedRows(member);
+      expect(beforeCloud).toMatchObject({
+        threads: [{ id: threadId, runsOn: CODEX }],
+        messages: 2,
+        turns: [{ status: "completed" }],
+      });
+      expect(
+        await refusalOf(
+          await send(member, {
+            threadId,
+            text: "And who pays the deposit?",
+            runTarget: CHAT_CLOUD_RUN_TARGET,
+          }),
+        ),
+      ).toEqual(NO_MODEL_REFUSAL);
+      // A new chat bound for the cloud leaves no thread behind either.
+      expect(
+        await refusalOf(
+          await send(member, {
+            threadId: createSafeId<"chatThread">(),
+            text: "And who pays the deposit?",
+            runTarget: CHAT_CLOUD_RUN_TARGET,
+          }),
+        ),
+      ).toEqual(NO_MODEL_REFUSAL);
+      expect(await storedRows(member)).toEqual(beforeCloud);
+
+      const stopSender = startChatQueueSender();
+      try {
+        const queued = await post(member, `/threads/${threadId}/queue`, {
+          send: {
+            message: userMessage("And who pays the deposit?"),
+            sendMode: CHAT_SEND_MODE.rawOverride,
+          },
+        } satisfies { send: v.InferInput<typeof queuedChatSendSchema> });
+        expect(queued.status, await queued.clone().text()).toBe(200);
+        await computer.answerNextRun("The tenant pays the deposit.");
+        await waitForExternalState({
+          description: "the queued message's turn ended",
+          timeoutMs: 30_000,
+          read: async () =>
+            (await storedRows(member)).turns.filter(
+              ({ status }) => status === "completed",
+            ).length === 2,
+        });
+      } finally {
+        stopSender();
+      }
+      expect(transcript(await reload(member, threadId))).toEqual([
+        ...answered,
+        { role: "user", text: "And who pays the deposit?" },
+        { role: "assistant", text: "The tenant pays the deposit." },
+      ]);
+    });
+
+    test("is answered while the organization's stored AI settings cannot be read", async () => {
+      const member = await signInMember();
+      const computer = await connectComputer(member);
+      await rootDb.insert(organizationSettings).values({
+        id: createSafeId<"organizationSettings">(),
+        organizationId: member.organizationId,
+        aiConfigEncrypted: Buffer.from("{not an encrypted config"),
+        aiConfigIv: Buffer.alloc(12, 7),
+      });
+      const threadId = createSafeId<"chatThread">();
+
+      await Promise.all([
+        sendAnswered(member, {
+          threadId,
+          text: "List the open deadlines",
+          runTarget: CODEX,
+        }),
+        computer.answerNextRun("The reply is due on 14 May."),
+      ]);
+      expect(transcript(await reload(member, threadId))).toEqual([
+        { role: "user", text: "List the open deadlines" },
+        { role: "assistant", text: "The reply is due on 14 May." },
+      ]);
+    });
+
+    test("says that no computer took it, not that a key is missing, when the computer is gone", async () => {
+      const member = await signInMember();
+      const threadId = createSafeId<"chatThread">();
+
+      await sendAnswered(member, {
+        threadId,
+        text: "When does the lease end?",
+        runTarget: CODEX,
+      });
+
+      const [question, answer] = await reload(member, threadId);
+      expect(question?.role).toBe("user");
+      expect(answer?.metadata?.turnOutcome).toMatchObject({
+        type: "failed",
+        error: "local_runner_no_computer",
+      });
+      expect((await storedRows(member)).turns).toEqual([{ status: "failed" }]);
+    });
+  },
+);

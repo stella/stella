@@ -1,0 +1,241 @@
+import { panic, Result } from "better-result";
+import { describe, expect, spyOn, test } from "bun:test";
+
+import { AI_FAILURE_CODES } from "@stll/api-contract";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
+import { createTestState } from "@stll/test-state";
+
+import { env } from "@/api/env";
+import {
+  CHAT_RUN_MODE,
+  type ChatRunMode,
+} from "@/api/handlers/chat/chat-schema";
+import { CONSULT_LOCAL_TARGET_CONFLICT } from "@/api/handlers/chat/multi-model-consult";
+import { markChatCompactionDue } from "@/api/handlers/chat/send-message-compaction";
+import {
+  type ChatSideModels,
+  decideChatTurnPlace,
+} from "@/api/handlers/chat/turn-place";
+import type { ChatMessage } from "@/api/handlers/chat/types";
+import {
+  ORG_AI_CONFIG_STATUS,
+  type OrgAIConfigStatus,
+} from "@/api/lib/ai-config-loader-core";
+import {
+  AI_CONFIG_UNREADABLE_ERROR_CODE,
+  AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
+  ownAIKeyRequiredError,
+} from "@/api/lib/ai-config-response";
+import { createSafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
+import { logger } from "@/api/lib/observability/logger";
+import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+
+const testState = createTestState({ file: import.meta.path, config: env });
+
+const organizationId = mintAuthProviderId<"organization">();
+const userId = mintAuthProviderId<"user">();
+const threadId = createSafeId<"chatThread">();
+
+const ON_COMPUTER: ChatRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+};
+const LOCAL_CONSULT: ChatConsultRequest = {
+  workers: [
+    { kind: "local", harness: "claude-code", modelId: "claude-sonnet-4-6" },
+    { kind: "local", harness: "codex", modelId: "gpt-5.4" },
+  ],
+};
+
+type DecideOptions = {
+  status: Exclude<OrgAIConfigStatus, typeof ORG_AI_CONFIG_STATUS.ok>;
+  runTarget: ChatRunTarget;
+  consult?: ChatConsultRequest;
+  runMode?: ChatRunMode;
+  /** Whether the member still belongs to the organization. */
+  member?: boolean;
+};
+
+/** The decision's outcome: the place, or the refusal a client is answered. */
+const decide = async ({
+  status,
+  runTarget,
+  consult,
+  runMode,
+  member = true,
+}: DecideOptions) => {
+  testState.setConfig("FEATURE_ORG_ACCESS_STATE", false);
+  const memberRows = member ? [{ id: "member" }] : [];
+  const { safeDb } = createScopedDbMock({
+    select: () => ({
+      from: () => ({ where: () => ({ limit: async () => memberRows }) }),
+    }),
+  });
+  const decided = await decideChatTurnPlace({
+    consult,
+    devModelId: undefined,
+    getOrgAISettings: createTestOrgAISettingsGetter({
+      orgAIConfigStatus: status,
+    }),
+    organizationId,
+    runMode,
+    runTarget,
+    safeDb,
+    thread: { chatModel: null, chatReasoningEffort: null },
+    userId,
+  });
+  if (Result.isError(decided)) {
+    const { error } = decided;
+    return "status" in error
+      ? { refused: { status: error.status, code: error.code } }
+      : panic("The decision failed on a database read");
+  }
+  const place = decided.value;
+  return place.type === "cloud"
+    ? { place: place.type }
+    : {
+        place: place.type,
+        sideModels:
+          place.sideModels.type === "unavailable"
+            ? place.sideModels.reason.code
+            : place.sideModels.type,
+      };
+};
+
+const OWN_KEY_REFUSAL = {
+  status: 403,
+  code: AI_FAILURE_CODES.own_key_required,
+} as const;
+const UNREADABLE_REFUSAL = {
+  status: 503,
+  code: AI_CONFIG_UNREADABLE_ERROR_CODE,
+} as const;
+const SEAT_REFUSAL = {
+  status: 403,
+  code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
+} as const;
+
+describe("where a turn is answered without a model of stella's", () => {
+  test.each([
+    { status: ORG_AI_CONFIG_STATUS.ownKeyRequired, refused: OWN_KEY_REFUSAL },
+    { status: ORG_AI_CONFIG_STATUS.unreadable, refused: UNREADABLE_REFUSAL },
+  ])("$status: a computer answers, the cloud refuses", async (row) => {
+    const { status, refused } = row;
+    expect(await decide({ status, runTarget: ON_COMPUTER })).toEqual({
+      place: "computer",
+      sideModels: refused.code,
+    });
+    expect(
+      await decide({
+        status,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        consult: LOCAL_CONSULT,
+      }),
+    ).toEqual({ place: "local_consult", sideModels: refused.code });
+    expect(await decide({ status, runTarget: CHAT_CLOUD_RUN_TARGET })).toEqual({
+      refused,
+    });
+  });
+
+  test("a member without a seat runs no turn on a computer either", async () => {
+    const { memberAssignmentRequired, unreadable } = ORG_AI_CONFIG_STATUS;
+    for (const runTarget of [ON_COMPUTER, CHAT_CLOUD_RUN_TARGET]) {
+      // db-await-in-loop: each target is decided by itself
+      expect(
+        await decide({ status: memberAssignmentRequired, runTarget }),
+      ).toEqual({
+        refused: SEAT_REFUSAL,
+      });
+    }
+    // Settings that cannot be read do not stand in for the seat.
+    expect(
+      await decide({
+        status: unreadable,
+        runTarget: ON_COMPUTER,
+        member: false,
+      }),
+    ).toEqual({ refused: SEAT_REFUSAL });
+  });
+
+  test("an agent turn is stella's, whoever its consult names", async () => {
+    expect(
+      await decide({
+        status: ORG_AI_CONFIG_STATUS.ownKeyRequired,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        consult: LOCAL_CONSULT,
+        runMode: CHAT_RUN_MODE.agent,
+      }),
+    ).toEqual({ refused: OWN_KEY_REFUSAL });
+  });
+
+  test("a consult on a computer's thread is refused before anything is stored", async () => {
+    const { safeDb } = createScopedDbMock({});
+    const decided = await decideChatTurnPlace({
+      consult: LOCAL_CONSULT,
+      devModelId: undefined,
+      getOrgAISettings: async () => panic("The settings do not matter here"),
+      organizationId,
+      runMode: undefined,
+      runTarget: ON_COMPUTER,
+      safeDb,
+      thread: { chatModel: null, chatReasoningEffort: null },
+      userId,
+    });
+    expect(Result.isError(decided) ? decided.error : null).toMatchObject({
+      status: 422,
+      code: CONSULT_LOCAL_TARGET_CONFLICT.code,
+    });
+  });
+});
+
+describe("the work beside a turn no model may do", () => {
+  const sideModels: ChatSideModels = {
+    type: "unavailable",
+    reason: ownAIKeyRequiredError(),
+  };
+  const message = (index: number): ChatMessage => ({
+    id: createSafeId<"chatMessage">(),
+    role: index % 2 === 0 ? "user" : "assistant",
+    parts: [{ type: "text", content: "Clause 7 caps the deposit." }],
+  });
+
+  test("leaves a thread over the trigger off the summarizer's queue, with the reason", async () => {
+    const info = spyOn(logger, "info").mockImplementation(() => undefined);
+    try {
+      await markChatCompactionDue({
+        messages: Array.from(
+          { length: LIMITS.chatSendHistoryWindowMax },
+          (_, index) => message(index),
+        ),
+        modelTier: MANAGED_MODEL_TIER.standard,
+        organizationId,
+        safeDb: async () => panic("Nothing is marked"),
+        sideModels,
+        threadId,
+      });
+      expect(info.mock.calls).toEqual([
+        [
+          "chat.side_work.skipped",
+          {
+            "chat.side_work": "compaction-mark",
+            "error.code": AI_FAILURE_CODES.own_key_required,
+            threadId,
+          },
+        ],
+      ]);
+    } finally {
+      info.mockRestore();
+    }
+  });
+});
