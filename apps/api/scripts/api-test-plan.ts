@@ -22,6 +22,7 @@ import {
   splitSoloTests,
   TEST_BATCH_KIND,
   type TestBatchKind,
+  type TestRssTable,
 } from "./test-batch-plan";
 
 // Every directory of this package that holds test files. `evals/` carries
@@ -182,6 +183,8 @@ type PlanApiTestBatchesOptions = {
   executionMode?: "batched" | "measure-rss";
   apiRoot: string;
   propertyOnly: boolean;
+  /** The committed table, unless a caller compares plans under another one. */
+  rssTable?: TestRssTable;
   testPaths: readonly string[];
 };
 
@@ -294,6 +297,7 @@ type PlanApiTestBatchesFromSourceIndexOptions = Omit<
 export const planApiTestBatchesFromSourceIndex = ({
   executionMode = "batched",
   propertyOnly,
+  rssTable = measuredTestRssTable(),
   sourceIndex,
   testPaths,
 }: PlanApiTestBatchesFromSourceIndexOptions): ComposedTestBatches[] => {
@@ -354,7 +358,7 @@ export const planApiTestBatchesFromSourceIndex = ({
   // every measured file needs its class, not only the files this run plans (a
   // shard, a subset or property-only mode would otherwise count measured db
   // files as ordinary and skew both estimates).
-  for (const file of Object.keys(measuredTestRssTable().files)) {
+  for (const file of Object.keys(rssTable.files)) {
     if (sourceIndex.tests[file]?.dbBacked === true) {
       dbTestPaths.add(file);
     }
@@ -430,6 +434,7 @@ export const planApiTestBatchesFromSourceIndex = ({
         ? group.testBatches.flat().map((file) => [file])
         : splitMemoryBoundedBatches({
             batches: splitSoloTests(group.testBatches, SOLO_TEST_PATHS),
+            rssTable,
             budgetMb: group.maxPeakRssMb,
             dbTestPaths,
           });
@@ -438,17 +443,19 @@ export const planApiTestBatchesFromSourceIndex = ({
 };
 
 /** Build a fresh source index and plan batches for production callers. */
-export const planApiTestBatches = async (
-  options: PlanApiTestBatchesOptions,
-): Promise<ComposedTestBatches[]> =>
+export const planApiTestBatches = async ({
+  rssTable = measuredTestRssTable(),
+  ...options
+}: PlanApiTestBatchesOptions): Promise<ComposedTestBatches[]> =>
   planApiTestBatchesFromSourceIndex({
     executionMode: options.executionMode ?? "batched",
     propertyOnly: options.propertyOnly,
+    rssTable,
     sourceIndex: await readApiTestSourceIndex(
       options.apiRoot,
       [
         ...options.testPaths,
-        ...Object.keys(measuredTestRssTable().files).filter((file) =>
+        ...Object.keys(rssTable.files).filter((file) =>
           existsSync(path.join(options.apiRoot, file)),
         ),
       ],
