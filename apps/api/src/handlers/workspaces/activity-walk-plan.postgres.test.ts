@@ -25,7 +25,11 @@ type Fixture = Awaited<ReturnType<typeof seedTimeEntryReportScaling>>;
 type Runner = { execute: (query: SQL) => PromiseLike<unknown> };
 
 const print = (label: string, value: unknown) =>
-  process.stdout.write(`walk-plan ${label} ${JSON.stringify(value)}\n`);
+  process.stdout.write(
+    `walk-plan ${label} ${JSON.stringify(value, (_key, field: unknown) =>
+      typeof field === "bigint" ? String(field) : field,
+    )}\n`,
+  );
 
 const read = async (runner: Runner, query: SQL) =>
   executedRows(await runner.execute(query)).map((row) =>
