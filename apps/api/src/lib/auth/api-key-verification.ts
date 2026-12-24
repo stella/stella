@@ -100,7 +100,7 @@ const classifyErrorClass = (error: unknown): ApiKeyVerificationErrorClass => {
   if (!(error instanceof Error)) {
     return "other";
   }
-  for (const name of [error.constructor?.name, error.name]) {
+  for (const name of [error.constructor.name, error.name]) {
     const matched = KNOWN_ERROR_CLASSES.find((known) => known === name);
     if (matched !== undefined) {
       return matched;
@@ -213,7 +213,7 @@ export const verifyApiKeyOutcome = async ({
   if (valid && verifiedKey !== null) {
     return { status: "valid", key: verifiedKey };
   }
-  switch (error?.code) {
+  switch (error?.code ?? "") {
     case "KEY_NOT_FOUND":
       return { status: "refused", reason: API_KEY_REFUSAL_REASON.invalid };
     case "KEY_DISABLED":

@@ -14,7 +14,10 @@ import { createHttpApp } from "@/api/http/app";
 import type { HttpServer } from "@/api/http/context";
 import { routes } from "@/api/http/route";
 import { resetCaptureWindows } from "@/api/lib/analytics/capture";
-import { setAnalyticsForTesting } from "@/api/lib/analytics/client";
+import {
+  resetAnalyticsForTesting,
+  setAnalyticsForTesting,
+} from "@/api/lib/analytics/client";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
 import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
 import { createDesktopCredentialAuthorizers } from "@/api/lib/business-registries/desktop/auth";
@@ -71,7 +74,8 @@ const createGuardedDb = (baseDb: TestDatabase) =>
           throw new Error(message);
         };
       }
-      return Reflect.get(target, property, receiver);
+      const value: unknown = Reflect.get(target, property, receiver);
+      return value;
     },
   });
 
@@ -81,13 +85,12 @@ const createUpgradeGateway = (
   createDesktopRunnerGateway({
     db: asTestRaw<DesktopRunnerGatewayOptions["db"]>({}),
     doorbell: {
-      start: async () => undefined,
-      stop: async () => undefined,
       ring: () => undefined,
+      listen: async () => async () => undefined,
     },
     instanceId: "desktop-auth-test",
     authorize,
-    mintRunToken: () => ({
+    mintRunToken: async () => ({
       token: "unused",
       expiresAt: new Date("2099-01-01T00:00:00.000Z"),
     }),
@@ -190,7 +193,7 @@ beforeAll(async () => {
 afterEach(() => {
   failDatabaseMessage = null;
   resetLogSinkForTesting();
-  setAnalyticsForTesting(null);
+  resetAnalyticsForTesting();
   resetCaptureWindows();
 });
 
@@ -394,7 +397,8 @@ test("a database failure during key verification answers 503 with a scrubbed cap
     capture: (event) => {
       captured.push(event);
     },
-    shutdown: async () => undefined,
+    identifyOrganizationGroup: () => undefined,
+    flush: async () => undefined,
   });
 
   const { app, mintKey } = createDesktopAuthHarness();

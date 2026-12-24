@@ -1,4 +1,5 @@
 import { defaultKeyHasher } from "@better-auth/api-key";
+import { panic } from "better-result";
 import { afterEach, expect, mock, test } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
 import fc from "fast-check";
@@ -6,7 +7,10 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import { captureError, resetCaptureWindows } from "@/api/lib/analytics/capture";
-import { setAnalyticsForTesting } from "@/api/lib/analytics/client";
+import {
+  resetAnalyticsForTesting,
+  setAnalyticsForTesting,
+} from "@/api/lib/analytics/client";
 import { API_KEY_REFUSAL_REASON } from "@/api/lib/auth/api-key-refusal-log";
 import { verifyApiKeyOutcome } from "@/api/lib/auth/api-key-verification";
 import {
@@ -16,7 +20,7 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 afterEach(() => {
-  setAnalyticsForTesting(null);
+  resetAnalyticsForTesting();
   resetCaptureWindows();
 });
 
@@ -338,7 +342,7 @@ test.each([
       now: () => NOW_MS,
     });
     expect(outcome.status).toBe(expectedStatus);
-    if (outcome.status === "refused") {
+    if (outcome.status === "refused" && expectedReason !== undefined) {
       expect(outcome.reason).toBe(expectedReason);
     }
     if (outcome.status === "undecided") {
@@ -490,6 +494,10 @@ test("arbitrary thrown errors or unexpected answers carrying key or hash never l
               db: createFakeDb(async () => []).db,
               now: () => NOW_MS,
             });
+          default: {
+            spec.step satisfies never;
+            return panic("Unhandled verification step");
+          }
         }
       };
       const outcome = await runStep();
@@ -513,7 +521,8 @@ test("arbitrary thrown errors or unexpected answers carrying key or hash never l
             capture: (event) => {
               captured.push(event);
             },
-            shutdown: async () => undefined,
+            identifyOrganizationGroup: () => undefined,
+            flush: async () => undefined,
           });
           resetCaptureWindows();
           captureError(
@@ -526,8 +535,7 @@ test("arbitrary thrown errors or unexpected answers carrying key or hash never l
             {
               scope: {
                 type: "handler",
-                method: "POST",
-                routeTemplate: "/desktop-registry/request",
+                handlerId: "desktop.registry.request",
               },
               fingerprintKey: "desktop.auth.key_verification_undecided",
             },
