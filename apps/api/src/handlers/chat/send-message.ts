@@ -87,10 +87,8 @@ import {
   persistClaimedReplayMessage,
   persistFailedChatTurn,
   persistInterruptedChatTurn,
-  persistMessage,
   persistStoppedChatTurn,
   persistTerminalAssistantTurn,
-  withoutSettlementRefusal,
 } from "@/api/handlers/chat/chat-message-persistence";
 import type {
   FlushChatSearchRepairs,
@@ -236,7 +234,6 @@ import {
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
 import {
-  adoptEmptyThread,
   loadThread,
   readThreadValidationState,
 } from "@/api/handlers/chat/send-message-thread";
@@ -1871,20 +1868,20 @@ const acceptIncomingTurn = async ({
 
     // Accepting the request may add these matters to its thread; a refusal
     // of one names it.
-    const nameRefusedMatters = async <E>(error: E) =>
-      await sharedScopeRefusalOf(error, {
-        addedMatterIds: [
-          ...incomingMessageWorkspaceIds,
-          ...effectiveContextMatterIds,
-        ],
-        safeDb,
-      });
     const namingRefusedMatters = async <T, E>(
       accepting: Promise<Result<T, E>>,
     ) => {
       const accepted = await accepting;
       return Result.isError(accepted)
-        ? Result.err(await nameRefusedMatters(accepted.error))
+        ? Result.err(
+            await sharedScopeRefusalOf(accepted.error, {
+              addedMatterIds: [
+                ...incomingMessageWorkspaceIds,
+                ...effectiveContextMatterIds,
+              ],
+              safeDb,
+            }),
+          )
         : accepted;
     };
 
@@ -1935,17 +1932,15 @@ const acceptIncomingTurn = async ({
         lifecycle.releaseSideEffects();
       }
     } else if (turnAcceptance === undefined) {
-      const persistenceResult = await persistMessage(persistenceProps);
-      if (Result.isError(persistenceResult)) {
-        return Result.err(
-          await nameRefusedMatters(
-            withoutSettlementRefusal(persistenceResult.error),
-          ),
-        );
+      const { persistencePlan } = latestMessagePlan;
+      if (persistencePlan.type !== "none") {
+        return panic("A user message to store starts a turn of its own");
       }
       turnExecution = yield* Result.await(
         namingRefusedMatters(
           claimStoredMessageTurn({
+            ...persistenceProps,
+            persistencePlan,
             claim: {
               acceptedTurnId: null,
               incomingMessageId: parsedMessage.message.id,
@@ -1955,8 +1950,6 @@ const acceptIncomingTurn = async ({
               userId,
               workspaceId,
             },
-            recordAuditEvent,
-            safeDb,
             threadSettings,
           }),
         ),
@@ -2422,29 +2415,6 @@ const prepareValidatedIncomingMessage = async ({
       }),
     };
 
-    // Adopting a thread stored before its first message is a durable side
-    // effect, so stop before applying it when any earlier validation or
-    // thread read observed a client disconnect. Created threads still need
-    // their rollback token cleaned up on this exit path.
-    if (isClientConnectionAborted()) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Client disconnected before AI work started",
-        }),
-      );
-    }
-    yield* Result.await(
-      adoptEmptyThread({
-        organizationId,
-        recordAuditEvent,
-        safeDb,
-        thread,
-        userId,
-        workspaceId,
-      }),
-    );
-
     // An existing thread takes the pins a send names once the send is
     // accepted; a send that names none keeps the stored ones, so re-sends
     // from cached transports don't silently widen access. Pins are always
@@ -2475,6 +2445,9 @@ const prepareValidatedIncomingMessage = async ({
       workspaceId: workspaceId ?? undefined,
     });
 
+    // Uploads are durable, so stop before them when any earlier validation or
+    // thread read observed a client disconnect. A created thread is taken
+    // back on this exit path too.
     if (isClientConnectionAborted()) {
       return Result.err(
         new HandlerError({
@@ -3428,6 +3401,7 @@ export const createSendMessage = (
           answeredInterrupts,
           thread,
           threadSettings: {
+            adoption: thread.type === "existing" ? thread.adoption : null,
             matters: sendMatters,
             runTarget: {
               requested: requestedBody.runTarget,

@@ -320,12 +320,13 @@ const sendMessageCommonProperties = {
    * readonly read API. Non-empty narrows tool authorization so
    * requested matterRefs must be a subset of this set. The set is
    * persisted on the chat thread so subsequent turns reuse it
-   * without re-sending.
+   * without re-sending. A matter named twice is one matter.
    */
   contextMatterIds: v.exactOptional(
     v.pipe(
       v.array(resourceIdSchema("workspace")),
       v.maxLength(CHAT_CONTEXT_MATTERS_MAX),
+      v.transform((matterIds) => [...new Set(matterIds)]),
     ),
   ),
   truncateAfterMessageId: v.exactOptional(resourceIdSchema("chatMessage")),

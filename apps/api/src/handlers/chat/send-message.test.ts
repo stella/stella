@@ -215,7 +215,11 @@ const threadId = toSafeId<"chatThread">("00000000-0000-0000-0000-000000000003");
 const LOCKED_THREAD = {
   id: threadId,
   userId,
+  title: "Chat",
+  activeSkill: null,
   contextMatterIds: [],
+  dataWorkspaceIds: [],
+  subjectDecisionId: null,
   chatLocalRunTarget: null,
   chatCloudApprovals: null,
 } satisfies Partial<
