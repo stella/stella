@@ -152,7 +152,7 @@ const historyAnswer = (
       pathname,
     )
   ) {
-    return Response.json({ items: [] });
+    return Response.json({ items: [], nextCursor: null });
   }
   return proposal !== undefined &&
     pathname === `${base}/proposals/${proposal.id}`

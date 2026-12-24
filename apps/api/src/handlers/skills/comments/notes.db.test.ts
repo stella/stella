@@ -106,6 +106,7 @@ const listNotes = async (
     asPerson<Parameters<typeof listSkillComments.handler>[0]>({
       ...reader,
       params: { skillId },
+      query: {},
     }),
   );
 
