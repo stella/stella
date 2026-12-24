@@ -151,6 +151,12 @@ export const reconcileCaseLawRawSweepsTask: SchedulerTask = async ({
   });
 };
 
+type RawRowsOptions = RawPassOptions & {
+  /** Monotonic: measures how long the page took. */
+  clock?: () => number;
+  reconcilePage?: typeof reconcileCaseLawRawLayoutPage;
+};
+
 /**
  * One page of the decisions table: rows in the older raw layout are moved
  * into their own prefix, and rows already there are checked. The walk wraps
@@ -158,9 +164,14 @@ export const reconcileCaseLawRawSweepsTask: SchedulerTask = async ({
  * yet been replaced are reached on a later pass.
  */
 export const createReconcileCaseLawRawRowsTask =
-  ({ scopedDb }: RawPassOptions = {}): SchedulerTask =>
+  ({
+    scopedDb,
+    clock = () => performance.now(),
+    reconcilePage = reconcileCaseLawRawLayoutPage,
+  }: RawRowsOptions = {}): SchedulerTask =>
   async ({ db, dueAt, job, logger, runId, scheduleContinuation, signal }) => {
     signal.throwIfAborted();
+    const startedAt = clock();
     const cursor = readStoredCursor(
       { job, logger },
       {
@@ -168,7 +179,7 @@ export const createReconcileCaseLawRawRowsTask =
         decode: rowIdCursor(brandPersistedCaseLawDecisionId),
       },
     );
-    const page = await reconcileCaseLawRawLayoutPage({
+    const page = await reconcilePage({
       scopedDb: scopedDb ?? getCaseLawIngestionDb(),
       cursor,
       limit: ROW_PAGE_LIMIT,
@@ -211,14 +222,19 @@ export const createReconcileCaseLawRawRowsTask =
       });
     }
     // A page that moved decisions is the backfill still running: the next
-    // page follows at once. A page that only checked waits for the schedule.
+    // page follows after a pause, counted from the end of this one. A page
+    // that only checked waits for the schedule.
     if (
       page.counts.migrated > 0 &&
       page.resumeAfter !== null &&
       !signal.aborted
     ) {
       scheduleContinuation(
-        new Date(dueAt.claimedAtDate().getTime() + CONTINUATION_DELAY_MS),
+        new Date(
+          dueAt.claimedAtDate().getTime() +
+            (clock() - startedAt) +
+            CONTINUATION_DELAY_MS,
+        ),
       );
     }
   };

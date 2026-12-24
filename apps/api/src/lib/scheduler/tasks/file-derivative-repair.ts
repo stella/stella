@@ -379,12 +379,15 @@ export const createRepairFileDerivativesTask =
     const page = await selectRepairPage(cursor, db);
 
     if (page.length === 0) {
-      await persistCursor({
-        db,
-        jobId: job.id,
-        leaseToken,
-        nextCursor: null,
-      });
+      // stored-cursor: asks only whether one is stored, readable or not
+      if ((job.payload?.["cursor"] ?? null) !== null) {
+        await persistCursor({
+          db,
+          jobId: job.id,
+          leaseToken,
+          nextCursor: null,
+        });
+      }
       return Result.ok(undefined);
     }
 
