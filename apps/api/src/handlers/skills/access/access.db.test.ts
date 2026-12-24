@@ -619,6 +619,15 @@ test("a member keeps the last grant that administers a skill, and an owner may t
       .set({ role: "admin" })
       .where(eq(member.id, ids.memberA2org));
   }
+  // Their own Admin on all skills administers this one as well.
+  const all = { ...person, skillId: null };
+  expect(handlerFailure(await set(owner, all, "admin"))).toBeNull();
+  expect(handlerFailure(await remove(owner, colleague))).toBeNull();
+  expect(handlerFailure(await remove(reviewer, mine))).toBeNull();
+  expect(await list(reviewer, { skillId })).toMatchObject({ canAdmin: true });
+  expect(handlerFailure(await remove(owner, all))).toBeNull();
+  expect(handlerFailure(await set(owner, mine, "admin"))).toBeNull();
+  expect(handlerFailure(await set(owner, colleague, "admin"))).toBeNull();
   expect(handlerFailure(await remove(reviewer, mine))).toBeNull();
   expect(await list(reviewer, { skillId })).toMatchObject({ canAdmin: false });
   expect(handlerFailure(await remove(owner, colleague))).toBeNull();

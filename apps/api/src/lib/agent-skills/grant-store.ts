@@ -376,7 +376,8 @@ const anotherAdminRemains = async (
         eq(grants.organizationId, organizationId),
         or(eq(grants.skillId, target.skillId), isNull(grants.skillId)),
         eq(grants.tier, "admin"),
-        sql`NOT (${sameTarget(organizationId, target)})`,
+        // Unknown for a grant on all skills, which is another grant.
+        sql`(${sameTarget(organizationId, target)}) IS NOT TRUE`,
         or(
           eq(grants.granteeType, "organization"),
           exists(
@@ -617,14 +618,17 @@ export const changeSkillAccess = async (
           .select({
             id: agentSkills.id,
             organizationId: agentSkills.organizationId,
-            scope: agentSkills.scope,
-            tier: callerSkillTier,
           })
           .from(agentSkills),
     });
-    const skill = locked.rows.at(0);
-    if (!skill || !mayWriteSkill({ memberRole, skill, write: "share" })) {
+    if (locked.rows.length === 0) {
       return Result.err(missing());
+    }
+    // Asked again in a statement of its own: the change this one waited for may
+    // have taken the caller's administration away.
+    const still = await requireSkillAdmin(tx, caller, skillId);
+    if (Result.isError(still)) {
+      return Result.err(still.error);
     }
   }
   const loaded = await loadHeldTier(tx, organizationId, target);
