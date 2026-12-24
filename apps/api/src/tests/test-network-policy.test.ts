@@ -1,0 +1,46 @@
+import { describe, expect, test } from "bun:test";
+
+import { testNetworkPolicy } from "@/api/tests/test-network-policy";
+
+const policy = testNetworkPolicy({
+  CORPUS_INDEX_Q09_ENDPOINT: "",
+  DATABASE_URL: "postgres://stella:stella@database.test:5432/stella",
+  HUGGINGFACE_BASE_URL: "https://models.test",
+  S3_ENDPOINT: "http://[fd00::9]:9000",
+  SMTP_HOST: "Mail.test",
+});
+
+describe("hosts an API test may connect to", () => {
+  test.each([
+    "localhost",
+    "LOCALHOST",
+    "127.0.0.1",
+    "127.8.8.8",
+    "0.0.0.0",
+    "::1",
+    "[::1]",
+    "[::]",
+    "::ffff:127.0.0.1",
+  ])("allows this machine as %s", (host) => {
+    expect(policy.allows(host)).toBe(true);
+  });
+
+  test.each(["database.test", "mail.test", "fd00::9", "[fd00::9]"])(
+    "allows the test service %s",
+    (host) => {
+      expect(policy.allows(host)).toBe(true);
+    },
+  );
+
+  test.each([
+    "models.test",
+    "api.example.com",
+    "localhost.example.com",
+    "10.0.0.8",
+    "169.254.169.254",
+    "::ffff:10.0.0.8",
+    "",
+  ])("refuses %p", (host) => {
+    expect(policy.allows(host)).toBe(false);
+  });
+});
