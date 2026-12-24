@@ -39,7 +39,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
-import { handoffCommittedDocumentProcessingRuns } from "@/api/lib/document-processing-handoff";
+import { handoffDocumentProcessingRunsAfterCommit } from "@/api/lib/document-processing-handoff";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -860,21 +860,13 @@ const copyToWorkspaceHandler = async function* ({
     context: handlerErrorContext("entityCopy.flushSearch"),
   });
 
-  // Acceleration only: each run already committed with its copied source.
-  detached(
-    async () =>
-      handoffCommittedDocumentProcessingRuns({
-        enqueue: dependencies.enqueueDocumentProcessingRun,
-        runIds: txResult.nativeExtractionRunIds,
-      }).catch(
-        createErrorCapture(
-          handlerErrorContext(
-            "copyToWorkspaceHandler.handoffCommittedDocumentProcessingRuns",
-          ),
-        ),
-      ),
-    "entities-copy.handoff-committed-document-processing-runs",
-  );
+  handoffDocumentProcessingRunsAfterCommit({
+    enqueue: dependencies.enqueueDocumentProcessingRun,
+    runIds: txResult.nativeExtractionRunIds,
+    context: handlerErrorContext(
+      "copyToWorkspaceHandler.handoffCommittedDocumentProcessingRuns",
+    ),
+  });
 
   for (const fileField of txResult.fileFields) {
     const file = {
@@ -897,6 +889,7 @@ const copyToWorkspaceHandler = async function* ({
 
   // Sync search indexes
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () =>
         dependencies

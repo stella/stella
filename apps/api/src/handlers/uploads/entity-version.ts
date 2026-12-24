@@ -159,6 +159,7 @@ const startVersionFollowUpWork = ({
 }: VersionFollowUpWork) => {
   const { entityId, fieldId, mimeType, organizationId, userId, workspaceId } =
     file;
+  // recovered-by: documentProcessing.dispatchNativeExtraction
   detached(
     async () =>
       processExtraction(entityId).catch((error: unknown) => {

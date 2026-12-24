@@ -19,18 +19,14 @@ import {
   snapshotOfCurrentVersion,
 } from "@/api/handlers/entities/copy-utils";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
-import { handoffCommittedDocumentProcessingRuns } from "@/api/lib/document-processing-handoff";
+import { handoffDocumentProcessingRunsAfterCommit } from "@/api/lib/document-processing-handoff";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   enqueueImageThumbnailOrMarkFailed,
@@ -365,16 +361,11 @@ const duplicateEntityHandler = async function* ({
     context: DUPLICATE_CAPTURE_CONTEXT.searchRepair,
   });
 
-  detached(
-    async () =>
-      handoffCommittedDocumentProcessingRuns({
-        enqueue: dependencies.enqueueDocumentProcessingRun,
-        runIds: txResult.nativeExtractionRunIds,
-      }).catch(
-        createErrorCapture(DUPLICATE_CAPTURE_CONTEXT.documentProcessing),
-      ),
-    "entities-duplicate.handoff-committed-document-processing-runs",
-  );
+  handoffDocumentProcessingRunsAfterCommit({
+    enqueue: dependencies.enqueueDocumentProcessingRun,
+    runIds: txResult.nativeExtractionRunIds,
+    context: DUPLICATE_CAPTURE_CONTEXT.documentProcessing,
+  });
 
   // The copies reference fresh file IDs, so each needs its own
   // PDF/thumbnail derivatives.

@@ -19,11 +19,7 @@ import {
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  captureError,
-  createErrorCapture,
-  detached,
-} from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -41,7 +37,7 @@ import {
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamps } from "@/api/lib/document-counter";
 import { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
-import { handoffCommittedDocumentProcessingRuns } from "@/api/lib/document-processing-handoff";
+import { handoffDocumentProcessingRunsAfterCommit } from "@/api/lib/document-processing-handoff";
 import {
   createSiblingNamePlan,
   type NamedEntityInsert,
@@ -1232,20 +1228,13 @@ export const createDuplicateWorkspace = (
         context: handlerErrorContext("matterDuplicate.flushEntitySearch"),
       });
 
-      detached(
-        async () =>
-          handoffCommittedDocumentProcessingRuns({
-            enqueue: dependencies.enqueueDocumentProcessingRun,
-            runIds: writtenCopy.nativeExtractionRunIds,
-          }).catch(
-            createErrorCapture(
-              handlerErrorContext(
-                "createDuplicateWorkspace.handoffCommittedDocumentProcessingRuns",
-              ),
-            ),
-          ),
-        "workspaces-duplicate.handoff-committed-document-processing-runs",
-      );
+      handoffDocumentProcessingRunsAfterCommit({
+        enqueue: dependencies.enqueueDocumentProcessingRun,
+        runIds: writtenCopy.nativeExtractionRunIds,
+        context: handlerErrorContext(
+          "createDuplicateWorkspace.handoffCommittedDocumentProcessingRuns",
+        ),
+      });
 
       return Result.ok({ workspaceId: writtenCopy.workspaceId });
     },

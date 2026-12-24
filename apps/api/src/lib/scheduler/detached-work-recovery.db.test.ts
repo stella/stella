@@ -7,10 +7,13 @@ import { panic, Result } from "better-result";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatThreadSearchDocuments,
+  documentProcessingRuns,
   entities,
   entityVersions,
   fields,
@@ -26,6 +29,7 @@ import { createSearchSummaryChatThread } from "@/api/handlers/search/ai";
 import { createWorkspaceContactHandler } from "@/api/handlers/workspaces/contacts/create";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { enqueueDocumentProcessingRun } from "@/api/lib/document-processing-enqueue";
 import {
   FILE_DERIVATIVE_KIND,
   FILE_DERIVATIVE_REQUEUE_OUTCOME,
@@ -39,6 +43,10 @@ import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import {
+  createDispatchNativeExtractionTask,
+  DISPATCH_NATIVE_EXTRACTION_TASK,
+} from "@/api/lib/scheduler/tasks/document-processing-native-extraction";
 import {
   createRepairFileDerivativesTask,
   REPAIR_FILE_DERIVATIVES_TASK,
@@ -359,4 +367,28 @@ test("the derivative repair queues a copied image's PDF and thumbnail", async ()
     { ...file, kind: FILE_DERIVATIVE_KIND.PDF },
     { ...file, kind: FILE_DERIVATIVE_KIND.THUMBNAIL },
   ]);
+});
+
+test("the extraction dispatch hands over a copied document's run", async () => {
+  const { fieldId } = await duplicateDocument(DOCX_MIME_TYPE);
+  const [requested] = await testDb
+    .select({ id: documentProcessingRuns.id })
+    .from(documentProcessingRuns)
+    .where(eq(documentProcessingRuns.fieldId, fieldId));
+  const handedOver: Parameters<typeof enqueueDocumentProcessingRun>[0][] = [];
+
+  await runTask(
+    DISPATCH_NATIVE_EXTRACTION_TASK,
+    createDispatchNativeExtractionTask(
+      async (runId) => {
+        handedOver.push(runId);
+        await Promise.resolve();
+      },
+      async () =>
+        await Promise.resolve({ attempted: 0, failed: 0, moreQueued: false }),
+    ),
+  );
+
+  expect(requested).toBeDefined();
+  expect(handedOver).toEqual([requested?.id ?? panic("No run was requested")]);
 });

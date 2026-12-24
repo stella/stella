@@ -181,6 +181,7 @@ export const createFolderFromSelectionHandler = async function* ({
     ),
   });
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () => syncSearchActivity(workspaceId),
       "folder-from-selection.sync-search-activity",
