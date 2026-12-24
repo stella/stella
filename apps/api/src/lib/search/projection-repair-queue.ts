@@ -292,17 +292,12 @@ export const enqueueEntitySearchRepairs = async (
     .onConflictDoUpdate(onRepeatedMark);
 };
 
-/** For a chat's title and for the text of its messages. */
-export const enqueueChatThreadSearchRepairs = async (
+const markChatThreads = (
   tx: Transaction,
-  threadIds: readonly SafeId<"chatThread">[],
-): Promise<void> => {
+  ids: readonly SafeId<"chatThread">[],
+) =>
   // audit: skip - a work mark; the edit in the same transaction is audited
-  const ids = uniqueIds(threadIds);
-  if (ids.length === 0) {
-    return;
-  }
-  await tx
+  tx
     .insert(searchProjectionRepairQueue)
     .select(
       tx
@@ -315,7 +310,27 @@ export const enqueueChatThreadSearchRepairs = async (
         .where(inArray(chatThreads.id, ids)),
     )
     .onConflictDoUpdate(onRepeatedMark);
+
+/** For a chat's title and for the text of its messages. */
+export const enqueueChatThreadSearchRepairs = async (
+  tx: Transaction,
+  threadIds: readonly SafeId<"chatThread">[],
+): Promise<void> => {
+  const ids = uniqueIds(threadIds);
+  if (ids.length > 0) {
+    await markChatThreads(tx, ids);
+  }
 };
+
+/**
+ * The same mark inside the statement that writes the chat, for the paths that
+ * run on every message: `tx.with(mark).update(chatThreads)`. It needs no
+ * reference in that statement: PostgreSQL always completes it.
+ */
+export const chatThreadSearchRepairMark = (
+  tx: Transaction,
+  threadId: SafeId<"chatThread">,
+) => tx.$with("marked_chat_thread").as(markChatThreads(tx, [threadId]));
 
 export const enqueueContactSearchRepairs = async (
   tx: Transaction,

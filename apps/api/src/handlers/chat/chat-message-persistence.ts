@@ -126,7 +126,7 @@ import { isThreadMemoryEnabled } from "@/api/lib/memory/memory-access";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { chatThreadSearchRepairMark } from "@/api/lib/search/projection-repair-queue";
 
 type InsertMessagesProps = {
   acceptedSendMode: ChatSendMode | null;
@@ -491,13 +491,13 @@ const insertMessages = async ({
       },
     ]);
     await tx
+      .with(chatThreadSearchRepairMark(tx, threadId))
       .update(chatThreads)
       .set({
         updatedAt: new Date(),
         ...(marksUsedAnonymization ? { usedAnonymization: true } : {}),
       })
       .where(eq(chatThreads.id, threadId));
-    await enqueueChatThreadSearchRepairs(tx, [threadId]);
 
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.CREATE,
@@ -1336,6 +1336,7 @@ const runPersistMessage = async ({
         .where(eq(chatMessages.id, updatedMessageId))
         .returning({ id: chatMessages.id });
       const storedThreads = await tx
+        .with(chatThreadSearchRepairMark(tx, threadId))
         .update(chatThreads)
         .set({
           updatedAt: new Date(),
@@ -1358,7 +1359,6 @@ const runPersistMessage = async ({
       if (storedMessages.length === 0 || storedThreads.length === 0) {
         return panic("A held chat thread lost the message its turn updates");
       }
-      await enqueueChatThreadSearchRepairs(tx, [threadId]);
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
