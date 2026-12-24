@@ -28,6 +28,7 @@ import {
 import "@stll/chat/html-to-markdown";
 
 import { openSendWaitOf } from "@/components/chat/chat-ui-tools";
+import { createChatCommandClient } from "@/features/chat/chat-fetch";
 import {
   type ChatSendDestination,
   chatSendDestination,
@@ -517,6 +518,9 @@ const createPage = (): Page => {
     return await server.serve(...request);
   });
   const runtime = createChatRuntime({
+    commands: createChatCommandClient({
+      digest: async (content) => await Promise.resolve(content),
+    }),
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(RUNS[0].turnId),
     activeTurnSteering: CHAT_TURN_STEERING.steerable,

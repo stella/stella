@@ -74,15 +74,22 @@ const installServer = (
   return posted;
 };
 
-const openPage = () => {
+const openPage = ({
+  initialMessages = [],
+  threadId = THREAD_ID,
+}: Partial<
+  Pick<Parameters<typeof createChatRuntime>[0], "initialMessages"> & {
+    threadId: typeof THREAD_ID;
+  }
+> = {}) => {
   const errors: Error[] = [];
   let reloads = 0;
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
     context: undefined,
-    initialMessages: [],
-    key: { scope: "global", threadId: THREAD_ID },
+    initialMessages,
+    key: { scope: "global", threadId },
     onError: (error) => {
       errors.push(error);
     },
@@ -175,18 +182,20 @@ describe("a send whose response was lost and whose repeat is refused", () => {
   const WORDS = "Summarise the lease";
 
   /** A page and the member's sends on it, each concluded before the next. */
-  const openSender = () => {
-    const page = openPage();
+  const openSender = (opened?: Parameters<typeof openPage>[0]) => {
+    const page = openPage(opened);
     const unsubscribe = page.runtime.subscribe(() => undefined);
-    const send = async (content: string, id = NEXT_MESSAGE_ID) => {
-      const { status } = await sendThreadChatMessageUntilAccepted(
+    const post = async (content: string, id = NEXT_MESSAGE_ID) => {
+      const acceptance = await sendThreadChatMessageUntilAccepted(
         page.runtime,
         { content, id },
       );
       await settle(page.runtime);
-      return status;
+      return acceptance;
     };
-    return { ...page, close: unsubscribe, send };
+    const send = async (...said: Parameters<typeof post>) =>
+      (await post(...said)).status;
+    return { ...page, close: unsubscribe, post, send };
   };
 
   const refusedEarly = (status: number) => () =>
@@ -227,6 +236,23 @@ describe("a send whose response was lost and whose repeat is refused", () => {
     }
   });
 
+  test("may have arrived, unlike one that was only refused", async () => {
+    installServer([lost, refusedEarly(409), refusedEarly(409)]);
+    const { close, post } = openSender();
+    try {
+      expect(await post(WORDS, MESSAGE_ID)).toMatchObject({
+        status: "failed",
+        undelivered: "unknown",
+      });
+      expect(await post("Summarise the annex")).toMatchObject({
+        status: "failed",
+        undelivered: "not_sent",
+      });
+    } finally {
+      close();
+    }
+  });
+
   test("shares its command with no other message", async () => {
     const refused = refusedEarly(429);
     const posted = installServer([lost, refused, refused, replayed]);
@@ -240,6 +266,48 @@ describe("a send whose response was lost and whose repeat is refused", () => {
       expect(again).toBe(first ?? "");
     } finally {
       close();
+    }
+  });
+
+  // The page builds a thread's runtime anew when it reads something newer.
+  test("goes out as the same command from a runtime built later", async () => {
+    const posted = installServer([lost, refusedEarly(503), replayed]);
+    const first = openSender();
+    expect(await first.send(WORDS, MESSAGE_ID)).toBe("failed");
+    first.close();
+    const later = openSender();
+    try {
+      expect(await later.send(WORDS)).toBe("accepted");
+      expect(new Set(posted.map(({ commandId }) => commandId)).size).toBe(1);
+    } finally {
+      later.close();
+    }
+  });
+
+  test("is another message in another thread, and from a runtime built on the first", async () => {
+    const posted = installServer([lost, refusedEarly(503), replayed, replayed]);
+    const first = openSender();
+    expect(await first.send(WORDS, MESSAGE_ID)).toBe("failed");
+    first.close();
+    const elsewhere = openSender({ threadId: toChatThreadId("thread-other") });
+    expect(await elsewhere.send(WORDS)).toBe("accepted");
+    elsewhere.close();
+    const later = openSender({
+      initialMessages: [
+        {
+          id: MESSAGE_ID,
+          parts: [{ content: WORDS, type: "text" }],
+          role: "user",
+        },
+      ],
+    });
+    try {
+      expect(await later.send(WORDS, LAST_MESSAGE_ID)).toBe("accepted");
+      const ids = posted.map(({ commandId }) => commandId);
+      expect(new Set(ids.slice(1)).size).toBe(3);
+      expect(ids[1]).toBe(ids[0] ?? "");
+    } finally {
+      later.close();
     }
   });
 

@@ -22,6 +22,7 @@ import {
   iterateBodyWithIdleDeadline,
   readBodyJsonWithIdleDeadline,
 } from "@stll/fetch/body-reader";
+import { sha256Hex } from "@stll/sha256/browser";
 
 import { ChatRequestError } from "@/features/chat/chat-request-error";
 import { detached } from "@/lib/detached";
@@ -373,19 +374,20 @@ export const postChatRequest = async (
 
 /** A member's command (a send, an answer) as the page posts it. */
 export type ChatCommand = {
-  /** What it says (`ChatCommandLedger`). */
+  /** What it says (`chat-command-content.ts`). */
   content: string;
-  /** The message it adds to the thread; null for one that adds none. */
-  newMessageId: SafeId<"chatMessage"> | null;
+  /** What the thread shows once the server has it (`ChatCommandTry`). */
+  showsAs: readonly string[];
 };
 
 type ChatCommandClientOptions = {
+  digest?: ((content: string) => Promise<string>) | undefined;
   /** Resolves after `ms`, or once `signal` is aborted. */
   wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
 };
 
 /**
- * The client a thread's page posts its member's commands with.
+ * The client a page posts its member's commands with.
  *
  * Each command goes out under an id of its own and is sent again under it
  * when its response is lost: at once after a connection error, or after
@@ -398,19 +400,26 @@ type ChatCommandClientOptions = {
  * (`@stll/api-contract/chat-command-ledger`).
  */
 export const createChatCommandClient = ({
+  digest = sha256Hex,
   wait,
 }: ChatCommandClientOptions = {}) => {
-  const ledger = createChatCommandLedger(createRandomUuid);
+  const ledger = createChatCommandLedger({ digest });
 
   const post = async (
-    { content, newMessageId }: ChatCommand,
+    { content, showsAs }: ChatCommand,
     input: RequestInfo | URL,
     init?: RequestInit,
   ): Promise<ChatPostAnswer> => {
-    const said = ledger.say(content);
-    if (newMessageId !== null) {
-      said.adds(newMessageId);
+    const signal = requestSignalOf(input, init);
+    const saying = await Result.tryPromise({
+      try: async () => await ledger.say({ content, newId: createRandomUuid() }),
+      catch: toError,
+    });
+    if (Result.isError(saying)) {
+      return { type: "failed", delivery: "not_sent", error: saying.error };
     }
+    const said = saying.value;
+    said.showsAs(showsAs);
     const headers = new Headers(init?.headers);
     headers.set(CHAT_COMMAND_ID_HEADER, said.id);
     const commandInit = { ...init, headers };
@@ -418,6 +427,7 @@ export const createChatCommandClient = ({
       await readChatAnswer(response, { commandId: said.id, init: commandInit });
     const answered = await hedgedAttempts({
       attempt: async () => {
+        signal?.throwIfAborted();
         said.attempted();
         return await fetchChatResponse(input, commandInit);
       },
@@ -452,9 +462,29 @@ export const createChatCommandClient = ({
       answer,
       end: said.conclude(answer.outcome),
       response,
-      signal: requestSignalOf(input, init),
+      signal,
     });
   };
 
   return { post, stored: ledger.stored };
+};
+
+export type ChatCommandClient = ReturnType<typeof createChatCommandClient>;
+
+let commandClient: ChatCommandClient | undefined;
+
+/**
+ * The page's one client, over all of its threads: a thread's runtime is built
+ * anew whenever the page reads something newer, and what the member said
+ * before is to stay known.
+ */
+export const getChatCommandClient = () =>
+  (commandClient ??= createChatCommandClient());
+
+/** Forgets what was said. A test drives a page step by step, so its commands
+ *  are known by what they say, without a digest computed off its thread. */
+export const resetChatCommandsForTests = (): void => {
+  commandClient = createChatCommandClient({
+    digest: async (content) => await Promise.resolve(content),
+  });
 };

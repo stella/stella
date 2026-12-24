@@ -63,7 +63,12 @@ import {
   sendChatMessage,
   streamConnectTimeout,
 } from "./chat-stream";
-import type { ChatEvent, StreamedAnswer, StreamFetch } from "./chat-stream";
+import type {
+  ChatEvent,
+  SaidMessage,
+  StreamedAnswer,
+  StreamFetch,
+} from "./chat-stream";
 
 const SESSION: StoredSession = {
   serverUrl: "https://stella.example.com",
@@ -105,9 +110,9 @@ const THREAD_ID = "00000000-0000-7000-8000-000000000002";
 const MESSAGE_ID = "00000000-0000-7000-8000-000000000001";
 const ANSWER_ID = "00000000-0000-7000-8000-000000000003";
 const TURN_ID = "00000000-0000-7000-8000-000000000004";
-const COMMAND_ID = "00000000-0000-4000-8000-000000000005";
 
-const newCommand = () => createChatCommandLedger(() => COMMAND_ID).say("Hello");
+const newCommands = () =>
+  createChatCommandLedger({ digest: async (content) => content });
 
 /** The shape of a recorded run: text, a tool, more text, then the end. */
 const RUN_EVENTS = [
@@ -1043,14 +1048,15 @@ describe("sending a message", () => {
     );
     const sent = await sendChatMessage({
       anonymized: false,
-      command: newCommand(),
+      commands: newCommands(),
       fetch,
       matterId: undefined,
-      messageId: MESSAGE_ID,
+      newMessageId: MESSAGE_ID,
       onEvent: (event) => {
         order.push("event");
         events.push(event);
       },
+      onMessageId: () => {},
       onTurn: (turnId) => {
         order.push(`turn ${turnId}`);
       },
@@ -1093,11 +1099,12 @@ describe("sending a message", () => {
     );
     const sent = await sendChatMessage({
       anonymized: false,
-      command: newCommand(),
+      commands: newCommands(),
       fetch,
       matterId: undefined,
-      messageId: MESSAGE_ID,
+      newMessageId: MESSAGE_ID,
       onEvent: () => {},
+      onMessageId: () => {},
       onTurn: () => {},
       runId: "run-1",
       signal: new AbortController().signal,
@@ -1116,11 +1123,12 @@ describe("sending a message", () => {
     const { fetch } = streamingFetch(() => new Response("{}", { status: 409 }));
     const sent = await sendChatMessage({
       anonymized: false,
-      command: newCommand(),
+      commands: newCommands(),
       fetch,
       matterId: undefined,
-      messageId: MESSAGE_ID,
+      newMessageId: MESSAGE_ID,
       onEvent: () => {},
+      onMessageId: () => {},
       onTurn: () => {},
       runId: "run-1",
       signal: new AbortController().signal,
@@ -1148,11 +1156,12 @@ describe("sending a message", () => {
     );
     const sent = await sendChatMessage({
       anonymized: false,
-      command: newCommand(),
+      commands: newCommands(),
       fetch,
       matterId: undefined,
-      messageId: MESSAGE_ID,
+      newMessageId: MESSAGE_ID,
       onEvent: () => {},
+      onMessageId: () => {},
       onTurn: () => {},
       runId: "run-1",
       signal: new AbortController().signal,
@@ -1160,7 +1169,7 @@ describe("sending a message", () => {
       text: "Hello",
       threadId: THREAD_ID,
     });
-    expect(Result.isError(sent) && queuesInstead(sent.error.error)).toBe(true);
+    expect(Result.isError(sent) && queuesInstead(sent.error)).toBe(true);
   });
 
   test("names the turn of a send refused after the server stored it, and none before", async () => {
@@ -1169,11 +1178,12 @@ describe("sending a message", () => {
       const { fetch } = streamingFetch(() => response);
       const sent = await sendChatMessage({
         anonymized: false,
-        command: newCommand(),
+        commands: newCommands(),
         fetch,
         matterId: undefined,
-        messageId: MESSAGE_ID,
+        newMessageId: MESSAGE_ID,
         onEvent: () => {},
+        onMessageId: () => {},
         onTurn: (turnId) => {
           named.push(turnId);
         },
@@ -1217,16 +1227,17 @@ describe("sending a message", () => {
     const deltas: string[] = [];
     const sent = await sendChatMessage({
       anonymized: false,
-      command: newCommand(),
+      commands: newCommands(),
       fetch,
       matterId: undefined,
-      messageId: MESSAGE_ID,
+      newMessageId: MESSAGE_ID,
       onEvent: (event) => {
         if (event.type === "TEXT_MESSAGE_CONTENT") {
           deltas.push(event.delta);
           controller.abort();
         }
       },
+      onMessageId: () => {},
       onTurn: () => {},
       runId: "run-1",
       signal: controller.signal,
@@ -1256,11 +1267,12 @@ describe("a send whose response is lost", () => {
   const send = async (fetch: StreamFetch, onTurn = (_turnId: string) => {}) =>
     await sendChatMessage({
       anonymized: false,
-      command: newCommand(),
+      commands: newCommands(),
       fetch,
       matterId: undefined,
-      messageId: MESSAGE_ID,
+      newMessageId: MESSAGE_ID,
       onEvent: () => {},
+      onMessageId: () => {},
       onTurn,
       runId: "run-1",
       signal: new AbortController().signal,
@@ -1276,8 +1288,8 @@ describe("a send whose response is lost", () => {
     const sent = await send(fetch);
     expect(sent.isOk()).toBe(true);
     expect(calls.map((call) => call.headers[CHAT_COMMAND_ID_HEADER])).toEqual([
-      COMMAND_ID,
-      COMMAND_ID,
+      MESSAGE_ID,
+      MESSAGE_ID,
     ]);
     expect(calls[1]?.body).toBe(calls[0]?.body ?? "");
   });
@@ -1354,13 +1366,15 @@ describe("what a command that failed is known to have come to", () => {
       const attempt = attempts[calls.length - 1];
       return attempt === undefined ? lost() : attempt(call);
     });
+    const commands = newCommands();
     let ids = 0;
-    const commands = createChatCommandLedger(() => {
+    const newId = () => {
       ids += 1;
       return `command-${String(ids)}`;
-    });
+    };
     const thread = {
       anonymized: false,
+      commands,
       fetch,
       matterId: undefined,
       onEvent: () => {},
@@ -1368,20 +1382,21 @@ describe("what a command that failed is known to have come to", () => {
       source: sourceFor(),
       threadId: THREAD_ID,
     };
-    const send = async () => {
+    const send = async (said: Partial<SaidMessage> = {}) => {
       const sent = await sendChatMessage({
         ...thread,
-        command: commands.say("Hello"),
-        messageId: MESSAGE_ID,
+        newMessageId: newId(),
+        onMessageId: () => {},
         onTurn: () => {},
         signal: new AbortController().signal,
         text: "Hello",
+        ...said,
       });
       return Result.isError(sent) ? sent.error.undelivered : null;
     };
     const commandIds = () =>
       calls.map(({ headers }) => headers[CHAT_COMMAND_ID_HEADER]);
-    return { commandIds, commands, send, thread };
+    return { commandIds, commands, newId, send, thread };
   };
 
   const lost = (): never => {
@@ -1459,18 +1474,17 @@ describe("what a command that failed is known to have come to", () => {
   });
 
   test("a send the member leaves before its answer keeps its id", async () => {
-    const { commands, thread } = openPhone([]);
+    const { commandIds, send, thread } = openPhone([refused(409)]);
     const leaving = new AbortController();
     const posted = Promise.withResolvers<undefined>();
-    const command = commands.say("Hello");
     const sent = sendChatMessage({
       ...thread,
-      command,
       fetch: async () => {
         posted.resolve(undefined);
         return await Promise.withResolvers<Response>().promise;
       },
-      messageId: MESSAGE_ID,
+      newMessageId: MESSAGE_ID,
+      onMessageId: () => {},
       onTurn: () => {},
       signal: leaving.signal,
       text: "Hello",
@@ -1478,7 +1492,93 @@ describe("what a command that failed is known to have come to", () => {
     await posted.promise;
     leaving.abort();
     expect((await sent).isOk()).toBe(true);
-    expect(commands.say("Hello").id).toBe(command.id);
+    expect(await send()).toBe("unknown");
+    expect(commandIds()).toEqual([MESSAGE_ID]);
+  });
+
+  test("a send left before it went out leaves nothing open", async () => {
+    const { commandIds, send, thread } = openPhone([refused(409)]);
+    const left = await sendChatMessage({
+      ...thread,
+      newMessageId: MESSAGE_ID,
+      onMessageId: () => {},
+      onTurn: () => {},
+      signal: AbortSignal.abort(),
+      text: "Hello",
+    });
+    expect(left.isOk()).toBe(true);
+    expect(await send()).toBe("not_sent");
+    expect(commandIds()).toEqual(["command-1"]);
+  });
+
+  test("a send whose command could not be prepared did not go out", async () => {
+    const { commandIds, thread } = openPhone([]);
+    const sent = await sendChatMessage({
+      ...thread,
+      commands: createChatCommandLedger({
+        digest: async () => await Promise.reject(new Error("No digest")),
+      }),
+      newMessageId: MESSAGE_ID,
+      onMessageId: () => {},
+      onTurn: () => {},
+      signal: new AbortController().signal,
+      text: "Hello",
+    });
+    expect(Result.isError(sent) && sent.error.undelivered).toBe("not_sent");
+    expect(commandIds()).toEqual([]);
+  });
+
+  const LEASE = {
+    name: "Lease.pdf",
+    mimeType: "application/pdf",
+    dataUrl: "data:application/pdf;base64,TGVhc2U=",
+  } as const;
+  /** Every part of a message, said differently than in the send before. */
+  const SAID_DIFFERENTLY = {
+    anonymized: { anonymized: true },
+    files: {
+      files: [{ ...LEASE, dataUrl: "data:application/pdf;base64,QW5uZXg=" }],
+    },
+    matterId: { matterId: "matter-2" },
+    text: { text: "Hello again" },
+    threadId: { threadId: "thread-2" },
+  } as const satisfies {
+    [TPart in keyof SaidMessage]-?: Required<Pick<SaidMessage, TPart>>;
+  };
+
+  test.each(Object.entries(SAID_DIFFERENTLY))(
+    "a send that may have arrived shares no id with one of another %s",
+    async (_part, change) => {
+      const { commandIds, send } = openPhone([
+        refused(504),
+        refused(504),
+        refused(504),
+      ]);
+      const said = { files: [LEASE] };
+      await send(said);
+      await send({ ...said, ...change });
+      await send(said);
+      const [first, other, again] = commandIds();
+      expect(other).not.toBe(first);
+      expect(again).toBe(first);
+    },
+  );
+
+  test("a message tried again adds the message its first try added", async () => {
+    const { send, thread } = openPhone([refused(504), refused(504)]);
+    await send();
+    const named: string[] = [];
+    await sendChatMessage({
+      ...thread,
+      newMessageId: MESSAGE_ID,
+      onMessageId: (messageId) => {
+        named.push(messageId);
+      },
+      onTurn: () => {},
+      signal: new AbortController().signal,
+      text: "Hello",
+    });
+    expect(named).toEqual(["command-1"]);
   });
 
   test("an answer the turn gave back names no turn and was not sent", async () => {
@@ -1494,7 +1594,7 @@ describe("what a command that failed is known to have come to", () => {
           },
           status: 429,
         });
-    const { commandIds, commands, thread } = openPhone([
+    const { commandIds, newId, thread } = openPhone([
       inTurn(),
       inTurn("approval_save"),
     ]);
@@ -1502,7 +1602,7 @@ describe("what a command that failed is known to have come to", () => {
       const named: string[] = [];
       const read = await continueChatTurn({
         ...thread,
-        command: commands.say("Approve"),
+        newCommandId: newId(),
         continuation: {
           messageId: MESSAGE_ID,
           parentRunId: null,

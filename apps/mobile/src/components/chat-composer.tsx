@@ -524,6 +524,9 @@ function useNoticeText({
     if (sendError.type === "shared-chat") {
       return { of: "send", text: refusalText(sendError) };
     }
+    if (sendError.type === "unconfirmed") {
+      return { of: "send", text: t("steerRefused.unconfirmed") };
+    }
     const steerRefusalText = {
       turn_not_running: t("steerRefused.turnNotRunning"),
       no_run: t("steerRefused.noRun"),

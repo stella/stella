@@ -22,6 +22,8 @@ import {
 import "@stll/chat/html-to-markdown";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { createChatCommandClient } from "@/features/chat/chat-fetch";
+import type { ChatCommandClient } from "@/features/chat/chat-fetch";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
   createChatRuntime,
@@ -466,6 +468,8 @@ const createServer = () => {
 type Server = ReturnType<typeof createServer>;
 
 type Page = {
+  /** The tab's own, over all runtimes it builds. */
+  readonly commands: ChatCommandClient;
   /** Stops viewing the thread; `null` while the member is elsewhere. */
   leave: (() => void) | null;
   reading: number;
@@ -499,11 +503,22 @@ const settle = async (activity: () => number) => {
   }
 };
 
-const createRuntime = (
-  initialMessages: PersistedChatMessage[],
-  noteActivity: () => void,
-) =>
+const openCommands = () =>
+  createChatCommandClient({
+    digest: async (content) => await Promise.resolve(content),
+  });
+
+const createRuntime = ({
+  commands,
+  initialMessages,
+  noteActivity,
+}: {
+  commands: ChatCommandClient;
+  initialMessages: PersistedChatMessage[];
+  noteActivity: () => void;
+}) =>
   createChatRuntime({
+    commands,
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
     context: undefined,
@@ -572,7 +587,12 @@ const openApp = async (): Promise<App> => {
   const subscribe: App["subscribe"] = (runtime) =>
     runtime.subscribe(noteActivity);
 
-  const streamed = createRuntime([], noteActivity);
+  const streamedCommands = openCommands();
+  const streamed = createRuntime({
+    commands: streamedCommands,
+    initialMessages: [],
+    noteActivity,
+  });
   const leaveStreamed = subscribe(streamed);
   await inTab("streamed", async () => {
     await sendThreadChatMessage(streamed, {
@@ -580,10 +600,12 @@ const openApp = async (): Promise<App> => {
       id: toSafeId<"chatMessage">(ASKED.id),
     });
   });
-  const loaded = createRuntime(
-    server.messages("without its run"),
+  const loadedCommands = openCommands();
+  const loaded = createRuntime({
+    commands: loadedCommands,
+    initialMessages: server.messages("without its run"),
     noteActivity,
-  );
+  });
   await settle(activity);
   return {
     activity,
@@ -594,8 +616,18 @@ const openApp = async (): Promise<App> => {
       globalThis.fetch = previousFetch;
     },
     pages: {
-      streamed: { leave: leaveStreamed, reading: 0, runtime: streamed },
-      loaded: { leave: subscribe(loaded), reading: 0, runtime: loaded },
+      streamed: {
+        commands: streamedCommands,
+        leave: leaveStreamed,
+        reading: 0,
+        runtime: streamed,
+      },
+      loaded: {
+        commands: loadedCommands,
+        leave: subscribe(loaded),
+        reading: 0,
+        runtime: loaded,
+      },
     },
     server,
     subscribe,
@@ -676,10 +708,11 @@ const chat = host<App, Act, Act["op"], Snap>({
       }
       case "read": {
         const page = app.pages[action.tab];
-        const runtime = createRuntime(
-          app.server.messages("resumable"),
-          () => undefined,
-        );
+        const runtime = createRuntime({
+          commands: page.commands,
+          initialMessages: app.server.messages("resumable"),
+          noteActivity: () => undefined,
+        });
         // The new runtime is in view before the old one's view goes.
         const leave = page.leave === null ? null : app.subscribe(runtime);
         page.leave?.();

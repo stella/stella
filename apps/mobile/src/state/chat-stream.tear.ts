@@ -244,10 +244,12 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
 
     const run = sendChatMessage({
       anonymized: false,
-      command: createChatCommandLedger(() => COMMAND_ID).say("Review"),
+      commands: createChatCommandLedger({
+        digest: async (content) => await Promise.resolve(content),
+      }),
       fetch: fakeFetch,
       matterId: undefined,
-      messageId: "msg-1",
+      newMessageId: COMMAND_ID,
       onEvent: (event) => {
         if (h.turnIds.length === 0) {
           h.eventsBeforeTurn += 1;
@@ -259,6 +261,7 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
           }
         }
       },
+      onMessageId: () => undefined,
       onTurn: (turnId) => {
         h.turnIds.push(turnId);
       },
@@ -532,6 +535,11 @@ export default test<
           snap.refusedRequests === snap.totalRequests,
         "not-sent-only-when-every-request-was-refused",
         `${snap.refusedRequests} of ${snap.totalRequests} requests were refused`,
+      );
+      assert(
+        undelivered !== "unknown" || snap.refusedRequests < snap.totalRequests,
+        "not-sent-once-every-request-was-refused",
+        `all ${snap.totalRequests} requests were refused`,
       );
       assert(
         (undelivered === null) === snap.turnIds.length > 0,

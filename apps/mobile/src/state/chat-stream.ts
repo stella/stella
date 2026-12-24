@@ -14,7 +14,11 @@ import type {
   ChatRequestOutcome,
   ChatUndelivered,
 } from "@stll/api-contract/chat-command";
-import type { ChatCommandTry } from "@stll/api-contract/chat-command-ledger";
+import { answeredChatCallIds } from "@stll/api-contract/chat-command-ledger";
+import type {
+  ChatCommandLedger,
+  ChatCommandTry,
+} from "@stll/api-contract/chat-command-ledger";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
@@ -68,6 +72,8 @@ import type { ApiError } from "@/state/api-request";
 import { answerBlocks, messageText, readsToolInput } from "@/state/chat-answer";
 import { attachmentParts } from "@/state/chat-attachments";
 import type { ReadyFile } from "@/state/chat-attachments";
+import { sayCommand } from "@/state/chat-commands";
+import type { RequestFailure } from "@/state/chat-commands";
 import { streamedTurnFailure } from "@/state/chat-failure";
 import { contextNoticeIn, shownLocalRunNotices } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
@@ -845,12 +851,7 @@ export type StreamEnd = { readonly lastEventId: string | undefined };
  * events up to it are already drawn, so a rejoin must pick up after it
  * rather than replay them into the answer a second time.
  */
-export type StreamBreak = StreamEnd & {
-  readonly error: ApiError;
-  /** Whether the server may have what the request carried; null once it is
-   *  known to. */
-  readonly undelivered: ChatUndelivered | null;
-};
+export type StreamBreak = StreamEnd & RequestFailure;
 
 /** Waiting longer than this for a run to answer means the connection is gone. */
 const STREAM_CONNECT_TIMEOUT_MS = 20_000;
@@ -1207,115 +1208,130 @@ const turnPath = (threadId: string, turnId: string) =>
 const scopeQuery = (matterId: string | undefined) =>
   matterId === undefined ? "" : `?workspaceId=${encodeURIComponent(matterId)}`;
 
+/** A message the member said, which the server starts a turn with or queues. */
+export type SaidMessage = Omit<
+  Parameters<typeof chatSendBody>[0],
+  "messageId" | "runId"
+>;
+
 /**
- * Sends one message, with any files attached to it, and streams the answer to
- * it. `command` is the member's send: a lost response is sent again under its
- * id, and a replay of an earlier attempt names that attempt's turn.
+ * The command of a message, sent or queued: the same said on either way is one
+ * command, and adds one message, whose id is the command's.
  */
-export const sendChatMessage = async ({
-  anonymized,
-  command,
-  fetch,
-  files = [],
-  matterId,
-  messageId,
-  onEvent,
-  onTurn,
-  runId,
-  signal,
-  source,
-  text,
-  threadId,
-}: {
-  readonly anonymized: boolean;
-  readonly command: ChatCommandTry;
-  readonly fetch: StreamFetch;
-  readonly files?: readonly ReadyFile[];
-  readonly matterId: string | undefined;
-  readonly messageId: string;
-  readonly onEvent: (event: ChatEvent) => void;
-  readonly onTurn: (turnId: string) => void;
-  readonly runId: string;
-  readonly signal: AbortSignal;
-  readonly source: AccessTokenSource;
-  readonly text: string;
-  readonly threadId: string;
-}): Promise<Result<StreamEnd, StreamBreak>> =>
-  await readChatStream({
-    body: JSON.stringify(
-      chatSendBody({
-        anonymized,
-        files,
-        matterId,
-        messageId,
-        runId,
-        text,
-        threadId,
-      }),
-    ),
-    command,
-    fetch,
-    method: "POST",
-    onEvent,
-    onTurn,
-    path: "/v1/chat",
-    signal,
-    source,
+export const sayMessage = async (
+  said: SaidMessage,
+  { commands, newId }: { commands: ChatCommandLedger; newId: string },
+) =>
+  (
+    await sayCommand({
+      bodyUnder: (ids) => chatSendBody({ ...said, ...ids }),
+      commands,
+      newId,
+      noIds: { messageId: "", runId: "" },
+    })
+  ).map((command) => {
+    command.showsAs([command.id]);
+    return command;
   });
 
 /**
- * Answers what a paused turn waits for and streams the answer's run, as a
- * send does: the server names the new turn before any event. `command` is
- * the member's answer, as a send's is.
+ * Sends one message, with any files attached to it, and streams the answer to
+ * it. A lost response is sent again under the id of the message's command, and
+ * a replay of an earlier attempt names that attempt's turn.
  */
-export const continueChatTurn = async ({
-  anonymized,
-  command,
-  continuation,
+export const sendChatMessage = async ({
+  commands,
   fetch,
-  matterId,
+  newMessageId,
   onEvent,
+  onMessageId,
   onTurn,
   runId,
-  runTarget,
   signal,
   source,
-  threadId,
-}: {
-  readonly anonymized: boolean;
-  readonly command: ChatCommandTry;
-  readonly continuation: ChatContinuation;
+  ...said
+}: SaidMessage & {
+  readonly commands: ChatCommandLedger;
   readonly fetch: StreamFetch;
-  readonly matterId: string | undefined;
+  /** The message's id, unless this is another try of an earlier send. */
+  readonly newMessageId: string;
   readonly onEvent: (event: ChatEvent) => void;
+  /** The id the message goes out under, before it does. */
+  readonly onMessageId: (messageId: string) => void;
   readonly onTurn: (turnId: string) => void;
   readonly runId: string;
-  readonly runTarget: ChatCloudRunTarget | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
-  readonly threadId: string;
-}): Promise<Result<StreamEnd, StreamBreak>> =>
-  await readChatStream({
-    body: JSON.stringify(
-      chatContinueBody({
-        anonymized,
-        continuation,
-        matterId,
-        runId,
-        runTarget,
-        threadId,
-      }),
-    ),
-    command,
+}): Promise<Result<StreamEnd, StreamBreak>> => {
+  const command = await sayMessage(said, { commands, newId: newMessageId });
+  if (Result.isError(command)) {
+    return Result.err({ ...command.error, lastEventId: undefined });
+  }
+  const { id: messageId } = command.value;
+  onMessageId(messageId);
+  return await readChatStream({
+    body: JSON.stringify(chatSendBody({ ...said, messageId, runId })),
+    command: command.value,
     fetch,
     method: "POST",
     onEvent,
     onTurn,
     path: "/v1/chat",
-    resumed: new Set(continuation.resume.map(({ interruptId }) => interruptId)),
     signal,
     source,
   });
+};
+
+/**
+ * Answers what a paused turn waits for and streams the answer's run, as a
+ * send does: the server names the new turn before any event, and another try
+ * of the same answer is the same command.
+ */
+export const continueChatTurn = async ({
+  commands,
+  fetch,
+  newCommandId,
+  onEvent,
+  onTurn,
+  runId,
+  signal,
+  source,
+  ...said
+}: Omit<Parameters<typeof chatContinueBody>[0], "runId"> & {
+  readonly commands: ChatCommandLedger;
+  readonly fetch: StreamFetch;
+  /** The command's id, unless this is another try of an earlier answer. */
+  readonly newCommandId: string;
+  readonly onEvent: (event: ChatEvent) => void;
+  readonly onTurn: (turnId: string) => void;
+  readonly runId: string;
+  readonly signal: AbortSignal;
+  readonly source: AccessTokenSource;
+}): Promise<Result<StreamEnd, StreamBreak>> => {
+  const { parts, resume } = said.continuation;
+  const command = await sayCommand({
+    bodyUnder: (ids) => chatContinueBody({ ...said, ...ids }),
+    commands,
+    newId: newCommandId,
+    noIds: { runId: "" },
+  });
+  if (Result.isError(command)) {
+    return Result.err({ ...command.error, lastEventId: undefined });
+  }
+  command.value.showsAs(answeredChatCallIds(parts));
+  return await readChatStream({
+    body: JSON.stringify(chatContinueBody({ ...said, runId })),
+    command: command.value,
+    fetch,
+    method: "POST",
+    onEvent,
+    onTurn,
+    path: "/v1/chat",
+    resumed: new Set(resume.map(({ interruptId }) => interruptId)),
+    signal,
+    source,
+  });
+};
 
 /** Answers the thread's latest message again and streams the new answer, as a send does. */
 export const regenerateChatTurn = async ({

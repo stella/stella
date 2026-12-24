@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
+import type { ChatUndelivered } from "@stll/api-contract/chat-command";
 import type {
   ConnectConnectorDecision,
   ConnectConnectorOutput,
@@ -1114,12 +1115,16 @@ export const useChatSession = ({
   );
 
   /**
-   * Say why a message the server refused before storing it was not sent,
-   * while the composer holds it again: in the words the thread used for a
-   * failed request.
+   * Say why a message was not sent, while the composer holds it again: in the
+   * words the thread used for a failed request. A refusal of one that may have
+   * arrived all the same says that too.
    */
   const notifySendRefused = useCallback(
-    (refused: Error) => {
+    (refused: Error, undelivered?: ChatUndelivered) => {
+      const unconfirmed =
+        undelivered === "unknown"
+          ? { description: t("chat.replyKept.messageUnconfirmed") }
+          : {};
       // The server's refusal is found beneath the transport's wrapping: its
       // message, as the thread showed it, unless a notice of its own (an
       // expired session, an admission refusal) says more.
@@ -1131,11 +1136,14 @@ export const useChatSession = ({
           refusal,
           refusal.message,
           action === undefined
-            ? {}
-            : { action: { label: action.label, onClick: action.onClick } },
+            ? unconfirmed
+            : {
+                ...unconfirmed,
+                action: { label: action.label, onClick: action.onClick },
+              },
         );
       } else if (copy === "chat.sendError") {
-        notifyUserError(refused, t(copy));
+        notifyUserError(refused, t(copy), unconfirmed);
       } else {
         notifyUserProblem("chat-send", t(copy));
       }
@@ -1158,7 +1166,7 @@ export const useChatSession = ({
         if (settled.type === "sent") {
           return;
         }
-        notifySendRefused(settled.error);
+        notifySendRefused(settled.error, settled.undelivered);
         restoreIntoComposer(handoff.message);
       })(),
       "use-chat-session.settle-route-handoff",
@@ -1486,10 +1494,10 @@ export const useChatSession = ({
       ) {
         return CHAT_SEND_SENT;
       }
-      if (isQueueInsteadRefusal(acceptance.error)) {
+      if (isQueueInsteadRefusal(acceptance)) {
         return await enqueueMessage(message, options);
       }
-      notifySendRefused(acceptance.error);
+      notifySendRefused(acceptance.error, acceptance.undelivered);
       return CHAT_SEND_KEPT;
     },
     [

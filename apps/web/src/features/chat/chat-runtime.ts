@@ -22,6 +22,7 @@ import { askUserOutputSchema } from "@stll/api-contract/chat-ask-user";
 import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
 import type { ChatUndelivered } from "@stll/api-contract/chat-command";
+import { shownInChatThread } from "@stll/api-contract/chat-command-ledger";
 import {
   isSameLocalRunQuestionPause,
   type LocalRunQuestionPause,
@@ -161,19 +162,23 @@ import {
   withProviderDiagnostic,
 } from "@/lib/errors/provider-diagnostic";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { createSubmitFingerprint } from "@/lib/idempotency/idempotent-submit-fingerprint";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
-import { createUuid } from "@/lib/uuid";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
+import { chatCommandOf } from "./chat-command-content";
 import {
   chatResponseError,
-  createChatCommandClient,
+  getChatCommandClient,
   postChatRequest,
+  resetChatCommandsForTests,
   toError,
 } from "./chat-fetch";
-import type { ChatCommand, ChatPostAnswer } from "./chat-fetch";
+import type {
+  ChatCommand,
+  ChatCommandClient,
+  ChatPostAnswer,
+} from "./chat-fetch";
 import {
   localRunLimitResetsAtFromThrown,
   withLocalRunLimitResetsAt,
@@ -531,9 +536,13 @@ export const chatRuntimeMessageWriter = (
  * accepted the turn (whose answer then streams on), or the request failed
  * before it did, with the failure it reported.
  */
+/** A send that failed, and whether the server may have the message all the
+ *  same. */
+export type ChatSendFailure = { error: Error; undelivered: ChatUndelivered };
+
 export type ChatSendAcceptance =
   | { status: "accepted" }
-  | { status: "failed"; error: Error }
+  | ({ status: "failed" } & ChatSendFailure)
   /** The page's client was still busy with another request: nothing was shown
    *  or posted, and the message can wait for its turn in the queue. */
   | { status: "not_started"; error: ChatMessageStartError };
@@ -620,6 +629,8 @@ type CreateChatRuntimeProps = {
   /** Whether that turn takes a message mid-turn; absent where the thread's
    *  turns run on stella and take none. */
   activeTurnSteering?: ChatTurnSteering | undefined;
+  /** What the member said on this page; one over all runtimes of the page. */
+  commands?: ChatCommandClient;
   /** A registry-owned runtime reads the attached surface at send time. */
   context:
     | ChatThreadOptionsContext
@@ -909,6 +920,7 @@ const answersAgain = (options: ChatSendMessageOptions | undefined): boolean =>
 export const createChatRuntime = ({
   activeTurnId,
   activeTurnSteering = CHAT_TURN_STEERING.notSteerable,
+  commands = getChatCommandClient(),
   context,
   initialMessages,
   key,
@@ -1034,8 +1046,7 @@ export const createChatRuntime = ({
   /** The member's command (a send, an answer) the next request posts, and the
    *  run it goes out in; an edit or a regeneration is no command. */
   let postedCommand: (ChatCommand & { runId: string }) | undefined;
-  const commands = createChatCommandClient();
-  const fingerprint = createSubmitFingerprint(createUuid);
+  commands.stored(shownInChatThread(initialMessages));
   /** TanStack's delivery of the page's latest send, until it has finished. */
   let clientDelivery: Promise<void> | undefined;
   /** While `postAnswerAgain` takes the card out of the client's list to
@@ -1393,7 +1404,11 @@ export const createChatRuntime = ({
       requestAnswered.resolve(undefined);
       heldByRequest.settle(answer.type === "failed" ? answer : null);
       if (answer.type === "failed") {
-        acceptance?.resolve({ status: "failed", error: answer.error });
+        acceptance?.resolve({
+          status: "failed",
+          error: answer.error,
+          undelivered: answer.delivery,
+        });
         return readQueryResult(Result.err(answer.error));
       }
       acceptance?.resolve({ status: "accepted" });
@@ -1633,7 +1648,7 @@ export const createChatRuntime = ({
             ? {
                 ...chatCommandOf(
                   shownMessages.at(-1) ?? panic("Missing chat message"),
-                  fingerprint,
+                  requestBody,
                 ),
                 runId: runContext.runId,
               }
@@ -2267,14 +2282,17 @@ export const createChatRuntime = ({
       try: async () => await delivery,
       catch: toError,
     }).then((outcome): ChatSendAcceptance => {
+      // Its request takes the acceptance as it goes out.
+      const undelivered =
+        awaitedSendAcceptance === acceptance ? "not_sent" : "unknown";
       if (Result.isError(outcome)) {
-        return { status: "failed", error: outcome.error };
+        return { status: "failed", error: outcome.error, undelivered };
       }
       if (Result.isError(outcome.value)) {
         return { status: "not_started", error: outcome.value.error };
       }
       return snapshot.error !== undefined && snapshot.error !== errorBeforeSend
-        ? { status: "failed", error: snapshot.error }
+        ? { status: "failed", error: snapshot.error, undelivered }
         : { status: "accepted" };
     });
     const answer = await Promise.race([acceptance.promise, delivered]);
@@ -2299,7 +2317,7 @@ export const createChatRuntime = ({
   };
 
   const showStoredMessages = (messages: PersistedChatMessage[]): void => {
-    commands.stored(new Set(messages.map(({ id }) => id)));
+    commands.stored(shownInChatThread(messages));
     showMessages(messages);
     if (snapshot.error !== undefined) {
       setSnapshot({ error: undefined });
@@ -3496,38 +3514,6 @@ export const buildSendRequestBody = ({
 };
 
 /**
- * What the member's command that posts `message` says: a message its parts,
- * a continuation the answers its message holds. Neither the run nor a new
- * message's id is part of it, since another try of the same has others. The
- * answers are read from the message, because another try may carry no list of
- * the interrupts it resolves.
- */
-const chatCommandOf = (
-  message: PersistedChatMessage,
-  fingerprint: ReturnType<typeof createSubmitFingerprint>,
-): ChatCommand =>
-  message.role === "assistant"
-    ? {
-        content: fingerprint([
-          message.id,
-          message.parts.flatMap((part) => {
-            if (part.type !== "tool-call") {
-              return [];
-            }
-            const output: unknown = part.output;
-            const approved =
-              "approval" in part ? part.approval.approved : undefined;
-            return [{ approved, id: part.id, output }];
-          }),
-        ]),
-        newMessageId: null,
-      }
-    : {
-        content: fingerprint(message.parts),
-        newMessageId: toSafeId<"chatMessage">(message.id),
-      };
-
-/**
  * Every active-document getter, paired with the send-body field that carries
  * its value.
  *
@@ -3918,4 +3904,5 @@ export const resetChatRequestStateForTests = (): void => {
   activeTurnDocxEditPreferences.clear();
   activeTurnSendModes.clear();
   forgetBrowserTurnLevels();
+  resetChatCommandsForTests();
 };

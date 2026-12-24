@@ -16,7 +16,6 @@ import type { ChatPostAnswer } from "@/features/chat/chat-fetch";
 // A refusal is worded in the page's language.
 import "@/i18n/i18n-store";
 import { keysOf } from "@/lib/arrays";
-import { toSafeId } from "@/lib/safe-id";
 
 // A member posts chat requests, one at a time, and tries again when told that
 // one failed. Attempts start, stall, are stored, refused or lost, and their
@@ -85,6 +84,9 @@ type Try = {
   /** Whether the first answer to arrive named a turn. */
   heard: "a turn" | "no turn" | null;
   told: Told | null;
+  /** Whether, when the member was told, every attempt under the try's id had
+   *  been answered, and refused. */
+  isRefusedThroughout: boolean;
 };
 
 type AttemptSnap = {
@@ -150,6 +152,7 @@ const openApp = (): App => {
     activity: 0,
     attempts: [],
     client: createChatCommandClient({
+      digest: async (content) => await Promise.resolve(content),
       wait: async (_ms, signal) => {
         const { promise, resolve } = Promise.withResolvers<undefined>();
         const end = () => {
@@ -218,33 +221,62 @@ const markSaid = ({ sayings }: App, { request, saying }: Try) => {
   }
 };
 
+/** What the thread shows of a try once the server has it: the message, or the
+ *  question answered. */
+const shownBy = ({ request, saying }: Try, messageId: string) => [
+  request === "reply" ? `question-${String(saying)}` : messageId,
+];
+
 /** The page reads the thread, and the member sees what they said in it. */
 const readThread = (app: App) => {
   const taken = app.attempts.filter(({ isTaken }) => isTaken);
-  app.client.stored(new Set(taken.map(({ messageId }) => messageId)));
+  app.client.stored(
+    new Set(
+      taken.flatMap(({ by, messageId }) =>
+        shownBy(app.tries[by] ?? panic("An attempt of no try"), messageId),
+      ),
+    ),
+  );
   for (const { by } of taken) {
     markSaid(app, app.tries[by] ?? panic("An attempt of no try"));
   }
 };
 
-/** What the command that posts `request` says, and the message it adds. */
+/** What the command that posts `posted` says, and where the thread shows it. */
 const commandOf = (
-  { request, saying }: Try,
+  posted: Try,
   messageId: string,
-): Parameters<App["client"]["post"]>[0] =>
-  request === "reply"
-    ? // Each question is asked, and so answered, once.
-      { content: `${request} ${String(saying)}`, newMessageId: null }
-    : { content: request, newMessageId: toSafeId<"chatMessage">(messageId) };
+): Parameters<App["client"]["post"]>[0] => ({
+  // Each question is asked, and so answered, once.
+  content:
+    posted.request === "reply"
+      ? `reply ${String(posted.saying)}`
+      : posted.request,
+  showsAs: shownBy(posted, messageId),
+});
+
+const isRefusedThroughout = ({ attempts }: App, by: number): boolean => {
+  const ids = new Set(
+    attempts.filter((sent) => sent.by === by).map((sent) => sent.identity),
+  );
+  return attempts
+    .filter(({ identity }) => ids.has(identity))
+    .every(
+      ({ line, stage }) =>
+        line === "answered" && (stage === "refused" || stage === "turned_away"),
+    );
+};
 
 const post = async (app: App, request: RequestName) => {
   const posted: Try = {
     heard: null,
+    isRefusedThroughout: false,
     request,
     saying: app.sayings[request],
     told: null,
   };
-  const messageId = `message-${String(app.tries.length)}`;
+  const by = app.tries.length;
+  const messageId = `message-${String(by)}`;
   app.tries.push(posted);
   const init = {
     body: "{}",
@@ -256,6 +288,7 @@ const post = async (app: App, request: RequestName) => {
       ? await postChatRequest(CHAT_URL, init)
       : await app.client.post(commandOf(posted, messageId), CHAT_URL, init);
   posted.told = toldOf(answer);
+  posted.isRefusedThroughout = isRefusedThroughout(app, by);
   app.activity += 1;
   if (posted.told === "taken") {
     markSaid(app, posted);
@@ -450,7 +483,8 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
   },
   check(w) {
     const { attempts, tries } = w.snapshots.chat;
-    for (const [index, { heard, request, saying, told }] of tries.entries()) {
+    for (const [index, tried] of tries.entries()) {
+      const { heard, request, saying, told } = tried;
       const said = `try ${String(index)} of the ${request} is told ${String(told)}`;
       const identities = new Set(
         attempts.filter(({ by }) => by === index).map((sent) => sent.identity),
@@ -462,6 +496,11 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
           ),
         "told-unsent-only-when-never-taken",
         `${said}, and the server took it`,
+      );
+      assert(
+        told !== "unknown" || !tried.isRefusedThroughout,
+        "told-unsent-once-every-attempt-was-refused",
+        `${said}, though all of its attempts were refused and none was lost`,
       );
       assert(
         told === null || heard !== "a turn" || told === "taken",

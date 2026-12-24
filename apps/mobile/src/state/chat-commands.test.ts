@@ -17,32 +17,35 @@ const SESSION: StoredSession = {
 const NEXT_SESSION: StoredSession = { ...SESSION, signInId: "sign-in-2" };
 
 const openCommands = () => {
+  const commands = createChatCommands(async (content) => content);
   let ids = 0;
-  return createChatCommands(() => {
+  /** Says the same under `session`, and hears nothing of it. */
+  const say = async (session: StoredSession) => {
     ids += 1;
-    return `command-${String(ids)}`;
-  });
+    const said = await commands
+      .of(session)
+      .say({ content: "Hello", newId: `command-${String(ids)}` });
+    said.attempted();
+    said.unanswered();
+    return said.id;
+  };
+  return { commands, say };
 };
 
-describe("a thread's open commands", () => {
-  test("are the same each time the thread is opened, and its own", () => {
-    const commands = openCommands();
-    const first = commands.of(SESSION, "thread-1").say("Hello");
-    first.attempted();
-    first.unanswered();
-    const again = (session: StoredSession, threadId: string) =>
-      commands.of(session, threadId).say("Hello").id;
-    expect(again(SESSION, "thread-1")).toBe(first.id);
-    expect(again(SESSION, "thread-2")).not.toBe(first.id);
-    expect(again(NEXT_SESSION, "thread-1")).not.toBe(first.id);
+describe("a member's open commands", () => {
+  test("are the same whichever screen reads them, and the session's own", async () => {
+    const { say } = openCommands();
+    const first = await say(SESSION);
+    expect(await say(SESSION)).toBe(first);
+    expect(await say(NEXT_SESSION)).not.toBe(first);
   });
 
-  test("go with the session they were sent in", () => {
-    const commands = openCommands();
-    const ended = commands.of(SESSION, "thread-1").say("Hello");
-    const kept = commands.of(NEXT_SESSION, "thread-1").say("Hello");
+  test("go with the session they were sent in", async () => {
+    const { commands, say } = openCommands();
+    const ended = await say(SESSION);
+    const kept = await say(NEXT_SESSION);
     commands.forget("signed-out", SESSION);
-    expect(commands.of(SESSION, "thread-1").say("Hello").id).not.toBe(ended.id);
-    expect(commands.of(NEXT_SESSION, "thread-1").say("Hello").id).toBe(kept.id);
+    expect(await say(SESSION)).not.toBe(ended);
+    expect(await say(NEXT_SESSION)).toBe(kept);
   });
 });

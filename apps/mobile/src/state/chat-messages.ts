@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
+import { shownInChatThread } from "@stll/api-contract/chat-command-ledger";
 import {
   CHAT_CONTEXT_NOTICE_METADATA_KEY,
   chatContextNoticeSchema,
@@ -262,6 +263,8 @@ export type ChatRetry = {
  */
 export type ChatMessagesPage = {
   readonly entries: readonly ChatEntry[];
+  /** What the page shows the thread's commands (`shownInChatThread`). */
+  readonly shown: ReadonlySet<string>;
   readonly olderCursor: string | null;
   readonly activeTurnId: string | null;
   /** Whether the active turn takes a message mid-turn, as the server knows it. */
@@ -451,6 +454,7 @@ const toPage = (
     page.messages.flatMap((message) => toChatEntry(message) ?? []),
     page.authorship,
   ),
+  shown: shownInChatThread(page.messages),
   access: page.access,
   authorship: page.authorship,
   olderCursor: page.olderCursor,

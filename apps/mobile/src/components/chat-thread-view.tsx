@@ -104,6 +104,7 @@ import { useAppColors } from "@/theme";
 
 const EMPTY_PAGE: ChatMessagesPage = {
   entries: [],
+  shown: new Set(),
   olderCursor: null,
   activeTurnId: null,
   activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
@@ -184,7 +185,7 @@ const ThreadVisit = ({
   }
   return (
     <ThreadDrafts
-      commands={getChatCommands().of(session, threadId)}
+      commands={getChatCommands().of(session)}
       destination={{
         session: {
           signInId: session.signInId,
@@ -849,7 +850,7 @@ const useLoadedMessages = ({
   const [older, setOlder] = useState<PagingState>("idle");
 
   const hearStored = (page: ChatMessagesPage) => {
-    commands.stored(new Set(page.entries.map(({ id }) => id)));
+    commands.stored(page.shown);
   };
   useMountEffect(() => {
     hearStored(firstPage);

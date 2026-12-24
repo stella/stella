@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 import { chatRequestEndOf } from "./chat-command";
 import type {
   ChatRequestEnd,
@@ -8,8 +10,8 @@ import type {
 /** A command over all the member's tries of it. */
 type SentChatCommand = {
   readonly id: string;
-  /** The messages its tries add to the thread, which stores one of them. */
-  readonly newMessageIds: Set<string>;
+  /** For each way a try may show in the thread, the ids shown there then. */
+  readonly evidence: (readonly string[])[];
   /** How many of its attempts, whichever try made them, the server may accept
    *  still or has accepted: all but those it refused. */
   open: number;
@@ -19,8 +21,9 @@ type SentChatCommand = {
 export type ChatCommandTry = {
   /** The id every attempt goes out under (`CHAT_COMMAND_ID_HEADER`). */
   readonly id: string;
-  /** This try adds the message `messageId` to the thread. */
-  readonly adds: (messageId: string) => void;
+  /** Once the server has this try, the thread shows every one of `ids`: the
+   *  message it adds, or the calls it answers (`ChatCommandLedger.stored`). */
+  readonly showsAs: (ids: readonly string[]) => void;
   /** Another attempt goes out. */
   readonly attempted: () => void;
   /** Another attempt was answered than the one the try goes by. */
@@ -32,8 +35,31 @@ export type ChatCommandTry = {
   readonly unanswered: () => ChatUndelivered;
 };
 
+/** What the member says, and the id it goes out under when they say it for the
+ *  first time. */
+type SaidChatCommand = {
+  /**
+   * What goes out, all of it but what another try of the same has others of
+   * (its ids, where the page stood). Two that differ are two commands.
+   */
+  readonly content: string;
+  readonly newId: string;
+};
+
+type ChatCommandLedgerOptions = {
+  /** A collision-free digest. The ledger keeps it in place of the content,
+   *  which holds the member's words and whole files. */
+  readonly digest: (content: string) => Promise<string>;
+  /** How many commands whose outcome is open it holds. */
+  readonly limit?: number | undefined;
+};
+
+/** More than a member leaves open in one session, for a few hundred bytes
+ *  each. */
+const OPEN_CHAT_COMMAND_LIMIT = 500;
+
 /**
- * The commands of one chat whose outcome is open, over the member's tries of
+ * The commands of a client whose outcome is open, over the member's tries of
  * them: the one place that decides what a command goes out under and whether
  * the server may have one that failed.
  *
@@ -44,22 +70,51 @@ export type ChatCommandTry = {
  * command is then `unknown` and keeps its id, so the member's next try of the
  * same is a replay if an earlier one was accepted after all. It keeps the id
  * until the server is known to have it: an answer names its turn, or the
- * thread shows its message (`stored`). What becomes of another command says
- * nothing of it.
+ * thread shows it (`stored`). What becomes of another command says nothing of
+ * it.
+ *
+ * At its limit the ledger forgets the command left open the longest: the same
+ * said once more goes out under another id. It can then no longer tell whether
+ * a command was said before, so from there on none fails as `not_sent`, and
+ * the member is told to look in the thread first.
  */
-export const createChatCommandLedger = (createId: () => string) => {
-  /** The commands not known to be with the server, by what they say. */
+export const createChatCommandLedger = ({
+  digest,
+  limit = OPEN_CHAT_COMMAND_LIMIT,
+}: ChatCommandLedgerOptions) => {
+  /** The commands not known to be with the server, by the digest of what they
+   *  say, the one said last at the end. */
   const unsettled = new Map<string, SentChatCommand>();
+  /** The attempts of commands forgotten, which any new one may be. */
+  let openOfForgotten = 0;
 
   /** The member says `content`. The same again, while the command is
    *  unsettled, is another try of it. */
-  const say = (content: string): ChatCommandTry => {
-    const sent: SentChatCommand = unsettled.get(content) ?? {
-      id: createId(),
-      newMessageIds: new Set(),
-      open: 0,
+  const say = async ({
+    content,
+    newId,
+  }: SaidChatCommand): Promise<ChatCommandTry> => {
+    const key = await digest(content);
+    const sent: SentChatCommand = unsettled.get(key) ?? {
+      id: newId,
+      evidence: [],
+      open: openOfForgotten,
     };
-    unsettled.set(content, sent);
+    unsettled.delete(key);
+    unsettled.set(key, sent);
+    if (unsettled.size > limit) {
+      const [oldest] = unsettled.keys();
+      if (oldest !== undefined) {
+        unsettled.delete(oldest);
+        openOfForgotten = 1;
+      }
+    }
+    // The thread may have shown it meanwhile, and the same been said anew.
+    const settle = (): void => {
+      if (unsettled.get(key) === sent) {
+        unsettled.delete(key);
+      }
+    };
     const answered = (outcome: ChatRequestOutcome): void => {
       if (outcome.type === "refused" && outcome.receipt !== "unknown") {
         sent.open -= 1;
@@ -69,13 +124,21 @@ export const createChatCommandLedger = (createId: () => string) => {
       if (sent.open > 0) {
         return "unknown";
       }
-      unsettled.delete(content);
+      settle();
       return "not_sent";
     };
     return {
       id: sent.id,
-      adds: (messageId) => {
-        sent.newMessageIds.add(messageId);
+      showsAs: (ids) => {
+        const isKnown = sent.evidence.some(
+          (known) =>
+            known.length === ids.length &&
+            known.every((id, index) => id === ids[index]),
+        );
+        // Nothing to look for would be found in every thread.
+        if (ids.length > 0 && !isKnown) {
+          sent.evidence.push(ids);
+        }
       },
       attempted: () => {
         sent.open += 1;
@@ -85,7 +148,7 @@ export const createChatCommandLedger = (createId: () => string) => {
         answered(outcome);
         // Its receipt is stored, so the id is spent.
         if (outcome.type !== "refused" || outcome.receipt === "used") {
-          unsettled.delete(content);
+          settle();
           return chatRequestEndOf(outcome);
         }
         return { type: "failed", delivery: unanswered() };
@@ -95,14 +158,14 @@ export const createChatCommandLedger = (createId: () => string) => {
   };
 
   /**
-   * Tells the ledger that the server stores the thread's messages
-   * `messageIds`: the commands that added them were accepted, and the same
-   * words from now on are a message of their own.
+   * Tells the ledger what a thread read from the server shows
+   * (`shownInChatThread`): the commands seen there were accepted, and the same
+   * said from now on is a command of its own.
    */
-  const stored = (messageIds: ReadonlySet<string>): void => {
-    for (const [content, { newMessageIds }] of unsettled) {
-      if ([...newMessageIds].some((id) => messageIds.has(id))) {
-        unsettled.delete(content);
+  const stored = (shown: ReadonlySet<string>): void => {
+    for (const [key, { evidence }] of unsettled) {
+      if (evidence.some((ids) => ids.every((id) => shown.has(id)))) {
+        unsettled.delete(key);
       }
     }
   };
@@ -111,3 +174,36 @@ export const createChatCommandLedger = (createId: () => string) => {
 };
 
 export type ChatCommandLedger = ReturnType<typeof createChatCommandLedger>;
+
+/** A call that holds the member's decision or an output. */
+const answeredCallSchema = v.pipe(
+  v.object({
+    type: v.literal("tool-call"),
+    id: v.string(),
+    approval: v.optional(v.object({ approved: v.optional(v.boolean()) })),
+    output: v.optional(v.unknown()),
+  }),
+  v.check(
+    ({ approval, output }) =>
+      approval?.approved !== undefined || output !== undefined,
+  ),
+);
+
+/** The calls among a message's `parts` that are answered. */
+export const answeredChatCallIds = (parts: readonly unknown[]): string[] =>
+  parts.flatMap((part) => {
+    const call = v.safeParse(answeredCallSchema, part);
+    return call.success ? [call.output.id] : [];
+  });
+
+/** What a thread's stored `messages` show a ledger: the messages themselves
+ *  and the calls answered in them. */
+export const shownInChatThread = (
+  messages: readonly {
+    readonly id: string;
+    readonly parts: readonly unknown[];
+  }[],
+): ReadonlySet<string> =>
+  new Set(
+    messages.flatMap(({ id, parts }) => [id, ...answeredChatCallIds(parts)]),
+  );

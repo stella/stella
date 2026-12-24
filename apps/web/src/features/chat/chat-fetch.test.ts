@@ -289,9 +289,7 @@ describe("a member's command sent through the chat transport", () => {
 
   const COMMAND: ChatCommand = {
     content: "Summarise the lease",
-    newMessageId: toSafeId<"chatMessage">(
-      "0198c0de-0000-7000-8000-0000000000a1",
-    ),
+    showsAs: ["0198c0de-0000-7000-8000-0000000000a1"],
   };
 
   /** What answers an attempt; a throw is a lost response. */
@@ -314,6 +312,21 @@ describe("a member's command sent through the chat transport", () => {
       { preconnect: originalFetch.preconnect },
     );
     return commandIds;
+  };
+
+  /** Resolves once the page's next request is on its way. */
+  const nextPost = async () => {
+    const server = globalThis.fetch;
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    globalThis.fetch = Object.assign(
+      async (...request: Parameters<typeof fetch>) => {
+        globalThis.fetch = server;
+        resolve(undefined);
+        return await server(...request);
+      },
+      { preconnect: server.preconnect },
+    );
+    await promise;
   };
 
   const openClient = (body = "{}") => {
@@ -475,7 +488,7 @@ describe("a member's command sent through the chat transport", () => {
   test("is an answer the turn gave back when its refusal keeps none of those it gave", async () => {
     const answer = {
       body: JSON.stringify({ resume: [{ interruptId: "approval_save" }] }),
-      command: { content: "Approve", newMessageId: null },
+      command: { content: "Approve", showsAs: ["call-1"] },
     };
     const kept: Attempt = () =>
       Response.json(
@@ -513,7 +526,9 @@ describe("a member's command sent through the chat transport", () => {
         replayed,
       ]);
       const { send: sendAgain } = openClient();
+      const posted = nextPost();
       const first = sendAgain();
+      await posted;
       jest.advanceTimersByTime(CHAT_COMMAND_CONFIRMATION_MS);
       expect(await first).toMatchObject({ delivery: "unknown" });
       expect(await sendAgain()).toMatchObject({ delivery: "unknown" });
@@ -546,7 +561,9 @@ describe("a member's command sent through the chat transport", () => {
         replayed,
       ]);
       const { send: sendAgain } = openClient();
+      const posted = nextPost();
       const first = sendAgain();
+      await posted;
       jest.advanceTimersByTime(CHAT_COMMAND_CONFIRMATION_MS);
       expect(await first).toMatchObject({ delivery: "unknown" });
       // The first attempt's own deadline is still to come.
@@ -586,7 +603,9 @@ describe("a member's command sent through the chat transport", () => {
         replayed,
       ]);
       const { send: sendAgain } = openClient();
+      const posted = nextPost();
       const first = sendAgain();
+      await posted;
       jest.advanceTimersByTime(CHAT_COMMAND_CONFIRMATION_MS);
       expect(await first).toMatchObject({
         type: "failed",
@@ -609,7 +628,9 @@ describe("a member's command sent through the chat transport", () => {
         replayed,
       ]);
       const { send: sendAgain } = openClient();
+      const posted = nextPost();
       const outcome = sendAgain();
+      await posted;
       jest.advanceTimersByTime(CHAT_COMMAND_CONFIRMATION_MS);
       expect(await outcome).toMatchObject({
         type: "failed",
