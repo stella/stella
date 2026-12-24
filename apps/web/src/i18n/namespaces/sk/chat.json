@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "Tento spis nie je dostupný",
       "older": "Staršie",
-      "previous7Days": "Predchádzajúcich 7 dní"
+      "previous7Days": "Predchádzajúcich 7 dní",
+      "search": "Hľadať v chatoch"
     },
     "historyContext": {
       "overflow": "+{count, number}",

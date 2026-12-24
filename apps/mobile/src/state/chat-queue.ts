@@ -1,6 +1,7 @@
-import type { Result } from "better-result";
+import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import {
   CHAT_QUEUE_HOLD_REASONS,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
@@ -11,9 +12,11 @@ import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
-import { requestApi } from "@/state/api-request";
+import { mayHaveArrived, requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
-import type { queuedChatSend } from "@/state/chat-stream";
+import type { RequestFailure } from "@/state/chat-commands";
+import { queuedChatSend, sayMessage } from "@/state/chat-stream";
+import type { SaidMessage } from "@/state/chat-stream";
 
 /**
  * A thread's queue on the server: the messages that wait for the thread to
@@ -64,8 +67,16 @@ const messagePath = (threadId: string, messageId: string) =>
 const isQueuesInsteadCode = (code: string): code is ChatSendQueuesInsteadCode =>
   Object.values(CHAT_SEND_QUEUES_INSTEAD_CODE).some((known) => known === code);
 
-/** Whether the server refused a send so that it is queued instead. */
-export const queuesInstead = (error: ApiError): boolean =>
+/**
+ * Whether the server refused a send so that it is queued instead. A send that
+ * may have arrived is not: the turn or message it was refused for can be an
+ * earlier attempt of its own.
+ */
+export const queuesInstead = ({
+  error,
+  undelivered,
+}: RequestFailure): boolean =>
+  undelivered === "not_sent" &&
   error._tag === "ApiRequestError" &&
   error.code !== undefined &&
   isQueuesInsteadCode(error.code);
@@ -85,8 +96,49 @@ export const readChatQueue = async ({
 /** A queued message as the queue lists it, at the revision it holds. */
 export type QueuedChatItem = v.InferOutput<typeof queueItemSchema>;
 
+/**
+ * Queues a message the member said, under the id of its command: tried again
+ * by either way, a message whose queueing may have got through is the same
+ * one.
+ */
+export const queueChatMessage = async ({
+  commands,
+  fetch,
+  newMessageId,
+  source,
+  ...said
+}: SaidMessage & {
+  readonly commands: ChatCommandLedger;
+  readonly fetch: QueueRequest["fetch"];
+  /** The message's id, unless this is another try of an earlier one. */
+  readonly newMessageId: string;
+  readonly source: QueueRequest["source"];
+}): Promise<Result<QueuedChatItem, RequestFailure>> => {
+  const command = await sayMessage(said, { commands, newId: newMessageId });
+  if (Result.isError(command)) {
+    return Result.err(command.error);
+  }
+  const { attempted, conclude, id: messageId, unanswered } = command.value;
+  attempted();
+  const queued = await enqueueChatMessage({
+    fetch,
+    send: queuedChatSend({ ...said, messageId }),
+    source,
+    threadId: said.threadId,
+  });
+  if (Result.isOk(queued)) {
+    conclude({ type: "accepted", turnId: null });
+    return Result.ok(queued.value);
+  }
+  const { error } = queued;
+  if (!mayHaveArrived(error)) {
+    conclude({ type: "refused", receipt: "none" });
+  }
+  return Result.err({ error, undelivered: unanswered() });
+};
+
 /** Queue `send` under its message's own id; a repeat answers the same item. */
-export const enqueueChatMessage = async ({
+const enqueueChatMessage = async ({
   fetch,
   send,
   source,

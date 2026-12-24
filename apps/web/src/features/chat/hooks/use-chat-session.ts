@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
+import type { ChatUndelivered } from "@stll/api-contract/chat-command";
 import type {
   ConnectConnectorDecision,
   ConnectConnectorOutput,
@@ -159,7 +160,6 @@ import {
   withQueuedMessageMoved,
   withQueuedMessageRemoved,
 } from "@/features/chat/chat-queue.logic";
-import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
 import {
   type ChatRuntime,
   type ChatSendMessageOptions,
@@ -180,6 +180,8 @@ import {
   showStoredChatThread,
   useHeldChatSnapshot,
 } from "@/features/chat/chat-runtime-registry";
+import { notifyChatNotSent } from "@/features/chat/chat-send-notice";
+import type { ChatSendRefusalAction } from "@/features/chat/chat-send-notice";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   chatToolGrantsOptions,
@@ -233,7 +235,6 @@ import type {
 import { detached } from "@/lib/detached";
 import {
   APIError,
-  chatRefusal,
   internalToolErrorMessage,
   toAPIError,
   unwrapApiResponse,
@@ -271,11 +272,6 @@ type CreateDocumentMatterSuccess = Extract<
   CreateDocumentSuccess,
   { entityId: string }
 >;
-
-/** The way out a refused send offers on its notice, if the refusal has one. */
-export type ChatSendRefusalAction = (
-  refusal: APIError,
-) => { label: string; onClick: () => void } | undefined;
 
 type UseChatSessionOptions = {
   exceptionScope: HandlerExceptionScope;
@@ -1113,34 +1109,14 @@ export const useChatSession = ({
     [draftManager, threadRef],
   );
 
-  /**
-   * Say why a message the server refused before storing it was not sent,
-   * while the composer holds it again: in the words the thread used for a
-   * failed request.
-   */
   const notifySendRefused = useCallback(
-    (refused: Error) => {
-      // The server's refusal is found beneath the transport's wrapping: its
-      // message, as the thread showed it, unless a notice of its own (an
-      // expired session, an admission refusal) says more.
-      const refusal = chatRefusal(refused);
-      const copy = chatErrorTranslationKey(refused);
-      if (refusal !== null) {
-        const action = sendRefusalAction?.(refusal);
-        notifyUserError(
-          refusal,
-          refusal.message,
-          action === undefined
-            ? {}
-            : { action: { label: action.label, onClick: action.onClick } },
-        );
-      } else if (copy === "chat.sendError") {
-        notifyUserError(refused, t(copy));
-      } else {
-        notifyUserProblem("chat-send", t(copy));
-      }
-    },
-    [sendRefusalAction, t],
+    (refused: Error, undelivered?: ChatUndelivered) =>
+      notifyChatNotSent({
+        error: refused,
+        refusalAction: sendRefusalAction,
+        undelivered,
+      }),
+    [sendRefusalAction],
   );
 
   // A new chat's first message was sent before the page existed (the landing
@@ -1158,7 +1134,7 @@ export const useChatSession = ({
         if (settled.type === "sent") {
           return;
         }
-        notifySendRefused(settled.error);
+        notifySendRefused(settled.error, settled.undelivered);
         restoreIntoComposer(handoff.message);
       })(),
       "use-chat-session.settle-route-handoff",
@@ -1486,10 +1462,10 @@ export const useChatSession = ({
       ) {
         return CHAT_SEND_SENT;
       }
-      if (isQueueInsteadRefusal(acceptance.error)) {
+      if (isQueueInsteadRefusal(acceptance)) {
         return await enqueueMessage(message, options);
       }
-      notifySendRefused(acceptance.error);
+      notifySendRefused(acceptance.error, acceptance.undelivered);
       return CHAT_SEND_KEPT;
     },
     [

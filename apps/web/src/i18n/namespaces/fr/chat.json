@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "Ce dossier n'est pas disponible",
       "older": "Plus anciennes",
-      "previous7Days": "7 jours précédents"
+      "previous7Days": "7 jours précédents",
+      "search": "Rechercher dans les conversations"
     },
     "historyContext": {
       "overflow": "+{count, number}",

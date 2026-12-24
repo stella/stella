@@ -461,7 +461,8 @@
     "history": {
       "matterUnavailable": "Questa pratica non è disponibile",
       "older": "Meno recenti",
-      "previous7Days": "Ultimi 7 giorni"
+      "previous7Days": "Ultimi 7 giorni",
+      "search": "Cerca nelle chat"
     },
     "historyContext": {
       "overflow": "+{count, number}",

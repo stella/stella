@@ -15,7 +15,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -33,6 +33,7 @@ import {
   chatThreads,
   desktopRunnerRuns,
   desktopRunners,
+  libraryRevisions,
   libraryWorks,
   organizationSettings,
 } from "@/api/db/schema";
@@ -46,6 +47,7 @@ import {
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
 import searchLibraryEdition from "@/api/handlers/library/editions/search";
+import listLibraryWorks from "@/api/handlers/library/list";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -106,7 +108,10 @@ type ReadInput = McpToolSetInput<
 
 let testDb: TestDatabase;
 let ids: TestIds;
-const workIds: SafeId<"libraryWork">[] = [];
+/** The books `seed` made since they were last removed. */
+const seededWorkIds: SafeId<"libraryWork">[] = [];
+/** The books of `beforeAll`, which every test sees. */
+const sharedWorkIds: SafeId<"libraryWork">[] = [];
 
 const bookPageSchema = v.object({
   books: v.array(v.object({ title: v.string() })),
@@ -164,8 +169,14 @@ const seed = async (options: SeedOptions) => {
     ),
     userId,
   });
-  workIds.push(book.workId);
+  seededWorkIds.push(book.workId);
   return book;
+};
+
+const removeBooks = async (workIds: readonly SafeId<"libraryWork">[]) => {
+  if (workIds.length > 0) {
+    await testDb.delete(libraryWorks).where(inArray(libraryWorks.id, workIds));
+  }
 };
 
 type LibraryContext = {
@@ -201,6 +212,61 @@ const handlersFor = (libraryContext: LibraryContext) => {
     read,
     found: async (args: SearchInput) => dataOf(await search(args)),
     section: async (args: ReadInput) => dataOf(await read(args)),
+  };
+};
+
+const listedSchema = v.object({
+  books: v.array(
+    v.object({
+      editions: v.array(
+        v.object({ editionId: v.string(), status: v.string() }),
+      ),
+    }),
+  ),
+});
+const listedPageSchema = v.object({
+  items: v.array(
+    v.object({
+      editions: v.array(
+        v.object({
+          id: v.string(),
+          reading: v.object({ status: v.string() }),
+        }),
+      ),
+    }),
+  ),
+});
+
+/** An edition's state in the tool's list and in the list the web page reads. */
+const listedStates = async ({
+  editionId,
+}: {
+  editionId: SafeId<"libraryEdition">;
+}) => {
+  const { books } = v.parse(
+    listedSchema,
+    await handlersFor(contextOf("A")).found({}),
+  );
+  const { items } = v.parse(
+    listedPageSchema,
+    await listLibraryWorks.handler(
+      createTestHandlerContext<Parameters<typeof listLibraryWorks.handler>[0]>({
+        ...libraryActor({ testDb, ids }).context({
+          role: "owner",
+          method: "GET",
+          route: "/v1/library/works",
+        }),
+        query: {},
+      }),
+    ),
+  );
+  return {
+    tool: books
+      .flatMap(({ editions }) => editions)
+      .find((edition) => edition.editionId === editionId)?.status,
+    page: items
+      .flatMap(({ editions }) => editions)
+      .find((edition) => edition.id === editionId)?.reading.status,
   };
 };
 
@@ -243,12 +309,16 @@ beforeAll(async () => {
     title: "Second Commentary",
     revisions: [[{ title: "Only", plainText: "Odlišný výklad" }]],
   });
+  sharedWorkIds.push(...seededWorkIds.splice(0));
+});
+
+// Tests run in any order, so a test's own books go with it.
+afterEach(async () => {
+  await removeBooks(seededWorkIds.splice(0));
 });
 
 afterAll(async () => {
-  if (workIds.length > 0) {
-    await testDb.delete(libraryWorks).where(inArray(libraryWorks.id, workIds));
-  }
+  await removeBooks(sharedWorkIds);
   await releaseRlsFixture();
 });
 
@@ -285,14 +355,8 @@ describe("library tools", () => {
       { length: 30 },
       (_, index) => `Paged ${String(index)}`,
     );
-    const paged: SafeId<"libraryWork">[] = [];
     for (const title of titles) {
-      const { workId } = await seed({
-        title,
-        revisions: [[]],
-        state: "queued",
-      });
-      paged.push(workId);
+      await seed({ title, revisions: [[]], state: "queued" });
     }
     const seen: string[] = [];
     let cursor: string | undefined;
@@ -304,8 +368,6 @@ describe("library tools", () => {
       seen.push(...page.books.map(({ title }) => title));
       cursor = page.nextCursor ?? undefined;
     } while (cursor !== undefined);
-    // The other tests, in any order, see only the shared books.
-    await testDb.delete(libraryWorks).where(inArray(libraryWorks.id, paged));
     expect(seen.toSorted()).toEqual(
       [
         "Contract Commentary",
@@ -365,7 +427,6 @@ describe("library tools", () => {
     const at = part.text.indexOf("Hvozdíkový posudek");
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(1500);
-    await testDb.delete(libraryWorks).where(eq(libraryWorks.id, book.workId));
   });
 
   test("search the current text, with accents and quotes, across books or in one", async () => {
@@ -507,15 +568,36 @@ describe("library tools", () => {
   });
 
   test.each([
-    { state: "queued", hoursAgo: 0, being: "processed" },
-    { state: "processing", hoursAgo: 0, being: "processed" },
+    { state: "queued", hoursAgo: 0, being: "processed", listed: "queued" },
+    {
+      state: "processing",
+      hoursAgo: 0,
+      being: "processed",
+      listed: "processing",
+    },
     // Longer than a reading may take: it ended without saying so.
-    { state: "processing", hoursAgo: 24, being: "without text" },
-    { state: "incomplete", hoursAgo: 0, being: "without text" },
-    { state: "failed", hoursAgo: 0, being: "without text" },
+    {
+      state: "queued",
+      hoursAgo: 24,
+      being: "without text",
+      listed: "failed",
+    },
+    {
+      state: "processing",
+      hoursAgo: 24,
+      being: "without text",
+      listed: "failed",
+    },
+    {
+      state: "incomplete",
+      hoursAgo: 0,
+      being: "without text",
+      listed: "incomplete",
+    },
+    { state: "failed", hoursAgo: 0, being: "without text", listed: "failed" },
   ] as const)(
     "say of a book whose first reading is $state for $hoursAgo hours: being $being",
-    async ({ state, hoursAgo, being }) => {
+    async ({ state, hoursAgo, being, listed }) => {
       const context = contextOf("A");
       const { found, search } = handlersFor(context);
       const counts = async () => {
@@ -533,6 +615,7 @@ describe("library tools", () => {
         stateHoursAgo: hoursAgo,
       });
       const isRead = being === "processed";
+      expect(await listedStates(book)).toEqual({ tool: listed, page: listed });
       expect(await counts()).toEqual({
         read: before.read + (isRead ? 1 : 0),
         without: before.without + (isRead ? 0 : 1),
@@ -573,6 +656,63 @@ describe("library tools", () => {
       });
     },
   );
+
+  test("list an edition that has no revision as one without text", async () => {
+    const book = await seed({ title: "Never Read", revisions: [] });
+    expect(await listedStates(book)).toEqual({
+      tool: "failed",
+      page: "failed",
+    });
+    expect(
+      errorOf(
+        await handlersFor(contextOf("A")).search({
+          edition_id: book.editionId,
+          query: "výklad",
+        }),
+      ),
+    ).toMatchObject({
+      message: expect.stringContaining("is not being processed"),
+    });
+  });
+
+  test("list an edition as being read while any of its revisions is", async () => {
+    const book = await seed({
+      title: "Read Twice",
+      revisions: [[], []],
+      state: "processing",
+    });
+    const setNewest = async (values: { parseStatus: "failed" | "queued" }) => {
+      await testDb
+        .update(libraryRevisions)
+        .set(values)
+        .where(
+          and(
+            eq(libraryRevisions.editionId, book.editionId),
+            eq(libraryRevisions.revisionNumber, 2),
+          ),
+        );
+      return await listedStates(book);
+    };
+    const reading = { tool: "processing", page: "processing" };
+    expect(await setNewest({ parseStatus: "queued" })).toEqual(reading);
+    expect(await setNewest({ parseStatus: "failed" })).toEqual(reading);
+  });
+
+  test("list a book people read as ready, whatever became of its next reading", async () => {
+    const book = await seed({
+      title: "Read Again",
+      revisions: [[{ title: "Only", plainText: "Stálý výklad" }]],
+    });
+    await testDb.insert(libraryRevisions).values({
+      id: createSafeId<"libraryRevision">(),
+      organizationId: ids.orgA,
+      editionId: book.editionId,
+      revisionNumber: 2,
+      parseStatus: "processing",
+      updatedAt: sql`now() - make_interval(hours => 24)`,
+    });
+    expect(await listedStates(book)).toEqual({ tool: "ready", page: "failed" });
+  });
 
   test("never show another organization's book", async () => {
     const context = contextOf("B");

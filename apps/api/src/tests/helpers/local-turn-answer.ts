@@ -31,6 +31,13 @@ export type SettledAnswer = {
   parts: UIMessage["parts"];
 };
 
+type Computer = ReturnType<typeof createComputer>;
+
+/** What a run's computer holds besides its events, such as the steers. */
+type PrepareComputer = (computer: Computer) => void;
+
+const asCreated: PrepareComputer = () => undefined;
+
 type Processed = {
   /** What the turn's log and viewers receive. */
   emitted: PublicStreamChunk[];
@@ -106,20 +113,27 @@ export const processTurn = async ({
 
 /** The answer a page builds from what a turn's viewers received. */
 export const pageAnswer = (emitted: readonly PublicStreamChunk[]) => {
-  const { processor, message } = createStreamMessageCapture({
+  const { processor } = createStreamMessageCapture({
     initialMessages: [],
-    capture: (answer) => answer,
+    capture: () => null,
   });
   for (const chunk of emitted) {
     processor.processChunk(chunk);
   }
   processor.finalizeStream();
-  return message() ?? panic("The page built no answer");
+  return (
+    processor.getMessages().findLast(({ role }) => role === "assistant") ??
+    panic("The page built no answer")
+  );
 };
 
 /** The answer one uninterrupted read stores, and what its page shows. */
-export const uninterruptedAnswer = async (chunks: readonly StreamChunk[]) => {
+export const uninterruptedAnswer = async (
+  chunks: readonly StreamChunk[],
+  prepare = asCreated,
+) => {
   const computer = createComputer();
+  prepare(computer);
   computer.events(chunks);
   computer.finish();
   const { emitted, finished, settled } = await processTurn({
@@ -142,8 +156,10 @@ export const uninterruptedAnswer = async (chunks: readonly StreamChunk[]) => {
 const readAskedToRelease = async (
   chunks: readonly StreamChunk[],
   cut: number,
+  prepare: PrepareComputer,
 ) => {
   const computer = createComputer();
+  prepare(computer);
   computer.events(chunks.slice(0, cut));
   const handOver = new AbortController();
   const { control } = computer.context;
@@ -172,9 +188,10 @@ const readAskedToRelease = async (
 export const releasedAnswer = async (
   chunks: readonly StreamChunk[],
   cut: number,
+  prepare = asCreated,
 ) => {
   const { emitted, finished, released, readSeq, settled } =
-    await readAskedToRelease(chunks, cut);
+    await readAskedToRelease(chunks, cut, prepare);
   expect(finished).toBeUndefined();
   return {
     answer: released ?? panic("The turn was not released"),
@@ -187,14 +204,17 @@ export const releasedAnswer = async (
 /** The answer the adopter stores, continuing `released` from `readSeq`. */
 export const adoptedAnswer = async ({
   chunks,
+  prepare = asCreated,
   readSeq,
   released,
 }: {
   chunks: readonly StreamChunk[];
+  prepare?: PrepareComputer;
   readSeq: number;
   released: PersistableChatMessage;
 }) => {
   const computer = createComputer();
+  prepare(computer);
   computer.events(chunks);
   computer.finish();
   computer.releaseAt(readSeq);

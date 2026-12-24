@@ -844,6 +844,83 @@ describe("createSafeRootHandler permission gate", () => {
   });
 });
 
+describe("createSafeRootHandler refusal answer", () => {
+  const unusedDb: SafeDb = async <T>() =>
+    Result.err<T, SafeDbError>(new DatabaseError({ message: "unused" }));
+  const answer = new HandlerError({
+    status: 409,
+    message: "An earlier attempt was accepted",
+  });
+  const run = async ({
+    answerRefusal,
+    outcome,
+    role,
+  }: {
+    answerRefusal: () => Promise<HandlerError | undefined>;
+    outcome: Result<{ ok: boolean }, HandlerError>;
+    role: "owner" | "member";
+  }) => {
+    const endpoint = createSafeRootHandler(
+      {
+        effect: "read",
+        contract: "patch",
+        permissions: { organization: ["delete"] },
+        accountAccess: ACCOUNT_ACCESS.standard,
+        mcp: { type: "internal", reason: "health_infra" },
+      },
+      async function* () {
+        return outcome;
+      },
+      { answerRefusal },
+    );
+    return await endpoint.handler(createContext(endpoint, unusedDb, { role }));
+  };
+  const invalid = Result.err(
+    new HandlerError({ status: 400, message: "Invalid request" }),
+  );
+
+  test.each([
+    {
+      name: "a check before the handler",
+      outcome: Result.ok({ ok: true }),
+      role: "member",
+    },
+    { name: "the handler", outcome: invalid, role: "owner" },
+  ] as const)("replaces a refusal by $name", async ({ outcome, role }) => {
+    expect(
+      await run({ answerRefusal: async () => answer, outcome, role }),
+    ).toMatchObject({
+      code: 409,
+      response: { message: "An earlier attempt was accepted" },
+    });
+  });
+
+  test("keeps the refusal when the route has nothing to say", async () => {
+    expect(
+      await run({
+        answerRefusal: async () => undefined,
+        outcome: invalid,
+        role: "owner",
+      }),
+    ).toMatchObject({ code: 400, response: { message: "Invalid request" } });
+  });
+
+  test("does not run for a request that succeeds", async () => {
+    let answers = 0;
+    expect(
+      await run({
+        answerRefusal: async () => {
+          answers += 1;
+          return answer;
+        },
+        outcome: Result.ok({ ok: true }),
+        role: "owner",
+      }),
+    ).toEqual({ ok: true });
+    expect(answers).toBe(0);
+  });
+});
+
 test("safe handlers group plain errors by declared route across source-line moves", async () => {
   const analytics = installRecordingAnalytics();
   const recordingLogger = installRecordingLogger();
