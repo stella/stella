@@ -26,6 +26,13 @@ import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { resolveLegislationAddressesTx } from "@/api/handlers/legislation/address-owner";
 import { restrictLegislationDocumentUrls } from "@/api/handlers/legislation/ingestion/outbound-urls";
 import {
+  keepsStoredDocument,
+  keptSourceHash,
+  NO_VISIT_SOURCE_RAW,
+  readEmptyVisit,
+  withEmptyVisit,
+} from "@/api/handlers/legislation/kept-document";
+import {
   legislationCorpusDependencies,
   LegislationRevision,
 } from "@/api/handlers/legislation/revision";
@@ -52,6 +59,7 @@ import {
 import type { StoredWorkWindow } from "@/api/handlers/legislation/work-windows";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import {
   advanceCorpusIngestionCheckpoint,
   CORPUS_SOURCE_TYPE,
@@ -85,7 +93,10 @@ import {
   startCycleDeadline,
 } from "@/api/lib/legal-search/cycle-deadline";
 import { syncLegislationAmendmentsTx } from "@/api/lib/legal-search/legislation-amendments";
-import { typedLegislationClassification } from "@/api/lib/legal-search/legislation-expression-classification";
+import {
+  storedLegislationStatus,
+  typedLegislationClassification,
+} from "@/api/lib/legal-search/legislation-expression-classification";
 import type { LegislationExpressionClassification } from "@/api/lib/legal-search/legislation-expression-classification";
 import type {
   LegislationDocumentInput,
@@ -504,10 +515,12 @@ const LIFTED_BY_A_LIVE_LISTING: readonly LegislationWindowDispositionBasis[] = [
  * exactly what it holds (kind, disposition and basis), and only its payload is
  * refreshed. Only an observation declared `live` lifts one: a snapshot, a
  * replay of a stored payload, or a writer that states no origin proves what
- * the publisher listed at some point, not now.
+ * the publisher listed at some point, not now. Nor does one that brings no
+ * document lift the withdrawal of a row that keeps its own: the withdrawal
+ * took that text from readers, and only a text read again gives one back.
  */
 const storedClassification = (
-  input: LegislationDocumentInput,
+  revision: LegislationRevision,
   stated: LegislationExpressionClassification,
   existing: StoredVersion | undefined,
 ): LegislationExpressionClassification => {
@@ -515,7 +528,8 @@ const storedClassification = (
     return stated;
   }
   const lifted =
-    input.origin === "live" &&
+    revision.origin === "live" &&
+    !keepsStoredDocument(existing, revision) &&
     existing.windowDispositionBasis !== null &&
     LIFTED_BY_A_LIVE_LISTING.includes(existing.windowDispositionBasis);
   return lifted
@@ -579,9 +593,11 @@ const STORED_VERSION_COLUMNS = {
   windowDisposition: legislationDocuments.windowDisposition,
   windowDispositionBasis: legislationDocuments.windowDispositionBasis,
   versionValidTo: legislationDocuments.versionValidTo,
+  holdsDocument: rowHoldsDocumentFor(legislationDocuments),
 };
 
 type StoredVersion = {
+  holdsDocument: boolean;
   versionValidTo: string | null;
   metadata: Record<string, unknown> | null;
   country: string;
@@ -927,6 +943,33 @@ type CompleteVersion = ReturnType<LegislationRevision["values"]> &
     publisherExpressionId: string | null;
   };
 
+type VersionRowWrite =
+  | {
+      type: "insert";
+      id: SafeId<"legislationDocument">;
+      values: Omit<typeof legislationDocuments.$inferInsert, "id">;
+    }
+  | {
+      type: "update";
+      id: SafeId<"legislationDocument">;
+      values: Partial<Omit<typeof legislationDocuments.$inferInsert, "id">>;
+    };
+
+/** The one place a version's own row is written. */
+const writeVersionRowTx = async (tx: Transaction, write: VersionRowWrite) => {
+  // audit: skip — background legislation ingestion of public documents
+  if (write.type === "insert") {
+    await tx
+      .insert(legislationDocuments)
+      .values({ id: write.id, ...write.values });
+    return;
+  }
+  await tx
+    .update(legislationDocuments)
+    .set(write.values)
+    .where(eq(legislationDocuments.id, write.id));
+};
+
 type WriteDecidedVersionOptions = {
   id: SafeId<"legislationDocument">;
   /** The version as stated; its stored close comes from `windows`. */
@@ -947,15 +990,11 @@ const writeDecidedVersionTx = async (
           versionValidTo: windows.own.validTo,
           metadata: withSuccessorClose(stated.metadata, windows.own),
         };
-  // audit: skip — background legislation ingestion of public documents
-  if (insert) {
-    await tx.insert(legislationDocuments).values({ id, ...values });
-  } else {
-    await tx
-      .update(legislationDocuments)
-      .set(values)
-      .where(eq(legislationDocuments.id, id));
-  }
+  await writeVersionRowTx(tx, {
+    type: insert ? "insert" : "update",
+    id,
+    values,
+  });
   await syncLegislationWorkNamesTx(tx, [
     {
       id,
@@ -964,6 +1003,91 @@ const writeDecidedVersionTx = async (
       documentType: values.documentType,
     },
   ]);
+};
+
+type KeepStoredDocumentOptions = {
+  lock: ActiveCorpusProjectionSourceLock | null;
+  /** The row as locked: it holds a document the observation does not carry. */
+  row: StoredVersion;
+  order: bigint;
+  revision: LegislationRevision;
+  decided: LegislationExpressionClassification;
+  windows: ClosedWorkWindows;
+  /** The original this visit brought, if it brought one. */
+  sourceRaw: StoredSourceRaw;
+};
+
+/**
+ * Take over what an observation without a document lists about the version,
+ * and leave the row's document and all that was read with it as they are
+ * (`./kept-document`).
+ */
+const keepStoredDocumentTx = async (
+  tx: Transaction,
+  {
+    lock,
+    row,
+    order,
+    revision,
+    decided,
+    windows,
+    sourceRaw,
+  }: KeepStoredDocumentOptions,
+) => {
+  const { input, window } = revision;
+  const observation = revision.sourceHash(decided);
+  const publisherExpressionId =
+    input.expression?.publisherId ?? row.publisherExpressionId;
+  if (
+    readEmptyVisit(row.metadata)?.observation === observation &&
+    hasStoredClassification(row, decided) &&
+    hasStoredClose(row, windows)
+  ) {
+    await confirmLegislationObservationTx(tx, {
+      documentId: row.id,
+      order,
+      publisherExpressionId,
+    });
+    await synchronizeProjectionTx(tx, lock, row.id);
+    return {
+      type: "skipped",
+      id: row.id,
+      windows: windows.outcome(null),
+    } as const;
+  }
+  await writeVersionRowTx(tx, {
+    type: "update",
+    id: row.id,
+    values: {
+      ...decided,
+      ...window,
+      versionValidTo:
+        windows.own === null ? window.versionValidTo : windows.own.validTo,
+      status: storedLegislationStatus(input.status, decided),
+      effectiveDate: input.effectiveDate,
+      publisherExpressionId,
+      sourceObservationOrder: order,
+      sourceHash: keptSourceHash(row.sourceHash, observation),
+      metadata: withSuccessorClose(
+        withEmptyVisit(row.metadata, {
+          observedAt: Temporal.Now.instant().toString(),
+          reason: input.documentAbsence?.reason ?? null,
+          observation,
+          ...(input.sourceRaw === undefined ? NO_VISIT_SOURCE_RAW : sourceRaw),
+        }),
+        windows.own,
+      ),
+    },
+  });
+  await syncLegislationWorkIdentifiersTx(tx, input);
+  await synchronizeProjectionTx(tx, lock, row.id);
+  return {
+    type: "published",
+    id: row.id,
+    inserted: false,
+    classification: decided,
+    windows: windows.outcome(row.id),
+  } as const;
 };
 
 type ConfirmLegislationObservationOptions = {
@@ -1008,6 +1132,31 @@ const withStoredCountryDisagreement = (
   return stored === undefined
     ? metadata
     : { ...metadata, countryDisagreement: stored };
+};
+
+/**
+ * The version's public address: the row's own once published, while a new
+ * expression inherits its Work's address across title revisions.
+ */
+const versionAddressTx = async (
+  tx: Transaction,
+  input: LegislationRevision["input"],
+  row: StoredVersion | undefined,
+): Promise<{ country: string; slug: string | null }> => {
+  const published =
+    row !== undefined && row.country.trim() !== "" ? row : undefined;
+  const country = published?.country ?? input.country;
+  const slug = published?.slug ?? null;
+  const [address] = await resolveLegislationAddressesTx(tx, [
+    {
+      ...input,
+      country,
+      existingAddress: slug === null ? null : { country, slug },
+    },
+  ]);
+  return address === undefined
+    ? panic("Legislation address assignment is missing")
+    : { country, slug: address.slug };
 };
 
 type CommitLegislationVersionOptions = {
@@ -1119,8 +1268,7 @@ const commitLegislationVersion = async ({
       work: input,
       snapshot: input.amendments,
     });
-    const decided = storedClassification(input, stated, row);
-    const sourceHash = revision.sourceHash(decided);
+    const decided = storedClassification(revision, stated, row);
     const windows = await closeWorkWindowsTx(tx, {
       others,
       own: isEligibleLegislationExpression(decided)
@@ -1129,6 +1277,18 @@ const commitLegislationVersion = async ({
       lock: projectionLock,
       row,
     });
+    if (row !== undefined && keepsStoredDocument(row, revision)) {
+      return await keepStoredDocumentTx(tx, {
+        lock: projectionLock,
+        row,
+        order,
+        revision,
+        decided,
+        windows,
+        sourceRaw,
+      });
+    }
+    const sourceHash = revision.sourceHash(decided);
     if (
       row?.sourceHash === sourceHash &&
       canSkipStoredVersion(row, decided) &&
@@ -1153,33 +1313,22 @@ const commitLegislationVersion = async ({
       decided,
     );
     const metadata = withStoredCountryDisagreement(
-      { ...revisionValues.metadata },
+      input.documentAbsence === undefined
+        ? { ...revisionValues.metadata }
+        : withEmptyVisit(revisionValues.metadata, {
+            observedAt: Temporal.Now.instant().toString(),
+            reason: input.documentAbsence.reason,
+            observation: sourceHash,
+            ...NO_VISIT_SOURCE_RAW,
+          }),
       row,
     );
-    const country =
-      row !== undefined && row.country.trim() !== ""
-        ? row.country
-        : input.country;
-    const [address] = await resolveLegislationAddressesTx(tx, [
-      {
-        ...input,
-        country,
-        existingAddress:
-          row !== undefined && row.country.trim() !== "" && row.slug !== null
-            ? { country: row.country, slug: row.slug }
-            : null,
-      },
-    ]);
-    if (address === undefined) {
-      panic("Legislation address assignment is missing");
-    }
+    const { country, slug } = await versionAddressTx(tx, input, row);
     const decidedValues = {
       ...revisionValues,
       metadata,
       country,
-      // Preserve published expression addresses while new expressions inherit
-      // an existing Work address across title revisions.
-      slug: address.slug,
+      slug,
       ...decided,
       ...pointers,
       publisherExpressionId: publisherId ?? row?.publisherExpressionId ?? null,
@@ -1470,6 +1619,14 @@ export const processLegislationDocument = async (
     country: input.country.trim().toUpperCase(),
   });
   const revisionInput = revision.input;
+  if (revisionInput.documentAbsence !== undefined && revision.carriesDocument) {
+    panic(
+      "A legislation observation states why it carries no document, and carries one",
+      {
+        eli: revisionInput.eli,
+      },
+    );
+  }
   const amendmentObservation = revision.amendmentObservation;
   reportRejectedAmendments(revision);
   const stated = statedClassification(revisionInput);
@@ -1497,7 +1654,10 @@ export const processLegislationDocument = async (
   }
   const raw = await storeSourceRaw({
     input: revisionInput,
-    existing: found,
+    // An empty visit's original stands beside the document's, in the note.
+    existing: keepsStoredDocument(found, revision)
+      ? (readEmptyVisit(found?.metadata ?? null) ?? undefined)
+      : found,
     writeSourceRaw,
   });
   if (raw.status === "write-failed") {
@@ -1509,11 +1669,7 @@ export const processLegislationDocument = async (
     sourceRaw: StoredSourceRaw,
   ) => {
     const documentId = existing?.id ?? createSafeId<"legislationDocument">();
-    const classification = storedClassification(
-      revisionInput,
-      stated,
-      existing,
-    );
+    const classification = storedClassification(revision, stated, existing);
     const stored = existing === undefined ? null : storedCorpusWrite(existing);
     const uploaded =
       corpusMode === "off"
