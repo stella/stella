@@ -33,6 +33,14 @@ export const readChatHistory = async (
   );
 };
 
+/** What a stored message says, without its steps and files. */
+export const messageText = ({
+  parts,
+}: Pick<ChatHistory["messages"][number], "parts">) =>
+  parts
+    .flatMap((part) => (part.type === "text" ? [part.content] : []))
+    .join("");
+
 const answerInResult = v.pipe(v.string(), v.parseJson(), askUserOutputSchema);
 
 /**
@@ -61,14 +69,6 @@ export const readChatAnswers = async (
         : [],
     ),
   }));
-
-/** What a stored message says, without its steps and files. */
-export const messageText = ({
-  parts,
-}: Pick<ChatHistory["messages"][number], "parts">) =>
-  parts
-    .flatMap((part) => (part.type === "text" ? [part.content] : []))
-    .join("");
 
 /** Fresh, short text-only conversations. Pin the order and cardinality of
  * both sides, including partial replies retained by Stop. */
