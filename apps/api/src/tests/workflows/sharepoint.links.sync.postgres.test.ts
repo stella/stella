@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { deepStrictEqual } from "node:assert";
 
 import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
@@ -5,7 +6,6 @@ import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
 import syncSharepointLink from "@/api/handlers/sharepoint/links/sync";
 import { PULL_OUTCOME } from "@/api/handlers/sharepoint/sync/pull-link";
 import { unwrapStatus } from "@/api/http/status";
-import { isRecord } from "@/api/lib/type-guards";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   withSharepointDocumentWorkflow,
@@ -131,12 +131,19 @@ testPostgresWriteWorkflow(
         });
         // The document holds the file already: a repeat adds nothing.
         const saved = await read();
-        const { value } = unwrapStatus(
-          await syncSharepointLink.handler(sync(target)),
-        );
+        const current =
+          [...saved.entities].find(({ id }) => id === target.id) ??
+          panic("Expected the document");
         deepStrictEqual(
-          isRecord(value) ? value["result"] : value,
-          PULL_OUTCOME.inSync,
+          unwrapStatus(await syncSharepointLink.handler(sync(target))),
+          unwrapStatus({
+            result: PULL_OUTCOME.inSync,
+            versionNumber: null,
+            link: {
+              ...linkView(updated),
+              syncedVersionId: current.currentVersionId,
+            },
+          }),
         );
         deepStrictEqual(await read(), saved);
       },
