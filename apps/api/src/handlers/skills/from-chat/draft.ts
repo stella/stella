@@ -29,7 +29,10 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
-import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
+import {
+  aiWorkSettings,
+  requireMemberAIAccess,
+} from "@/api/lib/ai-execution/member-ai-access";
 import {
   generateArtefact,
   readUnsourcedArtefact,
@@ -37,8 +40,10 @@ import {
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
+  authorizeHandlerUsage,
   configuredModelAdmission,
   createSafeRootHandler,
+  ownedActionMetering,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -76,12 +81,6 @@ const config = {
   access: "read",
   mcp: { type: "internal", reason: "assistant_chat" },
   body: fromChatBodySchema,
-  // Like the draft generator: the user waits on a draft, not a reply.
-  requiresUsage: {
-    actionType: "chat",
-    serviceTier: "flex",
-    modelTask: "short-text",
-  },
   aggregateMutation: {
     type: "independent",
     reason:
@@ -191,6 +190,58 @@ const generateOwnedDraft = async (
   }));
 };
 
+const buildDraftPromptOptions = ({
+  body,
+  modelAdmission,
+  orgAISettings,
+  organizationId,
+  storedChat,
+  transcript,
+  userId,
+  workspaceId,
+  aiAnalytics,
+}: {
+  body: v.InferOutput<typeof fromChatBodySchema>;
+  modelAdmission: Parameters<
+    typeof configuredModelAdmission
+  >[0]["modelAdmission"];
+  orgAISettings: ReturnType<typeof aiWorkSettings>;
+  organizationId: SafeId<"organization">;
+  storedChat: Exclude<
+    Awaited<ReturnType<typeof loadRecapMessageWindow>>["sendMode"],
+    typeof THREAD_STORED_CONTENT_SEND_MODE.anonymized
+  >;
+  transcript: string;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace"> | null;
+  aiAnalytics: ReturnType<typeof draftAnalytics>;
+}): OwnedDraftOptions => ({
+  userId,
+  dataClass: "customer",
+  admission: configuredModelAdmission({ modelAdmission }),
+  deadlineMs: GENERATION_TIMEOUT_MS,
+  maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
+  task: "short-text",
+  serviceTier: "flex",
+  orgAIConfig: orgAISettings.orgAIConfig,
+  orgAIConfigStatus: orgAISettings.orgAIConfigStatus,
+  storedChat,
+  managedAIResidency: orgAISettings.managedAIResidency,
+  organizationId,
+  tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],
+  analytics: aiAnalytics,
+  caching: resolveCaching({
+    promptCachingEnabled: orgAISettings.promptCachingEnabled,
+    task: "short-text",
+    scopeKey: `${organizationId}:skills:from-chat`,
+  }),
+  outputSchema: aiGenerationSchema,
+  prompt: buildSkillDraftPrompt({
+    intent: body.intent ?? DEFAULT_INTENT,
+    sourceTranscript: transcript,
+  }),
+});
+
 /**
  * The handler, with where its completion runs supplied: the running service
  * passes `customerCompletionDeps`; a proof passes a fake computer.
@@ -198,9 +249,8 @@ const generateOwnedDraft = async (
 export const createDraftSkillFromChat = (
   completionDeps: DraftCompletionDeps = customerCompletionDeps,
 ) =>
-  createSafeRootHandler(
-    config,
-    async function* ({
+  createSafeRootHandler(config, async function* (ctx) {
+    const {
       body,
       getWorkspaceAccess,
       modelAdmission,
@@ -209,168 +259,183 @@ export const createDraftSkillFromChat = (
       session,
       user,
       getOrgAISettings,
-    }) {
-      const {
-        managedAIResidency,
-        orgAIConfig,
-        orgAIConfigStatus,
-        promptCachingEnabled,
-      } = aiWorkSettings(await getOrgAISettings());
+    } = ctx;
+    const orgAISettings = aiWorkSettings(await getOrgAISettings());
+    const { orgAIConfig, orgAIConfigStatus } = orgAISettings;
 
-      const scope = yield* resolveChatScope({
-        admitted: "active-or-archived",
-        getWorkspaceAccess,
-        workspaceId: body.workspaceId,
-      });
-      const thread = yield* Result.await(
-        safeDb((tx) =>
-          tx.query.chatThreads.findFirst({
-            where: { id: { eq: body.threadId }, userId: { eq: user.id } },
-            columns: {
-              usedAnonymization: true,
-              workspaceId: true,
-            },
-          }),
-        ),
-      );
-      if (!thread) {
-        return Result.err(
-          new HandlerError({
-            status: 404,
-            code: SKILL_FROM_CHAT_REFUSAL_CODE.threadNotFound,
-            message: "Chat thread not found",
-          }),
-        );
-      }
-      const workspaceId = thread.workspaceId ?? null;
-      yield* assertChatThreadScopeMatches({
-        persistedWorkspaceId: workspaceId,
-        scope,
-      });
-
-      if (thread.usedAnonymization) {
-        return Result.err(anonymizedChat());
-      }
-
-      const window = yield* Result.await(
-        loadRecapMessageWindow({
-          safeDb,
-          threadId: body.threadId,
-          userId: user.id,
+    const scope = yield* resolveChatScope({
+      admitted: "active-or-archived",
+      getWorkspaceAccess,
+      workspaceId: body.workspaceId,
+    });
+    const thread = yield* Result.await(
+      safeDb((tx) =>
+        tx.query.chatThreads.findFirst({
+          where: { id: { eq: body.threadId }, userId: { eq: user.id } },
+          columns: {
+            usedAnonymization: true,
+            workspaceId: true,
+          },
+        }),
+      ),
+    );
+    if (!thread) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: SKILL_FROM_CHAT_REFUSAL_CODE.threadNotFound,
+          message: "Chat thread not found",
         }),
       );
-      if (window.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
-        return Result.err(anonymizedChat());
-      }
-      if (window.withdrawnMarker !== null) {
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            code: SKILL_FROM_CHAT_REFUSAL_CODE.withdrawn,
-            message: "This chat's content was withdrawn",
-          }),
-        );
-      }
-      const transcript = buildRecapTranscript(
-        window.messages.map((row) => {
-          const message = chatMessageFromPersisted(row);
-          return { role: message.role, parts: message.parts };
-        }),
-        SOURCE_TRANSCRIPT_MAX_CHARS,
-      );
-      if (!transcript) {
-        return Result.err(
-          new HandlerError({
-            status: 422,
-            code: SKILL_FROM_CHAT_REFUSAL_CODE.emptyThread,
-            message: "This chat has nothing to draft a skill from yet",
-          }),
-        );
-      }
+    }
+    const workspaceId = thread.workspaceId ?? null;
+    yield* assertChatThreadScopeMatches({
+      persistedWorkspaceId: workspaceId,
+      scope,
+    });
 
-      const aiAnalytics = draftAnalytics({
+    if (thread.usedAnonymization) {
+      return Result.err(anonymizedChat());
+    }
+
+    const window = yield* Result.await(
+      loadRecapMessageWindow({
+        safeDb,
+        threadId: body.threadId,
+        userId: user.id,
+      }),
+    );
+    if (window.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
+      return Result.err(anonymizedChat());
+    }
+    if (window.withdrawnMarker !== null) {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: SKILL_FROM_CHAT_REFUSAL_CODE.withdrawn,
+          message: "This chat's content was withdrawn",
+        }),
+      );
+    }
+    const transcript = buildRecapTranscript(
+      window.messages.map((row) => {
+        const message = chatMessageFromPersisted(row);
+        return { role: message.role, parts: message.parts };
+      }),
+      SOURCE_TRANSCRIPT_MAX_CHARS,
+    );
+    if (!transcript) {
+      return Result.err(
+        new HandlerError({
+          status: 422,
+          code: SKILL_FROM_CHAT_REFUSAL_CODE.emptyThread,
+          message: "This chat has nothing to draft a skill from yet",
+        }),
+      );
+    }
+
+    yield* Result.await(
+      requireMemberAIAccess({
         organizationId: session.activeOrganizationId,
+        orgAIConfigStatus,
         safeDb,
         userId: user.id,
-        workspaceId,
+      }),
+    );
+    const authorization = yield* Result.await(
+      authorizeHandlerUsage({
+        metering: ownedActionMetering({
+          metering: {
+            actionType: "chat",
+            serviceTier: "flex",
+            modelTask: "short-text",
+          },
+          ...orgAISettings,
+          storedChat: window.sendMode,
+        }),
+        organizationId: session.activeOrganizationId,
         orgAIConfig,
-        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-      });
-      const generation = await Result.tryPromise({
-        try: async () =>
-          await generateOwnedDraft(
-            {
-              userId: user.id,
-              dataClass: "customer",
-              admission: configuredModelAdmission({ modelAdmission }),
-              deadlineMs: GENERATION_TIMEOUT_MS,
-              maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
-              task: "short-text",
-              serviceTier: "flex",
-              orgAIConfig,
-              orgAIConfigStatus,
-              storedChat: window.sendMode,
-              managedAIResidency,
-              organizationId: session.activeOrganizationId,
-              tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],
-              analytics: aiAnalytics,
-              caching: resolveCaching({
-                promptCachingEnabled,
-                task: "short-text",
-                scopeKey: `${session.activeOrganizationId}:skills:from-chat`,
-              }),
-              outputSchema: aiGenerationSchema,
-              prompt: buildSkillDraftPrompt({
-                intent: body.intent ?? DEFAULT_INTENT,
-                sourceTranscript: transcript,
-              }),
-            },
-            completionDeps(safeDb),
-          ),
-        catch: (cause) => {
-          aiAnalytics.captureError(cause);
-          return cause instanceof ActionUnavailableError
-            ? cause
-            : generationFailed(cause);
-        },
-      });
-      if (Result.isError(generation)) {
-        return Result.err(generation.error);
-      }
-      const generated = generation.value
-        .map(({ value, ranOn }) => ({
-          raw: readUnsourcedArtefact(value),
-          ranOn,
-        }))
-        .mapError(generationFailed);
-      if (Result.isError(generated)) {
-        return Result.err(generated.error);
-      }
-      const { raw, ranOn } = generated.value;
+        orgAIConfigStatus,
+        workspaceId,
+        userId: user.id,
+        safeDb,
+        ctx,
+      }),
+    );
 
-      const { draft, parsed } = parseSkillDraft(raw);
-      if (parsed.isErr()) {
-        return Result.err(
-          new HandlerError({
-            status: 502,
-            code: "upstream_unavailable",
-            message: "The draft was not a valid skill. Please try again.",
-            cause: parsed.error,
-          }),
-        );
-      }
-      const names = yield* Result.await(
-        findSkillDraftNames({
-          organizationId: session.activeOrganizationId,
-          scopedDb,
-          texts: skillDraftTexts(draft),
-          workspaceId,
+    const aiAnalytics = draftAnalytics({
+      organizationId: session.activeOrganizationId,
+      safeDb,
+      userId: user.id,
+      workspaceId,
+      orgAIConfig,
+      modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+    });
+    const generation = await authorization.execute(
+      async () =>
+        await Result.tryPromise({
+          try: async () =>
+            await generateOwnedDraft(
+              buildDraftPromptOptions({
+                body,
+                modelAdmission,
+                orgAISettings,
+                organizationId: session.activeOrganizationId,
+                storedChat: window.sendMode,
+                transcript,
+                userId: user.id,
+                workspaceId,
+                aiAnalytics,
+              }),
+              completionDeps(safeDb),
+            ),
+          catch: (cause) => {
+            aiAnalytics.captureError(cause);
+            return cause instanceof ActionUnavailableError
+              ? cause
+              : generationFailed(cause);
+          },
+        }),
+    );
+    if (Result.isError(generation)) {
+      return Result.err(generation.error);
+    }
+    const generated = generation.value
+      .map(({ value, ranOn }) => ({
+        raw: readUnsourcedArtefact(value),
+        ranOn,
+      }))
+      .mapError(generationFailed);
+    if (Result.isError(generated)) {
+      return Result.err(generated.error);
+    }
+    const { raw, ranOn } = generated.value;
+
+    const { draft, parsed } = parseSkillDraft(raw);
+    if (parsed.isErr()) {
+      return Result.err(
+        new HandlerError({
+          status: 502,
+          code: "upstream_unavailable",
+          message: "The draft was not a valid skill. Please try again.",
+          cause: parsed.error,
         }),
       );
-      const answer: OwnedResult<{ draft: typeof draft; names: typeof names }> =
-        { draft, names, ranOn };
-      return Result.ok(answer);
-    },
-  );
+    }
+    const names = yield* Result.await(
+      findSkillDraftNames({
+        organizationId: session.activeOrganizationId,
+        scopedDb,
+        texts: skillDraftTexts(draft),
+        workspaceId,
+      }),
+    );
+    const answer: OwnedResult<{ draft: typeof draft; names: typeof names }> = {
+      draft,
+      names,
+      ranOn,
+    };
+    return Result.ok(answer);
+  });
 
 export default createDraftSkillFromChat();

@@ -40,6 +40,9 @@ import {
   fields,
   organizationAccessStates,
   organizationSettings,
+  usageEntitlements,
+  usagePolicies,
+  usageSeatAssignments,
   workspaceSearchDocuments,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
@@ -1103,12 +1106,13 @@ const OWNED_KIND_DRIVERS: Record<
       field: "draft",
     }),
   "chat.table-chart": async (deps) => {
+    const { threadId } = await seedChatThread();
     // The plan's choices carry no free text: the computer draws a bar chart
     // and the cloud a line, so the kind shows who decided.
     const run = await driveHandler({
       actionKind: "chat.table-chart",
       handler: createTableChart({ decide: decideMany, completionDeps: deps }),
-      input: { body: CHART_TABLE },
+      input: { body: { threadId, ...CHART_TABLE } },
       read: (answered) =>
         v.parse(v.object({ kind: v.string() }), answered["plan"]).kind,
     });
@@ -1852,7 +1856,7 @@ const CHATS_READ = {
   "skills.propose-from-comments": "no-chat",
   "skills.rewrite-resource": "no-chat",
   "skills.suggest-improvements": "no-chat",
-  "chat.table-chart": "no-chat",
+  "chat.table-chart": "stored-chat",
   "chat.span-edit": "stored-chat",
   "clauses.rewrite": "no-chat",
   "library.read-title-page": "no-chat",
@@ -1945,6 +1949,76 @@ describe("what reads a chat on the member's computer runs there, never on a usab
       }
     });
   }
+
+  test("spent cloud budget does not block computer-chat skill draft, passage edit, or table chart when the computer is ready", async () => {
+    await withCloudModel();
+    const policyId = toSafeId<"usagePolicy">(Bun.randomUUIDv7());
+    const entitlementId = toSafeId<"usageEntitlement">(Bun.randomUUIDv7());
+    const assignmentId = toSafeId<"usageSeatAssignment">(Bun.randomUUIDv7());
+    await testDb.insert(usagePolicies).values({
+      id: policyId,
+      policyKey: `spent-budget-${policyId}`.slice(0, 64),
+      displayName: "Spent budget fixture",
+      monthlyUsageUnits: 0,
+      storageBytesPerAssignment: 1_000_000n,
+    });
+    await testDb.insert(usageEntitlements).values({
+      id: entitlementId,
+      organizationId: ids.orgA,
+      usagePolicyId: policyId,
+      status: "active",
+      seats: 1,
+      currentPeriodStart: new Date(clock.now() - 60_000),
+      currentPeriodEnd: new Date(clock.now() + 60_000),
+    });
+    await testDb.insert(usageSeatAssignments).values({
+      id: assignmentId,
+      entitlementId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+    });
+
+    const runBell = createLocalRunBell();
+    const bell = createComputerBell();
+    const binding = await connectComputer();
+    try {
+      for (const kind of [
+        "skills.draft-from-chat",
+        "chat.span-edit",
+        "chat.table-chart",
+      ] as const) {
+        const nonce = `spent-${kind}-${Bun.randomUUIDv7().slice(0, 8)}`;
+        const computer = serveComputer(
+          binding,
+          { type: "answer", text: OWNED_KIND_ANSWERS[kind](nonce) },
+          runBell,
+          bell,
+        );
+        const { cloud, deps } = proofDeps(runBell, bell);
+        const result = await afterStopping(
+          computer,
+          onComputer(
+            LOCAL_TARGET,
+            async () => await OWNED_KIND_DRIVERS[kind](deps),
+          ),
+        );
+        expect(result.ranOn).toEqual({
+          target: "desktop",
+          harness: "claude-code",
+        });
+        expect(cloud.dispatches).toBe(0);
+      }
+    } finally {
+      await disconnect(binding.desktopId);
+      await testDb
+        .delete(usageSeatAssignments)
+        .where(eq(usageSeatAssignments.id, assignmentId));
+      await testDb
+        .delete(usageEntitlements)
+        .where(eq(usageEntitlements.id, entitlementId));
+      await testDb.delete(usagePolicies).where(eq(usagePolicies.id, policyId));
+    }
+  });
 });
 
 describe("where a stored result ran lives as long as the result", () => {
