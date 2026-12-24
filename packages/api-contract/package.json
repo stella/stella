@@ -48,6 +48,7 @@
     "./session-cookie": "./src/session-cookie.ts",
     "./web-root": "./src/web-root.ts",
     "./session-sign-ins": "./src/session-sign-ins.ts",
+    "./sign-in-options": "./src/sign-in-options.ts",
     "./microsoft365": "./src/microsoft365.ts",
     "./redirect-path": "./src/redirect-path.ts",
     "./search-history-identity": "./src/search-history-identity.ts",

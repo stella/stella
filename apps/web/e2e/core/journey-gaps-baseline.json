@@ -46,7 +46,6 @@
   "screen:/admin/vat-rates": "money",
   "screen:/agent-claim": "access",
   "screen:/auth": "access",
-  "screen:/auth/accept-invitation/$invitationId": "access",
   "screen:/auth/error": "access",
   "screen:/auth/handoff": "access",
   "screen:/auth/organization": "access",

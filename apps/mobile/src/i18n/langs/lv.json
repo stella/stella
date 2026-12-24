@@ -127,7 +127,6 @@
     "elsewhereReview": "Pārskatiet ierosinātās izmaiņas dokumentu redaktorā. Pēc tam atgriezieties šeit un atsvaidziniet sarunu.",
     "elsewhereSecret": "Šim solim nepieciešama atslēga. Drošības dēļ atslēgas pievieno stella datorā, nevis lietotnē.",
     "elsewhereUnreadable": "Lietotnei neizdevās ielādēt nākamo darbību. Lai turpinātu, atsvaidziniet sarunu vai atveriet to pārlūkā.",
-    "emptyDescription": "Šeit tiks parādītas jaunās sarunas un nesenie pavedieni.",
     "emptyTitle": "Sarunu vēl nav",
     "failure": {
       "aiDeadlineExceeded": "AI neatbildēja laikā. Mēģiniet vēlreiz pēc brīža.",
@@ -1252,8 +1251,9 @@
     "continueWithEmail": "Turpināt ar e-pastu",
     "continueWithGoogle": "Turpināt ar Google",
     "continueWithMicrosoft": "Turpināt ar Microsoft",
-    "continueWithSso": "Vienotā pierakstīšanās (SSO)",
+    "continueWithSso": "Turpināt ar SSO",
     "done": "Gatavs",
+    "email": "E-pasts",
     "errors": {
       "address": "Ievadiet https adresi, piemēram, stella.example.com.",
       "denied": "Pieslēgšanās netika apstiprināta.",
@@ -1261,14 +1261,21 @@
       "unreachable": "Šajā adresē neatbildēja neviens stella serveris."
     },
     "options": "Pierakstīšanās iespējas",
+    "reason": "Lasiet un skenējiet dokumentus un jautājiet par tiem lietotnei stella.",
+    "scene": {
+      "matter": "Riverside nomas līguma pagarināšana",
+      "saved": "Saglabāts lietā",
+      "scan": "Parakstīts nomas līgums",
+      "scanDetail": "Skenēts, 4 lpp."
+    },
     "serverDescription": "Lietotne pierakstās stella. Norādiet citu serveri tikai tad, ja jūsu organizācijai ir savs.",
     "serverLabel": "Servera adrese",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Serveris",
     "sessionEnded": "Jūsu sesija ir beigusies. Pieslēdzieties vēlreiz.",
     "submit": "Pieslēgties",
-    "subtitle": "Dokumenti, tiesu prakse un pārskatīšana kontrolēti. Ar AI palīdzību.",
     "terms": "Turpinot jūs piekrītat mūsu <terms>pakalpojumu lietošanas noteikumiem</terms>.",
+    "title": "Jūsu lietas vienmēr pa rokai",
     "useStella": "Izmantot stella"
   },
   "signedFile": {

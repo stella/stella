@@ -4,6 +4,7 @@ import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { loadAnonymizationAllowlistCanonicalsByWorkspace } from "@/api/lib/anonymization-allowlist";
 import { loadAnonymizationGazetteerEntriesByWorkspace } from "@/api/lib/anonymization-blacklist";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { hasVisibleMoney } from "@/api/lib/billing/money-response";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -18,9 +19,23 @@ import {
 } from "@/api/mcp/compat-contract";
 import type { McpMode } from "@/api/mcp/constants";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
+import { hasIssues } from "@/api/mcp/error-codes";
 import type { AnonymizedFieldBoundaryError } from "@/api/mcp/field-markers";
+import {
+  REFUSAL_SENTENCES,
+  REFUSAL_WITHOUT_CODE_SENTENCE,
+  REFUSED_ARGUMENT_SENTENCE,
+} from "@/api/mcp/refusal-sentences";
+import {
+  runTextFieldSpecs,
+  textUnit,
+  textUnitTextFieldSpec,
+} from "@/api/mcp/text-field-spec";
 import type {
+  InternalToolError,
+  InternalToolErrorResult,
   InternalToolResult,
+  McpAnonymizedPolicy,
   McpCompatFetchSubject,
   McpEgressPlan,
   McpStructuredTextField,
@@ -43,8 +58,9 @@ const ANONYMIZED_FIELD_MISSING_FALLBACK = "[REDACTED]";
 
 /**
  * Central egress pipeline. A handler never sees the request mode: it returns a
- * finished internal result (no tenant text, or its own windowing) or an egress
- * plan carrying the full pre-window payload. In anonymized mode this anonymizes
+ * finished internal result or an egress plan carrying the full pre-window
+ * payload. A tool that anonymizes answers with a plan, because only a plan
+ * says which of its fields are text. In anonymized mode this anonymizes
  * the plan's declared text fields on the whole payload, then windows, so an
  * entity name can never be split across a window edge and
  * placeholders stay stable across consecutive windows of one document.
@@ -69,6 +85,10 @@ const ANONYMIZED_FIELD_MISSING_FALLBACK = "[REDACTED]";
 type FinalizeToolEgressOptions<TResponse extends McpToolResponse> = {
   context: AuthorizedMcpRequestContext;
   mode: McpMode;
+  /** The tool's own policy; a caller that names none gets the strict one. */
+  exposure?: McpAnonymizedPolicy["exposure"] | undefined;
+  /** The call's arguments: a refusal is held to the terms of their matter. */
+  args?: Readonly<Record<string, unknown>> | undefined;
   response: TResponse;
   outputSchema: unknown;
 };
@@ -118,6 +138,8 @@ export async function finalizeToolEgress(
   {
     context,
     mode,
+    exposure = "anonymize",
+    args = {},
     response,
     outputSchema,
   }: FinalizeToolEgressOptions<McpToolResponse>,
@@ -139,15 +161,25 @@ export async function finalizeToolEgress(
       message: "Forbidden",
     });
   }
-  if (!isMcpEgressPlan(response)) {
-    return response;
-  }
-
   const anonymizer = {
     anonymize: countingRefusals(anonymize),
     loadAllowlist,
     loadGazetteer,
   };
+
+  if (!isMcpEgressPlan(response)) {
+    if (mode !== "anonymized" || exposure === "passthrough") {
+      return response;
+    }
+    return response.status === "error"
+      ? await anonymizeErrorResult({
+          anonymizer,
+          context,
+          result: response,
+          scopeId: refusalScope(context, args),
+        })
+      : panic("A tool that anonymizes must answer with an egress plan");
+  }
 
   if (response.egress === "compatSearch") {
     return await finalizeCompatSearch({
@@ -360,6 +392,129 @@ const anonymizationFailedResult = (): InternalToolResult =>
     message: "Tool output could not be anonymized",
     hint: MCP_INTERNAL_ERROR_HINT,
   });
+
+/** The one matter the arguments name, else the organization. */
+const refusalScope = (
+  { accessibleWorkspaceIdSet, organizationId }: AuthorizedMcpRequestContext,
+  args: Readonly<Record<string, unknown>>,
+): string => {
+  const named = new Set(
+    Object.values(args)
+      .flat()
+      .filter(
+        (value) =>
+          typeof value === "string" && accessibleWorkspaceIdSet.has(value),
+      ),
+  );
+  const [matterId] = named;
+  return named.size === 1 && typeof matterId === "string"
+    ? matterId
+    : organizationId;
+};
+
+const withFixedWords = (error: InternalToolError): InternalToolError => {
+  if (error.type === "text") {
+    return { ...error, message: REFUSAL_WITHOUT_CODE_SENTENCE };
+  }
+  const { hint: _ownWords, ...rest } = error;
+  return { ...rest, message: REFUSAL_SENTENCES[error.code] };
+};
+
+/**
+ * A refusal can repeat stored text (the name a lookup matched, the value a
+ * check refused), so its words leave under the same rules as a payload's. A
+ * file the caller must choose keeps its id and is called by its position.
+ *
+ * The refusal itself always leaves: when its words cannot be masked, a fixed
+ * sentence per code stands for them, so a caller never reads a server failure
+ * where the item is missing or not theirs.
+ */
+const anonymizeErrorResult = async ({
+  anonymizer,
+  context,
+  result,
+  scopeId,
+}: {
+  anonymizer: EgressAnonymizer;
+  context: AuthorizedMcpRequestContext;
+  result: InternalToolErrorResult;
+  scopeId: string;
+}): Promise<InternalToolErrorResult> => {
+  const error = { ...result.error };
+  const issues =
+    error.type === "structured"
+      ? arrayOrEmpty(error.issues).map((issue) => ({ ...issue }))
+      : [];
+  if (error.type === "structured") {
+    if (hasIssues(issues)) {
+      error.issues = issues;
+    }
+    if (error.attachments !== undefined) {
+      error.attachments = error.attachments.map(({ attachmentId }, index) => ({
+        attachmentId,
+        fileName: `File ${index + 1}`,
+      }));
+    }
+  }
+  const words = [
+    textUnit(
+      () => error.message,
+      (value) => {
+        error.message = value;
+      },
+    ),
+    ...(error.type === "structured"
+      ? [
+          textUnit(
+            () => error.hint,
+            (value) => {
+              error.hint = value;
+            },
+          ),
+        ]
+      : []),
+    ...issues.map((issue) =>
+      textUnit(
+        () => issue.message,
+        (value) => {
+          issue.message = value;
+        },
+      ),
+    ),
+  ];
+  const anonymized = await Result.tryPromise({
+    try: async () =>
+      await anonymizeTextFieldsByWorkspace({
+        anonymizer,
+        context,
+        fields: runTextFieldSpecs(
+          [
+            textUnitTextFieldSpec({
+              path: "error",
+              scopeId,
+              units: () => words,
+            }),
+          ],
+          error,
+        ),
+      }),
+    catch: (cause) =>
+      new EgressAnonymizerFailedError({
+        cause,
+        message: "The terms to mask a refusal with could not be read",
+      }),
+  });
+  if (Result.isError(anonymized)) {
+    observeFailure(anonymized.error, { sink: EGRESS_ANONYMIZER_FAILED_SINK });
+  }
+  if (Result.isOk(anonymized) && Result.isOk(anonymized.value)) {
+    return { status: "error", error };
+  }
+  for (const issue of issues) {
+    issue.message = REFUSED_ARGUMENT_SENTENCE;
+  }
+  return { status: "error", error: withFixedWords(error) };
+};
 
 const finalizeStructured = async ({
   anonymizer,

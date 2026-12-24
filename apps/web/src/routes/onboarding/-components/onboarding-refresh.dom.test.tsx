@@ -1,23 +1,24 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+
 import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
-import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
-
-GlobalRegistrator.register({ url: "http://localhost:3000/onboarding" });
+GlobalRegistrator.register({
+  settings: {
+    navigator: {
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+    },
+  },
+  url: "http://localhost:3000/onboarding",
+});
 const originalFetch = globalThis.fetch;
-const cobe = await import("cobe");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
-const { cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -30,13 +31,6 @@ const { nativeToolDeployAvailabilityOptions } = await import("../-queries");
 const { OnboardingWizard } = await import("./onboarding-wizard");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
-beforeEach(() => {
-  // The DOM fixture exercises the wizard and transport, not its WebGL decoration.
-  spyOn(cobe, "default").mockImplementation(() => ({
-    update: () => undefined,
-    destroy: () => undefined,
-  }));
-});
 afterEach(() => {
   cleanup();
   for (const client of clients) {
@@ -50,8 +44,22 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-test("a failed post-create refresh preserves configuration submission and reaches recovery once", async () => {
+const ENROLMENT_PATH = "/v1/organization-settings/feature-enrolments/";
+
+type OpenWizardOptions = {
+  /** How the API answers the switch for one's own subscription. */
+  enrolment?: "refused" | "saved";
+  /** What the provider says about a key. */
+  validateKey?: () => Promise<{ error: string | null; valid: boolean }>;
+};
+
+/** Opens the wizard for someone without an organization yet. */
+const openWizard = async ({
+  enrolment = "saved",
+  validateKey = async () => await Promise.resolve({ error: null, valid: true }),
+}: OpenWizardOptions = {}) => {
   const writes: { path: string; body: unknown }[] = [];
+  const enrolments: { method: string; path: string }[] = [];
   let created = false;
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -59,6 +67,18 @@ test("a failed post-create refresh preserves configuration submission and reache
       const url = new URL(request.url);
       if (request.method === "POST" || request.method === "PATCH") {
         writes.push({ path: url.pathname, body: await request.json() });
+      }
+      if (url.pathname.startsWith(ENROLMENT_PATH)) {
+        enrolments.push({ method: request.method, path: url.pathname });
+        return enrolment === "saved"
+          ? Response.json({ enrolled: true, featureId: "local-agents" })
+          : Response.json({ message: "Not found" }, { status: 404 });
+      }
+      if (url.pathname.endsWith("/validate-provider")) {
+        return Response.json(await validateKey());
+      }
+      if (url.pathname.endsWith("/organization-settings/ai-config")) {
+        return Response.json({ success: true });
       }
       if (
         url.pathname.endsWith("/organizations") &&
@@ -100,12 +120,6 @@ test("a failed post-create refresh preserves configuration submission and reache
       if (url.pathname.endsWith("/practice-jurisdictions")) {
         return Response.json({ success: true });
       }
-      if (
-        /\/mcp\/native-tools\/[^/]+$/u.test(url.pathname) &&
-        request.method === "PATCH"
-      ) {
-        return Response.json({ success: true });
-      }
       if (url.pathname.endsWith("/invite-member")) {
         return Response.json({
           id: "invitation-a",
@@ -143,47 +157,204 @@ test("a failed post-create refresh preserves configuration submission and reache
     isServer: false,
   });
   await appRouter.load();
+  const ui = render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages}>
+        <FormattingProvider locale="en" timeZone="UTC">
+          <router.RouterProvider router={appRouter} />
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  return { appRouter, enrolments, ui, writes };
+};
+
+type WizardUi = Awaited<ReturnType<typeof openWizard>>["ui"];
+
+/** Names the team and stops at the countries. */
+const goToCountries = async (ui: WizardUi) => {
+  fireEvent.change(
+    await ui.findByPlaceholderText(messages.onboarding.orgNamePlaceholder),
+    { target: { value: "Practice team" } },
+  );
+  fireEvent.click(
+    ui.getByRole("button", { name: messages.onboarding.continue }),
+  );
+  await ui.findByRole("heading", {
+    name: messages.onboarding.jurisdictionTitle,
+  });
+};
+
+/** Keeps the suggested countries and stops at the AI. */
+const goToAI = async (ui: WizardUi) => {
+  await goToCountries(ui);
+  fireEvent.click(
+    ui.getByRole("button", { name: messages.onboarding.continue }),
+  );
+  await ui.findByRole("heading", { name: messages.onboarding.aiTitle });
+};
+
+const forward = (ui: WizardUi) => {
+  const { common, onboarding } = messages;
+  const actions = ui.queryAllByRole("button", {
+    name: new RegExp(`^(?:${common.skip}|${onboarding.continue})$`, "u"),
+  });
+  expect(actions).toHaveLength(1);
+  return actions.at(0)?.textContent;
+};
+
+const goOn = (ui: WizardUi, label: string) => {
+  expect(forward(ui)).toBe(label);
+  fireEvent.click(ui.getByRole("button", { name: label }));
+};
+
+const chooseAI = (ui: WizardUi, title: string) => {
+  fireEvent.click(ui.getByRole("radio", { name: new RegExp(title, "u") }));
+};
+
+const typeKey = (ui: WizardUi, value: string) => {
+  fireEvent.change(ui.getByLabelText(messages.organization.aiConfig.apiKey), {
+    target: { value },
+  });
+};
+
+/** Invites nobody and waits for the last step. */
+const finish = async (ui: WizardUi) => {
+  await ui.findByRole("heading", { name: messages.onboarding.inviteTitle });
+  goOn(ui, messages.common.skip);
+  await ui.findByRole("heading", { name: messages.onboarding.appsTitle });
+};
+
+test("the AI step has one way on: Skip until there is something to save, then Continue", async () => {
+  const { common, onboarding, organization } = messages;
+  const { enrolments, ui, writes } = await openWizard({
+    validateKey: async () =>
+      await Promise.resolve({ error: "Unknown key", valid: false }),
+  });
+  await goToAI(ui);
+  // Nothing is chosen for the person.
+  for (const radio of ui.getAllByRole("radio")) {
+    expect(radio).toHaveProperty("checked", false);
+  }
+  expect(forward(ui)).toBe(common.skip);
+
+  chooseAI(ui, onboarding.aiSubscription);
+  expect(forward(ui)).toBe(onboarding.continue);
+  chooseAI(ui, organization.aiConfig.apiKey);
+  expect(forward(ui)).toBe(common.skip);
+  typeKey(ui, "refused-key");
+  goOn(ui, onboarding.continue);
+  await ui.findByText("Unknown key");
+  expect(forward(ui)).toBe(common.skip);
+  // Another key is worth another check.
+  typeKey(ui, "refused-key-2");
+  expect(forward(ui)).toBe(onboarding.continue);
+  typeKey(ui, "");
+
+  goOn(ui, common.skip);
+  await finish(ui);
+  expect(enrolments).toEqual([]);
+  expect(writes.filter(({ path }) => path.endsWith("/ai-config"))).toEqual([]);
+});
+
+test("the countries step skips once no country is left", async () => {
+  const { ui } = await openWizard();
+  await goToCountries(ui);
+  expect(forward(ui)).toBe(messages.onboarding.continue);
+  for (const country of ui.getAllByRole("button", { pressed: true })) {
+    fireEvent.click(country);
+  }
+  goOn(ui, messages.common.skip);
+  await ui.findByRole("heading", { name: messages.onboarding.aiTitle });
+});
+
+test("their own subscription is turned on once, for the person who chose it, as setup ends", async () => {
+  const { enrolments, ui, writes } = await openWizard();
+  await goToAI(ui);
+  chooseAI(ui, messages.onboarding.aiSubscription);
+  goOn(ui, messages.onboarding.continue);
+  await ui.findByRole("heading", { name: messages.onboarding.inviteTitle });
+  expect(enrolments).toEqual([]);
+  await finish(ui);
+  expect(enrolments).toEqual([
+    { method: "PUT", path: `${ENROLMENT_PATH}local-agents` },
+  ]);
+  expect(writes.filter(({ path }) => path.endsWith("/ai-config"))).toEqual([]);
+});
+
+test("a subscription left for a key turns nothing on and saves the key", async () => {
+  const { enrolments, ui, writes } = await openWizard();
+  await goToAI(ui);
+  chooseAI(ui, messages.onboarding.aiSubscription);
+  goOn(ui, messages.onboarding.continue);
+  await ui.findByRole("heading", { name: messages.onboarding.inviteTitle });
+  fireEvent.click(ui.getByRole("button", { name: messages.common.back }));
+  await ui.findByRole("heading", { name: messages.onboarding.aiTitle });
+  chooseAI(ui, messages.organization.aiConfig.apiKey);
+  typeKey(ui, "team-key");
+  goOn(ui, messages.onboarding.continue);
+  await finish(ui);
+  expect(enrolments).toEqual([]);
+  expect(
+    writes.find(({ path }) => path.endsWith("/organization-settings/ai-config"))
+      ?.body,
+  ).toMatchObject({ providers: [{ apiKey: "team-key", provider: "google" }] });
+});
+
+test("a switch that fails does not hold setup up and says where to find it", async () => {
   const notice = spyOn(stellaToast, "add").mockImplementation(() => "notice");
+  const { enrolments, ui } = await openWizard({ enrolment: "refused" });
+  await goToAI(ui);
+  chooseAI(ui, messages.onboarding.aiSubscription);
+  goOn(ui, messages.onboarding.continue);
+  await finish(ui);
+  expect(enrolments).toHaveLength(1);
+  const { beta, betaLocalAgents } = messages.settings.account;
+  expect(notice.mock.calls.flat()).toContainEqual(
+    expect.objectContaining({
+      title: messages.onboarding.aiSubscriptionFailed
+        .replace("{page}", () => beta)
+        .replace("{feature}", () => betaLocalAgents),
+    }),
+  );
+});
+
+test("a check that ends after the person took their subscription does not answer for them", async () => {
+  const { promise, resolve } = Promise.withResolvers<{
+    error: string | null;
+    valid: boolean;
+  }>();
+  const { ui } = await openWizard({ validateKey: async () => await promise });
+  await goToAI(ui);
+  chooseAI(ui, messages.organization.aiConfig.apiKey);
+  typeKey(ui, "slow-key");
+  goOn(ui, messages.onboarding.continue);
+  chooseAI(ui, messages.onboarding.aiSubscription);
+  await act(async () => {
+    resolve({ error: null, valid: true });
+    await promise;
+    await drainReactScheduler();
+  });
+  ui.getByRole("heading", { name: messages.onboarding.aiTitle });
+  expect(forward(ui)).toBe(messages.onboarding.continue);
+});
+
+test("a failed post-create refresh preserves configuration submission and reaches recovery once", async () => {
+  const notice = spyOn(stellaToast, "add").mockImplementation(() => "notice");
+  const { appRouter, ui, writes } = await openWizard();
   try {
-    const ui = render(
-      <QueryClientProvider client={client}>
-        <IntlProvider locale="en" messages={messages}>
-          <FormattingProvider locale="en" timeZone="UTC">
-            <router.RouterProvider router={appRouter} />
-          </FormattingProvider>
-        </IntlProvider>
-      </QueryClientProvider>,
-    );
-    fireEvent.change(
-      await ui.findByPlaceholderText(messages.onboarding.orgNamePlaceholder),
-      {
-        target: { value: "Practice team" },
-      },
-    );
-    fireEvent.click(ui.getByRole("button", { name: messages.common.next }));
-    await ui.findByRole("heading", {
-      name: messages.onboarding.jurisdictionTitle,
-    });
-    fireEvent.click(ui.getByRole("button", { name: messages.common.next }));
-    await ui.findByRole("heading", {
-      name: messages.onboarding.catalogueTitle,
-    });
-    fireEvent.click(
-      ui.getByRole("button", {
-        name: messages.onboarding.skipStep,
-      }),
-    );
-    await ui.findByRole("heading", { name: messages.onboarding.aiTitle });
-    fireEvent.click(
-      ui.getByRole("button", {
-        name: messages.onboarding.skipStep,
-      }),
-    );
+    await goToAI(ui);
+    goOn(ui, messages.common.skip);
     await ui.findByRole("heading", { name: messages.onboarding.inviteTitle });
+    // The picture names the person, not only "You".
+    ui.getByText(MEMBER_SESSION.user.name);
+    ui.getByText(messages.common.you);
     fireEvent.change(ui.getByPlaceholderText("colleague@example.com"), {
       target: { value: "colleague@example.test" },
     });
-    fireEvent.click(ui.getByRole("button", { name: messages.common.next }));
+    fireEvent.click(
+      ui.getByRole("button", { name: messages.onboarding.continue }),
+    );
     await ui.findByRole("heading", { name: messages.onboarding.appsTitle });
     await waitFor(() => expect(notice).toHaveBeenCalledTimes(1));
     expect(

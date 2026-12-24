@@ -25,6 +25,8 @@ import {
   UNTRUSTED_CONTENT_OPEN,
 } from "@stll/api-contract/untrusted-content-fence";
 
+import { headOf } from "@/api/lib/chat/text-head";
+
 const untrustedTextSchema = v.pipe(v.string(), v.brand("UntrustedText"));
 const promptSafeTextSchema = v.pipe(v.string(), v.brand("PromptSafeText"));
 
@@ -244,28 +246,6 @@ const removeMarkers = (
 
 const TRUNCATION_SUFFIX = "…[truncated]";
 
-/** At most `maxLength` code units, never ending inside a surrogate pair. */
-export const truncateAtUtf16Boundary = (
-  input: string,
-  maxLength: number,
-): string => {
-  if (maxLength <= 0) {
-    return "";
-  }
-
-  const end = Math.min(maxLength, input.length);
-  const lastCodeUnit = input.slice(end - 1, end);
-  if (
-    end < input.length &&
-    lastCodeUnit >= "\ud800" &&
-    lastCodeUnit <= "\udbff"
-  ) {
-    return input.slice(0, end - 1);
-  }
-
-  return input.slice(0, end);
-};
-
 const promptDelimiter = (
   value: string | undefined,
   fallback: string,
@@ -308,10 +288,7 @@ export const sanitizePromptLine = ({
   maxLength,
   text,
 }: SanitizePromptLineOptions): string =>
-  truncateAtUtf16Boundary(
-    cleanWithoutBreaks(text, /[\t\n\r\u0085\u2028\u2029]/gu),
-    maxLength,
-  );
+  headOf(cleanWithoutBreaks(text, /[\t\n\r\u0085\u2028\u2029]/gu), maxLength);
 
 /**
  * Document text for a string field of {@link promptJson}. It keeps the line
@@ -322,7 +299,7 @@ export const sanitizePromptJsonText = ({
   maxLength,
   text,
 }: SanitizePromptLineOptions): string =>
-  truncateAtUtf16Boundary(cleanWithoutBreaks(text, /[\t\n\r]/gu), maxLength);
+  headOf(cleanWithoutBreaks(text, /[\t\n\r]/gu), maxLength);
 
 /** JSON on one line: `JSON.stringify` leaves these three breaks as they are. */
 export const promptJson = (value: unknown): string =>
@@ -369,10 +346,7 @@ export const sanitizeForPrompt = (
   let cleaned = removeMarkers(stripPromptUnsafeChars(text), [open, close]);
 
   if (options?.maxLength !== undefined && cleaned.length > options.maxLength) {
-    cleaned = `${truncateAtUtf16Boundary(
-      cleaned,
-      options.maxLength,
-    )}${TRUNCATION_SUFFIX}`;
+    cleaned = `${headOf(cleaned, options.maxLength)}${TRUNCATION_SUFFIX}`;
   }
 
   return v.parse(promptSafeTextSchema, `${open}\n${cleaned}\n${close}`);

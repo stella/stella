@@ -216,7 +216,6 @@
       "endpointDescription": "Usa l’endpoint /openai/v1 di Azure OpenAI o Azure Foundry. stella memorizza l’endpoint normalizzato.",
       "googleApiNotEnabled": "Abilita la Generative Language API nel progetto Google Cloud a cui appartiene questa chiave, poi riprova.",
       "googleKeyRestricted": "Controlla le restrizioni di API, indirizzo IP e referrer di questa chiave in Google Cloud. Consenti l’API richiesta e le richieste del tuo server, poi riprova.",
-      "keepSavedKey": "Mantieni la chiave salvata",
       "keyFormatHint": "Questa chiave ha un formato insolito per {provider}. Salva per verificarla con il provider.",
       "keyNeed": {
         "builtIn": "Facoltativo. Senza una chiave tua, l’AI in questa organizzazione usa i modelli forniti da stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Scegli un provider e un modello multimodale offerto per ogni categoria AI.",
       "modelsPanel": "Modalità",
       "newApiKey": "Nuova chiave API",
-      "newApiKeyDescription": "Sostituirà la chiave salvata quando salvi le modifiche.",
       "noModelResults": "Nessun modello offerto corrispondente",
       "noProviders": "Nessuna chiave di provider aggiunta.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Rimuovi provider",
       "removeProviderConfirm": "Rimuovere {provider} e la sua credenziale salvata?",
       "replaceKey": "Sostituisci chiave",
-      "requireProvider": "Mantieni configurato almeno un provider.",
       "resolveErrorsBeforeSaving": "Correggi gli errori evidenziati nelle impostazioni prima di salvare.",
       "roleUnavailable": "{provider} non supporta questo ruolo.",
       "roles": {
@@ -755,7 +752,7 @@
       "auditLogsUnknownResource": "elemento sconosciuto",
       "auditResourceKinds": {
         "agent_skill": "skill dell’agente",
-        "agent_skill_comment": "commento a una skill",
+        "agent_skill_comment": "nota a una skill",
         "agent_skill_proposal": "proposta di skill",
         "ai_memory": "memoria AI",
         "announcement": "annuncio",

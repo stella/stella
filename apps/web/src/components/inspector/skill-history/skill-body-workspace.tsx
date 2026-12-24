@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 
 import type { SkillState } from "@stll/api-contract";
-import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 
 import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
@@ -17,13 +16,10 @@ import { detached } from "@/lib/detached";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import type { QueryView } from "@/lib/query-view.logic";
 
-import { CommentList } from "./comment-list";
 import { ProposalReview } from "./proposal-review";
 import { SettledSkillBody } from "./settled-skill-body";
-import { SkillCommentEditor } from "./skill-comment-editor";
-import { SkillCommentTarget } from "./skill-comment-target";
-import type { SkillCommentRow } from "./skill-history.logic";
 import { showsUnpublished } from "./skill-history.logic";
+import { SkillNoteEditor } from "./skill-note-editor";
 import { SkillRevisionComparison } from "./skill-revision-comparison";
 import { useReadSkillAgain } from "./use-read-skill-again";
 import type { SkillBodyReview } from "./use-skill-body-review";
@@ -37,12 +33,6 @@ type SkillBodyWorkspaceProps = {
    * sits above the body, and above a proposal under review.
    */
   description?: ReactNode;
-  /**
-   * Length of the frontmatter block the editor never shows. Comment offsets
-   * are stored against the full stored body (what the server validates), so
-   * every editor offset is shifted by this on the way out and back.
-   */
-  frontmatterLength: number;
   review: SkillBodyReview;
   skillId: string;
   /** The copy of the skill `liveMarkdown` comes from. */
@@ -53,6 +43,9 @@ type SkillBodyWorkspaceProps = {
   onPersistBody: (editorMarkdown: string) => void;
 };
 
+// Notes point into the text itself, not into a comparison of two.
+const NO_COMMENTS: readonly never[] = [];
+
 /** The text holds its place while it is read, so only an outcome is told. */
 const SettledFeedback = <TData, TError>({
   view,
@@ -62,7 +55,8 @@ const SettledFeedback = <TData, TError>({
 
 /**
  * The SKILL.md body as its review shows it: the text itself, compared with a
- * revision, with its range comments, or a change proposal in its place.
+ * revision, or a change proposal in its place. Notes are written on the text
+ * by everyone who may comment on the skill.
  *
  * Only the people who may edit the skill get the live autosaving editor. For
  * everyone else the live body is read-only and a proposal is the way to change
@@ -73,7 +67,6 @@ export const SkillBodyWorkspace = ({
   editorKey,
   skillId,
   state,
-  frontmatterLength,
   liveMarkdown,
   onPersistBody,
   review,
@@ -84,9 +77,7 @@ export const SkillBodyWorkspace = ({
   const {
     actions,
     canManage,
-    commenting,
     compareRevisionId,
-    draftInstructions,
     isProposable,
     latestRevisionId,
     openProposalId,
@@ -100,17 +91,8 @@ export const SkillBodyWorkspace = ({
   const canCompose =
     isProposable && (canManage || !showsUnpublished(review.detail, state));
 
-  // The text, whether it can be edited, and the composer arrive as one. Only
-  // the text's own editor reports that it stands; the comments stand as soon
-  // as they are on screen.
-  const settled = (editorStands || commenting) && !review.isPending;
-
-  const toggleResolved = (comment: SkillCommentRow) => {
-    detached(
-      actions.setCommentResolved(comment.id, comment.resolvedAt === null),
-      "skill-history.resolve-comment",
-    );
-  };
+  // The text, whether it can be edited, and the composer arrive as one.
+  const settled = editorStands && !review.isPending;
 
   // An accepted proposal is published at once; instructions changed in the
   // draft stay beside it until someone decides between the two. Either way
@@ -122,44 +104,46 @@ export const SkillBodyWorkspace = ({
     review.returnToText();
   };
 
-  const renderLiveEditor = (baseline: string | undefined) => {
-    const editor = {
-      allowsImageSource: isSafeMarkdownPreviewImageSrc,
-      label: t("markdownEditor.rawLabel"),
-      onOpenLink: openIsolatedWindow,
-      baseline,
-      markdown: liveMarkdown,
-      onMarkdownChange: onPersistBody,
-    };
-    return commenting ? (
-      <SkillCommentTarget
-        open={{ frontmatterLength, markdown: liveMarkdown }}
-        publishedRevisionId={draftInstructions ? latestRevisionId : null}
-        skillId={skillId}
-      >
-        {({ frontmatterLength: hiddenLength, markdown }) => (
-          <SkillCommentEditor
-            key={latestRevisionId}
-            editor={{ ...editor, markdown }}
-            role={review.role}
-            comments={review.comments}
-            revisionId={latestRevisionId}
-            frontmatterLength={hiddenLength}
-            onSave={actions.addComment}
-          />
-        )}
-      </SkillCommentTarget>
-    ) : (
-      <MarkdownHybridEditor
+  const renderLiveEditor = (baseline: string | undefined) => (
+    <SkillNoteEditor
+      key={editorKey}
+      comments={compareRevisionId === null ? review.comments : NO_COMMENTS}
+      editor={{
+        allowsImageSource: isSafeMarkdownPreviewImageSrc,
+        baseline,
         // The host saves after a pause; it learns of the text at once.
-        changeEmission="immediate"
-        key={editorKey}
-        {...editor}
-        onReady={() => setEditorStands(true)}
-        readOnly={!canManage || !isProposable}
-      />
-    );
-  };
+        changeEmission: "immediate",
+        label: t("markdownEditor.rawLabel"),
+        markdown: liveMarkdown,
+        onMarkdownChange: onPersistBody,
+        onOpenLink: openIsolatedWindow,
+        onReady: () => {
+          setEditorStands(true);
+          review.onEditorReady();
+        },
+        readOnly: !canManage || !isProposable,
+        ref: review.editor,
+      }}
+      onSave={actions.addComment}
+      publishedRevisionId={latestRevisionId}
+      opened={
+        review.shownNote === null
+          ? null
+          : {
+              actions: review.noteActions,
+              note: review.shownNote,
+              onClose: review.closeNote,
+            }
+      }
+      skillId={skillId}
+      writable={
+        review.canComment &&
+        compareRevisionId === null &&
+        // What ships with the product has no published text of its own.
+        (isProposable || latestRevisionId !== null)
+      }
+    />
+  );
 
   const liveBody = (
     <SkillRevisionComparison
@@ -176,19 +160,6 @@ export const SkillBodyWorkspace = ({
       <SettledFeedback view={views.organization} />
       <SettledFeedback view={views.revisions} />
       <SettledFeedback view={views.proposals} />
-      {commenting && <QueryViewFeedback view={views.comments} />}
-      {commenting ? (
-        <CommentList
-          role={review.role}
-          authorName={review.authorName}
-          canManage={canManage}
-          comments={review.comments}
-          currentRevisionId={latestRevisionId}
-          onDelete={actions.deleteComment}
-          onToggleResolved={toggleResolved}
-          userId={user.id}
-        />
-      ) : null}
       {/* Mounted in both modes: the description saves on blur, so a proposal
           opening must not unmount it mid-edit. */}
       {description}
@@ -196,7 +167,7 @@ export const SkillBodyWorkspace = ({
         <FileViewerWithAI
           className="flex h-auto min-h-0 flex-1 flex-col"
           overlayActivation={
-            settled && canCompose && !commenting && !compareRevisionId
+            settled && canCompose && !compareRevisionId
               ? FILE_CHAT_OVERLAY_ACTIVATION.active
               : FILE_CHAT_OVERLAY_ACTIVATION.deferred
           }
@@ -205,17 +176,6 @@ export const SkillBodyWorkspace = ({
             path: SKILL_FILE_NAME,
             content: liveMarkdown,
             state,
-            suggestion: {
-              label: t("skillHistory.suggestImprovements"),
-              pending: actions.suggestingImprovements,
-              pendingLabel: t("skillHistory.suggestingImprovements"),
-              run: () => {
-                detached(
-                  review.suggestImprovements(),
-                  "skill-history.suggest-improvements",
-                );
-              },
-            },
           }}
         >
           <div

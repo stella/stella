@@ -20,6 +20,7 @@ import {
   SANDBOX_NAME_GUIDE_ERROR_NAME,
 } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox-prelude";
 import { transpileSandboxSource } from "@/api/handlers/chat/tools/execute/sandbox/transpile";
+import { headOf } from "@/api/lib/chat/text-head";
 import { SandboxError } from "@/api/lib/errors/tagged-errors";
 import { newQuickJsAsyncContext } from "@/api/lib/quickjs-runtime";
 
@@ -478,7 +479,7 @@ const appendSandboxLog = ({
   const entry = `${SANDBOX_LOG_LEVEL_PREFIXES.get(method) ?? ""}${text}`;
   capture.entries.push(
     entry.length > MAX_SANDBOX_LOG_ENTRY_LENGTH
-      ? `${entry.slice(0, MAX_SANDBOX_LOG_ENTRY_LENGTH)}${SANDBOX_LOG_ENTRY_TRUNCATION_SUFFIX}`
+      ? `${headOf(entry, MAX_SANDBOX_LOG_ENTRY_LENGTH)}${SANDBOX_LOG_ENTRY_TRUNCATION_SUFFIX}`
       : entry,
   );
 };

@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Zmiana dotyczy {count, plural, one {# fragmentu} few {# fragmentów} many {# fragmentów} other {# fragmentu}} w umiejętności „<bdi>{skillName}</bdi>”",
-      "openProposal": "Otwórz propozycję",
       "openSkill": "Otwórz umiejętność",
       "transitional": "Przepisy przejściowe"
     },

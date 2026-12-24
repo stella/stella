@@ -8,6 +8,7 @@
  */
 
 import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
+import { headOf } from "@/api/lib/chat/text-head";
 
 export const MESSAGE_OVERHEAD_TOKENS = 12;
 export const FILE_PART_ESTIMATED_TOKENS = 8000;
@@ -130,7 +131,7 @@ export const truncateForCompaction = (
     return value;
   }
 
-  return `${value.slice(0, maxChars)}\n[truncated ${value.length - maxChars} chars]`;
+  return `${headOf(value, maxChars)}\n[truncated ${value.length - maxChars} chars]`;
 };
 
 export const renderTaggedValue = (tag: string, value: string): string =>

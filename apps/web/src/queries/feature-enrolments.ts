@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -48,6 +49,23 @@ type FeatureEnrolmentChange = {
   enrolled: boolean;
 };
 
+/** Turns a feature on or off for the signed-in person alone, in the
+ *  organization that is active for them. */
+export const featureEnrolmentMutation = (queryClient: QueryClient) =>
+  resourceMutation({
+    mutation: "changeFeatureEnrolment",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ featureId, enrolled }: FeatureEnrolmentChange) => {
+      const endpoint = api["organization-settings"]["feature-enrolments"]({
+        featureId,
+      });
+      return unwrapApiResponse(
+        enrolled ? await endpoint.put() : await endpoint.delete(),
+      );
+    },
+  });
+
 /**
  * The caller's enrolments in the self-serve features this deployment offers,
  * and the one mutation that turns any of them on or off.
@@ -62,23 +80,10 @@ export const useFeatureEnrolment = () => {
   });
   const query = useQuery(options);
   const view = queryView(query);
-  const saveEnrolment = resourceMutation({
-    mutation: "changeFeatureEnrolment",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async ({ featureId, enrolled }: FeatureEnrolmentChange) => {
-      const endpoint = api["organization-settings"]["feature-enrolments"]({
-        featureId,
-      });
-      return unwrapApiResponse(
-        enrolled ? await endpoint.put() : await endpoint.delete(),
-      );
-    },
-  });
   const mutation = useMutation({
     // Features depend on each other, so all changes are sent in one order.
     scope: { id: `feature-enrolment:${user.id}:${user.activeOrganizationId}` },
-    mutationFn: saveEnrolment,
+    mutationFn: featureEnrolmentMutation(queryClient),
     onMutate: async ({ featureId, enrolled }) => {
       await queryClient.cancelQueries({ queryKey: options.queryKey });
       const previous = queryClient.getQueryData(options.queryKey);

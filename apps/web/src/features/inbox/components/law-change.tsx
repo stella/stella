@@ -50,7 +50,7 @@ export const OpenAffectedSkill = ({ evidence }: LawChangeProps) => {
       {proposalId === null ? <SkillIcon /> : <GitPullRequestIcon />}
       {proposalId === null
         ? t("inbox.lawChange.openSkill")
-        : t("inbox.lawChange.openProposal")}
+        : t("common.openProposal")}
     </Button>
   );
 };

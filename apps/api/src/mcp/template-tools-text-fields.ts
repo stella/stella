@@ -11,7 +11,11 @@ import {
 } from "@/api/mcp/template-field-input";
 import {
   defineTextFieldSpec,
+  listTextUnits,
   nestTextFieldSpecs,
+  type TextUnit,
+  textUnit,
+  textUnitTextFieldSpec,
 } from "@/api/mcp/text-field-spec";
 import type { McpTextFieldSpec } from "@/api/mcp/tool-types";
 
@@ -126,13 +130,8 @@ const configureSkeleton = (
         ...(field.input_type === undefined || field.input_type === "text"
           ? {}
           : { input_type: field.input_type }),
-        // The SAME object the field above carries, never a copy: the
-        // anonymized surface rewrites an AI prompt and a lookup format
-        // template in place through `fields[].source`, and a copy here would
-        // hand back the original text the redaction just removed. The label
-        // is deliberately absent for that reason — it is a string, so it
-        // cannot be shared, and it is already in `fields[]` to read.
-        source: field.source,
+        // The label stays out: it is in `fields[]` to read.
+        source: structuredClone(field.source),
       })),
       ...payload.arrays.flatMap((group) =>
         group.itemFieldPaths
@@ -176,12 +175,188 @@ const templateFieldOptionItems = (
     return options ? options.map((_option, index) => ({ index, options })) : [];
   });
 
-const templateFieldFormatItems = (
-  payload: TemplateDetailPayload,
-): readonly { key: string; template: string }[] =>
-  payload.fields.flatMap((field) =>
-    field.source.type === "lookup" ? arrayOrEmpty(field.source.formats) : [],
+type TemplateFieldSource = TemplateDetailField["source"];
+
+const lookupFormats = (source: TemplateFieldSource) =>
+  source.type === "lookup" ? arrayOrEmpty(source.formats) : [];
+
+/** What the author wrote about who fills a field, wherever a source stands. */
+const fieldSourceTextFieldSpecs = (
+  organizationId: string,
+): readonly McpTextFieldSpec<TemplateFieldSource>[] => [
+  textUnitTextFieldSpec({
+    path: "prompt",
+    scopeId: organizationId,
+    units: (source: TemplateFieldSource) =>
+      source.type === "ai"
+        ? [
+            textUnit(
+              () => source.prompt,
+              (value) => {
+                source.prompt = value;
+              },
+            ),
+          ]
+        : [],
+  }),
+  textUnitTextFieldSpec({
+    path: "expression",
+    scopeId: organizationId,
+    units: (source: TemplateFieldSource) =>
+      source.type === "formula" || source.type === "condition"
+        ? [
+            textUnit(
+              () => source.expression,
+              (value) => {
+                source.expression = value;
+              },
+            ),
+          ]
+        : [],
+  }),
+  textUnitTextFieldSpec({
+    path: "formats[].key",
+    scopeId: organizationId,
+    units: (source: TemplateFieldSource) =>
+      lookupFormats(source).map((format) =>
+        textUnit(
+          () => format.key,
+          (value) => {
+            format.key = value;
+          },
+        ),
+      ),
+  }),
+  textUnitTextFieldSpec({
+    path: "formats[].template",
+    scopeId: organizationId,
+    units: (source: TemplateFieldSource) =>
+      lookupFormats(source).map((format) =>
+        textUnit(
+          () => format.template,
+          (value) => {
+            format.template = value;
+          },
+        ),
+      ),
+  }),
+];
+
+/** The path an entry is known by: the author's own word for a field. */
+const pathTextUnits = (entries: readonly { path: string }[]): TextUnit[] =>
+  entries.map((entry) =>
+    textUnit(
+      () => entry.path,
+      (value) => {
+        entry.path = value;
+      },
+    ),
   );
+
+/** How the author named and wired the fields: paths, conditions, formulas. */
+const buildTemplateStructureTextFieldSpecs = (
+  organizationId: string,
+): readonly McpTextFieldSpec<TemplateDetailPayload>[] => [
+  textUnitTextFieldSpec({
+    path: "fields[].path",
+    scopeId: organizationId,
+    units: ({ fields }: TemplateDetailPayload) => pathTextUnits(fields),
+  }),
+  defineTextFieldSpec({
+    path: "fields[].visible_when",
+    items: (payload: TemplateDetailPayload) => payload.fields,
+    scope: () => organizationId,
+    read: (field: TemplateDetailField) => field.visible_when,
+    apply: (field: TemplateDetailField, value) => {
+      field.visible_when = value;
+    },
+  }),
+  defineTextFieldSpec({
+    path: "fields[].options_from",
+    items: (payload: TemplateDetailPayload) => payload.fields,
+    scope: () => organizationId,
+    read: (field: TemplateDetailField) => field.options_from,
+    apply: (field: TemplateDetailField, value) => {
+      field.options_from = value;
+    },
+  }),
+  defineTextFieldSpec({
+    path: "fields[].validation.pattern",
+    items: (payload: TemplateDetailPayload) =>
+      payload.fields.flatMap(({ validation }) =>
+        validation === undefined ? [] : [validation],
+      ),
+    scope: () => organizationId,
+    read: (validation) => validation.pattern,
+    apply: (validation, value) => {
+      validation.pattern = value;
+    },
+  }),
+  ...nestTextFieldSpecs(fieldSourceTextFieldSpecs(organizationId), {
+    path: (inner) => `fields[].source.${inner}`,
+    views: ({ fields }: TemplateDetailPayload) =>
+      fields.map(({ source }) => source),
+  }),
+  ...nestTextFieldSpecs(fieldSourceTextFieldSpecs(organizationId), {
+    path: (inner) => `configure.fields[].source.${inner}`,
+    views: ({ configure }: TemplateDetailPayload) =>
+      configure.fields.map(({ source }) => source),
+  }),
+  textUnitTextFieldSpec({
+    path: "configure.fields[].path",
+    scopeId: organizationId,
+    units: ({ configure }: TemplateDetailPayload) =>
+      pathTextUnits(configure.fields),
+  }),
+  textUnitTextFieldSpec({
+    path: "conditions[].path",
+    scopeId: organizationId,
+    units: ({ conditions }: TemplateDetailPayload) => pathTextUnits(conditions),
+  }),
+  defineTextFieldSpec({
+    path: "conditions[].condition",
+    items: (payload: TemplateDetailPayload) => payload.conditions,
+    scope: () => organizationId,
+    read: (condition: TemplateDetailCondition) =>
+      condition.kind === "rule" ? condition.condition : undefined,
+    apply: (condition: TemplateDetailCondition, value) => {
+      if (condition.kind === "rule") {
+        condition.condition = value;
+      }
+    },
+  }),
+  textUnitTextFieldSpec({
+    path: "computed[].path",
+    scopeId: organizationId,
+    units: ({ computed }: TemplateDetailPayload) => pathTextUnits(computed),
+  }),
+  defineTextFieldSpec({
+    path: "computed[].formula",
+    items: (payload: TemplateDetailPayload) => payload.computed,
+    scope: () => organizationId,
+    read: (entry) => entry.formula,
+    apply: (entry, value) => {
+      entry.formula = value;
+    },
+  }),
+  textUnitTextFieldSpec({
+    path: "arrays[].path",
+    scopeId: organizationId,
+    units: ({ arrays }: TemplateDetailPayload) => pathTextUnits(arrays),
+  }),
+  textUnitTextFieldSpec({
+    path: "arrays[].itemFieldPaths[]",
+    scopeId: organizationId,
+    units: ({ arrays }: TemplateDetailPayload) =>
+      arrays.flatMap(({ itemFieldPaths }) => listTextUnits(itemFieldPaths)),
+  }),
+  textUnitTextFieldSpec({
+    path: "arrays[].itemAliases[]",
+    scopeId: organizationId,
+    units: ({ arrays }: TemplateDetailPayload) =>
+      arrays.flatMap(({ itemAliases }) => listTextUnits(itemAliases)),
+  }),
+];
 
 const buildTemplateDetailTextFieldSpecs = (
   organizationId: string,
@@ -214,18 +389,6 @@ const buildTemplateDetailTextFieldSpecs = (
     },
   }),
   defineTextFieldSpec({
-    path: "fields[].source.prompt",
-    items: (payload: TemplateDetailPayload) => payload.fields,
-    scope: () => organizationId,
-    read: (field: TemplateDetailField) =>
-      field.source.type === "ai" ? field.source.prompt : undefined,
-    apply: (field: TemplateDetailField, value) => {
-      if (field.source.type === "ai") {
-        field.source.prompt = value;
-      }
-    },
-  }),
-  defineTextFieldSpec({
     path: "fields[].options[]",
     items: templateFieldOptionItems,
     scope: () => organizationId,
@@ -233,15 +396,6 @@ const buildTemplateDetailTextFieldSpecs = (
       item.options[item.index],
     apply: (item: { index: number; options: string[] }, value) => {
       item.options[item.index] = value;
-    },
-  }),
-  defineTextFieldSpec({
-    path: "fields[].source.formats[].template",
-    items: templateFieldFormatItems,
-    scope: () => organizationId,
-    read: (format: { key: string; template: string }) => format.template,
-    apply: (format: { key: string; template: string }, value) => {
-      format.template = value;
     },
   }),
   defineTextFieldSpec({
@@ -256,6 +410,7 @@ const buildTemplateDetailTextFieldSpecs = (
       }
     },
   }),
+  ...buildTemplateStructureTextFieldSpecs(organizationId),
   defineTextFieldSpec({
     path: "warnings[].path",
     items: (payload: TemplateDetailPayload) => arrayOrEmpty(payload.warnings),
@@ -286,9 +441,8 @@ const buildTemplateDetailTextFieldSpecs = (
 ];
 
 /**
- * The one tenant-authored string a condition preview carries: each condition's
- * label, which is the field's label as the template's author wrote it. Paths,
- * booleans and probabilities are structural.
+ * What a condition preview carries of the author's words: each condition's
+ * path and label. Booleans and probabilities are structural.
  */
 type PreviewConditionsPayload = {
   conditions: readonly TemplateConditionDecisionOutput[];
@@ -297,6 +451,12 @@ type PreviewConditionsPayload = {
 export const buildPreviewConditionsTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<PreviewConditionsPayload>[] => [
+  textUnitTextFieldSpec({
+    path: "conditions[].path",
+    scopeId: organizationId,
+    units: ({ conditions }: PreviewConditionsPayload) =>
+      pathTextUnits(conditions),
+  }),
   defineTextFieldSpec({
     path: "conditions[].label",
     items: (payload: PreviewConditionsPayload) => payload.conditions,

@@ -127,7 +127,6 @@
     "elsewhereReview": "Peržiūrėkite siūlomus pakeitimus dokumentų rengyklėje. Tada grįžkite čia ir atnaujinkite pokalbį.",
     "elsewhereSecret": "Šiam žingsniui reikia rakto. Saugumo sumetimais raktai pridedami stella kompiuteryje, ne programėlėje.",
     "elsewhereUnreadable": "Programėlei nepavyko įkelti kito veiksmo. Norėdami tęsti, atnaujinkite pokalbį arba atverkite jį naršyklėje.",
-    "emptyDescription": "Čia bus rodomi nauji pokalbiai ir naujausios gijos.",
     "emptyTitle": "Pokalbių dar nėra",
     "failure": {
       "aiDeadlineExceeded": "DI neatsakė laiku. Pabandykite po akimirkos dar kartą.",
@@ -1248,12 +1247,13 @@
     "toggleList": "Rodyti arba slėpti sąrašą"
   },
   "signIn": {
-    "continueWithApple": "Tęsti su „Apple“",
+    "continueWithApple": "Tęsti su Apple",
     "continueWithEmail": "Tęsti el. paštu",
-    "continueWithGoogle": "Tęsti su „Google“",
-    "continueWithMicrosoft": "Tęsti su „Microsoft“",
+    "continueWithGoogle": "Tęsti su Google",
+    "continueWithMicrosoft": "Tęsti su Microsoft",
     "continueWithSso": "Tęsti per SSO",
     "done": "Atlikta",
+    "email": "El. paštas",
     "errors": {
       "address": "Įveskite https adresą, pavyzdžiui, stella.example.com.",
       "denied": "Prisijungimas nebuvo patvirtintas.",
@@ -1261,14 +1261,21 @@
       "unreachable": "Šiuo adresu neatsakė joks stella serveris."
     },
     "options": "Prisijungimo parinktys",
+    "reason": "Skaitykite ir skenuokite dokumentus ir klauskite apie juos programos stella.",
+    "scene": {
+      "matter": "Riverside nuomos sutarties pratęsimas",
+      "saved": "Išsaugota byloje",
+      "scan": "Pasirašyta nuomos sutartis",
+      "scanDetail": "Nuskenuota, 4 psl."
+    },
     "serverDescription": "Programa jungiasi prie stella. Kitą serverį nurodykite tik tada, jei jūsų organizacija turi savo.",
     "serverLabel": "Serverio adresas",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Serveris",
     "sessionEnded": "Jūsų sesija baigėsi. Prisijunkite dar kartą.",
     "submit": "Prisijungti",
-    "subtitle": "Dokumentai, teismų praktika ir peržiūra po kontrole. Su DI pagalba.",
     "terms": "Tęsdami sutinkate su mūsų <terms>paslaugų teikimo sąlygomis</terms>.",
+    "title": "Jūsų bylos visada po ranka",
     "useStella": "Naudoti stella"
   },
   "signedFile": {

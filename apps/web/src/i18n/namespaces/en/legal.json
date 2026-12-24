@@ -227,7 +227,6 @@
       "alreadySaved": "{count, plural, one {# decision was already saved here} other {# decisions were already saved here}}",
       "empty": "No case law is kept in this matter yet.",
       "emptyAction": "Search case law",
-      "note": "Note",
       "notePlaceholder": "Why these decisions matter here…",
       "rejectedLimit": "{count, plural, one {# decision was not saved: the matter is full} other {# decisions were not saved: the matter is full}}",
       "rejectedMissing": "{count, plural, one {# decision could not be found} other {# decisions could not be found}}",
@@ -521,8 +520,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Start again",
-      "skip": "Skip"
+      "replay": "Start again"
     },
     "checklist": {
       "activeTour": "Finish or exit the current guide first.",
@@ -834,7 +832,6 @@
     "noMatchingBooks": "No matching books",
     "noMatchingBooksHint": "Try clearing your search or switching collection tabs.",
     "noSearchHits": "No passages matched \"{query}\".",
-    "noteAction": "Note",
     "notesTab": "Notes",
     "openInLegalDatabase": "Open in Legal Database",
     "openReader": "Open reader",
@@ -1189,7 +1186,6 @@
         "changesBy": "Changes by: {names}",
         "chatUsesDraft": "Runs with unpublished changes",
         "colleagueChanges": "This also publishes changes by: {names}",
-        "commentsOnPublished": "Comments are on the published instructions.",
         "compatibility": "Compatibility",
         "conflict": "The published instructions changed after these edits began. Publishing replaces them.",
         "detailsChanged": "Details changed: {list}",
@@ -1703,7 +1699,6 @@
       "editComment": "Edit comment",
       "editedAt": "Edited {time}",
       "explainPassagePrompt": "Explain this passage of {citation}:\n\n“{quote}”",
-      "guestAuthor": "You",
       "guestLimitReached": "This tab can hold up to {count, plural, one {# highlight or note} other {# highlights and notes}}. Create an account to save more.",
       "guestMigrationComplete": "Highlights and notes saved.",
       "guestMigrationFailed": "Some highlights and notes could not be saved. They will stay in this tab for another attempt.",

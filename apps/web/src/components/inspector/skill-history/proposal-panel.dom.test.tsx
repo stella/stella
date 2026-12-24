@@ -31,6 +31,7 @@ const ordinary = {
   canSchedule: false,
   publishAt: null,
   lawSignalId: null,
+  takeOver: null,
 } satisfies Proposal;
 
 const lawChange = {
@@ -42,6 +43,7 @@ const lawChange = {
 
 const showReview = (proposal: Proposal, isAuthor = false) => {
   const submitted: SkillProposalDecision[] = [];
+  let takenOver = 0;
   const ui = render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="America/Los_Angeles">
@@ -49,6 +51,9 @@ const showReview = (proposal: Proposal, isAuthor = false) => {
           deciding={false}
           isAuthor={isAuthor}
           onUpdateToCurrent={noop}
+          onTakeOver={() => {
+            takenOver += 1;
+          }}
           onBack={noop}
           onDecide={(decision) => {
             submitted.push(decision);
@@ -65,7 +70,7 @@ const showReview = (proposal: Proposal, isAuthor = false) => {
     .getAllByRole("button")
     .map((button) => button.getAttribute("aria-label") ?? button.textContent)
     .filter((name) => name !== messages.skillHistory.backToCurrent);
-  return { ui, decisions, submitted };
+  return { ui, decisions, submitted, takeOvers: () => takenOver };
 };
 
 test.each([
@@ -150,4 +155,39 @@ test("an ordinary stale proposal offers a base update before acceptance", () => 
     showReview({ ...ordinary, status: "draft", baseIsCurrent: false })
       .decisions,
   ).toEqual(["Update to current version"]);
+});
+
+test("a proposal the server lets into the draft offers exactly that", () => {
+  const { ui, submitted, takeOvers } = showReview(
+    { ...ordinary, status: "draft", takeOver: "available" },
+    true,
+  );
+  fireEvent.click(
+    ui.getByRole("button", { name: messages.skillHistory.takeOver }),
+  );
+  expect(takeOvers()).toBe(1);
+  expect(submitted).toEqual([]);
+});
+
+test.each([
+  null,
+  "base_changed",
+  "decided",
+  "draft_changed",
+  "law_change",
+  "taken",
+  "unchanged",
+] as const)("nothing is offered for the draft when it is %s", (takeOver) => {
+  const { ui } = showReview({ ...ordinary, takeOver });
+  expect(
+    ui.queryByRole("button", { name: messages.skillHistory.takeOver }) === null,
+  ).toBe(true);
+  expect(ui.queryByText(messages.skillHistory.takenOver) !== null).toBe(
+    takeOver === "taken",
+  );
+  expect(
+    ui.container.textContent.includes(
+      messages.skillHistory.takeOverDraftChangedDescription,
+    ),
+  ).toBe(takeOver === "draft_changed");
 });

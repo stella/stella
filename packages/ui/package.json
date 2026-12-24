@@ -32,6 +32,22 @@
   "exports": {
     ".": "./src/index.ts",
     "./browser-clock": "./src/testing/browser-clock.ts",
+    "./setup-arrival": {
+      "react-native": "./src/components/setup-arrival.native.tsx",
+      "default": "./src/components/setup-arrival.tsx"
+    },
+    "./setup-choice": "./src/components/setup-choice.tsx",
+    "./setup-cover": {
+      "react-native": "./src/components/setup-cover.native.tsx",
+      "default": "./src/components/setup-cover.tsx"
+    },
+    "./setup-frame": "./src/components/setup-frame.tsx",
+    "./setup-screen": "./src/components/setup-screen.tsx",
+    "./setup-screen-checks": "./src/testing/setup-screen.ts",
+    "./setup-stage": {
+      "react-native": "./src/components/setup-stage.native.tsx",
+      "default": "./src/components/setup-stage.tsx"
+    },
     "./tap-targets": "./src/testing/tap-targets.ts",
     "./toolbar-icon-action": "./src/components/toolbar-icon-action.tsx",
     "./view-toolbar": "./src/components/view-toolbar.tsx",
@@ -109,6 +125,7 @@
     "./file-size": "./src/lib/file-size.ts",
     "./highlighted-textarea": "./src/components/highlighted-textarea.tsx",
     "./hex-color-picker": "./src/components/hex-color-picker.tsx",
+    "./icon-row": "./src/components/icon-row.tsx",
     "./icons": "./src/icons.ts",
     "./identity-text": "./src/components/identity-text.tsx",
     "./input": {

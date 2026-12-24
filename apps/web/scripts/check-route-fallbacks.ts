@@ -90,20 +90,14 @@ const LANDING_GREETING_MODULES: ReadonlySet<string> = new Set([
   "@stll/ui/landing-shell",
 ]);
 
-// These marks identify the OAuth service and brand the onboarding sidebar
-// preview. Each belongs to page content in both loading and loaded views.
+// These marks identify the OAuth service. Each belongs to page content in
+// both loading and loaded views.
 const PAGE_CONTENT_MARKS = [
   {
     file: "components/oauth-consent/consent-card-shell.pending.tsx",
     component: "ConsentClientTilePair",
     module: "@stll/ui/stella-mark",
     symbol: "StellaMark",
-  },
-  {
-    file: "routes/onboarding/-components/sidebar-preview.pending.tsx",
-    component: "OnboardingSidebarFrame",
-    module: "@stll/ui/stella-wordmark",
-    symbol: "StellaWordmarkLatin",
   },
 ] as const;
 

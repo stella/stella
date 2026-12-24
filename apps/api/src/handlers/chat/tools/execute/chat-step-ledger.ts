@@ -22,6 +22,7 @@ import type { RegistryReadAnswer } from "@/api/handlers/chat/tools/registry-adap
 import { contextStore } from "@/api/lib/async-context/context-stores";
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { headOf } from "@/api/lib/chat/text-head";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
 import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import {
@@ -141,7 +142,7 @@ type StepReading =
 const clip = (value: string): string =>
   value.length <= CHAT_STEP_LEDGER_LIMITS.textLength
     ? value
-    : `${value.slice(0, CHAT_STEP_LEDGER_LIMITS.textLength - 1)}…`;
+    : `${headOf(value, CHAT_STEP_LEDGER_LIMITS.textLength - 1)}…`;
 
 /** A value an answer may leave out, or state blank, as the ledger keeps it. */
 const textOrNull = (value: string | null | undefined): string | null => {

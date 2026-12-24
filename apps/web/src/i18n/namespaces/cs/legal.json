@@ -227,7 +227,6 @@
       "alreadySaved": "{count, plural, one {# rozhodnutí zde už bylo uloženo} few {# rozhodnutí zde už byla uložena} other {# rozhodnutí zde už bylo uloženo} many {# rozhodnutí zde už bylo uloženo}}",
       "empty": "V tomto spisu zatím není uložena žádná judikatura.",
       "emptyAction": "Hledat v judikatuře",
-      "note": "Poznámka",
       "notePlaceholder": "Proč jsou tato rozhodnutí důležitá právě zde…",
       "rejectedLimit": "{count, plural, one {# rozhodnutí nebylo uloženo: spis je plný} few {# rozhodnutí nebyla uložena: spis je plný} other {# rozhodnutí nebylo uloženo: spis je plný} many {# rozhodnutí nebylo uloženo: spis je plný}}",
       "rejectedMissing": "{count, plural, one {# rozhodnutí se nepodařilo najít} few {# rozhodnutí se nepodařilo najít} other {# rozhodnutí se nepodařilo najít} many {# rozhodnutí se nepodařilo najít}}",
@@ -521,8 +520,7 @@
   },
   "guides": {
     "action": {
-      "replay": "Spustit znovu",
-      "skip": "Přeskočit"
+      "replay": "Spustit znovu"
     },
     "checklist": {
       "activeTour": "Nejprve dokončete nebo ukončete aktuálního průvodce.",
@@ -834,7 +832,6 @@
     "noMatchingBooks": "Žádné odpovídající knihy",
     "noMatchingBooksHint": "Zkuste vymazat hledání nebo přepnout na jinou kolekci.",
     "noSearchHits": "Pro „{query}“ nebyly nalezeny žádné pasáže.",
-    "noteAction": "Poznámka",
     "notesTab": "Poznámky",
     "openInLegalDatabase": "Otevřít v právní databázi",
     "openReader": "Otevřít čtečku",
@@ -1189,7 +1186,6 @@
         "changesBy": "Úpravy provedli: {names}",
         "chatUsesDraft": "Běží s nezveřejněnými změnami",
         "colleagueChanges": "Zveřejní se i úpravy, které provedli: {names}",
-        "commentsOnPublished": "Komentáře se vztahují ke zveřejněným pokynům.",
         "compatibility": "Kompatibilita",
         "conflict": "Zveřejněné pokyny se od začátku těchto úprav změnily. Zveřejněním je nahradíte.",
         "detailsChanged": "Změněné údaje: {list}",
@@ -1703,7 +1699,6 @@
       "editComment": "Upravit komentář",
       "editedAt": "Upraveno {time}",
       "explainPassagePrompt": "Vysvětli tuto pasáž z {citation}:\n\n„{quote}“",
-      "guestAuthor": "Vy",
       "guestLimitReached": "Tato karta může obsahovat nejvýše {count, plural, one {# zvýraznění nebo poznámku} few {# zvýraznění a poznámky} many {# zvýraznění a poznámek} other {# zvýraznění a poznámek}}. Vytvořte si účet a uložte další.",
       "guestMigrationComplete": "Zvýraznění a poznámky byly uloženy.",
       "guestMigrationFailed": "Některá zvýraznění a poznámky se nepodařilo uložit. Zůstanou na této kartě pro další pokus.",

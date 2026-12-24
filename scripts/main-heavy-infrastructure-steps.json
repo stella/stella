@@ -379,6 +379,7 @@
       "Prepare environment",
       "Pull pinned browser runtime",
       "Setup Bun",
+      "Test Outlook task pane",
       "Test UI browser interactions",
       "Test UI playground visuals",
       "Test desktop browser interactions",

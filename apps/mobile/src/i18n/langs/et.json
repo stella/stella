@@ -127,7 +127,6 @@
     "elsewhereReview": "Vaadake pakutud muudatused dokumendiredaktoris üle. Seejärel tulge siia tagasi ja värskendage vestlust.",
     "elsewhereSecret": "See samm vajab võtit. Turvalisuse huvides lisatakse võtmed arvutis rakenduses stella, mitte mobiilirakenduses.",
     "elsewhereUnreadable": "Rakendus ei saanud järgmist sammu laadida. Jätkamiseks värskendage vestlust või avage see veebis.",
-    "emptyDescription": "Uued vestlused ja hiljutised lõimed ilmuvad siia.",
     "emptyTitle": "Vestlusi pole veel",
     "failure": {
       "aiDeadlineExceeded": "AI ei vastanud õigeaegselt. Proovi hetke pärast uuesti.",
@@ -1248,12 +1247,13 @@
     "toggleList": "Näita või peida loend"
   },
   "signIn": {
-    "continueWithApple": "Jätka Apple’iga",
+    "continueWithApple": "Jätka Apple'iga",
     "continueWithEmail": "Jätka e-postiga",
-    "continueWithGoogle": "Jätka Google’iga",
+    "continueWithGoogle": "Jätka Google'iga",
     "continueWithMicrosoft": "Jätka Microsoftiga",
-    "continueWithSso": "Ühekordne sisselogimine (SSO)",
+    "continueWithSso": "Jätka SSO-ga",
     "done": "Valmis",
+    "email": "E-post",
     "errors": {
       "address": "Sisestage https-aadress, näiteks stella.example.com.",
       "denied": "Sisselogimist ei kinnitatud.",
@@ -1261,14 +1261,21 @@
       "unreachable": "Sellel aadressil ei vastanud ükski stella server."
     },
     "options": "Sisselogimise valikud",
+    "reason": "Lugege ja skannige dokumente ning küsige nende kohta rakenduselt stella.",
+    "scene": {
+      "matter": "Riverside’i üürilepingu pikendamine",
+      "saved": "Salvestatud toimikusse",
+      "scan": "Allkirjastatud üürileping",
+      "scanDetail": "Skannitud, 4 lk"
+    },
     "serverDescription": "Rakendus logib sisse stella teenusesse. Sisestage muu server ainult siis, kui teie organisatsioonil on oma.",
     "serverLabel": "Serveri aadress",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Server",
     "sessionEnded": "Teie seanss lõppes. Logige uuesti sisse.",
     "submit": "Logi sisse",
-    "subtitle": "Dokumendid, kohtupraktika ja ülevaatus kontrolli all. Tehisintellekti abiga.",
     "terms": "Jätkates nõustud meie <terms>kasutustingimustega</terms>.",
+    "title": "Teie toimikud alati käepärast",
     "useStella": "Kasuta rakendust stella"
   },
   "signedFile": {

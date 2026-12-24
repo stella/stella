@@ -82,9 +82,7 @@ test("only the reviewable change links to its proposal", () => {
   ]);
   expect(ui.getAllByRole("status")).toHaveLength(2);
   expect(
-    ui
-      .getByRole("link", { name: en.inbox.lawChange.openProposal })
-      .getAttribute("href"),
+    ui.getByRole("link", { name: en.common.openProposal }).getAttribute("href"),
   ).toBe(
     `/knowledge/tools/skills/${review.skillId}?proposalId=${review.proposalId}`,
   );
