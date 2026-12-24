@@ -23,8 +23,14 @@ const MODEL_HELPER_CALL =
  */
 const CLOUD_HANDOFF =
   /\bgenerate(?:Text|Object):\s*async\s*\((\w+)\)\s*=>\s*await\s+generateTanStack(?:Text|Object)ForTask\(\1\)/gu;
-/** Refuses on the cloud alone, before the owner could ask the computer. */
-const CLOUD_CHECK = "requireTanStackAIAvailableForTask";
+/** Refuse on the cloud alone, before the owner could ask the computer. */
+const CLOUD_CHECKS =
+  /\b(?:requireTanStackAIAvailableForTask|orgAIConfigStatusError|isModelSelectionAvailableForTask)\b/u;
+/**
+ * Goes through the owner for a member's own runs and stays in the cloud for
+ * automated ones, which alone it refuses this way.
+ */
+const ALSO_CLOUD_ONLY = "lib/flows/flow-executor.ts";
 const ACTION_KIND_DECLARATION = /actionKind:\s*"([a-z0-9./-]+)"/gu;
 
 /**
@@ -45,7 +51,7 @@ const SHARED_CALL_SITES: Readonly<
 };
 
 /** Every production source file of the API, with the action kinds it names. */
-const declaringFiles = () =>
+const productionFiles = () =>
   [...new Bun.Glob("**/*.ts").scanSync({ cwd: SOURCE_ROOT })]
     .filter((file) => !file.endsWith(".test.ts") && !file.includes("/tests/"))
     .map((file) => {
@@ -59,8 +65,10 @@ const declaringFiles = () =>
           ),
         ),
       };
-    })
-    .filter(({ kinds }) => kinds.size > 0);
+    });
+
+const declaringFiles = () =>
+  productionFiles().filter(({ kinds }) => kinds.size > 0);
 
 describe("which action kinds go through the customer completion owner", () => {
   test("every owned kind is a completion a member's computer can run", () => {
@@ -120,16 +128,17 @@ describe("which action kinds go through the customer completion owner", () => {
 
   // The `cloud-model-availability` ownership row lists who may make this check
   // for work only a cloud model does; that list can never excuse these files.
-  test("no file that goes through the owner refuses on the cloud alone", () => {
-    const offending = [
-      ...new Bun.Glob("**/*.ts").scanSync({ cwd: SOURCE_ROOT }),
-    ]
-      .filter((file) => !file.endsWith(".test.ts") && !file.includes("/tests/"))
-      .filter((file) => {
-        const source = readFileSync(path.join(SOURCE_ROOT, file), "utf-8");
-        return source.includes(OWNER_IMPORT) && source.includes(CLOUD_CHECK);
-      });
-    expect(offending).toEqual([]);
+  test("no file that admits an owned kind or goes through the owner refuses on the cloud alone", () => {
+    const owned = new Set<string>(OWNED_COMPLETION_KINDS);
+    const offending = productionFiles()
+      .filter(
+        ({ source, kinds }) =>
+          source.includes(OWNER_IMPORT) ||
+          [...kinds].some((kind) => owned.has(kind)),
+      )
+      .filter(({ source }) => CLOUD_CHECKS.test(source))
+      .map(({ file }) => file);
+    expect(offending).toEqual([ALSO_CLOUD_ONLY]);
   });
 
   test("a file that goes through the owner admits only owned kinds", () => {
