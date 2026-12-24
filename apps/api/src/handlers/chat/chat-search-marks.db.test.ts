@@ -6,7 +6,7 @@
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type { Mock } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
 import {
@@ -25,6 +25,7 @@ import {
   chatMessageSearchDocuments,
   chatThreads,
   chatThreadSearchDocuments,
+  chatTurns,
   searchProjectionRepairQueue,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
@@ -37,7 +38,10 @@ import {
   persistAcceptedMessageWithClaim,
   persistMessage,
 } from "@/api/handlers/chat/chat-message-persistence";
-import { createChatTurnAcceptance } from "@/api/handlers/chat/chat-turn-persistence";
+import {
+  createChatTurnAcceptance,
+  reapOwnerlessChatTurnOnTx,
+} from "@/api/handlers/chat/chat-turn-persistence";
 import { createFileChatThread } from "@/api/handlers/chat/file-thread-shared";
 import { resolveTruncationTarget } from "@/api/handlers/chat/history-window";
 import acceptMessageRevision from "@/api/handlers/chat/messages/revisions/accept";
@@ -55,6 +59,7 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -490,7 +495,10 @@ const markChats = async (threadIds: readonly SafeId<"chatThread">[]) => {
 };
 
 /** The case's chat, ready for its edit, with current search documents. */
-const prepareChat = async ({ form, prepare }: EditCase): Promise<Chat> => {
+const prepareChat = async ({
+  form,
+  prepare,
+}: Pick<EditCase, "form" | "prepare">): Promise<Chat> => {
   const chat = await seedChat(form);
   if (prepare !== undefined) {
     saved(await prepare({ chat, database: safeDb }));
@@ -527,6 +535,61 @@ test.each([...cases])(
     expect(await owed()).toEqual([]);
   },
 );
+
+test("an answer whose turn the server ends is marked in the same transaction", async () => {
+  const chat = await prepareChat({
+    form: "answered",
+    // The turn its owner released, which no other task took over in time.
+    prepare: async ({ chat: { answerId, threadId }, database }) => {
+      const userMessageId = createSafeId<"chatMessage">();
+      saved(
+        await persist(
+          { chat: { answerId, threadId }, database },
+          {
+            type: "insert",
+            message: toPersistableChatMessage({
+              id: userMessageId,
+              parts: [{ type: "text", content: "Go on" }],
+              role: "user",
+            }),
+          },
+        ),
+      );
+      await testDb.insert(chatTurns).values({
+        id: createSafeId<"chatTurn">(),
+        assistantMessageId: answerId,
+        createdAt: sql`now() - interval '1 hour'`,
+        leaseExpiresAt: sql`now() - interval '1 second'`,
+        organizationId: ids.orgA,
+        status: "handed-over",
+        threadId,
+        userId: ids.userA1,
+        userMessageId,
+      });
+      return Result.ok();
+    },
+  });
+  const answer = async () =>
+    await testDb
+      .select({ content: chatMessages.content })
+      .from(chatMessages)
+      .where(eq(chatMessages.id, chat.answerId));
+  const before = await answer();
+
+  await withChatRunPings(
+    async (pings) =>
+      await db.transaction(async (tx) => {
+        await reapOwnerlessChatTurnOnTx({
+          pings,
+          threadId: chat.threadId,
+          tx,
+        });
+      }),
+  );
+
+  expect(await answer()).not.toEqual(before);
+  expect(await owed()).toEqual([markOf(chat)]);
+});
 
 /** Runs each flush over the test database; answers their outcomes once done. */
 const settleFlushes = () => {
