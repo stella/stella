@@ -232,7 +232,8 @@ test("a test that scripts a common table keeps its script", async () => {
   };
   const { scopedDb } = createScopedDbMock({ with: () => scripted });
 
-  expect<unknown>(
-    await scopedDb(async (tx) => await Promise.resolve(tx.with())),
-  ).toBe(scripted);
+  const statements: unknown = await scopedDb(
+    async (tx) => await Promise.resolve(tx.with()),
+  );
+  expect(statements).toBe(scripted);
 });
