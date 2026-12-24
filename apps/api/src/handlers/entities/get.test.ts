@@ -76,10 +76,12 @@ describe("readEntityByIdHandler", () => {
                   decisionId: true,
                   legislationDocumentId: true,
                 },
+                where: { ordinal: { gt: -1 } },
                 limit: 101,
                 orderBy: { ordinal: "asc" },
               },
             },
+            extras: { extractedAtToken: expect.any(Function) },
             columns: {
               extractedAt: true,
               citationsOutcome: true,

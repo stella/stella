@@ -16,46 +16,49 @@ import {
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent } from "@/api/lib/content-encryption";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { chooseExtractionSource } from "@/api/lib/extraction-runs/extraction-source-owner";
 import { LIMITS } from "@/api/lib/limits";
 import type { AuthorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 export const CITATION_PREVIEW_LIMIT = 100;
 
-// Keep this allowlist with the extraction owner. The relation joins citations
-// at the exact extraction timestamp without reading the encrypted document.
-export const extractionWithCitationPreview = {
-  extractedContent: {
-    with: {
-      citations: {
-        columns: {
-          entityVersionId: true,
-          ordinal: true,
-          kind: true,
-          rawText: true,
-          start: true,
-          end: true,
-          page: true,
-          jurisdiction: true,
-          eli: true,
-          anchor: true,
-          resolution: true,
-          decisionId: true,
-          legislationDocumentId: true,
-        },
-        orderBy: { ordinal: "asc" },
-        limit: CITATION_PREVIEW_LIMIT + 1,
-      },
-    },
-    columns: {
-      extractedAt: true,
-      citationsOutcome: true,
-      sourceEntityVersionId: true,
-      sourceFieldId: true,
-      sourceFileId: true,
-      sourceSha256Hex: true,
-    },
-  },
+/** The columns of a citation that a reader of the document is given. */
+export const CITATION_COLUMNS = {
+  ordinal: true,
+  kind: true,
+  rawText: true,
+  start: true,
+  end: true,
+  page: true,
+  jurisdiction: true,
+  eli: true,
+  anchor: true,
+  resolution: true,
+  decisionId: true,
+  legislationDocumentId: true,
+} as const;
+
+/** Citations are numbered from zero, so this names the first page. */
+export const BEFORE_FIRST_CITATION = -1;
+
+/**
+ * The exact timestamp of an extraction. Select it, and the citations joined at
+ * that timestamp, in the statement that reads the document: READ COMMITTED
+ * gives each statement its own snapshot, so a timestamp read apart could name
+ * a newer extraction than the rows, and a cursor made of the two would
+ * continue the wrong one.
+ */
+export const EXTRACTION_TOKEN_SELECTION = {
+  extractedAtToken: (table: {
+    extractedAt: typeof extractedContent.extractedAt;
+  }) => timestampCasToken(table.extractedAt),
+} as const;
+
+/** The caller adds the ordinal the page follows and one row over its size. */
+export const CITATION_PAGE_SELECTION = {
+  columns: { ...CITATION_COLUMNS, entityVersionId: true },
+  orderBy: { ordinal: "asc" },
 } as const;
 
 type ExtractedContentProvenance = {

@@ -1,19 +1,18 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { extractedContent } from "@/api/db/schema";
 import { encodeCitationCursor } from "@/api/handlers/entities/citations/list";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { attachDocumentCitationLinks } from "@/api/lib/document-citations/read-links";
 import {
+  BEFORE_FIRST_CITATION,
+  CITATION_PAGE_SELECTION,
   CITATION_PREVIEW_LIMIT,
-  extractionWithCitationPreview,
+  EXTRACTION_TOKEN_SELECTION,
   resolveCurrentExtractionFileField,
   resolveCurrentFileSourceField,
   resolveDesignatedExtractionFileField,
@@ -63,7 +62,24 @@ export const readEntityByIdHandler = async function* ({
           name: true,
         },
         with: {
-          ...extractionWithCitationPreview,
+          extractedContent: {
+            columns: {
+              extractedAt: true,
+              citationsOutcome: true,
+              sourceEntityVersionId: true,
+              sourceFieldId: true,
+              sourceFileId: true,
+              sourceSha256Hex: true,
+            },
+            extras: EXTRACTION_TOKEN_SELECTION,
+            with: {
+              citations: {
+                ...CITATION_PAGE_SELECTION,
+                where: { ordinal: { gt: BEFORE_FIRST_CITATION } },
+                limit: CITATION_PREVIEW_LIMIT + 1,
+              },
+            },
+          },
           currentVersion: {
             columns: {
               createdAt: true,
@@ -108,34 +124,10 @@ export const readEntityByIdHandler = async function* ({
               orderBy: { createdAt: "desc", id: "desc" },
             })
           : null;
-      let extractedAtToken: string | null = null;
-      if (
-        includeCitations &&
-        entity !== undefined &&
-        entity.extractedContent !== null &&
-        arrayOrEmpty(entity.extractedContent.citations).length >
-          CITATION_PREVIEW_LIMIT
-      ) {
-        const tokenRow = (
-          await tx
-            .select({
-              extractedAtToken: timestampCasToken(extractedContent.extractedAt),
-            })
-            .from(extractedContent)
-            .where(
-              and(
-                eq(extractedContent.entityId, entityId),
-                eq(extractedContent.workspaceId, workspaceId),
-              ),
-            )
-            .limit(1)
-        ).at(0);
-        extractedAtToken = tokenRow?.extractedAtToken ?? null;
-      }
-      return { entity, pendingExtractionRun, extractedAtToken };
+      return { entity, pendingExtractionRun };
     }),
   );
-  const { entity, pendingExtractionRun, extractedAtToken } = read;
+  const { entity, pendingExtractionRun } = read;
 
   if (!entity) {
     return Result.err(
@@ -192,8 +184,7 @@ export const readEntityByIdHandler = async function* ({
     cursorForItem: (citation) =>
       encodeCitationCursor({
         entityVersionId: versionId,
-        extractedAtToken:
-          extractedAtToken ?? currentExtracted?.extractedAt.toISOString() ?? "",
+        extractedAtToken: currentExtracted?.extractedAtToken ?? "",
         ordinal: citation.ordinal,
       }),
   });

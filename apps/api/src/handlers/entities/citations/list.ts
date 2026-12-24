@@ -1,11 +1,10 @@
 import { Result } from "better-result";
-import { and, asc, eq, gt } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { documentCitations, extractedContent } from "@/api/db/schema";
+import type { documentCitations } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -14,13 +13,13 @@ import {
   resourceIdSchema,
   workspaceParams,
 } from "@/api/lib/custom-schema";
-import {
-  timestampCasToken,
-  timestampMatchesCasToken,
-} from "@/api/lib/db/timestamp-cas";
 import { attachDocumentCitationLinks } from "@/api/lib/document-citations/read-links";
+import type { CITATION_COLUMNS } from "@/api/lib/document-content-provenance";
 import {
+  BEFORE_FIRST_CITATION,
+  CITATION_PAGE_SELECTION,
   CITATION_PREVIEW_LIMIT,
+  EXTRACTION_TOKEN_SELECTION,
   selectCurrentExtractedContent,
 } from "@/api/lib/document-content-provenance";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -105,21 +104,6 @@ type ListEntityCitationsHandlerProps = {
 const STALE_CURSOR_MESSAGE =
   "Citation cursor is stale because the document changed; restart pagination from the beginning.";
 
-const CITATION_LIST_COLUMNS = {
-  ordinal: documentCitations.ordinal,
-  kind: documentCitations.kind,
-  rawText: documentCitations.rawText,
-  start: documentCitations.start,
-  end: documentCitations.end,
-  page: documentCitations.page,
-  jurisdiction: documentCitations.jurisdiction,
-  eli: documentCitations.eli,
-  anchor: documentCitations.anchor,
-  resolution: documentCitations.resolution,
-  decisionId: documentCitations.decisionId,
-  legislationDocumentId: documentCitations.legislationDocumentId,
-};
-
 type DocumentCitationRow = typeof documentCitations.$inferSelect;
 const UNPROJECTED_CITATION_COLUMNS = [
   // Internal RLS feature gate is never exposed to clients.
@@ -138,12 +122,12 @@ const UNPROJECTED_CITATION_COLUMNS = [
 
 type MissingProjectedCitationColumn = UnprojectedColumns<
   DocumentCitationRow,
-  typeof CITATION_LIST_COLUMNS,
+  typeof CITATION_COLUMNS,
   (typeof UNPROJECTED_CITATION_COLUMNS)[number]
 >;
 type UnexpectedProjectedCitationColumn = UnbackedProjectionKeys<
   DocumentCitationRow,
-  typeof CITATION_LIST_COLUMNS,
+  typeof CITATION_COLUMNS,
   (typeof UNPROJECTED_CITATION_COLUMNS)[number]
 >;
 
@@ -193,6 +177,18 @@ export const listEntityCitationsHandler = async function* ({
               sourceFieldId: true,
               sourceFileId: true,
               sourceSha256Hex: true,
+            },
+            extras: EXTRACTION_TOKEN_SELECTION,
+            with: {
+              citations: {
+                ...CITATION_PAGE_SELECTION,
+                where: {
+                  ordinal: {
+                    gt: decodedCursor?.ordinal ?? BEFORE_FIRST_CITATION,
+                  },
+                },
+                limit: pageSize + 1,
+              },
             },
           },
           currentVersion: {
@@ -246,49 +242,18 @@ export const listEntityCitationsHandler = async function* ({
         };
       }
 
-      const tokenRow = (
-        await tx
-          .select({
-            extractedAtToken: timestampCasToken(extractedContent.extractedAt),
-          })
-          .from(extractedContent)
-          .where(
-            and(
-              eq(extractedContent.entityId, entityId),
-              eq(extractedContent.workspaceId, workspaceId),
-            ),
-          )
-          .limit(1)
-      ).at(0);
-      const extractedAtToken = tokenRow?.extractedAtToken ?? null;
+      const { extractedAtToken } = currentExtracted;
       if (
         decodedCursor !== null &&
         (decodedCursor.entityVersionId !== entity.currentVersion.id ||
-          extractedAtToken === null ||
           decodedCursor.extractedAtToken !== extractedAtToken)
       ) {
         return { type: "stale_cursor" as const };
       }
-
-      const rows = await tx
-        .select(CITATION_LIST_COLUMNS)
-        .from(documentCitations)
-        .where(
-          and(
-            eq(documentCitations.workspaceId, workspaceId),
-            eq(documentCitations.entityId, entityId),
-            eq(documentCitations.entityVersionId, entity.currentVersion.id),
-            timestampMatchesCasToken(
-              documentCitations.extractedAt,
-              extractedAtToken,
-            ),
-            decodedCursor === null
-              ? undefined
-              : gt(documentCitations.ordinal, decodedCursor.ordinal),
-          ),
-        )
-        .orderBy(asc(documentCitations.ordinal))
-        .limit(pageSize + 1);
+      const versionId = entity.currentVersion.id;
+      const rows = currentExtracted.citations.filter(
+        (citation) => citation.entityVersionId === versionId,
+      );
 
       return {
         type: "ok" as const,
