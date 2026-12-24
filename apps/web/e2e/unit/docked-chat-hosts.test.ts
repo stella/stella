@@ -179,22 +179,16 @@ const FRAME_LOGIC = path.resolve(
 const moduleSpecifiers = (file: string): string[] => {
   const specifiers: string[] = [];
   walk(parseSource(file, readFileSync(file, "utf-8")).program, (node) => {
-    switch (node.type) {
-      case "ImportDeclaration":
-      case "ExportAllDeclaration":
-        specifiers.push(node.source.value);
-        return;
-      case "ExportNamedDeclaration":
-        if (node.source !== null) {
-          specifiers.push(node.source.value);
-        }
-        return;
-      case "ImportExpression":
-        specifiers.push(
-          node.source.type === "Literal" ? String(node.source.value) : "?",
-        );
-        return;
-      default:
+    if (
+      node.type === "ImportDeclaration" ||
+      node.type === "ExportAllDeclaration" ||
+      (node.type === "ExportNamedDeclaration" && node.source !== null)
+    ) {
+      specifiers.push(node.source.value);
+    } else if (node.type === "ImportExpression") {
+      specifiers.push(
+        node.source.type === "Literal" ? String(node.source.value) : "?",
+      );
     }
   });
   return specifiers;
