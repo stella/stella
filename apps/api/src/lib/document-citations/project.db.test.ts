@@ -26,6 +26,7 @@ import {
   type IndexEntityDependencies,
   upsertSearchDocument,
 } from "@/api/lib/search/index-entity";
+import { persistNativeExtractionProjection } from "@/api/lib/search/process-extraction";
 import type { SearchProjectionRepairFence } from "@/api/lib/search/projection-repair-fence";
 import {
   drainSearchProjectionRepairQueue,
@@ -490,6 +491,45 @@ test("the catch-up run finds a published document whose job never ran", async ()
     { rawText: "ECLI:EU:C:2022:100" },
   ]);
   expect((await catchUp(indexDirectly)).taken).not.toContain(ids.entityA1);
+});
+
+test("a stored text that is never indexed does not answer for the text before it", async () => {
+  const { indexDirectly, indexDocument } = citationWorker();
+  await replaceText("ECLI:EU:C:2022:97", "2026-03-01T10:00:00.000015Z");
+  await indexDocument("now");
+  expect(await readCitationsStatus()).toBe("indexed");
+
+  const [field] = await db
+    .select({ content: fields.content })
+    .from(fields)
+    .where(eq(fields.id, ids.fileFieldA1));
+  if (field?.content.type !== "file" || !field.content.sha256Hex) {
+    throw new Error("Expected the document's stored file");
+  }
+  const text = "ECLI:EU:C:2022:101";
+  const { ciphertext, iv } = await encryptContent(ids.orgA, text);
+  expect(
+    await persistNativeExtractionProjection(
+      {
+        charCount: text.length,
+        ciphertext,
+        iv,
+        entityId: ids.entityA1,
+        entityVersionId: ids.entityVersionA1,
+        fieldId: ids.fileFieldA1,
+        organizationId: ids.orgA,
+        sourceFileId: field.content.id,
+        sourceSha256Hex: field.content.sha256Hex,
+        workspaceId: ids.wsA1,
+      },
+      projectionDatabase(),
+    ),
+  ).toBe("persisted");
+
+  expect(await readCitationsStatus()).toBe("not_indexed");
+  const { taken } = await catchUp(indexDirectly);
+  expect(taken).toContain(ids.entityA1);
+  expect(await readMentions()).toMatchObject([{ rawText: text }]);
 });
 
 test("a process that stops right after publishing leaves the failed lookup queued", async () => {

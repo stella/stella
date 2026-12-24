@@ -77,6 +77,7 @@ import {
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
+import { UNREAD_CITATIONS } from "@/api/lib/document-content-provenance";
 import type { DocumentOcrPayload } from "@/api/lib/document-processing-contract";
 import {
   DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
@@ -967,7 +968,7 @@ export const persistOcrProjection = async ({
           iv,
           charCount: textLength,
           language: null,
-          citationsOutcome: "not_indexed",
+          ...UNREAD_CITATIONS,
           extractedAt: new Date(),
         },
       });
