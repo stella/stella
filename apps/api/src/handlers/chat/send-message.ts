@@ -166,7 +166,10 @@ import { settleHistoryForRun } from "@/api/handlers/chat/chat-turn-settlement";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
 import { COMPACTION_SUMMARY_MESSAGE_ID } from "@/api/handlers/chat/compaction";
-import { connectorPromptSections } from "@/api/handlers/chat/connector-prompt";
+import {
+  connectorPromptSections,
+  loadPromptConnectorCatalog,
+} from "@/api/handlers/chat/connector-prompt";
 import {
   extractIncomingMessageWorkspaceIds,
   threadDataScopeRevisionOf,
@@ -3996,14 +3999,17 @@ export const createSendMessage = (
           },
           connectorCatalog: {
             type: "optional",
-            load: async () =>
-              streamingTools[CONNECT_CONNECTOR_TOOL_NAME] === undefined
-                ? Promise.resolve(Result.ok(undefined))
-                : loadConnectableMcpConnectorsForUser({
+            load: () =>
+              loadPromptConnectorCatalog(promptTarget, {
+                hasConnectTool:
+                  streamingTools[CONNECT_CONNECTOR_TOOL_NAME] !== undefined,
+                load: () =>
+                  loadConnectableMcpConnectorsForUser({
                     organizationId: session.activeOrganizationId,
                     safeDb,
                     userId: user.id,
                   }),
+              }),
           },
         });
         if (Result.isError(promptSources)) {

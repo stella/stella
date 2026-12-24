@@ -672,6 +672,27 @@ test("a run is told which referenced skills it can load and which it cannot", ()
   expect(section).toContain(
     `that are not available in this run (removed, disabled, not shared with the user, or needing a tool this run does not have): ${unservedSkill(0)}.`,
   );
+  expect(section).toContain(
+    "and read the files the task depends on before you answer.",
+  );
+});
+
+test("requested skills intro asks to read files only when a loaded skill has a tool", () => {
+  const loaded = [requestedSkill(unservedSkill(0), "Read the lease first.")];
+  for (const target of [
+    { type: "consult_answer", writtenOn: "stella" },
+    { type: "consult_answer", writtenOn: "computer" },
+    { ...LOCAL_TARGET, skillTools: [] },
+  ] satisfies readonly ChatPromptTarget[]) {
+    const section = buildRequestedSkillsSection(
+      { loaded, notPreloaded: [], unavailable: [] },
+      target,
+    );
+    expect(section).toContain(
+      "Their instructions are loaded below: apply them to the request.",
+    );
+    expect(section).not.toContain("read the files the task depends on");
+  }
 });
 
 type OpenText = {

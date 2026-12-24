@@ -1,16 +1,17 @@
-import { CHAT_EDIT_APPLY_MODE } from "@stll/api-contract";
+import { BUILT_IN_CHAT_TOOL_POLICY_KINDS } from "@stll/api-contract/chat-tool-policy";
 
 import { chatScriptReadToolNames } from "@/api/handlers/chat/tools/execute/chat-code-mode";
 import { SCRIPT_FUNCTION_PREFIX } from "@/api/handlers/chat/tools/execute/script-function-name";
 import { chatToolNamesForSkills } from "@/api/handlers/chat/tools/skill-tool-availability";
 import type { ChatSkillToolContext } from "@/api/handlers/chat/tools/skill-tool-availability";
+import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import {
   chatSkillToolContext,
   TOOL_CONTEXT_WORKSPACE_ID,
 } from "@/api/tests/helpers/chat-skill-tool-context";
 
-const SKILL_LOADERS = ["load-skill", "read-skill-resource"];
+const SKILL_LOADERS = Object.values(SKILL_CONTENT_TOOL_NAME);
 
 export const WEB_SEARCH = {
   webSearchEnabled: true,
@@ -45,21 +46,25 @@ export const cloudOffered = (
     ...(skills === "one" ? SKILL_LOADERS : []),
   ]);
 
+/**
+ * Every tool name derived from its owner: all built-in chat tools (including
+ * active-skill, browser-extension, visual, turn-app, and skill-loader tools),
+ * every script read binding, and every MCP server tool.
+ *
+ * One-word names ("search", "fetch") stay out because they are also ordinary
+ * English words in prompt prose.
+ */
 const ALL_TOOL_NAMES = [
   ...new Set([
-    ...cloudOffered(
+    ...Object.keys(BUILT_IN_CHAT_TOOL_POLICY_KINDS),
+    ...chatScriptReadToolNames(
       cloudContext({
         ...WEB_SEARCH,
-        editApplyMode: CHAT_EDIT_APPLY_MODE.manual,
-        hasActiveDocxEditClient: true,
-        hasActiveDocxFileClient: true,
         libraryReadable: true,
       }),
-      "one",
-    ),
+    ).map((name) => `${SCRIPT_FUNCTION_PREFIX}${name}`),
     ...DEFAULT_MCP_TOOL_DEFINITIONS.map(({ name }) => name),
   ]),
-  // A one-word name ("search", "fetch") is also an ordinary word.
 ].filter((name) => /[-_]/u.test(name));
 
 const TOOL_NAME = new RegExp(

@@ -17,6 +17,7 @@ import {
   type ChatToolScope,
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
+import { FETCH_URL_TOOL_NAME } from "@/api/handlers/chat/tools/web-search-tools";
 
 type SubagentToolsAvailableForTurnOptions = {
   /** The turn's active skill, resolved from the same request the streaming
@@ -86,6 +87,7 @@ export const cloudToolAvailability = ({
       webSearchProviders: context.webSearchProviders,
       disabledNativeToolSlugs: context.disabledNativeToolSlugs,
     }),
+    webFetch: offeredToolNames().has(FETCH_URL_TOOL_NAME),
     folioAgentDocTools: hasActiveDocxFileClient,
     subagents: areSubagentToolsAvailableForTurn({
       activeSkillContext,

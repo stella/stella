@@ -14,6 +14,7 @@ import {
 import {
   buildActiveDraftPrompt,
   buildActiveFileSection,
+  buildActiveSkillSection,
   buildActiveTemplatePrompt,
   buildContextMatterScopeSection,
   buildGlobalPromptParts,
@@ -21,6 +22,7 @@ import {
   scopedMatterIdsOf,
 } from "@/api/handlers/chat/chat-prompt";
 import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
+import { loadPromptConnectorCatalog } from "@/api/handlers/chat/connector-prompt";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import type { LocalRunStellaTools } from "@/api/handlers/chat/local-run-prompt";
 import { resolveChatDocumentClients } from "@/api/handlers/chat/tools/chat-document-clients";
@@ -424,6 +426,12 @@ describe("a prompt names only the tools of its place", () => {
       "external_list_matters",
       "run_document_review",
       "list_matters",
+      "use-browser",
+      "show_visual",
+      "show_app",
+      "update-current-skill-body",
+      "load-skill",
+      "read-skill-resource",
     ];
     expect(toolsNamedIn(`call \`${names.join("` or ")}`)).toEqual(names);
   });
@@ -587,6 +595,79 @@ describe("a prompt names only the tools of its place", () => {
         "Its text did not come with this message",
       );
     }
+  });
+
+  test("a consult answer prompt omits MCP and tool-output wording", () => {
+    const activeSkill = {
+      body: "Check notice periods.",
+      displayName: "Lease Review",
+      documentedChatReads: [],
+      editable: false,
+      excludedChatTools: [],
+      hasDraft: false,
+      published: true,
+      requiredTools: [],
+      resources: [{ path: "checklist.md", summary: "Clauses" }],
+      skillId: toSafeId<"skill">("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+      slug: "lease-review",
+      source: "organization" as const,
+      toolName: "lease-review",
+      version: "1.0.0",
+    };
+    for (const writtenOn of ["computer", "stella"] as const) {
+      const promptTarget = { type: "consult_answer", writtenOn } as const;
+      const skillSection = buildActiveSkillSection(
+        activeSkill,
+        [],
+        promptTarget,
+      );
+      expect(skillSection).toContain(
+        "You cannot open this skill's files here: work from the text below.",
+      );
+      expect(skillSection).not.toContain("stella MCP tool");
+      const globalPrompt = buildGlobalPromptParts({
+        documentedChatReads: [],
+        promptTarget,
+      }).fullPrompt;
+      expect(globalPrompt).not.toContain("from tool outputs");
+    }
+  });
+
+  test("the connector catalog is not loaded for a consult answer", async () => {
+    let calls = 0;
+    const load = () => {
+      calls += 1;
+      return Promise.resolve(
+        Result.ok({
+          connectors: [],
+          hasMore: false,
+          nextAfterSlug: null,
+          totalCount: 0,
+        }),
+      );
+    };
+    for (const writtenOn of ["computer", "stella"] as const) {
+      const result = await loadPromptConnectorCatalog(
+        { type: "consult_answer", writtenOn },
+        { hasConnectTool: true, load },
+      );
+      expect(result).toEqual(Result.ok(undefined));
+    }
+    expect(calls).toBe(0);
+
+    const cloudResult = await loadPromptConnectorCatalog(
+      {
+        type: "cloud",
+        tools: cloudToolAvailability({
+          activeSkillContext: null,
+          context: cloudContext({}),
+          offeredToolNames: () => new Set(),
+        }),
+      },
+      { hasConnectTool: true, load },
+    );
+    expect(Result.isOk(cloudResult)).toBe(true);
+    expect(calls).toBe(1);
   });
 
   test("a matter outside the turn's scope is withheld everywhere, and one in it from the cloud", () => {

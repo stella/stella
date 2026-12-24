@@ -499,8 +499,13 @@ export type ChatToolAvailability = {
   templateAuthoring: boolean;
   /** `run_document_review` is offered to this turn's member. */
   documentReview: boolean;
-  /** `web_search` + `fetch_url` are registered for this turn. */
+  /** `web_search` is registered for this turn. */
   webResearch: boolean;
+  /**
+   * `fetch_url` is registered alongside `web_search` (requires a configured
+   * URL fetcher). Defaults to `webResearch` when omitted.
+   */
+  webFetch?: boolean | undefined;
   /**
    * The folio-agents read and comment tools (`read_document`,
    * `get_document_outline`, `read_section`, `find_text`, `read_comments`,
@@ -533,18 +538,29 @@ const DEFAULT_CHAT_TOOL_AVAILABILITY = {
 } as const satisfies ChatToolAvailability;
 
 // EXTERNAL-FACT SOURCING has two shapes: with web research the model
-// is steered to `web_search`/`fetch_url`; without it, to skills and
-// then its own knowledge (with an explicit no-source flag). The
-// execute_typescript warning is identical either way — it is never an
+// is steered to `web_search` (and `fetch_url` when registered); without it,
+// to skills and then its own knowledge (with an explicit no-source flag).
+// The execute_typescript warning is identical either way — it is never an
 // external-research tool.
-const EXTERNAL_FACT_SOURCING_WITH_WEB =
-  "EXTERNAL-FACT SOURCING: Always try to ground factual answers in an external source before falling back to your own knowledge. The skill catalog is in this prompt — pick a matching skill and `load-skill` if one fits; otherwise call `web_search` (with `fetch_url` follow-up when snippets are short or contradict). Only when those tools return nothing usable may you answer from your own knowledge, and you MUST flag that you have no source for the claim. Never use `execute_typescript` for external research — its `external_*` functions read stella's internal workspace data only. Cite tool-returned sources in the reply.";
+const externalFactSourcingWithWeb = ({
+  skillCatalogStatus,
+  webFetch,
+}: {
+  skillCatalogStatus: "available" | "empty";
+  webFetch: boolean;
+}): string => {
+  const webCall = webFetch
+    ? "`web_search` (with `fetch_url` follow-up when snippets are short or contradict)"
+    : "`web_search`";
+  const lead =
+    skillCatalogStatus === "available"
+      ? `The skill catalog is in this prompt — pick a matching skill and \`load-skill\` if one fits; otherwise call ${webCall}.`
+      : `Call ${webCall}.`;
+  return `EXTERNAL-FACT SOURCING: Always try to ground factual answers in an external source before falling back to your own knowledge. ${lead} Only when those tools return nothing usable may you answer from your own knowledge, and you MUST flag that you have no source for the claim. Never use \`execute_typescript\` for external research — its \`external_*\` functions read stella's internal workspace data only. Cite tool-returned sources in the reply.`;
+};
 
 const EXTERNAL_FACT_SOURCING_NO_WEB =
   "EXTERNAL-FACT SOURCING: Ground factual answers in a matching skill when one fits — the skill catalog is in this prompt; `load-skill` before applying it. Web research is not enabled for this thread, so when no skill fits, answer from your own knowledge and explicitly flag that no external source was available in this conversation (the user can enable web search to add one). Never use `execute_typescript` for external research — its `external_*` functions read stella's internal workspace data only.";
-
-const EXTERNAL_FACT_SOURCING_WITH_WEB_NO_SKILLS =
-  "EXTERNAL-FACT SOURCING: Always try to ground factual answers in an external source before falling back to your own knowledge. Call `web_search` (with `fetch_url` follow-up when snippets are short or contradict). Only when those tools return nothing usable may you answer from your own knowledge, and you MUST flag that you have no source for the claim. Never use `execute_typescript` for external research — its `external_*` functions read stella's internal workspace data only. Cite tool-returned sources in the reply.";
 
 const EXTERNAL_FACT_SOURCING_NO_WEB_NO_SKILLS =
   "EXTERNAL-FACT SOURCING: Web research is not enabled for this thread. Answer from your own knowledge and explicitly flag that no external source was available in this conversation (the user can enable web search to add one). Never use `execute_typescript` for external research — its `external_*` functions read stella's internal workspace data only.";
@@ -607,8 +623,10 @@ const FRESH_DATA_RULE =
 const LEGAL_REFERENCE_RULE =
   "LEGAL REFERENCE RESOLUTION: Citation resolvers are exact-match. On a no-match, retry with a broader search tool using citation variants before declaring it unavailable.";
 
-const USER_FACING_LANGUAGE_RULE =
-  "USER-FACING LANGUAGE: Speak in legal-work terms; never expose internal names, tool names, or schema identifiers — refer to documents, matters, and folders by their human names. Reply in the user's UI language (see user context); switch only if the user themselves writes a natural-language message in another language. Copy `mention` strings from tool outputs verbatim instead of rewriting refs.";
+const USER_FACING_LANGUAGE_BASE =
+  "USER-FACING LANGUAGE: Speak in legal-work terms; never expose internal names, tool names, or schema identifiers — refer to documents, matters, and folders by their human names. Reply in the user's UI language (see user context); switch only if the user themselves writes a natural-language message in another language.";
+
+const USER_FACING_LANGUAGE_RULE = `${USER_FACING_LANGUAGE_BASE} Copy \`mention\` strings from tool outputs verbatim instead of rewriting refs.`;
 
 // The sentence the chat shows above the turn's steps (`narratedIntentIndex`
 // in `@stll/api-contract/chat-tool-activity`), so a person sees what is
@@ -641,17 +659,17 @@ type BuildCoreRuleSectionsOptions = {
 
 type GetExternalFactSourcingRuleOptions = {
   skillCatalogStatus: BuildCoreRuleSectionsOptions["skillCatalogStatus"];
+  webFetch: boolean;
   webResearch: boolean;
 };
 
 const getExternalFactSourcingRule = ({
   skillCatalogStatus,
+  webFetch,
   webResearch,
 }: GetExternalFactSourcingRuleOptions): string => {
   if (webResearch) {
-    return skillCatalogStatus === "available"
-      ? EXTERNAL_FACT_SOURCING_WITH_WEB
-      : EXTERNAL_FACT_SOURCING_WITH_WEB_NO_SKILLS;
+    return externalFactSourcingWithWeb({ skillCatalogStatus, webFetch });
   }
 
   return skillCatalogStatus === "available"
@@ -661,7 +679,7 @@ const getExternalFactSourcingRule = ({
 
 const buildCoreRuleSections = ({
   skillCatalogStatus,
-  toolAvailability: { webResearch, subagents },
+  toolAvailability: { webFetch, webResearch, subagents },
 }: BuildCoreRuleSectionsOptions): readonly string[] => [
   "You are an AI inside stella, a legal workspace. Answer directly; skip greetings and persona. For complex or ambiguous tasks, call `ask-user` to gather requirements before acting.",
   skillCatalogStatus === "available"
@@ -676,6 +694,7 @@ const buildCoreRuleSections = ({
   FRESH_DATA_RULE,
   getExternalFactSourcingRule({
     skillCatalogStatus,
+    webFetch: webFetch ?? webResearch,
     webResearch,
   }),
   ...(skillCatalogStatus === "available"
@@ -831,7 +850,7 @@ const CONSULT_ANSWER_CORE_RULE_SECTIONS: readonly string[] = [
   CONSULT_ANSWER_SOURCES_RULE,
   DOCX_REVIEW_TAGS_RULE,
   CONSULT_ANSWER_MENTIONS_RULE,
-  USER_FACING_LANGUAGE_RULE,
+  USER_FACING_LANGUAGE_BASE,
 ];
 
 /**
@@ -4628,7 +4647,7 @@ const mergeActiveSkillMetadata = ({
  * member's computer, the skill's own tool on its stella MCP server.
  */
 type SkillAccess = {
-  intro: string;
+  intro: (loadedNames: readonly string[]) => string;
   files: (skillName: string) => string;
   /** The heading of a skill's instructions cut after `shown` characters, or
    *  what stands in their place when none is shown. */
@@ -4645,7 +4664,7 @@ type SkillAccess = {
 };
 
 const CLOUD_SKILL_ACCESS: SkillAccess = {
-  intro:
+  intro: () =>
     "REQUESTED SKILLS: The user's latest message references these skills explicitly. Their instructions are loaded below, as `load-skill` would return them: apply them to the request and follow POST-LOAD-SKILL and SKILL-RESOURCES. Call `load-skill` for one of them only when its instructions below say they are cut short.",
   files: () => "Files (read with read-skill-resource):",
   truncated: (_skillName, shown) =>
@@ -4674,8 +4693,10 @@ const localRunSkillAccess = (
       : sanitizePromptLine({ maxLength: 80, text: toolName });
   };
   return {
-    intro:
-      "REQUESTED SKILLS: The user's latest message references these skills explicitly. Their instructions are loaded below: apply them to the request, and read the files the task depends on before you answer.",
+    intro: (loadedNames) =>
+      loadedNames.some((name) => toolOf(name) !== undefined)
+        ? "REQUESTED SKILLS: The user's latest message references these skills explicitly. Their instructions are loaded below: apply them to the request, and read the files the task depends on before you answer."
+        : "REQUESTED SKILLS: The user's latest message references these skills explicitly. Their instructions are loaded below: apply them to the request.",
     files: (skillName) => {
       const toolName = toolOf(skillName);
       return toolName === undefined
@@ -4752,7 +4773,7 @@ export const buildRequestedSkillsSection = (
     ),
   );
   if (loaded.length > 0) {
-    sections.unshift(access.intro);
+    sections.unshift(access.intro(loaded.map(({ name }) => name)));
   }
   const later = access.notPreloaded(notPreloaded);
   sections.push(
@@ -4885,16 +4906,11 @@ export const buildActiveSkillSection = (
         missingRequiredTools,
       );
     case "local_run":
-      return buildActiveSkillToReadSection({
-        activeSkillContext,
-        maxChars,
-        skillTools: promptTarget.skillTools,
-      });
     case "consult_answer":
       return buildActiveSkillToReadSection({
         activeSkillContext,
         maxChars,
-        skillTools: NO_SKILL_TOOLS,
+        promptTarget,
       });
     default:
       promptTarget satisfies never;
@@ -4967,17 +4983,34 @@ const buildCloudActiveSkillSection = (
 type ActiveSkillToReadOptions = {
   activeSkillContext: ActiveChatSkillContext;
   maxChars: number;
-  skillTools: readonly LocalRunSkillTool[];
+  promptTarget: LocalRunPromptTarget | ConsultAnswerPromptTarget;
 };
 
 const buildActiveSkillToReadSection = ({
   activeSkillContext,
   maxChars,
-  skillTools,
+  promptTarget,
 }: ActiveSkillToReadOptions): string => {
-  const toolName = skillTools.find(
-    ({ name }) => name === activeSkillContext.toolName,
-  )?.toolName;
+  const toolName =
+    promptTarget.type === "local_run"
+      ? promptTarget.skillTools.find(
+          ({ name }) => name === activeSkillContext.toolName,
+        )?.toolName
+      : undefined;
+  let accessLine: string;
+  if (promptTarget.type === "consult_answer") {
+    accessLine =
+      "You cannot open this skill's files here: work from the text below.";
+  } else if (toolName === undefined) {
+    accessLine =
+      "This run has no stella MCP tool for this skill: work from the text below.";
+  } else {
+    accessLine = `Its stella MCP tool is ${sanitizePromptLine({ maxLength: 80, text: toolName })}: call it for the full instructions, and with \`resource\` set to a path to read one of its files.`;
+  }
+  const readOnlyLine =
+    promptTarget.type === "consult_answer"
+      ? "This skill is read-only here; do not attempt to edit its files."
+      : "This skill is read-only in this run; do not attempt to edit its files.";
   const version = activeSkillContext.version
     ? `\nVersion: ${sanitizePromptLine({
         maxLength: 80,
@@ -4997,11 +5030,9 @@ const buildActiveSkillToReadSection = ({
         maxLength: 80,
         text: activeSkillContext.toolName,
       })}${version}`,
-      toolName === undefined
-        ? "This run has no stella MCP tool for this skill: work from the text below."
-        : `Its stella MCP tool is ${sanitizePromptLine({ maxLength: 80, text: toolName })}: call it for the full instructions, and with \`resource\` set to a path to read one of its files.`,
+      accessLine,
       'When the user says "this skill", "the current skill", "its files", or "SKILL.md", they mean this active skill. Do not propose unrelated skill names.',
-      "This skill is read-only in this run; do not attempt to edit its files.",
+      readOnlyLine,
       ...unpublishedSkillLines(activeSkillContext),
       ...(toolName !== undefined && hasUnpublishedChanges(activeSkillContext)
         ? [
