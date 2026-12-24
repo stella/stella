@@ -359,13 +359,17 @@ import {
 import type { PromptCacheMetricSurface } from "@/api/lib/observability/request-metrics";
 import { emitRequestStage } from "@/api/lib/observability/request-metrics";
 import { observeServerError } from "@/api/lib/observability/server-error-answer";
+import { quotedPromptName } from "@/api/lib/prompt-safety";
 import { providerSafeJsonSchemaOptionsForTanStackProvider } from "@/api/lib/provider-safe-json-schema";
 import {
   ActionAdmissionError,
   actionAdmissionRefusal,
 } from "@/api/lib/rate-limit/action-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  MAX_FILENAME_LENGTH,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import type { SseStreamBinding } from "@/api/lib/sse";
 import {
   providerRequestScope,
@@ -6869,7 +6873,7 @@ export const hydrateMessages = async ({
         if (copiesFilesToComputer) {
           parts.push(
             createChatTextPart(
-              `Attached file "${userFile.fileName}" is in your folder at ${localRunFilePath(userFile)}.`,
+              `Attached file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: userFile.fileName })} is in your folder at ${localRunFilePath(userFile)}.`,
             ),
           );
           // An image or PDF stays out of the run's stored messages: the agent

@@ -436,7 +436,11 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { sanitizeForPrompt, untrustedText } from "@/api/lib/prompt-safety";
+import {
+  quotedPromptName,
+  sanitizeForPrompt,
+  untrustedText,
+} from "@/api/lib/prompt-safety";
 import {
   ActionAdmissionError,
   actionAdmissionRefusal,
@@ -446,6 +450,7 @@ import type { ExecutionAdmission } from "@/api/lib/rate-limit/execution-admissio
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { brandPersistedChatMessageId } from "@/api/lib/safe-id-boundaries";
+import { MAX_FILENAME_LENGTH } from "@/api/lib/sanitize-filename";
 import {
   extractFileTextResult,
   resolveExtractionMimeType,
@@ -4961,7 +4966,7 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
         fallbackParts.push(
           {
             type: "text",
-            content: `The exact ${activeFileFallback.sourceVersion} version of the active file "${activeFileFallback.fileName}" is attached directly as a PDF. Use this attachment for the current question instead of entity-level retrieval.`,
+            content: `The exact ${activeFileFallback.sourceVersion} version of the active file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: activeFileFallback.fileName })} is attached directly as a PDF. Use this attachment for the current question instead of entity-level retrieval.`,
           },
           createRawChatFilePart({
             bytes: activeFileFallback.bytes,
@@ -4974,7 +4979,7 @@ const attachActiveFileFallbackWhenExtractionIsEmpty = async ({
         fallbackParts.push(
           {
             type: "text",
-            content: `The exact ${activeFileFallback.sourceVersion} version of the active file "${activeFileFallback.fileName}" is attached as extracted text. Use this text for the current question instead of entity-level retrieval.${activeFileFallback.truncated ? " The attachment is truncated to the first available window." : ""}`,
+            content: `The exact ${activeFileFallback.sourceVersion} version of the active file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: activeFileFallback.fileName })} is attached as extracted text. Use this text for the current question instead of entity-level retrieval.${activeFileFallback.truncated ? " The attachment is truncated to the first available window." : ""}`,
           },
           {
             type: "text",
