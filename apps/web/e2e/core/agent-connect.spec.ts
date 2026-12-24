@@ -271,7 +271,10 @@ test(
         .getByRole("button", { name: "Disconnect", exact: true })
         .click(ready);
       await expect(confirmDialog).toBeHidden(ready);
-      await expect(appRow).toHaveCount(0, ready);
+      await expect(appRow, "the disconnected app leaves the list").toHaveCount(
+        0,
+        ready,
+      );
 
       // Reload connections page, wait for the list to render, and verify revocation.
       await page.reload({ waitUntil: "commit" });

@@ -255,6 +255,6 @@ test(
       panic("Linked decision was not stored on the matter");
     expect(matterLinks.links).toHaveLength(1);
     expect(storedLink.id).toBe(firstLink.id);
-    expect(storedLink.note).toBe(MATTER_LINK_NOTE);
+    expect(storedLink.note, "the link keeps its note").toBe(MATTER_LINK_NOTE);
   },
 );

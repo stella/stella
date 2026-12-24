@@ -94,7 +94,10 @@ test(
     await page.keyboard.press("Escape");
 
     await expect(targetRow).toBeVisible(ready);
-    await expect(otherCourtRow).toBeHidden(ready);
+    await expect(
+      otherCourtRow,
+      "the other court's decision leaves the list",
+    ).toBeHidden(ready);
 
     // Open the decision from the filtered results and move it to the main reader.
     await targetRow.click(ready);
