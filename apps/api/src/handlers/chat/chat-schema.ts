@@ -2099,7 +2099,8 @@ type CheckToolCallPartsOptions = {
   /**
    * The calls to check; `undefined` checks every one. The rest are the
    * server's own stored copies, valid against the tools of the run that
-   * wrote them, which this turn need not offer.
+   * wrote them, which this turn need not offer. Their owner is checked too:
+   * one message holds the calls of one executor.
    */
   judgedCallIds?: ReadonlySet<string> | undefined;
   message: ChatMessage;
@@ -2141,12 +2142,6 @@ const checkToolCallParts = ({
         });
       }
 
-      if (judgedCallIds !== undefined && !judgedCallIds.has(part.id)) {
-        serverAuthoredCallIds.add(part.id);
-        parts.push(part);
-        continue;
-      }
-
       const owned = checkToolCallOwner({ ownership, part });
       if (Result.isError(owned)) {
         return Result.err({
@@ -2156,6 +2151,13 @@ const checkToolCallParts = ({
           error: owned.error,
         });
       }
+
+      if (judgedCallIds !== undefined && !judgedCallIds.has(part.id)) {
+        serverAuthoredCallIds.add(part.id);
+        parts.push(part);
+        continue;
+      }
+
       const toolCallResult =
         owned.value === "harness"
           ? Result.ok<ValidatedToolCallPart>({
@@ -2233,34 +2235,66 @@ type SettleGeneratedToolCallPartsOptions = Omit<
   stored?: Pick<ChatMessage, "parts"> | undefined;
 };
 
-/** The state of each call among `parts`; the first call under an id counts,
- *  since a second one is left out. */
-const callStatesOf = (
-  parts: readonly ChatPart[],
-): ReadonlyMap<string, ChatToolCallPart["state"]> => {
-  const states = new Map<string, ChatToolCallPart["state"]>();
-  for (const part of parts) {
-    if (part.type === "tool-call" && !states.has(part.id)) {
-      states.set(part.id, part.state);
-    }
-  }
-  return states;
+/** A call among a message's parts, and the results it has there. */
+type CallWithResults = {
+  call: ChatToolCallPart;
+  results: ChatToolResultPart[];
 };
 
-/**
- * The calls of `message` its run made or moved. The state tells: a run that
- * leaves a stored call where it was hands on the stored copy.
- */
-const callsMovedSince = (
-  stored: Pick<ChatMessage, "parts">,
-  message: ChatMessage,
-): ReadonlySet<string> => {
-  const before = callStatesOf(stored.parts);
-  return new Set(
-    [...callStatesOf(message.parts)].flatMap(([id, state]) =>
-      before.get(id) === state ? [] : [id],
-    ),
+/** Each call among `parts` by id; the first call under an id counts, since a
+ *  second one is left out. */
+const callsWithResults = (
+  parts: readonly ChatPart[],
+): ReadonlyMap<string, CallWithResults> => {
+  const calls = new Map<string, CallWithResults>();
+  for (const part of parts) {
+    if (part.type === "tool-call" && !calls.has(part.id)) {
+      calls.set(part.id, { call: part, results: [] });
+    }
+  }
+  for (const part of parts) {
+    if (part.type === "tool-result") {
+      calls.get(part.toolCallId)?.results.push(part);
+    }
+  }
+  return calls;
+};
+
+const isUnmoved = (stored: CallWithResults, now: CallWithResults): boolean =>
+  stored.call.state === now.call.state &&
+  stored.results.length === now.results.length &&
+  stored.results.every(
+    ({ state }, index) => state === now.results.at(index)?.state,
   );
+
+/**
+ * `parts` with every call the run left where it was as the thread stores it,
+ * its results included, and the ids of the calls the run made or moved. A run
+ * works on a copy prepared for its provider, so its copy of a call it did not
+ * touch says nothing new.
+ */
+const withStoredCalls = (
+  parts: readonly ChatPart[],
+  stored: readonly ChatPart[],
+): { movedCallIds: ReadonlySet<string>; parts: ChatPart[] } => {
+  const storedCalls = callsWithResults(stored);
+  const movedCallIds = new Set<string>();
+  const storedPartOf = new Map<ChatPart, ChatPart>();
+  for (const [id, now] of callsWithResults(parts)) {
+    const before = storedCalls.get(id);
+    if (before === undefined || !isUnmoved(before, now)) {
+      movedCallIds.add(id);
+      continue;
+    }
+    storedPartOf.set(now.call, before.call);
+    for (const [index, result] of before.results.entries()) {
+      storedPartOf.set(now.results.at(index) ?? result, result);
+    }
+  }
+  return {
+    movedCallIds,
+    parts: parts.map((part) => storedPartOf.get(part) ?? part),
+  };
 };
 
 /**
@@ -2268,7 +2302,8 @@ const callsMovedSince = (
  * reached the member, so a call that fails its checks never loses it: the
  * call is closed as an error (`closeRefusedCall`), and a second call under an
  * id or a result of no call is left out. Only a call of the other owner
- * refuses the message.
+ * refuses the message. A call of the stored answer the run did not move is
+ * kept as stored.
  */
 export const settleGeneratedToolCallParts = ({
   stored,
@@ -2277,15 +2312,17 @@ export const settleGeneratedToolCallParts = ({
   GeneratedToolCallParts,
   HandlerError<400>
 > => {
-  const judgedCallIds =
-    stored === undefined ? undefined : callsMovedSince(stored, options.message);
   const refused: ToolPartRefusal[] = [];
   const closed = new Set<string>();
-  let { parts } = options.message;
+  const generated =
+    stored === undefined
+      ? { movedCallIds: undefined, parts: options.message.parts }
+      : withStoredCalls(options.message.parts, stored.parts);
+  let { parts } = generated;
   for (;;) {
     const checked = checkToolCallParts({
       ...options,
-      judgedCallIds,
+      judgedCallIds: generated.movedCallIds,
       message: { ...options.message, parts },
     });
     if (Result.isOk(checked)) {

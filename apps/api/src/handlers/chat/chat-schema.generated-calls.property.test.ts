@@ -105,6 +105,16 @@ const ranBy = (entry: ChatPart, ownership: "cloud" | "harness"): ChatPart =>
       }
     : entry;
 
+/** `part` as a provider's copy holds it: the same state, other contents. */
+const asPreparedForProvider = (entry: ChatPart): ChatPart => {
+  if (entry.type === "tool-call") {
+    return { ...entry, arguments: '{"name":"[PERSON_1]"}' };
+  }
+  return entry.type === "tool-result"
+    ? { ...entry, content: '{"name":"[PERSON_1]"}' }
+    : entry;
+};
+
 const textsOf = (parts: readonly ChatPart[]) =>
   parts.filter(({ type }) => type === "text");
 
@@ -166,24 +176,40 @@ describe("the parts a run produced, as stored", () => {
         }),
         fc.array(part, { maxLength: 4 }),
         (stored, added) => {
-          const heldIds = new Set<string>(
-            stored.flatMap((entry) =>
-              entry.type === "tool-call" ? [entry.id] : [],
+          const callIds = new Set<string>();
+          // A new result moves the call it answers.
+          const answeredIds = new Set<string>(
+            added.flatMap((entry) =>
+              entry.type === "tool-result" ? [entry.toolCallId] : [],
             ),
           );
+          const isLeftAlone = (entry: ChatPart) =>
+            (entry.type === "tool-call" &&
+              callIds.has(entry.id) &&
+              !answeredIds.has(entry.id)) ||
+            (entry.type === "tool-result" &&
+              callIds.has(entry.toolCallId) &&
+              !answeredIds.has(entry.toolCallId));
+          // A result ahead of its call answers none and is left out.
+          const sound = stored.filter((entry) => {
+            if (entry.type === "tool-call") {
+              callIds.add(entry.id);
+            }
+            return (
+              entry.type !== "tool-result" || callIds.has(entry.toolCallId)
+            );
+          });
           const settled = settleGeneratedToolCallParts({
-            message: messageOf([...stored, ...added]),
+            message: messageOf([...sound.map(asPreparedForProvider), ...added]),
             ownership: "cloud",
-            stored: messageOf(stored),
+            stored: messageOf(sound),
             // The run offers none of the tools the stored calls ran.
             tools: {},
           }).unwrap();
 
-          expect(
-            settled.parts.filter(
-              (entry) => entry.type === "tool-call" && heldIds.has(entry.id),
-            ),
-          ).toEqual(stored.filter(({ type }) => type === "tool-call"));
+          expect(settled.parts.filter(isLeftAlone)).toEqual(
+            sound.filter(isLeftAlone),
+          );
         },
       ),
     );
@@ -238,22 +264,26 @@ describe("the parts a run produced, as stored", () => {
     ]);
   });
 
-  test("another owner's call still refuses the message", () => {
-    const settled = settleGeneratedToolCallParts({
-      message: messageOf([
-        {
-          arguments: "{}",
-          id: "call-1",
-          metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" },
-          name: UNOFFERED_TOOL_NAME,
-          state: "input-complete",
-          type: "tool-call",
-        },
-      ]),
-      ownership: "cloud",
-      tools,
-    });
+  test("another owner's call refuses the message, moved by the run or not", () => {
+    const message = messageOf([
+      {
+        arguments: "{}",
+        id: "call-1",
+        metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" },
+        name: UNOFFERED_TOOL_NAME,
+        state: "input-complete",
+        type: "tool-call",
+      },
+    ]);
+    for (const stored of [undefined, message]) {
+      const settled = settleGeneratedToolCallParts({
+        message,
+        ownership: "cloud",
+        stored,
+        tools,
+      });
 
-    expect(Result.isError(settled)).toBe(true);
+      expect(Result.isError(settled)).toBe(true);
+    }
   });
 });
