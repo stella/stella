@@ -7,7 +7,8 @@ import {
   UNKNOWN_SESSION_CHANGE,
 } from "@/lib/account/session-signal";
 import type { HeardSessionChange } from "@/lib/account/session-signal";
-import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
+import { professionalUseOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import {
   hasKeptMemberPage,
