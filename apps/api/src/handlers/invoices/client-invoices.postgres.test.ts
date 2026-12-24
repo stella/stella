@@ -63,6 +63,7 @@ import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { fingerprintRequest } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
+import { logger } from "@/api/lib/observability/logger";
 import {
   hasMemberPermission,
   sessionMemberRole,
@@ -1423,6 +1424,14 @@ if (!databaseUrl || !runPostgres) {
     test(
       "members create client credit drafts only while authorized for their whole original",
       async () => {
+        const steps: unknown[] = [];
+        const mark = async (step: string) => {
+          steps.push(
+            await db.execute(
+              sql`SELECT ${step}::text AS step, clock_timestamp()::text AS at`,
+            ),
+          );
+        };
         const scenario = await seedScenario();
         const foreign = await seedScenario();
         await db
@@ -1449,6 +1458,7 @@ if (!databaseUrl || !runPostgres) {
                 })
                 .from(sql`(SELECT 1) quota`),
           );
+        await mark("line 1452");
         expect(await readQuota()).toEqual([{ first: "1", second: "1" }]);
         const memberRole = sessionMemberRole("member", true);
         expect(
@@ -1505,6 +1515,7 @@ if (!databaseUrl || !runPostgres) {
           timeEntryIds: [],
         } satisfies Parameters<typeof createInvoice.handler>[0]["body"];
         const fullContext = await contextFor(scenario, scenario.actors.full);
+        await mark("line 1508");
         const created = await createInvoice.handler(
           createTestHandlerContext<Parameters<typeof createInvoice.handler>[0]>(
             {
@@ -1549,12 +1560,14 @@ if (!databaseUrl || !runPostgres) {
         );
         expect(lines).toEqual([]);
         expect(await readQuota()).toEqual([{ first: "2", second: "2" }]);
+        await mark("line 1552");
         expect(auditEvents.length).toBeGreaterThan(0);
         await db.execute(sql`INSERT INTO invoices
         (id, organization_id, workspace_id, client_id, invoice_date, currency, status)
         SELECT gen_random_uuid(), ${scenario.orgId}, ${scenario.secondMatterId}::uuid,
           ${scenario.clientId}::uuid, '2026-10-16'::date, 'EUR', 'draft'
         FROM generate_series(1, ${LIMITS.invoicesPerWorkspace - 2})`);
+        await mark("line 1558");
         expect(await readQuota()).toEqual([
           { first: "2", second: String(LIMITS.invoicesPerWorkspace) },
         ]);
@@ -1567,6 +1580,7 @@ if (!databaseUrl || !runPostgres) {
           orderBy: { id: "asc" },
         });
         const auditCountBeforeQuotaRefusal = auditEvents.length;
+        await mark("line 1570");
         expect(
           await createInvoice.handler(
             createTestHandlerContext<
@@ -1593,6 +1607,7 @@ if (!databaseUrl || !runPostgres) {
         expect(await readQuota()).toEqual([
           { first: "2", second: String(LIMITS.invoicesPerWorkspace) },
         ]);
+        await mark("line 1596");
         await db
           .delete(invoices)
           .where(
@@ -1601,7 +1616,9 @@ if (!databaseUrl || !runPostgres) {
               eq(invoices.workspaceId, scenario.secondMatterId),
             ),
           );
+        await mark("line 1604");
         expect(await readQuota()).toEqual([{ first: "2", second: "2" }]);
+        await mark("line 1605");
         const beforeRefusals = await db.query.invoices.findMany({
           where: { organizationId: { eq: scenario.orgId } },
           columns: { id: true },
@@ -1720,6 +1737,8 @@ if (!databaseUrl || !runPostgres) {
         );
         expect(line).toHaveProperty("id");
         expect(await readQuota()).toEqual([{ first: "2", second: "2" }]);
+        await mark("line 1723");
+        logger.info("test.steps", { steps: JSON.stringify(steps) });
         await db
           .delete(workspaceMembers)
           .where(
