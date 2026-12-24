@@ -40,6 +40,8 @@ import {
   namespaceMcpToolName,
 } from "@/api/lib/mcp-upstream/namespace";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { emitConnectorLoadMetric } from "@/api/lib/observability/request-metrics";
+import type { ConnectorLoadMetricInput } from "@/api/lib/observability/request-metrics";
 import { sanitizePromptLine } from "@/api/lib/prompt-safety";
 import type { NullUnionStrategy } from "@/api/lib/provider-safe-json-schema";
 import { isRecord } from "@/api/lib/type-guards";
@@ -334,6 +336,16 @@ type LoadedExternalMcpConnectorResult = {
   tools: ChatToolMap;
 };
 
+const connectorProtocolOf = (
+  client: MCPClient | undefined,
+): ConnectorLoadMetricInput["protocol"] => {
+  if (client === undefined) {
+    return "unknown";
+  }
+  // Only a server of the newer protocol answers discovery.
+  return client.getDiscoverResult() === undefined ? "legacy" : "modern";
+};
+
 const loadConnectorTools = async ({
   executionAudit,
   nullUnionStrategy,
@@ -365,6 +377,16 @@ const loadConnectorTools = async ({
   // closing it), and on any failure path it must be closed here or it
   // leaks.
   let client: MCPClient | undefined;
+  const startedAt = performance.now();
+  let requests = 0;
+  const recordLoad = (outcome: ConnectorLoadMetricInput["outcome"]): void => {
+    emitConnectorLoadMetric({
+      protocol: connectorProtocolOf(client),
+      outcome,
+      requests,
+      durationMs: performance.now() - startedAt,
+    });
+  };
 
   // Constructed once, outside `withTimeout`, so the same promise can be
   // raced against the timeout AND, on the timeout path, awaited again
@@ -375,6 +397,9 @@ const loadConnectorTools = async ({
   const discovery =
     (async (): Promise<LoadedExternalMcpConnectorResult | null> => {
       const clientOutcome = await dependencies.createMcpClientForConnection({
+        onRequest: () => {
+          requests += 1;
+        },
         organizationId,
         permit,
         row,
@@ -437,10 +462,14 @@ const loadConnectorTools = async ({
       label: "external-mcp-tools-discovery",
       timeoutMs: EXTERNAL_MCP_DISCOVERY_TIMEOUT_MS,
     });
-    return loaded === null
-      ? { status: "skipped" }
-      : { status: "loaded", value: loaded };
+    if (loaded === null) {
+      recordLoad("skipped");
+      return { status: "skipped" };
+    }
+    recordLoad("loaded");
+    return { status: "loaded", value: loaded };
   } catch (error) {
+    recordLoad(error instanceof TimeoutError ? "timed_out" : "failed");
     if (error instanceof TimeoutError) {
       // Close whatever client discovery has already produced right away,
       // instead of waiting for `discovery` to settle first: `MCPClient.close()`

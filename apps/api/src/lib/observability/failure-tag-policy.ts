@@ -438,6 +438,7 @@ export const TAGGED_FAILURE_REASON = {
   McpProbeError: "tagged_failure",
   McpProxyRegistrationError: "tagged_failure",
   McpRunChatUnavailable: "not_found",
+  McpSessionEndError: "upstream_unavailable",
   McpTokenVerificationError: "tagged_failure",
   MemoryWriteRefusedError: "tagged_failure",
   MessageFilesZipFetchError: "tagged_failure",
