@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { CHAT_ANSWER_AGAIN_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
+import { stableStringify } from "@stll/stable-stringify";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
@@ -29,7 +30,7 @@ import {
   says,
   SIDE,
 } from "@/api/tests/helpers/answer-again-chats";
-import type { Shown } from "@/api/tests/helpers/answer-again-chats";
+import type { Question, Shown } from "@/api/tests/helpers/answer-again-chats";
 import {
   PLAIN_TOOL_ARGUMENTS,
   PLAIN_TOOL_NAME,
@@ -272,6 +273,59 @@ describe("answering a question of the chat again", () => {
     });
   });
 
+  // A thread names each call once, so an id a replaced question had is not
+  // given to the next one.
+  test.each([
+    { given: LAW.callId, kept: `${LAW.callId}_2`, named: "the same id" },
+    { given: "call-law-anew", kept: "call-law-anew", named: "a new id" },
+  ])(
+    "a later question asked anew under $named reads its own answer last",
+    async ({ given, kept }) => {
+      await chats.inHarness(chats.ids.userA1, async (harness) => {
+        const { threadId } = await chats.answeredThread(harness);
+        const page = await harness.openWebClient(threadId);
+        try {
+          harness.script(threadId, [asks({ ...LAW, callId: given })]);
+          expect(
+            await page.answerAgain(SIDE.callId, answerTo(SIDE, "The seller")),
+          ).toEqual({ delivery: "sent", error: undefined });
+          harness.script(threadId, [says("Here is the seller's draft.")]);
+          await page.answer(kept, answerTo(LAW, "Austrian law"));
+
+          const asked = (id: string): unknown =>
+            expect.objectContaining({
+              role: "assistant",
+              toolCalls: [expect.objectContaining({ id })],
+            });
+          const answered = (question: Question, answer: string): unknown =>
+            expect.objectContaining({
+              content: stableStringify(
+                stableStringify(answerTo(question, answer)),
+              ),
+              role: "tool",
+              toolCallId: question.callId,
+            });
+          const prompt = harness.promptsOf(threadId).at(-1) ?? [];
+          expect(prompt.map((message): unknown => JSON.parse(message))).toEqual(
+            [
+              expect.objectContaining({ role: "user" }),
+              asked(SIDE.callId),
+              answered(SIDE, "The seller"),
+              asked(kept),
+              answered({ ...LAW, callId: kept }, "Austrian law"),
+            ],
+          );
+          expect((await chats.latestReply(threadId)).parts.at(-1)).toEqual({
+            text: "Here is the seller's draft.",
+          });
+          await harness.expectSoundWebClient({ client: page, threadId });
+        } finally {
+          page.dispose();
+        }
+      });
+    },
+  );
+
   test("of two answers sent at once one is stored and the other refused", async () => {
     await chats.inHarness(chats.ids.userA1, async (harness) => {
       const { asked, threadId } = await chats.answeredThread(harness);
@@ -446,6 +500,57 @@ describe("the page answers a question again", () => {
       expect(first.live.parts).toEqual([
         { call: SIDE.callId, output: answerTo(SIDE, "Neither") },
         { text: "Here is a neutral draft." },
+      ]);
+      page.dispose();
+    });
+  });
+
+  test("a question is answered again after the reply to it was stopped", async () => {
+    await chats.inHarness(chats.ids.userA1, async (harness) => {
+      const { threadId } = await chats.answeredThread(harness);
+      const page = await harness.openWebClient(threadId);
+      const toolCallId = "call-stopped";
+      harness.streamLive(threadId);
+      try {
+        harness.script(threadId, [
+          {
+            quietUntilAborted: "after-tool-end",
+            text: "Checking the templates",
+            toolCalls: [
+              {
+                arguments: PLAIN_TOOL_ARGUMENTS,
+                toolCallId,
+                toolName: PLAIN_TOOL_NAME,
+              },
+            ],
+            type: "step",
+          },
+        ]);
+        await page.startAnswerAgain(
+          SIDE.callId,
+          answerTo(SIDE, "Neither"),
+          (messages) =>
+            messages.some(({ parts }) =>
+              parts.some(
+                (part) => part.type === "tool-call" && part.id === toolCallId,
+              ),
+            ),
+        );
+        await page.stop();
+      } finally {
+        harness.streamWhole(threadId);
+      }
+
+      harness.script(threadId, [says("Here is the seller's draft.")]);
+      expect(
+        await page.answerAgain(SIDE.callId, answerTo(SIDE, "The seller")),
+      ).toEqual({ delivery: "sent", error: undefined });
+      await harness.expectSoundWebClient({ client: page, threadId });
+      const { live, reloaded } = await liveAndReloaded(harness, page, threadId);
+      expect(live).toEqual(reloaded);
+      expect(live.parts).toEqual([
+        { call: SIDE.callId, output: answerTo(SIDE, "The seller") },
+        { text: "Here is the seller's draft." },
       ]);
       page.dispose();
     });
