@@ -108,6 +108,7 @@ type EntityMetadataContentProps = {
       ComponentProps<typeof DocumentCitations>["citations"] | undefined;
     citationsStatus?:
       ComponentProps<typeof DocumentCitations>["citationsStatus"] | undefined;
+    citationsRetry?: ComponentProps<typeof DocumentCitations>["citationsRetry"];
     hasMoreCitations?: boolean | undefined;
     nextCitationsCursor?: string | null | undefined;
     kind: EntityKind;
@@ -672,6 +673,7 @@ const DocumentCitationsPanelSection = ({
   return (
     <DocumentCitations
       citations={entity.citations}
+      citationsRetry={entity.citationsRetry}
       citationsStatus={entity.citationsStatus ?? "not_indexed"}
       hasMore={entity.hasMoreCitations === true}
       heading={(title) => <SectionHeading>{title}</SectionHeading>}

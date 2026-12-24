@@ -3,7 +3,11 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { documentCitations, extractedContent } from "@/api/db/schema";
+import {
+  documentCitations,
+  extractedContent,
+  searchProjectionRepairQueue,
+} from "@/api/db/schema";
 import {
   decodeCitationCursor,
   listEntityCitationsHandler,
@@ -310,3 +314,51 @@ test.each(PLACES)(
     expect(new Set(rest.value.items.map(extractionOf))).toEqual(shown);
   },
 );
+
+test("a document says whether its failed lookup is going to be repeated", async () => {
+  const { ids, testDb } = fixture;
+  const ofDocument = eq(searchProjectionRepairQueue.sourceId, ids.entityA1);
+  const storeOutcome = async (citationsOutcome: "failed" | "indexed") =>
+    await testDb
+      .update(extractedContent)
+      .set({ citationsOutcome })
+      .where(eq(extractedContent.entityId, ids.entityA1));
+  const readRetry = async () => {
+    const { citationsRetry, citationsStatus } = (
+      await Result.gen(() =>
+        readEntityByIdHandler({
+          safeDb: settledDb(),
+          workspaceId: ids.wsA1,
+          entityId: ids.entityA1,
+        }),
+      )
+    ).unwrap();
+    return { citationsRetry, citationsStatus };
+  };
+  const failed = { citationsStatus: "failed" as const };
+
+  await testDb.delete(searchProjectionRepairQueue).where(ofDocument);
+  await storeOutcome("failed");
+  expect(await readRetry()).toEqual({ ...failed, citationsRetry: "none" });
+
+  await testDb.insert(searchProjectionRepairQueue).values({
+    kind: "entity",
+    sourceId: ids.entityA1,
+    organizationId: ids.orgA,
+    revision: Bun.randomUUIDv7(),
+  });
+  expect(await readRetry()).toEqual({ ...failed, citationsRetry: "pending" });
+
+  await testDb
+    .update(searchProjectionRepairQueue)
+    .set({ nextAttemptAt: sql`'infinity'::timestamptz` })
+    .where(ofDocument);
+  expect(await readRetry()).toEqual({ ...failed, citationsRetry: "none" });
+
+  await storeOutcome("indexed");
+  expect(await readRetry()).toEqual({
+    citationsRetry: undefined,
+    citationsStatus: "indexed",
+  });
+  await testDb.delete(searchProjectionRepairQueue).where(ofDocument);
+});

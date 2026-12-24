@@ -353,6 +353,28 @@ export const indexEntityProjection = async (
   );
 };
 
+/** Whether the queue is going to repeat a document's repair by itself. */
+export type EntityRepairOutlook = "pending" | "none";
+
+export const readEntityRepairOutlook = async (
+  tx: Pick<Transaction, "select">,
+  entityId: SafeId<"entity">,
+): Promise<EntityRepairOutlook> => {
+  const marks = await tx
+    .select({ sourceId: searchProjectionRepairQueue.sourceId })
+    .from(searchProjectionRepairQueue)
+    .where(
+      and(
+        eq(searchProjectionRepairQueue.kind, SEARCH_PROJECTION_KIND.entity),
+        eq(searchProjectionRepairQueue.sourceId, entityId),
+        // A parked repair waits for another change of its document.
+        sql`${searchProjectionRepairQueue.nextAttemptAt} < 'infinity'::timestamptz`,
+      ),
+    )
+    .limit(1);
+  return marks.length === 0 ? "none" : "pending";
+};
+
 export const enqueueContactSearchRepairs = async (
   tx: Transaction,
   contactIds: readonly SafeId<"contact">[],

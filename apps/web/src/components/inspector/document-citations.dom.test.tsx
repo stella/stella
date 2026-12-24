@@ -318,6 +318,7 @@ test("renders not_indexed, none_found, maximum_reached, and failed states with r
   const failedView = renderCitations({
     citations: [],
     citationsStatus: "failed",
+    citationsRetry: "pending",
     hasMore: false,
     nextCursor: null,
     onRetry: async () => {
@@ -330,6 +331,21 @@ test("renders not_indexed, none_found, maximum_reached, and failed states with r
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(retries).toBe(1);
+  // Reading again changes nothing when no other lookup is going to run.
+  failedView.rerender(
+    citationsView({
+      citations: [],
+      citationsStatus: "failed",
+      citationsRetry: "none",
+      hasMore: false,
+      nextCursor: null,
+      onRetry: async () => undefined,
+    }),
+  );
+  expect(
+    screen.getByText("Some citations could not be checked right now."),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   failedView.unmount();
 
   renderCitations({

@@ -21,6 +21,7 @@ import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import type {
+  DocumentCitationsRetry,
   DocumentCitationsStatus,
   EntityDocumentCitation,
 } from "@/lib/workspaces/queries/entities";
@@ -34,6 +35,8 @@ type DocumentCitationsPage = {
 type DocumentCitationsProps = {
   citations: readonly EntityDocumentCitation[] | undefined;
   citationsStatus: DocumentCitationsStatus;
+  /** Whether a failed lookup is going to be repeated by itself. */
+  citationsRetry?: DocumentCitationsRetry;
   hasMore: boolean;
   nextCursor: string | null;
   heading: (children: ReactNode) => ReactNode;
@@ -120,6 +123,7 @@ const CitationRow = ({
 export const DocumentCitations = ({
   citations,
   citationsStatus,
+  citationsRetry,
   hasMore,
   nextCursor,
   heading,
@@ -236,7 +240,7 @@ export const DocumentCitations = ({
                 <p className="text-muted-foreground min-w-0 text-xs">
                   {t("inspector.metadata.citations.failed")}
                 </p>
-                {onRetry !== undefined && (
+                {citationsRetry === "pending" && onRetry !== undefined && (
                   <Button
                     onClick={() => {
                       detached(onRetry(), "document-citations.retry");

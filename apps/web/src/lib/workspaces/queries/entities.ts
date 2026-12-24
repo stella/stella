@@ -452,6 +452,8 @@ export type EntityDocumentCitation = NonNullable<
 
 export type DocumentCitationsStatus = EntityDetailResponse["citationsStatus"];
 
+export type DocumentCitationsRetry = EntityDetailResponse["citationsRetry"];
+
 export const fetchEntityCitationsPage = async ({
   workspaceId,
   entityId,

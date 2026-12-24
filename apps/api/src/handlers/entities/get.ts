@@ -19,6 +19,7 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
+import { readEntityRepairOutlook } from "@/api/lib/search/projection-repair-queue";
 
 const readEntityByIdParamsSchema = workspaceParams({
   entityId: resourceIdSchema("entity", { description: "Document entity ID" }),
@@ -105,10 +106,14 @@ export const readEntityByIdHandler = async function* ({
               orderBy: { createdAt: "desc", id: "desc" },
             })
           : null;
-      return { entity, pendingExtractionRun };
+      const citationsRetry =
+        entity?.extractedContent?.citationsOutcome === "failed"
+          ? await readEntityRepairOutlook(tx, entityId)
+          : undefined;
+      return { citationsRetry, entity, pendingExtractionRun };
     }),
   );
-  const { entity, pendingExtractionRun } = read;
+  const { citationsRetry, entity, pendingExtractionRun } = read;
 
   if (!entity) {
     return Result.err(
@@ -186,6 +191,9 @@ export const readEntityByIdHandler = async function* ({
     );
   return Result.ok({
     ...(citationsStatus === undefined ? {} : { citationsStatus }),
+    ...(citationsStatus === "failed" && citationsRetry !== undefined
+      ? { citationsRetry }
+      : {}),
     ...(linkedCitations.length > 0
       ? {
           citations: linkedCitations,
@@ -254,6 +262,9 @@ const readEntityById = createSafeHandler(
       ...(entity.citationsStatus === undefined
         ? {}
         : { citationsStatus: entity.citationsStatus }),
+      ...(entity.citationsRetry === undefined
+        ? {}
+        : { citationsRetry: entity.citationsRetry }),
       ...(entity.citations
         ? {
             citations: entity.citations,
