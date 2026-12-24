@@ -1,10 +1,11 @@
 import { useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import { SKILL_FILE_NAME } from "@stll/skills/format";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { useLatestCallback } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
@@ -12,11 +13,12 @@ import { stellaToast } from "@stll/ui/toast";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { createSerializedSaver } from "./serialized-save";
 import { proposalReviewRefusalNotice } from "./skill-history.logic";
@@ -24,6 +26,7 @@ import type {
   SkillProposalDecision,
   SkillProposalStatus,
 } from "./skill-history.logic";
+import { type SkillTextOwner, writeSkillCopy } from "./skill-text-owner";
 import { useProposalWrites } from "./use-proposal-writes";
 
 // The comment endpoint stores the quoted source alongside the offsets so the
@@ -48,6 +51,12 @@ type AddCommentInput = {
   start: number;
   end: number;
   body: string;
+};
+
+/** The skill as last read, and the owner of this window's writes to it. */
+type DraftToWrite = {
+  copyVersion: string;
+  owner: Pick<SkillTextOwner, "beginWrite">;
 };
 
 type ReviewProposalInput = {
@@ -93,6 +102,18 @@ const proposalPatch = (
     });
 };
 
+/** Says that a write failed, with the server's reason when it gave one. */
+const useFailureNotice = () => {
+  const t = useTranslations();
+  return (error: unknown) => {
+    notifyUserError(
+      error,
+      t("common.unexpectedError"),
+      APIError.is(error) ? { description: error.message } : {},
+    );
+  };
+};
+
 /**
  * Every write the skill history surface makes: comments, proposals, and the
  * proposal body/summary autosave. Each one invalidates the query keys it
@@ -113,11 +134,9 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     );
   };
 
+  const notifyFailure = useFailureNotice();
   const report = (error: Parameters<typeof toAPIError>[0]) => {
-    const apiError = toAPIError(error);
-    notifyUserError(apiError, t("common.unexpectedError"), {
-      description: apiError.message,
-    });
+    notifyFailure(toAPIError(error));
   };
 
   const invalidateComments = () => {
@@ -173,11 +192,10 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     return "done";
   };
 
-  const { suggestImprovements, suggestingImprovements } =
-    useSuggestSkillImprovements({
-      invalidateProposals,
-      report,
-      skill,
+  const { drafting, proposeFromNotes, suggestImprovements } =
+    useDraftedProposals({
+      notifyFailure,
+      queryClient,
       skillId,
       submitIntent,
     });
@@ -236,18 +254,20 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     string | null
   >(null);
 
+  const notifyRefusal: NotifyRefusal = (notice) => {
+    stellaToast.add({
+      title: t(notice.title),
+      description: t(notice.description),
+      type: "info",
+    });
+  };
+
   const { reviewProposal, updateProposalToCurrent } = proposalDecisionWrites({
     baseConflictProposalId,
     onBaseConflict: setBaseConflictProposalId,
     write,
     invalidate,
-    notifyRefusal: (notice) => {
-      stellaToast.add({
-        title: t(notice.title),
-        description: t(notice.description),
-        type: "info",
-      });
-    },
+    notifyRefusal,
     options,
     report,
     skill,
@@ -255,8 +275,9 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 
   const writeProposalBody = useLatestCallback(
     async (proposalId: string, body: string) => {
-      if (!(await patchProposal(proposalId, { body }))) {
-        return;
+      const saved = await patchProposal(proposalId, { body });
+      if (saved === null) {
+        return false;
       }
       invalidate(
         knowledgeKeys.skills.proposal(
@@ -266,39 +287,58 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
           proposalId,
         ),
       );
+      return true;
     },
   );
   const writeProposalSummary = useLatestCallback(
     async (proposalId: string, summary: string) => {
       if (!(await patchProposal(proposalId, { summary }))) {
-        return;
+        return false;
       }
       invalidateProposals();
+      return true;
     },
   );
 
-  const [saveProposalBody] = useState(() =>
+  const [proposalBody] = useState(() =>
     createSerializedSaver(writeProposalBody),
   );
-  const [saveProposalSummary] = useState(() =>
+  const [proposalSummary] = useState(() =>
     createSerializedSaver(writeProposalSummary),
   );
+
+  const takeOverProposal = proposalTakeOverWrite({
+    invalidate,
+    isBodySaved: proposalBody.settled,
+    notifyRefusal,
+    failedMessage: t("common.unexpectedError"),
+    notSavedMessage: t("errors.apiCodes.versionConflict"),
+    options,
+    queryClient,
+    write,
+  });
 
   return {
     addComment,
     createProposal,
+    drafting,
+    proposeFromNotes,
     suggestImprovements,
-    suggestingImprovements,
     deleteComment,
     deleteProposal,
     reviewProposal,
-    saveProposalBody,
-    saveProposalSummary,
+    saveProposalBody: proposalBody.save,
+    saveProposalSummary: proposalSummary.save,
     setCommentResolved,
     setProposalStatus,
+    takeOverProposal,
     updateProposalToCurrent,
   };
 };
+
+type NotifyRefusal = (
+  notice: NonNullable<ReturnType<typeof proposalReviewRefusalNotice>>,
+) => void;
 
 type ProposalDecisionWritesOptions = {
   baseConflictProposalId: string | null;
@@ -308,9 +348,7 @@ type ProposalDecisionWritesOptions = {
   options: SkillHistoryActionsOptions;
   report: (error: Parameters<typeof toAPIError>[0]) => void;
   skill: ReturnType<typeof api.skills>;
-  notifyRefusal: (
-    notice: NonNullable<ReturnType<typeof proposalReviewRefusalNotice>>,
-  ) => void;
+  notifyRefusal: NotifyRefusal;
 };
 
 /** Review decisions and base updates: the writes a lost race can refuse. */
@@ -404,47 +442,196 @@ const proposalDecisionWrites = ({
   return { reviewProposal, updateProposalToCurrent };
 };
 
-const useSuggestSkillImprovements = ({
-  invalidateProposals,
-  report,
-  skill,
+type ProposalTakeOverWriteOptions = Pick<
+  ProposalDecisionWritesOptions,
+  "invalidate" | "notifyRefusal" | "options" | "write"
+> & {
+  /** Whether the proposal is stored as it is on screen. */
+  isBodySaved: (proposalId: string) => Promise<boolean>;
+  failedMessage: string;
+  notSavedMessage: string;
+  queryClient: QueryClient;
+};
+
+/**
+ * Saves the proposal's text as the skill's draft; the server takes it from
+ * the proposal and says whether it may. The save goes in line with everything
+ * else this window writes to the skill.
+ */
+const proposalTakeOverWrite = ({
+  invalidate,
+  isBodySaved,
+  notifyRefusal,
+  failedMessage,
+  notSavedMessage,
+  options,
+  queryClient,
+  write,
+}: ProposalTakeOverWriteOptions) => {
+  const skill = api.skills({
+    skillId: toSafeId<"agentSkill">(options.skillId),
+  });
+  const saveAsDraft = resourceMutation({
+    mutation: "takeOverSkillProposal",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({
+      draft: { copyVersion, owner },
+      expectedUpdatedAt,
+      proposalId,
+    }: {
+      draft: DraftToWrite;
+      expectedUpdatedAt: string;
+      proposalId: string;
+    }) =>
+      await writeSkillCopy(
+        owner,
+        async (expectedCopyVersion) =>
+          await invokeCapability("skills.update", async (request) =>
+            unwrapApiResponse(
+              await skill.patch(
+                {
+                  expectedCopyVersion,
+                  proposal: {
+                    expectedUpdatedAt,
+                    id: toSafeId<"agentSkillProposal">(proposalId),
+                  },
+                },
+                request,
+              ),
+            ),
+          ),
+        { base: copyVersion, replaced: [SKILL_FILE_NAME] },
+      ),
+  });
+  return async (proposalId: string, draft: DraftToWrite): Promise<boolean> => {
+    if (!(await isBodySaved(proposalId))) {
+      notifyUserProblem("expected", notSavedMessage);
+      return false;
+    }
+    const taken = await write(async (expectedUpdatedAt) => {
+      const saved = await Result.tryPromise({
+        try: async () =>
+          await saveAsDraft({ draft, expectedUpdatedAt, proposalId }),
+        catch: (cause) => cause,
+      });
+      if (saved.isOk()) {
+        // The proposal itself was not written, so its version stays.
+        return { updatedAt: expectedUpdatedAt };
+      }
+      // Something else changed what is on screen, so it is read again.
+      for (const queryKey of reviewedProposalKeys(options, proposalId)) {
+        invalidate(queryKey);
+      }
+      const notice = proposalReviewRefusalNotice(
+        APIError.is(saved.error) ? saved.error.code : undefined,
+      );
+      if (notice === null) {
+        notifyUserError(saved.error, failedMessage);
+      } else {
+        notifyRefusal(notice);
+      }
+      return null;
+    });
+    return taken !== null;
+  };
+};
+
+/** Which proposal stella is writing. */
+type Drafting = "improvements" | "notes";
+
+const useDraftedProposals = ({
+  notifyFailure,
+  queryClient,
   skillId,
   submitIntent,
 }: {
-  invalidateProposals: () => void;
-  report: (error: Parameters<typeof toAPIError>[0]) => void;
-  skill: ReturnType<typeof api.skills>;
+  notifyFailure: (error: unknown) => void;
+  queryClient: QueryClient;
   skillId: string;
   submitIntent: ReturnType<typeof useIdempotentSubmit>;
 }) => {
-  const [suggestingImprovements, setSuggestingImprovements] = useState(false);
-  const suggestImprovements = async (
-    focus?: string,
+  const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
+  const [drafting, setDrafting] = useState<Drafting | null>(null);
+  const settle = async (
+    kind: Drafting,
+    send: () => Promise<{ id: string }>,
   ): Promise<string | null> => {
-    if (suggestingImprovements) {
+    if (drafting !== null) {
       return null;
     }
-    setSuggestingImprovements(true);
-    const response = await submitIntent.run({
-      operation: `skills.suggest-improvements:${skillId}`,
-      body:
-        focus !== undefined && focus.trim().length > 0
-          ? { focus: focus.trim() }
-          : {},
-      send: async (payload) =>
-        invokeCapability(
-          "skills.proposals.suggest-improvements.create",
-          async (request) =>
-            skill.proposals["suggest-improvements"].post(payload, request),
-        ),
+    setDrafting(kind);
+    const drafted = await Result.tryPromise({
+      try: send,
+      catch: (cause) => cause,
     });
-    setSuggestingImprovements(false);
-    if (response.error) {
-      report(response.error);
+    setDrafting(null);
+    if (drafted.isErr()) {
+      notifyFailure(drafted.error);
       return null;
     }
-    invalidateProposals();
-    return response.data.id;
+    return drafted.value.id;
   };
-  return { suggestImprovements, suggestingImprovements };
+  const draftFromNotes = resourceMutation({
+    mutation: "draftSkillProposalFromNotes",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (
+      payload: Parameters<(typeof skill.proposals)["from-comments"]["post"]>[0],
+    ) =>
+      await invokeCapability(
+        "skills.proposals.from-comments.create",
+        async (request) =>
+          unwrapApiResponse(
+            await skill.proposals["from-comments"].post(payload, request),
+          ),
+      ),
+  });
+  const draftImprovements = resourceMutation({
+    mutation: "suggestSkillImprovements",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (
+      payload: Parameters<
+        (typeof skill.proposals)["suggest-improvements"]["post"]
+      >[0],
+    ) =>
+      await invokeCapability(
+        "skills.proposals.suggest-improvements.create",
+        async (request) =>
+          unwrapApiResponse(
+            await skill.proposals["suggest-improvements"].post(
+              payload,
+              request,
+            ),
+          ),
+      ),
+  });
+  return {
+    drafting,
+    proposeFromNotes: async (noteIds: readonly string[]) =>
+      await settle(
+        "notes",
+        async () =>
+          await submitIntent.run({
+            operation: `skills.proposals.from-comments:${skillId}`,
+            body: {
+              commentIds: noteIds.map((id) =>
+                toSafeId<"agentSkillComment">(id),
+              ),
+            },
+            send: async (payload) => await draftFromNotes(payload),
+          }),
+      ),
+    suggestImprovements: async () =>
+      await settle(
+        "improvements",
+        async () =>
+          await submitIntent.run({
+            operation: `skills.suggest-improvements:${skillId}`,
+            body: {},
+            send: async (payload) => await draftImprovements(payload),
+          }),
+      ),
+  };
 };

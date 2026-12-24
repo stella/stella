@@ -1,6 +1,12 @@
 const OPEN_DIALOG =
   ":is([data-slot=dialog-popup],[data-slot=alert-dialog-popup],[data-slot=sheet-popup])[data-open]";
 
+/** Whether an open dialog stands over the page, and over `root` on it. */
+export const isUnderDialog = (root: Element | null = null): boolean =>
+  [...document.querySelectorAll(OPEN_DIALOG)].some(
+    (dialog) => !dialog.contains(root),
+  );
+
 /**
  * Whether an Escape heard by a page-wide listener is the page's to act on. An
  * open dialog takes it first: what the page would close can be what holds the
@@ -10,8 +16,4 @@ const OPEN_DIALOG =
 export const isPageEscape = (
   { key }: Pick<KeyboardEvent, "key">,
   root: Element | null = null,
-): boolean =>
-  key === "Escape" &&
-  ![...document.querySelectorAll(OPEN_DIALOG)].some(
-    (dialog) => !dialog.contains(root),
-  );
+): boolean => key === "Escape" && !isUnderDialog(root);

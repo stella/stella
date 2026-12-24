@@ -2,7 +2,9 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
+import { apiGet } from "../helpers/api";
 import { readChatHistory } from "../helpers/chat-history";
+import type { ApiOk } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import {
@@ -29,6 +31,7 @@ const TEXT_ANSWER =
   "Lease one is the office lease; lease two is the warehouse.";
 /** `writes_file` adds notes.md to the run's folder, then answers this. */
 const WROTE_ANSWER = "Wrote notes.md.";
+const WRITE_NOTES = "Write the notes";
 /** What the next turn tells the agent after an undo (control.ts). */
 const UNDONE_NOTE = "the member undid the file changes of an earlier reply";
 const UNDO_REQUEST =
@@ -64,7 +67,7 @@ const writeNotes = async (page: Page) => {
     agent: "codex",
     model: "writes_file",
   });
-  await send(page, "Write the notes");
+  await send(page, WRITE_NOTES);
   await expect(transcript(page)).toContainText(WROTE_ANSWER, {
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
@@ -76,11 +79,35 @@ const writeNotes = async (page: Page) => {
   return file;
 };
 
+/**
+ * Wait until the chat with the notes has its own title. The agent writes it in
+ * a run after the turn has ended; until then the chat is called what was asked.
+ */
+const expectNotesTitled = async (request: APIRequestContext, page: Page) => {
+  await expect(page).toHaveURL(THREAD_URL);
+  const { pathname } = new URL(page.url());
+  await expect
+    .poll(
+      async () => {
+        const { global } = await apiGet<ApiOk<"v1/chat/threads", "get">>(
+          request,
+          "/chat/threads?limit=50",
+        );
+        return global.some(
+          ({ id, title }) =>
+            pathname === `/chat/${id}` && title !== WRITE_NOTES,
+        );
+      },
+      { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
+    )
+    .toBe(true);
+};
+
 /** Open the edit form of the member's message that asked for the notes. */
 const editNotesMessage = async (page: Page) => {
   const message = transcript(page)
     .locator("[data-chat-message-id]")
-    .filter({ hasText: "Write the notes" });
+    .filter({ hasText: WRITE_NOTES });
   await message.hover();
   const undoRead = page.waitForResponse(
     (response) =>
@@ -204,8 +231,8 @@ test(
     const file = await writeNotes(page);
     const before = await readFile(file);
     expect(before.byteLength).toBeGreaterThan(0);
+    await expectNotesTitled(request, page);
     const deliveries = agentLog("codex");
-    await expect(page).toHaveURL(THREAD_URL);
     const thread = new URL(page.url()).pathname;
     const history = async () => {
       const { messages } = await readChatHistory(request, thread);

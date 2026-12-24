@@ -5,7 +5,6 @@ import { useTranslations } from "use-intl";
 
 import { SearchField } from "@stll/ui/search-field";
 
-import { AssistantSetup } from "@/components/assistant-setup";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DesktopConnectionGroup } from "@/features/desktop/desktop-connection-card";
@@ -29,6 +28,7 @@ import {
   SharepointGroup,
   useSharepointConnectionRow,
 } from "@/routes/_protected.settings/-components/account/connections/sharepoint-group";
+import { AssistantSetup } from "@/routes/_protected.settings/-components/assistant-setup";
 
 /** The connections page: its shell (`ConnectionsPageShell`) with the lists. */
 export function ConnectionsPage() {

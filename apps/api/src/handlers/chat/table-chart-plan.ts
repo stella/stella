@@ -19,6 +19,7 @@ import {
   type CustomerCompletionDeps,
   type CustomerObjectDeps,
 } from "@/api/lib/ai-execution/customer-completion";
+import { headOf } from "@/api/lib/chat/text-head";
 import type { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -123,7 +124,7 @@ export const planTableChart = async ({
       (header, index) =>
         [
           `column_${index}`,
-          header.slice(0, TABLE_CHART_LIMITS.titleCharacters),
+          headOf(header, TABLE_CHART_LIMITS.titleCharacters),
         ] as const,
     ),
   ]);

@@ -371,6 +371,10 @@
     "kind": "support",
     "qualifier": "Prerequisites follow the workflow's execution conditions."
   },
+  "candidate:.github/workflows/desktop-journey.yml/windows": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/disarm-auto-merge.yml/disarm": {
     "kind": "priority",
     "qualifier": "Disarms auto-merge on pull requests; holds contents write."

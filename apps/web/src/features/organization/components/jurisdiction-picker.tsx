@@ -10,7 +10,6 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@stll/ui/input-group";
-import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { filterJurisdictionOptions } from "@/features/organization/components/jurisdiction-picker.logic";
@@ -110,7 +109,7 @@ export const JurisdictionPicker = ({
         />
       </InputGroup>
 
-      <div className="border-border max-h-[310px] overflow-y-auto rounded-lg border">
+      <div className="border-border max-h-[310px] min-h-0 overflow-y-auto rounded-lg border">
         {filteredCountries.map((country) => {
           const isSelected = selectedSet.has(country.code);
           const isSuggested = suggestedSet.has(country.code);
@@ -145,9 +144,9 @@ export const JurisdictionPicker = ({
                 >
                   {isSelected && <CheckIcon className="size-3" />}
                 </span>
-                <TruncatedText className="flex-1 font-normal">
+                <span className="min-w-0 flex-1 text-start font-normal text-pretty whitespace-normal">
                   {country.name}
-                </TruncatedText>
+                </span>
                 {isSuggested && (
                   <span className="bg-muted text-muted-foreground text-3xs rounded-full px-1.5 py-0.5">
                     {t("common.suggested")}

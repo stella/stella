@@ -9,7 +9,6 @@ import {
 } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 
-import { InvitationDeclined } from "@/components/invitation-declined";
 import { resolveConsentClientIdentity } from "@/components/oauth-consent/client-identity.logic";
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 import { AgentClaimConnected } from "@/routes/-agent-claim-connected";
@@ -31,7 +30,6 @@ const FLOWS = [
   { flow: "agent", label: "Agent connected" },
   { flow: "mcp-connected", label: "Integration connected" },
   { flow: "mcp-failed", label: "Integration not connected" },
-  { flow: "invitation", label: "Invitation declined" },
 ] as const;
 
 type Flow = (typeof FLOWS)[number]["flow"];
@@ -68,12 +66,6 @@ const FlowScreen = ({ flow }: { flow: Flow }) => {
           outcome={{ status: "error", reason: "token-exchange" }}
           slug="linear"
         />
-      );
-    case "invitation":
-      return (
-        <div className="flex justify-center px-4">
-          <InvitationDeclined organizationName={ORGANIZATION} />
-        </div>
       );
     default:
       flow satisfies never;

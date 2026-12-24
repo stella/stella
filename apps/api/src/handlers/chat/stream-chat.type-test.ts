@@ -10,7 +10,11 @@ import type {
   ChatSideModels,
   ChatTurnPlace,
 } from "@/api/handlers/chat/turn-place";
-import type { ChatStreamPlace } from "@/api/handlers/chat/turn-stream-place";
+import type {
+  ChatConsultParticipants,
+  ChatStreamPlace,
+} from "@/api/handlers/chat/turn-stream-place";
+import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
 
 type RefusedOutcome = Extract<StreamChatOutcome, { type: "refused" }>;
 
@@ -48,3 +52,10 @@ export const unbudgetedSideModels = (
   models: ChatCloudModels,
   // @ts-expect-error Models no budget admitted are not the ones beside a turn.
 ): ChatSideModels => ({ type: "available", models, modelId: undefined });
+
+export const consultWithOpenDocument = (
+  runFiles: readonly LocalRunAttachment[],
+): Pick<ChatConsultParticipants, "attachments"> => ({
+  // @ts-expect-error A run's files hold the open document; a consult's do not.
+  attachments: runFiles,
+});

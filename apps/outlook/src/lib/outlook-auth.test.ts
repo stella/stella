@@ -1,11 +1,10 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import type { KeyValueStorage } from "@/lib/device-storage";
+import { memoryStorage } from "@/lib/memory-storage.test-fixtures";
 import { buildCallbackMessage } from "@/lib/oauth/authorize";
-import {
-  createGrantStore,
-  type KeyValueStorage,
-} from "@/lib/oauth/grant-store";
+import { createGrantStore } from "@/lib/oauth/grant-store";
 import { createOutlookApiClient } from "@/lib/outlook-api-client";
 import {
   createOutlookAuth,
@@ -31,19 +30,6 @@ const METADATA = {
 };
 
 type Recorded = { body: string; url: string };
-
-const memoryStorage = (): KeyValueStorage => {
-  const values = new Map<string, string>();
-  return {
-    getItem: (key) => values.get(key) ?? null,
-    removeItem: (key) => {
-      values.delete(key);
-    },
-    setItem: (key, value) => {
-      values.set(key, value);
-    },
-  };
-};
 
 /** A stella authorization server that rotates refresh tokens. */
 const fakeServer = () => {

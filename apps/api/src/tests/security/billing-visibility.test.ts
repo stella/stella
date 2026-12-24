@@ -282,6 +282,7 @@ test("MCP and AI egress enforce Money schemas identically in normal and anonymiz
       const amount = await finalizeToolEgress({
         context,
         mode,
+        exposure: "passthrough",
         outputSchema,
         response: { status: "success", data: { renamed: 123 } },
       });
@@ -301,6 +302,7 @@ test("MCP and AI egress enforce Money schemas identically in normal and anonymiz
         await finalizeToolEgress({
           context,
           mode,
+          exposure: "passthrough",
           outputSchema,
           response: { status: "success", data: { renamed: null } },
         }),

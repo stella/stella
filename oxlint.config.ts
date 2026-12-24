@@ -3951,12 +3951,6 @@ const config = {
             // same file still fails.
             allowedFiles: [
               {
-                path: "apps/web/src/routes/onboarding/-components/globe.tsx",
-                reason:
-                  "Decorative globe canvas fades in once after it draws; nothing waits on it.",
-                utilities: ["duration-700"],
-              },
-              {
                 path: "apps/web/src/routes/knowledge/-components/template-studio-selection-gesture.tsx",
                 reason:
                   "Teaching animation: a one-shot cross-fade from the template to its filled result, slow enough to follow.",
@@ -3967,12 +3961,6 @@ const config = {
                 reason:
                   "Decorative backdrop: the glass glides to the next arrangement behind a preview; nothing waits on it.",
                 utilities: ["duration-1000"],
-              },
-              {
-                path: "apps/web/src/routes/onboarding/-components/sidebar-preview.tsx",
-                reason:
-                  "Onboarding preview: a status dot pulses slowly to show a connection in progress.",
-                utilities: ["duration-500"],
               },
               {
                 path: "apps/web/src/routes/_protected.workspaces/-components/alphabet-index.tsx",
@@ -5403,11 +5391,11 @@ const config = {
     {
       // Setup screens offer a choice through the shared `ChoiceGroup` and
       // `ChoiceCard`; only their owner draws radios and choice cards.
-      files: ["apps/desktop/src/onboarding/**/*.tsx"],
-      excludeFiles: [
-        "apps/desktop/src/onboarding/SetupScreenParts.tsx",
-        "**/*.test.tsx",
+      files: [
+        "apps/desktop/src/onboarding/**/*.tsx",
+        "apps/web/src/routes/onboarding/**/*.tsx",
       ],
+      excludeFiles: ["**/*.test.tsx"],
       rules: {
         "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice": "error",
       },

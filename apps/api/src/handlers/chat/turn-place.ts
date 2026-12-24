@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
 import {
   type ChatConsultRequest,
   type ChatLocalConsultRequest,
@@ -11,6 +12,7 @@ import {
 } from "@stll/api-contract/chat-run-target";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import type { AgentSandboxApprovals } from "@/api/handlers/chat/chat-sandbox-plan";
 import {
   CHAT_RUN_MODE,
   type ChatRunMode,
@@ -74,6 +76,13 @@ type LocalConsultTurn = {
   consult: ChatLocalConsultRequest;
 };
 
+/** A turn answered on stella, by its models or in the agent sandbox. */
+type StellaTurn = {
+  type: "cloud";
+  /** The level the sandbox runs at; null for a turn that asks for none. */
+  sandbox: { approvals: AgentSandboxApprovals } | null;
+};
+
 /** A turn stella's models answer, on the budget lane that admitted it. */
 export type CloudTurnPlace = CloudTurnModel & {
   type: "cloud";
@@ -88,7 +97,7 @@ export type CloudTurnPlace = CloudTurnModel & {
 export type ChatTurnPlace = {
   /** What the work beside the turn runs on, wherever it is answered. */
   sideModels: ChatSideModels;
-} & (ComputerTurn | LocalConsultTurn | CloudTurnPlace);
+} & (ComputerTurn | LocalConsultTurn | (CloudTurnPlace & StellaTurn));
 
 /** The models the organization's settings allow a chat, or why they do not. */
 const admitChatCloudModels = (
@@ -221,24 +230,38 @@ const requestedPlace = ({
 }: Pick<
   DecideChatTurnPlaceOptions,
   "consult" | "runMode" | "runTarget"
->): Result<
-  ComputerTurn | LocalConsultTurn | { type: "cloud" },
-  HandlerError
-> => {
+>): Result<ComputerTurn | LocalConsultTurn | StellaTurn, HandlerError> => {
   if (runTarget.kind === CHAT_RUN_TARGET_KIND.local) {
     return consult === undefined
       ? Result.ok({ type: "computer" })
       : Result.err(new HandlerError(CONSULT_LOCAL_TARGET_CONFLICT));
   }
+  if (runMode !== CHAT_RUN_MODE.agent) {
+    return Result.ok(
+      isAllLocalConsultRequest(consult)
+        ? { type: "local_consult", consult }
+        : { type: "cloud", sandbox: null },
+    );
+  }
   // The agent sandbox runs on stella, whoever its consult names.
-  return runMode !== CHAT_RUN_MODE.agent && isAllLocalConsultRequest(consult)
-    ? Result.ok({ type: "local_consult", consult })
-    : Result.ok({ type: "cloud" });
+  const { approvals } = runTarget;
+  return approvals === "plan"
+    ? Result.err(
+        new HandlerError({
+          status: 422,
+          code: CHAT_INPUT_REFUSAL_CODE.agentRunAtPlan,
+          message:
+            "An agent run changes data, and this chat is at Plan. Choose Ask and send the message again.",
+        }),
+      )
+    : Result.ok({ type: "cloud", sandbox: { approvals } });
 };
 
 /** The place asked for, a cloud turn with the models it may be answered by. */
 type PlaceToAnswer =
-  ComputerTurn | LocalConsultTurn | Pick<CloudTurnPlace, "type" | "models">;
+  | ComputerTurn
+  | LocalConsultTurn
+  | (StellaTurn & Pick<CloudTurnPlace, "models">);
 
 /**
  * Decide where the turn is answered, then hold it to what that place needs.
@@ -262,15 +285,17 @@ export const decideChatTurnPlace = async ({
   if (Result.isError(requested)) {
     return Result.err(requested.error);
   }
+  const asked = requested.value;
   const settings = await getOrgAISettings();
   // A cloud turn says first what keeps stella's models from it.
   const place: Result<PlaceToAnswer, HandlerError> =
-    requested.value.type === "cloud"
+    asked.type === "cloud"
       ? admitChatCloudModels(settings).map((models) => ({
           type: "cloud",
+          sandbox: asked.sandbox,
           models,
         }))
-      : Result.ok(requested.value);
+      : Result.ok(asked);
   if (Result.isError(place)) {
     return Result.err(place.error);
   }
@@ -294,6 +319,7 @@ export const decideChatTurnPlace = async ({
         devModelId,
         models: place.value.models,
         runMode,
+        sandbox: place.value.sandbox,
         thread,
         ...member,
       });
@@ -308,10 +334,12 @@ const decideCloudTurnPlace = async ({
   devModelId,
   models,
   runMode,
+  sandbox,
   thread,
   ...member
 }: ChatMember &
-  Pick<DecideChatTurnPlaceOptions, "devModelId" | "runMode" | "thread"> & {
+  Pick<DecideChatTurnPlaceOptions, "devModelId" | "runMode" | "thread"> &
+  Pick<StellaTurn, "sandbox"> & {
     models: ChatCloudModels;
   }): Promise<Result<ChatTurnPlace, HandlerError | SafeDbError>> => {
   if (devModelId !== undefined) {
@@ -341,6 +369,7 @@ const decideCloudTurnPlace = async ({
   });
   return model.map((resolved) => ({
     type: "cloud",
+    sandbox,
     models,
     ...resolved,
     // The turn's own lane admitted them.

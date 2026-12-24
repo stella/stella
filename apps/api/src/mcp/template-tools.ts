@@ -805,9 +805,8 @@ const handleListTemplatesTool: TypedMcpToolHandler<
     templates: listed,
     nextCursor: page.nextCursor,
   });
-  // In `detail`: the org-authored template name and each field's
-  // label/hint/aiPrompt are redacted; field paths, input types, options, and
-  // condition/formula expressions are structural and pass through.
+  // In `detail`: every word the author wrote (names, paths, prompts, options,
+  // expressions) is redacted; input types and formats pass through.
   const textFields = [
     ...runTextFieldSpecs(
       buildTemplateListTextFieldSpecs(context.organizationId),
@@ -3218,9 +3217,9 @@ const handlePreviewTemplateConditionsTool: TypedMcpToolHandler<
         );
   }
 
-  // Each condition's label is the org-authored field label; its path,
-  // probability and answer are structural. Templates are organization-scoped,
-  // so the org id is the anonymization scope.
+  // Each condition's path and label are the author's words; its probability and
+  // answer are structural. Templates are organization-scoped, so the org id is
+  // the anonymization scope.
   const payload = {
     conditions: decided.value.conditions.map(toPreviewConditionDecision),
     model: decided.value.model,

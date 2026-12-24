@@ -23,7 +23,7 @@ const THEME_ICON = {
 } as const;
 
 export const ThemePicker = () => {
-  const { theme, setTheme, resolvedTheme } = useTheme();
+  const { theme, resolvedTheme } = useTheme();
   const t = useTranslations();
   const TriggerIcon = THEME_ICON[resolvedTheme];
 
@@ -37,24 +37,33 @@ export const ThemePicker = () => {
         {t(`appearance.${theme}`)}
       </MenuTrigger>
       <MenuPopup side="bottom">
-        <MenuRadioGroup value={theme}>
-          {THEMES.map((themeOption) => {
-            const Icon = THEME_ICON[themeOption];
-            return (
-              <MenuRadioItem
-                key={themeOption}
-                onClick={() => setTheme(themeOption)}
-                value={themeOption}
-              >
-                <div className="flex items-center gap-1.5">
-                  <Icon className="size-4" />
-                  {t(`appearance.${themeOption}`)}
-                </div>
-              </MenuRadioItem>
-            );
-          })}
-        </MenuRadioGroup>
+        <ThemeMenuItems />
       </MenuPopup>
     </Menu>
+  );
+};
+
+/** The themes, as the choices of an open menu. */
+export const ThemeMenuItems = () => {
+  const { theme, setTheme } = useTheme();
+  const t = useTranslations();
+  return (
+    <MenuRadioGroup value={theme}>
+      {THEMES.map((themeOption) => {
+        const Icon = THEME_ICON[themeOption];
+        return (
+          <MenuRadioItem
+            key={themeOption}
+            onClick={() => setTheme(themeOption)}
+            value={themeOption}
+          >
+            <div className="flex items-center gap-1.5">
+              <Icon className="size-4" />
+              {t(`appearance.${themeOption}`)}
+            </div>
+          </MenuRadioItem>
+        );
+      })}
+    </MenuRadioGroup>
   );
 };

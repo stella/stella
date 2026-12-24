@@ -3812,7 +3812,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "proposals-get"],
-    "description": "Read one change proposal for an agent skill, with its proposed body and the body of the revision it branched from, so the two can be diffed.",
+    "description": "Read one change proposal for an agent skill, with its proposed body and the body of the revision it branched from, so the two can be diffed. takeOver says whether skills.update can save its text to the draft; null when you may not edit the skill.",
     "name": "capability:skills.proposals.get",
     "title": "skills.proposals.get"
   },
@@ -3914,7 +3914,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "update"],
-    "description": "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage, apply at once and return the copyVersion you sent, but editing the content of a bundled skill is refused. Edits of a published skill go to its draft until skills.publish; enabling an unpublished skill publishes it. A rename derives a new unique slug from the name; a command already taken in the organization is a 409.",
+    "description": "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage, apply at once and return the copyVersion you sent, but editing the content of a bundled skill is refused. Edits of a published skill go to its draft until skills.publish; enabling an unpublished skill publishes it. A rename derives a new unique slug from the name; a command already taken in the organization is a 409. Pass proposal alone, with updatedAt from skills.proposals.get, to save an open proposal's text as the instructions; it is not accepted by that, and a draft holding other instructions is a 409.",
     "name": "capability:skills.update",
     "title": "skills.update"
   },

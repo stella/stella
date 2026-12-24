@@ -3,8 +3,8 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 
-import { DesktopDownloadButtons } from "@/components/desktop-download-buttons";
 import type { DesktopConnectionState } from "@/features/desktop/desktop-connection-store.logic";
+import { DesktopDownloadButtons } from "@/features/desktop/desktop-download-buttons";
 import { DESKTOP_LINK_REFUSAL_MESSAGE } from "@/features/desktop/desktop-link-refusal";
 import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
 import { openDesktopUrl } from "@/lib/desktop-bridge";

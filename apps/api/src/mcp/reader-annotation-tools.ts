@@ -268,7 +268,7 @@ type ListedMarks = { annotations: readonly ListedMark[] };
  * author names. The anonymized surface redacts exactly these, and the
  * tool's declared `textFields` are derived from the same list.
  */
-const readerAnnotationTextFieldSpecs = (
+export const readerAnnotationTextFieldSpecs = (
   organizationId: string,
 ): readonly McpTextFieldSpec<ListedMarks>[] => [
   defineTextFieldSpec({

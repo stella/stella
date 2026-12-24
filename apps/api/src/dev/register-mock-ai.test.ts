@@ -636,15 +636,20 @@ test("the matter fixture asks two distinct questions and then stops", async () =
     role: "user",
     content: MOCK_CHAT_PROMPT.twoQuestions,
   } as const;
-  const run = async (answered?: string) => {
+  const run = async (...answered: string[]) => {
     const chunks = [];
     for await (const chunk of adapter.chatStream({
       threadId: "test-thread",
+      runId: Bun.randomUUIDv7(),
       logger: resolveDebugOption(false),
-      messages:
-        answered === undefined
-          ? [prompt]
-          : [prompt, { role: "tool", toolCallId: answered, content: "answer" }],
+      messages: [
+        prompt,
+        ...answered.map((toolCallId) => ({
+          role: "tool" as const,
+          toolCallId,
+          content: "answer",
+        })),
+      ],
       model: adapter.model,
     })) {
       chunks.push(chunk);
@@ -675,10 +680,19 @@ test("the matter fixture asks two distinct questions and then stops", async () =
       delta: expect.stringContaining("Which law?"),
     }),
   );
-  expect((await run(secondId)).at(-1)).toMatchObject({
-    type: EventType.RUN_FINISHED,
-    finishReason: "stop",
-  });
+  // The thread names a call again when an earlier one had its id.
+  for (const answeredAs of [secondId, `${secondId}_2`]) {
+    expect((await run(firstId, answeredAs)).at(-1)).toMatchObject({
+      type: EventType.RUN_FINISHED,
+      finishReason: "stop",
+    });
+  }
+  const askedAnew = (await run(firstId)).find(
+    (chunk) => chunk.type === EventType.TOOL_CALL_START,
+  );
+  expect(askedAnew?.toolCallId ?? panic("Missing new question")).not.toBe(
+    secondId,
+  );
 });
 
 test("the real SDK stops the cancellation fixture through its adapter signal", async () => {

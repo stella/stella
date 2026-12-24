@@ -306,20 +306,19 @@ export const sameChatRunTarget = (
     : right.kind === left.kind && right.approvals === left.approvals;
 
 /**
- * The target a turn stores on its thread, or null for one that leaves the
- * thread's own as it is. A turn on a computer stores where it ran. A send that
- * names stella's models changes the level of a thread that runs on them and
- * never moves one off its computer; a send that names no target chose
- * nothing for later turns, a consult and the agent sandbox included. The server
- * writes the thread by this, and an open page keeps up with it.
+ * The target a send stores on its thread, or null for one that leaves the
+ * thread's own as it is. A send that names no target chose nothing for later
+ * turns, wherever and at whatever level its own turn runs. One that names a
+ * computer moves the thread there; one that names stella's models changes the
+ * level of a thread that runs on them and never moves one off its computer.
+ * The server writes the thread by this, and an open page keeps up with it.
  */
 export const threadRunTargetToStore = ({
   requested,
   resumed,
-  runTarget,
   thread,
 }: {
-  /** The target the send named, if any. */
+  /** The target the send names, if any. */
   requested: ChatRunTarget | undefined;
   /**
    * Whether the request resumes a paused run, which keeps the policy it
@@ -327,27 +326,28 @@ export const threadRunTargetToStore = ({
    * would misstate it.
    */
   resumed: boolean;
-  /** Where the turn runs. */
-  runTarget: ChatRunTarget;
   /** The thread's stored target. */
   thread: ChatRunTarget;
 }): ChatRunTarget | null => {
-  const stores =
-    !resumed &&
-    (runTarget.kind === CHAT_RUN_TARGET_KIND.local ||
-      (requested?.kind === CHAT_RUN_TARGET_KIND.cloud &&
-        thread.kind === CHAT_RUN_TARGET_KIND.cloud));
-  return stores && !sameChatRunTarget(thread, runTarget) ? runTarget : null;
+  if (requested === undefined || resumed) {
+    return null;
+  }
+  const applies =
+    requested.kind === CHAT_RUN_TARGET_KIND.local ||
+    thread.kind === CHAT_RUN_TARGET_KIND.cloud;
+  return applies && !sameChatRunTarget(thread, requested) ? requested : null;
 };
 
 /**
  * Where a turn on stella's own models runs on a thread that runs at `thread`,
  * when nothing says more: never above the thread's level. A level picked for
  * a computer allows stella's models the default one at most. The server runs
- * a consult that names no target by this, and a client holds the turn's
- * answers and browser steps to it.
+ * a consult or an agent sandbox turn that names no target by this, and a client
+ * holds the turn's answers and browser steps to it.
  */
-export const consultRunTarget = (thread: ChatRunTarget): ChatCloudRunTarget =>
+export const cloudRunTargetWithinThread = (
+  thread: ChatRunTarget,
+): ChatCloudRunTarget =>
   thread.kind === CHAT_RUN_TARGET_KIND.cloud
     ? thread
     : chatCloudRunTarget(
@@ -384,7 +384,7 @@ export const answerRunTarget = ({
   ceiling?: DesktopRunnerApprovalMode | undefined;
 }): ChatCloudRunTarget => {
   let approvals = approvalModeWithin({
-    mode: consultRunTarget(turn).approvals,
+    mode: cloudRunTargetWithinThread(turn).approvals,
     ceiling,
   });
   if (lastSent !== undefined) {

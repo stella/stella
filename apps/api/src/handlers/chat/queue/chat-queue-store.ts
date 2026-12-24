@@ -24,6 +24,7 @@ import {
   queuedChatSendSchema,
 } from "@/api/handlers/chat/chat-schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { headOf } from "@/api/lib/chat/text-head";
 import {
   chatThreadWriterColumns,
   chatThreadWriterOf,
@@ -103,7 +104,7 @@ const itemOfRow = (row: {
     id: row.id,
     position: row.position,
     revision: row.revision,
-    preview: text.slice(0, CHAT_QUEUE_PREVIEW_MAX_CHARS),
+    preview: headOf(text, CHAT_QUEUE_PREVIEW_MAX_CHARS),
     attachmentCount: send.message.parts.filter(isChatAttachmentPart).length,
     runTarget: send.runTarget ?? null,
     sendMode: send.sendMode,

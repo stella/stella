@@ -5825,6 +5825,7 @@ test("every browser suite runs on its required matrix legs, the playground on ev
     [
       "Test desktop browser interactions",
       "Test extension browser boundary",
+      "Test Outlook task pane",
       "Test UI browser interactions",
       "Test UI playground visuals",
     ].toSorted(compareCodeUnit),

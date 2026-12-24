@@ -134,6 +134,7 @@ import {
   projectionBranch,
   publicUrl,
   strippedField,
+  strippedObject,
   unenumeratedJson,
 } from "./projection-schema";
 
@@ -580,7 +581,16 @@ const documentProcessingRemediationProjection = v.variant("type", [
       tool: v.literal(MCP_CAPABILITY_EXECUTORS.write),
       // Internal chat cannot invoke generic capabilities. Strip arguments
       // defensively if this unreachable branch is ever returned.
-      arguments: strippedField(),
+      arguments: strippedObject({
+        capability: v.literal("entities.ocr.create"),
+        input: v.strictObject({
+          params: v.strictObject({
+            matterId: passthroughId(),
+            entityId: passthroughId(),
+          }),
+          body: v.strictObject({ fieldId: passthroughId() }),
+        }),
+      }),
     }),
   ),
   projectionBranch(
@@ -3132,7 +3142,6 @@ export const TEMPLATE_DESCRIBE_PROJECTION = v.strictObject({
     fields: v.array(
       v.strictObject({
         path: v.string(),
-        label: v.optional(v.string()),
         input_type: v.optional(v.string()),
         source: TEMPLATE_FIELD_SOURCE_PROJECTION,
       }),

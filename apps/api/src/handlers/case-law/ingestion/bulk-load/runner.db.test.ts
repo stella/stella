@@ -162,6 +162,7 @@ const runOptions = (
     outputPrefix: TEST_OUTPUT_PREFIX,
     extract: TEST_EXTRACT,
     part: TEST_PART,
+    leftOutSha256: null,
     sourceId: SOURCE_ID,
     adapterKey: courtListenerImport.key,
     jurisdiction: courtListenerImport.country,

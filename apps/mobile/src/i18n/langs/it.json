@@ -127,7 +127,6 @@
     "elsewhereReview": "Controlla le modifiche proposte nell’editor dei documenti. Poi torna qui e aggiorna la chat.",
     "elsewhereSecret": "Questo passaggio richiede una chiave. Per sicurezza, le chiavi si aggiungono in stella sul tuo computer, non nell’app.",
     "elsewhereUnreadable": "L’app non ha potuto caricare il passaggio successivo. Aggiorna la chat o aprila sul web per continuare.",
-    "emptyDescription": "Le nuove conversazioni e i thread recenti compariranno qui.",
     "emptyTitle": "Ancora nessuna conversazione",
     "failure": {
       "aiDeadlineExceeded": "L’AI non ha risposto in tempo. Riprova tra un momento.",
@@ -1252,8 +1251,9 @@
     "continueWithEmail": "Continua con e-mail",
     "continueWithGoogle": "Continua con Google",
     "continueWithMicrosoft": "Continua con Microsoft",
-    "continueWithSso": "Single Sign-On (SSO)",
+    "continueWithSso": "Continua con SSO",
     "done": "Fatto",
+    "email": "E-mail",
     "errors": {
       "address": "Inserisci un indirizzo https, ad esempio stella.example.com.",
       "denied": "L’accesso non è stato approvato.",
@@ -1261,14 +1261,21 @@
       "unreachable": "Nessun server stella ha risposto a questo indirizzo."
     },
     "options": "Opzioni di accesso",
+    "reason": "Leggi e scansiona i documenti e chiedi a stella tutto ciò che contengono.",
+    "scene": {
+      "matter": "Rinnovo del contratto di locazione Riverside",
+      "saved": "Salvato nella pratica",
+      "scan": "Contratto firmato",
+      "scanDetail": "Scansione, 4 pagine"
+    },
     "serverDescription": "L’app accede a stella. Indica un altro server solo se la tua organizzazione ne gestisce uno proprio.",
     "serverLabel": "Indirizzo del server",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Server",
     "sessionEnded": "La sessione è terminata. Accedi di nuovo.",
     "submit": "Accedi",
-    "subtitle": "Documenti, giurisprudenza e revisione sotto controllo. Con il supporto dell’AI.",
     "terms": "Continuando, accetti i nostri <terms>Termini di servizio</terms>.",
+    "title": "Le tue pratiche, ovunque ti trovi",
     "useStella": "Usa stella"
   },
   "signedFile": {

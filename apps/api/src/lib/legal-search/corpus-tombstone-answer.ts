@@ -1,5 +1,4 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
+import { sleep } from "@stll/concurrency/sleep";
 import { Temporal } from "@stll/time";
 
 /**
@@ -47,12 +46,13 @@ export const tombstoneAnswer = (
 /** What a reader of answers measures and waits by. */
 export type AnswerTiming = {
   now: EpochClock;
-  sleep: (milliseconds: number) => Promise<unknown>;
+  sleep: (milliseconds: number, signal?: AbortSignal) => Promise<unknown>;
 };
 
 export const answerTiming: AnswerTiming = {
   now: epochClock,
-  sleep: async (milliseconds) => await sleep(milliseconds),
+  sleep: async (milliseconds, signal) =>
+    await sleep(milliseconds, signal === undefined ? {} : { signal }),
 };
 
 type AnswerAge = { askedAtMs: number; nowMs: number; maxAgeMs: number };

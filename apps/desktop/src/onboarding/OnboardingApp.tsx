@@ -8,8 +8,8 @@ import { BRAND_CLAIM } from "@stll/brand/claim";
 import { BrandOpening } from "@stll/ui/brand-opening";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { FlutedGlass } from "@stll/ui/fluted-glass";
 import type { FlutedGlassVariant } from "@stll/ui/fluted-glass";
+import { SetupStage } from "@stll/ui/setup-frame";
 import { cn } from "@stll/ui/utils";
 
 import { useDesktopLanguage } from "../i18n";
@@ -190,6 +190,15 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     await close("onboarding_dismiss");
   };
 
+  if (flow.status === "loading") {
+    // The opening or a step comes next, and only the native flow knows which.
+    // Half of either would flash before it.
+    return (
+      <div className="bg-background h-dvh">
+        <WindowDragRegion />
+      </div>
+    );
+  }
   const shown = flow.status === "ready" ? flow.snapshot : null;
   return (
     <SetupStageProvider value={stage}>
@@ -217,14 +226,9 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
         >
           {flowContent()}
         </main>
-        <div
-          aria-hidden="true"
-          className="bg-muted relative w-1/2 overflow-hidden"
-          data-slot="setup-stage"
-        >
-          <FlutedGlass {...glassOf(flow)} />
+        <SetupStage className="w-1/2" {...glassOf(flow)}>
           <div className="absolute inset-0" ref={setStage} />
-        </div>
+        </SetupStage>
       </div>
     </SetupStageProvider>
   );

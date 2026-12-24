@@ -23,6 +23,7 @@ import {
   reclaimCorpusUpload,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { LEGISLATION_AMENDMENT_LEGACY_CHANNEL } from "@/api/lib/legal-search/legislation-amendment-observations";
 import {
   admitLegislationAmendmentTarget,
@@ -89,6 +90,13 @@ const sanitizeInput = (
     input.fulltext === null || input.fulltext === undefined
       ? null
       : stripDangerousChars(input.fulltext),
+  documentAbsence:
+    input.documentAbsence === undefined
+      ? undefined
+      : {
+          ...input.documentAbsence,
+          reason: stripDangerousChars(input.documentAbsence.reason),
+        },
   sourceRaw:
     input.sourceRaw === undefined
       ? undefined
@@ -185,6 +193,9 @@ export const legislationSourceHash = (
       ...(bindingStatusOf(input) === LEGISLATION_BINDING_NOT_STATED
         ? []
         : [{ bindingStatus: input.bindingStatus }]),
+      ...(input.documentAbsence === undefined
+        ? []
+        : [{ documentAbsence: input.documentAbsence }]),
     ]),
   );
   return hasher.digest("hex");
@@ -343,6 +354,21 @@ export class LegislationRevision {
   }
   get contentHash() {
     return this.#contentHash;
+  }
+  // One field each: a copy of `input` copies the whole text.
+  get origin() {
+    return this.#input.origin;
+  }
+  get documentAbsence() {
+    return structuredClone(this.#input.documentAbsence);
+  }
+  /** Whether the observation brought anything a reader could open. */
+  get carriesDocument() {
+    return payloadCarriesDocument({
+      text: this.#input.fulltext ?? null,
+      sections: this.#input.sections ?? null,
+      ast: this.#input.ast ?? null,
+    });
   }
 
   sourceHash(classification: LegislationExpressionClassification) {

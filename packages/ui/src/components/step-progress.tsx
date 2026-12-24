@@ -18,7 +18,9 @@ type StepProgressProps = {
 
 /**
  * A multi-step flow's progress across the top: one bar and a short label per
- * step, filled up to the open step. Onboarding and guided setups share it.
+ * step, filled up to the open step. A row too narrow for every name, such as
+ * a phone's, shows the open step's alone; a screen reader still hears them
+ * all. Onboarding and guided setups share it.
  */
 export const StepProgress = ({
   className,
@@ -26,11 +28,23 @@ export const StepProgress = ({
   label,
   steps,
 }: StepProgressProps) => (
-  <ol aria-label={label} className={cn("flex items-start gap-4", className)}>
+  <ol
+    aria-label={label}
+    // Equal columns, until a name needs more: a name stays on one line, and
+    // steps that do not fit side by side go on in a second row.
+    className={cn(
+      "@container flex flex-wrap items-start gap-x-2 gap-y-3 sm:gap-x-4",
+      className,
+    )}
+    data-slot="step-progress"
+  >
     {steps.map((step, index) => (
       <li
         aria-current={index === currentStep ? "step" : undefined}
-        className="flex min-w-0 flex-1 flex-col gap-1.5"
+        className={cn(
+          "relative flex flex-1 flex-col gap-1.5",
+          index === currentStep ? "min-w-fit" : "min-w-0 @sm:min-w-fit",
+        )}
         key={step.key}
       >
         <div
@@ -42,10 +56,11 @@ export const StepProgress = ({
         />
         <span
           className={cn(
-            "text-2xs wrap-anywhere",
+            "text-2xs whitespace-nowrap",
             index <= currentStep
               ? "text-muted-foreground"
               : "text-foreground-muted",
+            index !== currentStep && "@max-sm:sr-only",
           )}
         >
           {step.label}

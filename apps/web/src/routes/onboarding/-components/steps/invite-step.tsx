@@ -6,6 +6,8 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { AlertTriangleIcon, XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { SetupHeading } from "@stll/ui/setup-frame";
+import { SetupFooter } from "@stll/ui/setup-screen";
 import { cn } from "@stll/ui/utils";
 
 const DELIMITERS = /[,;\n\t]/u;
@@ -75,21 +77,26 @@ const parseInviteEmails = (
 };
 
 type InviteStepProps = {
+  emails: readonly string[];
   isSubmitting: boolean;
+  onBack: () => void;
+  onEmailsChange: (emails: string[]) => void;
+  onNext: (emails: string[]) => void;
   userEmail: string;
-  onNext: (data: { emails: string[] }) => void;
-  onEmailCountChange?: (count: number) => void;
 };
 
+/** Who else works in the team. With nobody to invite yet, its one way on is
+ *  Skip. */
 export const InviteStep = ({
+  emails,
   isSubmitting,
-  userEmail,
+  onBack,
+  onEmailsChange,
   onNext,
-  onEmailCountChange,
+  userEmail,
 }: InviteStepProps) => {
   const userDomain = getDomain(userEmail);
   const t = useTranslations();
-  const [emails, setEmails] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -98,11 +105,7 @@ export const InviteStep = ({
     const { valid, invalid } = parseInviteEmails(raw, emails);
 
     if (valid.length > 0) {
-      setEmails((prev) => {
-        const next = [...prev, ...valid];
-        onEmailCountChange?.(next.length);
-        return next;
-      });
+      onEmailsChange([...emails, ...valid]);
     }
 
     if (invalid.length > 0) {
@@ -127,11 +130,7 @@ export const InviteStep = ({
   };
 
   const removeEmail = (email: string) => {
-    setEmails((prev) => {
-      const next = prev.filter((e) => e !== email);
-      onEmailCountChange?.(next.length);
-      return next;
-    });
+    onEmailsChange(emails.filter((e) => e !== email));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -142,11 +141,7 @@ export const InviteStep = ({
       }
     }
     if (e.key === "Backspace" && input === "" && emails.length > 0) {
-      setEmails((prev) => {
-        const next = prev.slice(0, -1);
-        onEmailCountChange?.(next.length);
-        return next;
-      });
+      onEmailsChange(emails.slice(0, -1));
     }
   };
 
@@ -155,14 +150,26 @@ export const InviteStep = ({
     processInput(e.clipboardData.getData("text"));
   };
 
+  const hasNobody = emails.length === 0 && input.trim() === "";
+
+  /** An address typed but not yet added counts; one that is not an address
+   *  keeps the step open and says so. */
+  const advance = () => {
+    const { valid, invalid } = parseInviteEmails(input, emails);
+    if (input.trim()) {
+      processInput(input);
+    }
+    if (invalid.length === 0) {
+      onNext([...emails, ...valid]);
+    }
+  };
+
   return (
     <>
-      <h1 className="text-foreground text-3xl font-light tracking-tight">
-        {t("onboarding.inviteTitle")}
-      </h1>
-      <p className="text-muted-foreground mt-2 text-sm">
-        {t("onboarding.inviteSubtitle")}
-      </p>
+      <SetupHeading
+        reason={t("onboarding.inviteSubtitle")}
+        title={t("onboarding.inviteTitle")}
+      />
 
       <div className="mt-8 flex flex-col gap-3">
         {/* Email chips */}
@@ -236,37 +243,27 @@ export const InviteStep = ({
         )}
       </div>
 
-      <div className="mt-auto flex items-center justify-between gap-3 pt-8">
-        <Button
-          disabled={isSubmitting}
-          disabledReason={t("common.sending")}
-          onClick={() => onNext({ emails: [] })}
-          type="button"
-          variant="ghost"
-        >
-          {t("onboarding.skipStep")}
-        </Button>
-        <Button
-          loading={isSubmitting}
-          onClick={() => {
-            let finalEmails = emails;
-            if (input.trim()) {
-              const { valid, invalid } = parseInviteEmails(input, emails);
-              processInput(input);
-              if (invalid.length > 0) {
-                return;
+      <SetupFooter
+        back={{
+          label: t("common.back"),
+          onAct: onBack,
+          waitingFor: isSubmitting ? t("common.sending") : undefined,
+        }}
+        primary={
+          hasNobody
+            ? {
+                busy: isSubmitting,
+                label: t("common.skip"),
+                onAct: advance,
+                skips: true,
               }
-              // Compute final list synchronously since
-              // setEmails is async and won't update yet
-              finalEmails = [...emails, ...valid];
-            }
-            onNext({ emails: finalEmails });
-          }}
-          type="button"
-        >
-          {t("common.next")}
-        </Button>
-      </div>
+            : {
+                busy: isSubmitting,
+                label: t("onboarding.continue"),
+                onAct: advance,
+              }
+        }
+      />
     </>
   );
 };

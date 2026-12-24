@@ -216,7 +216,6 @@
       "endpointDescription": "Použijte Azure OpenAI nebo Azure Foundry endpoint /openai/v1. stella uloží normalizovaný endpoint.",
       "googleApiNotEnabled": "V projektu Google Cloud, kterému tento klíč patří, povolte Generative Language API a zkuste to znovu.",
       "googleKeyRestricted": "V Google Cloud zkontrolujte omezení klíče podle API, IP adres a odkazujících webů. Povolte potřebné API a požadavky svého serveru a zkuste to znovu.",
-      "keepSavedKey": "Ponechat uložený klíč",
       "keyFormatHint": "Tento klíč má pro {provider} neobvyklý formát. Uložením jej ověříte u poskytovatele.",
       "keyNeed": {
         "builtIn": "Nepovinné. Bez vlastního klíče běží AI v této organizaci na modelech, které poskytuje stella.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Pro každou kategorii AI vyberte poskytovatele a jeden nabízený multimodální model.",
       "modelsPanel": "Módy",
       "newApiKey": "Nový API klíč",
-      "newApiKeyDescription": "Po uložení změn nahradí uložený klíč.",
       "noModelResults": "Žádné odpovídající nabízené modely",
       "noProviders": "Zatím nejsou přidané žádné klíče poskytovatelů.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Odebrat poskytovatele",
       "removeProviderConfirm": "Odebrat {provider} i uložené přihlašovací údaje?",
       "replaceKey": "Nahradit klíč",
-      "requireProvider": "Ponechte nastaveného alespoň jednoho poskytovatele.",
       "resolveErrorsBeforeSaving": "Před uložením opravte zvýrazněné chyby v nastavení.",
       "roleUnavailable": "{provider} tuto roli nepodporuje.",
       "roles": {
@@ -755,7 +752,7 @@
       "auditLogsUnknownResource": "neznámá položka",
       "auditResourceKinds": {
         "agent_skill": "dovednost",
-        "agent_skill_comment": "komentář k dovednosti",
+        "agent_skill_comment": "poznámka k dovednosti",
         "agent_skill_proposal": "návrh dovednosti",
         "ai_memory": "paměť AI",
         "announcement": "oznámení",

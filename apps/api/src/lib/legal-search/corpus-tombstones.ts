@@ -62,6 +62,7 @@ export type CorpusTombstoneReader = {
    */
   askAhead?: (
     locations: readonly string[],
+    signal?: AbortSignal,
   ) => Promise<Result<CorpusTombstoneReader, CorpusTombstoneAnswerTooOldError>>;
 };
 
@@ -365,7 +366,7 @@ const waitingTombstoneReader = ({
   };
   const isFresh = ({ denied }: PrimedAnswer): boolean =>
     heldAnswerMayBeReused(denied.askedAtMs, now(), ASK_AHEAD_MAX_AGE_MS);
-  reader.askAhead = async (locations) => {
+  reader.askAhead = async (locations, signal) => {
     const packed = packedAddresses(locations);
     if (packed.length === 0) {
       return Result.ok(waitingTombstoneReader({ read, first: held, timing }));
@@ -379,7 +380,7 @@ const waitingTombstoneReader = ({
     ];
     for (let attempt = 0; attempt < ASK_AHEAD_ATTEMPTS; attempt += 1) {
       if (attempt > 0) {
-        await sleep(ASK_AHEAD_RETRY_MS);
+        await sleep(ASK_AHEAD_RETRY_MS, signal);
       }
       const next: PrimedAnswer = {
         locations: new Set(asked),

@@ -224,6 +224,7 @@ const packageLaunches = {
   "packages/agent-engine/scripts/build-sidecar.test.ts": 1,
   "packages/agent-engine/scripts/fake-browser.ts": 1,
   "packages/agent-engine/scripts/fake-codex-app-server.ts": 1,
+  "packages/agent-engine/scripts/real-claude-code.ts": 1,
   "packages/agent-engine/scripts/real-codex.ts": 1,
   "packages/agent-engine/src/harness/acp/antigravity.ts": 1,
   "packages/agent-engine/src/harness/codex/adapter.test.ts": 2,

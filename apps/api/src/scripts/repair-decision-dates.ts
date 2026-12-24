@@ -121,7 +121,9 @@ await runScriptWithErrorOutput(async () => {
   // read-only session makes that a property of the connection, not a promise.
   const { rootDb } = apply
     ? await enterCaseLawMaintenanceLane()
-    : await openCaseLawReadOnlySession({ reads: "whole-table" });
+    : await openCaseLawReadOnlySession({
+        reads: { listedFor: "src/scripts/repair-decision-dates.ts" },
+      });
   const limit = flagInteger({
     fallback: DEFAULT_LIMIT,
     name: "limit",

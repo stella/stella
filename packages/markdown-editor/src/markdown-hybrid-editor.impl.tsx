@@ -7,6 +7,8 @@ import {
   EditorView,
   LocalHistoryStrategy,
   OffsetRange,
+  Selection,
+  type SelectionRect,
   StringValue,
 } from "@vscode/markdown-editor";
 import { createEffect, observableValue } from "@vscode/observables";
@@ -30,6 +32,96 @@ import "./markdown-hybrid-editor.css";
 // Coalesce keystrokes before emitting upward: hosts persist on every change.
 const EMIT_DELAY_MS = 400;
 
+/** Measured anew after each of them: far off, a passage is only estimated. */
+const REVEAL_FRAMES = 3;
+
+/** Scrolls to a rect of the engine's, which the browser cannot scroll to. */
+const revealRects = (
+  view: EditorView,
+  read: () => SelectionRect | undefined,
+) => {
+  const marker = view.element.ownerDocument.createElement("div");
+  marker.className = "pointer-events-none absolute";
+  const overlay = view.mountOverlay(marker, "below-selection");
+  const step = (framesLeft: number) => {
+    const rect = marker.isConnected ? read() : undefined;
+    if (rect !== undefined) {
+      Object.assign(marker.style, {
+        left: `${String(rect.x)}px`,
+        top: `${String(rect.y)}px`,
+        height: `${String(rect.height)}px`,
+      });
+      marker.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+    if (framesLeft === 0 || rect === undefined) {
+      overlay.dispose();
+      return;
+    }
+    requestAnimationFrame(() => step(framesLeft - 1));
+  };
+  step(REVEAL_FRAMES);
+};
+
+/** Calls back when the page moves what the editor shows. */
+const followOnPage = (host: HTMLElement, moved: () => void) => {
+  const doc = host.ownerDocument;
+  const scroll = (event: Event) => {
+    if (event.target instanceof Node && event.target.contains(host)) {
+      moved();
+    }
+  };
+  doc.addEventListener("scroll", scroll, true);
+  doc.defaultView?.addEventListener("resize", moved);
+  return () => {
+    doc.removeEventListener("scroll", scroll, true);
+    doc.defaultView?.removeEventListener("resize", moved);
+  };
+};
+
+/** One rect round the lines, moved from the engine's origin to the page's. */
+const boundsOf = (lines: readonly SelectionRect[], origin: DOMRect) => {
+  let bounds: DOMRect | null = null;
+  for (const line of lines) {
+    const left = Math.min(origin.left + line.x, bounds?.left ?? Infinity);
+    const top = Math.min(origin.top + line.y, bounds?.top ?? Infinity);
+    const right = origin.left + line.x + line.width;
+    const bottom = origin.top + line.y + line.height;
+    bounds = new DOMRect(
+      left,
+      top,
+      Math.max(right, bounds?.right ?? -Infinity) - left,
+      Math.max(bottom, bounds?.bottom ?? -Infinity) - top,
+    );
+  }
+  return bounds;
+};
+
+/** Paints one line of a marked passage. */
+const markOver = (
+  doc: Document,
+  rect: SelectionRect,
+  state: MarkdownHighlight["state"],
+) => {
+  const mark = doc.createElement("span");
+  mark.className = cn("absolute", textMarkBoxClass({ ...COMMENT_MARK, state }));
+  Object.assign(mark.style, {
+    left: `${String(rect.x)}px`,
+    top: `${String(rect.y)}px`,
+    width: `${String(rect.width)}px`,
+    height: `${String(rect.height)}px`,
+  });
+  return mark;
+};
+
+const isSameRect = (one: DOMRect | null, other: DOMRect | null) =>
+  one === other ||
+  (one !== null &&
+    other !== null &&
+    one.x === other.x &&
+    one.y === other.y &&
+    one.width === other.width &&
+    one.height === other.height);
+
 /** Strips every rendered `<img>` under `root` whose source the host refuses. */
 const enforceImagePolicy = (
   root: HTMLElement,
@@ -42,7 +134,22 @@ const enforceImagePolicy = (
   }
 };
 
+type SourceRange = { start: number; end: number };
+
+/** A passage to mark; `active` is the one the reader is being shown. */
+export type MarkdownHighlight = SourceRange & { state: "active" | "rest" };
+
+/** Where the active passage stands on the page, every line of it. */
+export type MarkdownHighlightPlace = {
+  doc: Document;
+  host: HTMLElement;
+  /** In viewport coordinates. */
+  rect: DOMRect;
+};
+
 export type MarkdownSelection = {
+  /** The selected source. */
+  text: string;
   start: number;
   end: number;
   anchorRect: DOMRect;
@@ -58,6 +165,8 @@ export type MarkdownHybridEditorHandle = {
   captureForSave: () => string;
   /** Replace the source without allowing a pending edit to reappear later. */
   resetMarkdown: (markdown: string) => void;
+  /** Brings a passage of the source into view. */
+  revealRange: (range: SourceRange) => void;
 };
 
 export type MarkdownHybridEditorProps = {
@@ -97,7 +206,12 @@ export type MarkdownHybridEditorProps = {
    * render as read-only decorations. Clearing it returns to plain rendering.
    */
   baseline?: string | undefined;
-  highlights?: readonly { start: number; end: number }[] | undefined;
+  /** Finds the passages to mark, asked again whenever the source changes. */
+  findHighlights?:
+    ((markdown: string) => readonly MarkdownHighlight[]) | undefined;
+  /** Told whenever the active passage moves; null once there is none. */
+  onActiveHighlight?:
+    ((place: MarkdownHighlightPlace | null) => void) | undefined;
   onRangeSelection?:
     ((selection: MarkdownSelection | null) => void) | undefined;
   className?: string;
@@ -126,7 +240,8 @@ export const MarkdownHybridEditor = ({
   allowsImageSource,
   readOnly = false,
   baseline,
-  highlights,
+  findHighlights,
+  onActiveHighlight,
   onRangeSelection,
   className,
 }: MarkdownHybridEditorProps) => {
@@ -159,7 +274,10 @@ export const MarkdownHybridEditor = ({
     }
   });
   const selectionHandler = useLatest(onRangeSelection);
-  const observeSelection = readOnly && onRangeSelection !== undefined;
+  const observeSelection = onRangeSelection !== undefined;
+  const activeHandler = useLatest(onActiveHighlight);
+  // Outlives the effect below, which starts anew with every other finder.
+  const activeRect = useRef<DOMRect | null>(null);
   const openLink = useLatest(onOpenLink);
   const ready = useLatest(onReady);
   const [mountChoices] = useState(() => ({ allowsImageSource }));
@@ -178,6 +296,14 @@ export const MarkdownHybridEditor = ({
       // schedules a new emission. Reset publishes immediately instead.
       emit.cancel();
       onMarkdownChange(nextMarkdown);
+    },
+    revealRange: ({ start, end }) => {
+      const view = viewRef.current;
+      if (view !== null) {
+        revealRects(view, () =>
+          view.rangeRects(OffsetRange.fromTo(start, end)).get().at(0),
+        );
+      }
     },
   }));
 
@@ -279,8 +405,16 @@ export const MarkdownHybridEditor = ({
     if (!view || !host || !observeSelection) {
       return undefined;
     }
-    const clear = () => model.selection.set(undefined, undefined);
-    const doc = host.ownerDocument;
+    // Someone typing keeps their cursor, at the end of what was selected.
+    const clear = () => {
+      const range = model.selection.get()?.range;
+      model.selection.set(
+        range === undefined || model.readonlyMode.get()
+          ? undefined
+          : Selection.collapsed(range.endExclusive),
+        undefined,
+      );
+    };
     const publish = () => {
       const range = model.selection.get()?.range;
       const caret = view.caretRect.get();
@@ -302,11 +436,14 @@ export const MarkdownHybridEditor = ({
         caret.height,
       );
       selectionHandler.current?.({
-        doc,
+        doc: host.ownerDocument,
         host,
         anchorRect,
         start: range.start,
         end: range.endExclusive,
+        text: model.sourceText
+          .get()
+          .value.slice(range.start, range.endExclusive),
         clear,
       });
     };
@@ -317,17 +454,10 @@ export const MarkdownHybridEditor = ({
       view.caretRect.read(reader);
       publish();
     });
-    const scroll = (event: Event) => {
-      if (event.target instanceof Node && event.target.contains(host)) {
-        publish();
-      }
-    };
-    doc.addEventListener("scroll", scroll, true);
-    doc.defaultView?.addEventListener("resize", publish);
+    const stopFollowing = followOnPage(host, publish);
     return () => {
       subscription.dispose();
-      doc.removeEventListener("scroll", scroll, true);
-      doc.defaultView?.removeEventListener("resize", publish);
+      stopFollowing();
     };
   }, [model, selectionHandler, observeSelection]);
 
@@ -370,38 +500,59 @@ export const MarkdownHybridEditor = ({
 
   useExternalSyncEffect(() => {
     const view = viewRef.current;
-    if (!view || highlights === undefined || highlights.length === 0) {
+    const host = hostRef.current;
+    if (!view || !host || findHighlights === undefined) {
       return undefined;
     }
     const layer = view.element.ownerDocument.createElement("div");
     layer.className = "pointer-events-none absolute inset-0";
     const overlay = view.mountOverlay(layer, "below-selection");
-    const length = model.sourceText.get().value.length;
-    const ranges = highlights
-      .filter(({ start, end }) => start >= 0 && start < end && end <= length)
-      .map(({ start, end }) => view.rangeRects(OffsetRange.fromTo(start, end)));
+    let source: string | undefined;
+    let marked: {
+      rects: ReturnType<typeof view.rangeRects>;
+      state: MarkdownHighlight["state"];
+    }[] = [];
+    const publishActive = () => {
+      const lines = marked
+        .filter(({ state }) => state === "active")
+        .flatMap(({ rects }) => [...rects.get()]);
+      const rect = boundsOf(
+        lines,
+        view.overlayContainer.getBoundingClientRect(),
+      );
+      if (isSameRect(rect, activeRect.current)) {
+        return;
+      }
+      activeRect.current = rect;
+      activeHandler.current?.(
+        rect === null ? null : { doc: host.ownerDocument, host, rect },
+      );
+    };
     const paint = createEffect((reader) => {
       const marks = layer.ownerDocument.createDocumentFragment();
-      for (const range of ranges) {
-        for (const rect of range.read(reader)) {
-          const mark = layer.ownerDocument.createElement("span");
-          mark.className = cn("absolute", textMarkBoxClass(COMMENT_MARK));
-          Object.assign(mark.style, {
-            left: `${String(rect.x)}px`,
-            top: `${String(rect.y)}px`,
-            width: `${String(rect.width)}px`,
-            height: `${String(rect.height)}px`,
-          });
-          marks.append(mark);
+      const text = model.sourceText.read(reader).value;
+      if (text !== source) {
+        source = text;
+        marked = findHighlights(text).map(({ start, end, state }) => ({
+          rects: view.rangeRects(OffsetRange.fromTo(start, end)),
+          state,
+        }));
+      }
+      for (const { rects, state } of marked) {
+        for (const rect of rects.read(reader)) {
+          marks.append(markOver(layer.ownerDocument, rect, state));
         }
       }
       layer.replaceChildren(marks);
+      publishActive();
     });
+    const stopFollowing = followOnPage(host, publishActive);
     return () => {
+      stopFollowing();
       paint.dispose();
       overlay.dispose();
     };
-  }, [highlights, model]);
+  }, [activeHandler, findHighlights, model]);
 
   return (
     <div
