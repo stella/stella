@@ -516,7 +516,10 @@
   "agentsEnding": {
     "ending": "Parando os agentes neste computador…",
     "notEndedBody": "A stella não conseguiu pará-lo e continua tentando. Para pará-lo agora, reinicie o computador.",
-    "stillWorking": "Um agente ainda está trabalhando neste computador."
+    "severalStillWorking": "Agentes ainda estão trabalhando neste computador.",
+    "stillWorking": "Um agente ainda está trabalhando neste computador.",
+    "stopAllAndQuit": "Parar os agentes e sair",
+    "stopAndQuit": "Parar o agente e sair"
   },
   "clipboard": {
     "allClips": "Todos os recortes",

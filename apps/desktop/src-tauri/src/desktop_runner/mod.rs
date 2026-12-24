@@ -19,6 +19,9 @@ mod lifecycle;
 mod lifecycle_tests;
 pub(crate) mod member_agents;
 mod not_ended_notice;
+pub(crate) mod quit;
+#[cfg(test)]
+mod quit_tests;
 mod read_limits;
 mod run_folders;
 mod sidecar_host;
@@ -52,7 +55,7 @@ use self::harness::{
   HarnessHost, HarnessReports, NoHarnessReports, UnavailableHarnessHost,
 };
 use self::journal::{Journal, JournalBacking, SharedJournal};
-use self::lifecycle::{Computer, Phase, StartedRunner};
+use self::lifecycle::{Agents, Computer, Phase, StartedRunner};
 pub(crate) use self::sidecar_host::SidecarHarnessHost;
 use self::sidecar_host::{
   HarnessCredentials, HostSettings, InstallSettled, InstalledHarness, LocalHarnesses,
@@ -78,9 +81,7 @@ const JOURNAL_DIRECTORY: &str = "desktop-runner";
 /// The agents on this computer: what their owner does with them now, and what
 /// a runner of theirs reports.
 pub(crate) struct DesktopRunnerControl {
-  /// Changes with every account decision.
-  decisions: watch::Sender<u64>,
-  phase: watch::Sender<Phase>,
+  agents: Agents,
   state: Arc<watch::Sender<RunnerState>>,
   /// The harness host, made by the first runner task or ending; `None` inside
   /// when this computer has no data folder for it.
@@ -93,8 +94,7 @@ pub(crate) struct DesktopRunnerControl {
 impl Default for DesktopRunnerControl {
   fn default() -> Self {
     Self {
-      decisions: watch::channel(0).0,
-      phase: watch::channel(Phase::Off).0,
+      agents: Agents::default(),
       state: Arc::new(watch::channel(RunnerState::Off).0),
       host: OnceLock::new(),
       journal: Arc::new(SharedJournal::default()),
@@ -289,16 +289,14 @@ pub(crate) fn follow_decisions(app: &AppHandle, turned: AgentsTurned) {
   tauri::async_runtime::spawn(async move {
     let app = computer.app.clone();
     let control = app.state::<DesktopRunnerControl>();
-    lifecycle::follow(&computer, control.decisions.subscribe(), &control.phase).await;
+    let agents = &control.agents;
+    lifecycle::follow(&computer, agents.orders.subscribe(), &agents.phase).await;
   });
 }
 
 /// A decision was installed: the owner reads what it says now.
 pub(crate) fn decision_installed(app: &AppHandle) {
-  app
-    .state::<DesktopRunnerControl>()
-    .decisions
-    .send_modify(|version| *version = version.wrapping_add(1));
+  app.state::<DesktopRunnerControl>().agents.decided();
 }
 
 /// Emit a payload-free event whenever what the owner or the runner does
@@ -306,7 +304,8 @@ pub(crate) fn decision_installed(app: &AppHandle) {
 /// nobody who turned the agents off elsewhere looks at this app's window.
 pub(crate) fn watch_state(app: &AppHandle) {
   let control = app.state::<DesktopRunnerControl>();
-  let mut phases = control.phase.subscribe();
+  let mut phases = control.agents.phase.subscribe();
+  let orders = control.agents.orders.subscribe();
   let mut states = control.state.subscribe();
   let app = app.clone();
   tauri::async_runtime::spawn(async move {
@@ -316,7 +315,10 @@ pub(crate) fn watch_state(app: &AppHandle) {
           if changed.is_err() {
             return;
           }
-          if *phases.borrow_and_update() == Phase::NotEnded {
+          // A member who quits is told in a dialog (`quit.rs`).
+          if *phases.borrow_and_update() == Phase::NotEnded
+            && !orders.borrow().quitting
+          {
             not_ended_notice::show(&app);
           }
         }
@@ -339,7 +341,7 @@ pub(crate) fn desktop_agents_get_phase(
   if window.label() != "main" {
     return Err("the agents' state is not available in this window".into());
   }
-  Ok(*control.phase.borrow())
+  Ok(control.agents.phase())
 }
 
 /// Sends the steps runs handed over at their end; never returns. Without a

@@ -1,7 +1,8 @@
 //! The harness sidecar: the compiled `packages/agent-engine` program that runs
 //! a local coding-agent CLI behind its adapter. It runs detached from the app
-//! as the *holder* of its runs, so quitting, crashing or updating the app
-//! never stops a run; the app reconnects and picks up where it stopped.
+//! as the *holder* of its runs, so an update or a crash of the app never
+//! stops a run; the app reconnects and picks up where it stopped. A member
+//! who quits is asked first (`desktop_runner/quit.rs`).
 //!
 //! Each sidecar version has its own folder, `<holder_root>/<version>/`
 //! (0700): the secret a connection presents first, the holder's log and, for
@@ -31,7 +32,7 @@
 //! after [`HarnessSidecar::grant_process`].
 //!
 //! Dropping every handle closes the connections and leaves the runs to the
-//! holder: that is what quitting the app does. Only an explicit
+//! holder: that is what an update's relaunch and a crash do. Only an explicit
 //! [`HarnessSidecar::shutdown`] stops the runs and the holder.
 
 mod endpoint;
@@ -756,8 +757,8 @@ impl HarnessSidecar {
 
   /// End every run and everything a run left at work, let every holder exit,
   /// and stop supervising. Holders of other versions, and ones an earlier app
-  /// left, end too. Quitting the app does not call this: runs keep going in
-  /// the holder.
+  /// left, end too. An app that relaunches for an update does not call this:
+  /// runs keep going in the holder.
   pub(crate) async fn shutdown(&self) -> Shutdown {
     let (done, stopped) = oneshot::channel();
     if self.controls.send(Control::Shutdown(done)).await.is_err() {
@@ -1366,8 +1367,8 @@ impl Supervisor {
     loop {
       tokio::select! {
         control = self.controls.recv() => match control {
-          // Every handle is gone: the app is quitting. The connections
-          // close with the supervisor and the holders keep the runs.
+          // Every handle is gone: the app is going. The connections close
+          // with the supervisor and the holders keep what is still at work.
           None => return,
           Some(Control::Shutdown(done)) => {
             let shutdown = self.stop_holders().await;

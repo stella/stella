@@ -9,6 +9,9 @@
 //! What an earlier app left at work counts like what this one started. An app
 //! that starts for the same account takes it over; one that starts with the
 //! agents off, or for another account, ends it.
+//!
+//! A quit the member agreed to, and the end of the session, end everything the
+//! same way ([`Agents::end_to_quit`]), whatever the decision says.
 
 use std::time::Duration;
 
@@ -42,6 +45,70 @@ pub(crate) enum Phase {
   /// An agent may still be at work: the ending could not be confirmed and is
   /// tried again.
   NotEnded,
+}
+
+/// What the owner follows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Orders {
+  /// Changes with every account decision; what it says is read from the
+  /// computer, so the newest one always counts.
+  pub(super) decisions: u64,
+  /// The app quits: everything at work ends, and nothing starts.
+  pub(super) quitting: bool,
+}
+
+/// The agents on this computer, as the rest of the app reaches their owner.
+pub(super) struct Agents {
+  pub(super) orders: watch::Sender<Orders>,
+  pub(super) phase: watch::Sender<Phase>,
+  /// Held while one quit is answered.
+  pub(super) quit: tokio::sync::Mutex<()>,
+}
+
+impl Default for Agents {
+  fn default() -> Self {
+    Self {
+      orders: watch::channel(Orders::default()).0,
+      phase: watch::channel(Phase::Off).0,
+      quit: tokio::sync::Mutex::new(()),
+    }
+  }
+}
+
+impl Agents {
+  pub(super) fn phase(&self) -> Phase {
+    *self.phase.borrow()
+  }
+
+  /// A decision was installed: the owner reads what it says now.
+  pub(super) fn decided(&self) {
+    self
+      .orders
+      .send_modify(|orders| orders.decisions = orders.decisions.wrapping_add(1));
+  }
+
+  /// End everything at work, once this ending or one under way is over.
+  /// Nothing starts afterwards until [`Self::stay`].
+  pub(super) async fn end_to_quit(&self) -> Shutdown {
+    let mut phases = self.phase.subscribe();
+    self.orders.send_modify(|orders| orders.quitting = true);
+    loop {
+      let phase = *phases.borrow_and_update();
+      match phase {
+        Phase::Off => return Shutdown::Ended,
+        Phase::NotEnded => return Shutdown::Unconfirmed,
+        Phase::Serving | Phase::Ending => {}
+      }
+      if phases.changed().await.is_err() {
+        return Shutdown::Unconfirmed;
+      }
+    }
+  }
+
+  /// The app does not quit after all: the decision counts again.
+  pub(super) fn stay(&self) {
+    self.orders.send_modify(|orders| orders.quitting = false);
+  }
 }
 
 /// A runner task and its stop signal.
@@ -98,25 +165,25 @@ enum AtWork {
   NotEnded,
 }
 
-/// Follow the decision until its source is gone. `decisions` changes with
-/// every decision; what it says is read from the computer, so the newest one
-/// always counts.
+/// Follow the orders until their source is gone.
 pub(super) async fn follow(
   computer: &impl Computer,
-  mut decisions: watch::Receiver<u64>,
+  mut orders: watch::Receiver<Orders>,
   phase: &watch::Sender<Phase>,
 ) {
   let mut at_work = AtWork::Left {
     account: computer.left_for(),
   };
   loop {
-    decisions.borrow_and_update();
-    let access = computer.access();
-    match access {
+    let quitting = orders.borrow_and_update().quitting;
+    let decision = computer.access();
+    match decision {
       AgentAccess::On { .. } => computer.decided(true),
       AgentAccess::Off => computer.decided(false),
       AgentAccess::NotKnown => {}
     }
+    let access = if quitting { AgentAccess::Off } else { decision };
+    let on = matches!(access, AgentAccess::On { .. });
     at_work = match (access, at_work) {
       (AgentAccess::NotKnown, kept) | (AgentAccess::Off, kept @ AtWork::Nothing) => {
         kept
@@ -144,10 +211,8 @@ pub(super) async fn follow(
         end(computer, ending, phase).await
       }
     };
-    // The decision may have changed during an ending that worked.
-    if matches!(at_work, AtWork::Nothing)
-      && matches!(computer.access(), AgentAccess::On { .. })
-    {
+    // What was at work for another account ended: now this one's start.
+    if on && matches!(at_work, AtWork::Nothing) {
       continue;
     }
     let retry = async {
@@ -159,7 +224,7 @@ pub(super) async fn follow(
       }
     };
     tokio::select! {
-      changed = decisions.changed() => if changed.is_err() {
+      changed = orders.changed() => if changed.is_err() {
         return;
       },
       () = retry => {}

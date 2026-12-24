@@ -516,7 +516,10 @@
   "agentsEnding": {
     "ending": "Selles arvutis peatatakse agente…",
     "notEndedBody": "Rakendus stella ei saanud seda peatada ja proovib edasi. Selle kohe peatamiseks taaskäivitage arvuti.",
-    "stillWorking": "Selles arvutis töötab endiselt agent."
+    "severalStillWorking": "Selles arvutis töötavad endiselt agendid.",
+    "stillWorking": "Selles arvutis töötab endiselt agent.",
+    "stopAllAndQuit": "Peata need ja sulge rakendus",
+    "stopAndQuit": "Peata see ja sulge rakendus"
   },
   "clipboard": {
     "allClips": "Kõik lõiked",

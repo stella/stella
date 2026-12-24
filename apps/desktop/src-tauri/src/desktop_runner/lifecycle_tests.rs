@@ -11,16 +11,16 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use tokio::sync::watch;
 
-use super::lifecycle::{Computer, Phase, StartedRunner, follow};
+use super::lifecycle::{Agents, Computer, Phase, StartedRunner, follow};
 use crate::feature_gate::AgentAccess;
 use crate::harness_sidecar::Shutdown;
 
 /// Longer than any ending with its retries below.
-const SETTLES_WITHIN: Duration = Duration::from_secs(300);
-const SLOW: Duration = Duration::from_secs(20);
+pub(super) const SETTLES_WITHIN: Duration = Duration::from_secs(300);
+pub(super) const SLOW: Duration = Duration::from_secs(20);
 
 /// Let `time` go by on the paused clock every test here runs on.
-async fn go_by(time: Duration) {
+pub(super) async fn go_by(time: Duration) {
   tokio::time::sleep(time).await; // kit-allow: the clock is paused, no real time goes by
 }
 
@@ -117,14 +117,13 @@ impl Computer for Arc<Fake> {
 }
 
 /// The owner at work on a computer.
-struct Owned {
+pub(super) struct Owned {
   computer: Arc<Fake>,
-  decisions: watch::Sender<u64>,
-  phase: watch::Receiver<Phase>,
+  pub(super) agents: Arc<Agents>,
 }
 
 impl Owned {
-  fn new(left_for: Option<&str>, endings: &[(Duration, Shutdown)]) -> Self {
+  pub(super) fn new(left_for: Option<&str>, endings: &[(Duration, Shutdown)]) -> Self {
     let left_for = left_for.map(str::to_owned);
     let computer = Arc::new(Fake {
       access: Mutex::new(AgentAccess::NotKnown),
@@ -136,36 +135,32 @@ impl Owned {
       }),
       runners: Arc::new(AtomicUsize::new(0)),
     });
-    let (decisions, decided) = watch::channel(0);
-    let (published, phase) = watch::channel(Phase::Off);
-    let owned = Arc::clone(&computer);
-    tokio::spawn(async move { follow(&owned, decided, &published).await });
-    Self {
-      computer,
-      decisions,
-      phase,
-    }
+    let agents = Arc::new(Agents::default());
+    let owned = (Arc::clone(&computer), Arc::clone(&agents));
+    let orders = agents.orders.subscribe();
+    tokio::spawn(async move { follow(&owned.0, orders, &owned.1.phase).await });
+    Self { computer, agents }
   }
 
-  fn decide(&self, access: &AgentAccess) {
+  pub(super) fn decide(&self, access: &AgentAccess) {
     *self.computer.access.lock().unwrap() = access.clone();
-    self.decisions.send_modify(|version| *version += 1);
+    self.agents.decided();
   }
 
   /// What the owner left once nothing is under way any more.
-  fn stands(&self) -> (Option<String>, usize, Phase, usize, usize) {
+  pub(super) fn stands(&self) -> (Option<String>, usize, Phase, usize, usize) {
     let world = self.computer.world.lock().unwrap();
     (
       world.at_work.clone(),
       self.computer.runners.load(Ordering::SeqCst),
-      *self.phase.borrow(),
+      self.agents.phase(),
       world.starts,
       world.ends,
     )
   }
 
   /// Agents work exactly when `access` says so, and for its account.
-  fn agrees_with(&self, access: &AgentAccess, case: &str) {
+  pub(super) fn agrees_with(&self, access: &AgentAccess, case: &str) {
     let (at_work, runners, phase, ..) = self.stands();
     match access {
       AgentAccess::On { account } => assert_eq!(
@@ -181,7 +176,7 @@ impl Owned {
   }
 }
 
-fn on(account: &str) -> AgentAccess {
+pub(super) fn on(account: &str) -> AgentAccess {
   AgentAccess::On {
     account: account.to_owned(),
   }
@@ -266,7 +261,7 @@ async fn an_ending_shows_only_when_it_takes_a_while_and_a_failed_one_never_reads
       (SLOW, Shutdown::Ended),
     ],
   );
-  let mut phase = owned.phase.clone();
+  let mut phase = owned.agents.phase.subscribe();
   let mut next = async || {
     phase.changed().await.unwrap();
     *phase.borrow_and_update()

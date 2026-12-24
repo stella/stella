@@ -612,7 +612,8 @@ fn runs_outlive_the_supervisor_and_resume_in_the_next_one() {
     let run_id = start.run_id.clone();
     let mut outputs = first.start_run(start).unwrap();
     assert_eq!(next(&mut outputs).await, started(&run_id));
-    // What quitting the app does: the handle goes, nothing is sent.
+    // What an update's relaunch or a crash does: the handle goes, nothing is
+    // sent.
     drop(first);
     // The holder still answers once the old supervisor let go.
     fixture.until_released(VERSION).await;

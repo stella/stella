@@ -516,7 +516,10 @@
   "agentsEnding": {
     "ending": "Az ügynökök leállítása ezen a számítógépen…",
     "notEndedBody": "A stella nem tudta leállítani, és tovább próbálkozik. Ha most szeretné leállítani, indítsa újra a számítógépet.",
-    "stillWorking": "Egy ügynök még dolgozik ezen a számítógépen."
+    "severalStillWorking": "Ügynökök még dolgoznak ezen a számítógépen.",
+    "stillWorking": "Egy ügynök még dolgozik ezen a számítógépen.",
+    "stopAllAndQuit": "Az összes leállítása és kilépés",
+    "stopAndQuit": "Leállítás és kilépés"
   },
   "clipboard": {
     "allClips": "Összes vágólapelem",

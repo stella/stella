@@ -138,6 +138,8 @@ mod local_skill_folders;
 mod local_store;
 mod local_window;
 mod logging;
+#[cfg(target_os = "macos")]
+mod macos_quit;
 mod managed_policy;
 mod marker_file;
 mod menu_bar_icons;
@@ -497,7 +499,10 @@ pub fn run() {
       }
 
       #[cfg(target_os = "macos")]
-      tray::name_status_icon(&handle);
+      {
+        tray::name_status_icon(&handle);
+        macos_quit::install(&handle);
+      }
 
       // Verify the linked account's picture once per start.
       account_avatar::refresh(&handle);
@@ -514,17 +519,7 @@ pub fn run() {
 
           tauri::async_runtime::spawn(async move {
             match menu_action {
-              tray::MenuAction::Quit => {
-                let Some(exit) =
-                  app_exit::ready(&handle, app_exit::Asker::Speaker).await
-                else {
-                  return;
-                };
-                let mgr = manager.lock().await;
-                mgr.persist_sessions_public().await;
-                drop(mgr);
-                app_exit::exit(&handle, &exit, 0);
-              }
+              tray::MenuAction::Quit => app_exit::quit(&handle),
               tray::MenuAction::OpenPreferences(tab) => {
                 ensure_main_window(&handle, tab);
               }
@@ -728,6 +723,7 @@ pub fn run() {
         }
       }
       tauri::RunEvent::Exit => {
+        app_exit::exiting(app);
         keep_awake::global().release_for_exit();
         // Sound a dictation lowered or paused comes back.
         dictation_media::restore();

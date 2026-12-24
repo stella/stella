@@ -516,7 +516,10 @@
   "agentsEnding": {
     "ending": "Šiame kompiuteryje stabdomi agentai…",
     "notEndedBody": "Programa „stella“ negalėjo jo sustabdyti ir bando toliau. Jei norite sustabdyti jį dabar, paleiskite kompiuterį iš naujo.",
-    "stillWorking": "Šiame kompiuteryje vis dar dirba agentas."
+    "severalStillWorking": "Šiame kompiuteryje vis dar dirba agentai.",
+    "stillWorking": "Šiame kompiuteryje vis dar dirba agentas.",
+    "stopAllAndQuit": "Sustabdyti juos ir išjungti programą",
+    "stopAndQuit": "Sustabdyti jį ir išjungti programą"
   },
   "clipboard": {
     "allClips": "Visos iškarpos",

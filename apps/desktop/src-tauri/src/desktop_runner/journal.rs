@@ -1083,6 +1083,21 @@ impl SharedJournal {
       .is_some_and(|(_, journal)| journal.records().any(RunRecord::is_running))
   }
 
+  /// How many agents work on this computer now: the runs that have not
+  /// finished, and the finished ones whose background work goes on.
+  pub(crate) fn at_work(&self) -> usize {
+    let state = self.state();
+    state
+      .journal
+      .iter()
+      .flat_map(|(_, journal)| journal.records())
+      .filter(|record| record.is_running())
+      .map(RunRecord::run_id)
+      .chain(state.background.keys().map(String::as_str))
+      .collect::<BTreeSet<_>>()
+      .len()
+  }
+
   /// Whether the API still holds a run this desktop accepted.
   pub(crate) fn has_held_run(&self) -> bool {
     self

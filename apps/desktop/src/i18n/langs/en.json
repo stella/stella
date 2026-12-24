@@ -516,7 +516,10 @@
   "agentsEnding": {
     "ending": "Stopping the agents on this computer…",
     "notEndedBody": "stella could not stop it and keeps trying. To stop it now, restart the computer.",
-    "stillWorking": "An agent is still working on this computer."
+    "severalStillWorking": "Agents are still working on this computer.",
+    "stillWorking": "An agent is still working on this computer.",
+    "stopAllAndQuit": "Stop them and quit",
+    "stopAndQuit": "Stop it and quit"
   },
   "clipboard": {
     "allClips": "All clips",
