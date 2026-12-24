@@ -1405,6 +1405,7 @@
       "addRule": "Reguła",
       "adoptAsIdeal": "Przyjmij jako idealne brzmienie",
       "all": "Wszystkie playbooki",
+      "allDescription": "Twoje własne reguły oceny umów. stella sprawdza według nich dokument i zaznacza, co trzeba zmienić.",
       "approval": {
         "approve": "Zatwierdź",
         "approveFailed": "Nie udało się zatwierdzić playbooka",
@@ -1424,10 +1425,12 @@
         "positionsNeedAttention": "Nie zapisano: {count, plural, one {# stanowisko wymaga} few {# stanowiska wymagają} many {# stanowisk wymaga} other {# stanowiska wymaga}} uwagi"
       },
       "buildWithAi": {
-        "description": "Odpowiedz na kilka pytań na czacie, a playbook będzie zapisywany na bieżąco.",
-        "title": "Utwórz z AI"
+        "description": "Powiedz, co zawsze akceptujesz i czego nigdy nie podpisujesz, a stella na bieżąco ułoży z tego reguły.",
+        "title": "Napisz własny w czacie"
       },
       "check": "Użyj dokładnej reguły zamiast AI",
+      "checkContract": "Sprawdź umowę",
+      "checkFirstWords": "Sprawdź załączoną umowę według playbooka „{name}”.",
       "checkHint": "Do mierzalnych warunków, na przykład: termin płatności ≤ 30 dni.",
       "checkKind": {
         "constraint": "Sprawdź odpowiedź według warunku",
@@ -1485,7 +1488,6 @@
       "gradedNeedsContent": "Dodaj co najmniej jedną regułę, wpis alternatywny lub idealne brzmienie.",
       "guidanceLabel": "Dodaj instrukcje przeglądu",
       "guidancePlaceholder": "Dodaj wyjątek lub instrukcję, których nie obejmują powyższe reguły.",
-      "homeDescription": "Ustal standardy przeglądu raz, a następnie stosuj je konsekwentnie do każdego dokumentu.",
       "idealFromClause": "Z biblioteki klauzul",
       "idealInline": "Tekst własny",
       "idealInlinePlaceholder": "Wklej idealne brzmienie…",
@@ -1522,7 +1524,8 @@
       "positionRemoved": "Stanowisko usunięte",
       "positions": "Stanowiska",
       "recent": "Ostatnio używane",
-      "recommended": "Polecane szablony",
+      "recommended": "Zacznij od gotowego playbooka",
+      "recommendedDescription": "Będzie Twój i możesz w nim zmienić każdą regułę.",
       "redLinePlaceholder": "Brzmienie, które nigdy nie jest akceptowalne",
       "referenceStandard": "Z referencji",
       "removeCheck": "Usuń kontrolę",
@@ -1568,9 +1571,9 @@
       "starters": {
         "addedToast": "Dodano playbook",
         "browseButton": "Przeglądaj gotowe playbooki",
+        "checksCount": "{count, plural, one {Sprawdza # punkt} few {Sprawdza # punkty} many {Sprawdza # punktów} other {Sprawdza # punktu}}",
         "positionCount": "{count, plural, one {# pozycja} few {# pozycje} many {# pozycji} other {# pozycji}}",
-        "title": "Gotowe playbooki",
-        "useStarter": "Użyj tego szablonu"
+        "title": "Gotowe playbooki"
       },
       "switchToAuto": "Generuj pytanie i format automatycznie",
       "switchToManual": "Dostosuj pytanie i format odpowiedzi",
@@ -1978,6 +1981,7 @@
     "leadingDecision": "Orzeczenie wiodące",
     "leadingDecisionsExplanation": "Pierwsza wzmianka w każdym orzeczeniu, uszeregowana według autorytetu cytowania: ważone cytowania przychodzące, z uwzględnieniem rangi sądu, wydźwięku cytowania i jego wieku.",
     "noVersionInForce": "W wybranym dniu nie obowiązywała żadna wersja tego aktu.",
+    "endNotStated": "data końcowa niepodana",
     "openEnded": "nadal",
     "outline": "Spis treści",
     "outlineJumpLabel": "Przejdź do przepisu",

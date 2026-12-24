@@ -1,0 +1,3 @@
+{
+  "add-constraint": "The replacing check is added NOT VALID in the statement that drops the former one, so no row is scanned, under a one-second lock timeout and a five-second statement timeout; the online phase validates it."
+}

@@ -32,6 +32,7 @@ import {
 import type {
   SearchProjectionRepairClaim,
   SearchProjectionRepairDeps,
+  SearchProjectionRepairResult,
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -132,8 +133,9 @@ const recordingRepairDeps = (
 ): SearchProjectionRepairDeps => {
   const record = async ({
     sourceId,
-  }: SearchProjectionRepairClaim): Promise<void> => {
+  }: SearchProjectionRepairClaim): Promise<SearchProjectionRepairResult> => {
     repaired.push(sourceId);
+    return "repaired";
   };
   return {
     db: asTestRaw<SearchProjectionRepairDeps["db"]>(db),

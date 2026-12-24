@@ -409,6 +409,27 @@ describe("active document schemas", () => {
   });
 });
 
+describe("the matters a send names", () => {
+  const FIRST = "019fc771-8b17-7001-b85e-559afc54cfe5";
+  const SECOND = "019fc771-8b17-7002-b85e-559afc54cfe5";
+
+  test("a matter named twice is one matter, in the order first named", () => {
+    expect(
+      v.parse(sendMessageBodySchema, {
+        threadId: "019fc771-8b17-74bf-b85e-559afc54cfe5",
+        runId: "run-matters-1",
+        sendMode: CHAT_SEND_MODE.rawOverride,
+        contextMatterIds: [SECOND, FIRST, SECOND],
+        message: {
+          id: "019fc771-8b17-7000-b85e-559afc54cfe5",
+          role: "user",
+          parts: [{ type: "text", content: "Shrň nájemní smlouvu" }],
+        },
+      }).contextMatterIds,
+    ).toEqual([toSafeId<"workspace">(SECOND), toSafeId<"workspace">(FIRST)]);
+  });
+});
+
 describe("chat turn intent", () => {
   const request = {
     threadId: "019fc771-8b17-74bf-b85e-559afc54cfe5",

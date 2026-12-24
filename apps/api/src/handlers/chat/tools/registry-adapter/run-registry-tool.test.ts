@@ -436,6 +436,7 @@ describe("runRegistryReadTool", () => {
 
     expect(Result.isError(result)).toBe(false);
     expect(result.unwrap()).toEqual({
+      citationsStatus: "not_indexed",
       contentState: {
         source: "direct_docx",
         sourceVersionId: "version-1",

@@ -18,14 +18,9 @@ type StarterId = Parameters<
   (typeof api.playbooks)["from-starter"]["post"]
 >[0]["starterId"];
 
-const PLAYBOOKS_PAGE_LIMIT = 50;
-
-/** The first page of the organization's playbooks. */
+/** The organization's playbooks, all of them. */
 const usePlaybooks = (organizationId: string) =>
-  useQuery({
-    ...playbooksOptions(organizationId),
-    refetchOnWindowFocus: false,
-  });
+  useQuery(playbooksOptions(organizationId));
 
 /** The organization's recently used playbooks. */
 const useRecentPlaybooks = (organizationId: string) => {
@@ -84,11 +79,6 @@ const usePlaybookActions = (organizationId: string) => {
         "knowledge-playbooks.invalidate",
       );
     },
-    loadPage: async (cursor: string, signal: AbortSignal) =>
-      api.playbooks.get({
-        query: { cursor, limit: PLAYBOOKS_PAGE_LIMIT },
-        fetch: { signal },
-      }),
     createFromStarter: async (starterId: StarterId) =>
       unwrapApiResponse(
         await submit.run({
