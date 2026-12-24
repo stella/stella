@@ -736,6 +736,7 @@ const CODE_ERROR_KEYS = {
   anonymization_term_conflict: "errors.apiCodes.anonymizationTermConflict",
   anonymization_term_limit_reached:
     "errors.apiCodes.anonymizationTermLimitReached",
+  document_mask_over_limit: "errors.apiCodes.documentMaskOverLimit",
   deepl_key_rejected: "errors.apiCodes.deeplKeyRejected",
   deepl_quota_exceeded: "errors.apiCodes.deeplQuotaExceeded",
   [ENCRYPTED_CONTENT_ERROR_CODE]: "errors.apiCodes.encryptedContent",

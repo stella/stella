@@ -361,11 +361,11 @@ export const useMessageEdit = ({
             setEditing((current) => formAfterAccepted(current, session));
             resolve({ type: "accepted" });
           },
-          onRefused: (error) => {
+          onRefused: (failure) => {
             void onRefused();
             resolve({
               type: "refused",
-              notice: editNoticeOf(error, draft.kept.length > 0),
+              notice: editNoticeOf(failure, draft.kept.length > 0),
             });
           },
         },
@@ -508,7 +508,13 @@ const EditNoticeText = ({ notice }: { notice: EditNotice }) => {
   const t = useTranslations("chat");
   const refusalText = useSharedChatRefusalText();
   if (typeof notice === "object") {
-    return <Text variant="error">{refusalText(notice)}</Text>;
+    return (
+      <Text variant="error">
+        {notice.type === "unconfirmed"
+          ? t("steerRefused.unconfirmed")
+          : refusalText(notice)}
+      </Text>
+    );
   }
   const text = {
     refused: t("edit.refused"),

@@ -3,36 +3,27 @@ import { useTranslations } from "use-intl";
 import type { TimeEntrySuggestion } from "@stll/api-contract/time-entry-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { CheckIcon, PencilIcon, XIcon } from "@stll/ui/icons";
+import { PencilIcon } from "@stll/ui/icons";
+import { ReviewDecisionActions } from "@stll/ui/review-decision-actions";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { typedCharacter } from "@stll/ui/typed-character";
 
 import { timeEntryActionLabel } from "@/components/billing/time-entry-copy.logic";
-import {
-  composeSuggestionNarrative,
-  suggestionEvidenceLabels,
-} from "@/components/billing/time-suggestion-copy.logic";
+import { composeSuggestionNarrative } from "@/components/billing/time-suggestion-copy.logic";
 import { useFormatter } from "@/i18n/formatting-context";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
 
-const EVIDENCE_SEPARATOR = " · ";
+const DETAIL_SEPARATOR = " · ";
 
-/**
- * Minutes are enough to tell most ranges' ends apart. A span inside one
- * displayed minute would read "8:19 – 8:19", so it gains seconds; a span
- * inside one second shows a single time.
- */
+/** Work inside one minute shows a single time: "8:19 – 8:19" says nothing
+ *  and seconds say more than anyone bills. */
 const suggestionTimeRange = (
-  formatTime: (date: Date, timeStyle: "short" | "medium") => string,
+  formatTime: (date: Date) => string,
   start: Date,
   end: Date,
 ) => {
-  const shortStart = formatTime(start, "short");
-  const shortEnd = formatTime(end, "short");
-  const [startLabel, endLabel] =
-    shortStart === shortEnd
-      ? [formatTime(start, "medium"), formatTime(end, "medium")]
-      : [shortStart, shortEnd];
+  const startLabel = formatTime(start);
+  const endLabel = formatTime(end);
   return startLabel === endLabel ? startLabel : `${startLabel} – ${endLabel}`;
 };
 
@@ -53,9 +44,10 @@ type TimeSuggestionRowProps = TimeSuggestionRowActions & {
 };
 
 /**
- * One suggested entry. The row body is the accept action; Edit and Dismiss
- * keep their own buttons but also answer as shortcuts (E, Delete) while the
- * body has focus, so a keyboard pass over a day needs no pointer.
+ * One suggested entry: what was done, how long it took, and the decision.
+ * Accept names itself, so time is never logged by a press on the row; Edit
+ * and Dismiss answer as shortcuts (E, Delete) while the actions have focus,
+ * so a keyboard pass over a day needs no pointer.
  */
 export const TimeSuggestionRow = ({
   suggestion,
@@ -69,34 +61,52 @@ export const TimeSuggestionRow = ({
   const t = useTranslations("billing.suggestions");
   const tCommon = useTranslations("common");
   const format = useFormatter();
-  const copyLabels = {
-    chatEvidence: (count: number, title: string) =>
-      t("chatEvidence", { count, title }),
+  const narrative = composeSuggestionNarrative(suggestion.evidence, {
     unnamedRecord: t("unnamedRecord"),
-  };
-  const narrative = composeSuggestionNarrative(suggestion.evidence, copyLabels);
-  const evidence = suggestionEvidenceLabels(
-    suggestion.evidence,
-    copyLabels,
-  ).join(EVIDENCE_SEPARATOR);
+  });
   const timeRange = suggestionTimeRange(
-    (date, timeStyle) => format.dateTime(date, { timeStyle }),
+    (date) => format.dateTime(date, { timeStyle: "short" }),
     new Date(suggestion.startedAt),
     new Date(suggestion.endedAt),
   );
 
   return (
-    <li className="flex min-h-14 items-center gap-3 rounded-lg border px-3 py-2">
-      <Button
-        aria-keyshortcuts="Enter E Delete Backspace"
-        aria-label={timeEntryActionLabel(tCommon("accept"), narrative)}
-        className="flex min-w-0 flex-1"
-        disabled={busy || acceptRefusal !== null}
-        disabledReason={acceptRefusal ?? tCommon("saving")}
-        onClick={() => onAccept(suggestion, narrative)}
+    <li className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 sm:flex-nowrap">
+      <span className="min-w-0 flex-1 max-sm:basis-full">
+        {matterName !== undefined && (
+          <TruncatedText
+            className="text-muted-foreground text-xs"
+            render={<BidiText as="span" />}
+          >
+            {matterName}
+          </TruncatedText>
+        )}
+        <TruncatedText
+          className="text-sm font-medium"
+          render={<BidiText as="span" />}
+        >
+          {narrative}
+        </TruncatedText>
+        <span className="text-muted-foreground block text-xs tabular-nums">
+          <bdi>{timeRange}</bdi>
+          {DETAIL_SEPARATOR}
+          {suggestion.alreadyCovered
+            ? t("alreadyCovered")
+            : t("engagedTime", {
+                duration: formatMinutes(suggestion.engagedMinutes),
+              })}
+        </span>
+      </span>
+      <span className="shrink-0 text-sm font-medium tabular-nums max-sm:me-auto">
+        {formatMinutes(suggestion.durationMinutes)}
+      </span>
+      <div
+        aria-keyshortcuts="E Delete Backspace"
+        aria-label={narrative}
+        className="flex shrink-0 items-center gap-1.5"
         onKeyDown={(event) => {
           // A held key never dismisses more than one suggestion.
-          if (event.repeat) {
+          if (busy || event.repeat) {
             return;
           }
           const character = typedCharacter(event.nativeEvent);
@@ -114,70 +124,34 @@ export const TimeSuggestionRow = ({
             onDismiss(suggestion);
           }
         }}
-        // The shortcuts this row answers, shown on hover and on focus.
-        tooltip={t("keyboardHint")}
-        variant="plain"
+        role="toolbar"
+        tabIndex={-1}
       >
-        <span className="flex min-w-0 flex-1 items-center gap-3">
-          <CheckIcon className="text-muted-foreground size-4 shrink-0" />
-          <span className="min-w-0 flex-1">
-            {matterName !== undefined && (
-              <TruncatedText
-                className="text-muted-foreground text-xs"
-                render={<BidiText as="span" />}
-              >
-                {matterName}
-              </TruncatedText>
-            )}
-            <TruncatedText
-              className="text-sm font-medium"
-              render={<BidiText as="span" />}
-            >
-              {narrative}
-            </TruncatedText>
-            <TruncatedText
-              className="text-muted-foreground text-xs"
-              render={<BidiText as="span" />}
-            >
-              {timeRange}
-              {EVIDENCE_SEPARATOR}
-              {evidence}
-            </TruncatedText>
-            <span className="text-muted-foreground block text-xs tabular-nums">
-              {suggestion.alreadyCovered
-                ? t("alreadyCovered")
-                : t("engagedTime", {
-                    duration: formatMinutes(suggestion.engagedMinutes),
-                  })}
-            </span>
-          </span>
-        </span>
-      </Button>
-      <span className="shrink-0 text-sm font-medium tabular-nums">
-        {formatMinutes(suggestion.durationMinutes)}
-      </span>
-      <Button
-        aria-label={timeEntryActionLabel(tCommon("edit"), narrative)}
-        className="size-11"
-        disabled={busy || acceptRefusal !== null}
-        disabledReason={acceptRefusal ?? tCommon("saving")}
-        onClick={() => onEdit(suggestion, narrative)}
-        size="icon"
-        variant="ghost"
-      >
-        <PencilIcon className="size-4" />
-      </Button>
-      <Button
-        aria-label={timeEntryActionLabel(tCommon("dismiss"), narrative)}
-        className="size-11"
-        disabled={busy}
-        disabledReason={tCommon("saving")}
-        onClick={() => onDismiss(suggestion)}
-        size="icon"
-        variant="destructive-ghost"
-      >
-        <XIcon className="size-4" />
-      </Button>
+        <Button
+          aria-label={timeEntryActionLabel(tCommon("edit"), narrative)}
+          disabled={busy || acceptRefusal !== null}
+          disabledReason={acceptRefusal ?? tCommon("saving")}
+          onClick={() => onEdit(suggestion, narrative)}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <PencilIcon />
+        </Button>
+        <ReviewDecisionActions
+          acceptDisabledReason={acceptRefusal ?? undefined}
+          acceptLabel={tCommon("accept")}
+          acceptName={timeEntryActionLabel(tCommon("accept"), narrative)}
+          // The shortcuts the row answers, shown on hover and on focus.
+          acceptTooltip={t("keyboardHint")}
+          applyingReason={tCommon("saving")}
+          emphasis="quiet"
+          onAccept={() => onAccept(suggestion, narrative)}
+          onReject={() => onDismiss(suggestion)}
+          rejectLabel={tCommon("dismiss")}
+          rejectName={timeEntryActionLabel(tCommon("dismiss"), narrative)}
+          state={busy ? "applying" : "pending"}
+        />
+      </div>
     </li>
   );
 };

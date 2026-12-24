@@ -24,6 +24,7 @@ import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import { sendRefusal } from "@/state/chat-attachments";
 import type { ServerSendRefusal } from "@/state/chat-attachments";
+import type { RequestFailure } from "@/state/chat-commands";
 import { shownFileOf } from "@/state/chat-messages";
 import type { ChatEntry, ShownFile } from "@/state/chat-messages";
 
@@ -203,13 +204,14 @@ export type EditNotice = EditRefusal | ServerSendRefusal;
  * would not take.
  */
 export const editNoticeOf = (
-  error: ApiError,
+  failure: RequestFailure,
   withFiles: boolean,
 ): EditNotice => {
+  const { error } = failure;
   const code = error._tag === "ApiRequestError" ? error.code : undefined;
   return code !== undefined && isEditErrorCode(code)
     ? EDIT_REFUSALS[code]
-    : sendRefusal(error, withFiles);
+    : sendRefusal(failure, withFiles);
 };
 
 const COMPUTER_REASON_KEYS = {

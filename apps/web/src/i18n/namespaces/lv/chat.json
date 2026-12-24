@@ -428,6 +428,12 @@
     "extractingContent": "Satura izgūšana…",
     "fileThreadRebound": "Šī faila tērzēšana jau ir sākta citā sesijā. Jūsu ziņojums tika saglabāts; nosūtiet to vēlreiz.",
     "fileTooLarge": "Fails pārsniedz {maxSize} ierobežojumu",
+    "filesRefused": {
+      "title": "{count, plural, zero {# failu netika pievienoti} one {# fails netika pievienots} other {# faili netika pievienoti}}",
+      "tooLarge": "Fails nedrīkst būt lielāks par {maxSize}.",
+      "tooMany": "Vienam ziņojumam var pievienot līdz {count} failiem.",
+      "unreadable": "stella nevar nolasīt šāda veida failus."
+    },
     "focusSuggestion": "Fokusēt ieteikumu: {topic}",
     "folioCitationFallback": "lpp. {n}",
     "forkFromHere": "Sākt jaunu tērzēšanu no šejienes",
@@ -461,7 +467,8 @@
     "history": {
       "matterUnavailable": "Šī lieta nav pieejama",
       "older": "Vecākas",
-      "previous7Days": "Iepriekšējās 7 dienas"
+      "previous7Days": "Iepriekšējās 7 dienas",
+      "search": "Meklēt tērzēšanās"
     },
     "historyContext": {
       "overflow": "+{count, number}",

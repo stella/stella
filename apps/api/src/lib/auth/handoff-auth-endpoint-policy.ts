@@ -5,7 +5,8 @@ import type { getAuth } from "@/api/lib/auth";
 type RegisteredAuthApi = ReturnType<
   typeof getEndpoints<ReturnType<typeof getAuth>["options"]>
 >["api"];
-type MountedAuthEndpointPath = Exclude<
+/** Every path the auth server registers an endpoint under. */
+export type MountedAuthEndpointPath = Exclude<
   RegisteredAuthApi[keyof RegisteredAuthApi]["path"],
   undefined
 >;
