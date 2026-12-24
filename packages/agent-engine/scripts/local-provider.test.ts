@@ -1,14 +1,16 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import * as v from "valibot";
 
 import { fetchWithTimeout } from "@stll/fetch";
-import { rejectionOf } from "@stll/test-kit";
+import { deferred, rejectionOf, settledWithin } from "@stll/test-kit";
 
 import {
   answerEvents,
   callEvents,
   type ProviderReply,
+  streamed,
   type StreamEvent,
   streamEvents,
   withLocalProvider,
@@ -169,6 +171,71 @@ describe("the local provider's replies", () => {
 });
 
 const ANSWER = { type: "answer", text: "Two leases." } as const;
+
+describe("a held reply of the local provider", () => {
+  const held = () => {
+    const until = deferred();
+    const closing = deferred();
+    const events = answerEvents(ANSWER.text, {
+      response: "resp",
+      item: "item",
+      call: "",
+    });
+    const { response, written } = streamed(events, {
+      until: until.promise,
+      closing,
+    });
+    return { until, closing, events, response, written };
+  };
+
+  test("goes on once it is released", async () => {
+    const { until, events, response, written } = held();
+    until.resolve();
+    await written;
+    expect(streamEvents(await response.text())).toEqual([...events]);
+  });
+
+  test("writes nothing more once its reader left", async () => {
+    const { until, response, written } = held();
+    await response.body?.cancel();
+    until.resolve();
+    // A write to the stream left behind would reject it.
+    expect(await Promise.allSettled([written])).toEqual([
+      { status: "fulfilled", value: undefined },
+    ]);
+  });
+
+  test("ends where it stands when the provider closes", async () => {
+    const { closing, response, written } = held();
+    closing.resolve();
+    await written;
+    const kinds = streamEvents(await response.text()).map(({ type }) => type);
+    expect(kinds.at(-1)).toBe("response.output_text.delta");
+  });
+
+  test.each(["reading", "gone"])(
+    "does not keep the provider open while its reader is %s",
+    async (state) => {
+      const reader = await settledWithin(
+        withLocalProvider(
+          [{ ...ANSWER, heldUntil: deferred().promise }],
+          async ({ baseUrl }) => {
+            const { body } = await ask(`${baseUrl}/responses`);
+            const opened = body?.getReader() ?? panic("The reply has no body");
+            await opened.read();
+            if (state === "gone") {
+              await opened.cancel();
+            }
+            return opened;
+          },
+        ),
+        { description: "the provider to close", timeoutMs: 3000 },
+      );
+      // Kept until here: a reader nobody holds leaves the reply by itself.
+      await Promise.allSettled([reader.cancel()]);
+    },
+  );
+});
 
 describe("the local provider refuses, naming the request", () => {
   test.each([

@@ -1,9 +1,12 @@
-import { writeFileSync } from "node:fs";
+import { panic } from "better-result";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 /**
- * What the tests against a real Codex share: which one they run, and a
- * configuration under which it reaches nothing but 127.0.0.1.
+ * What the tests against a real Codex share: which one they run, homes that
+ * are never the developer's, and a configuration under which it reaches
+ * nothing but 127.0.0.1.
  */
 
 export const codexOnPath = Bun.which("codex");
@@ -50,3 +53,25 @@ export const LOOPBACK_ONLY = {
   HTTP_PROXY: "http://127.0.0.1:9",
   NO_PROXY: "127.0.0.1,localhost",
 } as const;
+
+type CodexHomes = { home: string; codexHome: string };
+
+/** The whole environment of a real Codex: nothing of the developer's homes. */
+export const codexEnvironment = ({ home, codexHome }: CodexHomes) => ({
+  PATH: process.env["PATH"] ?? "",
+  HOME: home,
+  CODEX_HOME: codexHome,
+  ...LOOPBACK_ONLY,
+});
+
+/** Runs one command of the Codex on PATH to its end, in a new empty home. */
+export const runCodex = (...args: readonly string[]) => {
+  const executable = codexOnPath ?? panic("Codex is not on PATH");
+  // Codex may read and write its home whatever it is asked.
+  const home = mkdtempSync(path.join(tmpdir(), "stella-codex-command-"));
+  const ran = Bun.spawnSync([executable, ...args], {
+    env: codexEnvironment({ home, codexHome: home }),
+  });
+  rmSync(home, { recursive: true, force: true });
+  return ran;
+};

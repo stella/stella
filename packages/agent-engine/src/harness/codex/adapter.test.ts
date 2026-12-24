@@ -66,11 +66,12 @@ import {
   FAKE_STELLA_STEPS,
 } from "../../../scripts/fake-stella-turn";
 import {
+  codexEnvironment,
   codexOnPath as codex,
   codexRequired,
   installedForTests,
   LOCAL_MODEL,
-  LOOPBACK_ONLY,
+  runCodex,
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
@@ -3018,7 +3019,7 @@ describe.skipIf(!codexRequired)("the codex CLI CI installed", () => {
     );
     expect(installedForTests).toContain(`codex@${pins.codex}`);
     expect(codex).not.toBeNull();
-    const version = Bun.spawnSync([codex ?? "", "--version"]);
+    const version = runCodex("--version");
     expect(version.stdout.toString().trim()).toBe(`codex-cli ${pins.codex}`);
   });
 });
@@ -3494,11 +3495,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       }),
       deadlines: { requestMs: 30_000, terminateMs: 5000 },
       cwd: root,
-      env: {
-        PATH: process.env["PATH"] ?? "",
-        HOME: process.env["HOME"] ?? "",
-        CODEX_HOME: codexHome,
-      },
+      env: codexEnvironment({ home: root, codexHome }),
       handlers: {
         notification: () => undefined,
         request: () => undefined,
@@ -3525,13 +3522,12 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
 
   test("the protocol still has every method, item kind and decision the adapter relies on", async () => {
     const out = path.join(root, "schema");
-    const generated = Bun.spawnSync([
-      codex ?? "",
+    const generated = runCodex(
       "app-server",
       "generate-json-schema",
       "--out",
       out,
-    ]);
+    );
     expect(generated.exitCode).toBe(0);
 
     const serverRequests = await methodsIn(out, "ServerRequest.json");
@@ -3551,14 +3547,13 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       expect(clientMethods.has(method)).toBe(true);
     }
     const experimentalOut = path.join(root, "experimental-schema");
-    const experimental = Bun.spawnSync([
-      codex ?? "",
+    const experimental = runCodex(
       "app-server",
       "generate-json-schema",
       "--experimental",
       "--out",
       experimentalOut,
-    ]);
+    );
     expect(experimental.exitCode).toBe(0);
     const experimentalMethods = new Set(
       await methodsIn(experimentalOut, "ClientRequest.json"),
@@ -3689,12 +3684,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         }),
         deadlines: { requestMs: 30_000, terminateMs: 5000 },
         cwd: workspaceDir,
-        env: {
-          PATH: process.env["PATH"] ?? "",
-          HOME: root,
-          CODEX_HOME: codexHome,
-          ...LOOPBACK_ONLY,
-        },
+        env: codexEnvironment({ home: root, codexHome }),
         handlers: {
           ...session.handlers,
           notification: (method, params) => {
@@ -3888,12 +3878,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       }),
       deadlines: { requestMs: 30_000, terminateMs: 5000 },
       cwd: workspaceDir,
-      env: {
-        PATH: process.env["PATH"] ?? "",
-        HOME: process.env["HOME"] ?? "",
-        CODEX_HOME: codexHome,
-        ...LOOPBACK_ONLY,
-      },
+      env: codexEnvironment({ home: root, codexHome }),
       handlers: {
         notification: (method) => {
           if (method === "turn/started") {

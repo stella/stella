@@ -31,6 +31,7 @@ import {
   codexRequired,
   LOCAL_MODEL,
   LOOPBACK_ONLY,
+  runCodex,
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
@@ -73,13 +74,7 @@ const findPinnedCodex = (): PinnedCodex => {
   if (codexOnPath === null) {
     return { status: "missing", reason: `Codex ${pinned} is not on PATH` };
   }
-  // Codex writes to its home whatever it is asked.
-  const home = mkdtempSync(path.join(tmpdir(), "stella-codex-version-"));
-  const asked = Bun.spawnSync([codexOnPath, "--version"], {
-    env: { HOME: home, CODEX_HOME: home },
-  });
-  rmSync(home, { recursive: true, force: true });
-  const reported = asked.stdout.toString().trim();
+  const reported = runCodex("--version").stdout.toString().trim();
   return reported === `codex-cli ${pinned}`
     ? { status: "installed", executable: codexOnPath }
     : {
@@ -318,17 +313,20 @@ const eventsOf = async (
   { onText, onApproval }: Attended = {},
 ) => {
   const events: HarnessEvent[] = [];
-  for await (const event of turn.events) {
-    events.push(event);
-    if (event.type === "text.delta") {
-      await onText?.(event.delta);
+  try {
+    for await (const event of turn.events) {
+      events.push(event);
+      if (event.type === "text.delta") {
+        await onText?.(event.delta);
+      }
+      if (event.type === "approval.requested") {
+        await (onApproval?.(event.request) ??
+          panic(`The turn asked for ${approvalMessage(event.request)}`));
+      }
     }
-    if (event.type === "approval.requested") {
-      await (onApproval?.(event.request) ??
-        panic(`The turn asked for ${approvalMessage(event.request)}`));
-    }
+  } finally {
+    await turn.dispose();
   }
-  await turn.dispose();
   return events;
 };
 
@@ -401,9 +399,14 @@ describe.skipIf(skipReason !== null)(
           const turn = await startTurn();
           const firstWord = deferred<string>();
           const collected = eventsOf(turn, { onText: firstWord.resolve });
+          const endedEarly = collected.then((events) =>
+            panic(
+              `The turn ended before its first word: ${JSON.stringify(events.at(-1))}`,
+            ),
+          );
           // The reply goes on only once its first word came through.
           expect(
-            await settledWithin(firstWord.promise, {
+            await settledWithin(Promise.race([firstWord.promise, endedEarly]), {
               description: "the first word of a reply still being written",
               timeoutMs: HANG_GUARD_MS,
             }),

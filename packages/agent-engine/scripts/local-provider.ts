@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
-import { withFakeServer } from "@stll/test-kit";
+import { type Deferred, deferred, withFakeServer } from "@stll/test-kit";
 
 /**
  * A model provider on 127.0.0.1 for a real agent CLI: it speaks the
@@ -220,26 +220,57 @@ export type ProviderReply =
   /** The plan's allowance is used up until `resetsAt`, in Unix seconds. */
   | { type: "usage_limit"; resetsAt: number };
 
-const streamed = (
+type Reply = {
+  response: Response;
+  /** Settles once nothing more is written, and rejects if a write failed. */
+  written: Promise<void>;
+};
+
+type Hold = {
+  /** The reply stops after its first word until this settles. */
+  until: Promise<void> | undefined;
+  /** The provider is closing: a held reply ends where it stands. */
+  closing: Deferred<void>;
+};
+
+export const streamed = (
   events: readonly StreamEvent[],
-  heldUntil: Promise<void> = Promise.resolve(),
-) => {
+  { until, closing }: Hold,
+): Reply => {
   const encoder = new TextEncoder();
-  const firstPiece = events.findIndex(isDelta);
-  return new Response(
-    new ReadableStream({
-      start: async (controller) => {
-        for (const [index, event] of events.entries()) {
+  const held =
+    until === undefined ? events.length : events.findIndex(isDelta) + 1;
+  const left = deferred();
+  let written = Promise.resolve();
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      const write = (some: readonly StreamEvent[]) => {
+        for (const event of some) {
           controller.enqueue(encoder.encode(frame(event)));
-          if (index === firstPiece) {
-            await heldUntil;
-          }
+        }
+      };
+      write(events.slice(0, held));
+      const finish = async () => {
+        await Promise.race([until, left.promise, closing.promise]);
+        // A stream its reader left takes neither another event nor an end.
+        if (left.settled()) {
+          return;
+        }
+        if (!closing.settled()) {
+          write(events.slice(held));
         }
         controller.close();
-      },
-    }),
-    { headers: recordedResponse("text").headers },
-  );
+      };
+      written = finish();
+    },
+    cancel: () => {
+      left.resolve();
+    },
+  });
+  return {
+    response: new Response(body, { headers: recordedResponse("text").headers }),
+    written,
+  };
 };
 
 const ErrorBodySchema = v.looseObject({ error: v.looseObject({}) });
@@ -267,7 +298,11 @@ const usageLimit = (resetsAt: number) => {
   );
 };
 
-const respond = (reply: ProviderReply, position: number): Response => {
+const respond = (
+  reply: ProviderReply,
+  position: number,
+  closing: Deferred<void>,
+): Reply => {
   const ids = {
     response: `resp_local_${String(position)}`,
     item: `item_local_${String(position)}`,
@@ -275,17 +310,27 @@ const respond = (reply: ProviderReply, position: number): Response => {
   };
   switch (reply.type) {
     case "answer":
-      return streamed(answerEvents(reply.text, ids), reply.heldUntil);
+      return streamed(answerEvents(reply.text, ids), {
+        until: reply.heldUntil,
+        closing,
+      });
     case "call":
       return streamed(
         callEvents({ tool: reply.tool, input: reply.input, ids }),
+        { until: undefined, closing },
       );
     case "cut_off": {
       const events = answerEvents(reply.text, ids);
-      return streamed(events.slice(0, events.findLastIndex(isDelta) + 1));
+      return streamed(events.slice(0, events.findLastIndex(isDelta) + 1), {
+        until: undefined,
+        closing,
+      });
     }
     case "usage_limit":
-      return usageLimit(reply.resetsAt);
+      return {
+        response: usageLimit(reply.resetsAt),
+        written: Promise.resolve(),
+      };
     default:
       reply satisfies never;
       return panic("Unknown provider reply");
@@ -345,6 +390,8 @@ export const withLocalProvider = async <T>(
 ): Promise<T> => {
   const requests: ProviderRequest[] = [];
   const unexpected: string[] = [];
+  const closing = deferred();
+  const replies: Promise<void>[] = [];
   const refuse = (what: string) => {
     unexpected.push(what);
     return Response.json({ error: { message: what } }, { status: 400 });
@@ -372,12 +419,18 @@ export const withLocalProvider = async <T>(
           `${name} number ${String(position)}, which offers no ${spelledTool(reply.tool)}, only ${offered.join(", ")}`,
         );
       }
-      return respond(reply, position);
+      const { response, written } = respond(reply, position, closing);
+      replies.push(written);
+      return response;
     },
-    async ({ baseUrl }) =>
-      await Result.tryPromise(
+    async ({ baseUrl }) => {
+      const ended = await Result.tryPromise(
         async () => await body({ baseUrl: `${baseUrl}/v1`, requests }),
-      ),
+      );
+      closing.resolve();
+      await Promise.all(replies);
+      return ended;
+    },
   );
   // First: whatever failed in `body` may only follow from it.
   if (unexpected.length > 0) {
