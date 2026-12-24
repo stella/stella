@@ -16,7 +16,7 @@ const {
   Outlet,
   RouterProvider,
 } = await import("@tanstack/react-router");
-const { useUnsavedWork } = await import("./use-unsaved-work");
+const { hasUnsavedWork, useUnsavedWork } = await import("./use-unsaved-work");
 
 afterEach(() => cleanup());
 afterAll(async () => await unregisterDomEnvironment());
@@ -139,4 +139,15 @@ test("a navigation that keeps the work open is not asked about", async () => {
 
   expect(history.location.href).toBe("/editor?line=2");
   expect(isAsked()).toBe(false);
+});
+
+test("an edit the editor has not reported yet holds back a silent reload while the editor is open", async () => {
+  let edited = false;
+  await renderReportingLate(() => edited);
+  expect(hasUnsavedWork()).toBe(false);
+  edited = true;
+  expect(hasUnsavedWork()).toBe(true);
+
+  cleanup();
+  expect(hasUnsavedWork()).toBe(false);
 });
