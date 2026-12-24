@@ -1355,14 +1355,13 @@ describe("session freshness", () => {
     expect(response.status).toBe(401);
   });
 
-  test("session cookie cache stays enabled with its pinned revocation window", () => {
+  test("session cookie cache stays enabled with its pinned lifetime", () => {
     // The cookie cache is what keeps `getSession` off the database for the
     // huge majority of API requests (see the `cookieCache` comment in
-    // auth.ts). Its `maxAge` is also the upper bound on how long a REVOKED
-    // session's already-issued cookie keeps working, so the window is a
-    // security decision, not a tuning knob: widen it deliberately, in both
-    // this test and the SESSION_COOKIE_CACHE_MAX_AGE_SECONDS constant,
-    // never by dependency-default drift (better-auth defaults to 300s).
+    // auth.ts). Its `maxAge` bounds how old the fields a snapshot carries
+    // may be, so widen it deliberately, in both this test and the
+    // SESSION_COOKIE_CACHE_MAX_AGE_SECONDS constant, never by
+    // dependency-default drift (better-auth defaults to 300s).
     expect(getAuth().options.session.cookieCache).toMatchObject({
       enabled: true,
       maxAge: SESSION_COOKIE_CACHE_MAX_AGE_SECONDS,

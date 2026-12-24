@@ -21,7 +21,8 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
   if (!email || !organizationId) {
     panic("Isolated review account fixture is not configured");
   }
-  const { getAuth } = await import("@/api/lib/auth");
+  const { getAuth, readActiveOrganizationTwoFactorAccess } =
+    await import("@/api/lib/auth");
   const { env } = await import("@/api/env");
   const { rootDb } = await import("@/api/db/root");
   const { user, verification, oauthResource } =
@@ -44,6 +45,14 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
   const { sendAuthRequest } = await import("@/api/tests/helpers/auth-request");
   const auth = getAuth();
   const context = await auth.$context;
+  /** The role an organization route admits these cookies with. */
+  const admittedRole = async (headers: Headers) =>
+    (
+      await readActiveOrganizationTwoFactorAccess({
+        headers,
+        responseHeaders: {},
+      })
+    ).unwrap().role;
   const config = {
     email: env.APP_REVIEW_ACCOUNT_EMAIL,
     organizationId: env.APP_REVIEW_ORGANIZATION_ID,
@@ -308,6 +317,7 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
         });
         expect(active?.user.id).toBe(created.id);
         expect(active?.session.activeOrganizationId).toBe(organizationId);
+        expect(await admittedRole(sessionHeaders)).toBe("owner");
         return sessionHeaders;
       }),
     );
@@ -357,6 +367,7 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
           query: { disableCookieCache: true },
         }),
       ).toBeNull();
+      expect(await admittedRole(sessionHeaders)).toBeUndefined();
     }
     expect((await post("/sign-in/email", { email, password })).status).toBe(
       401,

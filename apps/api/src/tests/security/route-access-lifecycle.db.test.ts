@@ -7,7 +7,7 @@ import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { apiRoutes } from "@/api/api-routes";
-import { member } from "@/api/db/auth-schema";
+import { member, session } from "@/api/db/auth-schema";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
 import linkConflictCheckMatter from "@/api/handlers/conflict-checks/link";
 import createDesktopTimeEntry from "@/api/handlers/desktop-time-entries/create";
@@ -19,7 +19,9 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
+import { databaseContent } from "@/api/tests/helpers/database-content";
 import { signInHuman } from "@/api/tests/helpers/human-session";
+import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -54,6 +56,9 @@ const memberRoutes = apiRoutes.filter(
 );
 const matterRoutes = apiRoutes.filter(
   ({ definition }) => definition.access === "workspace",
+);
+const sessionRoutes = apiRoutes.filter(
+  ({ definition }) => definition.access === "session",
 );
 const routeName = ({ method, path }: RouteEntry) => `${method} ${path}`;
 
@@ -230,3 +235,58 @@ test("mounted member and matter routes recheck the same signed session after eac
   await expectRefusal(memberRoutes, { cookie }, 401);
   await expectRefusal(matterRoutes, caller, 401);
 }, 120_000);
+
+type TwoDevices = { device: HumanBrowser; otherDevice: HumanBrowser };
+
+const sessionEndings = {
+  "signed out from another device": async ({ otherDevice }: TwoDevices) => {
+    await getAuth().api.revokeOtherSessions({ headers: otherDevice.headers() });
+  },
+  "past its deadline": async ({ device }: TwoDevices) => {
+    const current =
+      (await getAuth().api.getSession({ headers: device.headers() })) ??
+      panic("The device is signed in");
+    await db
+      .update(session)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(session.id, current.session.id));
+  },
+} satisfies Record<string, (devices: TwoDevices) => Promise<void>>;
+
+// timeout: every registered route reads its session and member once per phase.
+test.each(Object.entries(sessionEndings))(
+  "every mounted route reads the session it is called with: %s",
+  async (_ending, end) => {
+    expect(sessionRoutes.length).toBeGreaterThan(10);
+    const { owner: device, organizationId } = await createFirm();
+    const workspaceId = createSafeId<"workspace">();
+    await db.insert(workspaces).values({
+      id: workspaceId,
+      organizationId,
+      name: "Matter",
+      reference: "AM-1",
+      visibility: MATTER_VISIBILITY.allMembers,
+      status: "active",
+    });
+    const otherDevice = await signInHuman(device.email);
+    await otherDevice.setActiveOrganization(organizationId);
+    const accountRoutes = [...sessionRoutes, ...memberRoutes];
+    const admitted = async (cookie: string) => {
+      await expectAdmission(accountRoutes, { cookie });
+      await expectAdmission(matterRoutes, { cookie, workspaceId });
+    };
+
+    // The same signed cookies throughout, their session snapshot included.
+    const cookie = device.cookieHeader();
+    await admitted(cookie);
+    await end({ device, otherDevice });
+
+    const before = await databaseContent(db);
+    await expectRefusal(accountRoutes, { cookie }, 401);
+    await expectRefusal(matterRoutes, { cookie, workspaceId }, 401);
+    expect(await databaseContent(db)).toEqual(before);
+
+    await admitted(otherDevice.cookieHeader());
+  },
+  240_000,
+);
