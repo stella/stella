@@ -30,6 +30,7 @@ import {
   type SearchProjectionRepairDeps,
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import {
   createTestIds,
@@ -326,9 +327,9 @@ test("a failed lookup is repeated from the repair queue until it is stored", asy
       .from(searchProjectionRepairQueue)
       .where(eq(searchProjectionRepairQueue.sourceId, ids.entityA1));
 
-  await db.transaction(async (tx) => {
-    await enqueueEntitySearchRepairs(asTestRaw(tx), [ids.entityA1]);
-  });
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [ids.entityA1]),
+  );
   expect(await flush()).toEqual({ failed: 1, repaired: 0 });
   // The text is found meanwhile, and the document still waits for its lookup.
   expect(await readText()).toContain("ECLI:EU:C:2022:97");
