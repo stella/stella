@@ -940,7 +940,9 @@ const isNumberLabel = (label: string): boolean => /^\d/u.test(label);
  * it must not itself open on a list point: a point of a printed list ends
  * its paragraph on a ragged last line, and a one-line point that happens to
  * fill the measure (`a) podle písm. b),` / `c) …`) still stands as a point,
- * so the next label opens the next point.
+ * so the next label opens the next point. Nor may the line step back left
+ * of the line above: in a hanging list a point's wrapped lines sit right of
+ * the markers, so a label back at the marker margin opens the next point.
  */
 const continuesPointEnumeration = ({
   previous,
@@ -960,6 +962,7 @@ const continuesPointEnumeration = ({
     opening !== undefined &&
     isNumberLabel(cited) === isNumberLabel(opening) &&
     !markers.list.test(previous.text.trimStart()) &&
+    previous.x - line.x < INDENT_THRESHOLD_PT &&
     ranOutOfRoom({ previous, line, rightEdge, markers })
   );
 };

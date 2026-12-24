@@ -525,6 +525,19 @@ describe("positioned lines", () => {
         rightEdge: RIGHT_EDGE,
       }),
     ).toBe(true);
+    // In a hanging list a point's wrapped last line sits right of the
+    // markers; a label back at the marker margin opens the next point.
+    expect(
+      opensBlockParagraph({
+        previous: at(
+          "kdy zadavatel postupuje podle ustanovení uvedených v § 2 písm. b),",
+          90,
+        ),
+        line: at("c) pro elektronickou aukci,", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
     // A list goes on in its own kind of label: a number after a cited letter
     // opens a point.
     expect(
