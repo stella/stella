@@ -103,6 +103,7 @@ import {
   withSuspendedBrowseRuns,
 } from "@/api/handlers/chat/browse-web-agent";
 import {
+  answerableToolCalls,
   applyChatPartPersistenceBudget,
   attachTerminalTurnOutcome,
   classifyChatPartForPersistence,
@@ -236,6 +237,7 @@ import {
   prepareToolsForThirdParty,
   prepareUnknownForThirdParty,
   reserveThirdPartyBoundarySourcePlaceholders,
+  withContinuedMessageParts,
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
 import { retainToolResultsForModel } from "@/api/handlers/chat/tool-result-retention";
@@ -1366,7 +1368,12 @@ export const streamChat = async ({
     contextNotice,
     passageStamper,
     dismissesAwaited: resumeDismissesAwaited(preparedResume),
-    initialMessages: preparedMessageList,
+    initialMessages: withContinuedMessageParts({
+      boundary: thirdPartyBoundary,
+      continuedMessageId: owningAssistantMessageId,
+      messages,
+      prepared: preparedMessageList,
+    }),
     latestMessageId,
     onFinish,
     organizationId,
@@ -1575,7 +1582,8 @@ type ProduceChatTurnOptions = {
   threadId: SafeId<"chatThread">;
   thirdPartyBoundary: ChatThirdPartyBoundary;
   latestMessageId: string;
-  /** The history the run continues, as its source received it. */
+  /** The history the run continues, as its source received it, with every
+   *  part of the message it adds to. */
   initialMessages: ChatMessage[];
   restorationPairs: ChatAnonRestoration[];
   owningAssistantMessageId: SafeId<"chatMessage"> | undefined;
@@ -4600,15 +4608,14 @@ const reportCancelledStreamFailure = (
     handlerErrorContext(`chat.processServerChatStream.${kind}`, { kind }),
   );
 };
-/** The approved client calls a resumed message holds. Their input completed
- *  in the run that asked for approval; the resumed run hands them to the
- *  client without streaming that input again. */
+/** The approved client calls a resumed message holds, those of its suspended
+ *  sub-agents included. Their input completed in the run that asked for
+ *  approval; the resumed run hands them to the client without streaming that
+ *  input again. */
 const approvedCallIdsOf = (message: ChatMessage | undefined): Set<string> =>
   new Set(
-    arrayOrEmpty(message?.parts).flatMap((part) =>
-      part.type === "tool-call" && isApprovedClientCallAwaitingResult(part)
-        ? [part.id]
-        : [],
+    answerableToolCalls(arrayOrEmpty(message?.parts)).flatMap((part) =>
+      isApprovedClientCallAwaitingResult(part) ? [part.id] : [],
     ),
   );
 

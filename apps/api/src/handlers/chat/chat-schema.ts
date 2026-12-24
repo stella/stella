@@ -1641,7 +1641,7 @@ const canonicalizeToolCall = (
       typeof argumentsText === "string"
         ? argumentsText
         : canonicalCall.arguments,
-    input,
+    ...(input === undefined ? {} : { input }),
   };
   if (!isChatPart(candidate) || candidate.type !== "tool-call") {
     panic("Canonical chat tool call violates the tool-call contract");
@@ -1674,7 +1674,7 @@ const canonicalToolCallBase = (
       typeof argumentsText === "string"
         ? argumentsText
         : canonicalCall.arguments,
-    input,
+    ...(input === undefined ? {} : { input }),
   };
 };
 

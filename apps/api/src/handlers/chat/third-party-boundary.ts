@@ -1387,6 +1387,65 @@ const removeRawModeOnlyToolParts = (messages: ChatMessage[]): ChatMessage[] => {
   return kept;
 };
 
+/** `messages` with only the parts the boundary's provider may read back, each
+ *  still as stored. */
+const providerVisibleMessagesOf = (
+  boundary: ChatThirdPartyBoundary,
+  messages: ChatMessage[],
+): ChatMessage[] => {
+  const modelVisibleMessages = removeProviderInvisibleParts(messages);
+  return boundary.type === "raw"
+    ? modelVisibleMessages
+    : removeRawModeOnlyToolParts(modelVisibleMessages);
+};
+
+type WithContinuedMessagePartsOptions = {
+  boundary: ChatThirdPartyBoundary;
+  /** The message the turn continues, as `messages` holds it. */
+  continuedMessageId: string | undefined;
+  /** The turn's messages before preparation. */
+  messages: ChatMessage[];
+  /** `messages` as `prepareMessagesForThirdParty` left them. */
+  prepared: ChatMessage[];
+};
+
+/**
+ * The prepared messages, with every part the provider never reads back in the
+ * message the turn continues, at its stored place: a sub-agent's run, an
+ * app's page, a file the answer handed over. A continuation adds to that
+ * message, so what the turn shows and stores starts from all of it. Never
+ * for a provider: the parts put back are not prepared for one.
+ */
+export const withContinuedMessageParts = ({
+  boundary,
+  continuedMessageId,
+  messages,
+  prepared,
+}: WithContinuedMessagePartsOptions): ChatMessage[] => {
+  const continued = messages.find(({ id }) => id === continuedMessageId);
+  if (continued === undefined) {
+    return prepared;
+  }
+  const sent = new Set(
+    providerVisibleMessagesOf(boundary, [continued]).flatMap(
+      ({ parts }) => parts,
+    ),
+  );
+  return prepared.map((message) => {
+    if (message.id !== continued.id) {
+      return message;
+    }
+    const preparedParts = message.parts.values();
+    const parts = continued.parts.map((part) =>
+      sent.has(part)
+        ? (preparedParts.next().value ??
+          panic("Preparing a message for a provider lost one of its parts"))
+        : part,
+    );
+    return { ...message, parts };
+  });
+};
+
 export const prepareMessagesForThirdParty = async ({
   boundary,
   messages,
@@ -1394,14 +1453,11 @@ export const prepareMessagesForThirdParty = async ({
   boundary: ChatThirdPartyBoundary;
   messages: ChatMessage[];
 }): Promise<Result<ChatMessage[], BoundaryRefusal>> => {
-  const modelVisibleMessages = removeProviderInvisibleParts(messages);
+  const providerVisibleMessages = providerVisibleMessagesOf(boundary, messages);
 
   if (boundary.type === "raw") {
-    return Result.ok(modelVisibleMessages);
+    return Result.ok(providerVisibleMessages);
   }
-
-  const providerVisibleMessages =
-    removeRawModeOnlyToolParts(modelVisibleMessages);
 
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary,
