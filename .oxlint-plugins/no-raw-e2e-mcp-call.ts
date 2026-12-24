@@ -7,11 +7,25 @@
  * Syntax only: a string or template that ends in the path segment `/mcp`. An
  * endpoint put together from shorter pieces is not seen.
  */
-import type { Plugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
-import { isStringLiteral, templateElementRaw } from "./utils.ts";
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import {
+  type AstNode,
+  filenameForContext,
+  isStringLiteral,
+  templateElementRaw,
+} from "./utils.ts";
 
 const ENDPOINT = /\/mcp\/?$/u;
+
+/** The rules judge changed lines until their rollout ends. */
+const enforced = (context: Context, node: AstNode) =>
+  guardEnforcesLine({
+    guard: "no-raw-e2e-mcp-call",
+    file: filenameForContext(context),
+    line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+  });
 
 export default {
   meta: { name: "no-raw-e2e-mcp-call" },
@@ -27,12 +41,19 @@ export default {
       createOnce(context) {
         return {
           Literal(node) {
-            if (isStringLiteral(node) && ENDPOINT.test(node.value)) {
+            if (
+              isStringLiteral(node) &&
+              ENDPOINT.test(node.value) &&
+              enforced(context, node)
+            ) {
               context.report({ node, messageId: "useOwner" });
             }
           },
           TemplateLiteral(node) {
-            if (ENDPOINT.test(templateElementRaw(node.quasis.at(-1)) ?? "")) {
+            if (
+              ENDPOINT.test(templateElementRaw(node.quasis.at(-1)) ?? "") &&
+              enforced(context, node)
+            ) {
               context.report({ node, messageId: "useOwner" });
             }
           },

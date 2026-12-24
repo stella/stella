@@ -12,11 +12,13 @@
  * element is late or gone. Choosing the next click that way stays allowed; the
  * assertion belongs after the branch.
  */
-import type { Plugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   type AstNode,
   everyNode,
+  filenameForContext,
   getPropertyName,
   isAstNode,
   isIdentifier,
@@ -40,7 +42,7 @@ const PRESENCE: ReadonlySet<string> = new Set([
 const API_HELPER = /^api[A-Z]/u;
 
 const calledMember = (call: AstNode) => {
-  const callee = unwrapExpression(call["callee"]);
+  const callee = unwrapExpression(call.callee);
   return callee?.type === "MemberExpression" ? callee : null;
 };
 
@@ -55,7 +57,7 @@ const awaitedCall = (statement: AstNode): AstNode | null => {
       : null;
   const call =
     expression?.type === "AwaitExpression"
-      ? unwrapExpression(expression["argument"])
+      ? unwrapExpression(expression.argument)
       : null;
   return call?.type === "CallExpression" ? call : null;
 };
@@ -67,13 +69,13 @@ const isCommitNavigation = (statement: AstNode) => {
     return false;
   }
   return (
-    NAVIGATIONS.has(getPropertyName(member["property"]) ?? "") &&
+    NAVIGATIONS.has(getPropertyName(member.property) ?? "") &&
     callArguments(call).some((argument) =>
       everyNode(argument).some(
         (node) =>
           node.type === "Property" &&
           getPropertyName(node["key"]) === "waitUntil" &&
-          staticStringValue(node["value"]) === "commit",
+          staticStringValue(node.value) === "commit",
       ),
     )
   );
@@ -82,18 +84,18 @@ const isCommitNavigation = (statement: AstNode) => {
 /** `expect(…).toBeHidden()`, `.toHaveCount(0)` or a negated presence check. */
 const isAbsenceCheck = (call: AstNode) => {
   const matcher = calledMember(call);
-  const name = matcher && getPropertyName(matcher["property"]);
+  const name = matcher && getPropertyName(matcher.property);
   if (!matcher || !name) {
     return false;
   }
   const receiver = unwrapExpression(matcher["object"]);
   const negated =
     receiver?.type === "MemberExpression" &&
-    getPropertyName(receiver["property"]) === "not";
+    getPropertyName(receiver.property) === "not";
   const subject = negated ? unwrapExpression(receiver["object"]) : receiver;
   if (
     subject?.type !== "CallExpression" ||
-    !isIdentifier(subject["callee"], "expect")
+    !isIdentifier(subject.callee, "expect")
   ) {
     return false;
   }
@@ -105,7 +107,7 @@ const isAbsenceCheck = (call: AstNode) => {
   }
   const count = unwrapExpression(callArguments(call).at(0));
   return (
-    name === "toHaveCount" && count?.type === "Literal" && count["value"] === 0
+    name === "toHaveCount" && count?.type === "Literal" && count.value === 0
   );
 };
 
@@ -115,13 +117,13 @@ const drawsNothing = (statement: AstNode) => {
     (node) => node.type === "AwaitExpression",
   );
   return awaited.every((node) => {
-    const call = unwrapExpression(node["argument"]);
+    const call = unwrapExpression(node.argument);
     const callee =
-      call?.type === "CallExpression" ? unwrapExpression(call["callee"]) : null;
+      call?.type === "CallExpression" ? unwrapExpression(call.callee) : null;
     return (
       callee?.type === "Identifier" &&
-      typeof callee["name"] === "string" &&
-      API_HELPER.test(callee["name"])
+      typeof callee.name === "string" &&
+      API_HELPER.test(callee.name)
     );
   });
 };
@@ -131,14 +133,22 @@ const isVisibilityQuestion = (node: AstNode) => {
     return false;
   }
   const member = calledMember(node);
-  return member !== null && getPropertyName(member["property"]) === "isVisible";
+  return member !== null && getPropertyName(member.property) === "isVisible";
 };
 
 const holdsAssertion = (branch: unknown) =>
   everyNode(branch).some(
     (node) =>
-      node.type === "CallExpression" && isIdentifier(node["callee"], "expect"),
+      node.type === "CallExpression" && isIdentifier(node.callee, "expect"),
   );
+
+/** The rules judge changed lines until their rollout ends. */
+const enforced = (context: Context, node: AstNode) =>
+  guardEnforcesLine({
+    guard: "e2e-proven-presence",
+    file: filenameForContext(context),
+    line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+  });
 
 export default {
   meta: { name: "e2e-proven-presence" },
@@ -154,7 +164,8 @@ export default {
       createOnce(context) {
         return {
           BlockStatement(node) {
-            const statements = node.body.filter(isAstNode);
+            const body: readonly unknown[] = node.body;
+            const statements = body.filter(isAstNode);
             for (const [index, statement] of statements.entries()) {
               if (!isCommitNavigation(statement)) {
                 continue;
@@ -162,7 +173,9 @@ export default {
               for (const next of statements.slice(index + 1)) {
                 const call = awaitedCall(next);
                 if (call && isAbsenceCheck(call)) {
-                  context.report({ node: next, messageId: "seeFirst" });
+                  if (enforced(context, next)) {
+                    context.report({ node: next, messageId: "seeFirst" });
+                  }
                 } else if (!drawsNothing(next)) {
                   break;
                 }
@@ -186,7 +199,8 @@ export default {
             if (
               everyNode(node.test).some(isVisibilityQuestion) &&
               (holdsAssertion(node.consequent) ||
-                holdsAssertion(node.alternate))
+                holdsAssertion(node.alternate)) &&
+              enforced(context, node)
             ) {
               context.report({ node: node.test, messageId: "alwaysAssert" });
             }

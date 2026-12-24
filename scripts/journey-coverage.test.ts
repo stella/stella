@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
+import { BULLMQ_QUEUE_HOSTS } from "../apps/api/src/bullmq-queue-hosts";
 import {
   coverageFailures,
   type CoverageState,
   coveredSurfaces,
   openSurfaces,
+  queueNames,
+  QUEUES,
   remainingGaps,
   resourceOfPattern,
   writeRoutes,
@@ -133,6 +137,22 @@ describe("a change to what stella can do", () => {
     ).toEqual([expect.stringContaining("only shrinks")]);
   });
 
+  test("a gap keeps its area, whose exception carries its date", () => {
+    const surfaces = ["screen:/open"];
+    const exceptions = [
+      exception(["area:money"]),
+      exception(["area:chat"], { id: "chat" }),
+    ];
+    expect(
+      check(state(surfaces, { gaps: { "screen:/open": "chat" }, exceptions }), {
+        base: state(surfaces, {
+          gaps: { "screen:/open": "money" },
+          exceptions,
+        }),
+      }),
+    ).toEqual([expect.stringContaining("only shrinks")]);
+  });
+
   test("a new or renewed exception lasts at most thirty days", () => {
     const old = exception(["screen:/new"], {
       expiresAt: "2027-06-01T00:00:00.000Z",
@@ -178,9 +198,38 @@ test("a name nobody knows is refused in a journey and in an exception", () => {
       covered: ["screen:/a", "screen:/typo"],
     }),
   ).toEqual([
-    "Unknown name screen:/typo in a journey or an exception",
-    "Unknown name queue:none in a journey or an exception",
+    expect.stringMatching(/^screen:\/typo does not exist: /u),
+    expect.stringMatching(/^queue:none does not exist: /u),
   ]);
+});
+
+test("the exception of an area may stay once its last gap is closed", () => {
+  const surfaces = ["screen:/first", "screen:/last"];
+  const base = state(surfaces, {
+    gaps: { "screen:/last": "money" },
+    exceptions: [exception(["area:money"])],
+  });
+  const closed = state(surfaces, { exceptions: base.exceptions });
+  expect(check(closed, { covered: surfaces, base })).toEqual([]);
+  expect(check(closed, { covered: surfaces, base: closed })).toEqual([]);
+  expect(
+    openSurfaces(exception(["area:money"]), {
+      gaps: closed.gaps,
+      covered: new Set(surfaces),
+    }),
+  ).toEqual([]);
+  expect(
+    check(state(surfaces, { exceptions: [exception(["area:mony"])] }), {
+      covered: surfaces,
+      base: state(surfaces),
+    }),
+  ).toEqual([expect.stringMatching(/^area:mony does not exist: /u)]);
+});
+
+test("a queue is read from an earlier revision as the module lists it", () => {
+  expect(queueNames(readFileSync(QUEUES, "utf-8"))).toEqual(
+    Object.keys(BULLMQ_QUEUE_HOSTS),
+  );
 });
 
 test("an exception is needed until journeys cover all of it", () => {

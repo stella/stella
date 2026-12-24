@@ -38,7 +38,7 @@ import {
 
 const CATALOG = "docs/capability-coverage.md";
 const ROUTES = "apps/web/src/routes/";
-const QUEUES = "apps/api/src/bullmq-queue-hosts.ts";
+export const QUEUES = "apps/api/src/bullmq-queue-hosts.ts";
 const GAPS = BASELINE_PATHS.journeyGaps;
 export const MAX_EXCEPTION_DAYS = 30;
 
@@ -144,6 +144,8 @@ type CoverageFailuresOptions = {
   now: Date;
 };
 
+const isArea = (claim: string) => claim.startsWith("area:");
+
 const exceptedBy = (exceptions: readonly JourneyException[]) =>
   new Set(exceptions.flatMap(({ covers }) => covers));
 
@@ -176,7 +178,7 @@ export const coverageFailures = ({
     } else if (wasCovered(surface)) {
       failures.push(`Restore the journey that covers ${surface}`);
     } else if (Object.hasOwn(gaps, surface)) {
-      if (base !== undefined && !Object.hasOwn(base.gaps, surface)) {
+      if (base !== undefined && base.gaps[surface] !== gaps[surface]) {
         failures.push(
           `${GAPS} only shrinks: add a journey that covers ${surface}, or an exception with a date in ${EXCEPTIONS}`,
         );
@@ -194,9 +196,17 @@ export const coverageFailures = ({
       );
     }
   }
+  // The exception of an area outlives its last gap until healing removes it.
+  const known = new Set([
+    ...surfaces,
+    ...areas,
+    ...[...exceptedBy(base?.exceptions ?? [])].filter(isArea),
+  ]);
   for (const claim of [...covered, ...excepted]) {
-    if (!surfaces.has(claim) && !areas.has(claim)) {
-      failures.push(`Unknown name ${claim} in a journey or an exception`);
+    if (!known.has(claim)) {
+      failures.push(
+        `${claim} does not exist: correct or remove it in the journey or the exception that names it`,
+      );
     }
   }
   for (const area of areas) {
@@ -205,11 +215,11 @@ export const coverageFailures = ({
     }
   }
   if (base !== undefined) {
-    const known = new Map(base.exceptions.map((item) => [item.id, item]));
+    const earlier = new Map(base.exceptions.map((item) => [item.id, item]));
     const latest = now.getTime() + MAX_EXCEPTION_DAYS * DAY_MS;
     for (const { id, expiresAt } of exceptions) {
       if (
-        known.get(id)?.expiresAt !== expiresAt &&
+        earlier.get(id)?.expiresAt !== expiresAt &&
         Date.parse(expiresAt) > latest
       ) {
         failures.push(
@@ -268,9 +278,10 @@ const currentState = () => {
   };
 };
 
-/** Queue names as the source of an earlier revision lists them. */
-const queueNames = (source: string) =>
-  [...source.matchAll(/^ {2}"?([a-z0-9-]+)"?:\s+"/gmu)].map(
+/** Queue names as the source of an earlier revision lists them. A test holds
+ *  the present source to the names its module exports. */
+export const queueNames = (source: string) =>
+  [...source.matchAll(/^ {2}"?([a-z0-9-]+)"?:/gmu)].map(
     ([, name]) => name ?? panic("Unnamed queue"),
   );
 
@@ -333,17 +344,17 @@ export const openSurfaces = (
   { covers }: Pick<JourneyException, "covers">,
   { gaps, covered }: { gaps: Gaps; covered: ReadonlySet<string> },
 ) => [
-  ...covers.filter(
-    (surface) => !surface.startsWith("area:") && !covered.has(surface),
-  ),
-  ...Object.keys(gaps).filter(
-    (surface) =>
-      covers.includes(`area:${gaps[surface]}`) && !covered.has(surface),
-  ),
+  ...covers.filter((surface) => !isArea(surface) && !covered.has(surface)),
+  ...Object.entries(gaps)
+    .filter(
+      ([surface, area]) =>
+        covers.includes(`area:${area}`) && !covered.has(surface),
+    )
+    .map(([surface]) => surface),
 ];
 
 if (import.meta.main) {
-  const [mode, id] = process.argv.slice(2);
+  const [mode = "", id] = process.argv.slice(2);
   const state = currentState();
   switch (mode) {
     case "--write":

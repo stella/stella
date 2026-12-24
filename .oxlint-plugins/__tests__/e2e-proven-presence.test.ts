@@ -48,21 +48,26 @@ test.each([
   expect(await absences(body)).toEqual([]);
 });
 
-test("rejects an assertion that only runs when an element is already visible", async () => {
-  expect(
-    await lintSingleRule(
-      "no-assertion-behind-visibility",
-      [
-        DECLARATIONS,
-        "export const spec = async () => {",
-        "if (await row.isVisible()) { await expect(row).toHaveText('Paid'); }",
-        "if (!(await row.isVisible())) { await row.click(); } else { await expect(heading).toBeVisible(); }",
-        "if (await row.isVisible()) { await row.click(); }",
-        "await expect(heading).toBeVisible();",
-        "if (await row.isEnabled()) { await expect(row).toHaveText('Paid'); }",
-        "};",
-      ].join("\n"),
-      { plugin: PLUGIN },
-    ),
-  ).toEqual([3, 4]);
+const guardedAssertions = async (body: string) =>
+  await lintSingleRule(
+    "no-assertion-behind-visibility",
+    `${DECLARATIONS}\nexport const spec = async () => {\n${body}\n};`,
+    { plugin: PLUGIN },
+  );
+
+test.each([
+  'if (await row.isVisible()) { await expect(row).toHaveText("Paid"); }',
+  "if (!(await row.isVisible())) { await row.click(); } else { await expect(heading).toBeVisible(); }",
+])(
+  "rejects an assertion that only runs when an element is already visible: %s",
+  async (body) => {
+    expect(await guardedAssertions(body)).toEqual([3]);
+  },
+);
+
+test.each([
+  "if (await row.isVisible()) { await row.click(); }\nawait expect(heading).toBeVisible();",
+  'if (await row.isEnabled()) { await expect(row).toHaveText("Paid"); }',
+])("accepts a next step chosen by what is visible: %s", async (body) => {
+  expect(await guardedAssertions(body)).toEqual([]);
 });
