@@ -454,7 +454,9 @@ export const NO_NATIVE_UI_REGISTRY = {
     "a radio card drawn by hand in a setup screen is reported there",
   ),
   "setup-cover": noNative("the picture and title a sign-in opens with"),
-  "setup-frame": noNative("a setup screen's picture side and its title"),
+  "setup-frame": noNative(
+    "a setup screen's picture side, its title and its closing row",
+  ),
   "setup-screen": noNative(
     "a setup screen's row of actions; each action is the button rule's",
   ),
