@@ -181,10 +181,11 @@ const moduleSpecifiers = (file: string): string[] => {
   walk(parseSource(file, readFileSync(file, "utf-8")).program, (node) => {
     if (
       node.type === "ImportDeclaration" ||
-      node.type === "ExportAllDeclaration" ||
-      (node.type === "ExportNamedDeclaration" && node.source !== null)
+      node.type === "ExportAllDeclaration"
     ) {
       specifiers.push(node.source.value);
+    } else if (node.type === "ExportNamedDeclaration") {
+      specifiers.push(...(node.source === null ? [] : [node.source.value]));
     } else if (node.type === "ImportExpression") {
       specifiers.push(
         node.source.type === "Literal" ? String(node.source.value) : "?",

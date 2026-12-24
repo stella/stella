@@ -29,7 +29,7 @@ const SESSION_CHANGE_WAIT_MS = AUTH_REQUEST_TIMEOUT_MS + 2000;
 const webLocks = (): LockManager | null | undefined => navigator.locks;
 
 // This tab's own changes, for a page without Web Locks.
-const changesInTab = new Set<Promise<Response>>();
+let changesInTab: Promise<void> = Promise.resolve();
 
 const sendSessionChange: SendRequest = async (input, init) => {
   const send = async () => await fetchWithTimeout(input, init);
@@ -38,17 +38,18 @@ const sendSessionChange: SendRequest = async (input, init) => {
     return await locks.request(SESSION_CHANGE_LOCK, { mode: "shared" }, send);
   }
   const change = send();
-  changesInTab.add(change);
-  return await change.finally(() => {
-    changesInTab.delete(change);
-  });
+  const earlier = changesInTab;
+  changesInTab = (async () => {
+    await Promise.allSettled([earlier, change]);
+  })();
+  return await change;
 };
 
 /** Resolves once the browser holds the cookies of every change under way. */
 const sessionChangesSettled = async (): Promise<void> => {
   const locks = webLocks();
   if (!locks) {
-    await Promise.allSettled(changesInTab);
+    await changesInTab;
     return;
   }
   // A lock a frozen tab keeps ends the wait, not the request behind it.
@@ -121,17 +122,23 @@ const sendForMember =
   async (input, init) => {
     const request = { credentials: "include" as const, ...init };
     const sender = request.credentials === "omit" ? null : readPageMember();
-    // A stream is read once; a Request's body is kept for a second send.
-    const again = input instanceof Request ? input.clone() : input;
+    // A stream is read once, so it is never sent again.
+    if (sender === null || request.body instanceof ReadableStream) {
+      return await send(input, request);
+    }
+    // A Request's body is read once too: this copy keeps it for a second send.
+    const again =
+      input instanceof Request && input.body !== null ? input.clone() : input;
     const response = await send(input, request);
-    if (
-      sender === null ||
-      !response.headers.has(SESSION_REFUSED_HEADER) ||
-      request.body instanceof ReadableStream
-    ) {
+    if (!response.headers.has(SESSION_REFUSED_HEADER)) {
       return response;
     }
-    const member = await readMemberAfterChanges();
+    const read = readMemberAfterChanges();
+    const [settled] = await Promise.allSettled([read]);
+    if (settled.status === "rejected") {
+      await response.body?.cancel();
+    }
+    const member = await read;
     if (
       member?.userId !== sender.userId ||
       member.organizationId !== sender.organizationId

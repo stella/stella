@@ -336,13 +336,19 @@ test("a refusal the server did not mark is left alone", async () => {
 
 test("a session that cannot be read fails the request instead of ending it", async () => {
   setPageMember(ADA);
-  await endSession();
-  const network = globalThis.fetch;
+  let closed = 0;
   globalThis.fetch = Object.assign(
-    async (input: string | URL | Request, init?: RequestInit) =>
+    async (input: string | URL | Request) =>
       pathOf(input) === SESSION_READ
         ? new Response(null, { status: 503 })
-        : await network(input, init),
+        : new Response(
+            new ReadableStream({
+              cancel: () => {
+                closed += 1;
+              },
+            }),
+            { status: 401, headers: { [SESSION_REFUSED_HEADER]: "1" } },
+          ),
     { preconnect: originalFetch.preconnect },
   );
 
@@ -351,4 +357,32 @@ test("a session that cannot be read fails the request instead of ending it", asy
     (error: unknown) => error,
   );
   expect(failure).toHaveProperty("_tag", "SessionReadError");
+  // Nobody receives the refusal, so its body is not left open.
+  expect(closed).toBe(1);
+});
+
+/** A Request that counts its copies. */
+class CountedRequest extends Request {
+  copies = 0;
+
+  override clone() {
+    this.copies += 1;
+    return super.clone();
+  }
+}
+
+test("a Request is copied only while a second send can need its body", async () => {
+  const { sends } = await endSession();
+  const send = async (init: RequestInit) => {
+    const request = new CountedRequest(`${ORIGIN}/write`, init);
+    await sessionFetch(request, { timeout: TIMEOUT });
+    return request.copies;
+  };
+  const withBody = { method: "POST", body: "text" };
+
+  expect(await send(withBody)).toBe(0);
+  setPageMember(ADA);
+  expect(await send({ method: "POST" })).toBe(0);
+  expect(await send(withBody)).toBe(1);
+  expect(sends.get("/write")).toHaveLength(3);
 });
