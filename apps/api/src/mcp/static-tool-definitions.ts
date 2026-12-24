@@ -28,6 +28,7 @@ import {
 import { KNOWLEDGE_TOOL_SET } from "@/api/mcp/knowledge-tools";
 import { LEGAL_RESOLVE_TOOL_SET } from "@/api/mcp/legal-resolve-tools";
 import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
+import { LIBRARY_TOOL_SET } from "@/api/mcp/library-tools";
 import { MATTER_TOOL_SET } from "@/api/mcp/matter-tools";
 import { MEMORY_TOOL_SET } from "@/api/mcp/memory-tools";
 import { READER_ANNOTATION_TOOL_SET } from "@/api/mcp/reader-annotation-tools";
@@ -76,6 +77,7 @@ type DefaultMcpToolSets = readonly [
   typeof READER_ANNOTATION_TOOL_SET,
   typeof SITE_NOTES_TOOL_SET,
   typeof MEMORY_TOOL_SET,
+  typeof LIBRARY_TOOL_SET,
   typeof BILLING_TOOL_SET,
   typeof RESEARCH_ADMIN_TOOL_SET,
   typeof FEEDBACK_TOOL_SET,
@@ -99,6 +101,7 @@ export const DEFAULT_MCP_TOOL_SETS: DefaultMcpToolSets = [
   READER_ANNOTATION_TOOL_SET,
   SITE_NOTES_TOOL_SET,
   MEMORY_TOOL_SET,
+  LIBRARY_TOOL_SET,
   BILLING_TOOL_SET,
   RESEARCH_ADMIN_TOOL_SET,
   FEEDBACK_TOOL_SET,
@@ -145,6 +148,7 @@ export const DEFAULT_MCP_TOOL_DEFINITIONS: readonly RegisteredMcpToolDefinition[
     ...READER_ANNOTATION_TOOL_SET.definitions,
     ...SITE_NOTES_TOOL_SET.definitions,
     ...MEMORY_TOOL_SET.definitions,
+    ...LIBRARY_TOOL_SET.definitions,
     ...BILLING_TOOL_SET.definitions,
     ...RESEARCH_ADMIN_TOOL_SET.definitions,
     ...FEEDBACK_TOOL_SET.definitions,
@@ -164,8 +168,14 @@ export const MODEL_VISIBLE_MCP_TOOL_DEFINITIONS =
       isMcpToolVisibleTo(tool, "model"),
   );
 
-const isPurposeBuiltMcpTool = ({ name, scope }: McpToolDefinition): boolean =>
+const isPurposeBuiltMcpTool = ({
+  agentRunSurface,
+  name,
+  scope,
+}: McpToolDefinition): boolean =>
   MCP_DEFAULT_RESOURCE_SCOPES.some((candidate) => candidate === scope) &&
+  // Served there to an agent run alone (`isToolServed`).
+  agentRunSurface === undefined &&
   // Chat and advanced clients can poll individual runs. The default
   // audience keeps the existing matter-wide playbook operation.
   name !== "run_document_review" &&

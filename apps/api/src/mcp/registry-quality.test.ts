@@ -354,6 +354,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "reason": "public regulator guidance corpus",
       },
       {
+        "kind": "all",
+        "name": "read_library_section",
+      },
+      {
         "kind": "open-read",
         "name": "read_provision_history",
         "reason": "public legislation corpus",
@@ -419,6 +423,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "kind": "open-read",
         "name": "search_legislation",
         "reason": "public legislation corpus",
+      },
+      {
+        "kind": "all",
+        "name": "search_library",
       },
       {
         "kind": "all",

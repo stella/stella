@@ -184,6 +184,10 @@ export const LIBRARY_EDITION_CHANGED_CODE = "library_edition_changed" as const;
 export const LIBRARY_EDITION_BEING_READ_CODE =
   "library_edition_being_read" as const;
 
+/** Refusal code returned when an edition has no text and is not being read. */
+export const LIBRARY_EDITION_WITHOUT_TEXT_CODE =
+  "library_edition_without_text" as const;
+
 /** Refusal code returned when a library section shard does not exist. */
 export const LIBRARY_SECTION_NOT_FOUND_CODE =
   "library_section_not_found" as const;

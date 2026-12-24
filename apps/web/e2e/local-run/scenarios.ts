@@ -233,6 +233,8 @@ const TOOLS = {
   save_site_notes: TOOL_OPEN,
   search_memory: TOOL_OPEN,
   remember: TOOL_OPEN,
+  search_library: TOOL_OPEN,
+  read_library_section: TOOL_OPEN,
   list_time_entries: TOOL_OPEN,
   resolve_rate: TOOL_OPEN,
   list_invoices: TOOL_OPEN,

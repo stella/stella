@@ -193,10 +193,12 @@ const STELLA_TOOLS = [
   "list_properties",
   "read_content_across_matters",
   "read_document",
+  "read_library_section",
   "read_site_notes",
   "save_matter",
   "save_site_notes",
   "search_across_matters",
+  "search_library",
 ] as const;
 const READ_TOOL = "read_content_across_matters";
 

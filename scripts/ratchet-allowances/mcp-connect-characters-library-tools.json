@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-connect-characters",
+  "delta": 1028,
+  "reason": "search_library and read_library_section join the registry in place of two chat-only definitions: an agent can find a passage in the organization's own books and read it with its page. The default audience a client connects to does not list them, so mcp-model-visible-tokens is unchanged; an agent run is served them."
+}

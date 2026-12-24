@@ -424,7 +424,8 @@ export class ChatToolValidationError extends TaggedError(
  *    deployment; no argument change helps.
  *  - `limit`: a domain limit or entitlement was hit; the identical call will
  *    not succeed, a smaller/different one might.
- *  - `transient`: an external dependency failed; a retry may succeed.
+ *  - `transient`: an external dependency failed, or the target is not ready
+ *    yet or changed during the call; a retry may succeed.
  */
 export const CHAT_TOOL_ERROR_KINDS = [
   "server-defect",

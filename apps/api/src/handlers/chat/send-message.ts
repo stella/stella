@@ -295,7 +295,7 @@ import type {
   LoadedExternalMcpConnector,
   LoadedExternalMcpTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
-import { readableOpenLibraryEdition } from "@/api/handlers/chat/tools/library-tools";
+import { readableOpenLibraryEdition } from "@/api/handlers/chat/tools/library-tool-availability";
 import {
   PAST_CHAT_SCOPE_TYPE,
   resolvePastChatScope,

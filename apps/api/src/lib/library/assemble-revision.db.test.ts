@@ -30,6 +30,7 @@ import {
 } from "@/api/tests/security/rls-fixture";
 
 import { assembleMultiPartLibraryRevision } from "./assemble-revision";
+import { searchLibraryEditionSections } from "./library-reads";
 import { recordLibraryRevision } from "./revision-files";
 
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
@@ -181,6 +182,18 @@ test.each(READINGS)(
       expect(edition).toEqual({
         activeRevisionId: revision === "ready" ? revisionId : null,
       });
+      // A book whose only reading brought no text will not get any by waiting.
+      const searched = await scope(
+        async (tx) =>
+          await searchLibraryEditionSections(tx, {
+            editionId,
+            organizationId,
+            query: "tráva",
+          }),
+      );
+      expect(searched.type).toBe(
+        revision === "ready" ? "searched" : "without_text",
+      );
     } finally {
       await testDb.delete(libraryWorks).where(eq(libraryWorks.id, workId));
     }

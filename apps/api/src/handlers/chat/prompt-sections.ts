@@ -31,7 +31,7 @@ export const PROMPT_SECTION_LEAST_CHARS = {
   decisionMarks: { cloud: 350, local_run: 350 },
   openStatute: { cloud: 2150, local_run: 2150 },
   statuteMarks: { cloud: 350, local_run: 350 },
-  openLibraryBook: { cloud: 2200, local_run: 2100 },
+  openLibraryBook: { cloud: 2250, local_run: 2250 },
   externalSource: { cloud: 1400, local_run: 1400 },
   activeSkill: { cloud: 1150, local_run: 1050 },
   matterScope: { cloud: 3100, local_run: 10_650 },
