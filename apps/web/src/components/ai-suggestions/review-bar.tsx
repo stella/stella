@@ -393,12 +393,7 @@ export const ReviewBar = ({
       )}
       {activeChange?.members[0].resumedFromDraft === true &&
         continueDraft !== null && (
-          <Button
-            className="h-7 px-2.5 text-xs"
-            onClick={continueDraft}
-            size="sm"
-            variant="ghost"
-          >
+          <Button onClick={continueDraft} size="xs" variant="ghost">
             {t("inspector.review.continueDraft")}
           </Button>
         )}

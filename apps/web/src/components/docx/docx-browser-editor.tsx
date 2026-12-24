@@ -104,7 +104,7 @@ import {
 } from "./use-docx-session-finish";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
 import { useDraftHistory } from "./use-draft-history";
-import { activeEditSessionId } from "./use-edit-session.logic";
+import { activeDraft } from "./use-edit-session.logic";
 import type { EditSessionState } from "./use-edit-session.logic";
 import { useEvidenceReferenceInsertion } from "./use-evidence-reference-insertion";
 import type {
@@ -368,13 +368,13 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
   const autosave = useDocxCheckpointAutosave({
+    draft: activeDraft(state),
     editorRef,
     hasSessionChangesRef,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
     isUnlocked,
     record: editSession.record,
     saveCheckpoint: editSession.saveCheckpoint,
-    sessionId: activeEditSessionId(state),
     setAutosaveStatus,
     timingSurface: DOCX_TIMING_SURFACE[surface],
   });

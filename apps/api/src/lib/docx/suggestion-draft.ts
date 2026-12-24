@@ -8,7 +8,7 @@
  * version counts for nothing and the suggestion is offered again.
  */
 
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
@@ -30,6 +30,7 @@ import {
   lockDocxSuggestions,
   shareDesktopEditSession,
 } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
 import { resumableEditSession } from "@/api/lib/desktop-edit-session-predicates";
@@ -389,16 +390,24 @@ const heldBySession = (session: DraftSession) =>
 export const readHeldSuggestions = async (
   tx: Transaction,
   session: DraftSession,
-) =>
-  await tx
-    .select({
-      id: docxSuggestions.id,
-      appliedMode: docxSuggestions.appliedMode,
-    })
-    .from(docxSuggestions)
-    .where(heldBySession(session))
-    .orderBy(asc(docxSuggestions.id))
-    .limit(DOCX_SUGGESTIONS_PENDING_MAX);
+) => {
+  const held = await readBounded(
+    tx
+      .select({
+        id: docxSuggestions.id,
+        appliedMode: docxSuggestions.appliedMode,
+      })
+      .from(docxSuggestions)
+      .where(heldBySession(session))
+      .orderBy(asc(docxSuggestions.id)),
+    DOCX_SUGGESTIONS_PENDING_MAX,
+  );
+  return held.type === "complete"
+    ? held.rows
+    : panic("A document has more pending suggestions than it may", {
+        cap: held.cap,
+      });
+};
 
 /** The answer to a checkpoint sent again, read without writing. */
 export const readDraftSuggestionsAnswer = async (

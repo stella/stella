@@ -23,6 +23,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { docxSuggestionStateFields } from "@/api/tests/helpers/docx-suggestion-state-fields";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -80,7 +81,7 @@ const seedDocument = async ({
       opPayload: operation(`seed-${status}-${index}`),
       severity: "medium" as const,
       area: "body",
-      status,
+      ...docxSuggestionStateFields(status),
     }));
   const pendingRows = seeded("pending", pending);
   const rejectedRows = seeded("rejected", rejected);
@@ -230,7 +231,7 @@ describe("the per-document pending suggestion cap", () => {
 
     await testDb
       .update(docxSuggestions)
-      .set({ status: "rejected" })
+      .set(docxSuggestionStateFields("rejected"))
       .where(eq(docxSuggestions.id, pendingId));
     expect(await revertIn(entityId, rejectedId)).toEqual({ updated: true });
     expect(await statusOf(rejectedId)).toBe("pending");

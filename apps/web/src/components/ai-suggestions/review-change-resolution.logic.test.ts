@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {
-  addDraftSuggestion,
-  closeDocxDraft,
-  openDocxDraft,
   readDraftSuggestions,
+  useDocxDraftStore,
 } from "@/components/docx/docx-draft-suggestions";
-import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
+import {
+  acceptedDirectly,
+  openTestDraft,
+} from "@/components/docx/docx-draft-suggestions.test-fixtures";
 
 import type {
   DocxResolveResult,
@@ -50,7 +51,6 @@ const acceptedDeletion = (
 });
 
 const REPLAYED_DOCUMENT = "replayed-document";
-const DRAFT_SESSION = "edit-session";
 
 type ReplayHarnessOptions = {
   rows: readonly ReplayRow[];
@@ -113,7 +113,7 @@ const replayHarness = ({
 
 describe("replaying resolutions made before the rows were persisted", () => {
   afterEach(() => {
-    closeDocxDraft(DRAFT_SESSION, "no_changes");
+    useDocxDraftStore.setState({ drafts: new Map() });
     useReviewStore.getState().resetSession(REPLAYED_DOCUMENT);
   });
 
@@ -152,12 +152,11 @@ describe("replaying resolutions made before the rows were persisted", () => {
   });
 
   test("a batch whose text has to stay waits for the draft's next save", async () => {
-    openDocxDraft({
-      sessionId: DRAFT_SESSION,
-      entityId: REPLAYED_DOCUMENT,
-      held: [],
-    });
-    const draftApply: DraftApply = { sessionId: DRAFT_SESSION, takenOut: null };
+    const { apply, draft } = openTestDraft({ entityId: REPLAYED_DOCUMENT });
+    const draftApply = apply(
+      acceptedDirectly("heading"),
+      acceptedDirectly("body"),
+    );
     const harness = replayHarness({
       rows: ["heading", "body"].map((id) => ({
         ...acceptedDeletion(id, ACCEPT_BATCH),
@@ -182,27 +181,23 @@ describe("replaying resolutions made before the rows were persisted", () => {
     expect(harness.reverted).toEqual([]);
     expect(harness.statusOf("heading")).toBe("accepted");
     expect(harness.statusOf("body")).toBe("accepted");
-    expect(readDraftSuggestions(DRAFT_SESSION)).toEqual([
+    expect(readDraftSuggestions(draft)).toEqual([
       { id: "heading", appliedMode: "direct" },
       { id: "body", appliedMode: "direct" },
     ]);
   });
 
   test("a change accepted once more meanwhile stands by that later apply", async () => {
-    openDocxDraft({
-      sessionId: DRAFT_SESSION,
-      entityId: REPLAYED_DOCUMENT,
-      held: [],
-    });
-    const replayed: DraftApply = { sessionId: DRAFT_SESSION, takenOut: null };
-    const later: DraftApply = { sessionId: DRAFT_SESSION, takenOut: null };
+    const { apply } = openTestDraft({ entityId: REPLAYED_DOCUMENT });
+    const replayed = apply(acceptedDirectly("body"));
+    const later = apply(acceptedDirectly("body"));
     const harness = replayHarness({
       rows: [
         { ...acceptedDeletion("body", ACCEPT_BATCH), draftApply: replayed },
       ],
       resolveResults: { body: "failed" },
       meanwhile: () => {
-        replayed.takenOut = { entries: [], rows: [] };
+        replayed.takenOut = { rows: [] };
         useReviewStore.getState().updateSuggestion(REPLAYED_DOCUMENT, "body", {
           undoHandle: OTHER_ACCEPT_BATCH,
           draftApply: later,
@@ -217,12 +212,11 @@ describe("replaying resolutions made before the rows were persisted", () => {
   });
 
   test("a change that left the list with its thread stays in the draft", async () => {
-    openDocxDraft({
-      sessionId: DRAFT_SESSION,
-      entityId: REPLAYED_DOCUMENT,
-      held: [],
-    });
-    const draftApply: DraftApply = { sessionId: DRAFT_SESSION, takenOut: null };
+    const { apply, draft } = openTestDraft({ entityId: REPLAYED_DOCUMENT });
+    const draftApply = apply(
+      acceptedDirectly("heading"),
+      acceptedDirectly("body"),
+    );
     const harness = replayHarness({
       rows: ["heading", "body"].map((id) => ({
         ...acceptedDeletion(id, ACCEPT_BATCH),
@@ -238,7 +232,7 @@ describe("replaying resolutions made before the rows were persisted", () => {
     expect(reported).not.toContain("failed");
     expect(harness.undone).toEqual([]);
     expect(harness.reverted).toEqual([]);
-    expect(readDraftSuggestions(DRAFT_SESSION)).toEqual([
+    expect(readDraftSuggestions(draft)).toEqual([
       { id: "heading", appliedMode: "direct" },
       { id: "body", appliedMode: "direct" },
     ]);
@@ -251,7 +245,9 @@ describe("replaying resolutions made before the rows were persisted", () => {
         acceptedDeletion(id, ACCEPT_BATCH),
       ),
       resolveResults: { body: "failed", note: "applied_by_other" },
-      onRevert: () => placed.push(harness.statusOf("note")),
+      onRevert: () => {
+        placed.push(harness.statusOf("note"));
+      },
     });
 
     await harness.replay();
@@ -297,30 +293,17 @@ describe("replaying resolutions made before the rows were persisted", () => {
   }[])(
     "a member refused as $reason goes where the server has it and leaves its batch standing",
     async ({ reason, status, drafted }) => {
-      openDocxDraft({
-        sessionId: DRAFT_SESSION,
-        entityId: REPLAYED_DOCUMENT,
-        held: [],
-      });
-      const draftApply: DraftApply = {
-        sessionId: DRAFT_SESSION,
-        takenOut: null,
-      };
+      const { apply, draft } = openTestDraft({ entityId: REPLAYED_DOCUMENT });
+      const draftApply = apply(
+        acceptedDirectly("heading"),
+        acceptedDirectly("body"),
+      );
       const harness = replayHarness({
         rows: ["heading", "body"].map((id) => ({
           ...acceptedDeletion(id, ACCEPT_BATCH),
           draftApply,
         })),
         resolveResults: { body: reason },
-        // As a redo puts them back before the answers are in.
-        meanwhile: () => {
-          for (const id of ["heading", "body"]) {
-            addDraftSuggestion(
-              { id, persisted: true, appliedMode: "direct" },
-              draftApply,
-            );
-          }
-        },
       });
 
       await harness.replay();
@@ -329,7 +312,7 @@ describe("replaying resolutions made before the rows were persisted", () => {
       expect(harness.statusOf("heading")).toBe("accepted");
       expect(harness.statusOf("body")).toBe(status);
       expect(harness.reverted).toEqual([]);
-      expect(readDraftSuggestions(DRAFT_SESSION)).toEqual(
+      expect(readDraftSuggestions(draft)).toEqual(
         drafted.map((id) => ({ id, appliedMode: "direct" })),
       );
     },

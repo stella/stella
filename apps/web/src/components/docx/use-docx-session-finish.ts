@@ -24,13 +24,14 @@ import type {
   OptimisticPreviewFile,
   PreservedLoadedBuffer,
 } from "./docx-browser-editor.logic";
+import { finishDocxDraft } from "./docx-draft-suggestions";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { holdsUnwrittenChanges } from "./editor-snapshot";
 import type { SnapshotEditor } from "./editor-snapshot";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
-import { checkpointLeaveAction } from "./use-edit-session.logic";
+import { activeDraft, checkpointLeaveAction } from "./use-edit-session.logic";
 
 /** Closing never waits longer than this for a decision being saved. */
 const PENDING_DECISIONS_WAIT_MS = 5000;
@@ -308,13 +309,22 @@ export const useDocxSessionFinish = ({
         onClose();
         return true;
       }
-      // An acceptance still on its way to the server would miss the last
-      // save, and be offered again although the version holds its text.
+      // A decision that comes back refused still changes the document, so one
+      // on its way gets a moment. The last save names an acceptance nobody has
+      // answered yet, and the version accepts it with its text.
       await Promise.race([
         settleReviewSessionWrites(entityId),
         sleep(PENDING_DECISIONS_WAIT_MS),
       ]);
-      return await finishAfterCheckpoints(finalize);
+      const draft = activeDraft(state);
+      return await finishAfterCheckpoints(
+        draft === null
+          ? finalize
+          : // Its last save is part of the finish: an editor that leaves during
+            // that save leaves the draft to the version as well.
+            async (prepare) =>
+              await finishDocxDraft(draft, async () => await finalize(prepare)),
+      );
     },
   };
 };

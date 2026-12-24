@@ -22,7 +22,7 @@ import {
   prepareSnapshot,
 } from "./checkpoint-protocol";
 import { captureDraft, useDocxDraftStore } from "./docx-draft-suggestions";
-import type { DraftCapture } from "./docx-draft-suggestions";
+import type { DocxDraft, DraftCapture } from "./docx-draft-suggestions";
 import {
   createTrailingSingleFlight,
   resolveCheckpointAutosaveStatus,
@@ -36,18 +36,19 @@ const CHANGE_CHECKPOINT_DELAY = 2000;
 const MAX_CHECKPOINT_WAIT_MS = 10_000;
 /** Without an edit session nothing is saved, so nothing is held either. */
 const EMPTY_CAPTURE: DraftCapture = {
-  readSuggestions: () => [],
+  suggestions: [],
   noteStored: () => undefined,
 };
 
 type UseDocxCheckpointAutosaveOptions = {
+  /** The open draft; null while no session is. */
+  draft: DocxDraft | null;
   editorRef: RefObject<SnapshotEditor | null>;
   hasSessionChangesRef: RefObject<boolean>;
   isCollaborativeEditing: boolean;
   isUnlocked: boolean;
   record: SnapshotRecord;
   saveCheckpoint: EditSession["saveCheckpoint"];
-  sessionId: string | null;
   setAutosaveStatus: (status: AutosaveStatus) => void;
   timingSurface: DocumentTimingSurface;
 };
@@ -56,17 +57,17 @@ type UseDocxCheckpointAutosaveOptions = {
 // replacement, even when both edit the same document.
 const useCheckpointConnection = (
   connectionRef: RefObject<CheckpointConnection | null>,
-  sessionId: string | null,
+  draft: DocxDraft | null,
 ) => {
   useLayoutSyncEffect(() => {
-    if (sessionId === null) {
+    if (draft === null) {
       return undefined;
     }
     connectionRef.current = { generation: 0, retryAfter: null };
     return () => {
       connectionRef.current = null;
     };
-  }, [connectionRef, sessionId]);
+  }, [connectionRef, draft]);
   const needsRetry = useLatestCallback(
     () =>
       connectionRef.current !== null &&
@@ -84,13 +85,13 @@ const useCheckpointConnection = (
 };
 
 const useCheckpointWriter = ({
+  draft,
   editorRef,
   hasSessionChangesRef,
   isCollaborativeEditing,
   isUnlocked,
   record,
   saveCheckpoint,
-  sessionId,
   setAutosaveStatus,
   timingSurface,
 }: UseDocxCheckpointAutosaveOptions) => {
@@ -108,7 +109,7 @@ const useCheckpointWriter = ({
   const connection = useRef<CheckpointConnection | null>(null);
   const { onReconnect, needsRetry } = useCheckpointConnection(
     connection,
-    isUnlocked && !isCollaborativeEditing ? sessionId : null,
+    isUnlocked && !isCollaborativeEditing ? draft : null,
   );
 
   const markUnsaved = () => {
@@ -127,7 +128,7 @@ const useCheckpointWriter = ({
       changeRevision,
       record: { ...record, markUnsaved },
       captureContent: () =>
-        sessionId === null ? EMPTY_CAPTURE : captureDraft(sessionId),
+        draft === null ? EMPTY_CAPTURE : captureDraft(draft),
       saveCheckpoint,
       setAutosaveStatus,
     });
@@ -445,17 +446,17 @@ export const useDocxCheckpointAutosave = (
     queueChangeCheckpointSave();
   };
 
-  // A decision can reach the server after the save that held its text.
-  const { sessionId } = options;
+  // What the next save names can change without an edit of the document.
+  const { draft } = options;
   const draftRevision = useDocxDraftStore((state) =>
-    sessionId === null ? 0 : (state.drafts[sessionId]?.revision ?? 0),
+    draft === null ? 0 : (state.drafts.get(draft)?.revision ?? 0),
   );
-  const saveDecisions = useLatestCallback(handleChange);
+  const saveNames = useLatestCallback(handleChange);
   useExternalSyncEffect(() => {
     if (draftRevision > 0) {
-      saveDecisions();
+      saveNames();
     }
-  }, [draftRevision, saveDecisions]);
+  }, [draftRevision, saveNames]);
 
   return {
     finishAfterCheckpoints: async (finish: FinishAfterDrain) =>

@@ -36,11 +36,14 @@ import {
   revertedDocxSuggestionRow,
   writeDocxSuggestionsCache,
 } from "@/components/ai-suggestions/docx-suggestion-cache";
+import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import {
   addDraftSuggestion,
   type DraftApply,
   leftSavedDrafts,
+  nameStoredSuggestions,
+  readDraftVersion,
   reportSessionEnded,
 } from "@/components/docx/docx-draft-suggestions";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
@@ -231,6 +234,36 @@ export const createDocxSuggestionsRequest = async ({
   });
 };
 
+type AdoptServerIdsOptions = {
+  entityId: string;
+  refToId: Record<string, string>;
+  createdAt: Date;
+};
+
+/** The server has rows for queued suggestions: the review list and the open
+ *  draft know them by its ids from now on. */
+export const adoptServerIds = ({
+  entityId,
+  refToId,
+  createdAt,
+}: AdoptServerIdsOptions) => {
+  useReviewStore.getState().reconcileServerIds(entityId, {
+    refToId,
+    createdAt,
+  });
+  nameStoredSuggestions(entityId, refToId);
+};
+
+/** The session an acceptance names. None once a version has its text: that
+ *  session is over, and the acceptance is decided at once. */
+const sessionToName = async (apply: DraftApply | undefined) => {
+  if (apply === undefined) {
+    return undefined;
+  }
+  const version = await readDraftVersion(apply.draft);
+  return version?.applies.has(apply) ? undefined : apply.draft.sessionId;
+};
+
 type ResolveDocxSuggestionRequestArgs = DocxSuggestionTarget & {
   suggestionId: string;
   status: "accepted" | "rejected";
@@ -260,13 +293,14 @@ export const resolveDocxSuggestionRequest = async ({
   appliedMode,
   draftApply,
 }: ResolveDocxSuggestionRequestArgs): Promise<DocxResolveResult> => {
+  const sessionId = await sessionToName(draftApply);
   const body =
     status === "accepted"
       ? {
           status,
           appliedMode: appliedMode ?? "tracked-changes",
-          ...(draftApply && {
-            editSessionId: toSafeId<"desktopEditSession">(draftApply.sessionId),
+          ...(sessionId !== undefined && {
+            editSessionId: toSafeId<"desktopEditSession">(sessionId),
           }),
         }
       : { status };
@@ -306,22 +340,31 @@ export const resolveDocxSuggestionRequest = async ({
       });
     },
   );
-  if (Result.isError(result)) {
-    return "failed";
-  }
-  if (!result.value.updated) {
-    if (result.value.reason === "session_ended" && draftApply !== undefined) {
-      reportSessionEnded(draftApply.sessionId);
+  if (Result.isOk(result) && result.value.updated) {
+    if (body.status === "accepted" && draftApply !== undefined) {
+      addDraftSuggestion(
+        { id: suggestionId, persisted: true, appliedMode: body.appliedMode },
+        draftApply,
+      );
     }
-    return result.value.reason;
+    return "synced";
   }
-  if (body.status === "accepted" && draftApply !== undefined) {
-    addDraftSuggestion(
-      { id: suggestionId, persisted: true, appliedMode: body.appliedMode },
-      draftApply,
-    );
+  const answer =
+    Result.isOk(result) && !result.value.updated
+      ? result.value.reason
+      : "failed";
+  if (draftApply === undefined) {
+    return answer;
   }
-  return "synced";
+  // A version made of the draft meanwhile accepted what its last save named.
+  const version = await readDraftVersion(draftApply.draft);
+  if (version?.accepted.has(suggestionId)) {
+    return "synced";
+  }
+  if (answer === "session_ended") {
+    reportSessionEnded(draftApply.draft);
+  }
+  return answer;
 };
 
 type RevertDocxSuggestionRequestArgs = DocxSuggestionTarget & {

@@ -10,19 +10,20 @@ import {
   createDraftHistoryFollower,
   followOwnEdits,
 } from "./docx-draft-suggestions";
-import { activeEditSessionId } from "./use-edit-session.logic";
+import type { DocxDraft } from "./docx-draft-suggestions";
+import { activeDraft } from "./use-edit-session.logic";
 import type { EditSessionState } from "./use-edit-session.logic";
 
 const createSessionHistory = (basePlugins: readonly Plugin[]) => {
-  let sessionId: string | null = null;
+  let draft: DocxDraft | null = null;
   const { plugin, onCanonicalHistory } = createDraftHistoryFollower(
-    () => sessionId,
+    () => draft,
   );
   return {
     // Folio keeps these plugins across documents; identity must stay stable.
     editorProps: { plugins: [...basePlugins, plugin], onCanonicalHistory },
-    follow: (next: string | null) => {
-      sessionId = next;
+    follow: (next: DocxDraft | null) => {
+      draft = next;
     },
   };
 };
@@ -36,20 +37,20 @@ export const useDraftHistory = (
   state: EditSessionState,
   editorRef: RefObject<DocxEditorRef | null>,
 ) => {
-  const sessionId = activeEditSessionId(state);
+  const draft = activeDraft(state);
   const [{ editorProps, follow }] = useState(() =>
     createSessionHistory(basePlugins),
   );
   useLayoutSyncEffect(() => {
-    follow(sessionId);
-    return sessionId === null
+    follow(draft);
+    return draft === null
       ? undefined
       : followOwnEdits(
-          sessionId,
+          draft,
           () =>
             editorRef.current?.getEditor()?.getCanonicalCommittedVersion() ??
             null,
         );
-  }, [editorRef, follow, sessionId]);
+  }, [draft, editorRef, follow]);
   return editorProps;
 };

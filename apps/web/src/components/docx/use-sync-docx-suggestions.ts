@@ -28,6 +28,7 @@ import {
   buildPreview,
   folioOperationBlockId,
   folioOperationComment,
+  previewFromOperation,
   summarizeOperation,
 } from "@/components/ai-suggestions/review-suggestion-builder";
 import type { SnapshotBlock } from "@/components/ai-suggestions/review-suggestion-builder";
@@ -210,10 +211,14 @@ export const useSyncDocxSuggestions = ({
       if (op === undefined) {
         return [];
       }
-      const preview =
+      const verified =
         edit.pendingOperation === null
           ? edit.reviewPreviews.at(0)
           : buildPreview(op, blocksById);
+      // The document of a draft can hold the change already, so what it targets
+      // may be gone. An open one without its target cannot be applied.
+      const preview =
+        verified ?? (status === "pending" ? null : previewFromOperation(op));
       if (!preview) {
         return [];
       }

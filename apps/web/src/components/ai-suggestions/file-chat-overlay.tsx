@@ -71,6 +71,7 @@ import {
   makeApprovedChange,
 } from "@/components/ai-suggestions/approved-document-change";
 import {
+  adoptServerIds,
   CREATE_DOCX_SUGGESTIONS_ERROR,
   createDocxSuggestionsRequest,
   rejectPendingDocxSuggestionsRequest,
@@ -556,7 +557,7 @@ type PersistQueuedSuggestionsOptions = {
  * without this. Only acknowledged server ids can be resolved or reverted.
  * A lost acknowledgement triggers a bounded replay and a warning if
  * the outcome remains unknown.
- * Client ids are echoed as `ref`; `reconcileServerIds` maps them back.
+ * Client ids are echoed as `ref`; `adoptServerIds` maps them back.
  */
 const persistQueuedSuggestions = async ({
   queryClient,
@@ -601,9 +602,7 @@ const persistQueuedSuggestions = async ({
     return;
   }
   const { refToId, createdAt } = result.value;
-  useReviewStore
-    .getState()
-    .reconcileServerIds(entityId, { refToId, createdAt });
+  adoptServerIds({ entityId, refToId, createdAt });
 
   // Persist-window replay: the user can accept / reject a suggestion in the
   // gap between queueing it and this create response landing. Those

@@ -23,6 +23,8 @@ const { resetSessionExpiredNoticeForTests, setSessionMemberSeen } =
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
+const { openTestDraft } =
+  await import("./docx-draft-suggestions.test-fixtures");
 const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
 const { useDocxBrowserEditorActions } =
@@ -47,9 +49,10 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   </IntlProvider>
 );
 
+const { draft: DRAFT } = openTestDraft({ entityId: "entity-1" });
 const EDITING = {
   status: "editing",
-  sessionId: "session-1",
+  draft: DRAFT,
   sessionToken: "token",
   buffer: new ArrayBuffer(0),
   fileName: "Lease.docx",
@@ -88,7 +91,7 @@ const renderDesktopSession = (
         isUnlocked: true,
         record: UNWATCHED,
         saveCheckpoint: editSession.saveCheckpoint,
-        sessionId: "session-1",
+        draft: DRAFT,
         setAutosaveStatus,
         timingSurface: "full-view",
       });

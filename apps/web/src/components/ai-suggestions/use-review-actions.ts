@@ -80,11 +80,10 @@ import type {
 import { captureDocxEditor } from "@/components/docx/capture-docx-editor";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
 import {
-  addDraftSuggestion,
   asReviewEdit,
   noteDraftApply,
   noteDraftRevert,
-  removeDraftSuggestions,
+  refuseInApply,
 } from "@/components/docx/docx-draft-suggestions";
 import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
 import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
@@ -377,18 +376,31 @@ export const useReviewActions = ({
     });
   };
 
-  // Noted at once: the newest undo step is this change's only until the next.
+  // Noted at once: the newest undo step is this change's only until the next,
+  // and a save that takes the document from here on names its suggestions.
   const applyByReview = (
     ...change: Parameters<typeof applyMembers>
   ): AppliedChange => {
     const outcomes = asReviewEdit(docxEditorRef.current, () =>
       applyMembers(...change),
     );
+    const accepted = outcomes.flatMap(({ member, outcome }) =>
+      outcome.status === "accepted"
+        ? [
+            {
+              id: member.id,
+              persisted: isPersisted(member),
+              appliedMode: outcome.appliedMode,
+            },
+          ]
+        : [],
+    );
     return {
       outcomes,
-      draftApply: outcomes.some(({ outcome }) => outcome.status === "accepted")
-        ? noteDraftApply(docxEditorRef.current)
-        : undefined,
+      draftApply:
+        accepted.length > 0
+          ? noteDraftApply(docxEditorRef.current, accepted)
+          : undefined,
     };
   };
 
@@ -580,10 +592,7 @@ export const useReviewActions = ({
       rollback: () => {
         const editor = readEditor();
         change.takenBack = takeBackAccepted({
-          accepted: outcomes.map(({ member, outcome }) => ({
-            member,
-            appliedMode: outcome.appliedMode,
-          })),
+          accepted: outcomes.map(({ member }) => member),
           draftApply,
           undo: () =>
             asReviewEdit(editor, () =>
@@ -875,7 +884,6 @@ export const useReviewActions = ({
     }
     const drafted = members.some(({ draftApply }) => draftApply !== undefined);
     noteDraftRevert(members.map(({ draftApply }) => draftApply));
-    removeDraftSuggestions(members.map(({ id }) => id));
     // Keep every member claimed through compensation. A second decision
     // must not race a partial revert and then be overwritten by its rollback.
     const persists = members.some((member) => member.persisted === true);
@@ -962,17 +970,12 @@ export const useReviewActions = ({
                   outcomes.every(({ outcome }) => outcome.status === "accepted")
                 ) {
                   recordOutcomes(applied);
-                  if (drafted && draftApply !== undefined) {
-                    for (const { member, outcome } of outcomes) {
-                      if (isPersisted(member)) {
-                        const { id, persisted } = member;
-                        const { appliedMode } = outcome;
-                        addDraftSuggestion(
-                          { id, persisted, appliedMode },
-                          draftApply,
-                        );
-                      }
-                    }
+                  // One accepted before this draft was opened still is.
+                  if (!drafted && draftApply !== undefined) {
+                    refuseInApply(
+                      new Set(outcomes.map(({ member }) => member.id)),
+                      draftApply,
+                    );
                   }
                   return;
                 }

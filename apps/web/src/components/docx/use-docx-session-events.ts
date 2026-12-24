@@ -31,11 +31,11 @@ export const useDocxSessionEvents = (
   useEndedSession(editSession, finish);
   const { state } = editSession;
   const t = useTranslations();
-  const sessionId = state.status === "editing" ? state.sessionId : null;
+  const sessionId = state.status === "editing" ? state.draft.sessionId : null;
   const token = state.status === "editing" ? state.sessionToken : null;
   const lastRequest = useRef<string | null>(null);
   const release = useLatestCallback(async (owner: string) => {
-    if (state.status === "editing" && state.sessionId === owner) {
+    if (state.status === "editing" && state.draft.sessionId === owner) {
       await finish();
     }
   });
@@ -51,7 +51,7 @@ export const useDocxSessionEvents = (
         return;
       }
       lastRequest.current = requestedAt;
-      const owner = state.sessionId;
+      const owner = state.draft.sessionId;
       stellaToast.add({
         title: t("workspaces.files.desktopEdit.takeoverRequested", {
           name: requestedBy,

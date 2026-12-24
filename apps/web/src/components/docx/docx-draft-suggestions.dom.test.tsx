@@ -9,6 +9,7 @@ import {
 
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 
+import type { DraftApply } from "./docx-draft-suggestions";
 import type { CheckpointOutcome } from "./use-edit-session.logic";
 
 registerDomEnvironment({ url: "http://localhost:3000/document" });
@@ -29,10 +30,10 @@ const { releaseUserStorage } =
 const { DocxEditor } = await import("./app-docx-editor");
 const { prepareSnapshot } = await import("./checkpoint-protocol");
 const {
-  addDraftSuggestion,
   captureDraft,
   asReviewEdit,
   closeDocxDraft,
+  finishDocxDraft,
   hasUnstoredOwnEdits,
   createDraftHistory,
   leftSavedDrafts,
@@ -42,6 +43,7 @@ const {
   noteDraftSent,
   openDocxDraft,
   readDraftSuggestions,
+  readDraftVersion,
 } = await import("./docx-draft-suggestions");
 const { createDocumentRecord } = await import("./editor-snapshot");
 const { useDraftHistory } = await import("./use-draft-history");
@@ -59,15 +61,18 @@ afterAll(async () => {
 const SESSION_ID = "session";
 const ENTITY_ID = "document";
 const NO_PLUGINS: never[] = [];
-const EDITING = {
-  status: "editing",
-  sessionId: SESSION_ID,
-  sessionToken: "session-token",
-  buffer: new ArrayBuffer(0),
-  fileName: "letter.docx",
-} as const;
+const openDraft = () =>
+  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] }).draft;
 
 const mountEditor = async () => {
+  const draft = openDraft();
+  const editing = {
+    status: "editing",
+    draft,
+    sessionToken: "session-token",
+    buffer: new ArrayBuffer(0),
+    fileName: "letter.docx",
+  } as const;
   const document = await parseDocx(
     await createDocx(createEmptyDocument({ initialText: "Pay in 30 days." })),
   );
@@ -77,7 +82,7 @@ const mountEditor = async () => {
       <DocxEditor
         accessibleName="Draft"
         document={document}
-        {...useDraftHistory(NO_PLUGINS, EDITING, editorRef)}
+        {...useDraftHistory(NO_PLUGINS, editing, editorRef)}
         ref={editorRef}
         showOutline={false}
         showToolbar={false}
@@ -120,7 +125,7 @@ const mountEditor = async () => {
       expect(applied.status).toBe("committed");
     });
   };
-  return { editor, replace, text };
+  return { draft, editor, replace, text };
 };
 
 const acceptedRow = (id: string): ReviewSuggestion => ({
@@ -149,20 +154,18 @@ const acceptedRow = (id: string): ReviewSuggestion => ({
 });
 
 test("undoing an accepted change opens it again and leaves the saved set", async () => {
-  const { editor, replace, text } = await mountEditor();
-  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+  const { draft, editor, replace, text } = await mountEditor();
   const status = () =>
     useReviewStore.getState().sessions[ENTITY_ID]?.at(0)?.status;
 
   replace("30", "45");
-  const apply = noteDraftApply(editor()) ?? panic("The accept was not noted");
+  const apply =
+    noteDraftApply(editor(), [
+      { id: "term", persisted: true, appliedMode: "direct" },
+    ]) ?? panic("The accept was not noted");
   useReviewStore.setState({
     sessions: { [ENTITY_ID]: [{ ...acceptedRow("term"), draftApply: apply }] },
   });
-  addDraftSuggestion(
-    { id: "term", persisted: true, appliedMode: "direct" },
-    apply,
-  );
   expect(text()).toContain("45");
 
   // Undoing a later edit leaves the acceptance alone.
@@ -173,17 +176,17 @@ test("undoing an accepted change opens it again and leaves the saved set", async
   });
   expect(text()).toContain("Pay in 45");
   expect(status()).toBe("accepted");
-  expect(readDraftSuggestions(SESSION_ID)).toHaveLength(1);
+  expect(readDraftSuggestions(draft)).toHaveLength(1);
 
-  const { readSuggestions } = captureDraft(SESSION_ID);
+  const { suggestions } = captureDraft(draft);
   act(() => {
     expect(editor().undo()).toBe(true);
   });
   expect(text()).toContain("30");
   expect(status()).toBe("pending");
-  expect(readDraftSuggestions(SESSION_ID)).toEqual([]);
-  // A save that was serializing across the undo does not name it either.
-  expect(readSuggestions()).toEqual([]);
+  expect(readDraftSuggestions(draft)).toEqual([]);
+  // A save that was writing across the undo has the text in its bytes.
+  expect(suggestions).toEqual([{ id: "term", appliedMode: "direct" }]);
 
   // Redone text is the suggestion's again, and so is the entry.
   act(() => {
@@ -191,28 +194,23 @@ test("undoing an accepted change opens it again and leaves the saved set", async
   });
   expect(text()).toContain("45");
   expect(status()).toBe("accepted");
-  expect(readDraftSuggestions(SESSION_ID)).toEqual([
+  expect(readDraftSuggestions(draft)).toEqual([
     { id: "term", appliedMode: "direct" },
   ]);
 });
 
 test("only the person's own edits count as text to keep", async () => {
-  const { editor, replace } = await mountEditor();
-  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+  const { draft, editor, replace } = await mountEditor();
   asReviewEdit(editor(), () => replace("30", "45"));
   asReviewEdit(editor(), () =>
     act(() => {
       expect(editor().undo()).toBe(true);
     }),
   );
-  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
+  expect(hasUnstoredOwnEdits(draft)).toBe(false);
   replace("Pay", "Settle");
-  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(true);
+  expect(hasUnstoredOwnEdits(draft)).toBe(true);
 });
-
-const storeOwnEdits = () => {
-  captureDraft(SESSION_ID).noteStored();
-};
 
 const addComment = (editor: DocxEditorRef) => {
   const added = editor.getEditor()?.applyCanonicalComment({
@@ -228,8 +226,7 @@ const addComment = (editor: DocxEditorRef) => {
 };
 
 test("every kind of change a person makes counts at once", async () => {
-  const { editor, replace } = await mountEditor();
-  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+  const { draft, editor, replace } = await mountEditor();
   let commentId: number | null = null;
   const comment = (change: "reply" | "resolve" | "delete") => {
     const id = commentId ?? panic("Missing comment");
@@ -269,13 +266,13 @@ test("every kind of change a person makes counts at once", async () => {
     },
   };
   for (const [name, change] of Object.entries(changes)) {
-    storeOwnEdits();
-    expect({ name, unstored: hasUnstoredOwnEdits(SESSION_ID) }).toEqual({
+    captureDraft(draft).noteStored();
+    expect({ name, unstored: hasUnstoredOwnEdits(draft) }).toEqual({
       name,
       unstored: false,
     });
     act(change);
-    expect({ name, unstored: hasUnstoredOwnEdits(SESSION_ID) }).toEqual({
+    expect({ name, unstored: hasUnstoredOwnEdits(draft) }).toEqual({
       name,
       unstored: true,
     });
@@ -283,24 +280,22 @@ test("every kind of change a person makes counts at once", async () => {
 });
 
 test("an answer confirms the copy it was sent with, not a newer one", async () => {
-  const { replace } = await mountEditor();
-  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+  const { draft, replace } = await mountEditor();
   replace("Pay", "Settle");
-  const first = captureDraft(SESSION_ID);
+  const first = captureDraft(draft);
   replace("30", "45");
-  const second = captureDraft(SESSION_ID);
+  const second = captureDraft(draft);
   first.noteStored();
-  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(true);
+  expect(hasUnstoredOwnEdits(draft)).toBe(true);
   second.noteStored();
-  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
+  expect(hasUnstoredOwnEdits(draft)).toBe(false);
   // An older answer that arrives late takes nothing back.
   first.noteStored();
-  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
+  expect(hasUnstoredOwnEdits(draft)).toBe(false);
 });
 
 test("only a saved answer stores the edits of the copy it is for", async () => {
-  const { editor, replace } = await mountEditor();
-  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+  const { draft, editor, replace } = await mountEditor();
   const record = createDocumentRecord(() => undefined);
   record.begin();
   const owner = { generation: 1, retryAfter: null };
@@ -311,7 +306,7 @@ test("only a saved answer stores the edits of the copy it is for", async () => {
       connection: { current: owner },
       changeRevision: { current: 0 },
       record,
-      captureContent: () => captureDraft(SESSION_ID),
+      captureContent: () => captureDraft(draft),
       saveCheckpoint: async () => await Promise.resolve(checkpoint),
       setAutosaveStatus: () => undefined,
     });
@@ -321,24 +316,26 @@ test("only a saved answer stores the edits of the copy it is for", async () => {
   };
   replace("Pay", "Settle");
   await save({ type: "unreachable", error: new TypeError("Failed to fetch") });
-  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(true);
+  expect(hasUnstoredOwnEdits(draft)).toBe(true);
   await save({ type: "saved" });
-  expect(hasUnstoredOwnEdits(SESSION_ID)).toBe(false);
+  expect(hasUnstoredOwnEdits(draft)).toBe(false);
 });
 
 test("a step moves its own changes only, back and forth", () => {
   const history = createDraftHistory();
-  const first = { sessionId: SESSION_ID, takenOut: null };
-  const second = { sessionId: SESSION_ID, takenOut: null };
+  const draft = openDraft();
+  const change = (): DraftApply => ({ draft, suggestions: [], takenOut: null });
+  const first = change();
+  const second = change();
   history.follow("opened");
   history.note(first);
   history.follow("opened");
   history.note(second);
   // Typing that joins the step goes back with it.
   history.follow("joined");
-  const moved = (effect: "undo" | "redo", change: typeof first) => {
+  const moved = (effect: "undo" | "redo", expected: DraftApply) => {
     const [only, ...others] = history.follow(effect);
-    expect(only).toBe(change);
+    expect(only).toBe(expected);
     expect(others).toEqual([]);
   };
   moved("undo", second);
@@ -360,29 +357,43 @@ test("another decision waits until no saved draft holds the suggestion", async (
     });
     return { hasLeft: () => left, settled };
   };
-  openDocxDraft({
+  const { draft } = openDocxDraft({
     sessionId: SESSION_ID,
     entityId: ENTITY_ID,
     held: [{ id: "term", appliedMode: "direct" }],
   });
   const undone = waiting();
-  noteDraftSent(SESSION_ID, ["other"]);
+  noteDraftSent(draft, ["other"]);
   await Promise.resolve();
   expect(undone.hasLeft()).toBe(false);
-  noteDraftSaved(SESSION_ID, ["other"]);
+  noteDraftSaved(draft, ["other"]);
   expect(await undone.settled).toBe(true);
 
   // An unanswered save may have been stored, so it counts as well.
-  noteDraftSent(SESSION_ID, ["term"]);
+  noteDraftSent(draft, ["term"]);
   const ended = waiting();
   await Promise.resolve();
   expect(ended.hasLeft()).toBe(false);
   // The save failed: nothing waits for one that may never come.
-  noteDraftSaveFailed(ENTITY_ID);
+  noteDraftSaveFailed(draft);
   expect(await ended.settled).toBe(false);
 
   const closed = waiting();
-  closeDocxDraft(SESSION_ID, "no_changes");
+  closeDocxDraft(draft, "no_changes");
   expect(await closed.settled).toBe(true);
   expect(await leftSavedDrafts(["term"])).toBe(true);
+});
+
+test("a draft's version is known once every finish of it has ended", async () => {
+  const draft = openDraft();
+  const answered = Promise.withResolvers<undefined>();
+  const first = finishDocxDraft(draft, async () => {
+    await answered.promise;
+    closeDocxDraft(draft, "finalized");
+  });
+  await finishDocxDraft(draft, async () => await Promise.resolve());
+  const version = readDraftVersion(draft);
+  answered.resolve(undefined);
+  await first;
+  expect(await version).toEqual({ applies: new Set(), accepted: new Set() });
 });

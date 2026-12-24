@@ -235,7 +235,7 @@ describe("DOCX readonly unlock prompt", () => {
 
 const OPEN_SESSION = {
   status: "editing",
-  sessionId: "session-1",
+  draft: { sessionId: "session-1", entityId: "document" },
   sessionToken: "token-1",
   buffer: bufferFrom([1]),
   fileName: "Contract.docx",
@@ -360,7 +360,7 @@ describe("DOCX route leave policy", () => {
     expect(
       getDocxLeaveAction({
         status: "editing",
-        sessionId: "session-1",
+        draft: { sessionId: "session-1", entityId: "document" },
         sessionToken: "token-1",
         buffer: bufferFrom([1]),
         fileName: "Contract.docx",

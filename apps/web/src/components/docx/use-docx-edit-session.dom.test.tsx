@@ -53,15 +53,19 @@ const { useDocxCheckpointAutosave } =
 const { useReviewStore } =
   await import("@/components/ai-suggestions/review-store");
 const {
-  addDraftSuggestion,
   captureDraft,
+  createDraftHistoryFollower,
   followOwnEdits,
   readDraftSuggestions,
+  readOpenDraft,
   reportSessionEnded,
 } = await import("./docx-draft-suggestions");
+const { acceptedDirectly } =
+  await import("./docx-draft-suggestions.test-fixtures");
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
 const { useDocxEditSession, useDocxSessionFinish } =
   await import("./use-docx-session-finish");
+const { activeDraft } = await import("./use-edit-session.logic");
 const { useEndedSession } = await import("./use-ended-session");
 
 afterEach(async () => {
@@ -175,10 +179,7 @@ const Editor = ({
       isUnlocked,
       record: editSession.record,
       saveCheckpoint: editSession.saveCheckpoint,
-      sessionId:
-        editSession.state.status === "editing"
-          ? editSession.state.sessionId
-          : null,
+      draft: activeDraft(editSession.state),
       setAutosaveStatus,
       timingSurface: "inspector",
     });
@@ -1127,7 +1128,6 @@ test("leaving a document edited elsewhere asks about a copy with all that was ty
   expect(hasUnsavedWork()).toBe(true);
 });
 
-const SESSION_ID = "019a0000-0000-7000-8000-000000000008";
 const SUGGESTION_ID = "019a0000-0000-7000-8000-000000000021";
 const OTHER_SUGGESTION_ID = "019a0000-0000-7000-8000-000000000022";
 const accepted = (id: string) => ({ id, appliedMode: "direct" }) as const;
@@ -1161,10 +1161,14 @@ const reviewRows = () =>
 const showRows = (...rows: ReviewSuggestion[]) => {
   useReviewStore.setState({ sessions: { [ENTITY_ID]: rows } });
 };
-const accept = (id: string) => {
-  const apply = { sessionId: SESSION_ID, takenOut: null };
-  showRows(reviewRow(id, { status: "accepted", draftApply: apply }));
-  addDraftSuggestion({ ...accepted(id), persisted: true }, apply);
+type OpenedSession = Awaited<ReturnType<ReturnType<typeof mount>["opened"]>>;
+const draftOf = (session: OpenedSession) =>
+  activeDraft(session().state) ?? panic("No session is open");
+const accept = (session: OpenedSession, id: string) => {
+  const draft = draftOf(session);
+  const { noteApply } = createDraftHistoryFollower(() => draft);
+  const draftApply = noteApply([acceptedDirectly(id)]);
+  showRows(reviewRow(id, { status: "accepted", draftApply }));
 };
 const sentSuggestions = async (
   request: Request | undefined,
@@ -1176,7 +1180,7 @@ const sentSuggestions = async (
 test("a save sent again names the suggestions its bytes contained", async () => {
   const server = mount();
   const session = await server.opened();
-  accept(SUGGESTION_ID);
+  accept(session, SUGGESTION_ID);
   server.checkpointAnswers.push(
     new TypeError("connection reset"),
     new TypeError("connection reset"),
@@ -1210,12 +1214,14 @@ test("a resumed draft shows what it holds as accepted, also a suggestion being a
     read: async () => new Response(new Uint8Array([80, 75, 3, 4])),
     heldSuggestions: [accepted(SUGGESTION_ID)],
   });
-  await server.opened();
+  const session = await server.opened();
   expect(reviewRows()).toEqual([
     { id: SUGGESTION_ID, status: "accepted" },
     { id: OTHER_SUGGESTION_ID, status: "pending" },
   ]);
-  expect(readDraftSuggestions(SESSION_ID)).toEqual([accepted(SUGGESTION_ID)]);
+  expect(readDraftSuggestions(draftOf(session))).toEqual([
+    accepted(SUGGESTION_ID),
+  ]);
 });
 
 test("a server that names no suggestions opens the document and stores a save", async () => {
@@ -1244,7 +1250,7 @@ test("a server that names no suggestions opens the document and stores a save", 
   );
   const session = await server.opened();
   expect(session().state.status).toBe("editing");
-  accept(SUGGESTION_ID);
+  accept(session, SUGGESTION_ID);
   await act(async () => {
     expect(
       await session().saveCheckpoint(new ArrayBuffer(4), [
@@ -1252,7 +1258,9 @@ test("a server that names no suggestions opens the document and stores a save", 
       ]),
     ).toEqual({ type: "saved" });
   });
-  expect(readDraftSuggestions(SESSION_ID)).toEqual([accepted(SUGGESTION_ID)]);
+  expect(readDraftSuggestions(draftOf(session))).toEqual([
+    accepted(SUGGESTION_ID),
+  ]);
   expect(session().state).toMatchObject({
     status: "editing",
     sessionToken: "renewed",
@@ -1262,7 +1270,7 @@ test("a server that names no suggestions opens the document and stores a save", 
 test("a refused suggestion leaves the next save, and the text stays saved", async () => {
   const server = mount();
   const session = await server.opened();
-  accept(SUGGESTION_ID);
+  accept(session, SUGGESTION_ID);
   server.checkpointAnswers.push(confirmed("renewed", [SUGGESTION_ID]));
   await act(async () => {
     expect(
@@ -1271,33 +1279,51 @@ test("a refused suggestion leaves the next save, and the text stays saved", asyn
       ]),
     ).toEqual({ type: "saved" });
   });
-  expect(readDraftSuggestions(SESSION_ID)).toEqual([]);
+  expect(readDraftSuggestions(draftOf(session))).toEqual([]);
 });
 
 test.each<{
   answer: Parameters<typeof mount>[0];
+  /** What the last copy the server confirmed names. */
+  named: ReturnType<typeof accepted>[];
   statuses: ReviewSuggestion["status"][];
 }>([
-  { answer: FINALIZED, statuses: ["accepted"] },
-  { answer: { outcome: "no_changes" }, statuses: [] },
+  {
+    answer: FINALIZED,
+    named: [accepted(SUGGESTION_ID)],
+    statuses: ["accepted"],
+  },
+  // The version lacks its text, so the server says how it stands.
+  { answer: FINALIZED, named: [], statuses: [] },
+  {
+    answer: { outcome: "no_changes" },
+    named: [accepted(SUGGESTION_ID)],
+    statuses: [],
+  },
 ])(
-  "a finish answered $answer.outcome settles the accepted suggestion",
-  async ({ answer, statuses }) => {
+  "a finish answered $answer.outcome settles the accepted suggestion as saved: $named",
+  async ({ answer, named, statuses }) => {
     const server = mount(answer);
     const session = await server.opened();
-    accept(SUGGESTION_ID);
+    accept(session, SUGGESTION_ID);
+    server.checkpointAnswers.push(confirmed("renewed"));
+    await act(async () => {
+      expect(await session().saveCheckpoint(new ArrayBuffer(4), named)).toEqual(
+        { type: "saved" },
+      );
+    });
     await act(async () => {
       expect(await session().finalize()).toBe(true);
     });
     expect(reviewRows().map(({ status }) => status)).toEqual(statuses);
-    expect(readDraftSuggestions(SESSION_ID)).toEqual([]);
+    expect(readOpenDraft(ENTITY_ID)).toBeNull();
   },
 );
 
 test("leaving an unfinished draft stops showing its acceptance", async () => {
   const server = mount();
   const session = await server.opened();
-  accept(SUGGESTION_ID);
+  accept(session, SUGGESTION_ID);
   act(() => session().record.markUnsaved());
   server.page.unmount();
   await waitFor(() => expect(reviewRows()).toEqual([]));
@@ -1314,7 +1340,7 @@ test("a session the server ended is left with a way back in", async () => {
   await act(async () => {
     session().record.markUnsaved();
     const saving = session().saveCheckpoint(new ArrayBuffer(4), []);
-    reportSessionEnded(SESSION_ID);
+    reportSessionEnded(draftOf(session));
     await saving;
   });
   await waitFor(() =>
@@ -1332,9 +1358,10 @@ test("an ended session keeps text only this tab has, every time it is reported",
   const server = mount();
   const session = await server.opened();
   let version = 0;
-  const unfollow = followOwnEdits(SESSION_ID, () => `1:${version}`);
+  const draft = draftOf(session);
+  const unfollow = followOwnEdits(draft, () => `1:${version}`);
   version += 1;
-  const early = captureDraft(SESSION_ID);
+  const early = captureDraft(draft);
   // Typed while the save was on its way.
   version += 1;
   await act(async () => {
@@ -1342,7 +1369,7 @@ test("an ended session keeps text only this tab has, every time it is reported",
     early.noteStored();
   });
   for (const reports of [1, 2]) {
-    act(() => reportSessionEnded(SESSION_ID));
+    act(() => reportSessionEnded(draft));
     await waitFor(() => expect(server.leave).toHaveBeenCalledTimes(reports));
   }
   expect(session().state.status).toBe("editing");
@@ -1361,11 +1388,11 @@ test("an ended session keeps text only this tab has, every time it is reported",
   await act(async () => await Promise.resolve());
   expect(server.leave).toHaveBeenCalledTimes(2);
 
-  const late = captureDraft(SESSION_ID);
+  const late = captureDraft(draft);
   await act(async () => {
     await session().saveCheckpoint(new ArrayBuffer(8), []);
     late.noteStored();
-    reportSessionEnded(SESSION_ID);
+    reportSessionEnded(draft);
   });
   await waitFor(() => expect(session().state.status).toBe("released"));
   expect(server.leave).toHaveBeenCalledTimes(2);

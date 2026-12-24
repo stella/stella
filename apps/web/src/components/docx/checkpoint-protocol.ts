@@ -27,7 +27,7 @@ type CheckpointWriterOptions = {
   connection: { readonly current: CheckpointConnection | null };
   changeRevision: { readonly current: number };
   record: SnapshotRecord;
-  /** Starts reading what the snapshot about to be taken holds. */
+  /** Reads what the document the editor just took holds. */
   captureContent: () => DraftCapture;
   saveCheckpoint: (
     buffer: ArrayBuffer,
@@ -50,7 +50,6 @@ export const prepareSnapshot = ({
 }: CheckpointWriterOptions): CheckpointSnapshot => {
   const generation = owner.generation;
   const revision = changeRevision.current;
-  const { noteStored, readSuggestions } = captureContent();
   // A close can stop before it has bytes to upload. Preserve any armed
   // retry until the upload actually starts.
   if (mode === "autosave") {
@@ -61,8 +60,8 @@ export const prepareSnapshot = ({
       editor,
       record,
       wasChanged: () => revision !== changeRevision.current,
-      upload: async (buffer) => {
-        const suggestions = readSuggestions();
+      captureContent,
+      upload: async (buffer, { noteStored, suggestions }) => {
         if (owner !== connection.current) {
           return null;
         }

@@ -4,10 +4,15 @@ import { expect, spyOn, test } from "bun:test";
 import { REVIEW_DECISION } from "@stll/api-contract/review-decision";
 
 import {
+  captureDraft,
   closeDocxDraft,
-  openDocxDraft,
+  noteDraftSaved,
   useDocxDraftStore,
 } from "@/components/docx/docx-draft-suggestions";
+import {
+  acceptedDirectly,
+  openTestDraft,
+} from "@/components/docx/docx-draft-suggestions.test-fixtures";
 import { toSafeId } from "@/lib/safe-id";
 import { docxSuggestionsOptions } from "@/lib/workspaces/queries/docx-suggestions";
 
@@ -508,7 +513,8 @@ test.each([
 
 test("an acceptance refused for its ended session is reported to that session", async () => {
   const queryClient = new QueryClient();
-  const sessionId = "019a0000-0000-7000-8000-000000000008";
+  const suggestionId = "11111111-1111-4111-8111-111111111111";
+  const { apply, draft } = openTestDraft({ entityId: "document" });
   const fetch = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async () => Response.json({ updated: false, reason: "session_ended" }),
@@ -518,23 +524,105 @@ test("an acceptance refused for its ended session is reported to that session", 
     ),
   );
   const reports = () =>
-    useDocxDraftStore.getState().drafts[sessionId]?.endedReports;
+    useDocxDraftStore.getState().drafts.get(draft)?.endedReports;
   try {
-    openDocxDraft({ sessionId, entityId: "document", held: [] });
     const result = await resolveDocxSuggestionRequest({
       queryClient,
       workspaceId: "matter",
       entityId: "document",
-      suggestionId: "11111111-1111-4111-8111-111111111111",
+      suggestionId,
       status: "accepted",
       appliedMode: "direct",
-      draftApply: { sessionId, takenOut: null },
+      draftApply: apply(acceptedDirectly(suggestionId)),
     });
     expect(result).toBe("session_ended");
     expect(reports()).toBe(1);
   } finally {
-    closeDocxDraft(sessionId, "no_changes");
+    closeDocxDraft(draft, "no_changes");
     fetch.mockRestore();
     queryClient.clear();
   }
 });
+
+test("an acceptance whose text a version has names no edit session", async () => {
+  const queryClient = new QueryClient();
+  const suggestionId = "11111111-1111-4111-8111-111111111111";
+  const { apply, draft } = openTestDraft({ entityId: "document" });
+  const inVersion = apply(acceptedDirectly(suggestionId));
+  captureDraft(draft).noteStored();
+  const afterVersion = apply(acceptedDirectly(suggestionId));
+  closeDocxDraft(draft, "finalized");
+  const named: unknown[] = [];
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        named.push(await new Request(input, init).json());
+        return Response.json({ updated: true });
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  const accept = async (draftApply: ReturnType<typeof apply>) =>
+    await resolveDocxSuggestionRequest({
+      queryClient,
+      workspaceId: "matter",
+      entityId: "document",
+      suggestionId,
+      status: "accepted",
+      appliedMode: "direct",
+      draftApply,
+    });
+  try {
+    expect(await accept(inVersion)).toBe("synced");
+    expect(await accept(afterVersion)).toBe("synced");
+    expect(named).toEqual([
+      { status: "accepted", appliedMode: "direct" },
+      {
+        status: "accepted",
+        appliedMode: "direct",
+        editSessionId: draft.sessionId,
+      },
+    ]);
+  } finally {
+    fetch.mockRestore();
+    queryClient.clear();
+  }
+});
+
+test.each([
+  { label: "that named it", names: true, answer: "synced" },
+  { label: "that did not", names: false, answer: "decided" },
+] as const)(
+  "an acceptance answered after a version $label is $answer",
+  async ({ answer, names }) => {
+    const queryClient = new QueryClient();
+    const suggestionId = "11111111-1111-4111-8111-111111111111";
+    const { apply, draft } = openTestDraft({ entityId: "document" });
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          noteDraftSaved(draft, names ? [suggestionId] : []);
+          closeDocxDraft(draft, "finalized");
+          return Response.json({ updated: false, reason: "decided" });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    try {
+      expect(
+        await resolveDocxSuggestionRequest({
+          queryClient,
+          workspaceId: "matter",
+          entityId: "document",
+          suggestionId,
+          status: "accepted",
+          appliedMode: "direct",
+          draftApply: apply(acceptedDirectly(suggestionId)),
+        }),
+      ).toBe(answer);
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  },
+);

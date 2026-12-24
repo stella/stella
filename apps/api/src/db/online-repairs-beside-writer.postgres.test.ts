@@ -2516,6 +2516,12 @@ const SEEDS = {
     DOCX_SUGGESTION_INSERT,
     { parents: withFixtureEntity, scoped: true },
   ),
+  docx_suggestions_state_fields_check: noRowSeed(
+    "docx_suggestions",
+    "docx_suggestions_state_fields_check",
+    DOCX_SUGGESTION_INSERT,
+    { parents: withFixtureEntity, scoped: true },
+  ),
   library_citation_occurrences_origin_check: libraryCitationSeed(
     "library_citation_occurrences_origin_check",
   ),

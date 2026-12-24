@@ -8,6 +8,7 @@ import { panic } from "better-result";
 
 import type { APIError } from "@/lib/errors/api";
 
+import type { DocxDraft } from "./docx-draft-suggestions";
 import type { UnsavedPart } from "./editor-snapshot";
 
 /** Only the final locked snapshot may ask to discard the local copy. */
@@ -82,7 +83,7 @@ export type EditSessionState =
   | { status: "opening" }
   | {
       status: "editing";
-      sessionId: string;
+      draft: DocxDraft;
       sessionToken: string;
       buffer: ArrayBuffer;
       fileName: string;
@@ -111,8 +112,8 @@ export type EditSessionState =
       detail?: string | undefined;
     };
 
-export const activeEditSessionId = (state: EditSessionState) =>
-  state.status === "editing" ? state.sessionId : null;
+export const activeDraft = (state: EditSessionState) =>
+  state.status === "editing" ? state.draft : null;
 
 export type EditSessionErrorReason =
   "authRequired" | "permissionDenied" | "downloadFailed" | "unknown";

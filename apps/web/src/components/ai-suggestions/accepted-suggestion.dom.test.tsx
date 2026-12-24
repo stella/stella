@@ -23,7 +23,7 @@ afterAll(async () => {
 const CONTINUE = messages.inspector.review.continueDraft;
 
 const show = (suggestion: ReviewSuggestionAcceptance) => {
-  const continueDraft = mock();
+  const continueDraft = mock(() => undefined);
   const ui = render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <AcceptedSuggestion

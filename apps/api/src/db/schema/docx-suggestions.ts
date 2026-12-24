@@ -13,6 +13,7 @@ import {
   entityFeatureGateChecks,
   entityFeatureGateColumns,
 } from "../entity-feature-gate-columns";
+import { stateFieldsCheck } from "../state-fields";
 import { chatThreads } from "./chat";
 import {
   type AnyPgColumn,
@@ -167,6 +168,17 @@ export const docxSuggestions = p.pgTable(
         [table.entityId, { target: "entities", kind: "owned-content" }],
       ]),
     ),
+    // Deleting an account clears who decided, and a decided row can name the
+    // session that applied it, so only these columns follow from the status.
+    stateFieldsCheck({
+      name: "docx_suggestions_state_fields_check",
+      state: table.status,
+      rules: {
+        pending: { absent: [table.resolvedAt, table.resolvedByUserId] },
+        accepted: { required: [table.resolvedAt] },
+        rejected: { required: [table.resolvedAt] },
+      },
+    }),
     // Status-scoped lookups within an entity (task-specified).
     p
       .index("docx_suggestions_ws_entity_status_idx")

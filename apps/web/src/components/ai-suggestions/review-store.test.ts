@@ -18,6 +18,10 @@ import {
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import {
+  acceptedDirectly,
+  openTestDraft,
+} from "@/components/docx/docx-draft-suggestions.test-fixtures";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 
 const stub = (
@@ -250,11 +254,11 @@ describe("a suggestion accepted in another person's draft", () => {
   });
 
   test("is told apart from an acceptance a version holds", () => {
-    const apply = { sessionId: "session", takenOut: null };
+    const { apply } = openTestDraft({ entityId });
     expect(
       [
         stub("a", "accepted-by-other"),
-        stub("a", "accepted", { draftApply: apply }),
+        stub("a", "accepted", { draftApply: apply(acceptedDirectly("a")) }),
         stub("a", "accepted", { resumedFromDraft: true }),
         stub("a", "accepted"),
         stub("a", "pending"),

@@ -10,6 +10,12 @@ import {
 } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import type {
+  DocxDraft,
+  DraftSuggestion,
+} from "@/components/docx/docx-draft-suggestions";
+import type { EditSessionState } from "@/components/docx/use-edit-session.logic";
+
 import type { ReviewSuggestion } from "./review-store";
 
 registerDomEnvironment({ url: "http://localhost:3000/document" });
@@ -22,19 +28,25 @@ const React = await import("react");
 const { IntlProvider } = await import("use-intl");
 const { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } =
   await import("@stll/folio-core");
-const { createDocx, parseDocx } = await import("@stll/folio-core/server");
+const { createDocx, extractDocxText, parseDocx } =
+  await import("@stll/folio-core/server");
 const { createEmptyDocument } = await import("@stll/folio-react");
 const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { DocxEditor } = await import("@/components/docx/app-docx-editor");
 const {
+  captureDraft,
   noteDraftSaved,
   noteDraftSent,
   openDocxDraft,
   readDraftSuggestions,
-  removeDraftSuggestions,
+  refuseInDraft,
 } = await import("@/components/docx/docx-draft-suggestions");
+const { storeEditorDocument } =
+  await import("@/components/docx/editor-snapshot");
+const { UNWATCHED } =
+  await import("@/components/docx/editor-snapshot.test-fixtures");
 const { useDraftHistory } = await import("@/components/docx/use-draft-history");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { releaseUserStorage } =
@@ -65,13 +77,15 @@ afterAll(async () => {
 const SESSION_ID = "019a0000-0000-7000-8000-000000000001";
 const ENTITY_ID = "019a0000-0000-7000-8000-000000000002";
 const NO_PLUGINS: never[] = [];
-const EDITING = {
+const openDraft = () =>
+  openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] }).draft;
+const editing = (draft: DocxDraft): EditSessionState => ({
   status: "editing",
-  sessionId: SESSION_ID,
+  draft,
   sessionToken: "session-token",
   buffer: new ArrayBuffer(0),
   fileName: "letter.docx",
-} as const;
+});
 const USER = {
   activeOrganizationId: "organization",
   id: "reader",
@@ -113,6 +127,21 @@ const LEAVE_WAIT_MS = 15_000;
  * or not at all, whether the server took it ("lost") or not ("unsent").
  */
 type AcceptanceAnswer = "ruled" | "refused" | "decided" | "lost" | "unsent";
+
+/** The proposals whose change the text has, without the ones only shown in it. */
+const heldBy = (text: string) =>
+  PROPOSED.filter((proposal) =>
+    proposal.type === "replaceInBlock"
+      ? text.includes(proposal.replace)
+      : !text.includes(proposal.paragraph),
+  ).map(({ id }) => id);
+
+type StoredSave = {
+  draft: DocxDraft;
+  listed: readonly string[];
+  /** Decided before the editor took the document of this save. */
+  rejectedBefore: ReadonlySet<string>;
+};
 
 /** The rules of the server, with one open edit session. */
 const createServer = () => {
@@ -194,19 +223,22 @@ const createServer = () => {
     loseReverts: () => {
       revertsArrive = false;
     },
-    /** Whether a request without an answer may still be on its way. */
-    isRetried: () => isRetried,
     endRetries: () => {
       isRetried = false;
     },
+    /** The ones a colleague or the person decided without their text. */
+    rejected: (): ReadonlySet<string> =>
+      new Set(
+        PROPOSED.flatMap(({ id }) =>
+          places.get(id) === "rejected" ? [id] : [],
+        ),
+      ),
     /** One stored save; what it refuses leaves the draft, as the page does. */
-    save: () => {
-      const listed = readDraftSuggestions(SESSION_ID).map(({ id }) => id);
-      noteDraftSent(SESSION_ID, listed);
+    store: ({ draft, listed, rejectedBefore }: StoredSave) => {
       const refused = listed.filter((id) => places.get(id) === "rejected");
       // The page has heard of that already, and must not be told once more.
       if (!isRetried) {
-        expect(refused).toEqual([]);
+        expect(refused.filter((id) => rejectedBefore.has(id))).toEqual([]);
       }
       for (const [id, place] of places) {
         if (place !== "rejected") {
@@ -214,10 +246,10 @@ const createServer = () => {
         }
       }
       noteDraftSaved(
-        SESSION_ID,
+        draft,
         listed.filter((id) => !refused.includes(id)),
       );
-      removeDraftSuggestions(refused);
+      refuseInDraft(new Set(refused), draft);
     },
     held: () =>
       PROPOSED.filter(({ id }) => places.get(id) === "held").map(
@@ -250,10 +282,13 @@ const mountReview = async () => {
   const document = await parseDocx(await createDocx(seed));
   const editorRef = React.createRef<DocxEditorRef>();
   const client = new QueryClient();
-  const latest: { actions: ReturnType<typeof useReviewActions> | null } = {
-    actions: null,
-  };
+  const latest: {
+    actions: ReturnType<typeof useReviewActions> | null;
+    show: ((draft: DocxDraft) => void) | null;
+  } = { actions: null, show: null };
+  let draft = openDraft();
   const Review = () => {
+    const [shownDraft, setShownDraft] = React.useState(draft);
     const actions = useReviewActions({
       entityId: ENTITY_ID,
       docxEditorRef: editorRef,
@@ -266,12 +301,13 @@ const mountReview = async () => {
     });
     React.useLayoutEffect(() => {
       latest.actions = actions;
-    });
+      latest.show = setShownDraft;
+    }, [actions]);
     return (
       <DocxEditor
         accessibleName="Review"
         document={document}
-        {...useDraftHistory(NO_PLUGINS, EDITING, editorRef)}
+        {...useDraftHistory(NO_PLUGINS, editing(shownDraft), editorRef)}
         ref={editorRef}
         showOutline={false}
         showToolbar={false}
@@ -348,6 +384,65 @@ const mountReview = async () => {
   let shown: StartOptions["proposed"] = SUGGESTIONS;
   let acceptances = 0;
   let isStaging = false;
+  /** Suggestions a save may not name: the server has no row for them. */
+  let withoutRow: ReadonlySet<string> = new Set();
+  /** The save on its way, as the page has one at a time. */
+  let saving: { arrive: () => Promise<void> } | null = null;
+  const beginSave = () => {
+    if (saving !== null) {
+      return;
+    }
+    const saved = draft;
+    const rejectedBefore = server.rejected();
+    const answer = Promise.withResolvers<undefined>();
+    const sent = Promise.withResolvers<{
+      buffer: ArrayBuffer;
+      suggestions: readonly DraftSuggestion[];
+    }>();
+    const stored = storeEditorDocument({
+      editor: editor(),
+      record: UNWATCHED,
+      wasChanged: () => false,
+      captureContent: () => captureDraft(saved),
+      upload: async (buffer, { noteStored, suggestions }) => {
+        noteDraftSent(
+          saved,
+          suggestions.map(({ id }) => id),
+        );
+        sent.resolve({ buffer, suggestions });
+        await answer.promise;
+        noteStored();
+        return { type: "saved" };
+      },
+    });
+    saving = {
+      arrive: async () => {
+        const { buffer, suggestions } = await sent.promise;
+        const { paragraphs } = await extractDocxText(buffer);
+        const inBytes = heldBy(paragraphs.map(({ text }) => text).join("\n"));
+        const named = suggestions.map(({ id }) => id);
+        const rejected = server.rejected();
+        // The list of a save is of the same state as its bytes. Text without
+        // a suggestion to name is the person's own.
+        expect(named.toSorted()).toEqual(
+          inBytes.filter(
+            (id) =>
+              named.includes(id) || !(rejected.has(id) || withoutRow.has(id)),
+          ),
+        );
+        server.store({ draft: saved, listed: named, rejectedBefore });
+        answer.resolve(undefined);
+        await stored;
+      },
+    };
+  };
+  const arriveSave = async () => {
+    const arriving = saving;
+    saving = null;
+    await act(async () => {
+      await arriving?.arrive();
+    });
+  };
   const stage = () =>
     stageReviewSuggestions({
       canStage: isStaging,
@@ -406,8 +501,21 @@ const mountReview = async () => {
         rest?: AcceptanceAnswer;
       }
     | { do: "revert" | "reject" | "lose revert"; which: number }
-    | { do: "accept all" | "type" | "undo" | "redo" | "save" | "wait" };
+    | {
+        do:
+          | "accept all"
+          | "type"
+          | "undo"
+          | "redo"
+          | "begin save"
+          | "save"
+          | "wait";
+      };
   const step = async (next: Step) => {
+    // Its bytes are written, and answered, before the next thing happens.
+    if (next.do === "save") {
+      await arriveSave();
+    }
     act(() => {
       const { acceptAll, acceptChange, rejectChange, revertChange } = actions();
       switch (next.do) {
@@ -456,8 +564,9 @@ const mountReview = async () => {
         case "redo":
           editor().redo();
           break;
+        case "begin save":
         case "save":
-          server.save();
+          beginSave();
           break;
         case "wait":
           break;
@@ -466,6 +575,9 @@ const mountReview = async () => {
           panic("Unhandled step");
       }
     });
+    if (next.do === "save") {
+      await arriveSave();
+    }
     if (next.do === "wait") {
       server.endRetries();
       await pass(LEAVE_WAIT_MS);
@@ -491,6 +603,7 @@ const mountReview = async () => {
   }: StartOptions) => {
     // An earlier start that ended in the middle may still send.
     await settle();
+    await arriveSave();
     isStaging = false;
     act(() => {
       while (editor().undo()) {
@@ -502,12 +615,14 @@ const mountReview = async () => {
     server = createServer();
     acceptances = 0;
     shown = proposed;
+    withoutRow = new Set(unstored);
     const shownIds = new Set(proposed.map(({ id }) => id));
     isStaging = isStaged;
     act(() => {
       // An edit leaves nothing of the earlier start to redo.
       type();
-      openDocxDraft({ sessionId: SESSION_ID, entityId: ENTITY_ID, held: [] });
+      draft = openDraft();
+      latest.show?.(draft);
       const store = useReviewStore.getState();
       store.setApplyMode(ENTITY_ID, mode);
       store.appendSuggestions(
@@ -538,9 +653,7 @@ const mountReview = async () => {
         ? text.includes(proposal.replace)
         : !text.includes(proposal.paragraph) ||
           markedDeletions.includes(proposal.paragraph);
-    const drafted = new Set(
-      readDraftSuggestions(SESSION_ID).map(({ id }) => id),
-    );
+    const drafted = new Set(readDraftSuggestions(draft).map(({ id }) => id));
     return (shown ?? SUGGESTIONS).map((proposal) => ({
       id: proposal.id,
       isInText: holds(proposal) && !staged.has(proposal.id),
@@ -550,7 +663,6 @@ const mountReview = async () => {
   };
   return {
     held: () => server.held(),
-    isRetried: () => server.isRetried(),
     observe,
     settle,
     start,
@@ -843,13 +955,14 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
             }),
           },
           {
-            weight: 6,
+            weight: 7,
             arbitrary: fc.record({
               do: fc.constantFrom(
                 "undo",
                 "redo",
                 "undo",
                 "redo",
+                "begin save",
                 "save",
                 "wait",
               ),
@@ -874,10 +987,6 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
               continue;
             }
             expect(status === "accepted").toBe(isInText);
-            // The draft names it once the server has taken the acceptance.
-            if (!isDrafted && review.isRetried()) {
-              continue;
-            }
             expect(isDrafted).toBe(isInText);
           }
         };

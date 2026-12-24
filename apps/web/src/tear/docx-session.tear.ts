@@ -188,7 +188,7 @@ const open = () => {
       record: { ...record, markUnsaved },
       setAutosaveStatus: () => undefined,
       captureContent: () => ({
-        readSuggestions: () => [],
+        suggestions: [],
         noteStored: () => undefined,
       }),
       saveCheckpoint: async (buffer) => {

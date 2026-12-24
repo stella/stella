@@ -17,21 +17,16 @@ import {
 import type { MemberApplyOutcomes } from "@/components/ai-suggestions/review-change-apply.logic";
 import {
   findLiveSuggestion,
-  isPersisted,
   REVIEW_SUGGESTION_ORIGIN,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import {
-  keepInDraft,
+  isDraftOpen,
   noteDraftRevert,
-  refuseInDraft,
-  removeDraftSuggestions,
+  refuseInApply,
 } from "@/components/docx/docx-draft-suggestions";
-import type {
-  DraftApply,
-  DraftSuggestion,
-} from "@/components/docx/docx-draft-suggestions";
+import type { DraftApply } from "@/components/docx/docx-draft-suggestions";
 
 /** What a suggestion write reports; a revert can also meet the pending cap. */
 export type DocxWriteResult = Awaited<
@@ -113,11 +108,17 @@ export const settleChangeResolutions = async ({
 /** Where an acceptance the server did not confirm ends up. */
 export type TakenBack = "open-again" | "kept-in-draft";
 
+/** Whether a row still shows this very acceptance. The same suggestion can be
+ *  accepted again meanwhile, in the editor that replaced this one. */
+const showsApply = (id: string, draftApply: DraftApply | undefined) =>
+  draftApply === undefined ||
+  findLiveSuggestion(
+    useReviewStore.getState().sessions[draftApply.draft.entityId],
+    id,
+  )?.draftApply === draftApply;
+
 type TakeBackAcceptedOptions = {
-  accepted: readonly {
-    member: ReviewSuggestion;
-    appliedMode: DraftSuggestion["appliedMode"];
-  }[];
+  accepted: readonly ReviewSuggestion[];
   draftApply: DraftApply | undefined;
   /** Takes the text out of the document; false when it no longer can, or when
    *  the text is gone already. */
@@ -150,28 +151,22 @@ export const takeBackAccepted = ({
   } else if (
     isShown &&
     draftApply !== undefined &&
-    keepInDraft(
-      accepted.flatMap(({ member, appliedMode }) =>
-        isPersisted(member)
-          ? [{ id: member.id, persisted: member.persisted, appliedMode }]
-          : [],
-      ),
-      draftApply,
-    )
+    isDraftOpen(draftApply.draft)
   ) {
     return "kept-in-draft";
   }
-  for (const { member } of accepted) {
-    updateSuggestion(member.id, {
-      status: "pending",
-      revisionIds: null,
-      undoHandle: null,
-      readAppliedEditor: undefined,
-      applyMode: null,
-      draftApply: undefined,
-    });
+  for (const { id } of accepted) {
+    if (showsApply(id, draftApply)) {
+      updateSuggestion(id, {
+        status: "pending",
+        revisionIds: null,
+        undoHandle: null,
+        readAppliedEditor: undefined,
+        applyMode: null,
+        draftApply: undefined,
+      });
+    }
   }
-  removeDraftSuggestions(accepted.map(({ member }) => member.id));
   return "open-again";
 };
 
@@ -246,7 +241,7 @@ export const settleRefusedSuggestions = (
     return;
   }
   if (draftApply !== undefined) {
-    refuseInDraft(
+    refuseInApply(
       new Set(
         refused.flatMap(({ id, reason }) => (isElsewhere(reason) ? [id] : [])),
       ),
@@ -359,10 +354,7 @@ export const replayResolvedSuggestions = async ({
           );
           const editor = accepted.at(0)?.readAppliedEditor?.() ?? null;
           change.takenBack = takeBackAccepted({
-            accepted: accepted.map((member) => ({
-              member,
-              appliedMode: member.applyMode ?? "tracked-changes",
-            })),
+            accepted,
             draftApply,
             undo: () =>
               isListed &&
