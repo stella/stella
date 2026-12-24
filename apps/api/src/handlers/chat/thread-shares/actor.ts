@@ -16,7 +16,8 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 // (stopTurn), POST .../turns/:turnId/steer and POST
 // .../turns/:turnId/requests/:requestId/answer (steerTurn, answerTurn, through
 // the sender's own turn read), POST /chat with an assistant message that
-// continues a turn waiting on its user (answerTurn, in the turn claim), PUT
+// continues a turn waiting on its user (answerTurn, in the turn claim) or
+// answers a question of it again (answerTurn, `answer-again.ts`), PUT
 // /threads/:threadId/queue/:messageId (editQueued), POST
 // .../queue/:messageId/send-now (sendQueuedNow), DELETE
 // .../queue/:messageId (removeQueued), POST .../queue/:messageId/move

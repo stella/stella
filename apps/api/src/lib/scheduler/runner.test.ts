@@ -744,18 +744,19 @@ describe("failure accounting", () => {
   });
 });
 
+/** What the driver throws when the server's statement_timeout fires. */
+const statementTimeout = () =>
+  new DrizzleQueryError(
+    "query failed",
+    [],
+    new SQL.PostgresError("canceling statement due to statement timeout", {
+      code: "ERR_POSTGRES_SERVER_ERROR",
+      errno: "57014",
+    }),
+  );
+
 describe("statement timeout parking", () => {
   const TASK = "test.statement-timeout";
-  /** What the driver throws when the server's statement_timeout fires. */
-  const statementTimeout = () =>
-    new DrizzleQueryError(
-      "query failed",
-      [],
-      new SQL.PostgresError("canceling statement due to statement timeout", {
-        code: "ERR_POSTGRES_SERVER_ERROR",
-        errno: "57014",
-      }),
-    );
   const timingOut = registryOf(TASK, () => {
     throw statementTimeout();
   });
@@ -1050,6 +1051,49 @@ describe("task-requested continuation", () => {
     expect(result).toMatchObject({ acquired: 1, failed: 0, succeeded: 1 });
     expect((await readJob("test.job")).nextRunAt).toEqual(continuationAt);
   });
+
+  const KEEPS = { nextRun: "continuation" } as const;
+  test.each([
+    { ends: "keeps it", failure: KEEPS, cause: "item", continued: true },
+    { ends: "names nothing", failure: {}, cause: "item", continued: false },
+    { ends: "timed out", failure: KEEPS, cause: "timeout", continued: false },
+    { ends: "throws", failure: null, cause: "item", continued: false },
+  ] as const)(
+    "a failed run that $ends: continued=$continued",
+    async ({ failure, cause, continued }) => {
+      const continuationAt = new Date("2030-01-01T00:00:00.000Z");
+      await seedJob({ task: "test.continue" });
+      const error =
+        cause === "timeout" ? statementTimeout() : new TypeError("one item");
+      const registry = registryOf(
+        "test.continue",
+        ({ scheduleContinuation }) => {
+          scheduleContinuation(continuationAt);
+          if (failure === null) {
+            throw error;
+          }
+          return Result.err(
+            new SchedulerTaskFailure({
+              message: "An item failed",
+              cause: error,
+              ...failure,
+            }),
+          );
+        },
+      );
+
+      const result = await runSchedulerOnce({
+        db,
+        leaseMs: LEASE_MS,
+        registry,
+        runnerId: "runner-a",
+      });
+
+      expect(result).toMatchObject({ acquired: 1, failed: 1, succeeded: 0 });
+      const { nextRunAt } = await readJob("test.job");
+      expect(nextRunAt.getTime() === continuationAt.getTime()).toBe(continued);
+    },
+  );
 });
 
 describe("per-job runtime ceiling", () => {

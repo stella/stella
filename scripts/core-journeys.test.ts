@@ -31,7 +31,11 @@ import {
   parseSecondRun,
   uncoveredDomains,
 } from "./core-journeys";
-import { LOCAL_RUN_SUITE, ownSuiteResult } from "./core-journeys-own-suites";
+import {
+  LOCAL_RUN_SUITE,
+  localRunGapResult,
+  ownSuiteResult,
+} from "./core-journeys-own-suites";
 import {
   attemptsOfParts,
   type JourneyPart,
@@ -251,6 +255,26 @@ test("a journey that passed without its evidence fails the night", () => {
   const unproven = judge([{ 1: { first }, 2: green }]);
   expect(unproven.passed).toBe(false);
   expect(unproven.headline).toBe(`Failed: ${nameOf(broken)}`);
+});
+
+test("a gap of the local run suite fails the night only once its last day is over", () => {
+  const gap = {
+    group: "chat",
+    scenario: "steps",
+    harness: "codex",
+    type: "open",
+    reason: "no-test",
+    until: "2026-03-10",
+  } as const;
+  const on = (day: string) => localRunGapResult([gap], day);
+  expect(on("2026-03-10")).toMatchObject({
+    passed: true,
+    detail: "1 open gaps, none past its last day",
+  });
+  expect(on("2026-03-11")).toMatchObject({
+    passed: false,
+    detail: "gaps past their last day: chat steps @agent-codex (2026-03-10)",
+  });
 });
 
 describe("a suite with its own workflow", () => {

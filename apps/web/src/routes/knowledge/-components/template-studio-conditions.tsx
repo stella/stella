@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -53,7 +53,10 @@ import {
   loopSource,
 } from "@/routes/knowledge/-components/template-studio-outline";
 import type { StudioField } from "@/routes/knowledge/-components/template-studio-store";
-import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-studio-store";
+import {
+  useTemplateStudio,
+  useTemplateStudioState,
+} from "@/routes/knowledge/-components/template-studio-store";
 import type { FieldValidation } from "@/routes/knowledge/-components/template-value-source";
 
 const ScopeHeader = ({
@@ -218,7 +221,7 @@ export const ConditionFace = ({
   fields: StudioField[];
 }) => {
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
+  const actions = useTemplateStudioState((s) => s.actions);
   const rewrite = (next: string) =>
     actions?.rewriteConditionExpr(next) ?? false;
   // A block that already references a boolean condition-field edits the FIELD's
@@ -282,7 +285,7 @@ export const ConditionFace = ({
  */
 export const LoopFace = ({ selected }: { selected: DirectiveRange }) => {
   const t = useTranslations();
-  const actions = useTemplateStudioStore((s) => s.actions);
+  const actions = useTemplateStudioState((s) => s.actions);
   const arrayPath = selected.expr.trim();
   return (
     <ScrollArea className="min-h-0 flex-1">
@@ -321,8 +324,8 @@ export const LoopBoundsInputs = ({
   containerPath: string;
 }) => {
   const t = useTranslations();
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
-  const validation = useTemplateStudioStore(
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
+  const validation = useTemplateStudioState(
     (s) => s.fields.find((f) => f.path === containerPath)?.validation,
   );
   const minItems = validation?.minItems;
@@ -427,7 +430,10 @@ const ConditionFieldEditor = ({
   fields: StudioField[];
 }) => {
   const t = useTranslations();
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  const nameId = useId();
+  const sourceId = useId();
+  const instructionsId = useId();
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
   const derived = conditionSourceOf(field);
   // Seed from an existing AST rule so re-opening a formula (or any AST-backed)
   // rule shows its rows; otherwise start empty.
@@ -477,8 +483,11 @@ const ConditionFieldEditor = ({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <Label className="text-sm">{t("common.name")}</Label>
+        <Label className="text-sm" htmlFor={nameId}>
+          {t("common.name")}
+        </Label>
         <Input
+          id={nameId}
           className="h-9 text-sm"
           defaultValue={field.label}
           key={field.path}
@@ -491,8 +500,12 @@ const ConditionFieldEditor = ({
           placeholder={t("templates.studio.conditionLabelPlaceholder")}
         />
       </div>
-      <div className="flex flex-col gap-2">
-        <Label className="text-sm">
+      <div
+        aria-labelledby={sourceId}
+        className="flex flex-col gap-2"
+        role="group"
+      >
+        <Label className="text-sm" id={sourceId} render={<span />}>
           {t("templates.studio.conditionSource")}
         </Label>
         <div className="flex items-center gap-1">
@@ -558,11 +571,12 @@ const ConditionFieldEditor = ({
       ) : null}
       {sourceKind === "ai" ? (
         <div className="flex flex-col gap-1.5">
-          <Label className="text-sm">
+          <Label className="text-sm" id={instructionsId} render={<span />}>
             {t("templates.studio.conditionAiInstructionsLabel")}
           </Label>
           <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring/24 rounded-lg border px-2.5 py-2 focus-within:ring-[3px]">
             <AIPromptInput
+              labelledBy={instructionsId}
               mentionExtension={fieldMention}
               onChange={(value) =>
                 upsertField(field.path, {
@@ -789,7 +803,8 @@ const ConditionQuestionBuilder = ({
   onRewrite: (next: string) => boolean;
 }) => {
   const t = useTranslations();
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  const studio = useTemplateStudio();
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
   const existing = booleanFieldForExpr(expr, fields);
   const [label, setLabel] = useState(existing?.label ?? "");
 
@@ -807,9 +822,7 @@ const ConditionQuestionBuilder = ({
     }
     const base = sanitizeFieldPath(trimmed) || "question";
     const taken = (candidate: string) =>
-      useTemplateStudioStore
-        .getState()
-        .fields.some((f) => f.path === candidate);
+      studio.getState().fields.some((f) => f.path === candidate);
     const path = nextFreePath(base, taken);
     upsertField(path, { inputType: "boolean", label: trimmed });
     onRewrite(path);
@@ -821,6 +834,7 @@ const ConditionQuestionBuilder = ({
         {t("templates.studio.conditionAskQuestionHelp")}
       </p>
       <Input
+        aria-label={t("knowledge.playbooks.askQuestionLabel")}
         className="h-9 text-sm"
         onBlur={commit}
         onChange={(e) => setLabel(e.currentTarget.value)}
@@ -854,7 +868,7 @@ const ConditionRuleBuilder = ({
   onRewrite: (next: string) => boolean;
 }) => {
   const t = useTranslations();
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
   const [open, setOpen] = useState(false);
   const [group, setGroup] = useState<GroupNode>(emptyGroup);
   const ruleFields = toRuleFields(fields);
@@ -956,7 +970,9 @@ const ConditionAiBuilder = ({
   onRewrite: (next: string) => boolean;
 }) => {
   const t = useTranslations();
-  const upsertField = useTemplateStudioStore((s) => s.upsertField);
+  const nameId = useId();
+  const instructionsId = useId();
+  const upsertField = useTemplateStudioState((s) => s.upsertField);
   const existing = booleanFieldForExpr(expr, fields);
   const [label, setLabel] = useState(existing?.label ?? "");
   const [prompt, setPrompt] = useState(existing?.aiPrompt ?? "");
@@ -999,8 +1015,11 @@ const ConditionAiBuilder = ({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <Label className="text-sm">{t("common.name")}</Label>
+        <Label className="text-sm" htmlFor={nameId}>
+          {t("common.name")}
+        </Label>
         <Input
+          id={nameId}
           className="h-9"
           onChange={(e) => setLabel(e.currentTarget.value)}
           placeholder={t("templates.studio.conditionLabelPlaceholder")}
@@ -1008,11 +1027,12 @@ const ConditionAiBuilder = ({
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label className="text-sm">
+        <Label className="text-sm" id={instructionsId} render={<span />}>
           {t("templates.studio.conditionAiInstructionsLabel")}
         </Label>
         <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring/24 rounded-lg border px-2.5 py-2 focus-within:ring-3">
           <AIPromptInput
+            labelledBy={instructionsId}
             mentionExtension={fieldMention}
             onChange={setPrompt}
             placeholder={t("templates.studio.conditionAiPlaceholder")}

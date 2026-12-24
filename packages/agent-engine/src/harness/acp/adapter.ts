@@ -459,7 +459,7 @@ const systemPromptParams = (
       }
     : {};
 
-const capabilities = (
+export const capabilities = (
   agent: AcpInitializeResponse,
   definition: AcpAgentDefinition,
 ): HarnessCapability[] => [

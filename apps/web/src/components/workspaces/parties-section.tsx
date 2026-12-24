@@ -345,6 +345,7 @@ const ChangeClientDialog = ({
         </DialogHeader>
         <DialogPanel>
           <ContactPicker
+            aria-label={t("workspaces.parties.searchContacts")}
             autoFocus
             onCreate={(name, type) => {
               onCreate(name, type);
@@ -505,6 +506,7 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
               </div>
             ) : (
               <ContactPicker
+                aria-label={t("workspaces.parties.searchContacts")}
                 autoFocus
                 onCreate={handleCreateContact}
                 onSelect={(contact) =>
@@ -818,6 +820,7 @@ const AddPartyDialog = ({
               </div>
             ) : (
               <ContactPicker
+                aria-label={t("workspaces.parties.searchContacts")}
                 autoFocus
                 onSelect={(contact) =>
                   setSelectedContact({
@@ -837,7 +840,7 @@ const AddPartyDialog = ({
               onValueChange={handleRoleChange}
               value={selectedRole}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("common.role")}>
                 <SelectValue>
                   {(current: PartyRole | null) =>
                     current !== null

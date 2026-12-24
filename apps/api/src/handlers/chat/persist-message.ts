@@ -27,7 +27,13 @@ type PlanMessagePersistenceProps = {
 
 export type MessagePersistencePlan =
   | { type: "none" }
-  | { type: "insert"; message: PersistableChatMessage }
+  | {
+      type: "insert";
+      message: PersistableChatMessage;
+      /** The stored message this one is a copy of: its opt-out of memory
+       *  holds for the copy. */
+      copyOf?: { memoryExtractionEligible: boolean };
+    }
   | {
       message: PersistableChatMessage;
       messageId: SafeId<"chatMessage">;

@@ -9,7 +9,6 @@ import {
   hasAlignedAuthentication,
   type MailAuthentication,
   parseProviderAuthentication,
-  verifyMailLocally,
 } from "@/api/lib/email/inbound/authentication";
 
 const provider = (value: string) =>
@@ -121,7 +120,7 @@ describe("mail authentication trust boundary", () => {
   });
 
   test("local verification fails before DNS for an absent SMTP peer", async () => {
-    const result = await verifyMailLocally({
+    const result = await createLocalMailVerifier()({
       raw: new Uint8Array(),
       fromAddress: "member@example.com",
       envelope: {

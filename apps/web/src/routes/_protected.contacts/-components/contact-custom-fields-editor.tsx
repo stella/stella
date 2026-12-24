@@ -136,6 +136,7 @@ export const ContactCustomFieldsEditor = ({
         >
           <div className={CUSTOM_FIELD_ROW_CLASS}>
             <Input
+              aria-label={t("contacts.customFields.labelPlaceholder")}
               disabled={isPending}
               maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.label}
               onChange={(event) => setLabelDraft(event.currentTarget.value)}
@@ -143,6 +144,7 @@ export const ContactCustomFieldsEditor = ({
               value={labelDraft}
             />
             <Input
+              aria-label={t("common.value")}
               disabled={isPending}
               maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.value}
               onChange={(event) => setValueDraft(event.currentTarget.value)}

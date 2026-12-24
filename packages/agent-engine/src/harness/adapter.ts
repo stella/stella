@@ -64,6 +64,10 @@ export const allowedDomainsOf = (policy: HarnessRunPolicy) =>
 
 export type HarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];
+/** Whether an adapter offers each capability; a new one needs its answer. */
+export type HarnessCapabilityRecord = Readonly<
+  Record<HarnessCapability, boolean>
+>;
 
 /** The image formats both harnesses' models read. */
 export type HarnessImageMediaType =
