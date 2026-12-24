@@ -67,6 +67,7 @@ import { bindActiveFile } from "@/api/handlers/chat/bind-active-file";
 import type { TurnBrowserExtension } from "@/api/handlers/chat/browser-extension-capability";
 import { loadBrowserSiteGrants } from "@/api/handlers/chat/browser-site-grants/load";
 import {
+  answerRefusedChatCommand,
   type ChatCommand,
   chatCommandOf,
   ChatCommandReplayedError,
@@ -1507,33 +1508,40 @@ const keepThreadRunTarget = async ({
   });
 };
 
-/**
- * A member's send or answer under their client's id, after its receipt check:
- * a retry of one already accepted is refused with its turn, so it is not run
- * again. Every target takes this path, a cloud and a local turn alike. An
- * edit or a regeneration carries no command.
- */
-const receiptedMemberCommand = async ({
-  headers,
-  message,
-  rewritesHistory,
-  safeDb,
-  threadId,
-}: {
+type MemberCommandRequest = {
   headers: Readonly<Record<string, string>>;
   message: { role: string };
   rewritesHistory: boolean;
+};
+
+/**
+ * A member's send or answer under their client's id. An edit or a
+ * regeneration carries no command.
+ */
+const memberCommandOf = ({
+  headers,
+  message,
+  rewritesHistory,
+}: MemberCommandRequest) =>
+  rewritesHistory
+    ? Result.ok(undefined)
+    : chatCommandOf(headers, message.role === "assistant" ? "answer" : "send");
+
+/**
+ * A request's member command after its receipt check: a retry of one already
+ * accepted is refused with its turn, so it is not run again. Every target
+ * takes this path, a cloud and a local turn alike.
+ */
+const receiptedMemberCommand = async ({
+  safeDb,
+  threadId,
+  ...sent
+}: MemberCommandRequest & {
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
 }) =>
   await Result.gen(async function* () {
-    if (rewritesHistory) {
-      return Result.ok(undefined);
-    }
-    const command = yield* chatCommandOf(
-      headers,
-      message.role === "assistant" ? "answer" : "send",
-    );
+    const command = yield* memberCommandOf(sent);
     if (command === undefined) {
       return Result.ok(undefined);
     }
@@ -4471,6 +4479,30 @@ export const createSendMessage = (
       } finally {
         await lifecycle.cleanup();
       }
+    },
+    {
+      // A refusal can come from any check, before or after the receipt is
+      // read, and says nothing itself of the attempts before this one.
+      answerRefusal: async ({
+        body: { forwardedProps },
+        headers,
+        safeDb,
+        set,
+      }) => {
+        const command = memberCommandOf({
+          headers,
+          message: forwardedProps.message,
+          rewritesHistory: forwardedProps.turnIntent !== undefined,
+        });
+        return Result.isError(command) || command.value === undefined
+          ? undefined
+          : await answerRefusedChatCommand({
+              command: command.value,
+              headers: set.headers,
+              safeDb,
+              threadId: forwardedProps.threadId,
+            });
+      },
     },
   );
 

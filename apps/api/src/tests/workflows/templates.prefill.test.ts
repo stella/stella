@@ -8,7 +8,7 @@ import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
-import { capturePrefillModel } from "@/api/tests/helpers/template-prefill-model";
+import { withTemplateModel } from "@/api/tests/helpers/template-model";
 import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -44,33 +44,37 @@ testWriteWorkflow(
       });
     const value = "Linden Quay Legal";
     const store = startFakeS3();
-    const model = capturePrefillModel(value);
+    const fields = [{ id: "f1", value, sourceSnippet: value }];
     try {
       store.put(envBase.S3_BUCKET, s3Key, bytes, DOCX_MIME_TYPE);
-      await verify({
-        read: async () =>
-          model.prompts.map((prompt) => ({
-            firm: prompt.includes(
-              'f1: firm (text) — hint: \\"Registered name\\"',
-            ),
-            source: prompt.includes(value),
-            drafted: prompt.includes("abstract"),
-            obsolete: prompt.includes("obsolete"),
-          })),
-        before: [],
-        refused: request(""),
-        refusal: {
-          code: 400,
-          response: {
-            message: "Provide at least one source: text, a file, or documents.",
+      await withTemplateModel({ fields }, async (prompts) => {
+        await verify({
+          read: async () =>
+            prompts.map((prompt) => ({
+              firm: prompt.includes(
+                'f1: firm (text) — hint: \\"Registered name\\"',
+              ),
+              source: prompt.includes(value),
+              drafted: prompt.includes("abstract"),
+              obsolete: prompt.includes("obsolete"),
+            })),
+          before: [],
+          refused: request(""),
+          refusal: {
+            code: 400,
+            response: {
+              message:
+                "Provide at least one source: text, a file, or documents.",
+            },
           },
-        },
-        retry: request(value),
-        success: { fields: [{ path: "firm", value, sourceSnippet: value }] },
-        after: [{ firm: true, source: true, drafted: false, obsolete: false }],
+          retry: request(value),
+          success: { fields: [{ path: "firm", value, sourceSnippet: value }] },
+          after: [
+            { firm: true, source: true, drafted: false, obsolete: false },
+          ],
+        });
       });
     } finally {
-      model.restore();
       store.stop();
     }
   },

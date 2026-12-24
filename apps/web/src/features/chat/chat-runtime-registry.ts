@@ -48,7 +48,11 @@ import {
   hasChatErrorCode,
   resetChatRequestStateForTests,
 } from "./chat-runtime";
-import type { ChatRouteHandoff, ChatRuntime } from "./chat-runtime";
+import type {
+  ChatRouteHandoff,
+  ChatRuntime,
+  ChatSendFailure,
+} from "./chat-runtime";
 import {
   chatContextCapabilityFingerprint,
   chatThreadOptions,
@@ -596,7 +600,7 @@ export const showLocalChatMessages = (
 export const settleRouteHandoff = async (
   held: HeldChatRuntime,
   { accepted, message }: ChatRouteHandoff,
-): Promise<{ type: "sent" } | { type: "refused"; error: Error }> => {
+): Promise<{ type: "sent" } | ({ type: "refused" } & ChatSendFailure)> => {
   // The runtime the send was handed to, never a later one (see
   // `HeldChatRuntime`).
   const { runtime } = builtRuntimeOf(held);
@@ -607,7 +611,12 @@ export const settleRouteHandoff = async (
   await showStoredChatThread(runtime, []);
   return runtime.getSnapshot().messages.some((shown) => shown.id === message.id)
     ? { type: "sent" }
-    : { type: "refused", error: acceptance.error };
+    : {
+        type: "refused",
+        error: acceptance.error,
+        undelivered:
+          acceptance.status === "failed" ? acceptance.undelivered : "not_sent",
+      };
 };
 
 // Aliases share the seed holder. Only a read accepted by the registry

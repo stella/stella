@@ -116,6 +116,10 @@ import {
   chatTurnRunCutOf,
 } from "@/api/handlers/chat/chat-turn-run-cut";
 import {
+  createRunParagraphs,
+  inParagraphs,
+} from "@/api/handlers/chat/local-run-paragraphs";
+import {
   type LocalRunRouteRefusal,
   type LocalRunTarget,
   routeLocalRun,
@@ -1971,8 +1975,9 @@ const unshownOf = (
 /**
  * What a read of a run had built when it stopped at a position: the calls it
  * saw open, whether the harness finished and with which error, the files and
- * steers it reported, the app calls still waiting for a result, what the
- * run asked the member and what it said about itself.
+ * steers it reported, the app calls still waiting for a result, where its
+ * messages stand in the answer's text, what the run asked the member and what
+ * it said about itself.
  *
  * An adopted read also starts as one whose run start went out: the task that
  * released the turn sent it before it handed the turn over.
@@ -1983,6 +1988,7 @@ type AdoptedRead = {
   harnessError: HarnessError | null;
   runReports: ReturnType<typeof createRunReports>;
   runApps: ReturnType<typeof createRunApps>;
+  paragraphs: ReturnType<typeof createRunParagraphs>;
   runRequests: RunRequests;
   runNotices: RunNotices;
 };
@@ -2012,6 +2018,7 @@ const foldAdoptedRead = async ({
     harnessError: null,
     runReports: createRunReports(context, rewrite),
     runApps: createRunApps(context, runnerRunId),
+    paragraphs: createRunParagraphs(),
     runRequests: createRunRequests(context, rewrite),
     runNotices: createRunNotices(rewrite),
   };
@@ -2051,7 +2058,9 @@ const foldAdoptedRead = async ({
       if (read.runNotices.report(message.chunk) !== null) {
         continue;
       }
-      if ((await read.runReports(message.chunk)) !== null) {
+      const reported = await read.runReports(message.chunk);
+      if (reported !== null) {
+        inParagraphs(read.paragraphs, reported);
         continue;
       }
       const chunk = asChatChunk(message.chunk, rewrite, read.toolCalls);
@@ -2067,6 +2076,7 @@ const foldAdoptedRead = async ({
         continue;
       }
       if (chunk.type !== EventType.RUN_FINISHED) {
+        read.paragraphs(chunk);
         read.runApps.replay(chunk);
         continue;
       }
@@ -2185,6 +2195,7 @@ const readStartOf = (
         harnessError: null,
         runReports: createRunReports(context, rewrite),
         runApps: createRunApps(context, rewrite.runnerRunId),
+        paragraphs: createRunParagraphs(),
         runRequests: createRunRequests(context, rewrite),
         runNotices: createRunNotices(rewrite),
         told: "connected",
@@ -2195,6 +2206,7 @@ const readStartOf = (
         harnessError: adopted.harnessError,
         runReports: adopted.runReports,
         runApps: adopted.runApps,
+        paragraphs: adopted.paragraphs,
         runRequests: adopted.runRequests,
         runNotices: adopted.runNotices,
         told: null,
@@ -2489,7 +2501,7 @@ async function* readRunChunks({
     threadId: context.chatThreadId,
   });
   const computer = computerStatusChunks(start, initial.told);
-  const { runApps, runReports, runRequests, runNotices } = initial;
+  const { paragraphs, runApps, runReports, runRequests, runNotices } = initial;
   /**
    * The read ends without the run's own end: what the run asked can no
    * longer be answered, and the member reads it so before the failure.
@@ -2580,11 +2592,11 @@ async function* readRunChunks({
             }
             const reported = await runReports(message.chunk);
             if (reported !== null) {
-              yield* start();
-              yield* reported;
+              yield* afterStart(start, inParagraphs(paragraphs, reported));
               continue;
             }
-            const chunk = asChatChunk(message.chunk, rewrite, toolCalls);
+            const read = asChatChunk(message.chunk, rewrite, toolCalls);
+            const chunk = read === null ? null : paragraphs(read);
             if (chunk === null) {
               continue;
             }

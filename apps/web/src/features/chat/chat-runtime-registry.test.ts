@@ -57,7 +57,10 @@ import {
   showReadChatMessages,
   showSavedChatMessages,
 } from "@/features/chat/chat-runtime-registry";
-import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
+import {
+  commandRefusal,
+  UNREAD_APPROVAL_CEILING,
+} from "@/features/chat/chat-test-fixtures";
 import { replayFromTruncation } from "@/features/chat/hooks/edit-user-message";
 import {
   activeOrganizationId,
@@ -228,12 +231,13 @@ describe("the runtime a surface shows now", () => {
                   .join(""),
                 { headers: { "Content-Type": "text/event-stream" } },
               )
-            : Response.json(
+            : commandRefusal(
+                received,
                 {
                   code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
                   message: "Above the organization's limit",
                 },
-                { status: 403 },
+                403,
               );
         },
         { preconnect: previousFetch.preconnect },

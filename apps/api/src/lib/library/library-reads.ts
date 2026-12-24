@@ -13,6 +13,8 @@ import {
   sql,
 } from "drizzle-orm";
 
+import type { LibraryEditionReading } from "@stll/api-contract/library";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   libraryCollectionWorks,
@@ -35,50 +37,18 @@ import {
   listLibraryWorkIds,
   type ListLibraryWorkIdsOptions,
 } from "@/api/lib/library/library-work-page";
-import { libraryRevisionBeingRead } from "@/api/lib/library/revision-reading";
+import {
+  editionReadingUnderWay,
+  libraryEditionReading,
+  libraryRevisionBeingRead,
+} from "@/api/lib/library/revision-reading";
 import { LIMITS } from "@/api/lib/limits";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
 
-type LibraryRevisionSummaryRow = typeof libraryRevisions.$inferSelect;
-const UNPROJECTED_REVISION_SUMMARY_COLUMNS = [
-  // Catalog listing exposes only status/number; heavy TOC/manifest/error fields load in edition detail.
-  "organizationId",
-  "processorVersion",
-  "extractorVersion",
-  "toc",
-  "completenessManifest",
-  "errorCode",
-  "errorMessage",
-  "createdAt",
-] as const satisfies readonly (keyof LibraryRevisionSummaryRow)[];
-
-const REVISION_SUMMARY_COLUMNS = {
-  id: libraryRevisions.id,
-  editionId: libraryRevisions.editionId,
-  revisionNumber: libraryRevisions.revisionNumber,
-  parseStatus: libraryRevisions.parseStatus,
-  citationStatus: libraryRevisions.citationStatus,
-  updatedAt: libraryRevisions.updatedAt,
-};
-
-type MissingRevisionSummaryColumn = UnprojectedColumns<
-  LibraryRevisionSummaryRow,
-  typeof REVISION_SUMMARY_COLUMNS,
-  (typeof UNPROJECTED_REVISION_SUMMARY_COLUMNS)[number]
->;
-type UnexpectedRevisionSummaryColumn = UnbackedProjectionKeys<
-  LibraryRevisionSummaryRow,
-  typeof REVISION_SUMMARY_COLUMNS,
-  (typeof UNPROJECTED_REVISION_SUMMARY_COLUMNS)[number]
->;
-true satisfies MissingRevisionSummaryColumn extends never ? true : never;
-true satisfies UnexpectedRevisionSummaryColumn extends never ? true : never;
-
 const MAX_EDITIONS_PER_PAGE = 1000;
-const MAX_REVISIONS_PER_PAGE = 2000;
 const MAX_SEARCH_HITS = 40;
 
 type LibrarySectionRow = typeof librarySections.$inferSelect;
@@ -170,7 +140,7 @@ export const listLibraryWorks = async ({
     }
 
     const workIds = works.map((work) => work.id);
-    const { editions, editionsTruncated, revisions, memberships } =
+    const { editions, editionsTruncated, newestRevisions, memberships } =
       yield* Result.await(
         safeDb(async (tx) => {
           const membershipRows = await boundedAll({
@@ -215,34 +185,42 @@ export const listLibraryWorks = async ({
             return {
               editions: editionRows,
               editionsTruncated: false,
-              revisions: [],
+              newestRevisions: [],
               memberships: membershipRows,
             };
           }
 
           const editionIds = editionRows.map((edition) => edition.id);
-          const revisionPage = await readCapped(
-            tx
-              .select(REVISION_SUMMARY_COLUMNS)
-              .from(libraryRevisions)
-              .where(
-                and(
-                  eq(libraryRevisions.organizationId, organizationId),
-                  inArray(libraryRevisions.editionId, editionIds),
-                ),
-              )
-              .orderBy(desc(libraryRevisions.revisionNumber)),
-            MAX_REVISIONS_PER_PAGE,
-          );
+          const revisionRows = await boundedAll({
+            invariant: "the newest revision only, one row per asked edition",
+            max: editionIds.length,
+            table: "library_revisions",
+            query: (limit) =>
+              tx
+                .selectDistinctOn([libraryRevisions.editionId], {
+                  editionId: libraryRevisions.editionId,
+                  parseStatus: libraryRevisions.parseStatus,
+                  citationStatus: libraryRevisions.citationStatus,
+                  underWay: editionReadingUnderWay(),
+                })
+                .from(libraryRevisions)
+                .where(
+                  and(
+                    eq(libraryRevisions.organizationId, organizationId),
+                    inArray(libraryRevisions.editionId, editionIds),
+                  ),
+                )
+                .orderBy(
+                  libraryRevisions.editionId,
+                  desc(libraryRevisions.revisionNumber),
+                )
+                .limit(limit),
+          });
 
           return {
             editions: editionRows,
-            editionsTruncated:
-              editionPage.type === "partial" || revisionPage.type === "partial",
-            revisions:
-              revisionPage.type === "complete"
-                ? revisionPage.rows
-                : revisionPage.shown,
+            editionsTruncated: editionPage.type === "partial",
+            newestRevisions: revisionRows,
             memberships: membershipRows,
           };
         }),
@@ -258,33 +236,27 @@ export const listLibraryWorks = async ({
       collectionIdsByWork.set(membership.workId, bucket);
     }
 
-    const latestRevisionByEdition = new Map<
-      string,
-      (typeof revisions)[number]
-    >();
-    for (const revision of revisions) {
-      if (!latestRevisionByEdition.has(revision.editionId)) {
-        latestRevisionByEdition.set(revision.editionId, revision);
-      }
-    }
+    const newestByEdition = new Map(
+      newestRevisions.map((revision) => [revision.editionId, revision]),
+    );
 
     const editionsByWork = new Map<
       string,
       ((typeof editions)[number] & {
-        latestRevision: (typeof revisions)[number] | null;
+        reading: LibraryEditionReading;
       })[]
     >();
     for (const edition of editions) {
       const bucket = arrayOrEmpty(editionsByWork.get(edition.workId));
       bucket.push({
         ...edition,
-        latestRevision: latestRevisionByEdition.get(edition.id) ?? null,
+        reading: libraryEditionReading(newestByEdition.get(edition.id)),
       });
       editionsByWork.set(edition.workId, bucket);
     }
 
     return Result.ok({
-      /** Whether a listed work has editions or revisions beyond the read. */
+      /** Whether a listed work has editions beyond the read. */
       editionsTruncated,
       items: works.map((work) => ({
         ...withContributors(work),

@@ -253,7 +253,7 @@ const listBooks = async (
           lawAsOf: edition.editorialCutoffDate,
           status:
             edition.activeRevisionId === null
-              ? (edition.latestRevision?.parseStatus ?? "queued")
+              ? edition.reading.status
               : "ready",
         })),
       })),

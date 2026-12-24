@@ -20,6 +20,7 @@ import type {
 } from "@/components/chat-editor-provider";
 import type { ChatQueue, ChatQueueItem } from "@/features/chat/chat-queue";
 import {
+  type ChatSendFailure,
   type ChatSendMessageOptions,
   type ChatUserMessageInput,
   hasChatErrorCode,
@@ -263,9 +264,15 @@ export const CHAT_QUEUE_HOLD_NOTICE_KEYS = {
 
 /**
  * Whether the server refused a sent message so that it is queued instead: a
- * turn runs, a turn waits on the member, or messages wait ahead of it.
+ * turn runs, a turn waits on the member, or messages wait ahead of it. One
+ * that may have arrived is not: what is ahead of it can be an earlier attempt
+ * of its own.
  */
-export const isQueueInsteadRefusal = (error: unknown): boolean =>
+export const isQueueInsteadRefusal = ({
+  error,
+  undelivered,
+}: ChatSendFailure): boolean =>
+  undelivered === "not_sent" &&
   Object.values(CHAT_SEND_QUEUES_INSTEAD_CODE).some((code) =>
     hasChatErrorCode(error, code),
   );
