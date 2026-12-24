@@ -3115,7 +3115,9 @@ const CONTRACT_CORPUS = {
               workTitle: "Commentary on leases",
             },
           ],
-          [{ total: 0 }],
+          // The count asks for the readings under way in a query of its own.
+          [],
+          [{ total: 3, beingRead: 1 }],
           [
             {
               id: uid(83),
