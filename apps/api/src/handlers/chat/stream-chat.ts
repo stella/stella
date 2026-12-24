@@ -6741,7 +6741,7 @@ const toChatParts = (
 };
 
 /** Where the model that answers reads the files attached to the messages. */
-export type AttachedFilesPlace =
+type AttachedFilesPlace =
   | { type: "in_messages" }
   /**
    * In the folder of a run on the member's computer, which gets these copies.
