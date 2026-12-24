@@ -1,7 +1,6 @@
 import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
 import { flattenInlineText } from "@stll/legal-ast/inline";
 import {
-  printRaisedIndices,
   PROVISION_NUMBER_SOURCE,
   provisionNumberText,
 } from "@stll/legal-ast/provision-numbering";
@@ -52,7 +51,7 @@ const headingTextLines = (
 ): string[] =>
   (numbering === "raised"
     ? // The search text keeps a raised index apart from the number before it.
-      printRaisedIndices(flattenInlineText(block.inlines, "search"))
+      provisionNumberText(flattenInlineText(block.inlines, "search"), numbering)
     : inlinesToPlainText(block.inlines)
   ).split("\n");
 

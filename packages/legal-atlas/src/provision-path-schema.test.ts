@@ -6,6 +6,7 @@ import * as v from "valibot";
 import {
   MAGYAR_KOZLONY_ANCHORS,
   PL_SEJM_ANCHORS,
+  statuteSectionDesignatorOf,
 } from "@stll/legal-ast/statute-anchor-scheme";
 import { assertProperty } from "@stll/property-testing";
 
@@ -253,6 +254,9 @@ const printedValue = (
     "digits-suffix": fc
       .tuple(printedNumber, fc.constantFrom("", "", "a", "B"))
       .map(([number, suffix]) => `${number}${suffix}`),
+    "digits-letter-run": fc
+      .tuple(printedNumber, fc.constantFrom("", "", "a", "BA", "zfma"))
+      .map(([number, suffix]) => `${number}${suffix}`),
     letters,
     "letters-or-digits": fc.oneof(letters, printedNumber),
     "digits-or-words": printedNumber,
@@ -268,6 +272,7 @@ const printedValue = (
 /** A section designator in the shapes the profile declares. */
 const printedSection = (profile: ReadableProfile): fc.Arbitrary<string> => {
   const shapes = new Set(profile.sectionNumberShapes);
+  const { suffixAfterSuperscript } = statuteSectionDesignatorOf(profile.anchor);
   return fc
     .record({
       book: shapes.has("book-colon")
@@ -286,9 +291,10 @@ const printedSection = (profile: ReadableProfile): fc.Arbitrary<string> => {
         ? fc.constantFrom("", "", "¹", "⁰²", "¹²")
         : fc.constant(""),
     })
-    .map(
-      ({ book, number, suffix, superscript }) =>
-        `${book}${number}${suffix}${superscript}`,
+    .map(({ book, number, suffix, superscript }) =>
+      suffixAfterSuperscript === true
+        ? `${book}${number}${superscript}${suffix}`
+        : `${book}${number}${suffix}${superscript}`,
     );
 };
 
@@ -1442,8 +1448,13 @@ describe("the stored form before a profile is known", () => {
     ["a capital letter", { ...BASE, letter: "G" }, "not-canonical"],
     ["a book with a leading zero", { ...BASE, book: "06" }, "not-canonical"],
     [
-      "a suffix of two letters",
-      { ...BASE, sectionSuffix: "ab" },
+      "a suffix of two capitals",
+      { ...BASE, sectionSuffix: "AB" },
+      "not-canonical",
+    ],
+    [
+      "a suffix of five letters",
+      { ...BASE, sectionSuffix: "abcde" },
       "not-canonical",
     ],
     [
@@ -1456,6 +1467,21 @@ describe("the stored form before a profile is known", () => {
     const input: unknown = selection;
     expect(outcome(encodeProvisionSelectionWire(input))).toBe(problem);
     expect(outcome(decodeProvisionSelectionWire(stored(input)))).toBe(problem);
+  });
+
+  test("a suffix of several letters is stored, and refused by a profile that reads one", () => {
+    const path = { ...BASE, sectionSuffix: "zfma" };
+    const encoded = encodeProvisionSelectionWire(path);
+    expect(outcome(encoded)).toBe("ok");
+    if (encoded.isOk()) {
+      const read = decodeProvisionSelectionWire(encoded.value);
+      expect(read.isOk() ? read.value : read.error).toEqual(path);
+    }
+    const czech = checkProvisionSelection(CZECH, path);
+    expect(czech.isErr() ? czech.error : "accepted").toEqual({
+      reason: "not-canonical",
+      part: "sectionSuffix",
+    });
   });
 
   test("the wire reads the same envelope cases as the profile's decoder", () => {

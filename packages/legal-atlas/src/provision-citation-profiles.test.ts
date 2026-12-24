@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
+import { provisionNumberingOf } from "@stll/legal-ast/statute-anchor-scheme";
 
 import {
   ADMITTED_PROVISION_JURISDICTIONS,
@@ -24,6 +25,21 @@ import * as facade from "./provision-citation-resolve";
 import { resolveProvisionCitation } from "./provision-citation-resolve";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/u;
+
+describe("raised provision numbers", () => {
+  test("only Poland reads them, as its anchor scheme states", () => {
+    const raised = Object.values(PROFILED_PROVISION_PROFILES).filter(
+      ({ sectionNumberShapes = [] }) =>
+        sectionNumberShapes.includes("superscript"),
+    );
+    expect(raised.map(({ jurisdiction }) => jurisdiction)).toEqual(["POL"]);
+    for (const profile of Object.values(PROFILED_PROVISION_PROFILES)) {
+      expect(provisionNumberingOf(profile.anchor)).toBe(
+        raised.includes(profile) ? "raised" : "plain",
+      );
+    }
+  });
+});
 
 describe("provision citation admission", () => {
   test("states every case-law jurisdiction, and only those", () => {
@@ -51,7 +67,11 @@ describe("provision citation admission", () => {
   });
 
   test("derives the profiled and admitted lists, and both registries, from the map", () => {
-    expect(PROFILED_PROVISION_JURISDICTIONS).toEqual(["CZE", "SVK"]);
+    expect(PROFILED_PROVISION_JURISDICTIONS.toSorted()).toEqual([
+      "CZE",
+      "POL",
+      "SVK",
+    ]);
     expect(ADMITTED_PROVISION_JURISDICTIONS).toEqual(["CZE", "SVK"]);
     expect(Object.keys(PROFILED_PROVISION_PROFILES).toSorted()).toEqual(
       [...PROFILED_PROVISION_JURISDICTIONS].toSorted(),
@@ -71,10 +91,16 @@ describe("provision citation admission", () => {
   });
 
   test("serves no profile for a jurisdiction without one", () => {
-    for (const jurisdiction of ["HUN", "POL", "EU", "USA", "XXX", "cze", ""]) {
+    for (const jurisdiction of ["HUN", "EU", "USA", "XXX", "cze", ""]) {
       expect(provisionCitationProfileFor(jurisdiction)).toBeNull();
       expect(extractionProfileFor(jurisdiction)).toBeNull();
     }
+  });
+
+  test("keeps the Polish profile, which only parses, from the live readers", () => {
+    expect(extractionProfileFor("POL")).toBe(PROFILED_PROVISION_PROFILES.POL);
+    expect(provisionCitationProfileFor("POL")).toBeNull();
+    expect(isAdmittedProfile(PROFILED_PROVISION_PROFILES.POL)).toBe(false);
   });
 });
 

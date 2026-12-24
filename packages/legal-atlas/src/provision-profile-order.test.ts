@@ -437,6 +437,8 @@ const FIELD_NAMES = new Set([
   "sharedNameGrammar",
   "position",
   "wrappers",
+  "refusesAmendedAct",
+  "refusesUnread",
   "sectionNumberShapes",
   "paragraph",
   "levelValues",
@@ -505,6 +507,7 @@ const FIELD_NAMES = new Set([
 /** A profile that states every optional field, so the walk reaches them all. */
 const EVERY_FIELD: JurisdictionProfile = {
   ...POLISH_STYLE,
+  amendingClause: { ...POLISH_STYLE.amendingClause, refusesAmendedAct: true },
   citationTerms: { ...POLISH_STYLE.citationTerms, paragraph: "§" },
   sectionTerms: [
     ...POLISH_STYLE.sectionTerms,
@@ -517,7 +520,7 @@ const EVERY_FIELD: JurisdictionProfile = {
   ],
   levelValues: {
     subsection: { shape: "digits-suffix" },
-    letter: { shape: "letters", closers: [")"] },
+    letter: { shape: "letters", closers: [")"], refusesUnread: true },
     point: {
       shape: "digits",
       wrappers: [

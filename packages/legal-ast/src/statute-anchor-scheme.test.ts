@@ -356,6 +356,12 @@ describe("section designators", () => {
     [PL_SEJM_ANCHORS, { section: 1031, superscript: "2" }, "1031_2"],
     [PL_SEJM_ANCHORS, { section: 479, superscript: "100" }, "479_100"],
     [PL_SEJM_ANCHORS, { section: 103, suffix: "a" }, "103a"],
+    [PL_SEJM_ANCHORS, { section: 119, suffix: "zfma" }, "119zfma"],
+    [
+      PL_SEJM_ANCHORS,
+      { section: 18, suffix: "ca", superscript: "3" },
+      "18_3ca",
+    ],
     [MAGYAR_KOZLONY_ANCHORS, { section: 25, suffix: "G" }, "25/G"],
     [MAGYAR_KOZLONY_ANCHORS, { book: "6", section: 519 }, "6:519"],
     [E_SBIRKA_ANCHORS, { section: 72, suffix: "a" }, "72a"],
@@ -375,6 +381,7 @@ describe("section designators", () => {
     );
     expect(readStatuteSectionDesignator(E_SBIRKA_ANCHORS, "72/a")).toBe(null);
     expect(readStatuteSectionDesignator(PL_SEJM_ANCHORS, "385_")).toBe(null);
+    expect(readStatuteSectionDesignator(PL_SEJM_ANCHORS, "18ca_3")).toBe(null);
   });
 
   test("a paragraph has a kind where the publisher has one", () => {

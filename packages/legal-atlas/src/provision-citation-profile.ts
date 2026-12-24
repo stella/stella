@@ -159,10 +159,10 @@ export const PROVISION_CITATION_ADMISSION = {
     statedOn: "2026-12-19",
   },
   POL: {
-    state: "no-profile",
+    state: "parses",
     reason:
-      "POL: the profile is being written; it enters as parses with its own change.",
-    statedOn: "2026-12-01",
+      "POL: its citations are read; admission follows a measurement on Polish decisions.",
+    statedOn: "2026-12-24",
   },
   SVK: { state: "admitted", statedOn: "2026-12-01" },
   USA: {
@@ -253,13 +253,15 @@ export type SubdivisionTermSpec = {
  *
  * - `digits`: `2`.
  * - `digits-suffix`: `2`, or an inserted unit `2a`.
- * - `letters`: `a`, `aa`, Czech `ch`.
+ * - `digits-letter-run`: `2`, `2a`, or a unit inserted among those, `2aa`.
+ * - `letters`: `a`, Czech `ch`.
  * - `letters-or-digits`: a lettered or a numbered item (`a`, `26`).
  * - `digits-or-words`: digits or a word (`2`, `první`), the sentence form.
  */
 export type LevelValueShape =
   | "digits"
   | "digits-suffix"
+  | "digits-letter-run"
   | "letters"
   | "letters-or-digits"
   | "digits-or-words";
@@ -275,9 +277,14 @@ export type LevelValueShape =
  * carry (`a)`, `a.)`). A value is read only with one whole pair, so a bare
  * `a` (the article of `a pontja`) is never a value. A level states either
  * optional `closers` or required `wrappers`, not both.
+ *
+ * `refusesUnread` refuses a citation that names a unit of this level by
+ * letters outside the shape (`lit. aa`, `lit. a i aa`); otherwise it is read
+ * as what stands before them.
  */
 export type LevelValueSpec = {
   shape: LevelValueShape;
+  refusesUnread?: boolean;
   closers?: readonly string[];
   wrappers?: readonly (readonly [open: string, close: string])[];
   roman?: boolean;
@@ -301,8 +308,11 @@ export const DEFAULT_LEVEL_VALUES = {
  * - `superscript`: an inserted article's superscript, `385¹`, `385[1]`,
  *   `385^1`. A superscript printed flat (`3851`) cannot be told from a
  *   number, so it is read as the number it shows.
+ * - `letter-run`: several letters where units were inserted among inserted
+ *   ones, `30da`, `119zfma`.
  */
-export type SectionNumberShape = "book-colon" | "slash-capital" | "superscript";
+export type SectionNumberShape =
+  "book-colon" | "letter-run" | "slash-capital" | "superscript";
 
 /** A national collection and every spelling a court uses for it. */
 export type CollectionSpec = {
@@ -513,6 +523,12 @@ export type AmendingClauseSpec = {
   openers: readonly string[];
   /** How a word naming an act begins: what makes it an amendment of one. */
   amendedActStems: readonly string[];
+  /**
+   * Whether a citation that names an act only inside this clause (`ustawy o
+   * zmianie ustawy - Kodeks karny`) is refused; otherwise it is read as that
+   * act.
+   */
+  refusesAmendedAct?: boolean;
 };
 
 export type JurisdictionProfile = {
@@ -740,6 +756,7 @@ const closesInside = (stem: string, mark: string): boolean => {
 const LETTER_VALUE_SHAPES = {
   digits: false,
   "digits-suffix": false,
+  "digits-letter-run": false,
   letters: true,
   "letters-or-digits": true,
   "digits-or-words": true,
