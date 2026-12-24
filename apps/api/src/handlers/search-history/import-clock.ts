@@ -9,6 +9,10 @@ import { Temporal } from "@stll/time";
 import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import {
+  checkFormerHistoryScope,
+  formerHistoryScopeQuery,
+} from "@/api/lib/auth/former-page-inputs";
 import type { SafeId } from "@/api/lib/branded-types";
 import { keyedContentLookupKey } from "@/api/lib/content-encryption";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -123,15 +127,17 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
   mcp: { type: "internal", reason: "search_ui" },
+  query: formerHistoryScopeQuery,
 } satisfies HandlerConfig;
 
 const importClock = createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, user }) {
+  async function* ({ safeDb, session, user, query }) {
     const owner = {
       organizationId: session.activeOrganizationId,
       userId: user.id,
     };
+    yield* checkFormerHistoryScope({ query, ...owner });
     const issuedAt = yield* Result.await(
       safeDb(readSearchHistoryDatabaseClock),
     );

@@ -38,10 +38,24 @@ describe("personal search history CLI", () => {
         expect(leaf.itemsKey).toBe("items");
       }
       expect(
-        leaf.flags.some(({ partPath }) =>
-          /^(?:expected)?(?:organization|user)id$/iu.test(partPath),
+        leaf.flags.some(
+          ({ partPath }) =>
+            partPath === "organizationId" || partPath === "userId",
         ),
       ).toBe(false);
+      // Clients installed earlier still send these; nobody has to.
+      expect(
+        leaf.flags
+          .filter(({ partPath }) => partPath.startsWith("expected"))
+          .map(({ partPath, required }) => ({ partPath, required })),
+      ).toEqual(
+        action === "list"
+          ? []
+          : [
+              { partPath: "expectedOrganizationId", required: false },
+              { partPath: "expectedUserId", required: false },
+            ],
+      );
       if (action === "delete") {
         expect(leaf.flags).toContainEqual(
           expect.objectContaining({

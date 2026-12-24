@@ -6,6 +6,10 @@ import { API_STORABLE_INSTANT_CHECK } from "@stll/api-contract/api-date";
 import { abortableTx } from "@/api/db/safe-db";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import {
+  checkFormerHistoryScope,
+  formerHistoryScopeQuery,
+} from "@/api/lib/auth/former-page-inputs";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -30,6 +34,7 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   // A browser hands over what it kept locally, once; not an agent action.
   mcp: { type: "internal", reason: "search_ui" },
+  query: formerHistoryScopeQuery,
   body: v.strictObject({
     clock: searchHistoryImportClockSchema,
     clientNow: v.pipe(
@@ -66,7 +71,12 @@ const config = {
  */
 const importSearchHistory = createSafeRootHandler(
   config,
-  async function* ({ body, safeDb, session, user, recordAuditEvent }) {
+  async function* ({ body, safeDb, session, user, query, recordAuditEvent }) {
+    yield* checkFormerHistoryScope({
+      query,
+      userId: user.id,
+      organizationId: session.activeOrganizationId,
+    });
     const now = new Date();
     const clock = readImportClock(body.clientNow, now);
     if (clock === null) {

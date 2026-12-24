@@ -10,6 +10,10 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { searchHistoryAuditEvent } from "@/api/lib/audit-log";
+import {
+  checkFormerHistoryScope,
+  formerHistoryScopeQuery,
+} from "@/api/lib/auth/former-page-inputs";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   pgTimestampCursorBoundary,
@@ -40,6 +44,7 @@ const config = {
     reason: "personal_history",
     consumesServices: false,
   },
+  query: formerHistoryScopeQuery,
   params: v.object({
     entryId: resourceIdSchema("searchHistoryEntry", {
       description: "The entry's `id` from `search-history.list`.",
@@ -54,7 +59,12 @@ const config = {
 
 const deleteSearchHistoryEntry = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session, user, recordAuditEvent }) {
+  async function* ({ params, safeDb, session, user, query, recordAuditEvent }) {
+    yield* checkFormerHistoryScope({
+      query,
+      userId: user.id,
+      organizationId: session.activeOrganizationId,
+    });
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
         const owner = {

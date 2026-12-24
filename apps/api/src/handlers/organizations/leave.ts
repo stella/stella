@@ -5,6 +5,7 @@ import { appendSetCookieHeaders } from "@/api/http/context";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { getAuth } from "@/api/lib/auth";
+import { checkFormerLeaveBody } from "@/api/lib/auth/former-page-inputs";
 import { leaveOrganization } from "@/api/lib/auth/organization-member-removal";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -38,7 +39,7 @@ const config = {
 
 const leaveActiveOrganization = createSafeRootHandler(
   config,
-  async function* ({ session, user, request, set }) {
+  async function* ({ body, session, user, request, set }) {
     if (session.id === null) {
       return Result.err(
         new HandlerError({
@@ -48,6 +49,10 @@ const leaveActiveOrganization = createSafeRootHandler(
         }),
       );
     }
+    yield* checkFormerLeaveBody({
+      body,
+      organizationId: session.activeOrganizationId,
+    });
     yield* Result.await(
       leaveOrganization({
         organizationId: session.activeOrganizationId,

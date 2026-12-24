@@ -12,6 +12,10 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { searchHistoryAuditEvent } from "@/api/lib/audit-log";
+import {
+  checkFormerHistoryScope,
+  formerHistoryScope,
+} from "@/api/lib/auth/former-page-inputs";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
@@ -30,6 +34,7 @@ const config = {
   description:
     "Delete your search history in the active organization. With `country`, remove that country's entries and older searches that recorded no country; older documents without a known country must finish classification before a country clear. Omit `country` to remove all history. Entries are erased, not hidden; this cannot be undone. Your history in other organizations stays.",
   query: v.object({
+    ...formerHistoryScope,
     country: v.optional(searchHistoryCountrySchema),
   }),
   permissions: { searchHistory: ["delete"] },
@@ -49,6 +54,11 @@ const config = {
 const clearSearchHistory = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, user, query, recordAuditEvent }) {
+    yield* checkFormerHistoryScope({
+      query,
+      userId: user.id,
+      organizationId: session.activeOrganizationId,
+    });
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
         const owner = {
