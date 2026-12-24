@@ -124,6 +124,7 @@ export const historyAuditRecorder = (fixture: HistoryFixture) =>
   });
 
 export const historyIdentity = (fixture: HistoryFixture) => ({
+  query: {},
   audit: historyAuditRecorder(fixture),
   scopedDb: NO_DB,
   safeDb: createSafeDb(

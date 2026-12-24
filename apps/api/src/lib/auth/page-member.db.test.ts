@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_FOR_PAGE_READ,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
 import { createTestState } from "@stll/test-state";
@@ -105,7 +106,6 @@ const authRequest = async ({
 const CHOOSES_ORGANIZATION: ReadonlySet<string> = new Set([
   "/organization/accept-invitation",
   "/organization/check-slug",
-  "/organization/create",
   "/organization/get-invitation",
   "/organization/list",
   "/organization/list-user-invitations",
@@ -123,9 +123,16 @@ test("every endpoint a page moves by is served and compares no organization", ()
 
 test("every auth endpoint on an organization refuses a page that shows another one", async () => {
   const { owner, left } = await createOwner();
-  const endpoints = servedAuthEndpoints().filter(({ path }) =>
-    path.startsWith("/organization/"),
+  const { acting = [], choosing = [] } = Object.groupBy(
+    servedAuthEndpoints().filter(({ path }) =>
+      path.startsWith("/organization/"),
+    ),
+    ({ path }) => (CHOOSES_ORGANIZATION.has(path) ? "choosing" : "acting"),
   );
+  expect(new Set(choosing.map(({ path }) => path))).toEqual(
+    CHOOSES_ORGANIZATION,
+  );
+  expect(acting.length).toBeGreaterThan(5);
   const headers = {
     cookie: owner.cookieHeader(),
     [PAGE_USER_HEADER]: owner.userId,
@@ -133,28 +140,25 @@ test("every auth endpoint on an organization refuses a page that shows another o
   };
   const before = await databaseContent(testDb);
 
-  const refused: string[] = [];
-  for (const endpoint of endpoints) {
+  for (const endpoint of acting) {
     const response = await authRequest({ ...endpoint, headers });
-    if (
-      response.headers.get(SESSION_REFUSED_HEADER) === SESSION_REFUSED_FOR_PAGE
-    ) {
-      expect(response.status, endpoint.path).toBe(412);
-      expect(await response.json()).toMatchObject({
-        code: PAGE_MEMBER_CHANGED_CODE,
-      });
-      refused.push(endpoint.path);
-    }
+    expect(response.status, endpoint.path).toBe(412);
+    expect(response.headers.get(SESSION_REFUSED_HEADER), endpoint.path).toBe(
+      SESSION_REFUSED_FOR_PAGE,
+    );
+    expect(await response.json(), endpoint.path).toMatchObject({
+      code: PAGE_MEMBER_CHANGED_CODE,
+    });
   }
-
-  expect(refused.toSorted()).toEqual(
-    endpoints
-      .map(({ path }) => path)
-      .filter((path) => !CHOOSES_ORGANIZATION.has(path))
-      .toSorted(),
-  );
-  expect(refused.length).toBeGreaterThan(5);
   expect(await databaseContent(testDb)).toEqual(before);
+
+  for (const endpoint of choosing) {
+    const response = await authRequest({ ...endpoint, headers });
+    expect(
+      response.headers.get(SESSION_REFUSED_HEADER),
+      endpoint.path,
+    ).toBeNull();
+  }
 });
 
 test("an invitation is sent from the organization the page shows, or not at all", async () => {
@@ -203,7 +207,7 @@ test("a gated route tells the page, not that it is absent", async () => {
 
   expect(await answerFor(left.id)).toEqual({
     status: 412,
-    refused: SESSION_REFUSED_FOR_PAGE,
+    refused: SESSION_REFUSED_FOR_PAGE_READ,
   });
   expect((await answerFor(open.id)).status).not.toBe(412);
 });

@@ -135,10 +135,15 @@ const mount = (
 };
 
 const refuse = (code: string, message: string) => {
-  const requests: string[] = [];
+  const requests: { path: string; body: unknown }[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      requests.push(new URL(new Request(input, init).url).pathname);
+      const request = new Request(input, init);
+      const text = await request.text();
+      requests.push({
+        path: new URL(request.url).pathname,
+        body: text === "" ? null : JSON.parse(text),
+      });
       return Response.json(
         { code, message },
         { status: 400, statusText: "Bad Request" },
@@ -180,7 +185,7 @@ test.each([
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain(explanation),
     );
-    expect(requests).toEqual(["/v1/organizations/leave"]);
+    expect(requests).toEqual([{ path: "/v1/organizations/leave", body: null }]);
     expect(completed()).toBe(0);
   },
 );

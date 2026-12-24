@@ -8,6 +8,8 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/settings" });
 
 const ORGANIZATION = "settings-org-a";
@@ -284,7 +286,14 @@ test.each([
         queries: { retry: false },
       },
     });
-    await client.query(sessionOptions);
+    // The refresh after a save takes its organization from the session.
+    client.setQueryData(sessionOptions.queryKey, {
+      ...MEMBER_SESSION,
+      session: {
+        ...MEMBER_SESSION.session,
+        activeOrganizationId: ORGANIZATION,
+      },
+    });
     // The reads after the first stay open until the test releases them.
     const held = Promise.withResolvers<undefined>();
     let reads = 0;

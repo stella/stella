@@ -21,7 +21,6 @@ export const PAGE_MEMBER_CHANGED_CODE = "page_member_changed" as const;
  */
 export const PAGE_MOVE_ENDPOINTS = [
   "/organization/accept-invitation",
-  "/organization/create",
   "/organization/set-active",
   "/sign-out",
 ] as const;
