@@ -102,7 +102,7 @@ type ThreadDataScopeRevisionInput = {
 /**
  * What a rewrite of a thread's history changes in its list of matters. A
  * matter leaves the list only when a message named it before the rewrite and
- * none does after: whatever else put a matter there, it stays.
+ * none does after; one that no removed message names stays.
  */
 export const threadDataScopeRevisionOf = ({
   after,

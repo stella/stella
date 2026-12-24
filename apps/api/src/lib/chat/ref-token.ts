@@ -92,6 +92,8 @@ type ChatRefContextFields = {
  * before them. Their raw refs cannot be restored, so a thread retires their
  * spellings (`retired-ref` names). Remove once
  * `chat.thread_names.legacy_refs_retired` is no longer logged.
+ * `joinChatRefContexts` gives it to parts stored without any context, which
+ * are read the same way.
  */
 export type ChatRefContext =
   | (ChatRefContextFields & { version: 1 })
@@ -101,7 +103,8 @@ export type ChatRefContext =
  * The ref context of an answer two runs wrote. The answer draws on every
  * matter either run read, so those join. Refs, entities and unresolved inputs
  * say how to read the stored parts, so they are those of `ofParts`: the
- * context that came with the parts. A run that stored none says nothing.
+ * context that came with the parts. Parts that came without one claim none,
+ * whatever the other run's say.
  */
 export const joinChatRefContexts = ({
   ofParts,
@@ -110,16 +113,22 @@ export const joinChatRefContexts = ({
   ofParts: ChatRefContext | undefined;
   other: ChatRefContext | undefined;
 }): ChatRefContext | undefined => {
-  if (ofParts === undefined || other === undefined) {
-    return ofParts ?? other;
+  if (other === undefined) {
+    return ofParts;
   }
+  const context: ChatRefContext = ofParts ?? {
+    version: 1,
+    entities: [],
+    unresolvedInputs: [],
+    workspaceScope: [],
+  };
   const matters = new Map(
-    [...ofParts.workspaceScope, ...other.workspaceScope].map((matter) => [
+    [...context.workspaceScope, ...other.workspaceScope].map((matter) => [
       matter.id,
       matter,
     ]),
   );
-  return { ...ofParts, workspaceScope: [...matters.values()] };
+  return { ...context, workspaceScope: [...matters.values()] };
 };
 
 const isResourceRefOfType = <TType extends ResourceRef["type"]>(

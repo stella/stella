@@ -109,65 +109,68 @@ describe("the ref context of an answer several runs wrote", () => {
     }),
   );
 
-  /** One run: the matters it read, and whether it wrote the stored parts. */
-  const run = fc.record({
-    producedParts: fc.boolean(),
-    read: fc.subarray(matters),
-  });
+  /** The matters a run read; undefined when it stored no context. */
+  const read = fc.option(fc.subarray(matters), { nil: undefined });
+  /** One run: what it read, and whether it wrote the stored parts. */
+  const run = fc.record({ producedParts: fc.boolean(), read });
 
   const contextOf = (
     index: number,
-    workspaceScope: ChatRefContext["workspaceScope"],
-  ): ChatRefContext => ({
-    version: 2,
-    entities: [],
-    refs: matters
-      .slice(0, 1)
-      .map((workspace) => ({ kind: "matter", ref: `mat_${index}`, workspace })),
-    unresolvedInputs: [
-      {
-        kind: "matter",
-        param: "matter_id",
-        ref: `mat_${index}`,
-        toolCallId: `call-${index}`,
-      },
-    ],
-    workspaceScope,
-  });
+    workspaceScope: ChatRefContext["workspaceScope"] | undefined,
+  ): ChatRefContext | undefined =>
+    workspaceScope === undefined
+      ? undefined
+      : {
+          version: 2,
+          entities: [],
+          refs: matters.slice(0, 1).map((workspace) => ({
+            kind: "matter",
+            ref: `mat_${index}`,
+            workspace,
+          })),
+          unresolvedInputs: [
+            {
+              kind: "matter",
+              param: "matter_id",
+              ref: `mat_${index}`,
+              toolCallId: `call-${index}`,
+            },
+          ],
+          workspaceScope,
+        };
 
   test("a continued answer names each matter its runs read once", () => {
     assertProperty(
       "a continued answer names each matter its runs read once",
-      fc.property(
-        fc.subarray(matters),
-        fc.array(run, { maxLength: 5 }),
-        (first, later) => {
-          let ofParts = contextOf(0, first);
-          let stored: ChatRefContext | undefined = ofParts;
-          for (const [index, { producedParts, read }] of later.entries()) {
-            const own = contextOf(index + 1, read);
-            stored = producedParts
-              ? joinChatRefContexts({ ofParts: own, other: stored })
-              : joinChatRefContexts({ ofParts: stored, other: own });
-            ofParts = producedParts ? own : ofParts;
-          }
+      fc.property(read, fc.array(run, { maxLength: 5 }), (first, later) => {
+        let ofParts = contextOf(0, first);
+        let stored = ofParts;
+        for (const [index, { producedParts, read: scope }] of later.entries()) {
+          const own = contextOf(index + 1, scope);
+          stored = producedParts
+            ? joinChatRefContexts({ ofParts: own, other: stored })
+            : joinChatRefContexts({ ofParts: stored, other: own });
+          ofParts = producedParts ? own : ofParts;
+        }
 
-          const read = new Set(
-            [first, ...later.map((entry) => entry.read)]
-              .flat()
-              .map(({ id }) => id),
-          );
-          expect(stored?.workspaceScope.map(({ id }) => id).toSorted()).toEqual(
-            [...read].toSorted(),
-          );
-          // What says how to read the stored parts came with those parts.
-          expect({ ...stored, workspaceScope: [] }).toEqual({
-            ...ofParts,
-            workspaceScope: [],
-          });
-          expect(isChatRefContext(stored)).toBe(true);
-        },
-      ),
+        const scopes = [first, ...later.map((entry) => entry.read)].flatMap(
+          (scope) => (scope === undefined ? [] : [scope]),
+        );
+        if (scopes.length === 0) {
+          expect(stored).toBeUndefined();
+          return;
+        }
+        expect(stored?.workspaceScope.map(({ id }) => id).toSorted()).toEqual(
+          [...new Set(scopes.flat().map(({ id }) => id))].toSorted(),
+        );
+        // What says how to read the stored parts came with those parts;
+        // parts that came without it claim no refs.
+        expect({ ...stored, workspaceScope: [] }).toEqual({
+          ...(ofParts ?? { version: 1, entities: [], unresolvedInputs: [] }),
+          workspaceScope: [],
+        });
+        expect(isChatRefContext(stored)).toBe(true);
+      }),
     );
   });
 });

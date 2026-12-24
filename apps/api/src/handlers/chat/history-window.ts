@@ -440,7 +440,8 @@ export const resolveTruncationTarget = async ({
       )
       // SAFETY: one thread's rows after one of its messages. A replay deletes
       // every one of them, so a page limit would leave later turns behind;
-      // there is no smaller correct result.
+      // there is no smaller correct result. Their content is read for the
+      // matters they name, which may leave the thread's list with them.
       // oxlint-disable-next-line require-query-limit/require-query-limit -- a replay deletes every row after the target, so a limit would leave some behind; see SAFETY above
       .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
 

@@ -118,20 +118,33 @@ describe("chat data scope widening", () => {
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     seededThreadIds.push(threadId);
     await testDb.insert(chatThreads).values({
-      dataWorkspaceIds: [ids.wsA1, ids.wsA2],
+      dataWorkspaceIds: [ids.wsA1],
       id: threadId,
       organizationId: ids.orgA,
       title: "Replay scope transition",
       userId: ids.userA1,
       workspaceId: ids.wsA1,
     });
+    // Planned on the thread as it was; another writer adds a matter since.
+    const revision = { added: [], leaving: [ids.wsA1] };
+    unwrap(
+      await expandThreadDataScope({
+        newWorkspaceIds: [ids.wsA2],
+        recordAuditEvent: async () => {
+          await Promise.resolve();
+        },
+        safeDb,
+        threadId,
+        threadWorkspaceId: ids.wsA1,
+      }),
+    );
 
     const auditEvents: AuditEvent[] = [];
     const revised = unwrap(
       await safeDb(
         async (tx) =>
           await reviseThreadDataScopeOnTx({
-            revision: { added: [], leaving: [ids.wsA1] },
+            revision,
             recordAuditEvent: async (_tx, event) => {
               if (Array.isArray(event)) {
                 auditEvents.push(...event);
