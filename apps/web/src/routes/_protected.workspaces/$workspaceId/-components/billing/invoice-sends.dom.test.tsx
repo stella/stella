@@ -761,12 +761,14 @@ test.each([{ outcome: "lost" }, { outcome: "unknown" }] as const)(
       }
       await waitFor(() =>
         expect(toast).toHaveBeenCalledWith(
-          expect.objectContaining({
-            title:
-              outcome === "lost"
-                ? messages.common.networkError
-                : outcomeUnknown,
-          }),
+          expect.objectContaining(
+            outcome === "lost"
+              ? {
+                  title: messages.billing.invoices.sending.failed,
+                  description: messages.common.networkError,
+                }
+              : { title: outcomeUnknown },
+          ),
         ),
       );
 
