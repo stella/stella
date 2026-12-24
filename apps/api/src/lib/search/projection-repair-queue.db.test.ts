@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -666,10 +667,10 @@ test("a claim reads the queue once and sorts thousands of due marks in memory", 
   });
 
   expect(claims).toHaveLength(1);
-  const [claim] = claims;
+  const claim = claims.at(0) ?? panic("The drain claimed nothing");
   const { rows } = await client.query<{ "QUERY PLAN": string }>(
-    `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ${claim?.query}`,
-    claim?.params,
+    `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ${claim.query}`,
+    claim.params,
   );
   const plan = rows.map((row) => row["QUERY PLAN"]);
   expect(
