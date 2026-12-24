@@ -61,11 +61,24 @@ const registerUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
 
 /** Reads an editor that reports a change some time after it was made. */
 type ReadDirty = () => boolean;
-const lateReporters = new Set<ReadDirty>();
+const useLateReportersStore = create<{ readers: readonly ReadDirty[] }>(() => ({
+  readers: [],
+}));
+
+const registerLateReporter = (isDirtyNow: ReadDirty): (() => void) => {
+  useLateReportersStore.setState(({ readers }) => ({
+    readers: [...readers, isDirtyNow],
+  }));
+  return () => {
+    useLateReportersStore.setState(({ readers }) => ({
+      readers: readers.filter((reader) => reader !== isDirtyNow),
+    }));
+  };
+};
 
 export const hasUnsavedWork = (): boolean =>
   Object.values(useUnsavedWorkStore.getState()).some((count) => count > 0) ||
-  lateReporters.values().some((isDirtyNow) => isDirtyNow());
+  useLateReportersStore.getState().readers.some((isDirtyNow) => isDirtyNow());
 
 const askBeforeUnload = (event: BeforeUnloadEvent) => {
   event.preventDefault();
@@ -195,10 +208,7 @@ export const useUnsavedWork = (
     if (!reportsLate) {
       return undefined;
     }
-    lateReporters.add(isDirtyNow);
-    return () => {
-      lateReporters.delete(isDirtyNow);
-    };
+    return registerLateReporter(isDirtyNow);
   }, [isDirtyNow, reportsLate]);
 
   const blocker = useBlocker({
