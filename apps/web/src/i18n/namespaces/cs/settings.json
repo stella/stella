@@ -39,6 +39,7 @@
     "organizationId": "ID organizace",
     "organizationLeft": "Opustili jste organizaci.",
     "planAndUsage": "Tarif a využití",
+    "timeAndBilling": "Čas a fakturace",
     "toolsDescription": "Zapněte nebo vypněte vestavěné nástroje pro všechny v této organizaci."
   },
   "appearance": {
@@ -1258,17 +1259,18 @@
       },
       "timePolicy": {
         "description": "Nastavte zaokrouhlování času, omezení úprav a uzamykání měsíců.",
-        "editWindow": "Lhůta pro úpravy (dny)",
-        "editWindowHelp": "Nula povoluje úpravy pouze v den provedení práce.",
+        "editWindow": "Kolik dní lze záznam ještě upravit",
+        "editWindowHelp": "Počítá se ode dne, kdy byla práce provedena. Při hodnotě 0 jen v tentýž den.",
         "invalidEditWindow": "Zadejte celé nezáporné číslo udávající počet dnů.",
         "invalidLockedMonth": "Vyberte již ukončený měsíc.",
         "invalidMinimumUnit": "Vyberte časovou jednotku, která beze zbytku dělí 60 minut.",
-        "lockedThrough": "Uzamčeno do",
-        "lockedThroughHelp": "Záznamy v tomto měsíci a předchozích měsících nelze upravovat.",
-        "minimumUnit": "Minimální časová jednotka",
-        "minimumUnitHelp": "Čas se účtuje v násobcích tohoto počtu minut.",
+        "lockedThrough": "Uzavřít všechny měsíce až po",
+        "lockedThroughHelp": "Čas vykázaný v uzavřeném měsíci nemůže nikdo změnit.",
+        "minimumUnit": "Zaokrouhlovat čas nahoru na",
+        "minimumUnitHelp": "Každý záznam se účtuje po násobcích této délky.",
         "narrativeRequired": "Vyžadovat popis",
-        "title": "Pravidla vykazování času"
+        "narrativeRequiredHelp": "Bez popisu odvedené práce nelze záznam uložit.",
+        "title": "Vykazování času"
       },
       "timeZone": {
         "description": "Uzamčené měsíce, data faktur a splatná práce se řídí kalendářním dnem v tomto časovém pásmu. Dokud žádné nevyberete, určuje ho hlavní jurisdikce: Europe/Prague pro Česko a Slovensko, jinak UTC.",

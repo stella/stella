@@ -39,6 +39,7 @@
     "organizationId": "ID organizzazione",
     "organizationLeft": "Hai lasciato l’organizzazione.",
     "planAndUsage": "Piano e utilizzo",
+    "timeAndBilling": "Tempi e fatturazione",
     "toolsDescription": "Abilita o disabilita gli strumenti nativi per tutti i membri di questa organizzazione."
   },
   "appearance": {
@@ -1258,17 +1259,18 @@
       },
       "timePolicy": {
         "description": "Imposta l’arrotondamento del tempo, i limiti di modifica e i blocchi mensili.",
-        "editWindow": "Finestra di modifica (giorni)",
-        "editWindowHelp": "Con zero le modifiche sono consentite solo nella data di lavoro.",
+        "editWindow": "Giorni in cui una registrazione è ancora modificabile",
+        "editWindowHelp": "Si contano dal giorno del lavoro. Con 0, solo in quello stesso giorno.",
         "invalidEditWindow": "Inserisci un numero intero di giorni, pari o superiore a zero.",
         "invalidLockedMonth": "Scegli un mese concluso.",
         "invalidMinimumUnit": "Scegli un’unità di tempo che divida 60 minuti.",
-        "lockedThrough": "Bloccato fino a",
-        "lockedThroughHelp": "Le registrazioni di questo mese e dei mesi precedenti non possono essere modificate.",
-        "minimumUnit": "Unità di tempo minima",
-        "minimumUnitHelp": "Il tempo è fatturato in multipli di questo numero di minuti.",
+        "lockedThrough": "Chiudi tutti i mesi fino a (incluso)",
+        "lockedThroughHelp": "Nessuno può modificare il tempo registrato in un mese chiuso.",
+        "minimumUnit": "Arrotonda il tempo per eccesso a",
+        "minimumUnitHelp": "Ogni registrazione è fatturata a scatti di questa durata.",
         "narrativeRequired": "Richiedi una descrizione",
-        "title": "Regole di registrazione del tempo"
+        "narrativeRequiredHelp": "Per salvare una registrazione bisogna indicare il lavoro svolto.",
+        "title": "Registrazione del tempo"
       },
       "timeZone": {
         "description": "I mesi bloccati, le date delle fatture e le scadenze di lavoro seguono il giorno di calendario di questo fuso orario. Finché non ne viene scelto uno, si segue la giurisdizione principale: Europe/Prague per Cechia e Slovacchia, UTC negli altri casi.",

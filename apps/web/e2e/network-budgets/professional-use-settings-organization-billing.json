@@ -1,6 +1,6 @@
 {
   "route": "/settings/organization/billing",
-  "reason": "Organization admin renders inside the app frame, which loads its shared chat, notification, timer and organization-settings data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
+  "reason": "Organization admin renders inside the app frame, which loads its shared chat, notification, timer and organization-settings data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The page also holds the VAT rates and the time rules, which had pages of their own: it reads the VAT rates in one request, beside the seller profiles, and the time rules come with the organization settings it already reads.",
   "budget": {
     "depth": 4,
     "requests": [
@@ -21,6 +21,7 @@
       "GET /v1/signals/count",
       "GET /v1/time-entries/approval-queue",
       "GET /v1/time-timers",
+      "GET /v1/vat-rates",
       "GET /v1/workspaces/navigation"
     ],
     "requestCounts": {
@@ -41,6 +42,7 @@
       "GET /v1/signals/count": 1,
       "GET /v1/time-entries/approval-queue": 1,
       "GET /v1/time-timers": 1,
+      "GET /v1/vat-rates": 1,
       "GET /v1/workspaces/navigation": 1
     },
     "dbQueries": {
@@ -60,6 +62,7 @@
       "GET /v1/signals/count": 5,
       "GET /v1/time-entries/approval-queue": 10,
       "GET /v1/time-timers": 7,
+      "GET /v1/vat-rates": 7,
       "GET /v1/workspaces/navigation": 7
     },
     "responseSizes": {
@@ -78,6 +81,7 @@
       "GET /v1/signals/count": 1024,
       "GET /v1/time-entries/approval-queue": 1024,
       "GET /v1/time-timers": 1024,
+      "GET /v1/vat-rates": 1024,
       "GET /v1/workspaces/navigation": 20480
     }
   }

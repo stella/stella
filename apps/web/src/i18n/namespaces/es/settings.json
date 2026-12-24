@@ -39,6 +39,7 @@
     "organizationId": "ID de la organización",
     "organizationLeft": "Has salido de la organización.",
     "planAndUsage": "Plan y uso",
+    "timeAndBilling": "Tiempo y facturación",
     "toolsDescription": "Activa o desactiva las herramientas integradas para todas las personas de esta organización."
   },
   "appearance": {
@@ -1258,17 +1259,18 @@
       },
       "timePolicy": {
         "description": "Configura el redondeo del tiempo, los límites de edición y los bloqueos mensuales.",
-        "editWindow": "Plazo de edición (días)",
-        "editWindowHelp": "Con cero, solo se permiten cambios en la fecha del trabajo.",
+        "editWindow": "Días en que aún se puede cambiar un registro",
+        "editWindowHelp": "Se cuentan desde el día del trabajo. Con 0, solo ese mismo día.",
         "invalidEditWindow": "Introduce un número entero de días, igual o mayor que cero.",
         "invalidLockedMonth": "Elige un mes que ya haya terminado.",
         "invalidMinimumUnit": "Elige una unidad de tiempo que divida 60 minutos sin resto.",
-        "lockedThrough": "Bloqueado hasta",
-        "lockedThroughHelp": "No se pueden editar las entradas de este mes ni de meses anteriores.",
-        "minimumUnit": "Unidad mínima de tiempo",
-        "minimumUnitHelp": "El tiempo se factura en múltiplos de este número de minutos.",
+        "lockedThrough": "Cerrar todos los meses hasta (incluido)",
+        "lockedThroughHelp": "Nadie puede cambiar el tiempo registrado en un mes cerrado.",
+        "minimumUnit": "Redondear el tiempo al alza a",
+        "minimumUnitHelp": "Cada registro se factura en tramos de esta duración.",
         "narrativeRequired": "Exigir una descripción",
-        "title": "Política de registro de tiempo"
+        "narrativeRequiredHelp": "Hay que indicar en qué se ha trabajado para poder guardar un registro.",
+        "title": "Registro de tiempo"
       },
       "timeZone": {
         "description": "Los meses bloqueados, las fechas de factura y el trabajo pendiente siguen el día natural de esta zona horaria. Mientras no se elija una, se deriva de la jurisdicción principal: Europe/Prague para Chequia y Eslovaquia, UTC en los demás casos.",

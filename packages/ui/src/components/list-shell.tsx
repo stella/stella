@@ -117,13 +117,14 @@ const ListGroupAction = ({
  * A row wrapped in `EntityActions` sits inside its `display: contents`
  * listener, which draws no border, and its menu anchor follows it as a
  * sibling, so `divide-y` cannot reach it: such a row draws its own hairline
- * on top, from the second wrapped row on.
+ * on top, from the second wrapped row on. A row that is itself the
+ * listener (`render`) is reached by `divide-y` like any other.
  */
 const List = ({ className, ...props }: React.ComponentProps<"ul">) => (
   <ul
     className={cn(
       "bg-background ring-border divide-border flex flex-col divide-y overflow-hidden rounded-xl shadow-xs/5 ring-1",
-      "[&>[data-slot=entity-actions]~[data-slot=entity-actions]>*]:border-border [&>[data-slot=entity-actions]~[data-slot=entity-actions]>*]:border-t",
+      "[&>.contents[data-slot=entity-actions]~.contents[data-slot=entity-actions]>*]:border-border [&>.contents[data-slot=entity-actions]~.contents[data-slot=entity-actions]>*]:border-t",
       className,
     )}
     data-slot="list"

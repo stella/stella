@@ -188,12 +188,10 @@ test("pending changes disable editing, cancellation and duplicate submissions", 
 
 test("the slug panel says what the handle is, apart from the organization ID", () => {
   mount();
-  const heading = screen.getByRole("heading", {
+  const panel = screen.getByRole("region", {
     name: messages.settings.organization.slug.title,
   });
-  expect(heading.parentElement?.textContent).toContain(
-    messages.settings.organization.slug.hint,
-  );
+  expect(panel.textContent).toContain(messages.settings.organization.slug.hint);
 });
 
 // The General page shows the handle and the ID one above the other; a locale

@@ -39,6 +39,7 @@
     "organizationId": "Organisations-ID",
     "organizationLeft": "Sie haben die Organisation verlassen.",
     "planAndUsage": "Tarif und Nutzung",
+    "timeAndBilling": "Zeit und Abrechnung",
     "toolsDescription": "Aktivieren oder deaktivieren Sie integrierte Werkzeuge für alle in dieser Organisation."
   },
   "appearance": {
@@ -1258,17 +1259,18 @@
       },
       "timePolicy": {
         "description": "Legen Sie Zeitrundung, Bearbeitungsfristen und Monatssperren fest.",
-        "editWindow": "Bearbeitungsfrist (Tage)",
-        "editWindowHelp": "Bei null sind Änderungen nur am Tag der geleisteten Arbeit erlaubt.",
+        "editWindow": "Tage, an denen ein Eintrag noch geändert werden kann",
+        "editWindowHelp": "Gezählt ab dem Tag der Arbeit. Bei 0 nur an diesem Tag selbst.",
         "invalidEditWindow": "Geben Sie eine ganze Anzahl von Tagen ein, mindestens null.",
         "invalidLockedMonth": "Wählen Sie einen abgeschlossenen Monat.",
         "invalidMinimumUnit": "Wählen Sie eine Zeiteinheit, die 60 Minuten ohne Rest teilt.",
-        "lockedThrough": "Gesperrt bis einschließlich",
-        "lockedThroughHelp": "Einträge in diesem und früheren Monaten können nicht bearbeitet werden.",
-        "minimumUnit": "Kleinste Zeiteinheit",
-        "minimumUnitHelp": "Zeit wird in Vielfachen dieser Minutenzahl abgerechnet.",
-        "narrativeRequired": "Beschreibungstext erforderlich",
-        "title": "Regeln zur Zeiterfassung"
+        "lockedThrough": "Alle Monate abschließen bis einschließlich",
+        "lockedThroughHelp": "In einem abgeschlossenen Monat kann niemand mehr erfasste Zeiten ändern.",
+        "minimumUnit": "Zeit aufrunden auf",
+        "minimumUnitHelp": "Jeder Eintrag wird in Schritten dieser Länge abgerechnet.",
+        "narrativeRequired": "Beschreibung verlangen",
+        "narrativeRequiredHelp": "Ein Eintrag lässt sich erst speichern, wenn die geleistete Arbeit beschrieben ist.",
+        "title": "Zeiterfassung"
       },
       "timeZone": {
         "description": "Gesperrte Monate, Rechnungsdaten und fällige Arbeit richten sich nach dem Kalendertag in dieser Zeitzone. Solange keine gewählt ist, gilt die primäre Jurisdiktion: Europe/Prague für Tschechien und die Slowakei, sonst UTC.",

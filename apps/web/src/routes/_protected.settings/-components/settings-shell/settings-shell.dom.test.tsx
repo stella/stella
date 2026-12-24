@@ -148,7 +148,7 @@ test.each(
   async (locale) => {
     const { view, messages } = await renderShell(locale, "owner");
     await waitFor(() =>
-      expect(hrefs(view)).toContain("/settings/organization/time-policy"),
+      expect(hrefs(view)).toContain("/settings/organization/billing"),
     );
     expect(hrefs(view)).toEqual([
       "/settings/account/profile",
@@ -169,9 +169,7 @@ test.each(
       "/settings/organization/tools",
       "/settings/organization/matter-numbering",
       "/settings/organization/document-types",
-      "/settings/organization/time-policy",
       "/settings/organization/number-series",
-      "/settings/organization/vat-rates",
       "/settings/organization/billing",
     ]);
     expect(
