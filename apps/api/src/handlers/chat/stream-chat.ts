@@ -3343,6 +3343,15 @@ const chatCutShortOutcome = ({
 
 type RunErrorChunk = Extract<PublicStreamChunk, { type: EventType.RUN_ERROR }>;
 
+/** The end of a run that failed here, as the page reads it. */
+const runErrorNow = (
+  error: Pick<RunErrorChunk, "code" | "message" | "rawEvent">,
+): RunErrorChunk => ({
+  type: EventType.RUN_ERROR,
+  ...error,
+  timestamp: Temporal.Now.instant().epochMilliseconds,
+});
+
 const runErrorMessage = (chunk: RunErrorChunk): string =>
   chunk.message || "AI stream error";
 
@@ -3882,13 +3891,11 @@ const createStreamSettlement = ({
     }
     const refusal = outcome.refusal;
     yield* announceBeforeFailure();
-    yield {
-      type: EventType.RUN_ERROR,
+    yield runErrorNow({
       code: refusal.code,
       message: refusal.message,
       rawEvent: refusal,
-      timestamp: Temporal.Now.instant().epochMilliseconds,
-    };
+    });
   };
   /**
    * End the stream for a lost admission, or a control cut that also cut it:
@@ -4583,16 +4590,25 @@ const closingChunks = function* (
 };
 
 /**
- * Whether the turn's answer is already produced before this read: the answer
- * a released read stored is this turn's (`answerSoFar`), so a read that only
- * ends it completes the turn.
+ * Open the released answer this read writes on, and say whether there is one:
+ * the answer a released read stored is this turn's, so a read that only ends
+ * it completes the turn. Open from the start, it is what every ending reports,
+ * one that added nothing included, and the next words join the ones it holds.
  */
-const releasedAnswerShown = (
-  answerSoFar: ChatTurnAnswerSoFar,
-  initialResponseMessage: ChatMessage | undefined,
-): boolean =>
-  answerSoFar === "released" &&
-  arrayOrEmpty(initialResponseMessage?.parts).length > 0;
+const openReleasedAnswer = (
+  processor: ChatStreamProcessor,
+  released: ChatMessage | undefined,
+): boolean => {
+  if (released === undefined || released.parts.length === 0) {
+    return false;
+  }
+  processor.processChunk({
+    type: EventType.TEXT_MESSAGE_CONTENT,
+    messageId: released.id,
+    delta: "",
+  });
+  return true;
+};
 
 /**
  * `source` without the marker a read released to another task ends with
@@ -4667,17 +4683,10 @@ export const processServerChatStream = async function* ({
   );
   // Source deltas or new content in an explicit UI snapshot establish an
   // answer. Continuation history alone cannot make an empty run successful.
-  let producedAnswer = releasedAnswerShown(answerSoFar, initialResponseMessage);
-  if (producedAnswer) {
-    // This read writes the released answer on, so its message is open from
-    // the start: every ending reports it, one that added nothing included,
-    // and the next words join the ones it holds.
-    processor.processChunk({
-      type: EventType.TEXT_MESSAGE_CONTENT,
-      messageId: responseMessageId,
-      delta: "",
-    });
-  }
+  let producedAnswer = openReleasedAnswer(
+    processor,
+    answerSoFar === "released" ? initialResponseMessage : undefined,
+  );
   const releasable = withoutReleaseMarker(source);
   const rawArgumentsByIncompleteToolCallId = new Map<string, string>();
   const toolCallsWithCompleteInput = approvedCallIdsOf(initialResponseMessage);
@@ -4836,12 +4845,7 @@ export const processServerChatStream = async function* ({
       outcome: { type: "failed", error: kind },
     });
     yield* clientAssistantOwner.announceBeforeFailure();
-    yield {
-      type: EventType.RUN_ERROR,
-      message: kind,
-      code: kind,
-      timestamp: Temporal.Now.instant().epochMilliseconds,
-    };
+    yield runErrorNow({ code: kind, message: kind });
   } finally {
     // Stop, budgets, ownership loss or transport failure can return the
     // generator before natural completion. Preserve its accumulated message.
