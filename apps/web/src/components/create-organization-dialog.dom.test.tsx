@@ -17,6 +17,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import ar from "@/i18n/langs/ar.json";
 import en from "@/i18n/langs/en.json";
 import type { TranslationKey } from "@/i18n/types";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/settings" });
@@ -268,14 +269,14 @@ const renderCreationSurface = async ({
       logo: null,
     },
   ]);
-  setPageHost({
-    readSession: async () => await Promise.resolve(),
-    authFlowStep: () => null,
-    openDocument: async (href) => {
-      await Promise.resolve();
-      opened.push(href);
-    },
-  });
+  setPageHost(
+    testPageHost({
+      openDocument: async (href) => {
+        await Promise.resolve();
+        opened.push(href);
+      },
+    }),
+  );
   claimPage({ userId: USER_ID, organizationId: ORIGINAL_ORGANIZATION_ID });
   const root = createRootRoute();
   const settings = createRoute({

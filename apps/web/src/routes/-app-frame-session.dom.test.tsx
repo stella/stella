@@ -14,6 +14,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
 const PAGE = "/settings/organization/general";
@@ -205,14 +206,16 @@ const mount = async () => {
       reloadDocumentAt: openDocument,
     }),
     installSessionExpiredNotice(queryClient),
-    installPageDocument(queryClient, {
-      authFlowStep: () => null,
-      openDocument: async (href) => {
-        await Promise.resolve();
-        openDocument(href);
-      },
-      isTypedTextHeld: () => isTypedTextHeld,
-    }),
+    installPageDocument(
+      queryClient,
+      testPageHost({
+        openDocument: async (href) => {
+          await Promise.resolve();
+          openDocument(href);
+        },
+        isTypedTextHeld: () => isTypedTextHeld,
+      }),
+    ),
   );
   const rootRoute = router.createRootRoute({
     beforeLoad: async ({ location }) => {

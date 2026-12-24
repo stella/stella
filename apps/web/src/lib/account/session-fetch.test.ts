@@ -18,6 +18,7 @@ import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { AUTH_REQUEST_TIMEOUT_MS } from "@/boot-prefetch";
 import { claimPage, setPageHost } from "@/lib/account/page-document";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import { sessionChangeFetch, sessionFetch } from "@/lib/account/session-fetch";
 
 const ORIGIN = "https://api.example.test";
@@ -33,11 +34,7 @@ const pathOf = (input: string | URL | Request) =>
 
 /** A document of `member`, whose session is read elsewhere. */
 const openPageOf = (member: PageMember) => {
-  setPageHost({
-    readSession: async () => await Promise.resolve(),
-    authFlowStep: () => null,
-    openDocument: async () => await Promise.resolve(),
-  });
+  setPageHost(testPageHost());
   claimPage(member);
 };
 

@@ -18,6 +18,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/contacts" });
 
@@ -197,14 +198,16 @@ const openForm = ({ organizations = [SHOWN, OTHER] }: OpenFormOptions = {}) => {
       reloadDocumentAt: () => undefined,
     }),
     installSessionExpiredNotice(queryClient),
-    installPageDocument(queryClient, {
-      authFlowStep: () => null,
-      openDocument: async (href) => {
-        await Promise.resolve();
-        opened.push(href);
-      },
-      isTypedTextHeld: () => true,
-    }),
+    installPageDocument(
+      queryClient,
+      testPageHost({
+        openDocument: async (href) => {
+          await Promise.resolve();
+          opened.push(href);
+        },
+        isTypedTextHeld: () => true,
+      }),
+    ),
     installPageHeldNotice(queryClient),
   ];
   claimPageForSession(queryClient);

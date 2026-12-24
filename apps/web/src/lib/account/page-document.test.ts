@@ -29,6 +29,7 @@ import {
   subscribeToPageHold,
 } from "@/lib/account/page-document";
 import type { PageHoldChange } from "@/lib/account/page-document";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import { isSameMember } from "@/lib/account/page-member";
 import { pageMoveFetch, sessionFetch } from "@/lib/account/session-fetch";
 
@@ -93,15 +94,17 @@ const openPage = ({
     })();
     await reading;
   };
-  setPageHost({
-    readSession,
-    authFlowStep: () => tab.step,
-    openDocument: async (href) => {
-      await Promise.resolve();
-      tab.opened.push(href);
-    },
-    isTypedTextHeld: () => tab.typed,
-  });
+  setPageHost(
+    testPageHost({
+      readSession,
+      authFlowStep: () => tab.step,
+      openDocument: async (href) => {
+        await Promise.resolve();
+        tab.opened.push(href);
+      },
+      isTypedTextHeld: () => tab.typed,
+    }),
+  );
   claimPage(FIRST);
 
   const changes: PageHoldChange[] = [];
@@ -458,12 +461,12 @@ test("a page without typed text ends when its person has no organization open", 
 test("only the first member with an open organization claims a document", () => {
   const page = openPage();
   setPageHost(null);
-  setPageHost({
-    readSession: page.readSession,
-    authFlowStep: () => page.tab.step,
-    openDocument: async () => await Promise.resolve(),
-    isTypedTextHeld: () => false,
-  });
+  setPageHost(
+    testPageHost({
+      readSession: page.readSession,
+      authFlowStep: () => page.tab.step,
+    }),
+  );
   claimPage({ userId: "ada", organizationId: null });
   expect(readPageMember()).toBeNull();
   page.tab.step = "/auth";

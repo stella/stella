@@ -9,6 +9,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import englishMessages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/contacts?tab=people",
@@ -74,11 +75,7 @@ const renderForm = ({ signedIn }: RenderOptions) => {
   const stopNotice = installSessionExpiredNotice(queryClient);
   if (signedIn) {
     queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
-    setPageHost({
-      readSession: async () => await Promise.resolve(),
-      authFlowStep: () => null,
-      openDocument: async () => await Promise.resolve(),
-    });
+    setPageHost(testPageHost());
     claimPage(memberOfSession(MEMBER_SESSION));
   }
   const view = render(
