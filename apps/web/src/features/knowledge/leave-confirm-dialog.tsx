@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -13,10 +14,12 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { useLatestCallback } from "@stll/ui/effects";
 import { ArrowLeftIcon } from "@stll/ui/icons";
 
 import type { UnsavedWorkBlocker } from "@/hooks/use-unsaved-work";
 import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
 
 type LeaveConfirmDialogProps = {
   /** The navigation the editor's unsaved work holds back. */
@@ -26,8 +29,11 @@ type LeaveConfirmDialogProps = {
   save: () => Promise<boolean>;
 };
 
+type AskedNavigation = Extract<UnsavedWorkBlocker, { status: "blocked" }>;
+
 /** Asks what becomes of an editor's unsaved work before a navigation leaves
- *  it: save and go, drop it and go, or stay. */
+ *  it: save and go, drop it and go, or stay. While the save runs, no other
+ *  choice is taken. */
 export const LeaveConfirmDialog = ({
   blocker,
   discardLabel,
@@ -36,25 +42,44 @@ export const LeaveConfirmDialog = ({
   const t = useTranslations();
   const [saving, setSaving] = useState(false);
 
-  const saveAndLeave = async () => {
-    if (blocker.status !== "blocked") {
+  // Another navigation can take the place of the one asked about while the
+  // save runs. It has a question of its own.
+  const isStillAsked = useLatestCallback(
+    ({ proceed }: AskedNavigation) =>
+      blocker.status === "blocked" && blocker.proceed === proceed,
+  );
+
+  const saveAndLeave = async (asked: AskedNavigation) => {
+    setSaving(true);
+    const saved = await Result.tryPromise({
+      try: async () => await save(),
+      catch: (error) => error,
+    });
+    setSaving(false);
+    if (saved.isErr()) {
+      notifyUserError(saved.error, t("errors.actionFailed"));
+    }
+    if (!isStillAsked(asked)) {
       return;
     }
-    setSaving(true);
-    const saved = await save();
-    setSaving(false);
-    if (saved) {
-      blocker.proceed();
+    if (saved.unwrapOr(false)) {
+      asked.proceed();
     } else {
-      blocker.reset();
+      asked.reset();
+    }
+  };
+
+  const chooseFor = (choice: (asked: AskedNavigation) => void) => {
+    if (blocker.status === "blocked" && !saving) {
+      choice(blocker);
     }
   };
 
   return (
     <AlertDialog
       onOpenChange={(open) => {
-        if (!open && blocker.status === "blocked") {
-          blocker.reset();
+        if (!open) {
+          chooseFor(({ reset }) => reset());
         }
       }}
       open={blocker.status === "blocked"}
@@ -67,16 +92,24 @@ export const LeaveConfirmDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="justify-between sm:justify-between">
-          <AlertDialogClose render={<Button variant="ghost" />}>
+          <AlertDialogClose
+            render={
+              <Button
+                disabled={saving}
+                disabledReason={t("common.saving")}
+                variant="ghost"
+              />
+            }
+          >
             <DirectionalIcon icon={ArrowLeftIcon} />
             {t("common.goBackToEditing")}
           </AlertDialogClose>
           <div className="flex items-center gap-2">
             <Button
+              disabled={saving}
+              disabledReason={t("common.saving")}
               onClick={() => {
-                if (blocker.status === "blocked") {
-                  blocker.proceed();
-                }
+                chooseFor(({ proceed }) => proceed());
               }}
               variant="destructive"
             >
@@ -85,7 +118,12 @@ export const LeaveConfirmDialog = ({
             <Button
               loading={saving}
               onClick={() => {
-                detached(saveAndLeave(), "leave-confirm-dialog.save-and-leave");
+                chooseFor((asked) => {
+                  detached(
+                    saveAndLeave(asked),
+                    "leave-confirm-dialog.save-and-leave",
+                  );
+                });
               }}
             >
               {t("common.saveAndLeave")}
