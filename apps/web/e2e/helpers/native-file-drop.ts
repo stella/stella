@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 /** Two frames, enough for a view to redraw in answer to the last event. */
-const nextFrames = async (page: Page) =>
+export const nextFrames = async (page: Page) =>
   await page.evaluate(
     async () =>
       await new Promise<void>((resolve) => {
