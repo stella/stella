@@ -4370,7 +4370,11 @@ const isolationCases: IsolationCase[] = [
         query: {},
       }),
     expectDenied: expectStatus(404),
-    expectPositive: (result) => expect(result).toEqual({ prompts: [] }),
+    expectPositive: (result) =>
+      expect(result).toEqual({
+        prompts: [],
+        absence: { type: "not_for_this_chat" },
+      }),
   },
   {
     name: "chat thread title suggestion",

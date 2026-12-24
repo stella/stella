@@ -343,3 +343,43 @@ export const readComputerSide = async (
     openCompletions: open.value,
   });
 };
+
+export type ActionPlaceDeps = ComputerSideDeps & {
+  readCloud: typeof readCloudSide;
+};
+
+type RefusalBeforeStartOptions = CloudSideOptions & {
+  actionKind: ActionKind;
+  userId: RunOwner["userId"] | null;
+  organizationId: RunOwner["organizationId"];
+};
+
+/**
+ * Why nothing can run this action now, for a caller that must know before it
+ * starts work of its own; null when something may. With a usable cloud model
+ * no computer is read. The action's own run checks the computer again.
+ */
+export const refusalBeforeStart = async (
+  deps: ActionPlaceDeps,
+  {
+    actionKind,
+    userId,
+    organizationId,
+    ...cloudOptions
+  }: RefusalBeforeStartOptions,
+): Promise<ActionUnavailableError | null> => {
+  const cloud = deps.readCloud(cloudOptions);
+  if (cloud.type === "usable") {
+    return null;
+  }
+  const place = await decideActionPlace({
+    cloud,
+    readComputer: async () => {
+      const standing = standingGap({ actionKind, userId });
+      return standing !== null || userId === null
+        ? gapSide(standing ?? { type: "no_acting_member" })
+        : await readComputerSide(deps, { userId, organizationId });
+    },
+  });
+  return place.type === "none" ? place.refusal : null;
+};

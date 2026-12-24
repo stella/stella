@@ -31,7 +31,6 @@ import {
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 import { statedOnTitlePage, titlePageOutputSchema } from "./stated-people";
 import type { TitlePageProposal } from "./stated-people";
@@ -100,12 +99,6 @@ export const createExtractLibraryTitlePage = (
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
 
       const format = yield* validateLibrarySourceFormat(body.file);
       const scanned = yield* Result.await(scanLibrarySourceFile(body.file));

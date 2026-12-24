@@ -32,7 +32,6 @@ import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-erro
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const INTENT_MAX_CHARS = 2000;
 const EXAMPLES_MAX_CHARS = 2000;
@@ -113,6 +112,7 @@ export const createGenerateSkillDraft = (
 ) =>
   createSafeRootHandler(
     config,
+    // oxlint-disable-next-line require-yield -- safe handlers must remain async generators for Result.gen error capture.
     async function* ({
       modelAdmission,
       body,
@@ -130,13 +130,6 @@ export const createGenerateSkillDraft = (
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }
-
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
 
       const aiAnalytics = createTanStackAIAnalyticsCallbacks({
         dataClass: "customer",

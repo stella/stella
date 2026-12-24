@@ -26,7 +26,6 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const POLISH_TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_TOKENS = 4096;
@@ -126,12 +125,6 @@ export const createPolishTimeEntryNarrative = (
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
 
       const aiAnalytics = createTanStackAIAnalyticsCallbacks({
         dataClass: "customer",

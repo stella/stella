@@ -47,7 +47,6 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const REWRITE_PROMPT_MAX_CHARS = 2000;
 const REWRITE_MAX_OUTPUT_TOKENS = 8192;
@@ -160,13 +159,6 @@ export const createRewriteSkillResource = (
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }
-
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
-        task: "short-text",
-      });
 
       if (!body.preview) {
         yield* Result.await(

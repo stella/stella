@@ -16,25 +16,24 @@ import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  type ActionPlaceDeps,
   type CloudSide,
   type ComputerGap,
   type ComputerSide,
-  type ComputerSideDeps,
   decideActionPlace,
   type MemberComputer,
   type PlaceWithoutComputer,
   placeWithoutComputer,
-  readCloudSide,
+  type readCloudSide,
   readComputerSide,
   recordedReason,
   standingGap,
 } from "@/api/lib/ai-execution/action-place";
-import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
+import { actionPlaceDeps } from "@/api/lib/ai-execution/action-place-deps";
 import {
   generateArtefact,
   readUnsourcedArtefact,
 } from "@/api/lib/ai-generation/provenance";
-import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
@@ -149,7 +148,10 @@ const finalText = (messages: readonly unknown[]) => {
  * without the owner (`CustomerTextDeps`, `CustomerObjectDeps`), so the call
  * stays where the action's provenance is counted.
  */
-export type CustomerCompletionDeps = {
+export type CustomerCompletionDeps = Pick<
+  ActionPlaceDeps,
+  "readPolicy" | "readCloud"
+> & {
   control: Pick<
     DesktopRunnerControl,
     | "readMemberRunners"
@@ -160,9 +162,6 @@ export type CustomerCompletionDeps = {
     | "cancelRun"
   >;
   runBell: DesktopRunnerRunBell;
-  readPolicy: ComputerSideDeps["readPolicy"];
-  /** Whether a cloud model can answer the action. */
-  readCloud: typeof readCloudSide;
   now: () => number;
   answerMs: number;
   pollMs: number;
@@ -187,14 +186,9 @@ export const customerCompletionDeps = (
 ): CustomerCompletionDeps => {
   const { control, runBell } = getDesktopRunnerControl();
   return {
+    ...actionPlaceDeps(safeDb),
     control,
     runBell,
-    // An unreadable policy keeps the action off computers.
-    readPolicy: async (organizationId: SafeId<"organization">) =>
-      (await readDesktopAIActionPolicy(safeDb, organizationId)).unwrapOr(
-        "unreadable",
-      ),
-    readCloud: readCloudSide,
     now: () => performance.now(),
     answerMs: COMPLETION_ANSWER_MS,
     pollMs: COMPLETION_POLL_MS,

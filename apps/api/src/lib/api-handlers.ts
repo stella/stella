@@ -50,10 +50,14 @@ import { decodeRouteInput, routeContext } from "@/api/http/route-input";
 import type { RawParams, RouteContext } from "@/api/http/route-input";
 import { HttpStatusResponse, status, unwrapStatus } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import {
   memberAssignmentRequiredError,
   orgAIConfigStatusError,
+  ownedActionStatusError,
 } from "@/api/lib/ai-config-response";
+import { readCloudSide } from "@/api/lib/ai-execution/action-place";
+import { isOwnedCompletionKind } from "@/api/lib/ai-execution/owned-kinds";
 import { captureObservedError } from "@/api/lib/analytics/capture";
 import {
   authenticateMember,
@@ -1533,13 +1537,25 @@ const createSafeScopedHandler = <
             }
             const { orgAIConfig, orgAIConfigStatus } =
               await checkedContext.getOrgAISettings();
-            const configStatusError = orgAIConfigStatusError(orgAIConfigStatus);
+            const owned =
+              checkedConfig.actionAdmission !== undefined &&
+              isOwnedCompletionKind(checkedConfig.actionAdmission.actionKind);
+            const configStatusError = owned
+              ? ownedActionStatusError(orgAIConfigStatus)
+              : orgAIConfigStatusError(orgAIConfigStatus);
             if (configStatusError) {
               return Result.err(configStatusError);
             }
-            if (env.USAGE_ENFORCEMENT_ENABLED) {
+            const metering = owned
+              ? ownedActionMetering({
+                  metering: checkedConfig.requiresUsage,
+                  orgAIConfig,
+                  orgAIConfigStatus,
+                })
+              : checkedConfig.requiresUsage;
+            if (metering !== null && env.USAGE_ENFORCEMENT_ENABLED) {
               const meteringContext = resolveMeteringContext({
-                metering: checkedConfig.requiresUsage,
+                metering,
                 organizationId: checkedContext.session.activeOrganizationId,
                 orgAIConfig,
                 workspaceId: hasWorkspaceId(checkedContext)
@@ -1766,6 +1782,30 @@ const runUsagePreflight = async ({
     }),
   );
 };
+
+type OwnedActionMeteringOptions = {
+  metering: UsageMeteringConfig;
+  orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
+};
+
+/**
+ * What an action the member's computer may run can spend in the cloud: nothing
+ * while no cloud model is usable for it, so there is no usage to check.
+ */
+export const ownedActionMetering = ({
+  metering,
+  orgAIConfig,
+  orgAIConfigStatus,
+}: OwnedActionMeteringOptions): UsageMeteringConfig | null =>
+  readCloudSide({
+    orgAIConfig,
+    orgAIConfigStatus,
+    dataClass: "customer",
+    task: metering.modelTask ?? "chat",
+  }).type === "usable"
+    ? metering
+    : null;
 
 type UsagePreflightInput = {
   metering: UsageMeteringConfig | null;

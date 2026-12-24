@@ -7,6 +7,7 @@ import {
   ACTION_ADMISSION_CODES,
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { createTestState } from "@stll/test-state";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
@@ -694,6 +695,54 @@ describe("createSafeRootHandler member AI access", () => {
           "organization. Ask an organization admin to assign you one.",
       },
     });
+  });
+
+  test("leaves an action the member's computer may run to its owner when no cloud model is usable", async () => {
+    testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", true);
+    const answer = async (
+      actionKind: "time-entries.polish-narrative" | "editor.autocomplete",
+      orgAIConfigStatus: OrgAIConfigStatus,
+    ) => {
+      const endpoint = createSafeRootHandler(
+        {
+          effect: "write",
+          contract: "patch",
+          permissions: { workspace: ["read"] },
+          accountAccess: ACCOUNT_ACCESS.sandbox,
+          mcp: { type: "internal", reason: "health_infra" },
+          actionAdmission: { type: "handler", actionKind },
+          requiresUsage: { actionType: "chat", modelTask: "short-text" },
+        },
+        async function* () {
+          return Result.ok({ ran: true });
+        },
+      );
+      const result = await endpoint.handler(
+        createContext(endpoint, unreadableLedger, { orgAIConfigStatus }),
+      );
+      return "code" in result ? result.response : result;
+    };
+
+    for (const status of [
+      ORG_AI_CONFIG_STATUS.ok,
+      ORG_AI_CONFIG_STATUS.ownKeyRequired,
+    ]) {
+      expect(await answer("time-entries.polish-narrative", status)).toEqual({
+        ran: true,
+      });
+    }
+    // Who may start AI work at all is refused as before, and so is an action
+    // only a cloud model runs.
+    expect(
+      await answer(
+        "time-entries.polish-narrative",
+        ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
+      ),
+    ).toMatchObject({ code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE });
+    expect(
+      await answer("editor.autocomplete", ORG_AI_CONFIG_STATUS.ownKeyRequired),
+    ).toMatchObject({ code: AI_FAILURE_CODES.own_key_required });
   });
 
   test("runs a handler that declares no AI usage for the same member", async () => {

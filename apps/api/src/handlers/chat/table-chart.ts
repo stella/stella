@@ -91,46 +91,44 @@ export const createTableChart = ({
         workspaceId: null,
         serviceTier: "standard",
       } as const;
-      return Result.ok(
-        await planTableChart({
-          table: table.output,
-          decide,
-          completion: completionDeps(safeDb),
-          decisionOptions: {
+      return await planTableChart({
+        table: table.output,
+        decide,
+        completion: completionDeps(safeDb),
+        decisionOptions: {
+          orgAIConfig,
+          orgAIConfigStatus,
+          abortSignal,
+          usageMetering: { ...usageMetering, callId: Bun.randomUUIDv7() },
+          generation: {
+            dataClass: "customer",
+            userId: user.id,
             orgAIConfig,
-            orgAIConfigStatus,
-            abortSignal,
-            usageMetering: { ...usageMetering, callId: Bun.randomUUIDv7() },
-            generation: {
-              dataClass: "customer",
-              userId: user.id,
-              orgAIConfig,
-              managedAIResidency,
-              organizationId: session.activeOrganizationId,
-              admission,
-              tenantWorkspaceIds: [],
+            managedAIResidency,
+            organizationId: session.activeOrganizationId,
+            admission,
+            tenantWorkspaceIds: [],
+            task: "short-text",
+            serviceTier: "standard",
+            caching: resolveCaching({
+              promptCachingEnabled,
               task: "short-text",
-              serviceTier: "standard",
-              caching: resolveCaching({
-                promptCachingEnabled,
-                task: "short-text",
-                scopeKey: null,
-              }),
-              prompt: "Decide the chart of the supplied table.",
-              analytics: createTanStackAIAnalyticsCallbacks({
-                dataClass: "customer",
-                feature: "chat.table-chart",
-                modelTask: "short-text",
-                orgAIConfig,
-                modelTier: admission.modelTier,
-                organizationId: session.activeOrganizationId,
-                traceId: Bun.randomUUIDv7(),
-                usageMetering,
-              }),
-            },
+              scopeKey: null,
+            }),
+            prompt: "Decide the chart of the supplied table.",
+            analytics: createTanStackAIAnalyticsCallbacks({
+              dataClass: "customer",
+              feature: "chat.table-chart",
+              modelTask: "short-text",
+              orgAIConfig,
+              modelTier: admission.modelTier,
+              organizationId: session.activeOrganizationId,
+              traceId: Bun.randomUUIDv7(),
+              usageMetering,
+            }),
           },
-        }),
-      );
+        },
+      });
     },
   );
 

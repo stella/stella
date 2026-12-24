@@ -3,10 +3,16 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
+import type { ChatBackgroundAbsence } from "@stll/api-contract/chat-background-absence";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { chatThreads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  absenceOf,
+  barredAbsence,
+  NOT_FOR_THIS_CHAT,
+} from "@/api/handlers/chat/background-absence";
 import { chatMessageFromPersisted } from "@/api/handlers/chat/chat-message-parts";
 import {
   assertChatThreadScopeMatches,
@@ -20,6 +26,11 @@ import {
 } from "@/api/handlers/chat/thread-recap";
 import { loadRecapMessageWindow } from "@/api/handlers/chat/thread-recap-window";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  memberAIAccessError,
+  storedAIConfigUnreadableError,
+} from "@/api/lib/ai-config-response";
+import { refusalBeforeStart } from "@/api/lib/ai-execution/action-place";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -42,7 +53,6 @@ import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-co
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 type CacheThreadRecapOptions = {
   tx: Transaction;
@@ -95,8 +105,11 @@ const config = {
 // in for withdrawn messages, was written by no model.
 type ThreadRecapResult =
   | OwnedResult<{ recap: string }>
-  | { recap: null; ranOn?: never }
+  | { recap: null; ranOn?: never; absence: ChatBackgroundAbsence }
   | { recap: string; withdrawn: true; ranOn?: never };
+
+const noRecap = (absence: ChatBackgroundAbsence) =>
+  Result.ok<ThreadRecapResult>({ recap: null, absence });
 
 /**
  * The handler, with where its completion runs supplied: the running service
@@ -124,23 +137,14 @@ export const createGetThreadRecap = (
       orgAIConfigStatus,
       promptCachingEnabled,
     } = await getOrgAISettings();
+    // The recap is a non-critical nicety: without one the response says why
+    // rather than blocking the thread view.
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.ok<ThreadRecapResult>({ recap: null });
+      return noRecap(barredAbsence(storedAIConfigUnreadableError()));
     }
-
-    // The recap is a non-critical nicety: when AI is unavailable we
-    // return no recap rather than blocking the thread view.
-    if (
-      Result.isError(
-        requireTanStackAIAvailableForTask({
-          dataClass: "customer",
-          configStatus: orgAIConfigStatus,
-          orgConfig: orgAIConfig,
-          task: "short-text",
-        }),
-      )
-    ) {
-      return Result.ok<ThreadRecapResult>({ recap: null });
+    const accessError = memberAIAccessError(orgAIConfigStatus);
+    if (accessError !== null) {
+      return noRecap(barredAbsence(accessError));
     }
 
     const scope = yield* resolveChatScope({
@@ -182,14 +186,14 @@ export const createGetThreadRecap = (
     yield* assertChatThreadScopeMatches({ persistedWorkspaceId, scope });
 
     if (thread.usedAnonymization) {
-      return Result.ok<ThreadRecapResult>({ recap: null });
+      return noRecap(NOT_FOR_THIS_CHAT);
     }
 
     const messageWindow = yield* Result.await(
       loadRecapMessageWindow({ safeDb, threadId, userId: user.id }),
     );
     if (messageWindow.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
-      return Result.ok<ThreadRecapResult>({ recap: null });
+      return noRecap(NOT_FOR_THIS_CHAT);
     }
 
     if (messageWindow.withdrawnMarker !== null) {
@@ -209,7 +213,7 @@ export const createGetThreadRecap = (
       messageWindow.recentCount < RECAP_MIN_MESSAGE_COUNT ||
       !isThreadStaleForRecap(lastMessage.createdAt)
     ) {
-      return Result.ok<ThreadRecapResult>({ recap: null });
+      return noRecap(NOT_FOR_THIS_CHAT);
     }
 
     const recapMessages = messageWindow.messages.map((row) => {
@@ -242,6 +246,20 @@ export const createGetThreadRecap = (
       return Result.ok<ThreadRecapResult>({ recap: cachedRecap, ranOn });
     }
 
+    const completion = completionDeps(safeDb);
+    const refusal = await refusalBeforeStart(completion, {
+      actionKind: "chat.thread-recap",
+      userId: user.id,
+      organizationId: session.activeOrganizationId,
+      orgAIConfig,
+      orgAIConfigStatus,
+      dataClass: "customer",
+      task: "short-text",
+    });
+    if (refusal !== null) {
+      return noRecap(absenceOf(refusal));
+    }
+
     // Only a cache miss spends a model call, so only a cache miss draws an
     // action; a refusal answers like any other admission refusal.
     const { recapOutcome } = yield* Result.await(
@@ -253,7 +271,7 @@ export const createGetThreadRecap = (
             const outcome = yield* Result.await(
               generateThreadRecapText({
                 admission: modelAdmission,
-                completion: completionDeps(safeDb),
+                completion,
                 messages: recapMessages,
                 organizationId: session.activeOrganizationId,
                 orgAIConfig,
@@ -277,7 +295,11 @@ export const createGetThreadRecap = (
       // the next revisit than suppress. Successful recaps cache below, so
       // a thread only ever spends one model call per message tail in the
       // common case.
-      return Result.ok<ThreadRecapResult>({ recap: null });
+      return noRecap(
+        recapOutcome.type === "failed"
+          ? absenceOf(recapOutcome.error)
+          : NOT_FOR_THIS_CHAT,
+      );
     }
     const { recap, execution } = recapOutcome;
 

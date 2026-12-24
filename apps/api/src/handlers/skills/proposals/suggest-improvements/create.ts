@@ -49,7 +49,6 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 import { preservesFrontmatter } from "../frontmatter-guard";
 
@@ -173,12 +172,6 @@ export const createSuggestSkillImprovements = (
       if (orgAISettings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
-        configStatus: orgAISettings.orgAIConfigStatus,
-        orgConfig: orgAISettings.orgAIConfig,
-        task: "short-text",
-      });
 
       const source = yield* Result.await(
         resultTx(safeDb, async (tx) => {

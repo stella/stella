@@ -16,7 +16,12 @@ export const CHAT_MESSAGE_LINK_INTENT = {
   set: "set",
   remove: "remove",
 } as const;
-export const CHAT_MESSAGE_EDIT_KEY_SOURCES = ["byok", "instance"] as const;
+/** Whose access wrote an AI edit; `member_computer`: the member's own agent. */
+export const CHAT_MESSAGE_EDIT_KEY_SOURCES = [
+  "byok",
+  "instance",
+  "member_computer",
+] as const;
 export const CHAT_MESSAGE_EDIT_STYLES = [
   "paragraph",
   "heading-1",

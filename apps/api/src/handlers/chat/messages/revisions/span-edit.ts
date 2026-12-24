@@ -1,8 +1,9 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
   CHAT_MESSAGE_EDIT_INSTRUCTION_MAX_LENGTH,
+  type CHAT_MESSAGE_EDIT_KEY_SOURCES,
   CHAT_MESSAGE_EDIT_TYPE,
 } from "@stll/api-contract/chat-message-revisions";
 
@@ -22,8 +23,12 @@ import {
   isSpanReplacementBalanced,
   spliceSpanProposal,
 } from "@/api/handlers/chat/messages/revisions/span-proposal";
+import { threadTenantWorkspaceIds } from "@/api/handlers/chat/thread-tenant-workspace-ids";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  ORG_AI_CONFIG_STATUS,
+  type OrgAIConfigStatus,
+} from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
@@ -100,20 +105,37 @@ type SpanEditCompletionDeps = (
   Partial<Pick<CustomerObjectDeps, "generateObject">>;
 
 type CloudModelInfoOptions = {
+  readCloud: CustomerCompletionDeps["readCloud"];
+  orgAIConfigStatus: OrgAIConfigStatus;
   modelId: string | undefined;
   orgAIConfig: OrgAIConfig | null;
   organizationId: SafeId<"organization">;
   modelTier: ModelDispatchAdmission["modelTier"];
 };
 
-/** The cloud model a rewrite is asked of: the thread's pick, or the chat's own. */
+/**
+ * The cloud model a rewrite is asked of: the thread's pick, or the chat's own;
+ * null when none is usable and only the member's computer can write it.
+ */
 const cloudModelInfo = ({
+  readCloud,
+  orgAIConfigStatus,
   modelId,
   orgAIConfig,
   organizationId,
   modelTier,
-}: CloudModelInfoOptions) =>
-  modelId === undefined
+}: CloudModelInfoOptions) => {
+  const cloud = readCloud({
+    orgAIConfig,
+    orgAIConfigStatus,
+    dataClass: "customer",
+    task: "chat",
+    modelId,
+  });
+  if (cloud.type !== "usable") {
+    return null;
+  }
+  return modelId === undefined
     ? getTanStackTextModelInfoForTask("chat", orgAIConfig, {
         dataClass: "customer",
         organizationId,
@@ -123,21 +145,25 @@ const cloudModelInfo = ({
         dataClass: "customer",
         modelTier,
       });
+};
 
-/** The model that wrote a replacement: the member's computer's when it did. */
-const modelThatAnswered = (
+type CloudModelInfo = ReturnType<typeof cloudModelInfo>;
+
+/** What wrote a replacement: the model on the member's computer, or the cloud's. */
+const writtenBy = (
   execution: AIExecutionRecord,
-  configured: string,
-): string => (execution.target === "desktop" ? execution.model : configured);
-
-/** The matters a thread's model call may read: its own and its data scope. */
-const threadTenantWorkspaceIds = (thread: {
-  workspaceId: SafeId<"workspace"> | null;
-  dataWorkspaceIds: SafeId<"workspace">[];
-}) =>
-  thread.workspaceId
-    ? Array.from(new Set([thread.workspaceId, ...thread.dataWorkspaceIds]))
-    : thread.dataWorkspaceIds;
+  cloudModel: CloudModelInfo,
+): {
+  model: string;
+  keySource: (typeof CHAT_MESSAGE_EDIT_KEY_SOURCES)[number];
+} => {
+  if (execution.target === "desktop") {
+    return { model: execution.model, keySource: "member_computer" };
+  }
+  const { modelId, keySource } =
+    cloudModel ?? panic("A cloud rewrite requires a usable cloud model");
+  return { model: modelId, keySource };
+};
 
 export const createProposeMessageSpanEdit = ({
   generateObject = generateTanStackObjectForTask,
@@ -217,7 +243,10 @@ export const createProposeMessageSpanEdit = ({
         orgAIConfig,
       });
       const admission = configuredModelAdmission({ modelAdmission });
-      const modelInfo = cloudModelInfo({
+      const completion = completionDeps(safeDb);
+      const cloudModel = cloudModelInfo({
+        readCloud: completion.readCloud,
+        orgAIConfigStatus,
         modelId: selection.modelId,
         orgAIConfig,
         organizationId,
@@ -289,7 +318,7 @@ export const createProposeMessageSpanEdit = ({
                     ...spanOptions,
                     deadlineMs: cloud.deadlineMs,
                   }),
-                ...completionDeps(safeDb),
+                ...completion,
               },
             ),
           catch: (cause) => {
@@ -331,8 +360,7 @@ export const createProposeMessageSpanEdit = ({
           start: body.start,
           end: body.end,
           instruction,
-          model: modelThatAnswered(answered.execution, modelInfo.modelId),
-          keySource: modelInfo.keySource,
+          ...writtenBy(answered.execution, cloudModel),
         },
         ranOn: ranOnOf(answered.execution),
       });

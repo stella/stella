@@ -24,6 +24,7 @@ import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { AIDataClass } from "@/api/lib/chat/ai-data-policy";
 import { isManagedProviderAvailable } from "@/api/lib/chat/provider-data-policy";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
@@ -612,7 +613,8 @@ const parseGeneratedDecisions = (
 type GenerateDecisionChunkOptions = {
   generation: DecisionGenerationOptions;
   orgAIConfig: OrgAIConfig | null | undefined;
-  model: ResolvedTanStackTextModel;
+  /** Null when no cloud model is usable and the owner has only a computer. */
+  model: ResolvedTanStackTextModel | null;
   state: SystemOneState;
   questions: SystemOneQuestions;
   abortSignal: AbortSignal;
@@ -668,7 +670,7 @@ const generateDecisionChunk = async ({
     >
   >[0] = {
     ...options,
-    resolveTextModel: () => model,
+    ...(model === null ? {} : { resolveTextModel: () => model }),
     analytics: withUsage(options.analytics),
     outputMode: "generative",
     abortSignal,
@@ -701,7 +703,64 @@ const generateDecisionChunk = async ({
     { ...chunk, orgAIConfig: chunk.orgAIConfig ?? null, orgAIConfigStatus },
     { generateObject: askCloud, ...deps },
   );
+  call.model ??= answered.execution.model;
   return answered.object;
+};
+
+/**
+ * Asks the member's computer every question at once: no cloud model is
+ * usable, so no provider's schema budget splits them. What the computer
+ * cannot answer ends the decision with its own reason.
+ */
+const generateOnComputer = async ({
+  orgAIConfig,
+  state,
+  questions,
+  abortSignal,
+  generation,
+}: DecisionGenerationRequest & { generation: DecisionGenerationOptions }) => {
+  const started = performance.now();
+  const call: DecisionGenerationCall = {
+    questionIds: Object.keys(questions),
+    model: null,
+    latencyMs: 0,
+  };
+  const output = await generateDecisionChunk({
+    generation,
+    orgAIConfig,
+    model: null,
+    state,
+    questions,
+    abortSignal,
+    call,
+  });
+  call.latencyMs = performance.now() - started;
+  return Result.ok({
+    model: call.model ?? panic("An answered decision names its model"),
+    output,
+    usage: undefined,
+    failures: new Map<string, FailureReason>(),
+    calls: [call],
+  });
+};
+
+/** Whether only the member's computer can answer: the owner asks no cloud. */
+const onlyComputerAnswers = (
+  generation: DecisionGenerationOptions,
+  orgAIConfig: OrgAIConfig | null | undefined,
+): boolean => {
+  const { completion } = generation;
+  return (
+    completion !== undefined &&
+    typeof completion !== "string" &&
+    completion.readCloud({
+      orgAIConfig: orgAIConfig ?? null,
+      orgAIConfigStatus: completion.orgAIConfigStatus,
+      dataClass: generation.dataClass,
+      task: generation.task,
+      modelId: generation.modelId,
+    }).type !== "usable"
+  );
 };
 
 const generateDecisions = async ({
@@ -714,6 +773,16 @@ const generateDecisions = async ({
 }: DecisionGenerationRequest) => {
   if (generation === undefined) {
     return panic("Decision generation requires an admitted runtime");
+  }
+  if (onlyComputerAnswers(generation, orgAIConfig)) {
+    return await generateOnComputer({
+      decisionId,
+      orgAIConfig,
+      state,
+      questions,
+      abortSignal,
+      generation,
+    });
   }
   // Resolved in a request scope of its own, so a model that fails to
   // resolve, or that the deadline cut, ends the decision's request.
@@ -947,6 +1016,49 @@ const assertOwnBacklogEntry = (
   }
 };
 
+type GenerateOpenQuestionsOptions = {
+  options: DecideBaseOptions & DecisionRuntime;
+  open: SystemOneQuestions;
+  abortSignal: AbortSignal | undefined;
+};
+
+/**
+ * Generates answers for the questions still open. A cancelled caller, and an
+ * action nothing can run, end the decision instead of leaving it undecided:
+ * nothing was asked, and the caller answers with the reason.
+ */
+const generateOpenQuestions = async ({
+  options,
+  open,
+  abortSignal,
+}: GenerateOpenQuestionsOptions) => {
+  const generated = (
+    await Result.tryPromise({
+      try: async () => {
+        const request = {
+          decisionId: options.id,
+          orgAIConfig: options.orgAIConfig,
+          state: options.state,
+          questions: open,
+          abortSignal: abortSignal ?? AbortSignal.any([]),
+          generation: options.generation,
+        };
+        return options.generator === undefined
+          ? await generateDecisions(request)
+          : Result.ok(await options.generator(request));
+      },
+      catch: (error: unknown) => error,
+    })
+  ).andThen((result) => result);
+  if (Result.isError(generated)) {
+    abortSignal?.throwIfAborted();
+    if (generated.error instanceof ActionUnavailableError) {
+      throw generated.error;
+    }
+  }
+  return generated;
+};
+
 /** Shared generation settles open questions in provider-budgeted schema chunks. */
 export const decideMany = async <TQuestions extends SystemOneQuestions>(
   options: DecideManyOptions<TQuestions>,
@@ -1004,28 +1116,11 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
     };
   }
   const started = performance.now();
-  const signal = abortSignal ?? AbortSignal.any([]);
-  const generated = (
-    await Result.tryPromise({
-      try: async () => {
-        const request = {
-          decisionId: options.id,
-          orgAIConfig: options.orgAIConfig,
-          state: options.state,
-          questions: open,
-          abortSignal: signal,
-          generation: options.generation,
-        };
-        return options.generator === undefined
-          ? await generateDecisions(request)
-          : Result.ok(await options.generator(request));
-      },
-      catch: (error: unknown) => error,
-    })
-  ).andThen((result) => result);
-  if (Result.isError(generated) && abortSignal?.aborted) {
-    abortSignal.throwIfAborted();
-  }
+  const generated = await generateOpenQuestions({
+    options,
+    open,
+    abortSignal,
+  });
   const failures = new Map(
     Result.isOk(generated) ? generated.value.failures : undefined,
   );

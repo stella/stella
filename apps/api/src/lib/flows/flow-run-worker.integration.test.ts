@@ -95,7 +95,10 @@ import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  createTestOrgAISettingsGetter,
+} from "@/api/tests/helpers/handler-context";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
   instanceWireErrorModel,
@@ -206,7 +209,7 @@ const executeFlowStepWithTestModel = async (
   job: Parameters<typeof executeFlowStep>[0],
   signal: AbortSignal,
   preparation: Partial<
-    Pick<ExecuteFlowStepDependencies, "makeScopedDb" | "loadAIConfig">
+    Pick<ExecuteFlowStepDependencies, "makeScopedDb" | "loadAISettings">
   > = {},
 ) =>
   await executeFlowStep(job, signal, {
@@ -220,7 +223,8 @@ const executeFlowStepWithTestModel = async (
     broadcastUpdate,
     pingRecipients,
     createEntity,
-    loadAIConfig: preparation.loadAIConfig ?? (async () => Result.ok(null)),
+    loadAISettings:
+      preparation.loadAISettings ?? createTestOrgAISettingsGetter(),
     // Governed workflow on: the gate's task must carry an obligation.
     taskFeatures: { governedWorkflow: true, legalLists: false },
     flushSearchRepairs,
@@ -1288,7 +1292,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         makeSafeDb,
         generateTextForTask,
         completionDeps: cloudOnlyCompletionDeps,
-        loadAIConfig: async () => Result.ok(null),
+        loadAISettings: createTestOrgAISettingsGetter(),
         enqueueStep: enqueueFlowStepMock,
         broadcastUpdate,
         pingRecipients,
@@ -2159,7 +2163,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
             enqueueStep: enqueueFlowStepMock,
             broadcastUpdate,
             pingRecipients,
-            loadAIConfig: async () => Result.ok(null),
+            loadAISettings: createTestOrgAISettingsGetter(),
             completionDeps: cloudOnlyCompletionDeps,
             generateTextForTask: async (options) =>
               generateTanStackTextForTask({
@@ -2484,9 +2488,9 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         const stepError = await rejectionOf(
           executeFlowStepWithTestModel(job, new AbortController().signal, {
             makeScopedDb: scopedForStep,
-            loadAIConfig: async () => {
+            loadAISettings: async () => {
               configLoaded = true;
-              return Result.ok(null);
+              return await createTestOrgAISettingsGetter()();
             },
           }),
         );
@@ -2615,7 +2619,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         broadcastUpdate,
         pingRecipients,
         createEntity,
-        loadAIConfig: async () => Result.ok(null),
+        loadAISettings: createTestOrgAISettingsGetter(),
         taskFeatures: { governedWorkflow: true, legalLists: false },
         flushSearchRepairs,
       });
@@ -2725,7 +2729,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         broadcastUpdate,
         pingRecipients,
         createEntity,
-        loadAIConfig: async () => Result.ok(null),
+        loadAISettings: createTestOrgAISettingsGetter(),
         taskFeatures: { governedWorkflow: true, legalLists: false },
         flushSearchRepairs,
       });

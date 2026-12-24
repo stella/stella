@@ -19,6 +19,7 @@ import {
   readCloudSide,
   readComputerSide,
   recordedReason,
+  refusalBeforeStart,
   standingGap,
 } from "@/api/lib/ai-execution/action-place";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -149,31 +150,32 @@ describe("which of the member's computers takes a completion", () => {
   });
 });
 
-describe("the computer side of an action", () => {
-  const deps = (overrides: Partial<ComputerSideDeps> = {}) => {
-    let reads = 0;
-    const control: ComputerSideDeps["control"] = {
-      readMemberRunners: async () => {
-        reads += 1;
-        return await Promise.resolve(
-          Result.ok([runner("desk-1", [ready("claude-code")])]),
-        );
-      },
-      countOpenCompletionRuns: async () => {
-        reads += 1;
-        return await Promise.resolve(Result.ok(0));
-      },
-    };
-    return {
-      reads: () => reads,
-      deps: {
-        control,
-        readPolicy: async () => await Promise.resolve("preferred" as const),
-        ...overrides,
-      },
-    };
+const deps = (
+  overrides: Partial<ComputerSideDeps> = {},
+  runners: readonly MemberRunner[] = [runner("desk-1", [ready("claude-code")])],
+) => {
+  let reads = 0;
+  const control: ComputerSideDeps["control"] = {
+    readMemberRunners: async () => {
+      reads += 1;
+      return await Promise.resolve(Result.ok([...runners]));
+    },
+    countOpenCompletionRuns: async () => {
+      reads += 1;
+      return await Promise.resolve(Result.ok(0));
+    },
   };
+  return {
+    reads: () => reads,
+    deps: {
+      control,
+      readPolicy: async () => await Promise.resolve("preferred" as const),
+      ...overrides,
+    },
+  };
+};
 
+describe("the computer side of an action", () => {
   test("a kind no computer runs, or work without a member, has a standing gap", () => {
     expect(standingGap({ actionKind: "chat.send", userId: USER })).toEqual({
       type: "no_desktop_path",
@@ -323,5 +325,50 @@ describe("where an action goes", () => {
       "invalid_result",
       "organization_disallows",
     ]);
+  });
+});
+
+describe("whether anything can run an action, before its caller starts work", () => {
+  const refusal = new HandlerError({ status: 403, message: "No cloud model" });
+  const before = async (
+    cloud: CloudSide,
+    runners?: readonly MemberRunner[],
+  ) => {
+    const side = deps({}, runners);
+    const refused = await refusalBeforeStart(
+      { ...side.deps, readCloud: () => cloud },
+      {
+        ...OWNER,
+        actionKind: "time-entries.polish-narrative",
+        orgAIConfig: null,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+        dataClass: "customer",
+        task: "short-text",
+      },
+    );
+    return { refused, reads: side.reads() };
+  };
+
+  test("a usable cloud model is enough, so no computer is read", async () => {
+    expect(await before({ type: "usable" }, [])).toEqual({
+      refused: null,
+      reads: 0,
+    });
+  });
+
+  test("without one the member's computer decides, by its own reason", async () => {
+    const noModel: CloudSide = { type: "no_model", refusal };
+    expect((await before(noModel)).refused).toBeNull();
+    expect((await before(noModel, [])).refused).toMatchObject({
+      reason: { type: "not_connected" },
+      code: AI_FAILURE_CODES.local_runner_no_computer,
+    });
+  });
+
+  test("a member barred from AI work is refused, and no computer is read", async () => {
+    expect(await before({ type: "barred", refusal })).toMatchObject({
+      refused: { reason: { type: "barred" }, message: refusal.message },
+      reads: 0,
+    });
   });
 });

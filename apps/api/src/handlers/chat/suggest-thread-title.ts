@@ -10,6 +10,7 @@ import {
   resolveChatScope,
 } from "@/api/handlers/chat/chat-scope";
 import { loadRecapMessageWindow } from "@/api/handlers/chat/thread-recap-window";
+import { threadTenantWorkspaceIds } from "@/api/handlers/chat/thread-tenant-workspace-ids";
 import {
   buildThreadTitlePrompt,
   cleanGeneratedTitle,
@@ -18,7 +19,10 @@ import {
 } from "@/api/handlers/chat/thread-title-prompt";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import {
+  memberAIAccessError,
+  storedAIConfigUnreadableError,
+} from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -33,6 +37,7 @@ import {
   admitFiniteAction,
   authorizeHandlerUsage,
   createSafeRootHandler,
+  ownedActionMetering,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
@@ -41,7 +46,6 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cloneOperationInput } from "@/api/lib/proofs/checked-transaction";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const config = {
   effect: "write",
@@ -156,17 +160,17 @@ export const createSuggestThreadTitle = ({
     if (orgAISettings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.err(storedAIConfigUnreadableError());
     }
-
-    yield* requireTanStackAIAvailableForTask({
-      dataClass: "customer",
-      configStatus: orgAISettings.orgAIConfigStatus,
-      orgConfig: orgAISettings.orgAIConfig,
-      task: "short-text",
-    });
+    const accessError = memberAIAccessError(orgAISettings.orgAIConfigStatus);
+    if (accessError !== null) {
+      return Result.err(accessError);
+    }
 
     const authorization = yield* Result.await(
       authorizeHandlerUsage({
-        metering: { actionType: "chat", modelTask: "short-text" },
+        metering: ownedActionMetering({
+          metering: { actionType: "chat", modelTask: "short-text" },
+          ...orgAISettings,
+        }),
         organizationId: session.activeOrganizationId,
         orgAIConfig: orgAISettings.orgAIConfig,
         orgAIConfigStatus: orgAISettings.orgAIConfigStatus,
@@ -186,15 +190,6 @@ export const createSuggestThreadTitle = ({
       const checked = proof.input.value;
       const admittedContext = cloneOperationInput(checked.ctx);
       return await Result.gen(async function* () {
-        const tenantWorkspaceIds = checked.workspaceId
-          ? Array.from(
-              new Set([
-                checked.workspaceId,
-                ...checked.thread.dataWorkspaceIds,
-              ]),
-            )
-          : checked.thread.dataWorkspaceIds;
-
         const titleMessages = checked.messageWindow.messages.map((row) => ({
           role: row.role,
           parts: normalizePersistedChatMessageContent(row.content).parts,
@@ -252,7 +247,9 @@ export const createSuggestThreadTitle = ({
                           prompt: buildThreadTitlePrompt(titleMessages),
                           task: "short-text",
                           serviceTier: "standard",
-                          tenantWorkspaceIds,
+                          tenantWorkspaceIds: threadTenantWorkspaceIds(
+                            checked.thread,
+                          ),
                         },
                         {
                           generateText: async (cloud) =>

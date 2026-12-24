@@ -81,8 +81,12 @@ const generation = {
   prompt: "Decide the chart of the supplied table.",
 } as const;
 
+/** The chart's answer; none of these tests runs without a cloud model. */
+const planned = async (options: Parameters<typeof planTableChart>[0]) =>
+  (await planTableChart(options)).unwrap("The chart must be answered");
+
 const plan = async (decide: TableChartDecisionCaller) =>
-  await planTableChart({
+  await planned({
     completion: cloudOnlyCompletionDeps(),
     table,
     decide,
@@ -164,7 +168,7 @@ describe("table chart decisions", () => {
       await plan(askWith({ ...decisions(), column_1: confident("x") })),
     ).toEqual({ status: "unavailable" });
     expect(
-      await planTableChart({
+      await planned({
         completion: cloudOnlyCompletionDeps(),
         table: { ...table, rows: [["2024", "1,234"]] },
         decide: askWith(decisions()),
@@ -179,7 +183,7 @@ describe("table chart decisions", () => {
 
   test("a table without a numeric column spends no decision", async () => {
     let calls = 0;
-    const result = await planTableChart({
+    const result = await planned({
       completion: cloudOnlyCompletionDeps(),
       table: {
         headers: ["Situace", "Následek"],
@@ -215,7 +219,7 @@ describe("table chart decisions", () => {
   test("cancelled planning preserves the table without error telemetry", async () => {
     analytics = installRecordingAnalytics();
     const controller = new AbortController();
-    const result = await planTableChart({
+    const result = await planned({
       completion: cloudOnlyCompletionDeps(),
       table,
       decisionOptions: {
@@ -256,7 +260,7 @@ describe("table chart decisions", () => {
       }
       const bounded = v.parse(tableChartRequestSchema, { headers, rows });
       let decided = false;
-      await planTableChart({
+      await planned({
         completion: cloudOnlyCompletionDeps(),
         table: bounded,
         decisionOptions: {

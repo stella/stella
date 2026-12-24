@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { IDEMPOTENCY_KEY_REUSED_CODE } from "@stll/api-contract";
 
-import type { SafeDbError } from "@/api/db/safe-db-types";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { entities } from "@/api/db/schema";
 import {
   flowRunsWorkspaceParamsSchema,
@@ -11,9 +11,15 @@ import {
 } from "@/api/handlers/flows/schema";
 import { flowRunRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
+  type ActionPlaceDeps,
+  refusalBeforeStart,
+} from "@/api/lib/ai-execution/action-place";
+import { actionPlaceDeps } from "@/api/lib/ai-execution/action-place-deps";
+import {
   ACCOUNT_ACCESS,
   authorizeHandlerRunSize,
   createSafeHandler,
+  ownedActionMetering,
 } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -46,120 +52,150 @@ const config = {
   body: startFlowRunBodySchema,
 } satisfies WorkspaceHandlerConfig;
 
-const startFlowRunHandler = createSafeHandler(
-  config,
-  async function* ({
-    safeDb,
-    scopedDb,
-    workspaceId,
-    session,
-    body,
-    user,
-    recordAuditEvent,
-    getOrgAISettings,
-  }) {
-    const organizationId = session.activeOrganizationId;
-    const triggerSource = { type: "manual", userId: user.id } as const;
+/**
+ * The handler, with what can run its AI steps supplied: the running service
+ * passes `actionPlaceDeps`; a proof passes a fake computer.
+ */
+export const createStartFlowRun = (
+  placeDeps: (safeDb: SafeDb) => ActionPlaceDeps = actionPlaceDeps,
+) =>
+  createSafeHandler(
+    config,
+    async function* ({
+      safeDb,
+      scopedDb,
+      workspaceId,
+      session,
+      body,
+      user,
+      recordAuditEvent,
+      getOrgAISettings,
+    }) {
+      const organizationId = session.activeOrganizationId;
+      const triggerSource = { type: "manual", userId: user.id } as const;
 
-    // Before the checks for a new run: the workflow may have been switched off
-    // since the first start.
-    if (body.runId !== undefined) {
-      const earlier = yield* Result.await(
-        resumeStartedFlowRun({
+      // Before the checks for a new run: the workflow may have been switched off
+      // since the first start.
+      if (body.runId !== undefined) {
+        const earlier = yield* Result.await(
+          resumeStartedFlowRun({
+            safeDb,
+            workspaceId,
+            definitionId: body.definitionId,
+            inputEntityIds: body.inputEntityIds,
+            runId: body.runId,
+            triggerSource,
+          }).then((result) => Result.mapError(result, toHandlerError)),
+        );
+        if (earlier !== null) {
+          return Result.ok(earlier);
+        }
+      }
+
+      // The input documents must belong to this workspace (ownership comes from
+      // the validated path, not the body).
+      if (body.inputEntityIds.length > 0) {
+        const owned = yield* Result.await(
+          safeDb((tx) =>
+            tx
+              .select({ id: entities.id })
+              .from(entities)
+              .where(
+                and(
+                  eq(entities.workspaceId, workspaceId),
+                  inArray(entities.id, body.inputEntityIds),
+                ),
+              ),
+          ),
+        );
+        const ownedIds = new Set(owned.map((row) => row.id));
+        const foreign = body.inputEntityIds.filter((id) => !ownedIds.has(id));
+        if (foreign.length > 0) {
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              code: "entity_not_found",
+              message: "An input document does not belong to this workspace.",
+            }),
+          );
+        }
+      }
+
+      const started = yield* Result.await(
+        startFlowRun({
           safeDb,
+          organizationId,
           workspaceId,
           definitionId: body.definitionId,
+          triggerSource,
           inputEntityIds: body.inputEntityIds,
           runId: body.runId,
-          triggerSource,
+          recordStart: async (tx, runId) =>
+            await recordAuditEvent(tx, {
+              action: AUDIT_ACTION.EXECUTE,
+              resourceType: AUDIT_RESOURCE_TYPE.FLOW_RUN,
+              resourceId: runId,
+              metadata: { definitionId: body.definitionId },
+            }),
+          // Size the whole run before any row is written: every AI step's
+          // prompt is bounded by the executor's caps, so the estimate is an
+          // upper bound. Large runs need the client to restate it.
+          admit: async ({ steps }) => {
+            const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
+            // A run whose AI steps nothing can run is refused here, not at its
+            // first AI step.
+            if (steps.some(({ kind }) => kind === "ai")) {
+              const refusal = await refusalBeforeStart(placeDeps(safeDb), {
+                actionKind: "flow.background",
+                userId: user.id,
+                organizationId,
+                orgAIConfig,
+                orgAIConfigStatus,
+                dataClass: "customer",
+                task: "chat",
+              });
+              if (refusal !== null) {
+                return Result.err(refusal);
+              }
+            }
+            const metering = ownedActionMetering({
+              metering: { actionType: "background", modelTask: "chat" },
+              orgAIConfig,
+              orgAIConfigStatus,
+            });
+            const estimate = async () =>
+              estimateFlowRunUnits({
+                modelId: getTanStackTextModelInfoForTask("chat", orgAIConfig, {
+                  dataClass: "customer",
+                  organizationId,
+                  modelTier: await readManagedModelTier(
+                    scopedDb,
+                    organizationId,
+                  ),
+                }).modelId,
+                steps,
+                inputEntityCount: body.inputEntityIds.length,
+              });
+            return await authorizeHandlerRunSize({
+              metering,
+              // Only a cloud model spends usage units.
+              estimatedUnits: metering === null ? 0 : await estimate(),
+              confirmedUnits: body.confirmedUnits,
+              steps,
+              definitionId: body.definitionId,
+              organizationId,
+              orgAIConfig,
+              workspaceId,
+              userId: user.id,
+              safeDb,
+            });
+          },
         }).then((result) => Result.mapError(result, toHandlerError)),
       );
-      if (earlier !== null) {
-        return Result.ok(earlier);
-      }
-    }
 
-    // The input documents must belong to this workspace (ownership comes from
-    // the validated path, not the body).
-    if (body.inputEntityIds.length > 0) {
-      const owned = yield* Result.await(
-        safeDb((tx) =>
-          tx
-            .select({ id: entities.id })
-            .from(entities)
-            .where(
-              and(
-                eq(entities.workspaceId, workspaceId),
-                inArray(entities.id, body.inputEntityIds),
-              ),
-            ),
-        ),
-      );
-      const ownedIds = new Set(owned.map((row) => row.id));
-      const foreign = body.inputEntityIds.filter((id) => !ownedIds.has(id));
-      if (foreign.length > 0) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: "An input document does not belong to this workspace.",
-          }),
-        );
-      }
-    }
-
-    const started = yield* Result.await(
-      startFlowRun({
-        safeDb,
-        organizationId,
-        workspaceId,
-        definitionId: body.definitionId,
-        triggerSource,
-        inputEntityIds: body.inputEntityIds,
-        runId: body.runId,
-        recordStart: async (tx, runId) =>
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.EXECUTE,
-            resourceType: AUDIT_RESOURCE_TYPE.FLOW_RUN,
-            resourceId: runId,
-            metadata: { definitionId: body.definitionId },
-          }),
-        // Size the whole run before any row is written: every AI step's
-        // prompt is bounded by the executor's caps, so the estimate is an
-        // upper bound. Large runs need the client to restate it.
-        admit: async ({ steps }) => {
-          const { orgAIConfig } = await getOrgAISettings();
-          const stepModel = getTanStackTextModelInfoForTask(
-            "chat",
-            orgAIConfig,
-            {
-              dataClass: "customer",
-              organizationId,
-              modelTier: await readManagedModelTier(scopedDb, organizationId),
-            },
-          );
-          return await authorizeHandlerRunSize({
-            metering: { actionType: "background", modelTask: "chat" },
-            estimatedUnits: estimateFlowRunUnits({
-              modelId: stepModel.modelId,
-              steps,
-              inputEntityCount: body.inputEntityIds.length,
-            }),
-            confirmedUnits: body.confirmedUnits,
-            steps,
-            definitionId: body.definitionId,
-            organizationId,
-            orgAIConfig,
-            workspaceId,
-            userId: user.id,
-            safeDb,
-          });
-        },
-      }).then((result) => Result.mapError(result, toHandlerError)),
-    );
-
-    return Result.ok({ runId: started.runId, status: started.status });
-  },
-);
+      return Result.ok({ runId: started.runId, status: started.status });
+    },
+  );
 
 const toHandlerError = (
   error: FlowRunStartError | SafeDbError | ActionAdmissionError,
@@ -201,5 +237,7 @@ const toHandlerError = (
     cause: error,
   });
 };
+
+const startFlowRunHandler = createStartFlowRun();
 
 export default startFlowRunHandler;

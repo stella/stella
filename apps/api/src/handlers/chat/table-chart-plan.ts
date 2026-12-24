@@ -19,6 +19,7 @@ import {
   type CustomerCompletionDeps,
   type CustomerObjectDeps,
 } from "@/api/lib/ai-execution/customer-completion";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type {
@@ -107,10 +108,12 @@ export const planTableChart = async ({
   decide,
   decisionOptions,
   completion,
-}: PlanTableChartOptions): Promise<TableChartResponse> => {
+}: PlanTableChartOptions): Promise<
+  Result<TableChartResponse, ActionUnavailableError>
+> => {
   // No plan could pass the usability check, so no decision is spent on it.
   if (!isTableChartable(table)) {
-    return { status: "unavailable" };
+    return Result.ok({ status: "unavailable" });
   }
   const titleCriteria = Object.fromEntries([
     ["none", "No title or not stated"] as const,
@@ -163,19 +166,24 @@ export const planTableChart = async ({
         questions,
       }),
     catch: (cause) =>
-      new TableChartDecisionError({
-        message: "Table chart decision failed",
-        cause,
-      }),
+      cause instanceof ActionUnavailableError
+        ? cause
+        : new TableChartDecisionError({
+            message: "Table chart decision failed",
+            cause,
+          }),
   });
   if (Result.isError(asked)) {
+    if (asked.error instanceof ActionUnavailableError) {
+      return Result.err(asked.error);
+    }
     if (!decisionOptions.abortSignal?.aborted) {
       observeFailure(asked.error, {
         sink: TABLE_CHART_DECISION_FAILED,
         ctx: { source: "chat.table-chart" },
       });
     }
-    return { status: "unavailable" };
+    return Result.ok({ status: "unavailable" });
   }
   const { decisions } = asked.value;
   const selected = (key: string): string | null => {
@@ -186,11 +194,11 @@ export const planTableChart = async ({
   const sort = selected("sort");
   const titleKey = selected("title");
   if (kind === null || kind === "none" || sort === null || titleKey === null) {
-    return { status: "unavailable" };
+    return Result.ok({ status: "unavailable" });
   }
   const title = titleCriteria[titleKey];
   if (title === undefined) {
-    return { status: "unavailable" };
+    return Result.ok({ status: "unavailable" });
   }
   const parsed = v.safeParse(tableChartPlanSchema, {
     kind,
@@ -201,13 +209,15 @@ export const planTableChart = async ({
       role: selected(`column_${index}`),
     })),
   });
-  return parsed.success && isTableChartPlanUsable(parsed.output, table)
-    ? {
-        status: "ready",
-        plan: parsed.output,
-        // Questions stella's decision service settled without a model call
-        // ran in the cloud too.
-        ranOn: session.ranOn() ?? { target: "cloud" },
-      }
-    : { status: "unavailable" };
+  return Result.ok(
+    parsed.success && isTableChartPlanUsable(parsed.output, table)
+      ? {
+          status: "ready",
+          plan: parsed.output,
+          // Questions stella's decision service settled without a model call
+          // ran in the cloud too.
+          ranOn: session.ranOn() ?? { target: "cloud" },
+        }
+      : { status: "unavailable" },
+  );
 };

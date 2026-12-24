@@ -6,17 +6,22 @@ import * as v from "valibot";
 import "@/api/tests/setup-env";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { type AIRanOn, aiRanOnSchema } from "@stll/api-contract/ai-execution";
 import { CHAT_PROMPT_IMPROVEMENT_STRATEGY } from "@stll/api-contract/chat-prompt-improvement";
+import { CHAT_LOCAL_RUN_LIMIT_METADATA_KEY } from "@stll/api-contract/chat-run-target";
 import {
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_PROTOCOL,
   DESKTOP_RUNNER_TIMING,
+  type DesktopRunnerHarnessReport,
   type DesktopRunnerServerMessage,
   desktopRunnerServerMessageSchema,
   parseDesktopRunnerFrame,
 } from "@stll/api-contract/desktop-runner";
 import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -74,8 +79,13 @@ import { createSuggestSkillImprovements } from "@/api/handlers/skills/proposals/
 import { createRewriteSkillResource } from "@/api/handlers/skills/resources/rewrite";
 import { createSuggestFields } from "@/api/handlers/templates/fields/suggest";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
+import { isHttpStatusResponse, unwrapStatus } from "@/api/http/status";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  ORG_AI_CONFIG_STATUS,
+  type OrgAIConfigStatus,
+} from "@/api/lib/ai-config-loader-core";
+import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
 import {
   type CompletionSession,
   createCompletionSession,
@@ -191,12 +201,29 @@ const TIME_BILLING = "time-billing";
 /** How the fake computer answers the completions it takes. */
 type Behaviour =
   | { type: "answer"; text: string }
-  | { type: "finish"; outcome: "limit_reached" };
+  | {
+      type: "finish";
+      outcome: "limit_reached" | "needs_login" | "failed";
+      resetsAt?: string;
+    };
 
 const DAY_MS = 86_400_000;
 
+const READY_HARNESS: DesktopRunnerHarnessReport = {
+  id: "claude-code",
+  state: "ready",
+  version: HARNESS_VERSION,
+  capabilities: ["completion"],
+  approvalModes: ["ask"],
+  models: [
+    { id: "sonnet", label: "Sonnet", isDefault: true, reasoningEfforts: [] },
+  ],
+};
+
 /** A member's computer: connected, with Claude Code taking completions. */
-const connectComputer = async () => {
+const connectComputer = async (
+  harness: DesktopRunnerHarnessReport = READY_HARNESS,
+) => {
   const desktopId = Bun.randomUUIDv7();
   const binding = {
     userId: ids.userA1,
@@ -213,16 +240,7 @@ const connectComputer = async () => {
     protocol: DESKTOP_RUNNER_PROTOCOL.current,
     appVersion: "1.4.0",
     sidecarVersion: "1.4.0",
-    harnesses: [
-      {
-        id: "claude-code",
-        state: "ready",
-        version: HARNESS_VERSION,
-        capabilities: ["completion"],
-        approvalModes: ["ask"],
-        models: [{ id: "sonnet", label: "Sonnet", isDefault: true }],
-      },
-    ],
+    harnesses: [harness],
     connectedAt: new Date(clock.now()),
     lastSeenAt: new Date(clock.now()),
   });
@@ -273,6 +291,20 @@ const framed = (message: object) => {
   }
   return frame.message;
 };
+
+/** The error a harness at its limit reports, with the time it resets. */
+const limitFrame = (runId: string, resetsAt: string) =>
+  framed({
+    type: "run.event",
+    runId,
+    seq: 1,
+    chunk: {
+      type: "RUN_ERROR",
+      message: "The usage limit was reached",
+      timestamp: 1,
+      metadata: { [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: { resetsAt } },
+    },
+  });
 
 /**
  * Serve the computer's completions until `stop`: each queued `run.start`
@@ -368,10 +400,13 @@ const serveComputer = (
                 }),
               ]
             : [
+                ...(behaviour.resetsAt === undefined
+                  ? []
+                  : [limitFrame(runId, behaviour.resetsAt)]),
                 framed({
                   type: "run.finished",
                   runId,
-                  seq: 1,
+                  seq: behaviour.resetsAt === undefined ? 1 : 2,
                   outcome: behaviour.outcome,
                   harnessSessionId: null,
                 }),
@@ -599,6 +634,37 @@ const proofDeps = (
  */
 type KindRun = { text: string; ranOn: AIRanOn };
 
+/** The organization's AI config status every handler of the proof reads. */
+const organization: { status: Exclude<OrgAIConfigStatus, "unreadable"> } = {
+  status: ORG_AI_CONFIG_STATUS.ok,
+};
+
+/** A kind that answered no result, with the code its caller got instead. */
+class KindRefusedError extends Error {
+  readonly code: string | null;
+  readonly text: string;
+  constructor(response: unknown) {
+    const body = isHttpStatusResponse(response)
+      ? unwrapStatus(response).value
+      : response;
+    super(`the handler answered ${JSON.stringify(body).slice(0, 400)}`);
+    this.name = "KindRefusedError";
+    const refusal = v.safeParse(
+      v.union([
+        v.object({ code: v.string(), message: v.string() }),
+        // The two background answers of a chat name it beside their absence.
+        v.pipe(
+          v.object({ absence: v.object({ code: v.string() }) }),
+          v.transform(({ absence: { code } }) => ({ code, message: "" })),
+        ),
+      ]),
+      body,
+    );
+    this.code = refusal.success ? refusal.output.code : null;
+    this.text = refusal.success ? refusal.output.message : "";
+  }
+}
+
 /**
  * One owned action through its real handler, as the member outside any
  * matter: the input travels in the request, and `read` takes the answer's
@@ -632,7 +698,7 @@ const driveHandler = async ({
       modelTier: MANAGED_MODEL_TIER.standard,
     }),
     orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+    orgAIConfigStatus: organization.status,
     managedAIResidency: "eu",
     promptCachingEnabled: false,
     getWorkspaceAccess: async () =>
@@ -642,14 +708,16 @@ const driveHandler = async ({
   });
   const response = await handler.handler(asTestRaw<never>(context));
   const answered = v.parse(v.record(v.string(), v.unknown()), response);
+  // A result says where it ran; anything else is no result.
+  if (answered["ranOn"] === undefined) {
+    throw new KindRefusedError(response);
+  }
   const checked = v.safeParse(
     v.object({ text: v.string(), ranOn: aiRanOnSchema }),
     { text: read(answered), ranOn: answered["ranOn"] },
   );
   if (!checked.success) {
-    throw new Error(
-      `the handler answered ${JSON.stringify(response).slice(0, 400)}`,
-    );
+    throw new KindRefusedError(response);
   }
   return { text: checked.output.text, ranOn: checked.output.ranOn };
 };
@@ -899,6 +967,7 @@ const OWNED_KIND_DRIVERS: Record<
           actionKind: "time-entries.polish-narrative",
           modelTier: MANAGED_MODEL_TIER.standard,
         }),
+        orgAIConfigStatus: organization.status,
         request: new Request("https://api.example.test/polish"),
         body: {
           narrative: "drafted lease review memo for client",
@@ -914,9 +983,7 @@ const OWNED_KIND_DRIVERS: Record<
       response,
     );
     if (!checked.success) {
-      throw new Error(
-        `the handler answered ${JSON.stringify(response).slice(0, 400)}`,
-      );
+      throw new KindRefusedError(response);
     }
     const parsed = checked.output;
     return {
@@ -1615,6 +1682,205 @@ describe("every owned completion kind runs on the member's computer", () => {
       await dropRuns(open);
       await disconnect(binding.desktopId);
     });
+  }
+});
+
+/** The kinds that no request waits for: their caller settles without them. */
+const NO_RESPONSE_KINDS: ReadonlySet<ActionKind> = new Set<ActionKind>([
+  "documents.describe",
+  "chat.generate-thread-title",
+  // Its search goes on as typed, whatever kept the alternatives away.
+  "case-law.search-expand",
+]);
+
+const RESETS_AT = "2099-01-01T00:00:00.000Z";
+
+type ProofCompletionDeps = ReturnType<typeof proofDeps>["deps"];
+
+/** Every state of the member's computer that answers no action, by name. */
+const COMPUTER_FAILURES: Record<
+  string,
+  {
+    harness?: DesktopRunnerHarnessReport;
+    policy?: "off";
+    /** What the computer does with the runs it gets; it gets none otherwise. */
+    behaviour?: Behaviour;
+    /** The computer leaves when its run is bound, after it was chosen. */
+    leavesAtStart?: true;
+    neverConnected?: true;
+    code: string;
+  }
+> = {
+  "at its limit": {
+    behaviour: {
+      type: "finish",
+      outcome: "limit_reached",
+      resetsAt: RESETS_AT,
+    },
+    code: AI_FAILURE_CODES.local_runner_limit_reached,
+  },
+  "reporting its limit": {
+    harness: {
+      id: "claude-code",
+      state: "limit_until",
+      version: HARNESS_VERSION,
+      resetsAt: RESETS_AT,
+    },
+    code: AI_FAILURE_CODES.local_runner_limit_reached,
+  },
+  "signed out": {
+    harness: {
+      id: "claude-code",
+      state: "needs_login",
+      version: HARNESS_VERSION,
+    },
+    code: AI_FAILURE_CODES.local_runner_needs_login,
+  },
+  "stopping without an answer": {
+    behaviour: { type: "finish", outcome: "failed" },
+    code: AI_FAILURE_CODES.local_runner_failed,
+  },
+  "answering nothing": {
+    behaviour: { type: "answer", text: "   " },
+    code: AI_FAILURE_CODES.output_invalid,
+  },
+  "not connected": {
+    neverConnected: true,
+    code: AI_FAILURE_CODES.local_runner_no_computer,
+  },
+  "gone when its run is bound": {
+    leavesAtStart: true,
+    code: AI_FAILURE_CODES.local_runner_not_reached,
+  },
+  "switched off by the organization": {
+    policy: "off",
+    code: CHAT_LOCAL_RUN_REFUSAL.organizationOff,
+  },
+};
+
+describe("without an organization key, the member's computer alone answers", () => {
+  const withoutKey = () => {
+    testState.setConfig("USE_MOCK_AI", false);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", true);
+  };
+
+  for (const kind of OWNED_COMPLETION_KINDS) {
+    test(`${kind}: the computer's answer is the result`, async () => {
+      withoutKey();
+      await setPolicy("preferred");
+      // An organization that may only use its own key has none here either.
+      const statuses = NO_RESPONSE_KINDS.has(kind)
+        ? ([ORG_AI_CONFIG_STATUS.ok] as const)
+        : ([
+            ORG_AI_CONFIG_STATUS.ok,
+            ORG_AI_CONFIG_STATUS.ownKeyRequired,
+          ] as const);
+      for (const status of statuses) {
+        organization.status = status;
+        const runBell = createLocalRunBell();
+        const binding = await connectComputer();
+        const nonce = `Reviewed the lease (${Bun.randomUUIDv7()}).`;
+        const bell = createComputerBell();
+        const computer = serveComputer(
+          binding,
+          { type: "answer", text: OWNED_KIND_ANSWERS[kind](nonce) },
+          runBell,
+          bell,
+        );
+        const { cloud, deps } = proofDeps(runBell, bell);
+        const result = await afterStopping(
+          computer,
+          OWNED_KIND_DRIVERS[kind](deps),
+        ).finally(() => {
+          organization.status = ORG_AI_CONFIG_STATUS.ok;
+        });
+        expect(result.text).toContain(ANSWER_MARKERS[kind]?.(nonce) ?? nonce);
+        expect(result.ranOn).toEqual({
+          target: "desktop",
+          harness: "claude-code",
+        });
+        expect(cloud.dispatches).toBe(0);
+        await disconnect(binding.desktopId);
+      }
+    });
+
+    test(`${kind}: a computer that does not answer says why, and no cloud model is asked`, async () => {
+      withoutKey();
+      const told: Record<string, string | null> = {};
+      const expected: Record<string, string | null> = {};
+      for (const [name, failure] of Object.entries(COMPUTER_FAILURES)) {
+        await setPolicy(failure.policy ?? "preferred");
+        const runBell = createLocalRunBell();
+        const binding = await connectComputer(failure.harness);
+        if (failure.neverConnected === true) {
+          await disconnect(binding.desktopId);
+        }
+        const bell = createComputerBell();
+        const computer = serveComputer(
+          binding,
+          failure.behaviour ?? { type: "answer", text: "never asked" },
+          runBell,
+          bell,
+        );
+        const { cloud, deps } = proofDeps(runBell, bell);
+        const leaving = (safeDb: SafeDb): ReturnType<ProofCompletionDeps> => {
+          const base = deps(safeDb);
+          return {
+            ...base,
+            control: {
+              ...base.control,
+              startCompletionRun: async (options) => {
+                await disconnect(binding.desktopId);
+                return await base.control.startCompletionRun(options);
+              },
+            },
+          };
+        };
+        const refused = await afterStopping(
+          computer,
+          rejectionOf(
+            OWNED_KIND_DRIVERS[kind](
+              failure.leavesAtStart === true ? leaving : deps,
+            ),
+          ),
+        );
+        told[name] = refused instanceof KindRefusedError ? refused.code : null;
+        expected[name] = NO_RESPONSE_KINDS.has(kind) ? null : failure.code;
+        expect(cloud.dispatches).toBe(0);
+        expect(computer.received.length > 0).toBe(
+          failure.behaviour !== undefined,
+        );
+        if (refused instanceof KindRefusedError) {
+          expect(refused.text).not.toContain("not configured");
+        }
+        await disconnect(binding.desktopId);
+      }
+      await setPolicy("preferred");
+      expect(told).toEqual(expected);
+    });
+
+    if (!NO_RESPONSE_KINDS.has(kind)) {
+      test(`${kind}: a member without AI access is refused before any computer is asked`, async () => {
+        withoutKey();
+        await setPolicy("preferred");
+        organization.status = ORG_AI_CONFIG_STATUS.memberAssignmentRequired;
+        const runBell = createLocalRunBell();
+        const binding = await connectComputer();
+        const bell = createComputerBell();
+        const { cloud, deps } = proofDeps(runBell, bell);
+        const refused = await rejectionOf(
+          OWNED_KIND_DRIVERS[kind](deps),
+        ).finally(() => {
+          organization.status = ORG_AI_CONFIG_STATUS.ok;
+        });
+        expect(refused).toMatchObject({
+          code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
+        });
+        expect(await runsOn(binding.desktopId)).toEqual([]);
+        expect(cloud.dispatches).toBe(0);
+        await disconnect(binding.desktopId);
+      });
+    }
   }
 });
 

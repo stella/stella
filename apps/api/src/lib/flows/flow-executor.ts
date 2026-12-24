@@ -30,11 +30,12 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { resolveCaching } from "@/api/lib/ai-config";
-import {
-  loadManagedAIResidency,
-  loadOrgAIConfig,
-} from "@/api/lib/ai-config-loader";
+import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  orgAIConfigStatusError,
+  ownedActionStatusError,
+} from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
@@ -201,7 +202,7 @@ export const executeFlowStep = async (
     broadcastUpdate = broadcastFlowRunUpdate,
     pingRecipients = pingNotificationRecipients,
     createEntity = createEntityFromBuffer,
-    loadAIConfig = loadOrgAIConfig,
+    loadAISettings = loadOrgSettingsForAuth,
     taskFeatures = deployedTaskFeatures(),
     flushSearchRepairs = flushEntitySearchRepairs,
   }: {
@@ -230,7 +231,7 @@ export const executeFlowStep = async (
     /** Delivers the notifications a step files once its write has committed. */
     pingRecipients?: typeof pingNotificationRecipients | undefined;
     createEntity?: typeof createEntityFromBuffer | undefined;
-    loadAIConfig?: typeof loadOrgAIConfig | undefined;
+    loadAISettings?: typeof loadOrgSettingsForAuth | undefined;
     /** Which task features the deployment enables; tests pin it. */
     taskFeatures?: TaskDeploymentFeatures | undefined;
     flushSearchRepairs?: typeof flushEntitySearchRepairs | undefined;
@@ -368,7 +369,7 @@ export const executeFlowStep = async (
         signal,
         dispatchText: async (options) => await generateTextForTask(options),
         completionDeps,
-        loadAIConfig,
+        loadAISettings,
       });
       await completeStepAndAdvance({
         runId,
@@ -491,7 +492,7 @@ type RunAiStepArgs = {
   completionDeps: (
     safeDb: SafeDb,
   ) => CustomerCompletionDeps & Partial<Pick<CustomerTextDeps, "generateText">>;
-  loadAIConfig: typeof loadOrgAIConfig;
+  loadAISettings: typeof loadOrgSettingsForAuth;
 };
 
 const FLOW_AI_SYSTEM_PROMPT =
@@ -510,7 +511,7 @@ const runAiStep = async ({
   signal,
   dispatchText,
   completionDeps,
-  loadAIConfig,
+  loadAISettings,
 }: RunAiStepArgs): Promise<FlowStepOutput> => {
   const priorOutputs = await scopedDb(
     async (tx) => await readPriorAiMarkdown(tx, run.id, stepIndex),
@@ -537,16 +538,26 @@ const runAiStep = async ({
     documents,
   });
 
-  const orgAIConfig = unwrapOrFlowStepError(
-    await scopedDb(
-      async (tx) =>
-        await loadAIConfig(tx, { organizationId, userId: actorUserId }),
-    ),
-    "AI is not available for this organization.",
+  const settings = await scopedDb(
+    async (tx) =>
+      await loadAISettings(tx, { organizationId, userId: actorUserId }),
   );
-  const managedAIResidency = await scopedDb(
-    async (tx) => await loadManagedAIResidency(tx, organizationId),
-  );
+  const manual = run.triggerSource.type === "manual";
+  // A manual run's step may run on the member's computer, which needs no
+  // cloud model; an automated one has only the cloud.
+  const refusal = manual
+    ? ownedActionStatusError(settings.orgAIConfigStatus)
+    : orgAIConfigStatusError(settings.orgAIConfigStatus);
+  if (
+    settings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable ||
+    refusal !== null
+  ) {
+    throw new FlowStepError({
+      message: "AI is not available for this organization.",
+      cause: refusal,
+    });
+  }
+  const { orgAIConfig, orgAIConfigStatus, managedAIResidency } = settings;
   // Every step settles against the organization's usage as it runs; the
   // initiator pre-flighted the whole run's estimate under the same action
   // type before enqueueing it.
@@ -600,7 +611,7 @@ const runAiStep = async ({
     admission,
     tenantWorkspaceIds: [run.workspaceId],
     orgAIConfig,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+    orgAIConfigStatus,
     managedAIResidency,
     analytics,
     system: FLOW_AI_SYSTEM_PROMPT,
@@ -618,15 +629,14 @@ const runAiStep = async ({
     abortSignal: signal,
     deadlineMs: FLOW_AI_GENERATION_TIMEOUT_MS,
   };
-  const markdown =
-    run.triggerSource.type === "manual"
-      ? (
-          await generateCustomerText(textOptions, {
-            generateText: async (cloud) => await dispatchText(cloud),
-            ...completionDeps(safeDb),
-          })
-        ).text
-      : await dispatchText(textOptions);
+  const markdown = manual
+    ? (
+        await generateCustomerText(textOptions, {
+          generateText: async (cloud) => await dispatchText(cloud),
+          ...completionDeps(safeDb),
+        })
+      ).text
+    : await dispatchText(textOptions);
 
   return { kind: "ai", markdown };
 };
