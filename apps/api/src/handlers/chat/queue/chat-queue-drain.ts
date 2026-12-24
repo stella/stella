@@ -196,9 +196,12 @@ const holdDueChatQueue = async ({
 };
 
 type ResolvedSender = Extract<
-  Awaited<ReturnType<typeof resolveServerStartedMember>>,
-  { status: "ok" }
->["value"] & { type: "ready" };
+  Extract<
+    Awaited<ReturnType<typeof resolveServerStartedMember>>,
+    { status: "ok" }
+  >["value"],
+  { type: "member" }
+>;
 
 /**
  * Lock the thread under the resolved sender's own connection and verify that

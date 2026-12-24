@@ -325,7 +325,7 @@ export const admitMemberMessageOnTx = async ({
 type QueuedChatHead = {
   id: SafeId<"chatMessage">;
   revision: number;
-  userId: SafeId<"user">;
+  userId: string;
   /** The stored send; `parseQueuedChatSend` reads it. */
   request: unknown;
 };
@@ -395,6 +395,7 @@ export const readChatQueueGateOnTx = async ({
     head: {
       id: head.id,
       revision: head.revision,
+      userId: head.userId,
       request: head.request,
     },
   };
