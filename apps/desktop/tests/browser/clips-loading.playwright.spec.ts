@@ -7,7 +7,11 @@ import {
 } from "../../src/clipboard/clipboard-types";
 import type { ClipboardSnapshot } from "../../src/clipboard/clipboard-types";
 import enMessages from "../../src/i18n/langs/en.json" with { type: "json" };
-import { expectAskedAfterLoad, measurePageLoad } from "./page-load-timing";
+import {
+  expectAskedAfterLoad,
+  holdLoadEventOpen,
+  keepRequestTimes,
+} from "./page-load-timing";
 import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
 
 const SNAPSHOT = {
@@ -253,7 +257,8 @@ for (const { language, width } of [
 }
 
 test("the code of Clips is no part of loading its page", async ({ page }) => {
-  await measurePageLoad(page);
+  await keepRequestTimes(page);
+  await holdLoadEventOpen(page);
   await openWithHeldSnapshot(page);
   await expect(page.locator(LOADING_CARD).first()).toBeVisible();
   await expectAskedAfterLoad(page, "/ClipboardApp.tsx");

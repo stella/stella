@@ -1,25 +1,29 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-/** Browsers round their times, so a file asked for while the load event runs
- *  could bear the time the event ends at. This makes the event outlast that. */
-const LOAD_EVENT_MS = 50;
-
-/** Prepares a page for `expectAskedAfterLoad`; call it before opening one. */
-export const measurePageLoad = async (page: Page) => {
-  await page.addInitScript((durationMs) => {
-    // The page of the test server is hundreds of files, more than are kept.
+/** The page of the test server is hundreds of files, more than are kept. Call
+ *  it before opening a page for `expectAskedAfterLoad`. */
+export const keepRequestTimes = async (page: Page) => {
+  await page.addInitScript(() => {
     performance.setResourceTimingBufferSize(10_000);
-    // The page's own modules have run by now, so this listener is the last.
+  });
+};
+
+/** Holds the load event open for a moment after the page's own listeners have
+ *  run. Browsers round their times, so a file asked for by such a listener
+ *  could otherwise bear the time the event ends at. For a page that listens
+ *  before its document is parsed, and asks for the measured file first. */
+export const holdLoadEventOpen = async (page: Page) => {
+  await page.addInitScript(() => {
     document.addEventListener("DOMContentLoaded", () => {
       window.addEventListener("load", () => {
-        const end = performance.now() + durationMs;
+        const end = performance.now() + 50;
         while (performance.now() < end) {
           // Holds the event open.
         }
       });
     });
-  }, LOAD_EVENT_MS);
+  });
 };
 
 /** The native side shows a window once its page has loaded, and WebKit counts

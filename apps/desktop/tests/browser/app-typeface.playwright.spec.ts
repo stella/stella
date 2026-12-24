@@ -17,7 +17,7 @@ import {
   ONBOARDING_SCREENS,
   openOnboardingWindow,
 } from "./desktop-window-harness";
-import { expectAskedAfterLoad, measurePageLoad } from "./page-load-timing";
+import { expectAskedAfterLoad, keepRequestTimes } from "./page-load-timing";
 import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
 
 const FIRST_SCREEN =
@@ -177,7 +177,7 @@ test("a language chosen later is drawn in its typefaces from its first frame", a
 test("a window's typefaces are no part of loading its page", async ({
   page,
 }) => {
-  await measurePageLoad(page);
+  await keepRequestTimes(page);
   await openOnboardingWindow(page, FIRST_SCREEN, {
     language: "cs",
     platform: "mac",
