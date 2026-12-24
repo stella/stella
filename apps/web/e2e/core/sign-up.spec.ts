@@ -46,19 +46,20 @@ test(
     await page
       .getByRole("textbox", { name: "Team name", exact: true })
       .fill(TEAM);
-    await page.getByRole("button", { name: "Next", exact: true }).click(ready);
+    const forward = page.locator("[data-step-action=primary]");
+    await forward.click(ready);
     for (const step of [
-      "Pick your practice jurisdictions",
-      "Customize your AI",
-      "Connect your AI provider",
+      "Where do you practice?",
+      "Use the AI you already pay for",
       "Invite your team",
-      "Get stella everywhere",
     ]) {
       await expect(heading(step)).toBeVisible(ready);
-      await page
-        .getByRole("button", { name: "Skip this step", exact: true })
-        .click(ready);
+      await forward.click(ready);
     }
+    await expect(heading("You're set")).toBeVisible(ready);
+    await page
+      .getByRole("button", { name: "Open in the browser", exact: true })
+      .click(ready);
     await expect(sidebar).toBeVisible(ready);
     await expect(page).not.toHaveURL(/\/onboarding/u);
 
