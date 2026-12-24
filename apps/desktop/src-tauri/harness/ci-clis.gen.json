@@ -11,5 +11,18 @@
         "sha256": "6ee653e0839d62a12f6ac2697b85a12b588be8df727f18bf3735db428806ae19"
       }
     }
+  },
+  "claude-code": {
+    "version": "2.1.354",
+    "assets": {
+      "linux-x64": {
+        "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.354.tgz",
+        "sha512": "0efd0b35de591aeee05956097d87c4bed66371e9be2d931cef6f5c34cb771dacd6b963970ea9324d0fe3f3b206be74e67f50827bc3fa4fc00dd424534440a570"
+      },
+      "linux-arm64": {
+        "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.354.tgz",
+        "sha512": "25fdb4b21075fe81e406c271b5c2d336e42e1edef416ceaa88e5d936dec0684208d95e988b0b38b36226a4fe817ae02a4a2e801ad31c55b75f0302a9b37aa385"
+      }
+    }
   }
 }
