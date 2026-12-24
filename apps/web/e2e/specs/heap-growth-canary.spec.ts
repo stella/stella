@@ -161,7 +161,7 @@ const runNavigationCycle = async (page: Page) => {
     await expect(
       page.locator(`[data-heap-canary-route-root="${marker}"]`),
     ).toHaveCount(0, { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
-    await expect(page.locator(route.readySelector)).toBeVisible({
+    await expect(page.locator(route.readySelector).first()).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
     await page.waitForTimeout(ROUTE_SETTLE_MS);
