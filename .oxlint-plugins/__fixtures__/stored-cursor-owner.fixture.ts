@@ -13,18 +13,18 @@ declare const readStoredCursor: (owner: unknown, options: unknown) => unknown;
 
 // --- Flagged: the cursor has its own reader ---
 // oxlint-disable-next-line stored-cursor-owner/stored-cursor-owner
-export const direct = job.payload?.["cursor"];
+export const direct = job.payload?.cursor;
 
 // oxlint-disable-next-line stored-cursor-owner/stored-cursor-owner
 export const parsed = v.parse({}, job.payload ?? {});
 
 // --- Allowed ---
 // expect-clean: stored-cursor-owner/stored-cursor-owner
-export const owned = readStoredCursor(job, { stored: job.payload?.["cursor"] });
+export const owned = readStoredCursor(job, { stored: job.payload?.cursor });
 
 // stored-cursor: a new lap would forget the rows set aside
 // expect-clean: stored-cursor-owner/stored-cursor-owner
 export const reasoned = v.parse({}, job.payload);
 
 // expect-clean: stored-cursor-owner/stored-cursor-owner
-export const setting = job.payload?.["paused"];
+export const setting = job.payload?.paused;
