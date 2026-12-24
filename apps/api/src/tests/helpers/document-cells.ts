@@ -20,7 +20,10 @@ export const cellsOfEveryType = (seed: () => string): FieldContent[] => {
       sha256: "1".repeat(64),
       sourceDataAsOf: seed(),
     }) satisfies Filled<RecordProvenance>;
-  const records = () => [{ name: seed(), count: 2 }, { name: seed() }];
+  const records = () =>
+    [{ name: seed(), count: 2 }, { name: seed() }] satisfies Filled<
+      Extract<RecordResult, { kind: "many" }>["records"]
+    >;
   const results = {
     one: { kind: "one", record: { name: seed() } },
     many: { kind: "many", records: records(), selected: 0 },

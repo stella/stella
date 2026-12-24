@@ -20,6 +20,7 @@ import { handleMcpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import {
+  emptyLists,
   heldTexts,
   namesPlace,
   textPlaces,
@@ -400,6 +401,12 @@ const shownTexts = (name: string): ShownText[] =>
 describe("every text of the anonymized surface is decided", () => {
   test.each(anonymizing)("$name", ({ name, masked }) => {
     const places = textPlaces(outputSchema(name));
+    // A list without an item would leave what it can hold unseen.
+    expect(
+      (decisionsOf(FILLED_ANSWERS, name)?.() ?? []).flatMap(({ payload }) =>
+        emptyLists(payload),
+      ),
+    ).toEqual([]);
     const shown = shownTexts(name);
     const paths = new Set([...places, ...shown].map(({ path }) => path));
     const harmless = harmlessPaths(name);
@@ -570,7 +577,7 @@ describe("a refusal the dispatcher composes repeats only the call", () => {
         organizationId: toSafeId<"organization">("org_1"),
         recordAuditEvent: asTestRaw(async () => undefined),
         safeDb,
-        scopedDb: read === undefined ? scopedDb : asTestRaw(async () => read()),
+        scopedDb: read === undefined ? scopedDb : async () => read(),
         testDependencies: { anonymizeTextFields },
         userEmail: "standard@example.test",
         userId: toSafeId<"user">("user_1"),

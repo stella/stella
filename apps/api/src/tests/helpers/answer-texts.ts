@@ -285,6 +285,20 @@ export const heldTexts = (
   }
 };
 
+/** Where `value` holds a list without an item, which shows nothing. */
+export const emptyLists = (value: unknown, path = ""): string[] => {
+  if (Array.isArray(value)) {
+    return value.length === 0
+      ? [path]
+      : value.flatMap((item) => emptyLists(item, `${path}[]`));
+  }
+  return isRecord(value)
+    ? Object.entries(value).flatMap(([key, member]) =>
+        emptyLists(member, memberPath(path, key)),
+      )
+    : [];
+};
+
 const segmentsOf = (path: string): string[] => path.split(/\.|(?=<)/u);
 
 /**

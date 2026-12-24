@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import type * as v from "valibot";
 
 import type { ConditionNode, Operand } from "@stll/conditions";
@@ -102,7 +103,7 @@ const documentAnswers = (): FilledAnswer[] => {
     description: text(),
     createdAt: MOMENT,
   });
-  const current = projectionPayload(READ_DOCUMENT_DEFAULT_PROJECTION, {
+  const current = {
     documentId: DOCUMENT_ID,
     kind: "document",
     name: text(),
@@ -120,7 +121,7 @@ const documentAnswers = (): FilledAnswer[] => {
     },
     versions: [version()],
     nextVersionsCursor: null,
-  });
+  } satisfies v.InferInput<typeof READ_DOCUMENT_DEFAULT_PROJECTION>;
   const single = projectionPayload(READ_DOCUMENT_VERSION_PROJECTION, {
     documentId: DOCUMENT_ID,
     name: text(),
@@ -147,7 +148,7 @@ const documentAnswers = (): FilledAnswer[] => {
   });
   return [
     {
-      payload: current,
+      payload: projectionPayload(READ_DOCUMENT_DEFAULT_PROJECTION, current),
       mask: () => {
         maskAll(
           runTextFieldSpecs(
@@ -185,8 +186,10 @@ const documentAnswers = (): FilledAnswer[] => {
 };
 
 /** One question content per type an answer can take. */
-const contentsOfEveryType = (text: () => string): ScalarPropertyContent[] => {
-  const options = () => [{ color: "FF0000", value: text() }];
+const contentsOfEveryType = (text: () => string) => {
+  const options = (): [{ color: string; value: string }] => [
+    { color: "FF0000", value: text() },
+  ];
   return Object.values({
     file: { version: 1, type: "file" },
     text: { version: 1, type: "text" },
@@ -213,7 +216,7 @@ const contentsOfEveryType = (text: () => string): ScalarPropertyContent[] => {
   });
 };
 
-const operandsOfEveryType = (text: () => string): Operand[] => [
+const operandsOfEveryType = (text: () => string) => [
   ...Object.values({
     property: { type: "property", propertyId: PROPERTY_ID },
     builtin: { type: "builtin", field: "status" },
@@ -224,11 +227,21 @@ const operandsOfEveryType = (text: () => string): Operand[] => [
   } satisfies {
     [TType in Operand["type"]]: Filled<Extract<Operand, { type: TType }>>;
   }),
-  { type: "literal", value: [text(), text()] },
+  { type: "literal", value: [text(), text()] } satisfies Filled<
+    Extract<Operand, { type: "literal" }>
+  >,
 ];
 
+/** The items as a list the types know to hold one. */
+const listOf = <TItem>(items: readonly TItem[]): [TItem, ...TItem[]] => {
+  const [first, ...rest] = items;
+  return first === undefined
+    ? panic("A filled list needs an item")
+    : [first, ...rest];
+};
+
 /** A condition with every operand at every place a node has for one. */
-const conditionOfEveryPart = (text: () => string): ConditionNode => {
+const conditionOfEveryPart = (text: () => string) => {
   const leaves = Object.values({
     compare: [
       ...operandsOfEveryType(text).map(
@@ -276,7 +289,7 @@ const conditionOfEveryPart = (text: () => string): ConditionNode => {
     type: "group",
     combinator: "and",
     negated: false,
-    children: leaves.flat(),
+    children: listOf(leaves.flat()),
   } satisfies Filled<Extract<ConditionNode, { type: "group" }>>;
 };
 
@@ -321,9 +334,8 @@ const positionsOfEveryKind = (text: () => string): Position[] => {
     presence: { kind: "presence", expectation: "required" },
     constraint: { kind: "constraint", condition: conditionOfEveryPart(text) },
   } satisfies {
-    [TKind in DeterministicCheck["kind"]]: Extract<
-      DeterministicCheck,
-      { kind: TKind }
+    [TKind in DeterministicCheck["kind"]]: Filled<
+      Extract<DeterministicCheck, { kind: TKind }>
     >;
   };
   const graded = (
@@ -362,9 +374,8 @@ const positionsOfEveryKind = (text: () => string): Position[] => {
         content: structuredClone(content),
       },
     } satisfies {
-      [TMode in GradedPart<"ask">["mode"]]: Extract<
-        GradedPart<"ask">,
-        { mode: TMode }
+      [TMode in GradedPart<"ask">["mode"]]: Filled<
+        Extract<GradedPart<"ask">, { mode: TMode }>
       >;
     }),
   );
@@ -379,7 +390,7 @@ const positionsOfEveryKind = (text: () => string): Position[] => {
           guidance: text(),
           sources: [SOURCE],
           enabled: true,
-        }) satisfies Extract<Position, { mode: "extract" }>,
+        }) satisfies Filled<Extract<Position, { mode: "extract" }>>,
     ),
     ...asks.map((ask) =>
       graded({
@@ -413,7 +424,7 @@ const playbookAnswers = (): FilledAnswer[] => {
       createdAt: MOMENT,
       updatedAt: MOMENT,
     }) as const;
-  const payload = projectionPayload(LIST_PLAYBOOKS_PROJECTION, {
+  const payload = {
     whenToUse: "When to use a playbook.",
     whenNotToUse: "When not to use one.",
     items: [
@@ -437,10 +448,10 @@ const playbookAnswers = (): FilledAnswer[] => {
       },
     ],
     nextCursor: null,
-  });
+  } satisfies v.InferInput<typeof LIST_PLAYBOOKS_PROJECTION>;
   return [
     {
-      payload,
+      payload: projectionPayload(LIST_PLAYBOOKS_PROJECTION, payload),
       mask: () => {
         maskAll([
           ...runTextFieldSpecs(playbookListTextFieldSpecs(SCOPE_ID), payload),
@@ -549,7 +560,7 @@ const templateAnswers = (): FilledAnswer[] => {
 const previewAnswers = (): FilledAnswer[] => {
   const text = writer();
   const named = () => ({ path: text(), label: text() });
-  const conditions: TemplateConditionDecisionOutput[] = [
+  const conditions = [
     {
       ...named(),
       state: "decided",
@@ -559,7 +570,7 @@ const previewAnswers = (): FilledAnswer[] => {
     },
     { ...named(), state: "decided", value: true, decidedBy: "user" },
     { ...named(), state: "undecided", reason: "refusal" },
-  ];
+  ] satisfies readonly Filled<TemplateConditionDecisionOutput>[];
   const payload = { conditions, model: "model-1" };
   return [
     {
