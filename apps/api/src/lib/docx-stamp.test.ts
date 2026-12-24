@@ -1,9 +1,12 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import { SaxesParser } from "saxes";
+import * as slimdom from "slimdom";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "@/api/lib/desktop-edit-file-types";
@@ -895,4 +898,487 @@ describe("stripStamp", () => {
       verificationCode: code,
     });
   });
+});
+
+// ── Spellings of a package ──────────────────────────────
+
+const PROPERTIES_NS =
+  "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties";
+const VARIANT_NS =
+  "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes";
+const RELATIONSHIPS_NS =
+  "http://schemas.openxmlformats.org/package/2006/relationships";
+
+const reference = (value: string): string =>
+  [...value]
+    .map((character) => `&#x${character.codePointAt(0)?.toString(16)};`)
+    .join("");
+
+const escaped = (value: string): string =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+/** Ways XML has of writing one and the same text. */
+const TEXT_SPELLINGS = [
+  escaped,
+  reference,
+  (value: string) => `<![CDATA[${value}]]>`,
+  (value: string) => `<!-- - -->${escaped(value)}`,
+] as const;
+
+const tagSpelling = fc.record({
+  isReversed: fc.boolean(),
+  quote: fc.constantFrom('"', "'"),
+  gap: fc.constantFrom(" ", "\n    "),
+  equals: fc.constantFrom("=", " = "),
+});
+type TagSpelling =
+  typeof tagSpelling extends fc.Arbitrary<infer Spelling> ? Spelling : never;
+
+const openTag = (
+  name: string,
+  attributes: readonly (readonly [string, string])[],
+  { isReversed, quote, gap, equals }: TagSpelling,
+): string => {
+  const ordered = isReversed ? attributes.toReversed() : attributes;
+  return `<${name}${ordered
+    .map(([key, value]) => `${gap}${key}${equals}${quote}${value}${quote}`)
+    .join("")}`;
+};
+
+type ListOptions = {
+  prefix: string;
+  name: string;
+  namespace: string;
+  items: readonly string[];
+};
+
+const listXml = ({ prefix, name, namespace, items }: ListOptions): string => {
+  const declaration = prefix === "" ? "xmlns" : `xmlns:${prefix.slice(0, -1)}`;
+  const start = `<${prefix}${name} ${declaration}="${namespace}"`;
+  return items.length === 0
+    ? `${start}/>`
+    : `${start}>\n${items.join("\n")}\n</${prefix}${name}>`;
+};
+
+const codeArbitrary = fc
+  .array(fc.constantFrom(..."abcdefghjkmnpqrstuvwxyz23456789"), {
+    minLength: 10,
+    maxLength: 10,
+  })
+  .map((characters) => characters.join(""));
+
+const customProperty = fc.record({
+  spelling: tagSpelling,
+  writeText: fc.constantFrom(...TEXT_SPELLINGS),
+  value: fc.constantFrom("Nováková", 'name="stella-ref"', "5 > 4 & 3", "x"),
+});
+
+const listPrefix = fc.constantFrom("", "op:");
+
+/** Name and value of every custom property, as another XML reader has them. */
+const propertiesOf = (xml: string | null): string[][] =>
+  xml === null
+    ? []
+    : slimdom
+        .parseXmlDocument(xml)
+        .getElementsByTagNameNS(PROPERTIES_NS, "property")
+        .map((property) => [
+          property.getAttribute("name") ?? "",
+          property.getElementsByTagNameNS(VARIANT_NS, "lpwstr").at(0)
+            ?.textContent ?? "",
+        ]);
+
+const relationshipsOf = (xml: string | null): (string | null)[][] =>
+  xml === null
+    ? []
+    : slimdom
+        .parseXmlDocument(xml)
+        .getElementsByTagNameNS(RELATIONSHIPS_NS, "Relationship")
+        .map((relationship) =>
+          ["Id", "Type", "Target"].map((name) =>
+            relationship.getAttribute(name),
+          ),
+        );
+
+const partText = async (
+  docx: ArrayBuffer | Uint8Array,
+  path: string,
+): Promise<string> =>
+  (await readZipFile(docx, path)) ?? panic(`The package has no ${path}`);
+
+describe("spellings of one package", () => {
+  const next = { stamp: "2026/002 & more.v2", code: "kx8mq2n4p3" };
+  const baseUrl = "https://stella.legal";
+
+  test("a reference among the custom properties is read, replaced and removed", async () => {
+    await assertProperty(
+      "a reference among the custom properties is read, replaced and removed",
+      fc.asyncProperty(
+        fc.record({
+          prefix: listPrefix,
+          rootTarget: fc.constantFrom("", "/"),
+          stamp: fc.constantFrom("2026/001/015.v3", "Smith & Co 1.v1"),
+          code: codeArbitrary,
+          authors: fc.array(customProperty, { maxLength: 3 }),
+          carried: fc.tuple(customProperty, customProperty),
+          earlier: fc.nat({ max: 3 }),
+          comment: fc.constantFrom(
+            "",
+            '<!-- <property name="stella-code"/> -->',
+          ),
+        }),
+        async (written) => {
+          const { prefix, stamp, code, authors, carried } = written;
+          const property = (
+            { spelling, writeText }: (typeof authors)[number],
+            { name, value, pid }: { name: string; value: string; pid: number },
+          ): string =>
+            `${openTag(
+              `${prefix}property`,
+              [
+                ["fmtid", "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}"],
+                ["pid", String(pid)],
+                ["name", name],
+              ],
+              spelling,
+            )}><vt:lpwstr>${writeText(value)}</vt:lpwstr></${prefix}property>`;
+          const own = authors.map((author, index) => ({
+            name: `Field ${String(index)}`,
+            value: author.value,
+          }));
+          const items = authors.map((author, index) =>
+            property(author, {
+              name: `Field ${String(index)}`,
+              value: author.value,
+              pid: index + 2,
+            }),
+          );
+          items.splice(
+            written.earlier,
+            0,
+            property(carried[0], { name: "stella-ref", value: stamp, pid: 90 }),
+            written.comment,
+            property(carried[1], { name: "stella-code", value: code, pid: 91 }),
+          );
+          const docx = await makeDocx({
+            contentTypes: CONTENT_TYPES_XML.replace(
+              "</Types>",
+              '<Override PartName="/docProps/custom.xml" ContentType="x"/></Types>',
+            ),
+            customXml: listXml({
+              prefix,
+              name: "Properties",
+              namespace: `${PROPERTIES_NS}" xmlns:vt="${VARIANT_NS}`,
+              items,
+            }),
+            additionalFiles: {
+              "_rels/.rels": listXml({
+                prefix,
+                name: "Relationships",
+                namespace: RELATIONSHIPS_NS,
+                items: [
+                  `${openTag(
+                    `${prefix}Relationship`,
+                    [
+                      ["Id", "rId1"],
+                      ["Type", "x"],
+                      ["Target", `${written.rootTarget}docProps/custom.xml`],
+                    ],
+                    carried[0].spelling,
+                  )}/>`,
+                ],
+              }),
+            },
+          });
+          const ownProperties = own.map(({ name, value }) => [name, value]);
+
+          expect(await extractStamp(docx)).toEqual({
+            stamp,
+            verificationCode: code,
+          });
+
+          const restamped = await injectStamp(
+            docx,
+            next.stamp,
+            next.code,
+            baseUrl,
+          );
+          expect(await extractStamp(restamped)).toEqual({
+            stamp: next.stamp,
+            verificationCode: next.code,
+          });
+          expect(
+            propertiesOf(await readZipFile(restamped, "docProps/custom.xml")),
+          ).toEqual([
+            ...ownProperties,
+            ["stella-ref", next.stamp],
+            ["stella-code", next.code],
+          ]);
+
+          const stripped =
+            (await stripStamp(docx)) ?? panic("Nothing was stripped");
+          expect(await extractStamp(stripped)).toEqual({
+            stamp: null,
+            verificationCode: null,
+          });
+          expect(
+            propertiesOf(await readZipFile(stripped, "docProps/custom.xml")),
+          ).toEqual(ownProperties);
+          const isDeclared = own.length > 0;
+          expect(
+            relationshipsOf(await readZipFile(stripped, "_rels/.rels")),
+          ).toHaveLength(isDeclared ? 1 : 0);
+          expect(
+            (await partText(stripped, "[Content_Types].xml")).includes(
+              "custom.xml",
+            ),
+          ).toBe(isDeclared);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  test("the footers of a document are found and stamped once", async () => {
+    await assertProperty(
+      "the footers of a document are found and stamped once",
+      fc.asyncProperty(
+        fc.record({
+          prefix: listPrefix,
+          spelling: tagSpelling,
+          targetRoot: fc.constantFrom("", "/word/"),
+          footers: fc.nat({ max: 3 }),
+          times: fc.integer({ min: 1, max: 2 }),
+        }),
+        async ({ prefix, spelling, targetRoot, footers, times }) => {
+          const numbers = Array.from({ length: footers }, (_, index) =>
+            String(index + 1),
+          );
+          const relationships = (items: readonly string[]) =>
+            listXml({
+              prefix,
+              name: "Relationships",
+              namespace: RELATIONSHIPS_NS,
+              items,
+            });
+          let docx = await makeDocx({
+            documentXml: `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:p/>${numbers
+              .map(
+                (number) =>
+                  `<w:p><w:pPr><w:sectPr>${openTag(
+                    "w:footerReference",
+                    [
+                      ["w:type", "default"],
+                      ["r:id", `rId${number}`],
+                    ],
+                    spelling,
+                  )}/></w:sectPr></w:pPr></w:p>`,
+              )
+              .join("")}<w:sectPr/></w:body></w:document>`,
+            docRels: relationships(
+              numbers.map(
+                (number) =>
+                  `${openTag(
+                    `${prefix}Relationship`,
+                    [
+                      ["Id", `rId${number}`],
+                      ["Type", `${R_NS}/footer`],
+                      ["Target", `${targetRoot}footer${number}.xml`],
+                    ],
+                    spelling,
+                  )}/>`,
+              ),
+            ),
+            additionalFiles: Object.fromEntries(
+              numbers.flatMap((number) => [
+                [
+                  `word/footer${number}.xml`,
+                  `<w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:p><w:r><w:t>Page ${number}</w:t></w:r></w:p></w:ftr>`,
+                ],
+                [`word/_rels/footer${number}.xml.rels`, relationships([])],
+              ]),
+            ),
+          });
+          for (let time = 0; time < times; time += 1) {
+            docx = await injectStamp(docx, next.stamp, next.code, baseUrl);
+          }
+
+          const stamped = numbers.length === 0 ? ["1"] : numbers;
+          const paths = (await ZipArchive.read(docx)).paths();
+          expect(
+            paths.filter((path) => /^word\/footer\d+\.xml$/u.test(path)),
+          ).toHaveLength(stamped.length);
+          for (const number of stamped) {
+            const footer = await partText(docx, `word/footer${number}.xml`);
+            expect(footer.split(`stl:${next.code}`)).toHaveLength(2);
+            expect(
+              slimdom
+                .parseXmlDocument(footer)
+                .documentElement?.textContent?.includes(next.stamp),
+            ).toBe(true);
+            expect(
+              relationshipsOf(
+                await readZipFile(docx, `word/_rels/footer${number}.xml.rels`),
+              ),
+            ).toEqual([
+              [
+                "rId_stella_vcode",
+                `${R_NS}/hyperlink`,
+                `${baseUrl}/verify/${next.code}`,
+              ],
+            ]);
+          }
+          const document = slimdom.parseXmlDocument(
+            await partText(docx, "word/document.xml"),
+          );
+          const declared = new Set(
+            relationshipsOf(
+              await readZipFile(docx, "word/_rels/document.xml.rels"),
+            ).map(([id]) => id),
+          );
+          const references = document.getElementsByTagNameNS(
+            W_NS,
+            "footerReference",
+          );
+          expect(references).toHaveLength(stamped.length);
+          for (const footerReference of references) {
+            expect(declared).toContain(
+              footerReference.getAttributeNS(R_NS, "id"),
+            );
+            expect(footerReference.parentElement?.localName).toBe("sectPr");
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  test("a second stamp line gives way to the new one", async () => {
+    const line = (id: number, code: string) =>
+      `<w:p><w:bookmarkStart w:id="${String(id)}" w:name="stella_dms_ref_${String(id)}"/><w:r><w:t xml:space="preserve">2025/9.v1  </w:t></w:r><w:hyperlink r:id="rId_stella_vcode"><w:r><w:t>stl:${code}</w:t></w:r></w:hyperlink><w:bookmarkEnd w:id="${String(id)}"/></w:p>`;
+    const docx = await makeDocx({
+      documentXml: `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:sectPr><w:footerReference w:type="default" r:id="rId1"/></w:sectPr></w:body></w:document>`,
+      docRels: `<Relationships xmlns="${RELATIONSHIPS_NS}"><Relationship Id="rId1" Type="${R_NS}/footer" Target="footer1.xml"/></Relationships>`,
+      footerXml: `<w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}">${line(1, "abcdefghjk")}<w:p><w:r><w:t>Kept</w:t></w:r></w:p>${line(2, "mnpqrstuvw")}</w:ftr>`,
+    });
+
+    const footer = await partText(
+      await injectStamp(docx, next.stamp, next.code, baseUrl),
+      "word/footer1.xml",
+    );
+
+    expect(footer.match(/stl:\w+/gu)).toEqual([`stl:${next.code}`]);
+    expect(footer).toContain("Kept");
+  });
+
+  test("a stamp line inside a text box leaves the paragraph around it", async () => {
+    const docx = await makeDocx({
+      footerXml: `<w:ftr xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:p w:rsidR="outer"><w:r><w:txbxContent><w:p><w:bookmarkStart w:id="1" w:name="stella_dms_ref_1"/><w:r><w:t xml:space="preserve">2025/9.v1  </w:t></w:r><w:hyperlink r:id="rId_stella_vcode"><w:r><w:t>stl:abcdefghjk</w:t></w:r></w:hyperlink><w:bookmarkEnd w:id="1"/></w:p></w:txbxContent></w:r></w:p></w:ftr>`,
+    });
+
+    const footer = await partText(
+      (await stripStamp(docx)) ?? panic("Nothing was stripped"),
+      "word/footer1.xml",
+    );
+
+    expect(isWellFormedXml(footer)).toBe(true);
+    expect(footer).toContain("outer");
+    expect(footer).not.toMatch(/stl:|stella/u);
+  });
+});
+
+describe("parts that cannot be read", () => {
+  const relationships = (length: number): string =>
+    `<Relationships xmlns="${RELATIONSHIPS_NS}">${" ".repeat(length)}</Relationships>`;
+
+  test("a list above the size limit is refused before it is read", async () => {
+    const limit = LIMITS.docxStampPackagePartMaxBytes;
+    const atLimit = relationships(limit - relationships(0).length);
+    const inject = async (docRels: string) =>
+      await injectStamp(
+        await makeDocx({ docRels }),
+        "2026/1.v1",
+        "kx8mq2n4p3",
+        "https://stella.legal",
+      );
+
+    expect((await inject(atLimit)).byteLength).toBeGreaterThan(0);
+    expect(await rejectionOf(inject(`${atLimit} `))).toMatchObject({
+      _tag: "DocxArchiveError",
+      reason: "entry-too-large",
+    });
+  });
+
+  test("custom properties above the size limit carry no reference", async () => {
+    const docx = await makeDocx({
+      customXml: `<Properties xmlns="${PROPERTIES_NS}" xmlns:vt="${VARIANT_NS}">${" ".repeat(LIMITS.docxStampPackagePartMaxBytes)}<property name="stella-code"><vt:lpwstr>kx8mq2n4p3</vt:lpwstr></property></Properties>`,
+    });
+
+    expect(await extractStamp(docx)).toEqual({
+      stamp: null,
+      verificationCode: null,
+    });
+    expect(await stripStamp(docx)).toBeNull();
+  });
+
+  const UNREADABLE_PARTS: [string, Parameters<typeof makeDocx>[0]][] = [
+    ["docProps/custom.xml", { customXml: "<Properties><property>" }],
+    ["word/_rels/document.xml.rels", { docRels: "<Relationships>" }],
+    ["word/document.xml", { documentXml: "<w:document><w:body>" }],
+    ["[Content_Types].xml", { contentTypes: "<Types>" }],
+  ];
+
+  test.each(UNREADABLE_PARTS)(
+    "%s that is not XML is refused",
+    async (_path, parts) => {
+      expect(
+        await rejectionOf(
+          injectStamp(
+            await makeDocx(parts),
+            "2026/1.v1",
+            "kx8mq2n4p3",
+            "https://stella.legal",
+          ),
+        ),
+      ).toMatchObject({ _tag: "DocxStampError", reason: "unreadable-part" });
+    },
+  );
+});
+
+test("a stamp is read in time that grows in step with the text", async () => {
+  const leastCpuOf = async (properties: number): Promise<number> => {
+    const docx = await makeDocx({
+      customXml: listXml({
+        prefix: "",
+        name: "Properties",
+        namespace: `${PROPERTIES_NS}" xmlns:vt="${VARIANT_NS}`,
+        items: [
+          ...Array.from(
+            { length: properties },
+            (_, index) =>
+              `<property pid="${String(index + 2)}" name="Field ${String(index)}"><vt:lpwstr>${"Smlouva o dílo ".repeat(60)}</vt:lpwstr></property>`,
+          ),
+          '<property pid="1" name="stella-code"><vt:lpwstr>kx8mq2n4p3</vt:lpwstr></property>',
+        ],
+      }),
+    });
+    let least = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 5; run += 1) {
+      const before = process.cpuUsage();
+      const { verificationCode } = await extractStamp(docx);
+      const { user, system } = process.cpuUsage(before);
+      expect(verificationCode).toBe("kx8mq2n4p3");
+      least = Math.min(least, user + system);
+    }
+    return least;
+  };
+
+  const once = await leastCpuOf(900);
+  // Four times the text: four times the work, or sixteen if it is read again
+  // for each part of itself.
+  expect(await leastCpuOf(3600)).toBeLessThan(8 * once + 20_000);
 });

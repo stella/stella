@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { DOCUMENT_PROPERTIES_MAX_BYTES } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -58,77 +59,93 @@ afterEach(() => {
 });
 
 describe("stamped DOCX download", () => {
-  test("returns 422 without auditing a download when the stored document is not a readable archive", async () => {
-    const stored = new TextEncoder().encode("not a zip archive");
-    fake.put(
-      envBase.S3_BUCKET,
-      createFileKey({
-        organizationId,
-        workspaceId,
-        fileId,
-        mimeType: DOCX_MIME_TYPE,
-      }),
-      stored,
-      DOCX_MIME_TYPE,
-    );
-
-    const lookup = scopedDbDouble(async () => [
-      {
-        content: {
-          type: "file",
-          id: fileId,
-          fileName: "smlouva.docx",
-          mimeType: DOCX_MIME_TYPE,
-          sizeBytes: stored.byteLength,
-          encrypted: false,
-        },
-        entityId,
-        versionStamp: "DOC-1",
-        verificationCode: "ABCD-EFGH",
+  test.each([
+    [
+      "is not a readable archive",
+      async () => new TextEncoder().encode("not a zip archive"),
+    ],
+    [
+      "has a part that is not XML",
+      async () => {
+        const zip = new ZipArchive();
+        zip.set("word/document.xml", "<w:document><w:body>");
+        return await zip.generate();
       },
-    ]);
-    let scopedDbCall = 0;
-    const scopedDb: ScopedDb = async (run) => {
-      scopedDbCall += 1;
-      return scopedDbCall === 1
-        ? await lookup(run)
-        : await run(transactionDouble({}));
-    };
-    const events: AuditEvent[] = [];
-    const recordAuditEvent: AuditRecorder = async (_tx, event) => {
-      if (Array.isArray(event)) {
-        events.push(...event);
-      } else {
-        events.push(event);
+    ],
+  ])(
+    "returns 422 without auditing a download when the stored document %s",
+    async (_condition, storedBytes) => {
+      const stored = await storedBytes();
+      fake.put(
+        envBase.S3_BUCKET,
+        createFileKey({
+          organizationId,
+          workspaceId,
+          fileId,
+          mimeType: DOCX_MIME_TYPE,
+        }),
+        stored,
+        DOCX_MIME_TYPE,
+      );
+
+      const lookup = scopedDbDouble(async () => [
+        {
+          content: {
+            type: "file",
+            id: fileId,
+            fileName: "smlouva.docx",
+            mimeType: DOCX_MIME_TYPE,
+            sizeBytes: stored.byteLength,
+            encrypted: false,
+          },
+          entityId,
+          versionStamp: "DOC-1",
+          verificationCode: "ABCD-EFGH",
+        },
+      ]);
+      let scopedDbCall = 0;
+      const scopedDb: ScopedDb = async (run) => {
+        scopedDbCall += 1;
+        return scopedDbCall === 1
+          ? await lookup(run)
+          : await run(transactionDouble({}));
+      };
+      const events: AuditEvent[] = [];
+      const recordAuditEvent: AuditRecorder = async (_tx, event) => {
+        if (Array.isArray(event)) {
+          events.push(...event);
+        } else {
+          events.push(event);
+        }
+      };
+
+      analytics = installRecordingAnalytics();
+      logs = installRecordingLogger();
+      const response = await stampedDownloadHandler({
+        fieldId,
+        metadata: "keep",
+        organizationId,
+        recordAuditEvent,
+        scopedDb,
+        workspaceId,
+      });
+
+      // The stored bytes were read: the request reached the stamp step.
+      expect(fake.requests.some(({ method }) => method === "GET")).toBe(true);
+      expect(response).toBeInstanceOf(HttpStatusResponse);
+      if (response instanceof HttpStatusResponse) {
+        expect(response.code).toBe(422);
       }
-    };
-
-    analytics = installRecordingAnalytics();
-    logs = installRecordingLogger();
-    const response = await stampedDownloadHandler({
-      fieldId,
-      metadata: "keep",
-      organizationId,
-      recordAuditEvent,
-      scopedDb,
-      workspaceId,
-    });
-
-    // The stored bytes were read: the request reached the stamp step.
-    expect(fake.requests.some(({ method }) => method === "GET")).toBe(true);
-    expect(response).toBeInstanceOf(HttpStatusResponse);
-    if (response instanceof HttpStatusResponse) {
-      expect(response.code).toBe(422);
-    }
-    expect(events).toEqual([]);
-    // The unreadable archive is the stored upload's own condition: a warning
-    // without an exception capture.
-    expect(logs.at("WARN").map(({ message }) => message)).toContain(
-      "files.stamped_download_unreadable",
-    );
-    expect(logs.at("ERROR")).toEqual([]);
-    expect(analytics.exceptions()).toEqual([]);
-  });
+      expect(events).toEqual([]);
+      // The unreadable archive is the stored upload's own condition: a warning
+      // without an exception capture.
+      expect(logs.at("WARN").map(({ message }) => message)).toContain(
+        "files.stamped_download_unreadable",
+      );
+      expect(logs.at("ERROR")).toEqual([]);
+      expect(analytics.exceptions()).toEqual([]);
+    },
+  );
 });
 
 describe("stamped downloads bound the received body", () => {
