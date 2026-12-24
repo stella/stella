@@ -46,7 +46,6 @@
   "screen:/chat": "chat",
   "screen:/chat/history": "chat",
   "screen:/chat/new": "chat",
-  "screen:/chat/workspaces/$workspaceId/$threadId": "chat",
   "screen:/chat/workspaces/$workspaceId/new": "chat",
   "screen:/contacts/import": "contacts",
   "screen:/guidance/$guidanceId": "legal",
