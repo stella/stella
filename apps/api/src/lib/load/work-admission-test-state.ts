@@ -10,6 +10,19 @@ export const registerWorkAdmissionTestReset = (reset: () => void): void => {
   resetLoadedAdmission = reset;
 };
 
+let fixedRssBytes: number | undefined;
+
+/**
+ * The process memory the work pools judge. The test preload fixes it: the real
+ * reading of a test process holds whatever the files before this one left.
+ */
+export const readAdmissionRssBytes = (): number =>
+  fixedRssBytes ?? process.memoryUsage.rss();
+
+export const fixAdmissionRssForTesting = (bytes: number): void => {
+  fixedRssBytes = bytes;
+};
+
 /** Resets the admission if this process loaded it; nothing otherwise. */
 export const resetLoadedWorkAdmissionForTesting = (): void => {
   resetLoadedAdmission?.();

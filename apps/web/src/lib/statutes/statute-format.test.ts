@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createFormatter } from "use-intl/core";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
+
 import {
   formatStatedWindow,
   formatValidityRange,
@@ -10,8 +12,14 @@ const format = createFormatter({ locale: "cs", timeZone: "UTC" });
 
 const OPEN_ENDED = "současnost";
 
+const NOT_STATED = "datum konce neuvedeno";
+const endLabels = { open: OPEN_ENDED, "not-stated": NOT_STATED };
+
+const endOn = (versionValidTo: string | null) =>
+  legislationWindowEnd({ versionValidTo, windowDispositionBasis: null });
+
 const range = (validFrom: string | null, validTo: string | null): string =>
-  formatValidityRange({ format, openEnded: OPEN_ENDED, validFrom, validTo });
+  formatValidityRange({ format, endLabels, validFrom, end: endOn(validTo) });
 
 // The formatted day alone: an open-ended window minus its open end.
 const day = (date: string): string =>
@@ -37,7 +45,7 @@ describe("formatValidityRange", () => {
 
 describe("formatStatedWindow", () => {
   const stated = (validFrom: string | null, validTo: string | null): string =>
-    formatStatedWindow({ format, openEnded: OPEN_ENDED, validFrom, validTo });
+    formatStatedWindow({ format, endLabels, validFrom, end: endOn(validTo) });
 
   test("shows both stored boundaries as stated, never a stepped-back end", () => {
     expect(stated("2022-01-01", "2023-01-01")).toBe(
@@ -51,9 +59,24 @@ describe("formatStatedWindow", () => {
     expect(window).toBe(`${day("2022-01-01")} – ${day("2022-01-01")}`);
   });
 
-  test("leaves an unstated end open", () => {
+  test("leaves an open end open", () => {
     expect(stated("2022-01-01", null)).toBe(
       `${day("2022-01-01")} – ${OPEN_ENDED}`,
     );
+  });
+});
+
+describe("an end the source does not state", () => {
+  const end = legislationWindowEnd({
+    versionValidTo: null,
+    windowDispositionBasis: "missing-end",
+  });
+
+  test("is named so in either form, and never reads as open", () => {
+    for (const formatWindow of [formatStatedWindow, formatValidityRange]) {
+      expect(
+        formatWindow({ format, endLabels, validFrom: "2004-01-22", end }),
+      ).toBe(`${day("2004-01-22")} – ${NOT_STATED}`);
+    }
   });
 });

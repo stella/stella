@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
@@ -9,7 +9,10 @@ import {
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
 
-import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/statute-expression-notice";
+import {
+  StatuteIneligibleVersionNotice,
+  StatuteWindowGapNotice,
+} from "@/features/statutes/components/statute-expression-notice";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import en from "@/i18n/langs/en.json";
 import hu from "@/i18n/langs/hu.json";
@@ -21,18 +24,31 @@ type NoticeOptions = {
   version: ComponentProps<typeof StatuteIneligibleVersionNotice>["version"];
 };
 
-const renderNotice = ({ locale = "en", version }: NoticeOptions) =>
+const render = ({
+  children,
+  locale = "en",
+}: {
+  children: ReactNode;
+  locale?: keyof typeof LOCALES;
+}) =>
   renderToStaticMarkup(
     <IntlProvider locale={locale} messages={LOCALES[locale]} timeZone="UTC">
       <FormattingProvider locale={locale} timeZone="UTC">
-        <StatuteIneligibleVersionNotice version={version} />
+        {children}
       </FormattingProvider>
     </IntlProvider>,
   );
 
+const renderNotice = ({ locale = "en", version }: NoticeOptions) =>
+  render({
+    children: <StatuteIneligibleVersionNotice version={version} />,
+    locale,
+  });
+
 const PROMULGATED = {
   expressionKind: "promulgated",
   windowDisposition: "effective",
+  windowDispositionBasis: null,
   versionValidFrom: "2015-01-01",
   versionValidTo: null,
 } as const;
@@ -68,6 +84,40 @@ describe("statute expression notice", () => {
       "Dates stated by the publisher: Jan 1, 2015 – Jul 1, 2019",
     );
   });
+
+  test.each(["2004-01-22", "2999-01-01"])(
+    "a wording from %s that ended on no stated day never reads as running on",
+    (versionValidFrom) => {
+      const missingEnd = { versionValidFrom, versionValidTo: null };
+      const notice = renderNotice({
+        version: {
+          ...missingEnd,
+          expressionKind: "consolidation",
+          windowDisposition: "invalid-window",
+          windowDispositionBasis: "missing-end",
+        },
+      });
+      const gap = render({
+        children: (
+          <StatuteWindowGapNotice
+            versions={[
+              {
+                ...missingEnd,
+                id: "version",
+                language: "it",
+                basis: "missing-end",
+              },
+            ]}
+          />
+        ),
+      });
+      for (const markup of [notice, gap]) {
+        expect(markup).toContain(`– ${en.statutes.endNotStated}`);
+        expect(markup).not.toContain(en.statutes.openEnded);
+      }
+      expect(notice).toContain(en.statutes.expression.invalidWindow);
+    },
+  );
 
   test("a reader of another locale gets the notice in that locale", () => {
     const markup = renderNotice({ locale: "hu", version: PROMULGATED });

@@ -16,6 +16,7 @@
     "apps/api/src",
     "apps/collab/src",
     "apps/legal-atlas-runner/src",
+    "apps/api/scripts/backfill-document-citations.ts",
     "apps/api/scripts/classify-citations.ts",
     "apps/api/scripts/seed-usage-policies.ts",
     "apps/api/scripts/replay-provider-events-arguments.ts",

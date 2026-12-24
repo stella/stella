@@ -23,6 +23,10 @@ import type {
   FieldContent,
   PropertyContentType,
 } from "@/api/db/schema-validators";
+import {
+  decodeCitationCursor,
+  listEntityCitationsHandler,
+} from "@/api/handlers/entities/citations/list";
 import { createEntitiesHandler } from "@/api/handlers/entities/create";
 import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
 import { readEntityByIdHandler } from "@/api/handlers/entities/get";
@@ -48,6 +52,7 @@ import {
   SET_FIELD_VALUE_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import type { LinkedDocumentCitation } from "@/api/lib/document-citations/read-links";
 import { selectCurrentExtractedContent } from "@/api/lib/document-content-provenance";
 import {
   DOCUMENT_PROCESSING_FAILURE_CODE,
@@ -66,6 +71,7 @@ import {
 } from "@/api/lib/entities/list-cursor";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { EntityVersionTargetErrorCode } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   FIELD_VALUE_WRITE_PERMISSIONS,
   writeFieldValue,
@@ -493,6 +499,10 @@ const readDocumentArgsSchema = nullAsAbsent(
       versions_cursor: cursorInput({
         description:
           "Cursor from a previous call for the next page of version history",
+      }),
+      citations_cursor: cursorInput({
+        description:
+          "Cursor from a previous call for the next page of legal citations",
       }),
     }),
     // A diff needs both endpoints: compare_with_version_id (base) is only
@@ -1091,6 +1101,149 @@ const loadDocumentProcessingStates = async ({
   return { contentState, searchIndexState };
 };
 
+const loadPagedDocumentCitations = async ({
+  context,
+  workspaceId,
+  entityId,
+  cursor,
+}: {
+  context: AuthorizedMcpRequestContext;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  cursor: string;
+}) => {
+  if (decodeCitationCursor(cursor) === null) {
+    return invalidCursorResult({ cursor });
+  }
+  const citationsPage = await Result.gen(() =>
+    listEntityCitationsHandler({
+      safeDb: context.safeDb,
+      workspaceId,
+      entityId,
+      cursor,
+    }),
+  );
+  if (Result.isError(citationsPage)) {
+    if (
+      HandlerError.is(citationsPage.error) &&
+      citationsPage.error.code === "invalid_cursor"
+    ) {
+      return invalidCursorResult({ cursor });
+    }
+    return internalFailureResult(
+      citationsPage.error,
+      "mcp.handleReadDocumentTool.citationsPage_error",
+    );
+  }
+  return {
+    items: citationsPage.value.items,
+    hasMore: citationsPage.value.hasMore,
+    nextCursor: citationsPage.value.nextCursor,
+    citationsStatus: citationsPage.value.citationsStatus,
+  };
+};
+
+const projectMcpDocumentCitations = (
+  citations: readonly LinkedDocumentCitation[],
+) =>
+  citations.map(
+    ({
+      kind,
+      rawText,
+      start,
+      end,
+      page,
+      resolution,
+      decisionId,
+      eli,
+      readerPath,
+    }) => ({
+      kind,
+      rawText,
+      start,
+      end,
+      page,
+      resolution,
+      decisionId,
+      eli,
+      readerPath,
+    }),
+  );
+
+type ReadDocumentVersion = v.InferInput<
+  typeof READ_DOCUMENT_VERSION_PROJECTION
+>;
+
+const readSpecificDocumentVersion = async ({
+  context,
+  workspaceId,
+  entityId,
+  ownerName,
+  versionIdInput,
+}: {
+  context: AuthorizedMcpRequestContext;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  ownerName: string;
+  versionIdInput: string;
+}) => {
+  const versionId = brandPersistedEntityVersionId(versionIdInput);
+  // Read the version metadata and its fields in one tombstone-checked query.
+  // Loading the fields separately (keyed only by entityVersionId) after the
+  // version's `deletedAt IS NULL` check left a TOCTOU window: a tombstone
+  // landing between the two reads would still hand a withdrawn version's
+  // field content back through the tool.
+  const versionRow = await context.scopedDb((tx) =>
+    tx.query.entityVersions.findFirst({
+      where: {
+        id: { eq: versionId },
+        entityId: { eq: entityId },
+        workspaceId: { eq: workspaceId },
+        deletedAt: { isNull: true },
+      },
+      columns: {
+        id: true,
+        versionNumber: true,
+        stamp: true,
+        label: true,
+        description: true,
+        createdAt: true,
+      },
+      with: {
+        // SAFETY: one version's fields, bounded by LIMITS.propertiesCount via
+        // the unique (propertyId, entityVersionId) index.
+        fields: { columns: { id: true, propertyId: true, content: true } },
+      },
+    }),
+  );
+  if (!versionRow) {
+    return notFoundResult("Version not found");
+  }
+  const { fields: versionFields, ...versionMeta } = versionRow;
+
+  const payload = projectionPayload(READ_DOCUMENT_VERSION_PROJECTION, {
+    documentId: entityId,
+    name: ownerName,
+    version: {
+      ...versionMeta,
+      createdAt: versionRow.createdAt.toISOString(),
+      fields: versionFields.map((field) => ({
+        ...field,
+        content: documentFieldContent(field.content),
+      })),
+    },
+  });
+  const textFields = runTextFieldSpecs(
+    readDocumentVersionDetailTextFieldSpecs(workspaceId),
+    payload,
+  );
+  return structuredEgressPlan<ReadDocumentVersion, typeof payload>({
+    payload,
+    textFields,
+    redactInAnonymized: () => redactFieldContents(payload.version.fields),
+  });
+};
+
 const handleReadDocumentTool: TypedMcpToolHandler<
   v.InferInput<typeof READ_DOCUMENT_PROJECTION>
 > = async ({ args, context }) => {
@@ -1175,66 +1328,23 @@ const handleReadDocumentTool: TypedMcpToolHandler<
 
   // Specific version metadata + field values.
   if (parsed.output.version_id !== undefined) {
-    const versionId = brandPersistedEntityVersionId(parsed.output.version_id);
-    // Read the version metadata and its fields in one tombstone-checked query.
-    // Loading the fields separately (keyed only by entityVersionId) after the
-    // version's `deletedAt IS NULL` check left a TOCTOU window: a tombstone
-    // landing between the two reads would still hand a withdrawn version's
-    // field content back through the tool.
-    const versionRow = await context.scopedDb((tx) =>
-      tx.query.entityVersions.findFirst({
-        where: {
-          id: { eq: versionId },
-          entityId: { eq: entityId },
-          workspaceId: { eq: workspaceId },
-          deletedAt: { isNull: true },
-        },
-        columns: {
-          id: true,
-          versionNumber: true,
-          stamp: true,
-          label: true,
-          description: true,
-          createdAt: true,
-        },
-        with: {
-          // SAFETY: one version's fields, bounded by LIMITS.propertiesCount via
-          // the unique (propertyId, entityVersionId) index.
-          fields: { columns: { id: true, propertyId: true, content: true } },
-        },
-      }),
-    );
-    if (!versionRow) {
-      return notFoundResult("Version not found");
-    }
-    const { fields: versionFields, ...versionMeta } = versionRow;
-
-    const payload = projectionPayload(READ_DOCUMENT_VERSION_PROJECTION, {
-      documentId: entityId,
-      name: owner.name,
-      version: {
-        ...versionMeta,
-        createdAt: versionRow.createdAt.toISOString(),
-        fields: versionFields.map((field) => ({
-          ...field,
-          content: documentFieldContent(field.content),
-        })),
-      },
-    });
-    const textFields = runTextFieldSpecs(
-      readDocumentVersionDetailTextFieldSpecs(workspaceId),
-      payload,
-    );
-    return structuredEgressPlan({
-      payload,
-      textFields,
-      redactInAnonymized: () => redactFieldContents(payload.version.fields),
+    return await readSpecificDocumentVersion({
+      context,
+      workspaceId,
+      entityId,
+      ownerName: owner.name,
+      versionIdInput: parsed.output.version_id,
     });
   }
 
   // Default: current version metadata + field values.
   const currentResult = await Result.gen(() =>
-    readEntityByIdHandler({ safeDb: context.safeDb, workspaceId, entityId }),
+    readEntityByIdHandler({
+      safeDb: context.safeDb,
+      workspaceId,
+      entityId,
+      includeCitations: parsed.output.citations_cursor === undefined,
+    }),
   );
   if (Result.isError(currentResult)) {
     return internalFailureResult(
@@ -1264,6 +1374,29 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     versionHistory = history;
   }
 
+  const pagedCitations =
+    parsed.output.citations_cursor === undefined
+      ? undefined
+      : await loadPagedDocumentCitations({
+          context,
+          workspaceId,
+          entityId,
+          cursor: parsed.output.citations_cursor,
+        });
+  if (pagedCitations !== undefined && isToolErrorResult(pagedCitations)) {
+    return pagedCitations;
+  }
+
+  const effectiveCitations = pagedCitations?.items ?? current.citations;
+  const effectiveCitationsStatus =
+    pagedCitations !== undefined
+      ? pagedCitations.citationsStatus
+      : current.citationsStatus;
+  const effectiveHasMoreCitations =
+    pagedCitations?.hasMore ?? current.hasMoreCitations;
+  const effectiveNextCitationsCursor =
+    pagedCitations?.nextCursor ?? current.nextCitationsCursor;
+
   const payload = projectionPayload(READ_DOCUMENT_DEFAULT_PROJECTION, {
     documentId: current.entityId,
     kind: current.kind,
@@ -1272,6 +1405,16 @@ const handleReadDocumentTool: TypedMcpToolHandler<
       ...field,
       content: documentFieldContent(field.content),
     })),
+    ...(effectiveCitationsStatus === undefined
+      ? {}
+      : { citationsStatus: effectiveCitationsStatus }),
+    ...(effectiveCitations
+      ? {
+          citations: projectMcpDocumentCitations(effectiveCitations),
+          hasMoreCitations: effectiveHasMoreCitations,
+          nextCitationsCursor: effectiveNextCitationsCursor,
+        }
+      : {}),
     contentState: processingStates.contentState,
     searchIndexState: processingStates.searchIndexState,
     ...(versionHistory
@@ -2566,6 +2709,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
     description:
       "Read a document's metadata and property values by document_id. By default " +
       "returns the current version's name, kind, and property values. " +
+      "When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. " +
       "The default response also reports contentState and searchIndexState, " +
       "including an actionable remediation or escalation requirement when " +
       "document text processing is required. " +

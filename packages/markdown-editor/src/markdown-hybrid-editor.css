@@ -73,6 +73,14 @@
   padding-block: 0.75rem;
 }
 
+/* The engine adds five lines below the text, inline, while it has the focus and
+   the caret stands at the end. Whatever a host shows under the editor would
+   move as the focus goes to it, away from the pointer that pressed it. The
+   marker on the caret keeps the last line in view instead. */
+.md-editor.md-theme-stella > .md-editor-content {
+  padding-block-end: 0 !important;
+}
+
 /* A host that sets both insets under this class keeps the text in line with
    what stands around it. Everywhere else the engine's own rules apply, which
    also make room for its insert actions. */
