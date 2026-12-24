@@ -23,6 +23,8 @@ const MODEL_HELPER_CALL =
  */
 const CLOUD_HANDOFF =
   /\bgenerate(?:Text|Object):\s*async\s*\((\w+)\)\s*=>\s*await\s+generateTanStack(?:Text|Object)ForTask\(\1\)/gu;
+/** Refuses on the cloud alone, before the owner could ask the computer. */
+const CLOUD_CHECK = "requireTanStackAIAvailableForTask";
 const ACTION_KIND_DECLARATION = /actionKind:\s*"([a-z0-9./-]+)"/gu;
 
 /**
@@ -113,6 +115,20 @@ describe("which action kinds go through the customer completion owner", () => {
         );
       })
       .toSorted();
+    expect(offending).toEqual([]);
+  });
+
+  // The `cloud-model-availability` ownership row lists who may make this check
+  // for work only a cloud model does; that list can never excuse these files.
+  test("no file that goes through the owner refuses on the cloud alone", () => {
+    const offending = [
+      ...new Bun.Glob("**/*.ts").scanSync({ cwd: SOURCE_ROOT }),
+    ]
+      .filter((file) => !file.endsWith(".test.ts") && !file.includes("/tests/"))
+      .filter((file) => {
+        const source = readFileSync(path.join(SOURCE_ROOT, file), "utf-8");
+        return source.includes(OWNER_IMPORT) && source.includes(CLOUD_CHECK);
+      });
     expect(offending).toEqual([]);
   });
 
