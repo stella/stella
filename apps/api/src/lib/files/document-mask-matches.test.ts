@@ -90,10 +90,10 @@ test("an inflected match carries the stored label of its own term", async () => 
 const DECLINED = [
   { canonical: "Modrá budova", form: "Modré budovy" },
   { canonical: "Modrá zahrada", form: "Modré zahrady" },
-  { canonical: "Petr Novák", form: "Petra Nováka" },
-  { canonical: "Petr Dvořák", form: "Petra Dvořáka" },
-  { canonical: "Jan Novák", form: "Janu Novákovi" },
-  { canonical: "Jana Nováková", form: "Janě Novákové" },
+  { canonical: "Petr Konvalinka", form: "Petra Konvalinky" },
+  { canonical: "Petr Konopásek", form: "Petra Konopáska" },
+  { canonical: "Jan Hlaváč", form: "Janu Hlaváčovi" },
+  { canonical: "Jana Hlaváčová", form: "Janě Hlaváčové" },
   { canonical: "Severní molo", form: "Severního mola" },
   { canonical: "Severní most", form: "Severního mostu" },
 ] as const;
@@ -105,18 +105,16 @@ test("a declined form takes the label of its own term, whatever else is listed",
       fc.shuffledSubarray([...DECLINED], { minLength: 2 }),
       fc.constantFrom("person", "organization", "client"),
       async (listed, kind) => {
-        const terms = listed.map(({ canonical }, index) =>
-          term(canonical, index === 0 ? kind : `kind ${index}`),
-        );
+        const mentions = listed.map(({ canonical, form }, index) => ({
+          form,
+          named: term(canonical, index === 0 ? kind : `kind ${index}`),
+        }));
         const matches = await documentMaskMatches(
-          `Bez ${listed.map(({ form }) => form).join(", bez ")}.`,
-          terms,
+          `Bez ${mentions.map(({ form }) => form).join(", bez ")}.`,
+          mentions.map(({ named }) => named),
         );
-        for (const [index, { form }] of listed.entries()) {
-          expect(matches).toContainEqual({
-            surface: form,
-            label: terms[index]?.label,
-          });
+        for (const { form, named } of mentions) {
+          expect(matches).toContainEqual({ surface: form, label: named.label });
         }
       },
     ),
