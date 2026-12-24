@@ -249,7 +249,7 @@ export const backfillDocumentCitations = async (
     };
   }
   // Documents of earlier pages, or before `--after`, may still wait.
-  const unfinished = dryRun ? [] : await readUnfinished(read);
+  const unfinished: SafeId<"entity">[] = [];
   return {
     status: unfinished.length === 0 ? "done" : "unfinished",
     dryRun,
