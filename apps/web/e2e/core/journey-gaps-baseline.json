@@ -165,7 +165,6 @@
   "write:invoices.lines": "money",
   "write:invoices.pdf": "money",
   "write:invoices.sends": "money",
-  "write:legal-reader.annotations": "legal",
   "write:legislation.matter-links": "legal",
   "write:legislation.matter-links.batch": "legal",
   "write:library": "legal",

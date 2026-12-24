@@ -5,6 +5,7 @@ const tags = {
   publicTools: "@core-public-tools",
   caseLawSearch: "@core-case-law-search",
   agentConnect: "@core-agent-connect",
+  researchToMatter: "@core-research-to-matter",
 } as const;
 
 export const legalArea = {
@@ -26,6 +27,9 @@ export const legalArea = {
     [tags.agentConnect]: {
       screens: ["/consent", "/settings/account/connections"],
     },
+    [tags.researchToMatter]: {
+      screens: ["/law/cases", "/law/$country/cases/$court/$slug"],
+    },
   },
   required: {
     [tags.statuteInTime]: ["search-statutes", "navigation", "statute"],
@@ -38,6 +42,15 @@ export const legalArea = {
       "navigation",
       "oauth-connections",
     ],
+    [tags.researchToMatter]: [
+      "annotate-decision",
+      "navigation",
+      "reader-annotations",
+      "create-research-column",
+      "run-research-answers",
+      "research-answers",
+      "matter-links",
+    ],
   },
   writes: {
     "approve-oauth-consent": {
@@ -47,6 +60,18 @@ export const legalArea = {
     "revoke-oauth-connection": {
       pattern: /^DELETE \/v1\/me\/oauth-connections\/(?<consentId>[^/]+)$/u,
       domain: null,
+    },
+    "annotate-decision": {
+      pattern: /^POST \/v1\/reader\/annotations$/u,
+      domain: "legal-reader",
+    },
+    "create-research-column": {
+      pattern: /^POST \/v1\/case\/research\/columns$/u,
+      domain: "case-law",
+    },
+    "run-research-answers": {
+      pattern: /^POST \/v1\/case\/research\/answers\/run$/u,
+      domain: "case-law",
     },
   },
   asks: {
@@ -69,6 +94,15 @@ export const legalArea = {
     },
     "oauth-connections": {
       pattern: /^GET \/v1\/me\/oauth-connections$/u,
+    },
+    "reader-annotations": {
+      pattern: /^GET \/v1\/reader\/annotations$/u,
+    },
+    "research-answers": {
+      pattern: /^POST \/v1\/case\/research\/answers\/lookup$/u,
+    },
+    "matter-links": {
+      pattern: /^GET \/v1\/case\/matter-links\/(?<workspaceId>[^/]+)$/u,
     },
   },
 } as const satisfies WorkflowArea<typeof tags>;
