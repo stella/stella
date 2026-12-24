@@ -4,7 +4,10 @@ import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
 import { agentSkillProposals, agentSkillRevisions } from "@/api/db/schema";
-import { loadVisibleSkill, skillEditAccess } from "@/api/lib/agent-skills/access";
+import {
+  loadVisibleSkill,
+  skillEditAccess,
+} from "@/api/lib/agent-skills/access";
 import { publicationTiming } from "@/api/lib/agent-skills/law-publication-date";
 import { proposalTakeOver } from "@/api/lib/agent-skills/proposal-take-over";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
