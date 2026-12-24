@@ -764,6 +764,7 @@ describe("stella mobile client document", () => {
         changedToolResults: [],
         unconsumedScripts: [],
         unscriptedCalls: [],
+        unstorableOffers: [],
       });
     } finally {
       provider.restore();

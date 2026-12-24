@@ -62,6 +62,9 @@ export const CHAT_ORACLE = {
   clientNoErrors: "chat.client.no-errors",
   /** Every scripted model run was requested, and no request went unscripted. */
   providerScriptsConsumed: "chat.provider.scripts-consumed",
+  /** Every tool a model request offers is one the turn can store a call of
+   *  (`ChatTurnOffer.callable`). */
+  providerCallsStorable: "chat.provider.calls-storable",
   /** Every request handed to a provider answers each tool call exactly once,
    *  right after the message making it, with no result for a call it does
    *  not hold; each signed thinking block stays, once and in order, first on

@@ -115,6 +115,7 @@ export const replayedHarnessModel = ({
         panic("A replayed provider answers from its queue, not a script");
       }
     },
+    startTurn: () => undefined,
     stalled: async () => {
       await Promise.reject(
         new TypeError("A replayed provider does not stall on cue"),
@@ -131,6 +132,7 @@ export const replayedHarnessModel = ({
         changedToolResults: [],
         unconsumedScripts: unconsumed,
         unscriptedCalls: unexpected,
+        unstorableOffers: [],
       };
     },
     // The bodies the adapter sent, in its provider's wire format.

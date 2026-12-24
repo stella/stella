@@ -347,6 +347,28 @@ export type DeliveredInterrupt = {
   toolCallId: string | null;
 };
 
+/** The call by that id among `parts`, or in a sub-agent's run they hold. */
+const toolCallAtAnyDepth = (
+  parts: UIMessage["parts"],
+  toolCallId: string,
+): ToolCallUIPart | undefined => {
+  for (const part of parts) {
+    if (part.type === "tool-call" && part.id === toolCallId) {
+      return part;
+    }
+    if (part.type === "subagent") {
+      const nested = toolCallAtAnyDepth(
+        part.subagent.messages.flatMap((message) => message.parts),
+        toolCallId,
+      );
+      if (nested !== undefined) {
+        return nested;
+      }
+    }
+  }
+  return undefined;
+};
+
 /**
  * `chat.live.interactions-actionable`: every interaction the stored thread
  * offers is on screen in the live view, on the message that owns it, in the
@@ -369,13 +391,10 @@ const findUnmountedInteractions = ({
   violationsOf(
     CHAT_ORACLE.liveInteractionsActionable,
     offered.flatMap((interaction): unknown[] => {
-      const part = live
-        .findLast(({ id }) => id === interaction.messageId)
-        ?.parts.find(
-          (candidate): candidate is ToolCallUIPart =>
-            candidate.type === "tool-call" &&
-            candidate.id === interaction.toolCallId,
-        );
+      const part = toolCallAtAnyDepth(
+        live.findLast(({ id }) => id === interaction.messageId)?.parts ?? [],
+        interaction.toolCallId,
+      );
       if (part === undefined || part.state !== interaction.state) {
         return [{ interaction, live: part ?? null, reason: "not on screen" }];
       }

@@ -9,6 +9,7 @@ import { stableStringify } from "@stll/stable-stringify";
 
 import { mockStructuredData } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { toJsonValue } from "@/api/lib/json-value";
 import { registerTanStackMockTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
 import {
@@ -50,6 +51,8 @@ type ScriptedProviderFindings = {
   unscriptedCalls: string[];
   /** Scripts no request consumed. */
   unconsumedScripts: string[];
+  /** Tools a request offered that its turn could not store a call of. */
+  unstorableOffers: string[];
 };
 
 const SIDE_CALL_TEXT = "Scripted side answer";
@@ -74,10 +77,14 @@ type ThreadScripts = {
   requests: ProviderRequest[];
   /** Resolves once a request on the thread reaches a stalling turn. */
   stalled: Promise<undefined>;
+  /** The calls the thread's running turn can store; null before its first. */
+  storableCalls: ReadonlySet<string> | null;
   /** Per tool call id: the result the first model call that held one was
    *  handed. */
   toolResults: Map<string, string>;
   unscriptedCalls: string[];
+  /** See `ScriptedProviderFindings`. */
+  unstorableOffers: string[];
 };
 
 const newThreadScripts = (): ThreadScripts => {
@@ -91,8 +98,10 @@ const newThreadScripts = (): ThreadScripts => {
     queue: [],
     requests: [],
     stalled: Promise.resolve(undefined),
+    storableCalls: null,
     toolResults: new Map(),
     unscriptedCalls: [],
+    unstorableOffers: [],
   };
   const arm = () => {
     const { promise, resolve } = Promise.withResolvers<undefined>();
@@ -197,6 +206,15 @@ async function* recordingProduced(
   }
 }
 
+/** The offered tools outside `storableCalls`; none until a turn states them. */
+const unstorableNames = (
+  offered: readonly { name: string }[],
+  storableCalls: ReadonlySet<string> | null,
+): string[] =>
+  storableCalls === null
+    ? []
+    : offered.flatMap(({ name }) => (storableCalls.has(name) ? [] : [name]));
+
 const adapter: AnyTextAdapter = {
   ...scriptedAdapterBase,
   async *chatStream({
@@ -220,6 +238,9 @@ const adapter: AnyTextAdapter = {
     if (scripts !== undefined) {
       recordToolResults(scripts, messages);
       scripts.prompts.push(promptOf(messages));
+      scripts.unstorableOffers.push(
+        ...unstorableNames(arrayOrEmpty(tools), scripts.storableCalls),
+      );
     }
     if (runId === undefined || scripts === undefined) {
       yield* scriptedTurnChunks(
@@ -340,6 +361,13 @@ export const installScriptedProvider = ({
   };
 
   return {
+    /** What `threadId`'s turn can store a call of, before it asks a model. */
+    startTurn: (threadId: string, storableCalls: ReadonlySet<string>) => {
+      const scripts = threads.get(threadId);
+      if (scripts !== undefined) {
+        scripts.storableCalls = storableCalls;
+      }
+    },
     /** Queues the runs `threadId`'s next requests answer, one per request. */
     script: (threadId: string, ...scripted: readonly ScriptedRun[]) => {
       scriptsOf(threadId).queue.push(...scripted);
@@ -374,6 +402,7 @@ export const installScriptedProvider = ({
         changedToolResults: scripts.changedToolResults.splice(0),
         unconsumedScripts,
         unscriptedCalls: scripts.unscriptedCalls.splice(0),
+        unstorableOffers: scripts.unstorableOffers.splice(0),
       };
     },
     restore: () => {
