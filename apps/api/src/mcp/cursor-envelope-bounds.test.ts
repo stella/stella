@@ -8,6 +8,7 @@ import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-pub
 import { GLOBAL_SEARCH_RESULT_LIMIT } from "@stll/api-contract/search";
 import { sha256Base64Url } from "@stll/sha256/bun";
 
+import { encodeCitationCursor } from "@/api/handlers/entities/citations/list";
 import { encodeVersionCursor } from "@/api/handlers/entities/version-cursor";
 import { COURT_PROCEEDING_TOOL } from "@/api/lib/business-registries/court-proceedings";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
@@ -195,6 +196,12 @@ const cursorFixtures: Readonly<Record<string, string | number>> = {
     versionNumber: 2_147_483_647,
     id: brandPersistedEntityVersionId(UUID),
   }),
+  "advanced.read_document.nextCitationsCursor": encodeCitationCursor({
+    entityVersionId: UUID,
+    // The longest text PostgreSQL gives a timestamp of the column.
+    extractedAtToken: "9999-12-31 23:59:59.999999+15:59:59",
+    ordinal: 2_147_483_647,
+  }),
   "advanced.list_properties.nextCursor": timestampCursor,
   "advanced.list_contacts.nextCursor": encodePaginationCursor([UUID]),
   "advanced.list_tasks.nextCursor": encodePaginationCursor([DATE, UUID]),
@@ -342,6 +349,8 @@ describe("every registered pagination envelope fits its own next-call input", ()
               : "text_cursor";
         } else if (path === "nextVersionsCursor") {
           property = "versions_cursor";
+        } else if (path === "nextCitationsCursor") {
+          property = "citations_cursor";
         } else if (definition.name === COURT_PROCEEDING_TOOL) {
           property = "source.cursor";
         }
