@@ -6,6 +6,7 @@ import {
   chatThreads,
   contacts,
   entities,
+  SEARCH_PROJECTION_KINDS,
   searchProjectionRepairQueue,
   workspaceContacts,
   workspaces,
@@ -394,6 +395,13 @@ const claimedRepairFromRow = (row: ClaimedRepairRow): ClaimedRepair => {
 const repairDue = () =>
   lte(searchProjectionRepairQueue.nextAttemptAt, sql`now()`);
 
+/**
+ * Servers of two versions share the queue, so a row can carry a kind that only
+ * the other one repairs. It stays queued for that version.
+ */
+const repairKnown = () =>
+  inArray(searchProjectionRepairQueue.kind, [...SEARCH_PROJECTION_KINDS]);
+
 const claimQueuedRepairs = async ({
   db,
   kind,
@@ -442,7 +450,7 @@ const claimDueRepairs = async ({
       )`.as("turn"),
     })
     .from(searchProjectionRepairQueue)
-    .where(repairDue())
+    .where(and(repairDue(), repairKnown()))
     .as("due");
   const rows = await db
     .select({

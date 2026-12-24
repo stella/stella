@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { organization, user } from "@/api/db/auth-schema";
@@ -581,6 +581,55 @@ test("kinds that all have a full batch due share it evenly, oldest first", async
 
   expect(log.repaired.toSorted()).toEqual(
     queued.flatMap((ids) => ids.slice(0, share)).toSorted(),
+  );
+});
+
+test("marks of a kind this version does not know stay, and all others are repaired", async () => {
+  const documents = await queueDue({
+    afterSeconds: 3600,
+    count: 3,
+    firstId: 1000,
+    kind: "entity",
+  });
+  const log = emptyLog();
+  const left: string[] = [];
+
+  const [settled] = await Promise.allSettled([
+    db.transaction(async (tx) => {
+      // The version that adds a kind admits it first; older rows than any other.
+      await tx.execute(sql`ALTER TABLE search_projection_repair_queue
+        DROP CONSTRAINT search_projection_repair_kind_values_check`);
+      await tx.execute(sql`INSERT INTO search_projection_repair_queue
+        (kind, source_id, organization_id, revision, enqueued_at, next_attempt_at)
+        SELECT 'later-kind', gen_random_uuid(), ${ORGANIZATION_ID},
+          gen_random_uuid(), ${SEED_AT.toISOString()}::timestamptz,
+          ${SEED_AT.toISOString()}::timestamptz
+        FROM generate_series(1, ${SEARCH_PROJECTION_REPAIR_BATCH_SIZE}::integer)`);
+      await drainSearchProjectionRepairQueue({
+        deps: {
+          ...repairDeps(log),
+          db: asTestRaw<SearchProjectionRepairDeps["db"]>(tx),
+        },
+      });
+      const rows = await tx
+        .select({ kind: searchProjectionRepairQueue.kind })
+        .from(searchProjectionRepairQueue);
+      left.push(...rows.map(({ kind }) => kind));
+      // The constraint is back for the next test.
+      tx.rollback();
+    }),
+  ]);
+
+  expect(settled).toMatchObject({
+    reason: expect.any(TransactionRollbackError),
+    status: "rejected",
+  });
+  expect(log.repaired.toSorted()).toEqual(documents.toSorted());
+  expect(left).toEqual(
+    Array.from(
+      { length: SEARCH_PROJECTION_REPAIR_BATCH_SIZE },
+      () => "later-kind",
+    ),
   );
 });
 
