@@ -29,6 +29,7 @@ const tags = {
   aiSettings: "@core-ai-settings",
   skillProposal: "@core-skill-proposal",
   templateFill: "@core-template-fill",
+  clauseToTemplate: "@core-clause-to-template",
 } as const;
 
 /**
@@ -75,6 +76,9 @@ export const chatArea = {
     [tags.memory]: { screens: ["/settings/account/memory"] },
     [tags.aiSettings]: { screens: ["/settings/organization/anonymization"] },
     [tags.skillProposal]: { screens: ["/knowledge/tools/skills/$skillId"] },
+    [tags.clauseToTemplate]: {
+      screens: ["/knowledge/clauses", "/knowledge/templates"],
+    },
   },
   required: {
     [tags.chatShare]: [
@@ -183,6 +187,15 @@ export const chatArea = {
       "download",
       "navigation",
     ],
+    [tags.clauseToTemplate]: [
+      "update-clause",
+      "clause",
+      "sync-template-clauses",
+      "navigation",
+      "template-clauses",
+      "download",
+      "download",
+    ],
   },
   writes: {
     "update-skill": {
@@ -264,6 +277,15 @@ export const chatArea = {
         ),
       },
     },
+    "update-clause": {
+      pattern: /^POST \/v1\/clauses\/(?<clauseId>[^/]+)$/u,
+      domain: "clauses",
+    },
+    "sync-template-clauses": {
+      pattern:
+        /^POST \/v1\/templates\/(?<templateId>[^/]+)\/clauses\/[^/]+\/sync$/u,
+      domain: "templates",
+    },
   },
   asks: {},
   reads: {
@@ -300,6 +322,10 @@ export const chatArea = {
     memories: { pattern: /^GET \/v1\/memories$/u },
     "anonymization-blacklist": {
       pattern: /^GET \/v1\/organization-settings\/anonymization-blacklist$/u,
+    },
+    clause: { pattern: /^GET \/v1\/clauses\/(?<clauseId>[^/]+)$/u },
+    "template-clauses": {
+      pattern: /^GET \/v1\/templates\/(?<templateId>[^/]+)\/clauses$/u,
     },
   },
 } as const satisfies WorkflowArea<typeof tags>;
