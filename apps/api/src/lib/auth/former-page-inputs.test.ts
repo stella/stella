@@ -3,6 +3,11 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_USER_HEADER,
+} from "@stll/api-contract/page-member";
+
+import {
   checkFormerHistoryScope,
   checkFormerLeaveBody,
   formerHistoryScopeQuery,
@@ -35,23 +40,36 @@ describe("a caller from before pages named their member by header", () => {
     expect(historyAnswer(sent)).toBe("runs");
   });
 
-  test("leaves only the organization the person confirmed", () => {
-    const { organizationId } = SESSION;
-    const refused = checkFormerLeaveBody({
-      body: { expectedOrganizationId: "org_2" },
+  const { organizationId } = SESSION;
+  const leaveAnswer = (
+    confirmed: string | undefined,
+    headers: Record<string, string>,
+  ) => {
+    const answer = checkFormerLeaveBody({
+      body:
+        confirmed === undefined
+          ? undefined
+          : { expectedOrganizationId: confirmed },
+      headers: new Headers(headers),
       organizationId,
     });
-    expect(Result.isError(refused) && refused.error).toMatchObject({
-      status: 409,
-      code: "organization_leave_organization_changed",
-    });
-    for (const body of [
-      { expectedOrganizationId: organizationId },
-      undefined,
-    ]) {
-      expect(Result.isOk(checkFormerLeaveBody({ body, organizationId }))).toBe(
-        true,
-      );
-    }
+    return Result.isOk(answer) ? "runs" : answer.error.code;
+  };
+
+  test("leaves only the organization the person confirmed", () => {
+    expect(leaveAnswer("org_2", {})).toBe(
+      "organization_leave_organization_changed",
+    );
+    expect(leaveAnswer(organizationId, {})).toBe("runs");
+  });
+
+  test("leaving names the organization by header or by body", () => {
+    expect(leaveAnswer(undefined, {})).toBe("validation");
+    expect(leaveAnswer(undefined, { [PAGE_USER_HEADER]: "user_1" })).toBe(
+      "validation",
+    );
+    expect(
+      leaveAnswer(undefined, { [PAGE_ORGANIZATION_HEADER]: organizationId }),
+    ).toBe("runs");
   });
 });

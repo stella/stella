@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import {
+  API_VALIDATION_ERROR_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   ORGANIZATION_LEAVE_REFUSAL_CODE,
 } from "@stll/api-contract/error";
@@ -94,17 +95,17 @@ const join = async (
 
 const leave = async (
   browser: HumanBrowser,
-  { shown, body = {} }: { shown?: string; body?: Record<string, string> },
+  { shown, body }: { shown?: string; body?: Record<string, string> },
 ) =>
   await server.fetch(
     new Request("http://localhost/organizations/leave", {
       method: "POST",
       headers: {
-        "content-type": "application/json",
         cookie: browser.cookieHeader(),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
         ...(shown === undefined ? {} : { [PAGE_ORGANIZATION_HEADER]: shown }),
       },
-      body: JSON.stringify(body),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }),
   );
 
@@ -228,7 +229,11 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
       const response = await leave(leaver, {
         shown: organizationId,
         // A named person is never read from the request.
-        body: { userId: colleague.userId, memberId: colleagueMemberId },
+        body: {
+          expectedOrganizationId: organizationId,
+          userId: colleague.userId,
+          memberId: colleagueMemberId,
+        },
       });
       expect(response.status, await response.clone().text()).toBe(200);
 
@@ -499,6 +504,14 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
     expect(await former.json()).toMatchObject({
       code: ORGANIZATION_LEAVE_REFUSAL_CODE.organizationChanged,
     });
+    // Neither names the organization, or the body does not say which one.
+    for (const body of [undefined, {}, { expectedOrganizationId: "" }]) {
+      const unnamed = await leave(leaver, body === undefined ? {} : { body });
+      expect(unnamed.status).toBe(422);
+      expect(await unnamed.json()).toMatchObject({
+        code: API_VALIDATION_ERROR_CODE,
+      });
+    }
     expect(await membersOf(shown)).toContain(leaver.userId);
     expect(await membersOf(active)).toContain(leaver.userId);
   });
