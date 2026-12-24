@@ -18,6 +18,7 @@ import { fetchStreamFollowingRedirects } from "@/api/lib/redirect-fetch";
 import {
   isOutboundResponseTooLarge,
   OUTBOUND_IPV6_POLICY,
+  OUTBOUND_URL_LENGTH,
   OUTBOUND_USER_AGENT,
   parseSafeOutboundUrl,
   responseBodyToReadableStream,
@@ -1150,7 +1151,7 @@ describe("responseBodyToReadableStream", () => {
 
   test("a body over its size limit keeps the limit error when the response sends more", async () => {
     await withoutUncaughtErrors(async () => {
-      const { body, response } = streamOver(1);
+      const { body, requestDestroyed, response } = streamOver(1);
       const responseClosed = deferred<undefined>();
       response.on("close", () => {
         responseClosed.resolve(undefined);
@@ -1160,6 +1161,7 @@ describe("responseBodyToReadableStream", () => {
       const limitError = await rejectionOf(reader.read());
       expect(isOutboundResponseTooLarge(limitError)).toBe(true);
       expect(response.destroyed).toBe(true);
+      expect(requestDestroyed()).toBe(true);
 
       // The stream settles as the limit is crossed; the response it destroys
       // with the limit error emits that error on a later tick, then closes.
@@ -1480,20 +1482,24 @@ describe("validateOutboundFetchTarget", () => {
     expect(Result.isError(await pending)).toBe(true);
   });
 
-  test("a caller may admit a longer URL; the default length stays", async () => {
-    const url = `https://8.8.8.8/v1?token=${"x".repeat(3000)}`;
-    expect(Result.isError(await validateOutboundFetchTarget(url))).toBe(true);
-    expect(
-      Result.isOk(
-        await validateOutboundFetchTarget(url, { urlMaxChars: 4096 }),
-      ),
-    ).toBe(true);
-    expect(
-      Result.isError(
-        await validateOutboundFetchTarget(url, { urlMaxChars: 3000 }),
-      ),
-    ).toBe(true);
-  });
+  test.each([
+    { urlLength: undefined, chars: 2048 },
+    { urlLength: OUTBOUND_URL_LENGTH.usual, chars: 2048 },
+    { urlLength: OUTBOUND_URL_LENGTH.long, chars: 16 * 1024 },
+  ])(
+    "an address of the length $urlLength ends at $chars characters",
+    async ({ urlLength, chars }) => {
+      const address = "https://8.8.8.8/v1?token=".padEnd(chars, "x");
+      expect(
+        Result.isOk(await validateOutboundFetchTarget(address, { urlLength })),
+      ).toBe(true);
+      expect(
+        Result.isError(
+          await validateOutboundFetchTarget(`${address}x`, { urlLength }),
+        ),
+      ).toBe(true);
+    },
+  );
 
   test("rejects an IP-literal private host before any DNS lookup", async () => {
     const result = await validateOutboundFetchTarget("https://127.0.0.1/x");

@@ -43,6 +43,7 @@ import type { Page } from "@/api/lib/pagination";
 import {
   isOutboundResponseTooLarge,
   isRedirectStatus,
+  OUTBOUND_URL_LENGTH,
   type SafeOutboundFetchError,
   type SafeOutboundStreamRedirectMode,
 } from "@/api/lib/safe-outbound-fetch";
@@ -81,9 +82,6 @@ export type GraphAccess = {
   permit: ThirdPartyOutboundPermit;
 };
 
-/** Pre-authenticated links and next-page tokens run past the usual URL length. */
-const GRAPH_URL_MAX_CHARS = 16 * 1024;
-
 type MicrosoftRequest = {
   permit: ThirdPartyOutboundPermit;
   url: URL;
@@ -105,7 +103,8 @@ const sendMicrosoftRequest = async (
 ): Promise<Result<Response, SafeOutboundFetchError>> => {
   const sent = await safeOutboundFetchStreamWithHeadersTimeout({
     ...request,
-    urlMaxChars: GRAPH_URL_MAX_CHARS,
+    // Signed links, next-page tokens and encoded file names run long.
+    urlLength: OUTBOUND_URL_LENGTH.long,
   });
   if (Result.isError(sent)) {
     return sent;

@@ -51,6 +51,31 @@ export type SafeOutboundAddress = {
 };
 
 const MAX_OUTBOUND_URL_LENGTH = 2048;
+const MAX_LONG_OUTBOUND_URL_LENGTH = 16 * 1024;
+
+/**
+ * How long a target's address may be. `long` is for a service whose signed
+ * links, page tokens or file names run past the usual length. Callers name
+ * one; the limits are fixed here.
+ */
+export const OUTBOUND_URL_LENGTH = {
+  usual: "usual",
+  long: "long",
+} as const;
+export type OutboundUrlLength =
+  (typeof OUTBOUND_URL_LENGTH)[keyof typeof OUTBOUND_URL_LENGTH];
+
+const maxUrlChars = (length: OutboundUrlLength): number => {
+  switch (length) {
+    case OUTBOUND_URL_LENGTH.usual:
+      return MAX_OUTBOUND_URL_LENGTH;
+    case OUTBOUND_URL_LENGTH.long:
+      return MAX_LONG_OUTBOUND_URL_LENGTH;
+    default:
+      length satisfies never;
+      return panic("Unhandled outbound URL length");
+  }
+};
 const DNS_RESOLVER_TIMEOUT_MS = 1000;
 
 /** Resolver acquisition stays at the outbound boundary; callers own total deadlines and cancellation. */
@@ -623,6 +648,7 @@ export const responseBodyToReadableStream = ({
           message: RESPONSE_SIZE_LIMIT_MESSAGE,
         });
         response.destroy(error);
+        request.destroy();
         controller.error(error);
         return;
       }
@@ -672,10 +698,10 @@ type OutboundProtocolPolicy =
 const parseOutboundUrl = (
   rawUrl: string,
   protocolPolicy: OutboundProtocolPolicy,
-  urlMaxChars = MAX_OUTBOUND_URL_LENGTH,
+  urlLength: OutboundUrlLength = OUTBOUND_URL_LENGTH.usual,
 ): Result<URL, SafeOutboundFetchError> => {
   const trimmed = rawUrl.trim();
-  if (trimmed.length === 0 || trimmed.length > urlMaxChars) {
+  if (trimmed.length === 0 || trimmed.length > maxUrlChars(urlLength)) {
     return Result.err(
       new SafeOutboundFetchError({ message: "URL is invalid" }),
     );
@@ -852,21 +878,20 @@ export const validateOutboundFetchTarget = async (
     resolveAddresses = resolveOutboundAddresses,
     signal,
     timeoutMs = 0,
-    urlMaxChars,
+    urlLength,
   }: {
     network?: OutboundNetworkPolicy | undefined;
     protocolPolicy?: OutboundProtocolPolicy;
     resolveAddresses?: ResolveOutboundAddresses;
     signal?: AbortSignal | undefined;
     timeoutMs?: number;
-    /** For a service whose signed links run past the default URL length. */
-    urlMaxChars?: number | undefined;
+    urlLength?: OutboundUrlLength | undefined;
   } = {},
 ): Promise<Result<OutboundFetchTarget, SafeOutboundFetchError>> => {
   const operatorOrigin = parseOperatorOriginUrl(rawUrl.toString(), network);
   const parsed =
     operatorOrigin === undefined
-      ? parseOutboundUrl(rawUrl.toString(), protocolPolicy, urlMaxChars)
+      ? parseOutboundUrl(rawUrl.toString(), protocolPolicy, urlLength)
       : Result.ok(operatorOrigin);
   if (Result.isError(parsed)) {
     return Result.err(parsed.error);
@@ -994,8 +1019,7 @@ type OutboundStreamRequestOptions = {
   redirect?: SafeOutboundStreamRedirectMode | undefined;
   signal?: AbortSignal | undefined;
   url: string | URL;
-  /** For a service whose signed links run past the default URL length. */
-  urlMaxChars?: number | undefined;
+  urlLength?: OutboundUrlLength | undefined;
 } & (
   | { timeoutMs: number; timeout?: never }
   | { timeout: { type: "headers"; ms: number }; timeoutMs?: never }
@@ -1012,7 +1036,7 @@ const executeOutboundStreamRequest = async ({
   timeout,
   timeoutMs: legacyTimeoutMs,
   url,
-  urlMaxChars,
+  urlLength,
 }: OutboundStreamRequestOptions): Promise<
   Result<SafeOutboundFetchStreamResponse, SafeOutboundFetchError>
 > => {
@@ -1022,7 +1046,7 @@ const executeOutboundStreamRequest = async ({
     network,
     signal,
     timeoutMs,
-    urlMaxChars,
+    urlLength,
   });
   if (Result.isError(target)) {
     return Result.err(target.error);

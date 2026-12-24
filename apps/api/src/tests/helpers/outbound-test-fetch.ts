@@ -42,13 +42,13 @@ const streamFromTestFetch: typeof outboundRequests.stream = async ({
   redirect = "error",
   signal,
   url,
-  urlMaxChars,
+  urlLength,
 }) => {
   const target = await validateOutboundFetchTarget(url, {
     network,
     resolveAddresses: async () =>
       await Promise.resolve(Result.ok([PUBLIC_ADDRESS])),
-    urlMaxChars,
+    urlLength,
   });
   if (Result.isError(target)) {
     return target;
