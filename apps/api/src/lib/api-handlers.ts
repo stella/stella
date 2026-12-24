@@ -50,10 +50,15 @@ import { decodeRouteInput, routeContext } from "@/api/http/route-input";
 import type { RawParams, RouteContext } from "@/api/http/route-input";
 import { HttpStatusResponse, status, unwrapStatus } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import {
   memberAssignmentRequiredError,
   orgAIConfigStatusError,
 } from "@/api/lib/ai-config-response";
+import { readCloudSide } from "@/api/lib/ai-execution/action-place";
+import { requireMemberAIAccess } from "@/api/lib/ai-execution/member-ai-access";
+import { isOwnedCompletionKind } from "@/api/lib/ai-execution/owned-kinds";
 import { captureObservedError } from "@/api/lib/analytics/capture";
 import {
   authenticateMember,
@@ -143,7 +148,10 @@ import {
 } from "@/api/lib/proofs/checked-transaction";
 import type { CheckedOperationContext } from "@/api/lib/proofs/checked-transaction";
 import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
-import type { PeriodActionKind } from "@/api/lib/rate-limit/action-kinds";
+import type {
+  ActionKind,
+  PeriodActionKind,
+} from "@/api/lib/rate-limit/action-kinds";
 import {
   admitModelDispatch,
   type ModelDispatchAdmission,
@@ -1104,6 +1112,13 @@ type HandlerAdmissionDependencies<TContext> = {
     ctx: TContext,
     body: unknown,
   ) => Promise<Result<void, HandlerError>>;
+  /**
+   * Runs once the request is refused, by a check before the handler or by the
+   * handler: the answer to give instead, or nothing to keep the refusal. For
+   * a request whose refusal must also say what became of an earlier one. Must
+   * capture failures without throwing.
+   */
+  answerRefusal?: (ctx: TContext) => Promise<HandlerError | undefined>;
   admit?: typeof withActionAdmission;
   checkAccountOperation?: typeof checkRestrictedAccountOperation;
   announce?: typeof announceResourceSetUpdates;
@@ -1425,6 +1440,30 @@ const admitHandlerFeatureAccess = async <
   return { ctx };
 };
 
+type RefusalAnswerScope<TContext> = {
+  answerRefusal: HandlerAdmissionDependencies<TContext>["answerRefusal"];
+  ctx: TContext;
+};
+
+/** Runs a request in its exception scope and lets its route answer a refusal. */
+const withRefusalAnswer = async <
+  TContext extends SafeHandlerLogContext,
+  TResult extends SafeHandlerPayload,
+>(
+  { answerRefusal, ctx }: RefusalAnswerScope<TContext>,
+  operation: () => Promise<SafeHandlerResult<TResult>>,
+): Promise<SafeHandlerResult<TResult>> =>
+  await withSafeHandlerExceptionScope(ctx, async () => {
+    const result = await operation();
+    if (answerRefusal === undefined || isSuccessfulHandlerResult(result)) {
+      return result;
+    }
+    const answer = await answerRefusal(ctx);
+    return answer === undefined
+      ? result
+      : toSafeStatusResponse(answer.status, safeErrorBody(answer));
+  });
+
 const createSafeScopedHandler = <
   TConfig extends HandlerConfig,
   TContext extends BaseHandlerContext<TConfig>,
@@ -1437,6 +1476,7 @@ const createSafeScopedHandler = <
     authorize,
     authorizeReplay,
     reconcileWrite,
+    answerRefusal,
     admit = withActionAdmission,
     checkAccountOperation = checkRestrictedAccountOperation,
     announce = announceResourceSetUpdates,
@@ -1446,7 +1486,7 @@ const createSafeScopedHandler = <
     config,
     access,
     handler: async (requestCtx): Promise<SafeHandlerResult<TResult>> =>
-      await withSafeHandlerExceptionScope(requestCtx, async () => {
+      await withRefusalAnswer({ answerRefusal, ctx: requestCtx }, async () => {
         const memberRole = readAuthorizedMemberRole(requestCtx);
         if (!memberRole) {
           return toSafeStatusResponse(403, {
@@ -1531,17 +1571,24 @@ const createSafeScopedHandler = <
             if (!checkedConfig.requiresUsage) {
               return Result.ok(undefined);
             }
-            const { orgAIConfig, orgAIConfigStatus } =
-              await checkedContext.getOrgAISettings();
-            const configStatusError = orgAIConfigStatusError(orgAIConfigStatus);
-            if (configStatusError) {
-              return Result.err(configStatusError);
+            const settings = await checkedContext.getOrgAISettings();
+            const admitted = await admitAIAction({
+              actionKind: checkedConfig.actionAdmission?.actionKind,
+              metering: checkedConfig.requiresUsage,
+              organizationId: checkedContext.session.activeOrganizationId,
+              safeDb: checkedContext.safeDb,
+              settings,
+              userId: checkedContext.user.id,
+            });
+            if (Result.isError(admitted)) {
+              return Result.err(admitted.error);
             }
-            if (env.USAGE_ENFORCEMENT_ENABLED) {
+            const metering = admitted.value;
+            if (metering !== null && env.USAGE_ENFORCEMENT_ENABLED) {
               const meteringContext = resolveMeteringContext({
-                metering: checkedConfig.requiresUsage,
+                metering,
                 organizationId: checkedContext.session.activeOrganizationId,
-                orgAIConfig,
+                orgAIConfig: settings.orgAIConfig,
                 workspaceId: hasWorkspaceId(checkedContext)
                   ? checkedContext.workspaceId
                   : null,
@@ -1764,6 +1811,62 @@ const runUsagePreflight = async ({
         available: check.error.available,
       },
     }),
+  );
+};
+
+type OwnedActionMeteringOptions = {
+  metering: UsageMeteringConfig;
+  orgAIConfig: OrgAIConfig | null;
+  orgAIConfigStatus: OrgAIConfigStatus;
+};
+
+/**
+ * What an action the member's computer may run can spend in the cloud: nothing
+ * while no cloud model is usable for it, so there is no usage to check.
+ */
+export const ownedActionMetering = ({
+  metering,
+  orgAIConfig,
+  orgAIConfigStatus,
+}: OwnedActionMeteringOptions): UsageMeteringConfig | null =>
+  readCloudSide({
+    orgAIConfig,
+    orgAIConfigStatus,
+    dataClass: "customer",
+    task: metering.modelTask ?? "chat",
+  }).type === "usable"
+    ? metering
+    : null;
+
+type AdmitAIActionOptions = {
+  actionKind: ActionKind | undefined;
+  metering: UsageMeteringConfig;
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+  settings: Readonly<OrgSettingsForAuth>;
+  userId: SafeId<"user">;
+};
+
+/**
+ * Hold an action to the organization's AI settings before it starts, and say
+ * what it can spend. One the member's computer may run needs only their own
+ * admission to AI work; its owner decides whether a cloud model may answer.
+ */
+const admitAIAction = async ({
+  actionKind,
+  metering,
+  settings: { orgAIConfig, orgAIConfigStatus },
+  ...member
+}: AdmitAIActionOptions): Promise<
+  Result<UsageMeteringConfig | null, HandlerError>
+> => {
+  if (actionKind === undefined || !isOwnedCompletionKind(actionKind)) {
+    const refused = orgAIConfigStatusError(orgAIConfigStatus);
+    return refused === null ? Result.ok(metering) : Result.err(refused);
+  }
+  const access = await requireMemberAIAccess({ orgAIConfigStatus, ...member });
+  return access.map(() =>
+    ownedActionMetering({ metering, orgAIConfig, orgAIConfigStatus }),
   );
 };
 

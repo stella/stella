@@ -12,6 +12,8 @@ export const aiAvailableResponse = (): OrganizationAIAvailability => ({
   providerConfiguration: "allowed",
   deferredServiceTierAvailable: false,
   mockAnswers: false,
+  computer: { status: "none" },
+  computerActionKinds: [],
 });
 
 type AIUnavailableResponseOptions = Partial<
@@ -37,4 +39,6 @@ export const aiUnavailableResponse = ({
   providerConfiguration,
   deferredServiceTierAvailable,
   mockAnswers: false,
+  computer: { status: "none" },
+  computerActionKinds: [],
 });

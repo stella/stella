@@ -153,7 +153,14 @@ process.exitCode = await runGatedTests({
     ? (files) => selectPostgresTestShard({ files, durations, shardValue })
     : undefined,
   withTestRun: withMigratedTemplate,
-  runTestFiles: async ({ bunArguments, files, gate, gateValue, preload }) => {
+  runTestFiles: async ({
+    bunArguments,
+    files,
+    gate,
+    gateValue,
+    network,
+    preload,
+  }) => {
     const databaseUrl = process.env["DATABASE_URL"] ?? "";
     const templateUrl = new URL(databaseUrl);
     const adminUrl = new URL(templateUrl);
@@ -200,6 +207,7 @@ process.exitCode = await runGatedTests({
             cmd: buildApiTestCommand({
               bunExecutable: process.execPath,
               bunRuntimeArguments: [],
+              network,
               testArguments: [
                 "--max-concurrency=1",
                 "--preload",

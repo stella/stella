@@ -5321,6 +5321,7 @@ export const lockChatThreadSettings = async (tx: Transaction, predicate: SQL) =>
         chatReasoningEffort: chatThreads.chatReasoningEffort,
         chatLocalRunTarget: chatThreads.chatLocalRunTarget,
         chatCloudApprovals: chatThreads.chatCloudApprovals,
+        contextMatterIds: chatThreads.contextMatterIds,
       })
       .from(chatThreads)
       .where(predicate)

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -541,6 +541,29 @@ const interactionResult = (
   }
 };
 
+/**
+ * Neighbouring text blocks of a response: one message, as the API cuts one
+ * sentence into several blocks where it cites a source. Whatever the response
+ * has between two blocks parts them.
+ */
+type Passage = { readonly responseId: string; messageId: string };
+
+/** A text block of a response: its passage, and what was written of it. */
+type TextBlock = { readonly passage: Passage; text: string };
+
+/** The text of one response of the model. */
+type ResponseText = {
+  /** The blocks streamed and not reported yet, in order. */
+  readonly unreported: TextBlock[];
+  /** What the next block goes on with; `null` once the response went past it. */
+  passage: Passage | null;
+};
+
+/** The CLI reported other words for a text block than it had streamed. */
+export class ClaudeTextRestated extends TaggedError("ClaudeTextRestated")<{
+  message: string;
+}> {}
+
 type ClaudeCodeTurnSessionOptions = {
   /** The run's folder, which the CLI works in. */
   workspaceDir: string;
@@ -681,12 +704,17 @@ export class ClaudeCodeTurnSession {
   private readonly resolved = new Set<string>();
   /** Approved `ExitPlanMode` calls whose result has not arrived yet. */
   private readonly approvedPlans = new Set<string>();
-  /** Text block ids streamed per assistant message, in block order. */
-  private readonly streamedTexts = new Map<string, string[]>();
-  /** The streamed message's text block ids by content block index. */
-  private readonly streamBlocks = new Map<number, string>();
+  /**
+   * The text of each response. Responses overlap: one may still be reported
+   * while the next is being written.
+   */
+  private readonly responseTexts = new Map<string, ResponseText>();
+  /** The streamed response's text blocks by content block index. */
+  private readonly streamBlocks = new Map<number, TextBlock>();
   private streamMessageId: string | null = null;
-  private textBlocks = 0;
+  /** The passage written last; an open message is of this one. */
+  private lastPassage: Passage | null = null;
+  private textMessages = 0;
   private reasoningBlocks = 0;
   private unsupportedItems = 0;
   /** The member's skills were reported as not loaded. */
@@ -1079,6 +1107,7 @@ export class ClaudeCodeTurnSession {
         if (start !== null) {
           this.streamMessageId = start.message.id;
           this.streamBlocks.clear();
+          this.heardFrom(start.message.id);
         }
         return;
       }
@@ -1088,19 +1117,17 @@ export class ClaudeCodeTurnSession {
           event,
           "stream",
         );
-        const messageId = this.streamMessageId;
-        if (
-          start === null ||
-          messageId === null ||
-          start.content_block.type !== "text"
-        ) {
+        const responseId = this.streamMessageId;
+        if (start === null || responseId === null) {
           return;
         }
-        const blockId = `${messageId}:${String(start.index)}`;
-        this.streamBlocks.set(start.index, blockId);
-        const streamed = this.streamedTexts.get(messageId) ?? [];
-        streamed.push(blockId);
-        this.streamedTexts.set(messageId, streamed);
+        if (start.content_block.type !== "text") {
+          this.passText(responseId);
+          return;
+        }
+        const block = this.textBlock(responseId);
+        this.streamBlocks.set(start.index, block);
+        this.responseText(responseId).unreported.push(block);
         return;
       }
       case "content_block_delta": {
@@ -1109,36 +1136,123 @@ export class ClaudeCodeTurnSession {
           event,
           "stream",
         );
-        const blockId =
+        const block =
           delta === null ? undefined : this.streamBlocks.get(delta.index);
         if (
           delta === null ||
-          blockId === undefined ||
+          block === undefined ||
           delta.delta.type !== "text_delta" ||
           delta.delta.text === undefined
         ) {
           return;
         }
-        this.emit({
-          type: "text.delta",
-          messageId: blockId,
-          delta: delta.delta.text,
-        });
+        this.write(block, delta.delta.text);
         return;
       }
+      case "message_stop":
+        if (this.streamMessageId !== null) {
+          this.passText(this.streamMessageId);
+        }
+        return;
       default:
         return;
     }
   }
 
-  /** The id a completed text block was streamed under, else a new one. */
-  private textIdFor(messageId: string) {
-    const streamed = this.streamedTexts.get(messageId)?.shift();
-    if (streamed !== undefined) {
-      return streamed;
+  private responseText(responseId: string): ResponseText {
+    const known = this.responseTexts.get(responseId);
+    if (known !== undefined) {
+      return known;
     }
-    this.textBlocks += 1;
-    return `${messageId}:text-${String(this.textBlocks)}`;
+    const response: ResponseText = { unreported: [], passage: null };
+    this.responseTexts.set(responseId, response);
+    return response;
+  }
+
+  /** A new text block of the response `responseId`. */
+  private textBlock(responseId: string): TextBlock {
+    const response = this.responseText(responseId);
+    response.passage ??= {
+      responseId,
+      messageId: this.nextTextMessage(responseId),
+    };
+    return { passage: response.passage, text: "" };
+  }
+
+  private nextTextMessage(responseId: string) {
+    this.textMessages += 1;
+    return `${responseId}:text-${String(this.textMessages)}`;
+  }
+
+  /**
+   * The response `responseId` went past its text. The CLI reports each block
+   * whole, as a rule before the stream goes on, but it may do so later, even
+   * after `message_stop`. So the response's message ends once all of its
+   * streamed blocks are reported; a message of another response stays open.
+   */
+  private passText(responseId: string) {
+    const response = this.responseText(responseId);
+    response.passage = null;
+    if (
+      response.unreported.length === 0 &&
+      this.lastPassage?.responseId === responseId
+    ) {
+      this.lifecycle.endMessage();
+    }
+  }
+
+  /**
+   * The CLI streams or reports the response `responseId`. One reported without
+   * a stream never says that it is over: it is, once a new one starts. A late
+   * report of an earlier response says nothing about it.
+   */
+  private heardFrom(responseId: string) {
+    if (this.responseTexts.has(responseId)) {
+      return;
+    }
+    this.responseText(responseId);
+    const last = this.lastPassage?.responseId;
+    if (last !== undefined && last !== this.streamMessageId) {
+      this.passText(last);
+    }
+  }
+
+  private write(block: TextBlock, delta: string) {
+    if (delta === "") {
+      return;
+    }
+    const { passage } = block;
+    // Words of another response, or the member's, ended the message before
+    // the passage was whole: the rest of it is a message of its own.
+    if (this.lifecycle.hasEndedMessage(passage.messageId)) {
+      passage.messageId = this.nextTextMessage(passage.responseId);
+    }
+    block.text += delta;
+    this.lastPassage = passage;
+    this.emit({ type: "text.delta", messageId: passage.messageId, delta });
+  }
+
+  /** Write what the stream left out of a text block: all of it, if unstreamed. */
+  private completeText(responseId: string, text: string) {
+    const response = this.responseText(responseId);
+    const streamed = response.unreported.shift();
+    const block = streamed ?? this.textBlock(responseId);
+    if (text.startsWith(block.text)) {
+      this.write(block, text.slice(block.text.length));
+    } else {
+      // The member read the streamed words, so they stay.
+      this.detached(
+        Promise.reject(
+          new ClaudeTextRestated({
+            message: "The harness restated a text with other words.",
+          }),
+        ),
+        "claude-turn.completeText",
+      );
+    }
+    if (streamed !== undefined && response.passage === null) {
+      this.passText(responseId);
+    }
   }
 
   private assistant(
@@ -1164,7 +1278,12 @@ export class ClaudeCodeTurnSession {
     }
     this.retractedBy(parsed);
     const messageId = parsed.message.id;
+    this.heardFrom(messageId);
     for (const raw of parsed.message.content) {
+      // The stream itself says where the response it writes went past a text.
+      if (raw.type !== "text" && messageId !== this.streamMessageId) {
+        this.passText(messageId);
+      }
       if (!isClaudeContentBlockType(raw.type)) {
         this.unsupported(raw.type);
         continue;
@@ -1175,11 +1294,7 @@ export class ClaudeCodeTurnSession {
       }
       switch (block.type) {
         case "text":
-          this.emit({
-            type: "text.completed",
-            messageId: this.textIdFor(messageId),
-            text: block.text,
-          });
+          this.completeText(messageId, block.text);
           break;
         case "thinking": {
           const text = block.thinking.trim();
@@ -1452,6 +1567,8 @@ export class ClaudeCodeTurnSession {
       return;
     }
     this.steering.delete(uuid);
+    // The member's words stand below all that was written, whoever wrote it.
+    this.lifecycle.endMessage();
     this.lifecycle.settleInput(inputId, "accepted");
     // Read after the result it was held past: the CLI answers it now, and
     // that answer's result ends the turn.
@@ -1541,6 +1658,8 @@ export class ClaudeCodeTurnSession {
     if (parsed === null) {
       return;
     }
+    // The cycle is over, and with it every response in it.
+    this.lifecycle.endMessage();
     this.signInEnding(parsed);
     // A cycle the CLI ran on its own between the turn's steps, such as the
     // answer to a background task's notification: the turn goes on.

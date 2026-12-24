@@ -44,7 +44,7 @@ import {
   planSystemOneAnswers,
 } from "@/api/lib/workflow/decisions/answer-questions";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
-import type { DecisionGenerationOptions } from "@/api/lib/workflow/decisions/decide";
+import type { CloudOnlyDecisionGeneration } from "@/api/lib/workflow/decisions/decide";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import type { PreparedInputFile } from "@/api/lib/workflow/generate-batch";
 import type { TextInput } from "@/api/lib/workflow/generate-batch-shared";
@@ -185,9 +185,7 @@ export const buildWorkflowAIAnalyticsProps = ({
 const SYSTEM_ONE_ERROR_SOURCE = "workflow.generate-batch.system-one";
 
 type SystemOnePhaseOptions = {
-  generation: (
-    properties: AIBatchProperty[],
-  ) => Extract<DecisionGenerationOptions, { dataClass: "customer" }>;
+  generation: (properties: AIBatchProperty[]) => CloudOnlyDecisionGeneration;
   decisionModel: DecisionModel | null | undefined;
   usageMetering: AIUsageMetering | undefined;
   orgAIConfig: OrgAIConfig | null | undefined;

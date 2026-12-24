@@ -3089,7 +3089,16 @@ const CONTRACT_CORPUS = {
               activeRevisionId: uid(82),
             },
           ],
-          [{ id: uid(82), editionId: uid(81), parseStatus: "ready" }],
+        ]),
+        selectDistinctOn: selectQueue([
+          [
+            {
+              editionId: uid(81),
+              parseStatus: "ready",
+              citationStatus: "ready",
+              underWay: null,
+            },
+          ],
         ]),
       }),
       expectRefPaths: [],

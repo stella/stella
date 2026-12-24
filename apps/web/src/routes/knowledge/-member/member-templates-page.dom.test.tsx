@@ -18,7 +18,7 @@ const { detectPlatform } = await import("@tanstack/react-hotkeys");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const {
-  createMemoryHistory,
+  createBrowserHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -113,6 +113,8 @@ type ServerOptions = {
   onDocument?: (id: string) => Promise<Response | undefined>;
   /** Answers a rename. */
   onRename?: () => Promise<Response>;
+  /** Answers a save, instead of storing the document. */
+  onSave?: () => Promise<Response | undefined>;
   /** Answers a request for field suggestions. */
   onSuggest?: () => Promise<Response>;
 };
@@ -121,6 +123,7 @@ type ServerOptions = {
 const templateServer = async ({
   onDocument,
   onRename,
+  onSave,
   onSuggest,
 }: ServerOptions) => {
   const saved = new Map<string, string>();
@@ -160,6 +163,10 @@ const templateServer = async ({
         const file = (await request.formData()).get("file");
         if (!(file instanceof Blob)) {
           return panic("The save carries no document");
+        }
+        const refusal = await onSave?.();
+        if (refusal !== undefined) {
+          return refusal;
         }
         saved.set(template.id, await docxToMarkdown(await file.arrayBuffer()));
         return Response.json({ id: template.id });
@@ -272,7 +279,67 @@ const Inspector = () => {
 };
 const inspector = () => within(screen.getByTestId(INSPECTOR));
 
-/** The library with the lease open in its Studio. */
+/** The question about unsaved edits, and an answer to it. */
+const isAsked = () => screen.queryByRole("alertdialog") !== null;
+const answer = async (label: string) => {
+  const dialog = within(await screen.findByRole("alertdialog"));
+  await act(async () =>
+    fireEvent.click(dialog.getByRole("button", { name: label })),
+  );
+};
+
+/** A window's session history, which happy-dom lacks: Back moves to the entry
+ *  before and tells of it afterwards. */
+const sessionHistory = (addresses: string[]) => {
+  const events = new EventTarget();
+  const entries: { href: string; state: unknown }[] = addresses.map(
+    (href, index) => ({
+      href,
+      state: { __TSR_index: index, __TSR_key: `entry-${index}` },
+    }),
+  );
+  let current = entries.length - 1;
+  const entry = () => entries.at(current) ?? panic("Went past the history");
+  const go = (delta: number) => {
+    current += delta;
+    queueMicrotask(() => {
+      events.dispatchEvent(new Event("popstate"));
+    });
+  };
+  return {
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    /** Closes the page: false when it asks first. */
+    unload: () =>
+      events.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    document,
+    get location() {
+      return new URL(entry().href, window.location.origin);
+    },
+    history: {
+      get state() {
+        return entry().state;
+      },
+      get length() {
+        return entries.length;
+      },
+      pushState: (state: unknown, _title: string, href: string) => {
+        current += 1;
+        entries.splice(current, entries.length, { href, state });
+      },
+      replaceState: (state: unknown, _title: string, href: string) => {
+        entries.splice(current, 1, { href, state });
+      },
+      go,
+      back: () => go(-1),
+      forward: () => go(1),
+    },
+  };
+};
+
+const ELSEWHERE = "/elsewhere";
+
+/** The library with the lease open in its Studio, after the other template. */
 const openLease = async (server: ServerOptions = {}) => {
   const { saved } = await templateServer(server);
   const client = new QueryClient({
@@ -285,9 +352,11 @@ const openLease = async (server: ServerOptions = {}) => {
   }
 
   const rootRoute = createRootRoute();
-  const history = createMemoryHistory({
-    initialEntries: [studioAddress(LEASE.id)],
-  });
+  const browser = sessionHistory([
+    studioAddress(POWER_OF_ATTORNEY.id),
+    studioAddress(LEASE.id),
+  ]);
+  const history = createBrowserHistory({ window: browser });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       createRoute({
@@ -300,6 +369,11 @@ const openLease = async (server: ServerOptions = {}) => {
             <Inspector />
           </>
         ),
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: ELSEWHERE,
+        component: () => <p>{ELSEWHERE}</p>,
       }),
     ]),
     history,
@@ -322,7 +396,10 @@ const openLease = async (server: ServerOptions = {}) => {
   await editable();
   await inspector().findByText(LEASE.name);
   return {
+    /** What the address bar shows. */
+    address: () => `${browser.location.pathname}${browser.location.search}`,
     history,
+    unload: browser.unload,
     saved,
     openPowerOfAttorney: async () => {
       await act(async () => history.push(studioAddress(POWER_OF_ATTORNEY.id)));
@@ -364,7 +441,7 @@ test("the panel shows no field of the template before while a document loads", a
 test("a proposal for the parallel text stays with the template it was asked for", async () => {
   const asked = Promise.withResolvers<undefined>();
   const suggested = Promise.withResolvers<Response>();
-  const { openPowerOfAttorney } = await openLease({
+  const { history } = await openLease({
     onSuggest: async () => {
       asked.resolve(undefined);
       return await suggested.promise;
@@ -373,7 +450,9 @@ test("a proposal for the parallel text stays with the template it was asked for"
   const lease = studioOf(LEASE);
   await makeFieldOf(lease, "Signed by Ada", "Signed by ".length);
   await asked.promise;
-  await openPowerOfAttorney();
+  await act(async () => history.push(studioAddress(POWER_OF_ATTORNEY.id)));
+  await answer(messages.folio.discardChanges);
+  await inspector().findByText(POWER_OF_ATTORNEY.name);
 
   suggested.resolve(Response.json({ suggestions: [{ literalText: "Karel" }] }));
   await waitFor(() =>
@@ -410,15 +489,158 @@ test("a rename answered after its template was left opens no tab", async () => {
   expect(activeId).toBe(tabs.at(0)?.id ?? null);
 });
 
-test("the question about one template's edits goes with it", async () => {
-  const { history, openPowerOfAttorney } = await openLease();
-  await type(TYPED);
-  const studio = studioOf(LEASE);
-  await waitFor(() => expect(studio.getState().isDirty).toBe(true));
-  await act(async () => useTemplateNavStore.getState().open?.exit());
-  await screen.findByRole("alertdialog");
-  await openPowerOfAttorney();
+type History = Awaited<ReturnType<typeof openLease>>["history"];
 
-  expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(history.location.href).toBe(studioAddress(POWER_OF_ATTORNEY.id));
+/** Every way out of the open template, and the address each leads to. */
+const WAYS_OUT = {
+  "another template": {
+    leave: (history: History) =>
+      history.push(studioAddress(POWER_OF_ATTORNEY.id)),
+    to: studioAddress(POWER_OF_ATTORNEY.id),
+  },
+  "the list": {
+    leave: () => useTemplateNavStore.getState().open?.exit(),
+    to: LIST_ADDRESS,
+  },
+  "another page": {
+    leave: (history: History) => history.push(ELSEWHERE),
+    to: ELSEWHERE,
+  },
+  "the page before": {
+    leave: (history: History) => history.back(),
+    to: studioAddress(POWER_OF_ATTORNEY.id),
+  },
+} as const;
+
+for (const [name, { leave, to }] of Object.entries(WAYS_OUT)) {
+  test(`unsaved edits are asked about on the way to ${name}`, async () => {
+    const { address, history, saved } = await openLease();
+    const lease = studioOf(LEASE);
+    await type(TYPED);
+    // At once: the editor has not told of the change yet.
+    await act(async () => leave(history));
+
+    await answer(messages.common.goBackToEditing);
+    await waitFor(() => expect(isAsked()).toBe(false));
+    expect(address()).toBe(studioAddress(LEASE.id));
+    expect((await editable()).textContent).toContain(TYPED);
+    expect(studioOf(LEASE)).toBe(lease);
+    await waitFor(() => expect(lease.getState().isDirty).toBe(true));
+
+    await act(async () => leave(history));
+    await answer(messages.folio.discardChanges);
+    await waitFor(() => expect(address()).toBe(to));
+    await waitFor(() => expect(isAsked()).toBe(false));
+    expect(document.body.textContent).not.toContain(TYPED);
+    expect(saved.size).toBe(0);
+  });
+
+  test(`an untouched template is left for ${name} without a question`, async () => {
+    const { address, history } = await openLease();
+    // A click into the text changes nothing.
+    fireEvent.focus(await editable());
+    await act(async () => leave(history));
+
+    await waitFor(() => expect(address()).toBe(to));
+    expect(isAsked()).toBe(false);
+  });
+}
+
+test("closing the page asks about an edit from the moment it is made", async () => {
+  const { unload } = await openLease();
+  expect(unload()).toBe(true);
+  await type(TYPED);
+  expect(unload()).toBe(false);
+});
+
+test("saving on the way out stores the edits and leaves", async () => {
+  const { address, history, saved } = await openLease();
+  await type(TYPED);
+  await act(async () => history.push(LIST_ADDRESS));
+  await answer(messages.common.saveAndLeave);
+
+  await waitFor(() => expect(address()).toBe(LIST_ADDRESS));
+  expect(saved.get(LEASE.id)).toContain(TYPED);
+  expect(saved.size).toBe(1);
+});
+
+/** What a save can meet on its way to the server, and what the person reads. */
+const FAILED_SAVES = {
+  "is refused": {
+    fail: async () =>
+      Response.json({ message: "Changed elsewhere" }, { status: 409 }),
+    says: messages.templates.saveFailed,
+  },
+  "fails on the server": {
+    fail: async () =>
+      Response.json({ message: "Unavailable" }, { status: 503 }),
+    says: messages.templates.saveFailed,
+  },
+  "does not get through": {
+    fail: async () =>
+      await Promise.reject<Response>(new TypeError("Failed to fetch")),
+    says: messages.common.networkError,
+  },
+} as const;
+
+for (const [name, { fail, says }] of Object.entries(FAILED_SAVES)) {
+  test(`edits stay unsaved when the save on the way out ${name}`, async () => {
+    let answerSave: (() => Promise<Response>) | null = fail;
+    const { address, history, saved, unload } = await openLease({
+      onSave: async () => await answerSave?.(),
+    });
+    const lease = studioOf(LEASE);
+    await type(TYPED);
+    // At once: the editor has not told of the change yet.
+    await act(async () => history.push(LIST_ADDRESS));
+    await answer(messages.common.saveAndLeave);
+    await screen.findByText(says);
+    await waitFor(() => expect(isAsked()).toBe(false));
+
+    expect(address()).toBe(studioAddress(LEASE.id));
+    expect(saved.size).toBe(0);
+    expect(unload()).toBe(false);
+    await act(async () => history.push(LIST_ADDRESS));
+    await answer(messages.common.goBackToEditing);
+    await waitFor(() => expect(isAsked()).toBe(false));
+
+    answerSave = null;
+    pressSave();
+    await waitFor(() => expect(saved.get(LEASE.id)).toContain(TYPED));
+    await waitFor(() => expect(lease.getState().isDirty).toBe(false));
+    expect(unload()).toBe(true);
+  });
+}
+
+test("the save shortcut stores an edit from the moment it is made", async () => {
+  const { saved } = await openLease();
+  await type(TYPED);
+  pressSave();
+
+  await waitFor(() => expect(saved.get(LEASE.id)).toContain(TYPED));
+});
+
+test("a saved template is left without a question", async () => {
+  const { address, history, saved } = await openLease();
+  const lease = studioOf(LEASE);
+  await type(TYPED);
+  await waitFor(() => expect(lease.getState().isDirty).toBe(true));
+  pressSave();
+  await waitFor(() => expect(saved.size).toBe(1));
+  await waitFor(() => expect(lease.getState().isDirty).toBe(false));
+  await act(async () => history.push(LIST_ADDRESS));
+
+  await waitFor(() => expect(address()).toBe(LIST_ADDRESS));
+  expect(isAsked()).toBe(false);
+});
+
+test("opening the same address again leaves nothing", async () => {
+  const { history } = await openLease();
+  const lease = studioOf(LEASE);
+  await type(TYPED);
+  await act(async () => history.push(studioAddress(LEASE.id)));
+
+  expect(isAsked()).toBe(false);
+  expect(studioOf(LEASE)).toBe(lease);
+  expect((await editable()).textContent).toContain(TYPED);
 });

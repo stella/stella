@@ -1,5 +1,15 @@
 # @stll/cli
 
+## 9.20.0
+
+### Minor Changes
+
+- [#12457](https://github.com/stella/stella/pull/12457) [`b645657`](https://github.com/stella/stella/commit/b645657d7b084771530f1a94c82e2200b311305f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `skills update` accepts `proposal` to save an open proposal's text as the skill's draft instructions, and `skills proposals-get` returns `takeOver`.
+
+### Patch Changes
+
+- [#12399](https://github.com/stella/stella/pull/12399) [`395f0ed`](https://github.com/stella/stella/commit/395f0ed5bf41d5743726eb251c418d48a097484f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Return the court's own legal sentences with a decision's details, apart from the text of the decision.
+
 ## 9.19.0
 
 ### Minor Changes

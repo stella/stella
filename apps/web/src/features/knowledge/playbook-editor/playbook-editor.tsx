@@ -726,7 +726,6 @@ const PlaybookEditorForm = ({
   const nameId = `${fieldIdPrefix}-name`;
   const descriptionId = `${fieldIdPrefix}-description`;
   const documentTypeId = `${fieldIdPrefix}-document-type`;
-  const navigationLeaveRequestedRef = useRef(false);
   // The page leaves the editor by navigating, and the route blocker below is
   // the one place that asks about unsaved work. An exit with nothing left to
   // lose (the save went through, the playbook is gone) says so here first,
@@ -1465,17 +1464,8 @@ const PlaybookEditorForm = ({
     };
   });
 
-  /**
-   * Runs the save and hands the outcome to `after`. The three "save now"
-   * affordances (toolbar, in-page leave, and navigation block) each follow up
-   * differently but must not each re-derive the await dance. Callers detach
-   * the returned promise under their own label.
-   */
-  const saveThen = async (after: (saved: boolean) => void) => {
-    after(await handleSave());
-  };
-
-  const leaveIfSaved = (saved: boolean) => {
+  const saveAndLeave = async () => {
+    const saved = await handleSave();
     if (saved && host.type === "page") {
       settledExitRef.current = true;
       host.onSaved();
@@ -1643,7 +1633,7 @@ const PlaybookEditorForm = ({
                     disabledReason: saveDisabledReason,
                     loading: saving,
                     onSave: () => {
-                      detached(saveThen(leaveIfSaved), "playbook-editor.save");
+                      detached(saveAndLeave(), "playbook-editor.save");
                     },
                   }
             }
@@ -1845,54 +1835,10 @@ const PlaybookEditorForm = ({
       )}
 
       <LeaveConfirmDialog
-        cancelLabel={t("common.goBackToEditing")}
-        description={t("common.unsavedLeaveConfirm")}
-        onOpenChange={(open) => {
-          if (open || navigationBlocker.status !== "blocked") {
-            return;
-          }
-          // "Save and leave" closes the dialog before the save resolves; hold
-          // the block until it does, instead of cancelling the navigation the
-          // user asked to complete.
-          if (navigationLeaveRequestedRef.current) {
-            navigationLeaveRequestedRef.current = false;
-            return;
-          }
-          navigationBlocker.reset();
-        }}
-        open={navigationBlocker.status === "blocked"}
-        primary={{
-          label: t("common.saveAndLeave"),
-          onClick: () => {
-            navigationLeaveRequestedRef.current = true;
-            detached(
-              saveThen((saved) => {
-                if (navigationBlocker.status !== "blocked") {
-                  return;
-                }
-                // A rejected save must not leave the dialog open over a latch
-                // nothing will release. Cancel the navigation and close: the
-                // draft is intact and `handleSave` has already said why.
-                if (saved) {
-                  navigationBlocker.proceed();
-                } else {
-                  navigationLeaveRequestedRef.current = false;
-                  navigationBlocker.reset();
-                }
-              }),
-              "playbook-editor.save-and-navigate",
-            );
-          },
-        }}
-        secondary={{
-          label: t("knowledge.playbooks.discardChanges"),
-          onClick: () => {
-            if (navigationBlocker.status === "blocked") {
-              navigationBlocker.proceed();
-            }
-          },
-          variant: "destructive",
-        }}
+        blocker={navigationBlocker}
+        discardLabel={t("knowledge.playbooks.discardChanges")}
+        save={handleSave}
+        saveFailedTitle={t("knowledge.playbooks.saveFailed")}
       />
     </div>
   );

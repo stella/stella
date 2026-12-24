@@ -223,6 +223,7 @@ export const createPlaybookStore = ({
         // admit instance model work, so saves skip automatic ask derivation.
         loadOrgSettingsForAuth: async () =>
           await Promise.resolve({
+            desktopAIActions: "off",
             orgAIConfig: null,
             orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ownKeyRequired,
             managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,

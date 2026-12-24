@@ -45,6 +45,8 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { CHAT_THREAD_PARTICIPANT_ROLES, CHAT_THREAD_SHARE_REFUSAL_CODE } =
   await import("@stll/api-contract/chat-thread-shares");
+const { CHAT_SEND_QUEUES_INSTEAD_CODE } =
+  await import("@stll/api-contract/chat-queue");
 const { CHAT_TOOL_EXECUTOR_METADATA_KEY } =
   await import("@stll/api-contract/chat");
 const { CHAT_CONTINUATION_REJECTED_ERROR_CODE } =
@@ -357,6 +359,7 @@ const serveSavedBuilder = ({
       ) {
         return Response.json({
           prompts: [],
+          absence: { type: "not_for_this_chat" },
         } satisfies WebApiRoutes["chat"]["threads"][":threadId"]["suggested-prompts"]["post"]["response"][200]);
       }
       if (pathname.endsWith("/organization-settings/letterhead")) {
@@ -559,8 +562,10 @@ const openThreadPage = async (
   await testing.waitFor(() =>
     expect(
       client.getQueryState(
-        aiAvailabilityOptions({ organizationId: user.activeOrganizationId })
-          .queryKey,
+        aiAvailabilityOptions({
+          organizationId: user.activeOrganizationId,
+          userId: user.id,
+        }).queryKey,
       )?.status,
     ).toBe("success"),
   );
@@ -685,6 +690,7 @@ test("unavailable AI blocks sending and preserves the draft until availability r
     await client.invalidateQueries({
       queryKey: aiAvailabilityOptions({
         organizationId: user.activeOrganizationId,
+        userId: user.id,
       }).queryKey,
       exact: true,
     });
@@ -1147,6 +1153,122 @@ test("a co-worker whose message would bring in a locked matter can continue in t
     );
   });
   await testing.waitFor(() => expect(forks).toHaveLength(1));
+  await testing.act(async () => stellaToast.dismiss());
+  expect(unexpected).toEqual([]);
+});
+
+// What a send is refused for can be an earlier attempt of its own, whose
+// answer was lost.
+test.each([
+  { name: "is queued", lost: 0, queuedMessages: 1 },
+  {
+    name: "whose first attempt was lost is not queued",
+    lost: 1,
+    queuedMessages: 0,
+  },
+])(
+  "a send refused because a turn runs $name",
+  async ({ lost, queuedMessages }) => {
+    const words = "Compare it with the harbour lease";
+    serveSavedBuilder({ thread: coworkThread() });
+    const served = globalThis.fetch;
+    let attempts = 0;
+    const queued: unknown[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        if (request.method === "POST" && pathname.endsWith("/v1/chat")) {
+          attempts += 1;
+          if (attempts <= lost) {
+            throw new TypeError("Failed to fetch");
+          }
+          return Response.json(
+            {
+              code: CHAT_SEND_QUEUES_INSTEAD_CODE.turnRunning,
+              message: "A turn of this chat still runs.",
+            },
+            { status: 409 },
+          );
+        }
+        if (request.method === "POST" && pathname.endsWith("/queue")) {
+          queued.push(await request.json());
+          return Response.json({
+            item: {
+              attachmentCount: 0,
+              createdAt: "2026-10-10T12:00:06.000Z",
+              id: "00000000-0000-7000-8000-0000000000e9",
+              position: 1,
+              preview: words,
+              revision: 0,
+              runTarget: null,
+              senderUserId: user.id,
+              sendMode: "raw-override",
+            },
+          });
+        }
+        return await served(request);
+      },
+      { preconnect: previousFetch.preconnect },
+    );
+    draftPrompt(words);
+    const ui = await openThreadPage(createClient());
+    await ui.findByText(ANSWER);
+    const sendButton = ui.getByRole("button", {
+      name: messages.chat.sendPrompt,
+    });
+    await testing.waitFor(() =>
+      expect(isDisabledControl(sendButton)).toBe(false),
+    );
+    await testing.act(async () => {
+      testing.fireEvent.click(sendButton);
+    });
+
+    if (lost === 0) {
+      await testing.waitFor(() => expect(queued).toHaveLength(queuedMessages));
+    } else {
+      // The notice says why, and that the message may be there all the same.
+      await testing.screen.findByText(messages.errors.api.conflict);
+      testing.screen.getByText(messages.chat.replyKept.messageUnconfirmed);
+      // The composer holds the message again.
+      await ui.findByText(words);
+      expect(queued).toHaveLength(queuedMessages);
+    }
+    expect(attempts).toBe(lost + 1);
+    await testing.act(async () => stellaToast.dismiss());
+    expect(unexpected).toEqual([]);
+  },
+);
+
+test("a message whose every answer is lost may have arrived, as its notice says", async () => {
+  const words = "Compare it with the harbour lease";
+  serveSavedBuilder({ thread: coworkThread() });
+  const served = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (request.method === "POST" && pathname.endsWith("/v1/chat")) {
+        throw new TypeError("Failed to fetch");
+      }
+      return await served(request);
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+  draftPrompt(words);
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+  const sendButton = ui.getByRole("button", { name: messages.chat.sendPrompt });
+  await testing.waitFor(() =>
+    expect(isDisabledControl(sendButton)).toBe(false),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(sendButton);
+  });
+
+  await testing.screen.findByText(messages.chat.sendErrorConnectionFailed);
+  testing.screen.getByText(messages.chat.replyKept.messageUnconfirmed);
+  await ui.findByText(words);
   await testing.act(async () => stellaToast.dismiss());
   expect(unexpected).toEqual([]);
 });
@@ -1689,6 +1811,7 @@ test("a send a thread refresh overtakes runs its turn in the chat the page shows
   await client.invalidateQueries({
     queryKey: aiAvailabilityOptions({
       organizationId: user.activeOrganizationId,
+      userId: user.id,
     }).queryKey,
     refetchType: "none",
   });

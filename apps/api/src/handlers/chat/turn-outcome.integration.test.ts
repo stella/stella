@@ -747,6 +747,7 @@ const SURFACE_SHOWS = {
       organizationId: ids.orgA,
       admission: testModelAdmission(ids.orgA),
       orgAIConfig,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       managedAIResidency: "eu" as const,
       promptCachingEnabled: false,
       threadId: await seedThread(),

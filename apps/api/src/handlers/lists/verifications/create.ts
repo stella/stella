@@ -5,7 +5,6 @@
  */
 
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { decisionParagraphRangeSchema } from "@stll/api-contract/decision-paragraph-range";
@@ -14,7 +13,6 @@ import { VERIFICATION_SCOPE_REFUSALS } from "@stll/api-contract/verification-sco
 import type { ParagraphRange } from "@stll/legal-ast/paragraph-range";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { legalListVerificationRuns } from "@/api/db/schema";
 import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
 import {
   ACCOUNT_ACCESS,
@@ -24,7 +22,6 @@ import {
 } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -43,6 +40,7 @@ import {
   scopePassages,
 } from "@/api/lib/lists/verification/paragraph-scope";
 import type { ParagraphScopeRefusal } from "@/api/lib/lists/verification/paragraph-scope";
+import { failVerificationRun } from "@/api/lib/lists/verification/run-persistence";
 import { enqueueListVerificationRun } from "@/api/lib/lists/verification/run-queue";
 import { startVerificationRun } from "@/api/lib/lists/verification/start-run";
 import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
@@ -294,37 +292,20 @@ const resolveRunScope = async ({
   });
 };
 
-type MarkVerificationEnqueueFailedOptions = {
-  safeDb: SafeDb;
-  recordAuditEvent: AuditRecorder;
-  workspaceId: SafeId<"workspace">;
-  runId: SafeId<"legalListVerificationRun">;
-};
-
-const markVerificationEnqueueFailed = async (
-  options: MarkVerificationEnqueueFailedOptions,
+/** A never-enqueued run must not hold the document's active slot. */
+const failUnqueuedRun = async (
+  safeDb: SafeDb,
+  run: Parameters<typeof failVerificationRun>[0]["run"],
 ) =>
-  await options.safeDb(async (tx) => {
-    await tx
-      .update(legalListVerificationRuns)
-      .set({
-        status: "failed",
+  await safeDb(
+    async (tx) =>
+      await failVerificationRun({
+        tx,
+        run,
         errorCode: "enqueue_failed",
-        finishedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(legalListVerificationRuns.id, options.runId),
-          eq(legalListVerificationRuns.workspaceId, options.workspaceId),
-        ),
-      );
-    await options.recordAuditEvent(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_VERIFICATION,
-      resourceId: options.runId,
-      metadata: { status: "failed", errorCode: "enqueue_failed" },
-    });
-  });
+        expectedStatus: "queued",
+      }),
+  );
 
 const createVerification = createSafeHandler(
   config,
@@ -504,13 +485,11 @@ const createVerification = createSafeHandler(
             catch: (cause) => cause,
           });
           if (Result.isError(enqueued)) {
-            // A never-enqueued run must not hold the document's active slot.
             yield* Result.await(
-              markVerificationEnqueueFailed({
-                safeDb: checked.safeDb,
-                recordAuditEvent: checked.recordAuditEvent,
+              failUnqueuedRun(checked.safeDb, {
+                id: runId,
                 workspaceId: checked.workspaceId,
-                runId,
+                organizationId: checked.organizationId,
               }),
             );
             return Result.err(

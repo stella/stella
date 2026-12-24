@@ -68,7 +68,10 @@ const mount = async ({
   const queryClient = createAppQueryClient();
   queryClient.setQueryData(roleOptions.queryKey, "owner");
   queryClient.setQueryData(
-    aiAvailabilityOptions({ organizationId: activeOrganizationId }).queryKey,
+    aiAvailabilityOptions({
+      organizationId: activeOrganizationId,
+      userId: "user",
+    }).queryKey,
     availability,
   );
   const root = router.createRootRoute({

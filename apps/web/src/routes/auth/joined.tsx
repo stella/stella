@@ -41,7 +41,7 @@ export const Route = createFileRoute("/auth/joined")({
     await Promise.all([
       prefetchRouteQuery(
         queryClient,
-        aiAvailabilityOptions({ organizationId }),
+        aiAvailabilityOptions({ organizationId, userId }),
         onError,
       ),
       prefetchRouteQuery(

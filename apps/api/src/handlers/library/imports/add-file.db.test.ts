@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
@@ -11,6 +11,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import readAgain from "@/api/handlers/library/editions/readings/create";
 import importFiles from "@/api/handlers/library/imports/create";
+import * as processRevision from "@/api/lib/library/process-revision";
 import {
   LIBRARY_BOOK_ORIGINS as ORIGINS,
   LIBRARY_FILE_ROUTES as ROUTES,
@@ -371,6 +372,49 @@ describe("reading the files of a book again", () => {
       expect(await library.readAgain(editionId)).toMatchObject({
         parseStatus: "ready",
       });
+    });
+  });
+
+  test("a book of several files is being read until the last one is", async () => {
+    await withLibrary(async (library) => {
+      const answers: Awaited<ReturnType<typeof library.askWhileRead>>[] = [];
+      const readFile = processRevision.ingestLibrarySourceFile;
+      let asks = false;
+      const reading = spyOn(
+        processRevision,
+        "ingestLibrarySourceFile",
+      ).mockImplementation(async (...file) => {
+        // A second reading, were it let in, would read the files here too.
+        if (!asks) {
+          asks = true;
+          answers.push(await library.askWhileRead());
+          asks = false;
+          // Each file takes longer than a reading holds the book in silence.
+          await library.letHoursPass(2);
+        }
+        return await readFile(...file);
+      });
+      const beingRead = {
+        code: 409,
+        response: { code: LIBRARY_EDITION_BEING_READ_CODE },
+      };
+      try {
+        const imported = await library.importBook(
+          fileOf("louky", ["Louky"]),
+          fileOf("mraky", ["Mraky"]),
+          fileOf("reky", ["Řeky"]),
+        );
+        expect(answers).toMatchObject(
+          Array.from({ length: 3 }, () => ({
+            listed: "processing",
+            searched: beingRead,
+            readAgain: beingRead,
+          })),
+        );
+        expect(imported).toMatchObject({ partCount: 3, parseStatus: "ready" });
+      } finally {
+        reading.mockRestore();
+      }
     });
   });
 

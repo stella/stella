@@ -8,7 +8,7 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
 import { sha256Hex } from "@stll/sha256/bun";
-import { createTestState } from "@stll/test-state";
+import { withTestConfig } from "@stll/test-state";
 
 import {
   auditLogs,
@@ -35,9 +35,6 @@ import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import { seedWorkflowSourceFile } from "@/api/tests/helpers/workflow-source-file";
-
-// This fixture registers hooks for the SharePoint document workflows only.
-const testState = createTestState({ file: import.meta.path, config: env });
 
 export const SHAREPOINT_WORKFLOW_DRIVE_ID = "b!matterDocuments";
 export const SHAREPOINT_WORKFLOW_FOLDER_ID = "01LEASES";
@@ -78,8 +75,6 @@ const connectMember = async ({
   userId,
   scopedDb,
 }: EntityWorkflow) => {
-  testState.setConfig("FEATURE_SHAREPOINT", true);
-  testState.setConfig("FEATURE_SHAREPOINT_SYNC", true);
   const token = await encryptSharepointSecret({
     purpose: "sharepoint_access_token",
     secret: "graph-access-token",
@@ -354,15 +349,19 @@ export const withSharepointDocumentWorkflow = async (
   databaseUrl: string,
   run: (workflow: SharepointDocumentWorkflow) => Promise<void>,
 ) =>
-  await withEntityWorkflow(databaseUrl, async (fixture) => {
-    const store = startFakeS3();
-    try {
-      const workflow = await seedSharepointDocument(fixture, store);
-      await withOutboundTestFetch(
-        workflow.graph.fetch,
-        async () => await run(workflow),
-      );
-    } finally {
-      store.stop();
-    }
+  await withTestConfig(env, async ({ setConfig }) => {
+    setConfig("FEATURE_SHAREPOINT", true);
+    setConfig("FEATURE_SHAREPOINT_SYNC", true);
+    await withEntityWorkflow(databaseUrl, async (fixture) => {
+      const store = startFakeS3();
+      try {
+        const workflow = await seedSharepointDocument(fixture, store);
+        await withOutboundTestFetch(
+          workflow.graph.fetch,
+          async () => await run(workflow),
+        );
+      } finally {
+        store.stop();
+      }
+    });
   });

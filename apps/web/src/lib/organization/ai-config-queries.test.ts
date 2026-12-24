@@ -52,6 +52,8 @@ describe("cached AI availability after config mutations", () => {
         instanceProvisioned: currentInstanceProvisioned,
         mockAnswers: false,
         orgConfigured: !orgConfigured,
+        computer: { status: "none" as const },
+        computerActionKinds: [],
       };
 
       expect(
@@ -71,6 +73,8 @@ describe("cached AI availability after config mutations", () => {
         instanceProvisioned,
         mockAnswers: false,
         orgConfigured,
+        computer: { status: "none" as const },
+        computerActionKinds: [],
       });
     },
   );

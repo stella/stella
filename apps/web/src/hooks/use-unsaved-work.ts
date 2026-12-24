@@ -2,10 +2,13 @@ import { useState } from "react";
 
 import { useBlocker } from "@tanstack/react-router";
 import type { ShouldBlockFn } from "@tanstack/react-router";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { create } from "zustand";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+
+import { getAnalytics } from "@/lib/analytics/provider";
+import { transformUnknownError } from "@/lib/errors/client";
 
 // The single owner of "local work a reload or navigation would lose".
 // Editors report dirtiness through `useUnsavedWork`; route blocking and the
@@ -100,32 +103,65 @@ export const holdUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
   };
 };
 
+/**
+ * Reads an editor's late reports. An editor that cannot be read may hold a
+ * change, so it counts as unsaved; that is reported once, since every way out
+ * reads it again.
+ */
+const createLateReportReader = () => {
+  let isFailureReported = false;
+
+  return (isDirtyNow: ReadDirty | undefined): boolean => {
+    if (isDirtyNow === undefined) {
+      return false;
+    }
+    const dirty = Result.try({ try: isDirtyNow, catch: transformUnknownError });
+    if (Result.isOk(dirty)) {
+      return dirty.value;
+    }
+    if (!isFailureReported) {
+      isFailureReported = true;
+      getAnalytics().captureError(dirty.error, {
+        fingerprintKey: "useUnsavedWork:lateReport",
+        scope: { type: "handler", handlerId: "useUnsavedWork:lateReport" },
+      });
+    }
+    return true;
+  };
+};
+
 /** Saves or ends the work; resolves true when the navigation must not go on. */
 type SettleWork = () => Promise<boolean>;
 
 type Move = Parameters<ShouldBlockFn>[0];
 
+/** Tells beforehand which navigations leave the work at all. */
+type LeavesWork = (move: Pick<Move, "current" | "next">) => boolean;
+
+/** For an editor that reports a change some time after it was made: read as
+ *  the person leaves, so what `isDirty` has not heard of yet counts. */
+type LateReports = { isDirtyNow?: ReadDirty };
+
 type UnsavedWorkGuard =
   // Only defers the silent stale-client reload; no prompt, no route block.
   | { guard: "silent-reload" }
-  // Prompts on tab close or hard navigation; in-app navigation proceeds.
-  | {
-      guard: "unload";
-      // For an editor that reports a change some time after it was made: read
-      // as the page closes, so what `isDirty` has not heard of yet counts.
-      isDirtyNow?: ReadDirty;
-    }
+  // Prompts on tab close or hard navigation; in-app navigation proceeds, so
+  // this is for work that goes on past it: a parked editor, an upload.
+  | ({ guard: "unload" } & LateReports)
   // Blocks in-app navigation until the caller's dialog calls
   // `proceed` or `reset`. `shouldBlockNavigation` is read at navigation
   // time, for state a caller flips just before navigating away itself.
-  | { guard: "confirm-navigation"; shouldBlockNavigation?: () => boolean }
+  | ({
+      guard: "confirm-navigation";
+      leavesWork?: LeavesWork;
+      shouldBlockNavigation?: () => boolean;
+    } & LateReports)
   // Blocks in-app navigation when `shouldBlockNavigation` resolves true;
   // the caller settles the work itself, with no resolver dialog. It is not told
-  // the destination, because navigations that overlap share its answer;
-  // `leavesWork` tells beforehand which navigations leave the work at all.
+  // the destination, because navigations that overlap share its answer.
   | {
       guard: "decide-navigation";
-      leavesWork?: (move: Pick<Move, "current" | "next">) => boolean;
+      leavesWork?: LeavesWork;
       shouldBlockNavigation: SettleWork;
     };
 
@@ -134,7 +170,7 @@ type UseUnsavedWorkOptions = UnsavedWorkGuard & {
   isDirty: boolean;
 };
 
-type UnsavedWorkBlocker =
+export type UnsavedWorkBlocker =
   | { status: "idle" }
   | { status: "blocked"; proceed: () => void; reset: () => void };
 
@@ -162,17 +198,35 @@ const createSharedSettlement = () => {
   };
 };
 
-const shouldBlockFor = (
+/** The editor's own late reports, for the guards that take them. */
+const lateReportsOf = (
   options: UseUnsavedWorkOptions,
-  shareSettlement: (settleWork: SettleWork) => SettleWork,
-): ShouldBlockFn => {
+): ReadDirty | undefined =>
+  options.guard === "unload" || options.guard === "confirm-navigation"
+    ? options.isDirtyNow
+    : undefined;
+
+type ShouldBlockForOptions = {
+  isDirtyNow: ReadDirty;
+  options: UseUnsavedWorkOptions;
+  shareSettlement: (settleWork: SettleWork) => SettleWork;
+};
+
+const shouldBlockFor = ({
+  isDirtyNow,
+  options,
+  shareSettlement,
+}: ShouldBlockForOptions): ShouldBlockFn => {
   switch (options.guard) {
     case "silent-reload":
     case "unload":
       return () => false;
     case "confirm-navigation": {
-      const { shouldBlockNavigation } = options;
-      return () => shouldBlockNavigation?.() ?? true;
+      const { isDirty, leavesWork, shouldBlockNavigation } = options;
+      return (move) =>
+        (isDirty || isDirtyNow()) &&
+        leavesWork?.(move) !== false &&
+        (shouldBlockNavigation?.() ?? true);
     }
     case "decide-navigation": {
       const { leavesWork } = options;
@@ -199,10 +253,10 @@ export const useUnsavedWork = (
     return registerUnsavedWork(surface);
   }, [isDirty, surface]);
 
-  const reportsLate =
-    options.guard === "unload" && options.isDirtyNow !== undefined;
-  const isDirtyNow = useLatestCallback(
-    () => options.guard === "unload" && options.isDirtyNow?.() === true,
+  const reportsLate = lateReportsOf(options) !== undefined;
+  const [readLateReport] = useState(createLateReportReader);
+  const isDirtyNow = useLatestCallback(() =>
+    readLateReport(lateReportsOf(options)),
   );
   useExternalSyncEffect(() => {
     if (!reportsLate) {
@@ -212,7 +266,7 @@ export const useUnsavedWork = (
   }, [isDirtyNow, reportsLate]);
 
   const blocker = useBlocker({
-    shouldBlockFn: shouldBlockFor(options, shareSettlement),
+    shouldBlockFn: shouldBlockFor({ isDirtyNow, options, shareSettlement }),
     enableBeforeUnload: () => isDirty || isDirtyNow(),
     disabled: guard === "silent-reload" || (!isDirty && !reportsLate),
     withResolver: guard === "confirm-navigation",

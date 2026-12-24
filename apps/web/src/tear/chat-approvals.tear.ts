@@ -13,12 +13,17 @@ import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
 } from "@stll/api-contract/chat-command";
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import {
+  CHAT_RESPONSE_HEADER,
+  formatCommittedInterruptsHeader,
+} from "@stll/api-contract/chat-response-headers";
 
 // The reply loads this on its first use, outside the model's schedule.
 import "@stll/chat/html-to-markdown";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { createChatCommandClient } from "@/features/chat/chat-fetch";
+import type { ChatCommandClient } from "@/features/chat/chat-fetch";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
   createChatRuntime,
@@ -60,9 +65,16 @@ const REPLIES = {
   lost: "lost",
   /** The request never reaches the server. */
   dropped: "dropped",
-  /** The server refuses what it has not accepted before, and the page hears
-   *  it. */
+  /** A check of the server refuses it, which then looks for the command's
+   *  receipt, and the page hears it. */
   refused: "refused",
+  /** Something ahead of the server's receipts refuses it (a sign-in check, a
+   *  rate limit, a proxy), whatever became of earlier attempts. */
+  turnedAway: "turnedAway",
+  /** The server stores it in a turn that then fails before its stream. */
+  failed: "failed",
+  /** The same, and the turn asks for its approvals again. */
+  givenBack: "givenBack",
 } as const;
 type Reply = keyof typeof REPLIES;
 
@@ -108,6 +120,7 @@ type Snap = {
 
 const requestSchema = v.object({
   runId: v.string(),
+  resume: v.optional(v.array(v.object({ interruptId: v.string() }))),
   forwardedProps: v.object({
     message: v.object({
       role: v.picklist(["user", "assistant"]),
@@ -222,6 +235,27 @@ const ASKED: PersistedChatMessage = {
   role: "user",
 };
 
+/** The refusal of a turn `accepted` started, which keeps the answers `kept`
+ *  names. */
+const failedTurnOf = (accepted: Response, kept: readonly string[]): Response =>
+  Response.json(
+    { message: "Too many requests" },
+    {
+      headers: {
+        [CHAT_RESPONSE_HEADER.turnId]:
+          accepted.headers.get(CHAT_RESPONSE_HEADER.turnId) ??
+          panic("An accepted request names its turn"),
+        ...(kept.length === 0
+          ? {}
+          : {
+              [CHAT_RESPONSE_HEADER.interruptsCommitted]:
+                formatCommittedInterruptsHeader(kept),
+            }),
+      },
+      status: 429,
+    },
+  );
+
 /** The server: what the thread's turn asks, and what it took. */
 const createServer = () => {
   const decisions = new Map<Card, Decision>();
@@ -306,6 +340,20 @@ const createServer = () => {
         );
   };
 
+  /** The server's refusal of a command it holds no receipt of. */
+  const refusalOf = (
+    { commandId }: Post,
+    status: number,
+    body: { code?: string; message: string },
+  ): Response =>
+    Response.json(body, {
+      headers:
+        commandId === null
+          ? {}
+          : { [CHAT_RESPONSE_HEADER.commandNotAccepted]: commandId },
+      status,
+    });
+
   /** What the server makes of a request that reached it. */
   const decide = (post: Post): Response => {
     const replayed = replayOf(post);
@@ -325,25 +373,19 @@ const createServer = () => {
       return accept(NEXT_TURN_ID);
     }
     if (isSuperseded) {
-      return Response.json(
-        {
-          code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
-          message: "The turn was superseded",
-        },
-        { status: 409 },
-      );
+      return refusalOf(post, 409, {
+        code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
+        message: "The turn was superseded",
+      });
     }
     const given = CARDS.map((card) =>
       message.parts.find(({ approval }) => approval?.id === approvalIdOf(card)),
     ).map((part) => part?.approval?.approved);
     if (decisions.size > 0 || given.includes(undefined)) {
-      return Response.json(
-        {
-          code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-          message: "The continuation does not match its awaited interaction",
-        },
-        { status: 400 },
-      );
+      return refusalOf(post, 400, {
+        code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+        message: "The continuation does not match its awaited interaction",
+      });
     }
     for (const [index, card] of CARDS.entries()) {
       decisions.set(card, {
@@ -352,6 +394,31 @@ const createServer = () => {
       });
     }
     return accept(TURN_ID);
+  };
+
+  /** What the server says of a request whose turn fails once it stored it;
+   *  one it does not store is answered as any other. */
+  const failTurnOf = (post: Post, reply: "failed" | "givenBack"): Response => {
+    const decided = decisions.size;
+    const response = decide(post);
+    const isAnswer = decisions.size > decided;
+    if (!response.ok) {
+      return response;
+    }
+    // The page hears which answers are kept by the interrupts it resumed. A
+    // thread loaded without its run resumes none, and reads the thread again.
+    const isGivenBack =
+      isAnswer &&
+      reply === "givenBack" &&
+      post.request.resume !== undefined &&
+      post.request.resume.length > 0;
+    if (isGivenBack) {
+      decisions.clear();
+    }
+    return failedTurnOf(
+      response,
+      isAnswer && !isGivenBack ? CARDS.map(approvalIdOf) : [],
+    );
   };
 
   return {
@@ -379,9 +446,17 @@ const createServer = () => {
           return undefined;
         case "refused":
           post.answer(
-            replayOf(post) ??
-              Response.json({ message: "Not allowed" }, { status: 403 }),
+            replayOf(post) ?? refusalOf(post, 403, { message: "Not allowed" }),
           );
+          return undefined;
+        case "turnedAway":
+          post.answer(
+            Response.json({ message: "Not allowed" }, { status: 403 }),
+          );
+          return undefined;
+        case "failed":
+        case "givenBack":
+          post.answer(failTurnOf(post, reply));
           return undefined;
         default:
           reply satisfies never;
@@ -394,6 +469,8 @@ const createServer = () => {
 type Server = ReturnType<typeof createServer>;
 
 type Page = {
+  /** The tab's own, over all runtimes it builds. */
+  readonly commands: ChatCommandClient;
   /** Stops viewing the thread; `null` while the member is elsewhere. */
   leave: (() => void) | null;
   reading: number;
@@ -427,11 +504,22 @@ const settle = async (activity: () => number) => {
   }
 };
 
-const createRuntime = (
-  initialMessages: PersistedChatMessage[],
-  noteActivity: () => void,
-) =>
+const openCommands = () =>
+  createChatCommandClient({
+    digest: async (content) => await Promise.resolve(content),
+  });
+
+const createRuntime = ({
+  commands,
+  initialMessages,
+  noteActivity,
+}: {
+  commands: ChatCommandClient;
+  initialMessages: PersistedChatMessage[];
+  noteActivity: () => void;
+}) =>
   createChatRuntime({
+    commands,
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
     context: undefined,
@@ -500,7 +588,12 @@ const openApp = async (): Promise<App> => {
   const subscribe: App["subscribe"] = (runtime) =>
     runtime.subscribe(noteActivity);
 
-  const streamed = createRuntime([], noteActivity);
+  const streamedCommands = openCommands();
+  const streamed = createRuntime({
+    commands: streamedCommands,
+    initialMessages: [],
+    noteActivity,
+  });
   const leaveStreamed = subscribe(streamed);
   await inTab("streamed", async () => {
     await sendThreadChatMessage(streamed, {
@@ -508,10 +601,12 @@ const openApp = async (): Promise<App> => {
       id: toSafeId<"chatMessage">(ASKED.id),
     });
   });
-  const loaded = createRuntime(
-    server.messages("without its run"),
+  const loadedCommands = openCommands();
+  const loaded = createRuntime({
+    commands: loadedCommands,
+    initialMessages: server.messages("without its run"),
     noteActivity,
-  );
+  });
   await settle(activity);
   return {
     activity,
@@ -522,8 +617,18 @@ const openApp = async (): Promise<App> => {
       globalThis.fetch = previousFetch;
     },
     pages: {
-      streamed: { leave: leaveStreamed, reading: 0, runtime: streamed },
-      loaded: { leave: subscribe(loaded), reading: 0, runtime: loaded },
+      streamed: {
+        commands: streamedCommands,
+        leave: leaveStreamed,
+        reading: 0,
+        runtime: streamed,
+      },
+      loaded: {
+        commands: loadedCommands,
+        leave: subscribe(loaded),
+        reading: 0,
+        runtime: loaded,
+      },
     },
     server,
     subscribe,
@@ -604,10 +709,11 @@ const chat = host<App, Act, Act["op"], Snap>({
       }
       case "read": {
         const page = app.pages[action.tab];
-        const runtime = createRuntime(
-          app.server.messages("resumable"),
-          () => undefined,
-        );
+        const runtime = createRuntime({
+          commands: page.commands,
+          initialMessages: app.server.messages("resumable"),
+          noteActivity: () => undefined,
+        });
         // The new runtime is in view before the old one's view goes.
         const leave = page.leave === null ? null : app.subscribe(runtime);
         page.leave?.();
@@ -690,6 +796,9 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
         choice<Act>({ op: "reply", reply: REPLIES.lost }, 2),
         choice<Act>({ op: "reply", reply: REPLIES.dropped }, 2),
         choice<Act>({ op: "reply", reply: REPLIES.refused }, 2),
+        choice<Act>({ op: "reply", reply: REPLIES.turnedAway }, 2),
+        choice<Act>({ op: "reply", reply: REPLIES.failed }, 2),
+        choice<Act>({ op: "reply", reply: REPLIES.givenBack }, 2),
       );
     }
     return out;
@@ -709,12 +818,14 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
         "sent-only-when-the-server-took-it",
         `${said}, and the server has ${JSON.stringify(decided ?? null)}`,
       );
-      // An answer may follow one that arrived without the page hearing so.
+      // A page that read the thread anew may answer again what arrived from
+      // the one before it, without having heard so.
       const isRepeated = answers
         .slice(0, index)
         .some(
           (earlier) =>
             earlier.tab === tab &&
+            earlier.reading !== reading &&
             earlier.card === card &&
             earlier.approved === approved &&
             (earlier.delivery === "sent" || earlier.delivery === "unknown"),

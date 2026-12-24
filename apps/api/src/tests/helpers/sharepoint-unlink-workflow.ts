@@ -6,7 +6,7 @@ import {
   SHAREPOINT_SYNC_CONFLICT_REASON,
   SHAREPOINT_WRITE_REFUSAL,
 } from "@stll/api-contract/sharepoint";
-import { createTestState } from "@stll/test-state";
+import { withTestConfig } from "@stll/test-state";
 
 import {
   auditLogs,
@@ -26,9 +26,6 @@ import {
   withEntityWorkflow,
 } from "@/api/tests/helpers/entity-workflow";
 
-// This fixture registers hooks for the unlink workflow only.
-const testState = createTestState({ file: import.meta.path, config: env });
-
 const seedUnlink = async ({
   workspaceId,
   organizationId,
@@ -40,7 +37,6 @@ const seedUnlink = async ({
   before,
   read,
 }: EntityWorkflow) => {
-  testState.setConfig("FEATURE_SHAREPOINT", true);
   const scope = { organizationId, workspaceId };
   // The rejected local edit is newer than the imported version.
   const imported =
@@ -242,7 +238,10 @@ export const withSharepointUnlinkWorkflow = async (
   databaseUrl: string,
   run: (fixture: Awaited<ReturnType<typeof seedUnlink>>) => Promise<void>,
 ) =>
-  await withEntityWorkflow(
-    databaseUrl,
-    async (fixture) => await run(await seedUnlink(fixture)),
-  );
+  await withTestConfig(env, async ({ setConfig }) => {
+    setConfig("FEATURE_SHAREPOINT", true);
+    await withEntityWorkflow(
+      databaseUrl,
+      async (fixture) => await run(await seedUnlink(fixture)),
+    );
+  });

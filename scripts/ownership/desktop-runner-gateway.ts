@@ -57,6 +57,11 @@ export default {
           "Starts an AI action's completion on the acting member's computer through the control and waits for its answer on the run bell.",
       },
       {
+        path: "apps/api/src/lib/ai-execution/action-place-deps.ts",
+        reason:
+          "Reads the member's computers and their open completions to decide where an AI action can run.",
+      },
+      {
         path: "apps/api/src/handlers/chat/multi-model-consult-local.ts",
         reason:
           "Starts local multi-model consult completions on the acting member's computer through the control and waits for their answers on the run bell.",

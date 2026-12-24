@@ -2,8 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import type {
-  LibraryCitationStatus,
-  LibraryParseStatus,
+  LibraryEditionReading,
   LibraryWorkKind,
 } from "@stll/api-contract/library";
 import type { LibraryContributor } from "@stll/api-contract/library-contributors";
@@ -57,11 +56,7 @@ export type LibraryInspectorWork = {
     editorialCutoffDate?: string | null;
     sourceFilename: string;
     activeRevisionId: string | null;
-    latestRevision: {
-      id: string;
-      parseStatus: LibraryParseStatus;
-      citationStatus: LibraryCitationStatus;
-    } | null;
+    reading: LibraryEditionReading;
   }[];
 };
 
@@ -227,12 +222,7 @@ export const LibraryWorkInspector = ({
             ) : (
               <ul className="divide-y">
                 {work.editions.map((edition) => {
-                  const status = edition.latestRevision
-                    ? presentLibraryEditionStatus({
-                        activeRevisionId: edition.activeRevisionId,
-                        latestRevision: edition.latestRevision,
-                      })
-                    : null;
+                  const status = presentLibraryEditionStatus(edition);
                   return (
                     <li
                       key={edition.id}
@@ -254,7 +244,7 @@ export const LibraryWorkInspector = ({
                               t("internalLibrary.editionNotStated")}
                           </span>
                         )}
-                        {status?.label ? (
+                        {status.label ? (
                           <span className="text-muted-foreground text-2xs flex items-center gap-1">
                             <StatusMark status={status.markStatus} />
                             {t(status.label)}

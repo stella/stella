@@ -7,6 +7,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ApiRequestError } from "./api-request";
 import {
   admitPickedFiles,
+  answeredRefusal,
   asWrittenGetsPast,
   attachmentParts,
   attachmentsSendable,
@@ -220,7 +221,10 @@ describe("sending files", () => {
 
   test("tells a refused file from a failed send", () => {
     const answered = (status?: number) =>
-      new ApiRequestError({ message: "refused", status });
+      ({
+        error: new ApiRequestError({ message: "refused", status }),
+        undelivered: "not_sent",
+      }) as const;
     expect(sendRefusal(answered(422), true)).toBe("file-not-anonymizable");
     expect(sendRefusal(answered(400), true)).toBe("file-refused");
     expect(sendRefusal(answered(413), true)).toBe("file-refused");
@@ -230,12 +234,34 @@ describe("sending files", () => {
     expect(sendRefusal(answered(422), false)).toBe("failed");
   });
 
+  test.each([400, 413, 422, 409, 503, undefined])(
+    "never calls a message that may have arrived refused (%p)",
+    (status) => {
+      const error = new ApiRequestError({ message: "refused", status });
+      for (const withFiles of [false, true]) {
+        for (const undelivered of ["unknown", null] as const) {
+          const refusal = sendRefusal({ error, undelivered }, withFiles);
+          expect(refusal).toMatchObject({ type: "unconfirmed" });
+          // What was answered is what it would have been refused with.
+          expect(answeredRefusal(refusal)).toBe(
+            answeredRefusal(
+              sendRefusal({ error, undelivered: "not_sent" }, withFiles),
+            ),
+          );
+        }
+      }
+    },
+  );
+
   test("says an anonymized message to the agent on the computer was refused for that", () => {
-    const refused = new ApiRequestError({
-      message: "refused",
-      status: 422,
-      code: CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
-    });
+    const refused = {
+      error: new ApiRequestError({
+        message: "refused",
+        status: 422,
+        code: CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
+      }),
+      undelivered: "not_sent",
+    } as const;
     for (const withFiles of [false, true]) {
       expect(sendRefusal(refused, withFiles)).toBe(
         "local-run-not-anonymizable",
@@ -262,6 +288,12 @@ describe("sending a refused draft as written", () => {
       key in refusals;
     for (const refusal of Object.keys(refusals).filter(isRefusal)) {
       expect(asWrittenGetsPast(refusal)).toBe(refusals[refusal]);
+    }
+    // The way on is the same where an earlier attempt may have arrived.
+    for (const refusal of ["failed", "local-run-not-anonymizable"] as const) {
+      expect(asWrittenGetsPast({ type: "unconfirmed", refusal })).toBe(
+        refusals[refusal],
+      );
     }
     expect(asWrittenGetsPast(undefined)).toBe(false);
     // A shared chat's refusal is not the computer's: sending as written does not help.
