@@ -1,10 +1,10 @@
 import { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 
+import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { searchProjectionRepairQueue } from "@/api/db/schema";
 import type { chatThreads } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -16,7 +16,7 @@ import {
   createSelectQueryMock,
 } from "@/api/tests/scoped-db-mock";
 
-import { adoptEmptyThread, loadThread } from "./send-message-thread";
+import { loadThread } from "./send-message-thread";
 
 const organizationId = toSafeId<"organization">(
   "00000000-0000-0000-0000-000000000001",
@@ -272,6 +272,69 @@ const expectCreatedThreadDataScope = async (
   expect(recordAuditEvent).toHaveBeenCalledTimes(1);
 };
 
+test("a co-worker's send into the owner's empty thread decides none of its fields", async () => {
+  const { safeDb } = createScopedDbMock({
+    query: {
+      chatThreadCompactions: {
+        findFirst: async () => await Promise.resolve(null),
+      },
+      chatThreads: {
+        findFirst: async () =>
+          await Promise.resolve({
+            activeSkill: null,
+            chatCloudApprovals: null,
+            chatLocalRunTarget: null,
+            contextMatterIds: [],
+            coworkShared: true,
+            dataWorkspaceIds: [otherWorkspaceId],
+            id: threadId,
+            rollbackToken: null,
+            shared: true,
+            sharedRole: CHAT_THREAD_PARTICIPANT_ROLE.cowork,
+            subjectDecisionId: null,
+            title: CHAT_THREAD_PLACEHOLDER_TITLE,
+            userId: toSafeId<"user">("00000000-0000-0000-0000-000000000007"),
+            webSearchEnabled: false,
+            workspaceId: null,
+          }),
+      },
+    },
+    select: () => createSelectQueryMock([]),
+  });
+
+  const result = await loadThread({
+    initialActiveSkill: { skillName: "review" },
+    initialContextMatterIds: [workspaceId],
+    initialDataWorkspaceIds: [workspaceId],
+    organizationId,
+    recordAuditEvent: async () => undefined,
+    safeDb,
+    subjectDecisionId: toSafeId<"caseLawDecision">(
+      "00000000-0000-0000-0000-000000000006",
+    ),
+    threadId,
+    title: "Incoming title",
+    userId,
+    workspaceId: null,
+  });
+
+  expect(result.unwrap()).toMatchObject({
+    adoption: null,
+    data: {
+      firstSend: false,
+      sendFields: {
+        activeSkill: null,
+        contextMatterIds: [],
+        dataWorkspaceIds: [otherWorkspaceId],
+        subjectDecisionId: null,
+      },
+      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+      writeAccess: { writer: { type: "coworker" } },
+    },
+    type: "existing",
+  });
+});
+
 describe("the decision a thread is about", () => {
   const decisionId = toSafeId<"caseLawDecision">(
     "00000000-0000-0000-0000-000000000006",
@@ -307,7 +370,7 @@ describe("the decision a thread is about", () => {
     ]);
   });
 
-  test("the first send into a row a setting stored records its decision", async () => {
+  test("the first send into a row a setting stored plans its decision and writes nothing", async () => {
     // What a composer setting chosen before the first message stores.
     const existingThread = {
       id: threadId,
@@ -375,39 +438,29 @@ describe("the decision a thread is about", () => {
     }
     expect(result.value).toMatchObject({
       type: "existing",
-      data: { firstSend: true },
+      adoption: {
+        request: {
+          activeSkill: { skillName: "review" },
+          subjectDecisionId: decisionId,
+        },
+        title: "Incoming title",
+      },
+      data: {
+        firstSend: true,
+        sendFields: {
+          activeSkill: { skillName: "review" },
+          subjectDecisionId: decisionId,
+        },
+        title: "Incoming title",
+      },
     });
-    // Loading the thread plans the adoption and writes nothing: the send
-    // stores it only once it knows its client is still connected.
+    // Accepting the send stores what loading its thread planned.
     expect(existingThread).toMatchObject({
       activeSkill: null,
       subjectDecisionId: null,
       title: CHAT_THREAD_PLACEHOLDER_TITLE,
     });
     expect(audits).toEqual([]);
-
-    const adopted = await adoptEmptyThread({
-      organizationId,
-      recordAuditEvent,
-      safeDb,
-      thread: result.value,
-      userId,
-      workspaceId: null,
-    });
-
-    expect(Result.isOk(adopted)).toBe(true);
-    expect(existingThread).toMatchObject({
-      activeSkill: { skillName: "review" },
-      chatModel: "openai::gpt-5.4",
-      subjectDecisionId: decisionId,
-      title: "Incoming title",
-    });
-    expect(audits).toEqual([
-      expect.objectContaining({
-        changes: { titleChanged: { old: false, new: true } },
-      }),
-    ]);
-    // No second thread: the only new row is the mark for the new title.
-    expect(insert.mock.calls).toEqual([[searchProjectionRepairQueue]]);
+    expect(insert).not.toHaveBeenCalled();
   });
 });
