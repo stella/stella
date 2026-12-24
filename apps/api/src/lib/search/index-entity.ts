@@ -76,6 +76,8 @@ type BuiltSearchDocument = Omit<
   extractedContentSource: ExtractedContentSource | null;
   searchableText: string;
   citationText: string;
+  /** The countries whose law the document's organization practises. */
+  jurisdictions: readonly string[];
   paged: boolean;
   semanticUpdatedAtToken: TimestampCasToken;
   versionSetToken: string;
@@ -344,6 +346,14 @@ const buildSearchDocument = async (
     throw error;
   }
 
+  const settings =
+    citationText === ""
+      ? undefined
+      : await database.query.organizationSettings.findFirst({
+          where: { organizationId: { eq: workspace.organizationId } },
+          columns: { practiceJurisdictions: true },
+        });
+
   return {
     entityId: entity.id,
     extractedContentSource: extractedContentRow
@@ -361,6 +371,9 @@ const buildSearchDocument = async (
     title,
     searchableText: fieldTexts.join(" "),
     citationText,
+    jurisdictions: arrayOrEmpty(settings?.practiceJurisdictions).map(
+      ({ countryCode }) => countryCode,
+    ),
     // Recognised text always separates its pages. Text read from a file does
     // so only for some files, and none did before pages were kept, so there
     // the separators themselves are the evidence, never the file type.
@@ -409,20 +422,11 @@ const defaultNotifyEntityIndexed = (
 };
 
 const prepareCitationsSafely = async ({
-  database,
   doc,
   extractedAtToken,
   prepareCitations,
 }: {
-  database: Pick<typeof rootDb, "query">;
-  doc: {
-    entityId: SafeId<"entity">;
-    organizationId: SafeId<"organization">;
-    workspaceId: SafeId<"workspace">;
-    sourceVersionId: SafeId<"entityVersion">;
-    citationText: string;
-    paged: boolean;
-  };
+  doc: BuiltSearchDocument;
   extractedAtToken: TimestampCasToken;
   prepareCitations: typeof prepareDocumentCitations;
 }): Promise<{
@@ -432,19 +436,10 @@ const prepareCitationsSafely = async ({
   if (!doc.citationText) {
     return { rows: [], citationsState: "none_found" };
   }
-  const prepared = await Result.tryPromise(async () => {
-    const settings = await database.query.organizationSettings.findFirst({
-      where: { organizationId: { eq: doc.organizationId } },
-      columns: { practiceJurisdictions: true },
-    });
-    return await prepareCitations(
-      arrayOrEmpty(settings?.practiceJurisdictions).map(
-        ({ countryCode }) => countryCode,
-      ),
-      doc,
-      extractedAtToken,
-    );
-  });
+  const prepared = await Result.tryPromise(
+    async () =>
+      await prepareCitations(doc.jurisdictions, doc, extractedAtToken),
+  );
   if (prepared.isOk()) {
     return {
       rows: prepared.value.rows,
@@ -496,7 +491,6 @@ export const upsertSearchDocument = async (
   const preparedCitations =
     doc.kind === "document" && observedSource?.extractedAtToken
       ? await prepareCitationsSafely({
-          database,
           doc,
           extractedAtToken: observedSource.extractedAtToken,
           prepareCitations,
