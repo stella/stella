@@ -702,7 +702,6 @@
     "allBooks": "Wszystkie książki",
     "allJurisdictions": "Wszystkie jurysdykcje",
     "annotationsEmpty": "Zaznacz dowolny tekst w tej sekcji, aby go wyróżnić lub dodać notatkę.",
-    "askAiAction": "Zapytaj AI",
     "backlinkMatchCommentary": "Komentarz",
     "bibliographicMetadata": "Dane bibliograficzne",
     "bookDetails": "Szczegóły książki",
@@ -1685,6 +1684,7 @@
       "deleteFailed": "Komentarz lub wyróżnienie nie zostało usunięte i wróciło na swoje miejsce. Spróbuj ponownie.",
       "editComment": "Edytuj komentarz",
       "editedAt": "Edytowano {time}",
+      "explainPassagePrompt": "Wyjaśnij ten fragment {citation}:\n\n„{quote}”",
       "guestAuthor": "Ty",
       "guestLimitReached": "Ta karta może pomieścić do {count, plural, one {# wyróżnienia lub notatki} few {# wyróżnień i notatek} many {# wyróżnień i notatek} other {# wyróżnienia i notatki}}. Utwórz konto, aby zapisać więcej.",
       "guestMigrationComplete": "Wyróżnienia i notatki zapisane.",
@@ -1880,7 +1880,6 @@
   "readerAnswers": {
     "answerIn": "Odpowiadaj w języku",
     "answerInLanguage": "Język odpowiedzi: {language}",
-    "answerLanguage": "Język odpowiedzi",
     "budgetError": "Budżet na odpowiedzi został wyczerpany.",
     "delete": "Usuń odpowiedź",
     "deleteConsequence": "Usunięte zostaną też ewentualne pytania uzupełniające i odpowiedzi na nie. Tej operacji nie można cofnąć.",

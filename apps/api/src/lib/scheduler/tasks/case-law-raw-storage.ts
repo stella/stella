@@ -5,6 +5,10 @@ import { Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
 
 import { schedulerJobs } from "@/api/db/schema";
+import {
+  dropOutlivedSavedStates,
+  removeErasedCaseLawCopies,
+} from "@/api/handlers/case-law/erased-copies";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
 import {
   censusCaseLawRawObjectsPage,
@@ -21,6 +25,7 @@ import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,
 } from "@/api/lib/safe-id-boundaries";
+import { runIndependentSteps } from "@/api/lib/scheduler/independent-steps";
 import type { SchedulerJob, SchedulerTask } from "@/api/lib/scheduler/types";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
@@ -53,7 +58,10 @@ const leaseFence = (job: SchedulerJob) =>
     ),
   );
 
-/** Delete the raw prefixes owed a sweep: erased decisions, lost writes. */
+/**
+ * Delete the raw prefixes owed a sweep (erased decisions, lost writes) and
+ * the former copies erased decisions left at addresses of their own.
+ */
 export const reconcileCaseLawRawSweepsTask: SchedulerTask = async ({
   db,
   logger,
@@ -61,30 +69,75 @@ export const reconcileCaseLawRawSweepsTask: SchedulerTask = async ({
   signal,
 }) => {
   const scopedDb = getCaseLawIngestionDb();
-  const result = await reconcileCaseLawRawSweeps({
-    scopedDb,
-    limit: SWEEP_LIMIT,
+  await runIndependentSteps({
+    logger,
     signal,
-  });
-  await recordSystemAudit(db, "system:case-law-raw-storage", {
-    subject: runId,
-    counts: {
-      sweptPrefixes: result.swept,
-      failedSweeps: result.failed,
-      migratedRows: 0,
-      queuedSweeps: 0,
-    },
-  });
-  logger.info("scheduler.case_law_raw_sweeps_reconciled", {
-    "caseLawRawSweeps.claimed": result.claimed,
-    "caseLawRawSweeps.swept": result.swept,
-    "caseLawRawSweeps.failed": result.failed,
-    "caseLawRawSweeps.legacyPending": result.legacyPending,
-  });
-  const attachments = await sweepIsirAttachmentRaw({ scopedDb, signal });
-  logger.info("scheduler.case_law_isir_attachment_raw_reconciled", {
-    claimed: attachments.claimed,
-    swept: attachments.swept,
+    steps: [
+      {
+        name: "remove-erased-copies",
+        run: async () => {
+          const copies = await removeErasedCaseLawCopies({ scopedDb, signal });
+          logger.info("scheduler.case_law_erased_copies_removed", {
+            "caseLawErasedCopies.removed": copies.removed,
+            "caseLawErasedCopies.unsettled": copies.unsettled,
+            "caseLawErasedCopies.failed": copies.failed,
+            "caseLawErasedCopies.overdue": copies.overdue,
+          });
+          if (copies.overdue > 0) {
+            logger.error("case_law.erased_copies_overdue", {
+              "caseLawErasedCopies.overdue": copies.overdue,
+            });
+          }
+        },
+      },
+      {
+        name: "drop-outlived-saved-states",
+        run: async () => {
+          const dropped = await dropOutlivedSavedStates(scopedDb);
+          logger.info("scheduler.case_law_saved_states_dropped", {
+            "caseLawSavedStates.dropped": dropped,
+          });
+        },
+      },
+      {
+        name: "sweep-raw-prefixes",
+        run: async () => {
+          const result = await reconcileCaseLawRawSweeps({
+            scopedDb,
+            limit: SWEEP_LIMIT,
+            signal,
+          });
+          await recordSystemAudit(db, "system:case-law-raw-storage", {
+            subject: runId,
+            counts: {
+              sweptPrefixes: result.swept,
+              failedSweeps: result.failed,
+              migratedRows: 0,
+              queuedSweeps: 0,
+            },
+          });
+          logger.info("scheduler.case_law_raw_sweeps_reconciled", {
+            "caseLawRawSweeps.claimed": result.claimed,
+            "caseLawRawSweeps.swept": result.swept,
+            "caseLawRawSweeps.failed": result.failed,
+            "caseLawRawSweeps.legacyPending": result.legacyPending,
+          });
+        },
+      },
+      {
+        name: "sweep-isir-attachments",
+        run: async () => {
+          const attachments = await sweepIsirAttachmentRaw({
+            scopedDb,
+            signal,
+          });
+          logger.info("scheduler.case_law_isir_attachment_raw_reconciled", {
+            claimed: attachments.claimed,
+            swept: attachments.swept,
+          });
+        },
+      },
+    ],
   });
 };
 

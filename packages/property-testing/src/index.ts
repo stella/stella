@@ -302,6 +302,41 @@ const isSyncProperty = <Ts>(
   property: fc.IRawProperty<Ts>,
 ): property is fc.IProperty<Ts> => !property.isAsync();
 
+/**
+ * fast-check follows a shrunk path (`3:0:1`) to its value and then runs every
+ * remaining shrink beside it, without a limit. This ends the replay after
+ * `limit` tested values, the count a seed alone gets; the recorded value comes
+ * first. A value its precondition skips (`fc.pre`) is not tested, and a
+ * failure lifts the limit so that shrinking runs what it needs.
+ */
+const endReplayAfter =
+  <Ts>(limit: number): fc.Plugin<Ts> =>
+  () => {
+    let tested = 0;
+    let failed = false;
+    const count = <Outcome extends object | null>(outcome: Outcome) => {
+      if (!fc.PreconditionFailure.isFailure(outcome)) {
+        tested += 1;
+        failed ||= outcome !== null;
+      }
+      return outcome;
+    };
+    return {
+      // Synchronous for a synchronous property, so not an async function.
+      decorateRun:
+        (run) =>
+        (value): ReturnType<typeof run> => {
+          if (!failed && tested >= limit) {
+            return new fc.PreconditionFailure(true);
+          }
+          const outcome = run(value);
+          return outcome instanceof Promise
+            ? outcome.then(count)
+            : count(outcome);
+        },
+    };
+  };
+
 type PropertyRunOptions<Ts> = {
   file: string;
   id: string;
@@ -388,12 +423,13 @@ export function runProperty<Ts>({
   const reportPlugin: fc.Plugin<Ts> = () => ({ onAllRunsComplete: report });
   const plugins = [...(params.plugins ?? []), reportPlugin];
   const generated = propertyConfig({ ...params, plugins });
+  const replayRuns = generated.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS;
   // Pinned runs preserve their recorded path and cannot be truncated by a nightly time box.
   const replays = pinned.map(({ seed, path: replayPath }) => {
     const { path: _path, plugins: _plugins, ...base } = generated;
     return {
       ...base,
-      plugins,
+      plugins: [endReplayAfter<Ts>(replayRuns), ...plugins],
       seed,
       ...(replayPath === undefined ? {} : { path: replayPath }),
       examples: [],

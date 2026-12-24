@@ -702,7 +702,6 @@
     "allBooks": "Todos os livros",
     "allJurisdictions": "Todas as jurisdições",
     "annotationsEmpty": "Selecione qualquer texto nesta seção para destacar ou adicionar uma nota.",
-    "askAiAction": "Perguntar à IA",
     "backlinkMatchCommentary": "Comentário",
     "bibliographicMetadata": "Dados bibliográficos",
     "bookDetails": "Detalhes do livro",
@@ -1685,6 +1684,7 @@
       "deleteFailed": "O comentário ou destaque não foi excluído e voltou ao lugar. Tente novamente.",
       "editComment": "Editar comentário",
       "editedAt": "Editado {time}",
+      "explainPassagePrompt": "Explique esta passagem de {citation}:\n\n“{quote}”",
       "guestAuthor": "Você",
       "guestLimitReached": "Esta aba pode conter até {count, plural, one {# destaque ou nota} many {# destaques e notas} other {# destaques e notas}}. Crie uma conta para salvar mais.",
       "guestMigrationComplete": "Destaques e notas salvos.",
@@ -1880,7 +1880,6 @@
   "readerAnswers": {
     "answerIn": "Responder em",
     "answerInLanguage": "Idioma da resposta: {language}",
-    "answerLanguage": "Idioma da resposta",
     "budgetError": "O orçamento para respostas foi esgotado.",
     "delete": "Excluir resposta",
     "deleteConsequence": "As perguntas de acompanhamento e suas respostas também serão excluídas. Esta ação não pode ser desfeita.",

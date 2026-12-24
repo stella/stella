@@ -10,7 +10,11 @@ import * as v from "valibot";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import * as schema from "@/api/db/schema";
-import { caseLawCorpusUploadIntents, caseLawDecisions } from "@/api/db/schema";
+import {
+  caseLawCorpusUploadIntents,
+  caseLawDecisions,
+  caseLawSavedStates,
+} from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 
@@ -23,8 +27,13 @@ const UNCONSTRAINED_REFERENCE = "decision_id";
 const decisionReferences = (): DecisionReference[] => {
   const references = new Map<string, DecisionReference>();
   for (const table of Object.values(schema)) {
-    // A reservation belongs to the upload under way, not to its decision.
-    if (!is(table, PgTable) || table === caseLawCorpusUploadIntents) {
+    // A reservation and a save belong to one start of a load, not to the
+    // decision: a load cut off and started again has made another save.
+    if (
+      !is(table, PgTable) ||
+      table === caseLawCorpusUploadIntents ||
+      table === caseLawSavedStates
+    ) {
       continue;
     }
     const { columns, foreignKeys } = getTableConfig(table);

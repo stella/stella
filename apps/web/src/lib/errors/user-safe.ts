@@ -7,7 +7,9 @@ import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
 import {
   APIError,
+  isCancellation,
   isDisplayableAPIError,
+  isUnconfirmedWriteError,
   toAPIError,
   type ToAPIErrorProps,
 } from "@/lib/errors/api";
@@ -61,17 +63,26 @@ export const userErrorMessage = (
 
 /**
  * `Result.tryPromise` wraps whatever a call threw, so the typed error the
- * message depends on sits one level down. A transport failure stays wrapped:
- * it says nothing about the operation, so the caller's own wording stands.
+ * message depends on sits one level down. A lost connection or a timeout reads
+ * the same whether or not a caller wrapped it. The other transport failures
+ * have no message for a person, so the caller's own wording stands.
  */
 const unwrapThrown = (error: unknown): unknown => {
   if (!UnhandledException.is(error)) {
     return error;
   }
   const { cause } = error;
-  return APIError.is(cause) && cause.transportKind !== undefined
+  return APIError.is(cause) &&
+    cause.transportKind !== undefined &&
+    !isUnconfirmedWriteError(cause)
     ? error
     : cause;
+};
+
+/** The sentence for a lost connection or a timeout; null for other failures. */
+export const connectionFailureMessage = (thrown: unknown): string | null => {
+  const error = unwrapThrown(thrown);
+  return isUnconfirmedWriteError(error) ? error.message : null;
 };
 
 export const userErrorFromThrown = (
@@ -89,7 +100,8 @@ export const userErrorFromThrown = (
   }
   if (APIError.is(error)) {
     if (error.transportKind !== undefined) {
-      return error.message;
+      // The message of a request that was called off is not for a person.
+      return isCancellation(error) ? fallback : error.message;
     }
     return displayedMessage(error, fallback);
   }
