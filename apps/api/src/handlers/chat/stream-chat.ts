@@ -4668,6 +4668,16 @@ export const processServerChatStream = async function* ({
   // Source deltas or new content in an explicit UI snapshot establish an
   // answer. Continuation history alone cannot make an empty run successful.
   let producedAnswer = releasedAnswerShown(answerSoFar, initialResponseMessage);
+  if (producedAnswer) {
+    // This read writes the released answer on, so its message is open from
+    // the start: every ending reports it, one that added nothing included,
+    // and the next words join the ones it holds.
+    processor.processChunk({
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId: responseMessageId,
+      delta: "",
+    });
+  }
   const releasable = withoutReleaseMarker(source);
   const rawArgumentsByIncompleteToolCallId = new Map<string, string>();
   const toolCallsWithCompleteInput = approvedCallIdsOf(initialResponseMessage);
