@@ -513,6 +513,11 @@
     "title": "Assinaturas de IA",
     "useDifferentAccount": "Usar outra conta"
   },
+  "agentsEnding": {
+    "ending": "Parando os agentes neste computador…",
+    "notEndedBody": "A stella não conseguiu pará-lo e continua tentando. Para pará-lo agora, reinicie o computador.",
+    "stillWorking": "Um agente ainda está trabalhando neste computador."
+  },
   "clipboard": {
     "allClips": "Todos os recortes",
     "allResults": "Todos os resultados",

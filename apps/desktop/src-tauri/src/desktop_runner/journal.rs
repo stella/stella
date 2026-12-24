@@ -1083,6 +1083,15 @@ impl SharedJournal {
       .is_some_and(|(_, journal)| journal.records().any(RunRecord::is_running))
   }
 
+  /// Whether the API still holds a run this desktop accepted.
+  pub(crate) fn has_held_run(&self) -> bool {
+    self
+      .state()
+      .journal
+      .as_ref()
+      .is_some_and(|(_, journal)| journal.records().any(RunRecord::is_held))
+  }
+
   pub(crate) fn records(&self) -> Vec<RunRecord> {
     self
       .state()

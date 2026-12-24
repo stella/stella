@@ -513,6 +513,11 @@
     "title": "AI abonementi",
     "useDifferentAccount": "Izmantot citu kontu"
   },
+  "agentsEnding": {
+    "ending": "Šajā datorā tiek apturēti aģenti…",
+    "notEndedBody": "Lietotne stella nevarēja to apturēt un turpina mēģināt. Lai to apturētu tūlīt, restartējiet datoru.",
+    "stillWorking": "Šajā datorā joprojām strādā aģents."
+  },
   "clipboard": {
     "allClips": "Visi izgriezumi",
     "allResults": "Visi rezultāti",

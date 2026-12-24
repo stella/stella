@@ -513,6 +513,11 @@
     "title": "AI subscriptions",
     "useDifferentAccount": "Use a different account"
   },
+  "agentsEnding": {
+    "ending": "Stopping the agents on this computer…",
+    "notEndedBody": "stella could not stop it and keeps trying. To stop it now, restart the computer.",
+    "stillWorking": "An agent is still working on this computer."
+  },
   "clipboard": {
     "allClips": "All clips",
     "allResults": "All results",

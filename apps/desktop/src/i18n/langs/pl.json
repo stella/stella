@@ -513,6 +513,11 @@
     "title": "Subskrypcje AI",
     "useDifferentAccount": "Użyj innego konta"
   },
+  "agentsEnding": {
+    "ending": "Zatrzymywanie agentów na tym komputerze…",
+    "notEndedBody": "Aplikacja stella nie mogła go zatrzymać i próbuje dalej. Aby zatrzymać go teraz, uruchom komputer ponownie.",
+    "stillWorking": "Na tym komputerze nadal pracuje agent."
+  },
   "clipboard": {
     "allClips": "Wszystkie wycinki",
     "allResults": "Wszystkie wyniki",

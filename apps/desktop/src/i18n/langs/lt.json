@@ -513,6 +513,11 @@
     "title": "DI prenumeratos",
     "useDifferentAccount": "Naudoti kitą paskyrą"
   },
+  "agentsEnding": {
+    "ending": "Šiame kompiuteryje stabdomi agentai…",
+    "notEndedBody": "Programa „stella“ negalėjo jo sustabdyti ir bando toliau. Jei norite sustabdyti jį dabar, paleiskite kompiuterį iš naujo.",
+    "stillWorking": "Šiame kompiuteryje vis dar dirba agentas."
+  },
   "clipboard": {
     "allClips": "Visos iškarpos",
     "allResults": "Visi rezultatai",

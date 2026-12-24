@@ -513,6 +513,11 @@
     "title": "KI-Abonnements",
     "useDifferentAccount": "Anderes Konto verwenden"
   },
+  "agentsEnding": {
+    "ending": "Die Agenten auf diesem Computer werden beendet…",
+    "notEndedBody": "stella konnte ihn nicht beenden und versucht es weiter. Um ihn sofort zu beenden, starten Sie den Computer neu.",
+    "stillWorking": "Auf diesem Computer arbeitet noch ein Agent."
+  },
   "clipboard": {
     "allClips": "Alle Clips",
     "allResults": "Alle Ergebnisse",

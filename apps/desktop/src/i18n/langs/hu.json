@@ -513,6 +513,11 @@
     "title": "AI-előfizetések",
     "useDifferentAccount": "Másik fiók használata"
   },
+  "agentsEnding": {
+    "ending": "Az ügynökök leállítása ezen a számítógépen…",
+    "notEndedBody": "A stella nem tudta leállítani, és tovább próbálkozik. Ha most szeretné leállítani, indítsa újra a számítógépet.",
+    "stillWorking": "Egy ügynök még dolgozik ezen a számítógépen."
+  },
   "clipboard": {
     "allClips": "Összes vágólapelem",
     "allResults": "Összes találat",

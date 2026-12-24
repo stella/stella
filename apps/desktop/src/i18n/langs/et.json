@@ -513,6 +513,11 @@
     "title": "AI-tellimused",
     "useDifferentAccount": "Kasuta teist kontot"
   },
+  "agentsEnding": {
+    "ending": "Selles arvutis peatatakse agente…",
+    "notEndedBody": "Rakendus stella ei saanud seda peatada ja proovib edasi. Selle kohe peatamiseks taaskäivitage arvuti.",
+    "stillWorking": "Selles arvutis töötab endiselt agent."
+  },
   "clipboard": {
     "allClips": "Kõik lõiked",
     "allResults": "Kõik tulemused",

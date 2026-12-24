@@ -932,7 +932,7 @@ const DESKTOP_RUST_INPUTS = [
   "scripts/ci/install-signing-test-certs.ps1",
   "scripts/ci/remove-signing-test-certs.ps1",
   "scripts/ci/smoke-desktop-transport.sh",
-  "scripts/ci/test-clipboard-turns.sh",
+  "scripts/ci/test-windows-primitives.sh",
   "scripts/ci/vulkan-sdk.sh",
   "scripts/env-dependency-readers.ts",
   "scripts/retry.sh",

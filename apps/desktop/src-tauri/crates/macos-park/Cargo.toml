@@ -103,6 +103,7 @@ windows-sys = { version = "0.101", features = [
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_JobObjects",
   "Win32_System_Memory",
   "Win32_System_Pipes",
   "Win32_System_Power",

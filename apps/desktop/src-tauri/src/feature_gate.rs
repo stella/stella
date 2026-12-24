@@ -115,6 +115,21 @@ pub enum FeatureAccess {
   Off(OffReason),
 }
 
+/// Whether agents may work on this computer, read from the account decision.
+/// They are started and ended by this one value (`desktop_runner::lifecycle`),
+/// never by a notice that something changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AgentAccess {
+  /// On, for the account this namespace names.
+  On { account: String },
+  /// Off: turned off, not available to the account, signed out, needs
+  /// reconnecting, or blocked by policy.
+  Off,
+  /// Nothing was read for the account yet, or the server that would say was
+  /// not reached. Ends nothing and starts nothing new.
+  NotKnown,
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum AccountPhase {
   #[default]
@@ -175,6 +190,38 @@ impl GateState {
           FeatureAccess::Enabled
         } else {
           FeatureAccess::Off(OffReason::NotAvailable)
+        }
+      }
+    }
+  }
+
+  fn agent_access(&self, now: DateTime<Utc>) -> AgentAccess {
+    const AGENTS: DesktopFeature = DesktopFeature::LocalAgents;
+    if self.blocked.contains(&AGENTS) {
+      return AgentAccess::Off;
+    }
+    match &self.decision {
+      Decision::Undecided | Decision::Read(AccountDecision::Unconfirmed { .. }) => {
+        AgentAccess::NotKnown
+      }
+      Decision::Read(
+        AccountDecision::SignedOut | AccountDecision::ReconnectNeeded { .. },
+      ) => AgentAccess::Off,
+      Decision::Read(AccountDecision::Answered {
+        namespace,
+        expires_at,
+        enabled,
+        ..
+      }) => {
+        if !enabled.contains(&AGENTS) {
+          AgentAccess::Off
+        } else if *expires_at <= now {
+          // The credential lapsed while no server could renew or refuse it.
+          AgentAccess::NotKnown
+        } else {
+          AgentAccess::On {
+            account: namespace.clone(),
+          }
         }
       }
     }
@@ -278,6 +325,18 @@ impl FeatureGates {
   /// Off whenever the decision cannot be read or its account expired.
   pub fn is_enabled(&self, feature: DesktopFeature) -> bool {
     self.access(feature) == FeatureAccess::Enabled
+  }
+
+  pub(crate) fn agent_access(&self) -> AgentAccess {
+    self.agent_access_at(Utc::now())
+  }
+
+  fn agent_access_at(&self, now: DateTime<Utc>) -> AgentAccess {
+    // A poisoned lock says nothing about the account.
+    self
+      .0
+      .read()
+      .map_or(AgentAccess::NotKnown, |state| state.agent_access(now))
   }
 
   pub fn generation(&self) -> Option<u64> {
@@ -522,6 +581,72 @@ mod tests {
           .account_binding(DesktopFeature::ActivityTimeline)
           .is_none()
       );
+    }
+  }
+
+  #[test]
+  fn agents_are_on_or_off_by_an_answer_and_not_known_without_one() {
+    let now = Utc::now();
+    let later = now + chrono::Duration::hours(1);
+    let enabled = HashSet::from([DesktopFeature::LocalAgents]);
+    let on = AgentAccess::On {
+      account: "a".into(),
+    };
+    for (decision, access, after_expiry) in [
+      (
+        AccountDecision::SignedOut,
+        AgentAccess::Off,
+        AgentAccess::Off,
+      ),
+      (
+        AccountDecision::ReconnectNeeded { namespace: None },
+        AgentAccess::Off,
+        AgentAccess::Off,
+      ),
+      (
+        AccountDecision::Unconfirmed {
+          namespace: "a".into(),
+          expires_at: later,
+        },
+        AgentAccess::NotKnown,
+        AgentAccess::NotKnown,
+      ),
+      (
+        AccountDecision::Answered {
+          namespace: "a".into(),
+          expires_at: later,
+          enabled: HashSet::new(),
+          ai_use: AiUse::Unknown,
+        },
+        AgentAccess::Off,
+        AgentAccess::Off,
+      ),
+      (
+        AccountDecision::Answered {
+          namespace: "a".into(),
+          expires_at: later,
+          enabled: enabled.clone(),
+          ai_use: AiUse::Unknown,
+        },
+        on.clone(),
+        AgentAccess::NotKnown,
+      ),
+    ] {
+      let blocked =
+        FeatureGates::blocking(HashSet::from([DesktopFeature::LocalAgents]));
+      let gates = FeatureGates::default();
+      assert_eq!(gates.agent_access_at(now), AgentAccess::NotKnown);
+      for gates in [&gates, &blocked] {
+        gates
+          .install(gates.generation().unwrap(), decision.clone())
+          .unwrap();
+      }
+      assert_eq!(gates.agent_access_at(now), access, "{decision:?}");
+      assert_eq!(gates.agent_access_at(later), after_expiry, "{decision:?}");
+      assert_eq!(blocked.agent_access_at(now), AgentAccess::Off);
+      // An account change says nothing about the next account.
+      gates.invalidate();
+      assert_eq!(gates.agent_access_at(now), AgentAccess::NotKnown);
     }
   }
 

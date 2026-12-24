@@ -513,6 +513,11 @@
     "title": "Abonnements IA",
     "useDifferentAccount": "Utiliser un autre compte"
   },
+  "agentsEnding": {
+    "ending": "Arrêt des agents sur cet ordinateur…",
+    "notEndedBody": "stella n’a pas réussi à l’arrêter et continue d’essayer. Pour l’arrêter tout de suite, redémarrez l’ordinateur.",
+    "stillWorking": "Un agent travaille encore sur cet ordinateur."
+  },
   "clipboard": {
     "allClips": "Tous les extraits",
     "allResults": "Tous les résultats",

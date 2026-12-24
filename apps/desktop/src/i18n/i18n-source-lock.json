@@ -1656,5 +1656,8 @@
   "tray.transcriptionProgress": "Transcription in progress: {done} of {total} min",
   "tray.transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
   "tray.transcriptionReady": "Transcription ready",
-  "tray.updatesManaged": "Updates managed by your organization"
+  "tray.updatesManaged": "Updates managed by your organization",
+  "agentsEnding.ending": "Stopping the agents on this computer…",
+  "agentsEnding.stillWorking": "An agent is still working on this computer.",
+  "agentsEnding.notEndedBody": "stella could not stop it and keeps trying. To stop it now, restart the computer."
 }

@@ -513,6 +513,11 @@
     "title": "Suscripciones de IA",
     "useDifferentAccount": "Usar otra cuenta"
   },
+  "agentsEnding": {
+    "ending": "Deteniendo los agentes en este ordenador…",
+    "notEndedBody": "stella no ha podido detenerlo y sigue intentándolo. Para detenerlo ahora, reinicia el ordenador.",
+    "stillWorking": "Un agente sigue trabajando en este ordenador."
+  },
   "clipboard": {
     "allClips": "Todos los clips",
     "allResults": "Todos los resultados",

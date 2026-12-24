@@ -513,6 +513,11 @@
     "title": "Abbonamenti AI",
     "useDifferentAccount": "Usa un altro account"
   },
+  "agentsEnding": {
+    "ending": "Arresto degli agenti su questo computer…",
+    "notEndedBody": "stella non è riuscita ad arrestarlo e continua a provare. Per arrestarlo subito, riavvia il computer.",
+    "stillWorking": "Un agente sta ancora lavorando su questo computer."
+  },
   "clipboard": {
     "allClips": "Tutti gli elementi",
     "allResults": "Tutti i risultati",

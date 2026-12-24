@@ -412,10 +412,25 @@ pub fn run() {
       activity::start(handle.clone(), Arc::clone(&activity_manager), Arc::clone(&sampler_health));
       transcribe_history::start_retention_sweep(handle.clone());
       {
+        desktop_runner::follow_decisions(
+          &handle,
+          Box::new(|app, on| {
+            harness_commands::apply_feature_gate(app, on);
+            chatgpt_auth_commands::apply_feature_gate(app, on);
+            claude_code_auth_commands::apply_feature_gate(app, on);
+            if !on {
+              dictation_local_cleanup::cool(app);
+            }
+            dictation::publish(app);
+          }),
+        );
         let manager = Arc::clone(&manager);
         feature_access::start(
           handle.clone(),
-          Arc::new(activity_capture::decision_installed),
+          Arc::new(|app, gates| {
+            activity_capture::decision_installed(app, gates);
+            desktop_runner::decision_installed(app);
+          }),
           Arc::new(dictation_local_cleanup::ai_use_changed),
           Arc::new(move |app, feature, enabled| match feature {
             feature_gate::DesktopFeature::ActivityTimeline => {
@@ -442,16 +457,8 @@ pub fn run() {
             | feature_gate::DesktopFeature::DictationRetainingModels => {
               dictation::apply_cloud_gate(app);
             }
-            feature_gate::DesktopFeature::LocalAgents => {
-              harness_commands::apply_feature_gate(app, enabled);
-              chatgpt_auth_commands::apply_feature_gate(app, enabled);
-              desktop_runner::apply_feature_gate(app, enabled);
-              claude_code_auth_commands::apply_feature_gate(app, enabled);
-              if !enabled {
-                dictation_local_cleanup::cool(app);
-              }
-              dictation::publish(app);
-            }
+            // Their owner follows the decision itself (`follow_decisions`).
+            feature_gate::DesktopFeature::LocalAgents => {}
           }),
         );
       }
