@@ -23,10 +23,10 @@ import { bundledRecommendedVersion } from "../src/harness/recommended-release";
 export const REAL_CLAUDE_CODE_VERSION =
   bundledRecommendedVersion("claude-code");
 
-/** Whether CI installed agent CLIs here, which makes a missing one a failure. */
+/** Whether CI installed Claude Code here, which makes a missing one a failure. */
 export const claudeCodeRequired =
   process.platform === "linux" &&
-  (process.env["STELLA_REAL_HARNESS_CLIS"] ?? "") !== "";
+  (process.env["STELLA_REAL_HARNESS_CLIS"] ?? "").includes("claude-code@");
 
 /** Runs its arguments, keeping their stderr and the exit code they end with. */
 const RECORD_EXIT =

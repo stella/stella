@@ -68,7 +68,17 @@ folder="$1/codex-$version"
 claude_name="claude-code-$claude_version"
 download=$(mktemp -d)
 trap 'rm -rf "$download"' EXIT
-bash "$root/scripts/retry.sh" curl -fsSL --max-time 180 -o "$download/codex.zst" "$url"
+# Both at once, so that every attempt of both fits the step's 5 minutes:
+# 3 attempts of at most 60 s, 15 s and 45 s apart, take 240 s, which leaves a
+# minute for the sandbox helper and for unpacking.
+fetch() {
+  bash "$root/scripts/retry.sh" curl -fsSL --max-time 60 -o "$download/$1" "$2"
+}
+fetch codex.zst "$url" &
+codex_fetch=$!
+fetch claude-code.tgz "$claude_url"
+wait "$codex_fetch"
+
 echo "$sha256  $download/codex.zst" | sha256sum --check --quiet -
 mkdir -p "$folder"
 zstd -d -q -f "$download/codex.zst" -o "$folder/codex"
@@ -80,7 +90,6 @@ if [[ "$installed" != "codex-cli $version" ]]; then
 fi
 echo "Codex $version installed for $platform"
 
-bash "$root/scripts/retry.sh" curl -fsSL --max-time 180 -o "$download/claude-code.tgz" "$claude_url"
 echo "$claude_sha512  $download/claude-code.tgz" | sha512sum --check --quiet -
 mkdir -p "$1/$claude_name"
 tar -xzOf "$download/claude-code.tgz" package/claude > "$1/$claude_name/$claude_name"
