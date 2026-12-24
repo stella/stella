@@ -34,9 +34,10 @@ type LibraryAvailability = {
 };
 
 /**
- * Whether the prompt may name the library tools: the organization has a book
- * to read, the member may read it, and the turn's scope keeps the tools. A
- * run on the member's computer is served them under the same permission.
+ * Whether a turn on stella's models has the library tools: the organization
+ * has a book to read, the member may read it, and the turn's scope keeps the
+ * tools. A run on the member's computer has what the stella MCP server serves
+ * it (`LocalRunMcpTools`).
  */
 export const libraryToolsOffered = ({
   libraryReadable,

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, expectTypeOf, test } from "bun:test";
 
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
@@ -19,6 +20,7 @@ test.each(["eu", "us"] as const)(
     const request = await Result.tryPromise({
       try: async () =>
         await resolveChatSandboxPlan({
+          approvals: "ask",
           dataClass: "customer",
           managedAIResidency,
           userId: toSafeId<"user">("user_request_policy"),
@@ -38,3 +40,10 @@ test.each(["eu", "us"] as const)(
     }
   },
 );
+
+test("a sandbox run states its level, and none runs at Plan", () => {
+  type SandboxLevel = Parameters<typeof resolveChatSandboxPlan>[0]["approvals"];
+  expectTypeOf<
+    Exclude<DesktopRunnerApprovalMode, SandboxLevel>
+  >().toEqualTypeOf<"plan">();
+});

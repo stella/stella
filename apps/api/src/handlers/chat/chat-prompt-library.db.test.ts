@@ -29,6 +29,7 @@ import {
   executeRowsSafeDb,
   executeRowsScopedDb,
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { wholeUntrustedPrompt } from "@/api/tests/helpers/whole-prompt";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -79,12 +80,9 @@ type OpenBook = {
 
 const promptFor = async (
   activeLibraryEdition: OpenBook,
-  options: {
-    library?: boolean;
-    promptTarget?: ChatPromptTarget;
-  } = {},
-) =>
-  (
+  options: { library?: boolean; promptTarget?: ChatPromptTarget } = {},
+) => {
+  const prompt = (
     await buildChatSystemPromptParts({
       activeDecision: undefined,
       activeExternal: undefined,
@@ -98,7 +96,18 @@ const promptFor = async (
       offeredToolNamesForSkills: () => new Set(),
       organizationId: ids.orgA,
       practiceJurisdictions: [],
-      promptTarget: options.promptTarget,
+      promptTarget: options.promptTarget ?? {
+        type: "cloud",
+        tools: {
+          docxEditMode: null,
+          templateAuthoring: false,
+          documentReview: false,
+          webResearch: false,
+          folioAgentDocTools: false,
+          library: options.library ?? false,
+          subagents: false,
+        },
+      },
       refRegistry: createChatRefRegistry(),
       requestedSkillNames: new Set(),
       safeDb: executeRowsSafeDb(
@@ -106,20 +115,13 @@ const promptFor = async (
       ),
       skillBindingScope: NO_SKILL_BINDING_SCOPE,
       threadId: createSafeId<"chatThread">(),
-      toolAvailability: {
-        docxEditMode: null,
-        templateAuthoring: false,
-        documentReview: false,
-        webResearch: false,
-        folioAgentDocTools: false,
-        library: options.library ?? false,
-        subagents: false,
-      },
       userContext: undefined,
       userId: ids.userA1,
       workspaceId: null,
     })
-  ).unwrap().untrustedSuffix;
+  ).unwrap();
+  return wholeUntrustedPrompt(prompt);
+};
 
 const listedChapters = (prompt: string): string[] =>
   [...prompt.matchAll(/^- (Chapter \d+) \(\w+=/gmu)].flatMap(
@@ -196,27 +198,34 @@ describe("the open library book in the prompt", () => {
     }
   });
 
-  test("names the library tools only where the model has them", async () => {
+  test("names the library tools only where the model has both", async () => {
     const { editionId } = await seedBook(1);
-    const targets = [
-      { type: "cloud" },
-      {
-        type: "local_run",
-        skillTools: [],
-        webSearch: "off",
-        stellaWrites: "asks",
-      },
-    ] as const satisfies readonly ChatPromptTarget[];
-    for (const promptTarget of targets) {
-      const offered = await promptFor(
-        { editionId },
-        { library: true, promptTarget },
-      );
-      expect(offered).toContain(
+    const localRun = (...served: string[]) =>
+      ({
+        promptTarget: {
+          type: "local_run",
+          skillTools: [],
+          stellaTools: new Set(served),
+          webSearch: "off",
+          stellaWrites: "asks",
+        },
+      }) as const;
+    for (const options of [
+      { library: true },
+      localRun(SEARCH_LIBRARY_TOOL_NAME, READ_LIBRARY_SECTION_TOOL_NAME),
+    ]) {
+      expect(await promptFor({ editionId }, options)).toContain(
         `find them with ${SEARCH_LIBRARY_TOOL_NAME} (${SEARCH_LIBRARY_EDITION_INPUT}) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME} (${READ_LIBRARY_SECTION_INPUT}).`,
       );
+    }
 
-      const prompt = await promptFor({ editionId }, { promptTarget });
+    for (const options of [
+      { library: false },
+      localRun(),
+      localRun(SEARCH_LIBRARY_TOOL_NAME),
+      localRun(READ_LIBRARY_SECTION_TOOL_NAME),
+    ]) {
+      const prompt = await promptFor({ editionId }, options);
       expect(prompt).toContain("Example Commentary");
       expect(prompt).not.toContain(SEARCH_LIBRARY_TOOL_NAME);
       expect(prompt).not.toContain(READ_LIBRARY_SECTION_TOOL_NAME);

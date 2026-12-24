@@ -171,7 +171,6 @@ import {
 } from "@/api/handlers/chat/draft-verification-model";
 import {
   isChatTurnReleasedChunk,
-  LOCAL_RUN_OUTPUTS_INSTRUCTIONS,
   type LocalChatRun,
   reportsSessionNotResumed,
 } from "@/api/handlers/chat/local-run-chunks";
@@ -199,6 +198,10 @@ import type { ChatPassageStamper } from "@/api/handlers/chat/passage-stamper";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { GuardedProviderHistory } from "@/api/handlers/chat/provider-history";
 import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import {
+  consultSynthesisInstructions,
+  localRunInstructions,
+} from "@/api/handlers/chat/run-instructions";
 import {
   SnapshotPartReconciler,
   type SnapshotReconciliationError,
@@ -302,6 +305,7 @@ import {
   guardModelMessages,
   guardModelSystemPrompt,
   guardModelToolSchemas,
+  matterIdsWithheldFrom,
   redactModelSystemPrompt,
 } from "@/api/lib/chat/model-ingress-guard";
 import type {
@@ -333,7 +337,10 @@ import {
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
-import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
+import type {
+  LocalRunAttachment,
+  MessageFileAttachment,
+} from "@/api/lib/desktop-runner/control";
 import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
 import { streamProviderRequest } from "@/api/lib/errors/provider-request";
 import {
@@ -359,13 +366,17 @@ import {
 import type { PromptCacheMetricSurface } from "@/api/lib/observability/request-metrics";
 import { emitRequestStage } from "@/api/lib/observability/request-metrics";
 import { observeServerError } from "@/api/lib/observability/server-error-answer";
+import { quotedPromptName } from "@/api/lib/prompt-safety";
 import { providerSafeJsonSchemaOptionsForTanStackProvider } from "@/api/lib/provider-safe-json-schema";
 import {
   ActionAdmissionError,
   actionAdmissionRefusal,
 } from "@/api/lib/rate-limit/action-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  MAX_FILENAME_LENGTH,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import type { SseStreamBinding } from "@/api/lib/sse";
 import {
   providerRequestScope,
@@ -493,6 +504,11 @@ type StreamChatProps = {
    * refs may). Already loaded on every send, so membership checks are free.
    */
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
+  /**
+   * The matters the prompt is about (`ChatSystemPromptParts`), whose ids a run
+   * on the member's computer is told. A cloud turn is told none.
+   */
+  scopedMatterIds: readonly SafeId<"workspace">[];
   thirdPartyBoundary: ChatThirdPartyBoundary;
   threadId: SafeId<"chatThread">;
   /**
@@ -1017,6 +1033,7 @@ export const streamChat = async ({
   resolveAssistantValueRefs,
   run,
   safeDb,
+  scopedMatterIds,
   storedHistory,
   systemSafe,
   systemUntrusted,
@@ -1063,12 +1080,19 @@ export const streamChat = async ({
     preparedUntrusted.value.length > 0
       ? `${systemSafeText}${preparedUntrusted.value.startsWith("\n") ? "" : "\n\n"}${preparedUntrusted.value}`
       : systemSafeText;
-  // The system prompt is entirely server-built; a tenant workspace id in it
+  const withheldMatterIds = matterIdsWithheldFrom(
+    place.type === "computer"
+      ? { type: "local_run", scopedMatterIds }
+      : { type: "cloud" },
+    tenantWorkspaceIds,
+  );
+  // The system prompt is entirely server-built; a withheld matter id in it
   // is a Stella bug (matter scope, active-file, and connected-matter
-  // sections must all speak in chat refs), so this fails closed.
+  // sections speak in chat refs, or to a run on the computer in the ids of
+  // those same matters), so this fails closed.
   const guardedSystem = guardModelSystemPrompt({
     system,
-    workspaceIds: tenantWorkspaceIds,
+    workspaceIds: withheldMatterIds,
   });
 
   const rawPreparedMessages = await prepareMessagesForThirdParty({
@@ -1099,7 +1123,7 @@ export const streamChat = async ({
   // the model loses only an id it could not legitimately use.
   const preparedMessageList = guardModelMessages({
     messages: rawPreparedMessages.value,
-    workspaceIds: tenantWorkspaceIds,
+    workspaceIds: withheldMatterIds,
   });
   const browseTurn = await prepareBrowseTurn({
     boundary: thirdPartyBoundary,
@@ -1263,11 +1287,11 @@ export const streamChat = async ({
         // The provider's copy only: persistence keeps the stored parts.
         messages: guardProviderHistory({
           messages: history,
-          workspaceIds: tenantWorkspaceIds,
+          workspaceIds: withheldMatterIds,
         }),
         system: guardedSystem,
         systemLayers: systemSafe,
-        tenantWorkspaceIds,
+        tenantWorkspaceIds: withheldMatterIds,
         tools: modelTools,
       },
       thirdPartyBoundary,
@@ -2467,7 +2491,10 @@ const runConsultChatAttempt = async function* ({
       stream: streamLocalConsultSynthesis({
         deps: localDeps,
         target: consultOutcome.synthesizer.target,
-        instructions: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
+        instructions: consultSynthesisInstructions(
+          surfaces.system,
+          consultOutcome.synthesisInstructions,
+        ),
         evidence: buildConsultEvidenceSnapshot(surfaces.messages),
         runId,
         threadId,
@@ -2514,7 +2541,10 @@ const runConsultChatAttempt = async function* ({
       surfaces: {
         ...surfaces,
         system: guardModelSystemPrompt({
-          system: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
+          system: consultSynthesisInstructions(
+            surfaces.system,
+            consultOutcome.synthesisInstructions,
+          ),
           workspaceIds: surfaces.tenantWorkspaceIds,
         }),
         tools: guardModelToolSchemas({
@@ -2575,7 +2605,7 @@ const runComputerAttempt = async function* ({
     chatRunId: runId,
     chatTurnId,
     messages: convertMessagesToModelMessages([...surfaces.messages]),
-    instructions: `${surfaces.system}\n\n${LOCAL_RUN_OUTPUTS_INSTRUCTIONS}`,
+    instructions: localRunInstructions(surfaces.system),
     resume,
     // The run's own cut: a stop on any task, a lost owner or admission, a
     // failed production. A local run has no deadline (`ChatTurnRunBound`).
@@ -6724,12 +6754,17 @@ const toChatParts = (
   return budgeted.parts;
 };
 
-type HydrateMessagesProps = {
+/** Where the model that answers reads the files attached to the messages. */
+type AttachedFilesPlace =
+  | { type: "in_messages" }
   /**
-   * The turn runs on the member's computer, whose agent gets each file in its
-   * folder. Never with anonymized text, which a raw copy would defeat.
+   * In the folder of a run on the member's computer, which gets these copies.
+   * Never with anonymized text, which a raw copy would defeat.
    */
-  copiesFilesToComputer: boolean;
+  | { type: "in_run_folder"; copied: readonly LocalRunAttachment[] };
+
+type HydrateMessagesProps = {
+  filesPlace: AttachedFilesPlace;
   messages: ChatMessage[];
   safeDb: SafeDb;
   sendMode: ChatSendMode;
@@ -6746,10 +6781,7 @@ type HydrateMessagesProps = {
 const localRunFilePath = (file: Pick<StoredUserFile, "fileName" | "id">) =>
   desktopRunnerAttachmentPath(file.id, sanitizeFilename(file.fileName));
 
-/**
- * The attached files of the turn's messages, newest first. Beyond the cap,
- * older files were copied on the turn that attached them.
- */
+/** What a completion run's model takes as input beside text. */
 const COMPLETION_ATTACHMENT_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -6758,17 +6790,26 @@ const COMPLETION_ATTACHMENT_MIME_TYPES = new Set([
   "application/pdf",
 ]);
 
+/**
+ * The attached files of the turn's messages that a run takes, by message from
+ * the newest. Beyond the cap the newest files win, the last attached ones of a
+ * message among them; an older one was copied on the turn that attached it.
+ */
 export const localRunAttachmentsOf = async ({
   messages,
   safeDb,
   binaryOnly = false,
+  maxFiles = MAX_RUN_ATTACHMENTS,
 }: Pick<HydrateMessagesProps, "messages" | "safeDb"> & {
   binaryOnly?: boolean | undefined;
+  /** What the run may still take beside its other files. */
+  maxFiles?: number | undefined;
 }) =>
   await Result.gen(async function* () {
     const files = yield* Result.await(readUserFilesByIds({ messages, safeDb }));
-    const attachments = new Map<string, LocalRunAttachment>();
+    const attachments = new Map<string, MessageFileAttachment>();
     for (const message of messages.toReversed()) {
+      const attached = new Map<string, MessageFileAttachment>();
       for (const part of message.parts) {
         const fileId =
           isChatAttachmentPart(part) && !isAnswerFilePart(message.role, part)
@@ -6777,19 +6818,24 @@ export const localRunAttachmentsOf = async ({
         const file = fileId === null ? undefined : files.get(fileId);
         if (
           file !== undefined &&
+          !attachments.has(file.id) &&
           (!binaryOnly ||
-            COMPLETION_ATTACHMENT_MIME_TYPES.has(
-              file.mimeType.toLowerCase(),
-            )) &&
-          attachments.size < MAX_RUN_ATTACHMENTS
+            COMPLETION_ATTACHMENT_MIME_TYPES.has(file.mimeType.toLowerCase()))
         ) {
-          attachments.set(file.id, {
+          // Attached twice in one message, it counts where it came last.
+          attached.delete(file.id);
+          attached.set(file.id, {
             path: localRunFilePath(file),
             fileId: file.id,
             fileName: sanitizeFilename(file.fileName),
             s3Key: file.s3Key,
+            source: "message",
           });
         }
+      }
+      const over = attachments.size + attached.size - maxFiles;
+      for (const [id, attachment] of [...attached].slice(Math.max(0, over))) {
+        attachments.set(id, attachment);
       }
     }
     return Result.ok([...attachments.values()]);
@@ -6841,8 +6887,26 @@ const persistAttachmentTextCacheWrites = async ({
   });
 };
 
+/**
+ * What a run on the computer is told of an attached file, from the list of
+ * the copies it gets.
+ */
+const attachedFileLine = (
+  file: StoredUserFile,
+  copied: readonly LocalRunAttachment[],
+): string => {
+  const name = quotedPromptName({
+    maxLength: MAX_FILENAME_LENGTH,
+    text: file.fileName,
+  });
+  const copy = copied.find(({ fileId }) => fileId === file.id);
+  return copy === undefined
+    ? `Attached file ${name} was not copied for this turn, which takes only the newest files. If an earlier turn copied it, it is in your folder at ${localRunFilePath(file)}; otherwise you do not have the file itself: say so when it matters, and ask the user to attach it again.`
+    : `Attached file ${name} is in your folder at ${copy.path}.`;
+};
+
 export const hydrateMessages = async ({
-  copiesFilesToComputer,
+  filesPlace,
   messages,
   safeDb,
   sendMode,
@@ -6880,11 +6944,9 @@ export const hydrateMessages = async ({
           panic("Persisted chat file reference missing user_files row");
         }
 
-        if (copiesFilesToComputer) {
+        if (filesPlace.type === "in_run_folder") {
           parts.push(
-            createChatTextPart(
-              `Attached file "${userFile.fileName}" is in your folder at ${localRunFilePath(userFile)}.`,
-            ),
+            createChatTextPart(attachedFileLine(userFile, filesPlace.copied)),
           );
           // An image or PDF stays out of the run's stored messages: the agent
           // reads the copy. Text it could not extract without tools stays too.

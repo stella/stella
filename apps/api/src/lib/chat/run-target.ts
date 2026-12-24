@@ -12,7 +12,7 @@ import {
   type ChatLocalRunTarget,
   chatLocalRunTargetSchema,
   type ChatRunTarget,
-  consultRunTarget,
+  cloudRunTargetWithinThread,
   isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -92,12 +92,30 @@ type SendPlacement = {
 };
 
 /**
+ * Where `turnRunTarget` placed a turn. Only that rule builds one: a turn the
+ * server starts carries it, so none starts at its thread's level without the
+ * organization's ceiling.
+ */
+class TurnPlacement {
+  readonly #target: ChatRunTarget;
+
+  constructor(target: ChatRunTarget) {
+    this.#target = target;
+  }
+
+  get runTarget(): ChatRunTarget {
+    return this.#target;
+  }
+}
+export type { TurnPlacement };
+
+/**
  * Where a turn runs: the target its send names, otherwise where its thread
  * runs, so every client that leaves the target out (the phone, a queued
  * message, a script) gets the thread's computer rather than stella's models.
- * A consult names its own participants, so it runs on stella's models, never
- * above its thread's level. A send that asks for the agent sandbox has named
- * where it runs, which is never the thread's computer.
+ * A consult names its own participants and a send that asks for the agent
+ * sandbox its place, neither of which is the thread's computer: both run on
+ * stella's models, never above the thread's level.
  *
  * The thread's permission level was picked under the ceiling of its day. A
  * send that names no level cannot lower it, so the turn runs at the most the
@@ -105,30 +123,39 @@ type SendPlacement = {
  * above the ceiling is refused (`resolveChatLocalRun`).
  */
 export const turnRunTarget = async <E>({
+  serverStarted,
   readApprovalCeiling,
   send: { consult, runMode, runTarget },
   thread,
 }: {
+  /** A turn the server starts itself, placed by this rule before the send. */
+  serverStarted?: { readonly placement: TurnPlacement } | undefined;
   /** Read only for a level some organizations do not allow. */
   readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
   send: SendPlacement;
   /** The thread's stored target; cloud for a thread the send creates. */
   thread: ChatRunTarget;
-}): Promise<Result<ChatRunTarget, E>> => {
+}): Promise<Result<TurnPlacement, E>> => {
+  if (serverStarted !== undefined) {
+    return Result.ok(serverStarted.placement);
+  }
   if (runTarget !== undefined) {
-    return Result.ok(runTarget);
+    return Result.ok(new TurnPlacement(runTarget));
   }
-  if (consult === undefined && runMode === CHAT_RUN_MODE.agent) {
-    return Result.ok(CHAT_CLOUD_RUN_TARGET);
-  }
-  const runsOn = consult === undefined ? thread : consultRunTarget(thread);
+  const runsOn =
+    consult === undefined && runMode !== CHAT_RUN_MODE.agent
+      ? thread
+      : cloudRunTargetWithinThread(thread);
   if (isApprovalModeWithin(runsOn.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
-    return Result.ok(runsOn);
+    return Result.ok(new TurnPlacement(runsOn));
   }
-  return (await readApprovalCeiling()).map((ceiling) => ({
-    ...runsOn,
-    approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
-  }));
+  return (await readApprovalCeiling()).map(
+    (ceiling) =>
+      new TurnPlacement({
+        ...runsOn,
+        approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
+      }),
+  );
 };
 
 /**

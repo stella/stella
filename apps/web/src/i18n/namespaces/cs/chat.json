@@ -885,6 +885,7 @@
     "sendError": "Při odesílání zprávy došlo k problému. Pokud chyba přetrvává, kontaktujte podporu.",
     "sendErrorActiveFileNoText": "V otevřeném souboru není text, který by stella dokázala přečíst. Zavřete ho, nebo otevřete jiný soubor.",
     "sendErrorActiveFileTooLarge": "Otevřený soubor je pro chat příliš velký. Zavřete ho, nebo otevřete menší soubor.",
+    "sendErrorAgentRunAtPlan": "Běh agenta mění data a tento chat je v režimu „{planLevel}“. Zvolte „{askLevel}“ a zprávu pošlete znovu.",
     "sendErrorAgentRunsDisabled": "Běhy agenta tu nejsou k dispozici. Obraťte se na správce pracovního prostoru.",
     "sendErrorAnonymizationBlocked": "stella nedokázala anonymizovat jednu přílohu, takže se nic neodeslalo. Odeberte soubor, nebo odešlete zprávu bez anonymizace.",
     "sendErrorAnonymizationFailed": "stella nedokázala tuto zprávu anonymizovat, takže se nic neodeslalo. Zkuste to za chvíli znovu.",

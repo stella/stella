@@ -885,6 +885,7 @@
     "sendError": "Siunčiant žinutę kilo problema. Jei klaida kartojasi, susisiekite su palaikymo komanda.",
     "sendErrorActiveFileNoText": "Atidarytame faile nėra teksto, kurį stella galėtų perskaityti. Uždarykite jį arba atidarykite kitą failą.",
     "sendErrorActiveFileTooLarge": "Atidarytas failas per didelis pokalbiui. Uždarykite jį arba atidarykite mažesnį failą.",
+    "sendErrorAgentRunAtPlan": "Agento vykdymas keičia duomenis, o šis pokalbis veikia režimu „{planLevel}“. Pasirinkite „{askLevel}“ ir išsiųskite žinutę dar kartą.",
     "sendErrorAgentRunsDisabled": "Agento vykdymai čia nepasiekiami. Kreipkitės į darbo srities administratorių.",
     "sendErrorAnonymizationBlocked": "Programai stella nepavyko anonimizuoti vieno priedo, todėl niekas nebuvo išsiųsta. Pašalinkite failą arba siųskite šią žinutę be anonimizavimo.",
     "sendErrorAnonymizationFailed": "Programai stella nepavyko anonimizuoti šios žinutės, todėl niekas nebuvo išsiųsta. Po akimirkos bandykite dar kartą.",

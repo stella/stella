@@ -2298,6 +2298,7 @@
   "chat.sendError": "There was an issue sending your message. Contact support if the error persists.",
   "chat.sendErrorActiveFileNoText": "The open file has no text stella can read. Close it or open a different file.",
   "chat.sendErrorActiveFileTooLarge": "The open file is too large for chat. Close it or open a smaller file.",
+  "chat.sendErrorAgentRunAtPlan": "An agent run changes data, and this chat is at {planLevel}. Choose {askLevel} and send your message again.",
   "chat.sendErrorAgentRunsDisabled": "Agent runs are not available here. Contact your workspace admin.",
   "chat.sendErrorAnonymizationBlocked": "stella could not anonymize one attachment, so nothing was sent. Remove the file or send this message without anonymization.",
   "chat.sendErrorAnonymizationFailed": "stella could not anonymize this message, so nothing was sent. Try again in a moment.",

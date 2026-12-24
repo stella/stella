@@ -1,8 +1,9 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
@@ -18,36 +19,75 @@ import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-st
 import {
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerHarnessReport,
+  MAX_RUN_ATTACHMENTS,
 } from "@stll/api-contract/desktop-runner";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatThreads, chatTurns, featureEnrolments } from "@/api/db/schema";
+import {
+  chatMessages,
+  chatThreads,
+  chatTurns,
+  entities,
+  entityVersions,
+  featureEnrolments,
+  fields,
+  properties,
+  userFiles,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { envBase } from "@/api/env-base";
+import {
+  createChatAttachmentPart,
+  toPersistedChatMessageContentV3,
+} from "@/api/handlers/chat/chat-message-parts";
+import {
+  chatSafePromptText,
+  fitChatUntrustedPrompt,
+} from "@/api/handlers/chat/chat-prompt";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
+import { fixedPromptSection } from "@/api/handlers/chat/prompt-sections";
+import { localRunInstructions } from "@/api/handlers/chat/run-instructions";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
-import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
 import {
   rollbackUnpersistedChatSideEffects,
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
+import { streamChat } from "@/api/handlers/chat/stream-chat";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ChatStreamPlace } from "@/api/handlers/chat/turn-stream-place";
+import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { TENANT_ID_REDACTION_PLACEHOLDER } from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { chatRunTargetOf } from "@/api/lib/chat/run-target";
+import {
+  createDesktopRunnerControl,
+  fitsRunStartWireFrame,
+} from "@/api/lib/desktop-runner/control";
 import type {
   DesktopRunnerControl,
   PickedDesktop,
+  StartLocalRunInput,
 } from "@/api/lib/desktop-runner/control";
-import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
+import {
+  createLocalDoorbell,
+  createLocalRunBell,
+} from "@/api/lib/desktop-runner/doorbell";
+import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
+import { createUserFileKey } from "@/api/lib/file-key";
+import { createFileKey } from "@/api/lib/files/utils";
+import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   asTestConnectorTools,
@@ -101,6 +141,7 @@ const orgAIConfig = {
 const testState = createTestState({ file: import.meta.path, config: env });
 const streamChatMock = createChatStreamMock();
 const picks: { harness: string; userId: string }[] = [];
+const starts: StartLocalRunInput[] = [];
 const control = asTestRaw<DesktopRunnerControl>({
   pickDesktop: async ({
     owner,
@@ -116,10 +157,19 @@ const control = asTestRaw<DesktopRunnerControl>({
     };
     return await Promise.resolve(Result.ok(picked));
   },
+  readChatRunSession: async () =>
+    await Promise.resolve(Result.ok({ type: "fresh" })),
+  // Records what the run would start with; no computer takes it.
+  startRun: async (input: StartLocalRunInput) => {
+    starts.push(input);
+    return await Promise.resolve(Result.ok({ type: "too_large" }));
+  },
 });
 
-const sendMessage = createSendMessage({
-  compactMessagesForContext,
+const sendDependencies = {
+  // Summarising a long history asks a model, which no test here may do.
+  compactMessagesForContext: async ({ messages }) =>
+    await Promise.resolve({ messages, notice: null }),
   createRefRegistry: createChatRefRegistry,
   indexThread: async () => undefined,
   loadExternalMcpTools: async () => {
@@ -141,11 +191,15 @@ const sendMessage = createSendMessage({
   localRunRuntime: { control, runBell: createLocalRunBell() },
   // What the run's own MCP session lists is covered by
   // local-run-skills.integration.test.ts; here the run is a stub.
-  loadLocalRunSkillTools: async () => await Promise.resolve(Result.ok([])),
+  loadLocalRunMcpTools: async () =>
+    await Promise.resolve(
+      Result.ok({ skillTools: [], stellaTools: new Set<string>() }),
+    ),
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
   streamResponse: streamChatMock,
   uploadMessageFiles: uploadMessageFilesWithRollback,
-});
+} satisfies Parameters<typeof createSendMessage>[0];
+const sendMessage = createSendMessage(sendDependencies);
 type SendMessageCtx = Parameters<typeof sendMessage.handler>[0];
 
 let testDb: TestDatabase;
@@ -215,37 +269,60 @@ const newThreadId = () => {
   return threadId;
 };
 
+type AttachedPdf = { fileName: string; id: SafeId<"userFile"> };
+
+const attachmentPart = ({ fileName, id }: AttachedPdf) =>
+  createChatAttachmentPart({
+    filename: fileName,
+    mimeType: PDF_MIME_TYPE,
+    url: toUserFileUrl(id),
+  });
+
 /** The first send of a new chat, as the composer posts it. */
 const firstSend = (
   threadId: SafeId<"chatThread">,
   runTarget: ChatSendRequest["runTarget"],
   {
+    attached = [],
     commandId,
     messageId,
+    opened,
+    pinned = [],
     runId,
     runMode,
+    text = "Run the tests",
   }: {
+    /** The files the message carries, oldest first. */
+    attached?: readonly AttachedPdf[];
     /** The member's command id, which the client sends on every retry. */
     commandId?: string;
     /** A retry resends its message under the first attempt's id. */
     messageId?: SafeId<"chatMessage">;
+    /** The document open beside a chat of matter A1. */
+    opened?: ChatSendRequest["activeFile"];
+    /** The matters the member pinned to the chat. */
+    pinned?: SafeId<"workspace">[];
     runId?: string;
     runMode?: "agent";
+    text?: string;
   } = {},
 ): SendMessageCtx => {
   const message: ChatSendRequest["message"] = {
     id: messageId ?? toSafeId<"chatMessage">(Bun.randomUUIDv7()),
-    parts: [{ content: "Run the tests", type: "text" }],
+    parts: [{ content: text, type: "text" }, ...attached.map(attachmentPart)],
     role: "user",
   };
   const forwardedProps = {
-    contextMatterIds: [],
+    contextMatterIds: pinned,
     message,
     runId: runId ?? `run-${message.id}`,
     ...(runTarget === undefined ? {} : { runTarget }),
     ...(runMode === undefined ? {} : { runMode }),
     sendMode: CHAT_SEND_MODE.rawOverride,
     threadId,
+    ...(opened === undefined
+      ? {}
+      : { activeFile: opened, workspaceId: ids.wsA1 }),
   };
   return asTestRaw<SendMessageCtx>({
     body: {
@@ -264,7 +341,8 @@ const firstSend = (
       { id: ids.wsA2, status: "active" },
     ],
     getActiveWorkspaceIds: async () => [ids.wsA1, ids.wsA2],
-    getWorkspaceAccess: async () => null,
+    getWorkspaceAccess: async (id: SafeId<"workspace">) =>
+      opened !== undefined && id === ids.wsA1 ? { id, status: "active" } : null,
     memberRole: sessionMemberRole("owner"),
     getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
     pinServerValidatedWorkspaceId: () => false,
@@ -278,6 +356,7 @@ const firstSend = (
     set: { headers: {}, status: 200 },
     session: { activeOrganizationId: ids.orgA },
     user: { id: ids.userA1 },
+    ...(opened === undefined ? {} : { workspaceId: ids.wsA1 }),
   });
 };
 
@@ -290,15 +369,17 @@ const storedRunTarget = async (threadId: SafeId<"chatThread">) => {
   return row === undefined ? undefined : chatRunTargetOf(row);
 };
 
+/** The run a turn's place hands it to on the member's computer, if any. */
+const computerRunOf = (place: ChatStreamPlace | undefined) =>
+  place?.type === "computer" ? place.run : undefined;
+
 /** The computer run the send handed its turn to, if any. */
-const handedOff = () => {
-  const place = asTestRaw<{ place: ChatStreamPlace }[][]>(
-    streamChatMock.mock.calls,
-  )
-    .at(-1)
-    ?.at(0)?.place;
-  return place?.type === "computer" ? place.run : undefined;
-};
+const handedOff = () =>
+  computerRunOf(
+    asTestRaw<{ place: ChatStreamPlace }[][]>(streamChatMock.mock.calls)
+      .at(-1)
+      ?.at(0)?.place,
+  );
 
 /** The turn the thread stores, if the send was accepted. */
 const storedTurnId = async (threadId: SafeId<"chatThread">) =>
@@ -394,6 +475,522 @@ describe("a new chat's first send bound for the member's computer", () => {
     const turnId = await storedTurnId(takenThread);
     expect(turnId).toBeDefined();
     expect(taken.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(turnId ?? "");
+  });
+});
+
+type StoredDocumentOptions = {
+  fileName: string;
+  mimeType: string;
+  sizeBytes?: number;
+};
+
+/** A stored document in matter A1, with the file its version holds. */
+const storedDocument = async ({
+  fileName,
+  mimeType,
+  sizeBytes = 2048,
+}: StoredDocumentOptions) => {
+  const document = {
+    fileName,
+    mimeType,
+    entityId: toSafeId<"entity">(Bun.randomUUIDv7()),
+    fieldId: toSafeId<"field">(Bun.randomUUIDv7()),
+    fileId: Bun.randomUUIDv7(),
+    propertyId: toSafeId<"property">(Bun.randomUUIDv7()),
+    versionId: toSafeId<"entityVersion">(Bun.randomUUIDv7()),
+  };
+  await testDb.insert(properties).values({
+    id: document.propertyId,
+    workspaceId: ids.wsA1,
+    name: "File",
+    content: { version: 1, type: "file" },
+    tool: { version: 1, type: "manual-input" },
+    status: "fresh",
+  });
+  await testDb.insert(entities).values({
+    id: document.entityId,
+    workspaceId: ids.wsA1,
+    kind: "document",
+    name: "Lease",
+  });
+  await testDb.insert(entityVersions).values({
+    id: document.versionId,
+    entityId: document.entityId,
+    workspaceId: ids.wsA1,
+  });
+  await testDb
+    .update(entities)
+    .set({ currentVersionId: document.versionId })
+    .where(eq(entities.id, document.entityId));
+  await testDb.insert(fields).values({
+    id: document.fieldId,
+    workspaceId: ids.wsA1,
+    propertyId: document.propertyId,
+    entityVersionId: document.versionId,
+    content: {
+      version: 1,
+      type: "file",
+      id: document.fileId,
+      fileName,
+      mimeType,
+      sizeBytes,
+      encrypted: false,
+      sha256Hex: "a".repeat(64),
+      pdfFileId: null,
+    },
+  });
+  return document;
+};
+
+type StoredDocument = Awaited<ReturnType<typeof storedDocument>>;
+
+const sendWithOpen = async (
+  document: StoredDocument,
+  runTarget: ChatSendRequest["runTarget"],
+  {
+    attached = [],
+    threadId = newThreadId(),
+  }: Pick<NonNullable<Parameters<typeof firstSend>[2]>, "attached"> & {
+    threadId?: SafeId<"chatThread">;
+  } = {},
+) => {
+  streamChatMock.mockClear();
+  const result = await sendMessage.handler(
+    firstSend(threadId, runTarget, {
+      attached,
+      opened: {
+        entityId: document.entityId,
+        fileFieldId: document.fieldId,
+        fileName: document.fileName,
+        supportsDocxEdits: document.mimeType === DOCX_MIME_TYPE,
+      },
+    }),
+  );
+  return { call: streamChatMock.mock.calls.at(-1)?.at(0), result };
+};
+
+/** The files the run a send handed over starts with. */
+const startedWith = async (
+  call: Awaited<ReturnType<typeof sendWithOpen>>["call"],
+) => {
+  starts.length = 0;
+  const { signal } = new AbortController();
+  for await (const _chunk of computerRunOf(call?.place)?.stream({
+    abortSignal: signal,
+    chatRunId: "run-open-document",
+    chatTurnId: toSafeId<"chatTurn">(Bun.randomUUIDv7()),
+    handOverSignal: signal,
+    instructions: "Answer the member.",
+    messages: [{ role: "user", content: "Summarise the open lease" }],
+    resume: undefined,
+  }) ?? []) {
+    // Drained: the run's start is what is read below.
+  }
+  return starts.map((start) => start.attachments.map((file) => file.path));
+};
+
+describe("a document open beside a chat bound for the member's computer", () => {
+  const documents: StoredDocument[] = [];
+  const stored = async (options: StoredDocumentOptions) => {
+    const document = await storedDocument(options);
+    documents.push(document);
+    return document;
+  };
+
+  afterAll(async () => {
+    await testDb.delete(entities).where(
+      inArray(
+        entities.id,
+        documents.map(({ entityId }) => entityId),
+      ),
+    );
+    await testDb.delete(properties).where(
+      inArray(
+        properties.id,
+        documents.map(({ propertyId }) => propertyId),
+      ),
+    );
+  });
+
+  test("is copied into the run's folder and the prompt names its place there", async () => {
+    const document = await stored({
+      fileName: "Lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+
+    const { call, result } = await sendWithOpen(document, CODEX);
+
+    expect(result).toBeInstanceOf(Response);
+    const path = `attachments/${document.fileId}/Lease.docx`;
+    expect(await startedWith(call)).toEqual([[path]]);
+    expect(call?.systemUntrusted).toContain(`at \`${path}\``);
+    // The run is served no tools here: none of the cloud chat's is named.
+    expect(call?.systemUntrusted).not.toMatch(
+      /execute_typescript|suggest_changes|ask-user|create-document/u,
+    );
+  });
+
+  test("a scan is read from the folder, and only a cloud turn carries it in the message", async () => {
+    const s3 = startFakeS3();
+    try {
+      const scan = await stored({
+        fileName: "Signed lease.pdf",
+        mimeType: PDF_MIME_TYPE,
+      });
+      s3.put(
+        envBase.S3_BUCKET,
+        createFileKey({
+          fileId: scan.fileId,
+          mimeType: PDF_MIME_TYPE,
+          organizationId: ids.orgA,
+          workspaceId: ids.wsA1,
+        }),
+        "%PDF-1.7\n%%EOF",
+        PDF_MIME_TYPE,
+      );
+      const inline = "is attached directly as a PDF";
+
+      const local = await sendWithOpen(scan, CODEX);
+      expect(local.result).toBeInstanceOf(Response);
+      expect(await startedWith(local.call)).toEqual([
+        [`attachments/${scan.fileId}/Signed lease.pdf`],
+      ]);
+      expect(JSON.stringify(local.call?.messages)).not.toContain(inline);
+
+      const cloud = await sendWithOpen(scan, undefined);
+      expect(cloud.result).toBeInstanceOf(Response);
+      expect(JSON.stringify(cloud.call?.messages)).toContain(inline);
+    } finally {
+      s3.stop();
+    }
+  });
+
+  test("a chat with more files than fit beside it names exactly the files that are copied", async () => {
+    const document = await stored({
+      fileName: "Lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+    const exhibits = Array.from({ length: MAX_RUN_ATTACHMENTS }, (_, index) => {
+      const id = toSafeId<"userFile">(Bun.randomUUIDv7());
+      const fileName = `Exhibit ${String(index + 1)}.pdf`;
+      return { fileName, id, path: `attachments/${id}/${fileName}` };
+    });
+    // An uploaded file belongs to its thread, which the draft already has.
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+      workspaceId: ids.wsA1,
+      contextMatterIds: [],
+      dataWorkspaceIds: [ids.wsA1],
+      chatLocalRunTarget: CODEX,
+    });
+    await testDb.insert(userFiles).values(
+      exhibits.map(({ fileName, id }) => ({
+        id,
+        threadId,
+        userId: ids.userA1,
+        fileName,
+        mimeType: PDF_MIME_TYPE,
+        sizeBytes: 2048,
+        sha256Hex: "e".repeat(64),
+        s3Key: createUserFileKey({
+          fileId: id,
+          mimeType: PDF_MIME_TYPE,
+          organizationId: ids.orgA,
+        }),
+      })),
+    );
+
+    // The chat's earlier messages hold all but the last ones.
+    const perMessage = LIMITS.chatContextFilesPerMessage;
+    const earlier = exhibits.slice(0, -perMessage);
+    const firstSentAt = Date.UTC(2026, 0, 5, 9);
+    await testDb.insert(chatMessages).values(
+      Array.from(
+        { length: Math.ceil(earlier.length / perMessage) },
+        (_, index) => {
+          const message = (
+            role: "assistant" | "user",
+            minute: number,
+            data: ChatMessage["parts"],
+          ) => ({
+            content: toPersistedChatMessageContentV3({ data }),
+            createdAt: new Date(firstSentAt + minute * 60_000),
+            id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+            role,
+            threadId,
+            userId: ids.userA1,
+            workspaceId: ids.wsA1,
+          });
+          return [
+            message("user", 2 * index, [
+              { type: "text", content: "These belong to the lease." },
+              ...earlier
+                .slice(index * perMessage, (index + 1) * perMessage)
+                .map(attachmentPart),
+            ]),
+            message("assistant", 2 * index + 1, [
+              { type: "text", content: "Noted." },
+            ]),
+          ];
+        },
+      ).flat(),
+    );
+
+    const { call, result } = await sendWithOpen(document, CODEX, {
+      attached: exhibits.slice(-perMessage),
+      threadId,
+    });
+    await testDb.delete(userFiles).where(eq(userFiles.threadId, threadId));
+
+    expect(result).toBeInstanceOf(Response);
+    const [started = []] = await startedWith(call);
+    expect(started).toHaveLength(MAX_RUN_ATTACHMENTS);
+    const [oldest, ...newer] = exhibits;
+    expect(started.toSorted()).toEqual(
+      [
+        `attachments/${document.fileId}/Lease.docx`,
+        ...newer.map(({ path }) => path),
+      ].toSorted(),
+    );
+    const told = JSON.stringify(call?.messages);
+    for (const { path } of newer) {
+      expect(told).toContain(`is in your folder at ${path}.`);
+    }
+    expect(told).not.toContain(`is in your folder at ${oldest?.path ?? ""}.`);
+    expect(told).toContain("was not copied for this turn");
+  });
+
+  test("a file too large to copy is named as not copied and the send goes on", async () => {
+    const document = await stored({
+      fileName: "Data room index.pdf",
+      mimeType: PDF_MIME_TYPE,
+      sizeBytes: FILE_SIZE_LIMIT_BYTES.chatContextFile + 1,
+    });
+
+    const { call, result } = await sendWithOpen(document, CODEX);
+
+    expect(result).toBeInstanceOf(Response);
+    expect(await startedWith(call)).toEqual([[]]);
+    expect(call?.systemUntrusted).toContain("was not copied to your folder");
+  });
+});
+
+/**
+ * The send through the real `streamChat`, its guards included, up to the start
+ * of the run, which no computer takes. `alsoNamed` is a matter the prompt of
+ * that same turn names by id beside its own.
+ */
+const sendThroughStream = async (
+  options: Parameters<typeof firstSend>[2],
+  {
+    alsoNamed,
+    runTarget = CODEX,
+    runtime = sendDependencies.localRunRuntime,
+  }: {
+    alsoNamed?: SafeId<"workspace">;
+    runTarget?: ChatRunTarget;
+    runtime?: typeof sendDependencies.localRunRuntime;
+  } = {},
+) => {
+  const refusals: unknown[] = [];
+  const settled: Promise<unknown>[] = [];
+  const prompts: string[] = [];
+  const streaming = createSendMessage({
+    ...sendDependencies,
+    localRunRuntime: runtime,
+    streamResponse: async (props) => {
+      settled.push(props.run.settled);
+      const systemUntrusted =
+        alsoNamed === undefined
+          ? props.systemUntrusted
+          : fitChatUntrustedPrompt({
+              maxChars: Number.POSITIVE_INFINITY,
+              parts: [
+                fixedPromptSection(
+                  "requestedSkills",
+                  props.systemUntrusted.trimStart(),
+                ),
+                fixedPromptSection(
+                  "matterScope",
+                  `The matter with id ${alsoNamed}.`,
+                ),
+              ],
+              safeLayers: props.systemSafe,
+            });
+      prompts.push(`${chatSafePromptText(props.systemSafe)}${systemUntrusted}`);
+      const streamed = await Result.tryPromise({
+        try: async () => await streamChat({ ...props, systemUntrusted }),
+        catch: (error) => error,
+      });
+      if (Result.isError(streamed)) {
+        refusals.push(streamed.error);
+        throw streamed.error;
+      }
+      return streamed.value;
+    },
+  });
+  starts.length = 0;
+  const answered = await Result.tryPromise({
+    try: async () =>
+      await streaming.handler(firstSend(newThreadId(), runTarget, options)),
+    catch: (error) => error,
+  });
+  const streamedText =
+    Result.isOk(answered) && answered.value instanceof Response
+      ? await answered.value.text()
+      : "";
+  await Promise.all(settled);
+  return { prompts, refusals, started: [...starts], streamedText };
+};
+
+/** A lease of numbered clauses, each about as long as a listed one may be. */
+const longLease = (paragraphs: number) =>
+  Array.from({ length: paragraphs }, (_, index) => ({
+    id: `p-${String(index + 1)}`,
+    kind: "paragraph" as const,
+    text: `${String(index + 1)}. ${"The Tenant shall keep the Premises in good repair and shall not assign, underlet or part with possession of them without the Landlord's prior written consent. ".repeat(7)}`,
+  }));
+
+/** The JSON list a prompt shows under a label. */
+const listedBlocks = (instructions: string, label: string): unknown => {
+  const [, afterLabel = ""] = instructions.split(`${label}:\n\`\`\`json\n`);
+  return JSON.parse(afterLabel.slice(0, afterLabel.indexOf("\n```")));
+};
+
+describe("a long document open beside a chat bound for the member's computer", () => {
+  test("is listed as far as the run's instructions hold it, and the run starts", async () => {
+    const document = await storedDocument({
+      fileName: "Lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+    const realControl = createDesktopRunnerControl({
+      db: asTestRaw<DesktopRunnerDb>(testDb),
+      doorbell: createLocalDoorbell(),
+    });
+
+    const { prompts, refusals, started, streamedText } =
+      await sendThroughStream(
+        {
+          opened: {
+            entityId: document.entityId,
+            fileFieldId: document.fieldId,
+            fileName: document.fileName,
+            supportsDocxEdits: true,
+            docxEditSnapshot: { blocks: longLease(620) },
+          },
+        },
+        {
+          runtime: {
+            ...sendDependencies.localRunRuntime,
+            control: asTestRaw<DesktopRunnerControl>({
+              ...sendDependencies.localRunRuntime.control,
+              startRun: async (input: StartLocalRunInput) => {
+                starts.push(input);
+                return await realControl.startRun(input);
+              },
+            }),
+          },
+        },
+      );
+
+    expect(refusals).toEqual([]);
+    const [start] = started;
+    if (start === undefined) {
+      panic("The send started no run");
+    }
+    expect(fitsRunStartWireFrame(start)).toBe(true);
+    // The prompt was fitted to the room this builder leaves it.
+    expect([start.instructions]).toEqual(prompts.map(localRunInstructions));
+    // The store knows no such computer: the run's own reason, not the frame's.
+    expect(streamedText).toContain(
+      `"code":"${"local_runner_no_computer" satisfies AIErrorKind}"`,
+    );
+    const listed = listedBlocks(start.instructions, "Open document blocks");
+    const count = Array.isArray(listed) ? listed.length : 0;
+    expect(count).toBeGreaterThan(20);
+    expect(start.instructions).toContain(
+      `the list holds its first ${String(count)} of 620 paragraphs`,
+    );
+
+    await testDb.delete(entities).where(eq(entities.id, document.entityId));
+    await testDb
+      .delete(properties)
+      .where(eq(properties.id, document.propertyId));
+  });
+});
+
+describe("the matters a prompt names by id to a run on the member's computer", () => {
+  test("are the chat's own, with a document of it open, and no other the member can open", async () => {
+    const document = await storedDocument({
+      fileName: "Lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+    const options = {
+      opened: {
+        entityId: document.entityId,
+        fileFieldId: document.fieldId,
+        fileName: document.fileName,
+        supportsDocxEdits: true,
+      },
+    };
+
+    const { refusals, started } = await sendThroughStream(options);
+    expect(refusals).toEqual([]);
+    expect(started.map(({ instructions }) => instructions)).toEqual([
+      expect.stringContaining(`in the matter with id ${ids.wsA1}`),
+    ]);
+
+    const widened = await sendThroughStream(options, { alsoNamed: ids.wsA2 });
+    expect(widened.refusals).toEqual([
+      expect.objectContaining({
+        message: "Model-bound system-prompt embeds a tenant workspace id",
+      }),
+    ]);
+    expect(widened.started).toEqual([]);
+
+    await testDb.delete(entities).where(eq(entities.id, document.entityId));
+    await testDb
+      .delete(properties)
+      .where(eq(properties.id, document.propertyId));
+  });
+
+  test("are the pinned ones, and no other the member can open", async () => {
+    const options = {
+      pinned: [ids.wsA1],
+      text: `Compare matter ${ids.wsA1} with matter ${ids.wsA2}`,
+    };
+
+    const { refusals, started } = await sendThroughStream(options);
+    expect(refusals).toEqual([]);
+    expect(started.map(({ instructions }) => instructions)).toEqual([
+      expect.stringContaining(`to these matter ids: "${ids.wsA1}"`),
+    ]);
+    // Its messages follow the same rule: an id outside the scope is redacted.
+    const sent = JSON.stringify(started.map(({ messages }) => messages));
+    expect(sent).toContain(
+      `Compare matter ${ids.wsA1} with matter ${TENANT_ID_REDACTION_PLACEHOLDER}`,
+    );
+    expect(sent).not.toContain(ids.wsA2);
+
+    const widened = await sendThroughStream(options, { alsoNamed: ids.wsA2 });
+    expect(widened.refusals).toHaveLength(1);
+    expect(widened.started).toEqual([]);
+  });
+
+  test("are none for one of stella's models, the pinned matter included", async () => {
+    const { refusals } = await sendThroughStream(
+      { pinned: [ids.wsA1] },
+      { alsoNamed: ids.wsA1, runTarget: CHAT_CLOUD_RUN_TARGET },
+    );
+    expect(refusals).toEqual([
+      expect.objectContaining({
+        message: "Model-bound system-prompt embeds a tenant workspace id",
+      }),
+    ]);
   });
 });
 

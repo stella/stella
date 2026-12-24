@@ -23,7 +23,6 @@ import {
   CHAT_TOOL_EXECUTOR,
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
 } from "@stll/api-contract/chat";
-import { RUN_OUTPUT_FILE_EXTENSIONS } from "@stll/api-contract/chat-file-types";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
   type ChatLocalRunNotice,
@@ -1372,9 +1371,6 @@ const finishedRunChunks = ({
       return panic("Unknown local run outcome");
   }
 };
-
-/** Telling a turn's agent where the member's files go, on local runs only. */
-export const LOCAL_RUN_OUTPUTS_INSTRUCTIONS = `Files meant for the member go in the outputs/ folder of your working folder, as ${RUN_OUTPUT_FILE_EXTENSIONS.join(", ")}: when your turn ends, the chat shows what you wrote there. Everything else in the working folder, scratch files and caches included, stays on this computer. Create scratch files by path in the folder $TMPDIR names, as in mktemp "$TMPDIR/draft.XXXXXX"; plain mktemp and /tmp may not be writable. On macOS, redirect what textutil converts, as in textutil -convert docx -stdout letter.txt > outputs/letter.docx, instead of letting it save the file.`;
 
 /**
  * Why a lost run ended the turn: its computer was linked again under a new

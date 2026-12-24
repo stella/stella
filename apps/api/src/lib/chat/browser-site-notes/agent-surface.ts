@@ -6,6 +6,8 @@ import {
   SAVE_SITE_NOTES_TOOL_NAME,
 } from "@stll/api-contract/browser-site-notes";
 
+import { fitUnits } from "@/api/lib/chat/prompt-parts";
+
 /**
  * What the agent is told about its research notes, on stella's models and on
  * the member's computer alike: the two tools carry the same names and the
@@ -30,12 +32,26 @@ export const SAVE_SITE_NOTES_DESCRIPTION =
  */
 export const browserSiteNotesPromptSection = (
   origins: readonly string[],
-): string => {
-  if (origins.length === 0) {
-    return "";
-  }
+  maxChars = Number.POSITIVE_INFINITY,
+): string =>
+  origins.length === 0
+    ? ""
+    : fitUnits({
+        maxChars,
+        render: (shown) => siteNotesText(origins, shown),
+        size: origins.length,
+      });
+
+const siteNotesText = (origins: readonly string[], shown: number): string => {
   const sites = origins
+    .slice(0, shown)
     .map((origin) => browserSiteGrantHost(origin))
     .join(", ");
-  return `RESEARCH WEBSITE NOTES: You keep notes about how these websites work: ${sites}. Before your first browser step on one of them, call ${READ_SITE_NOTES_TOOL_NAME} with the address of a page on it. After you browse any research website, keep its notes current with ${SAVE_SITE_NOTES_TOOL_NAME}: confirm the notes that worked, replace or remove the ones that did not, and add what you learned about the site.`;
+  const kept =
+    shown === origins.length
+      ? `You keep notes about how these websites work: ${sites}. Before your first browser step on one of them`
+      : `You keep notes about how ${String(origins.length)} websites work${
+          shown === 0 ? "" : `, among them ${sites}`
+        }. Before your first browser step on any research website`;
+  return `RESEARCH WEBSITE NOTES: ${kept}, call ${READ_SITE_NOTES_TOOL_NAME} with the address of a page on it. After you browse any research website, keep its notes current with ${SAVE_SITE_NOTES_TOOL_NAME}: confirm the notes that worked, replace or remove the ones that did not, and add what you learned about the site.`;
 };
