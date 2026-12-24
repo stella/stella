@@ -42,6 +42,7 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 
+import { LeaveConfirmDialog } from "@/features/knowledge/leave-confirm-dialog";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { TemplateRecipeDefinition } from "@/lib/api-contract";
@@ -277,6 +278,10 @@ type MarkerProjectionResult =
   | { status: "noEditor" }
   | { status: "writeFailed" };
 
+/** The template an address of the library opens. */
+const openTemplateOf = (search: object) =>
+  "template" in search ? search.template : undefined;
+
 /**
  * Template Studio page: the document (Folio) fills the surface, with a slim
  * action bar above it. The whole-template / per-field settings live in a single
@@ -455,7 +460,16 @@ const TemplateStudioSurface = ({
   }, [showDirectives]);
 
   const isDirty = useTemplateStudioState((s) => s.isDirty);
-  useUnsavedWork({ surface: "template-studio", guard: "unload", isDirty });
+  const leaveBlocker = useUnsavedWork({
+    surface: "template-studio",
+    guard: "confirm-navigation",
+    leavesWork: ({ current, next }) =>
+      current.pathname !== next.pathname ||
+      openTemplateOf(current.search) !== openTemplateOf(next.search),
+    isDirty,
+    // The editor tells of a change a moment after it is made.
+    isDirtyNow: () => hasUnsavedEditorChanges(editorRef.current),
+  });
 
   // Folio defers creating the ProseMirror view until first interaction, so
   // onEditorViewReady never fires and the selection->inspector binding can't
@@ -1784,6 +1798,11 @@ const TemplateStudioSurface = ({
           write={write}
         />
       </div>
+      <LeaveConfirmDialog
+        blocker={leaveBlocker}
+        discardLabel={t("folio.discardChanges")}
+        save={handleSave}
+      />
     </div>
   );
 };

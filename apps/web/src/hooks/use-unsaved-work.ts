@@ -105,27 +105,33 @@ type SettleWork = () => Promise<boolean>;
 
 type Move = Parameters<ShouldBlockFn>[0];
 
+/** Tells beforehand which navigations leave the work at all. */
+type LeavesWork = (move: Pick<Move, "current" | "next">) => boolean;
+
+/** For an editor that reports a change some time after it was made: read as
+ *  the person leaves, so what `isDirty` has not heard of yet counts. */
+type LateReports = { isDirtyNow?: ReadDirty };
+
 type UnsavedWorkGuard =
   // Only defers the silent stale-client reload; no prompt, no route block.
   | { guard: "silent-reload" }
-  // Prompts on tab close or hard navigation; in-app navigation proceeds.
-  | {
-      guard: "unload";
-      // For an editor that reports a change some time after it was made: read
-      // as the page closes, so what `isDirty` has not heard of yet counts.
-      isDirtyNow?: ReadDirty;
-    }
+  // Prompts on tab close or hard navigation; in-app navigation proceeds, so
+  // this is for work that goes on past it: a parked editor, an upload.
+  | ({ guard: "unload" } & LateReports)
   // Blocks in-app navigation until the caller's dialog calls
   // `proceed` or `reset`. `shouldBlockNavigation` is read at navigation
   // time, for state a caller flips just before navigating away itself.
-  | { guard: "confirm-navigation"; shouldBlockNavigation?: () => boolean }
+  | ({
+      guard: "confirm-navigation";
+      leavesWork?: LeavesWork;
+      shouldBlockNavigation?: () => boolean;
+    } & LateReports)
   // Blocks in-app navigation when `shouldBlockNavigation` resolves true;
   // the caller settles the work itself, with no resolver dialog. It is not told
-  // the destination, because navigations that overlap share its answer;
-  // `leavesWork` tells beforehand which navigations leave the work at all.
+  // the destination, because navigations that overlap share its answer.
   | {
       guard: "decide-navigation";
-      leavesWork?: (move: Pick<Move, "current" | "next">) => boolean;
+      leavesWork?: LeavesWork;
       shouldBlockNavigation: SettleWork;
     };
 
@@ -134,7 +140,7 @@ type UseUnsavedWorkOptions = UnsavedWorkGuard & {
   isDirty: boolean;
 };
 
-type UnsavedWorkBlocker =
+export type UnsavedWorkBlocker =
   | { status: "idle" }
   | { status: "blocked"; proceed: () => void; reset: () => void };
 
@@ -162,6 +168,12 @@ const createSharedSettlement = () => {
   };
 };
 
+/** The editor's own late reports, for the guards that take them. */
+const lateReportsOf = (options: UseUnsavedWorkOptions): ReadDirty | undefined =>
+  options.guard === "unload" || options.guard === "confirm-navigation"
+    ? options.isDirtyNow
+    : undefined;
+
 const shouldBlockFor = (
   options: UseUnsavedWorkOptions,
   shareSettlement: (settleWork: SettleWork) => SettleWork,
@@ -171,8 +183,12 @@ const shouldBlockFor = (
     case "unload":
       return () => false;
     case "confirm-navigation": {
-      const { shouldBlockNavigation } = options;
-      return () => shouldBlockNavigation?.() ?? true;
+      const { isDirty, isDirtyNow, leavesWork, shouldBlockNavigation } =
+        options;
+      return (move) =>
+        (isDirty || isDirtyNow?.() === true) &&
+        leavesWork?.(move) !== false &&
+        (shouldBlockNavigation?.() ?? true);
     }
     case "decide-navigation": {
       const { leavesWork } = options;
@@ -199,10 +215,9 @@ export const useUnsavedWork = (
     return registerUnsavedWork(surface);
   }, [isDirty, surface]);
 
-  const reportsLate =
-    options.guard === "unload" && options.isDirtyNow !== undefined;
+  const reportsLate = lateReportsOf(options) !== undefined;
   const isDirtyNow = useLatestCallback(
-    () => options.guard === "unload" && options.isDirtyNow?.() === true,
+    () => lateReportsOf(options)?.() === true,
   );
   useExternalSyncEffect(() => {
     if (!reportsLate) {
