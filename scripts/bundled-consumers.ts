@@ -159,6 +159,8 @@ export const scanBundledConsumers = (
         commands = packageCommands(contents);
       } else if (isWorkflow(path)) {
         commands = workflowCommands(contents);
+      } else if (path.endsWith(".sh")) {
+        commands = shellBuildCommands(contents);
       } else if (isBuildScript(path) && contents.includes("Bun")) {
         commands = bunBuildCalls(path, contents);
       }
@@ -233,7 +235,7 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
-    file: ".github/workflows/ci.yml",
+    file: "scripts/ci/start-network-canary.sh",
     command:
       'bun build packages/agent-engine/scripts/mcp-canary-server.ts --target=node --outfile="$RUNNER_TEMP/mcp-canary-server.mjs"',
     bootCheck: {
@@ -566,6 +568,16 @@ export const BUNDLED_CONSUMERS = [
       type: "ci-job",
       workflow: ".github/workflows/ci.yml",
       jobId: "ci-checks-generated",
+    },
+  },
+  {
+    file: "scripts/mcp-app-build-inputs.ts",
+    command:
+      "Bun.build(entrypoints: BUILD_SCRIPTS.map((file) => path.join(root, file)))",
+    bootCheck: {
+      type: "none",
+      reason:
+        "Reads the import graph of the build scripts; the output is never run.",
     },
   },
   {

@@ -216,7 +216,6 @@
       "endpointDescription": "Naudokite Azure OpenAI arba Azure Foundry /openai/v1 galinį tašką. stella išsaugo normalizuotą galinį tašką.",
       "googleApiNotEnabled": "Įjunkite Generative Language API Google Cloud projekte, kuriam priklauso šis raktas, ir bandykite dar kartą.",
       "googleKeyRestricted": "Patikrinkite šio rakto API, IP adresų ir nukreipiančių svetainių apribojimus Google Cloud. Leiskite reikiamą API ir savo serverio užklausas, tada bandykite dar kartą.",
-      "keepSavedKey": "Palikti išsaugotą raktą",
       "keyFormatHint": "Šio rakto formatas neįprastas teikėjui {provider}. Išsaugokite, kad teikėjas jį patikrintų.",
       "keyNeed": {
         "builtIn": "Neprivaloma. Be savo rakto šios organizacijos DI naudoja stella teikiamus modelius.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Kiekvienai DI kategorijai pasirinkite teikėją ir vieną siūlomą multimodalinį modelį.",
       "modelsPanel": "Režimai",
       "newApiKey": "Naujas API raktas",
-      "newApiKeyDescription": "Išsaugojus pakeitimus jis pakeis išsaugotą raktą.",
       "noModelResults": "Nėra atitinkančių siūlomų modelių",
       "noProviders": "Teikėjų raktų dar nepridėta.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Pašalinti teikėją",
       "removeProviderConfirm": "Pašalinti {provider} ir išsaugotus prisijungimo duomenis?",
       "replaceKey": "Pakeisti raktą",
-      "requireProvider": "Palikite bent vieną sukonfigūruotą paslaugų teikėją.",
       "resolveErrorsBeforeSaving": "Prieš išsaugodami ištaisykite pažymėtas nustatymų klaidas.",
       "roleUnavailable": "{provider} nepalaiko šio vaidmens.",
       "roles": {
@@ -639,6 +636,7 @@
       "disconnectSuccess": "{clientName} atjungta",
       "integrationsDescription": "Išorinės paslaugos, kurias DI gali naudoti jūsų vardu, pvz., dokumentų saugykla.",
       "integrationsEmpty": "Pridėkite pirmą paslaugą",
+      "integrationsOverLimit": "Prijungta per daug paslaugų. DI naudoja tik pirmųjų {max} įrankius; atjunkite nereikalingą paslaugą, kad atsirastų vietos kitai.",
       "integrationsTitle": "Prijungtos paslaugos",
       "mcpAnonymizedLabel": "Anonimizuotas galutinis taškas",
       "mcpAnonymizedShortNote": "Tie patys įrankiai, asmens duomenys užmaskuoti.",
@@ -754,7 +752,7 @@
       "auditLogsUnknownResource": "nežinomas elementas",
       "auditResourceKinds": {
         "agent_skill": "įgūdis",
-        "agent_skill_comment": "įgūdžio komentaras",
+        "agent_skill_comment": "įgūdžio pastaba",
         "agent_skill_proposal": "įgūdžio pasiūlymas",
         "ai_memory": "DI atmintis",
         "announcement": "pranešimas",

@@ -1,14 +1,19 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { Button } from "@stll/ui/button";
 import { useIsMounted } from "@stll/ui/effects";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { toEditorMarkdown } from "@/components/skill-body-markdown";
+import {
+  toEditorMarkdown,
+  toStoredMarkdown,
+} from "@/components/skill-body-markdown";
 import { detached } from "@/lib/detached";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { skillProposalOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -19,7 +24,9 @@ import {
   isOpenProposalStatus,
   type SkillProposalDecision,
 } from "./skill-history.logic";
+import { useReadSkillAgain } from "./use-read-skill-again";
 import { useSkillHistoryActions } from "./use-skill-history-actions";
+import { useSkillText } from "./use-skill-text";
 
 type ProposalReviewProps = {
   organizationId: string;
@@ -28,7 +35,8 @@ type ProposalReviewProps = {
   userId: string;
   /**
    * Return to the live body. `adoptedBody` carries the editor markdown the
-   * proposal wrote to the skill when it was accepted, and is null otherwise.
+   * proposal wrote to the skill when it was accepted, or to its draft when it
+   * was taken over, and is null otherwise.
    */
   onClose: (adoptedBody: string | null) => void;
 };
@@ -49,6 +57,10 @@ export const ProposalReview = ({
   const isMounted = useIsMounted();
   const [deciding, setDeciding] = useState(false);
   const [updatingBase, setUpdatingBase] = useState(false);
+  const [takingOver, setTakingOver] = useState(false);
+  const editor = useRef<MarkdownHybridEditorHandle>(null);
+  const { owner } = useSkillText(skillId);
+  const readAgain = useReadSkillAgain(skillId);
   const proposalQuery = useQuery(
     skillProposalOptions(organizationId, userId, skillId, proposalId),
   );
@@ -95,6 +107,44 @@ export const ProposalReview = ({
       .finally(() => setUpdatingBase(false));
   };
 
+  const takeOver = async () => {
+    if (proposal === undefined || takingOver) {
+      return;
+    }
+    // The editor hands typing on after a pause; the last of it goes along.
+    const shown = editor.current?.currentMarkdown();
+    if (
+      isAuthor &&
+      isOpen &&
+      shown !== undefined &&
+      shown !== toEditorMarkdown(proposal.body)
+    ) {
+      actions.saveProposalBody(
+        proposalId,
+        toStoredMarkdown(shown, proposal.body),
+      );
+    }
+    setTakingOver(true);
+    const taken = await takeOverSettled().finally(() => setTakingOver(false));
+    if (taken && isMounted()) {
+      onClose(toEditorMarkdown(proposal.body));
+    }
+  };
+
+  // What was typed into the skill goes first, so the server compares the
+  // proposal with all of it.
+  const takeOverSettled = async () => {
+    const skill = (await owner.settle()) ? await readAgain() : null;
+    if (skill === null) {
+      notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
+      return false;
+    }
+    return await actions.takeOverProposal(proposalId, {
+      copyVersion: skill.copyVersion,
+      owner,
+    });
+  };
+
   if (proposalView.type === "error") {
     return (
       <>
@@ -113,6 +163,10 @@ export const ProposalReview = ({
         <ProposalActionBar
           deciding={deciding}
           updatingBase={updatingBase}
+          takingOver={takingOver}
+          onTakeOver={() => {
+            detached(takeOver(), "skill-history.take-over-proposal");
+          }}
           proposal={proposal}
           isAuthor={isAuthor}
           onUpdateToCurrent={() => {
@@ -148,6 +202,7 @@ export const ProposalReview = ({
           actions.saveProposalBody(proposalId, editorMarkdown);
         }}
         proposal={proposal}
+        ref={editor}
       />
     </>
   );

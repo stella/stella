@@ -145,6 +145,8 @@ test("capability caches ignore test modules in sources and API scripts", async (
       "apps/api/src/example.test.tsx",
       "packages/ui/src/components/example.test.tsx",
       "packages/cli/src/example.test.ts",
+      "packages/cli/src/generated/route-map.ts",
+      "packages/cli/src/generated/tool-annotations.ts",
     ]) {
       await put(file);
     }

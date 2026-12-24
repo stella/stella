@@ -24,6 +24,7 @@ import { ANTHROPIC_WORKSPACE_ID_PATTERN } from "@/api/lib/chat/anthropic-config"
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
 import { openAICompatibleModelsSchema } from "@/api/lib/openai-compatible/config";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 export const validateProviderBody = v.object({
   provider: v.picklist(ORGANIZATION_AI_PROVIDERS),
@@ -52,6 +53,9 @@ const config = {
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.accountControl,
   mcp: { type: "internal", reason: "provider_secret" },
+  realtime: noResourceSetUpdates(
+    "Asks the provider about a key; nothing is stored.",
+  ),
   body: validateProviderBody,
 } satisfies SessionHandlerConfig;
 

@@ -32,6 +32,7 @@ import type { Transaction } from "@/api/db/types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
+import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -523,6 +524,49 @@ describe("library list", () => {
         [child, listed({ collection: child })],
       ]),
     );
+  });
+
+  test("every collection is counted, however many there are", async () => {
+    const { testDb, ids } = fixture;
+    const [book = panic("The library holds books")] = books;
+    const added = Array.from(
+      { length: LIMITS.libraryCollectionsPerOrganization + 1 },
+      (_, index) => ({
+        id: createSafeId<"libraryCollection">(),
+        organizationId: ids.orgA,
+        // Before the fixture's collections in the list's order.
+        name: `A${String(index).padStart(4, "0")}`,
+        createdBy: ids.userA1,
+      }),
+    );
+    await testDb.insert(libraryCollections).values(added);
+    try {
+      await testDb.insert(libraryCollectionWorks).values(
+        added.map(({ id: collectionId }) => ({
+          organizationId: ids.orgA,
+          collectionId,
+          workId: book.id,
+          addedBy: ids.userA1,
+        })),
+      );
+      const { collections } = await inOrg(
+        async (tx) => await countLibraryWorks(tx, ids.orgA),
+      );
+      const counted = new Map(
+        collections.map(({ collectionId, works }) => [collectionId, works]),
+      );
+      expect(added.map(({ id }) => counted.get(id))).toEqual(
+        added.map(() => 1),
+      );
+      expect(counted.size).toBe(added.length + 2);
+    } finally {
+      await testDb.delete(libraryCollections).where(
+        inArray(
+          libraryCollections.id,
+          added.map(({ id }) => id),
+        ),
+      );
+    }
   });
 });
 

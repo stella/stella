@@ -24,8 +24,16 @@ const InputOTPContext = React.createContext<InputOTPContextValue>({
 
 type InputOTPProps = Omit<
   React.ComponentProps<"input">,
-  "children" | "defaultValue" | "maxLength" | "onChange" | "pattern" | "value"
+  | "aria-label"
+  | "children"
+  | "defaultValue"
+  | "maxLength"
+  | "onChange"
+  | "pattern"
+  | "value"
 > & {
+  /** The slots draw the digits, so nothing visible names the input itself. */
+  "aria-label": string;
   children?: React.ReactNode;
   containerClassName?: string | undefined;
   defaultValue?: string | undefined;

@@ -11,6 +11,10 @@
 // parser-output-unchanged: [case-law-citations] Polish unnumbered wording, annex spellings and provision numbering serve statute reads only; citation extraction calls none of this module.
 // parser-output-unchanged: Polish margin segments are matched only by wordingOwnerAnchor, for the governing wording of provision reads; decision parsers still call none of this module.
 // parser-output-unchanged: [case-law-citations] Polish margin segments are matched only by wordingOwnerAnchor, for the governing wording of provision reads; citation extraction never calls it.
+// parser-output-unchanged: The order of a letter and a raised index in a section designator serves provision citations and statute reads only; decision parsers still call none of this module.
+// parser-output-unchanged: [case-law-citations] The order of a letter and a raised index in a section designator serves provision anchors only; citation extraction never calls it.
+// parser-output-unchanged: A raised index in a subdivision's anchor value serves provision citations and statute reads only; decision parsers still call none of this module.
+// parser-output-unchanged: [case-law-citations] A raised index in a subdivision's anchor value serves provision anchors only; citation extraction never calls it.
 /**
  * The grammar a publisher writes statute anchors in, and every reading of an
  * anchor's path that the readers, previews and provision reads make.
@@ -30,6 +34,11 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { regExpEscape, stripDiacritics } from "@stll/text-normalize";
 
 import type { ParagraphListDepth } from "./document-ast.js";
+import {
+  plainDigits,
+  RAISED_INDEX_SOURCE,
+  raisedDigits,
+} from "./provision-numbering.js";
 import type { ProvisionNumbering } from "./provision-numbering.js";
 
 /** The provision levels a publisher names in an anchor segment's kind. */
@@ -61,12 +70,14 @@ type StatuteAnchorKinds = Readonly<Record<RequiredStatuteAnchorLevel, string>> &
  * How a section segment's value spells the parts of a section designator
  * beyond its number: a book before it (`6:519`), a letter suffix after it
  * (`25/G`, `72a`) and a superscript (`385_1` for art. 385¹). Each separator
- * stands between the part before it and its own part.
+ * stands between the part before it and its own part. The suffix precedes the
+ * superscript unless the scheme states otherwise (`130_1a` for art. 130¹a).
  */
 export type StatuteSectionDesignator = {
   bookSeparator: string;
   suffixSeparator: string;
   superscriptSeparator: string;
+  suffixAfterSuperscript?: boolean;
 };
 
 /** A section designator's parts; an absent part is not spelled. */
@@ -247,16 +258,19 @@ const PL_SEJM_KINDS = {
  * `arti_10-pass_1-pint_2-lett_a` (a passage, a point, a letter: points nest
  * above letters), `arti_98-para_1` (a code's `§` in an article),
  * `para_14-pass_3` (a regulation's `§` at the top), a superscript article
- * `arti_385_1`, an inserted unit `pass_1a`. Wording with no number of its own
- * is filed under its owner (`arti_5-p_1`, `-text_1`, `-table_1`,
- * `-table-text_1`, `-cite_2`); an annex is `zal_1`; a repeated path carries
- * `~2`.
+ * `arti_385_1`, an inserted unit `pass_1a` or `para_1_1` (`§ 1¹`), letters
+ * after a superscript `arti_130_1a`. Wording with no number of its own is filed under its owner
+ * (`arti_5-p_1`, `-text_1`, `-table_1`, `-table-text_1`, `-cite_2`); an annex
+ * is `zal_1`; a repeated path carries `~2`.
  */
 export const PL_SEJM_ANCHORS = {
   type: "listed",
   kinds: PL_SEJM_KINDS,
   kindSeparator: "_",
-  sectionDesignator: DEFAULT_SECTION_DESIGNATOR,
+  sectionDesignator: {
+    ...DEFAULT_SECTION_DESIGNATOR,
+    suffixAfterSuperscript: true,
+  },
   listKinds: { [PL_SEJM_KINDS.point]: 1, [PL_SEJM_KINDS.letter]: 2 },
   restatementSuffix: /~\d+$/u,
   segmentSeparator: "-",
@@ -303,13 +317,18 @@ export const statuteSectionDesignator = (
   { book, section, suffix, superscript }: StatuteSectionDesignatorParts,
 ): string => {
   const separators = statuteSectionDesignatorOf(scheme);
-  return [
-    book === undefined ? "" : `${book}${separators.bookSeparator}`,
-    String(section),
+  const inserted = [
     suffix === undefined ? "" : `${separators.suffixSeparator}${suffix}`,
     superscript === undefined
       ? ""
       : `${separators.superscriptSeparator}${superscript}`,
+  ];
+  return [
+    book === undefined ? "" : `${book}${separators.bookSeparator}`,
+    String(section),
+    ...(separators.suffixAfterSuperscript === true
+      ? inserted.toReversed()
+      : inserted),
   ].join("");
 };
 
@@ -321,10 +340,18 @@ export const readStatuteSectionDesignator = (
   scheme: ListedAnchorScheme,
   value: string,
 ): StatuteSectionDesignatorParts | null => {
-  const { bookSeparator, suffixSeparator, superscriptSeparator } =
-    statuteSectionDesignatorOf(scheme);
+  const {
+    bookSeparator,
+    suffixAfterSuperscript,
+    suffixSeparator,
+    superscriptSeparator,
+  } = statuteSectionDesignatorOf(scheme);
+  const inserted = [
+    String.raw`(?:${regExpEscape(suffixSeparator)}(?<suffix>\p{L}+))?`,
+    String.raw`(?:${regExpEscape(superscriptSeparator)}(?<superscript>\d{1,3}))?`,
+  ];
   const pattern = new RegExp(
-    String.raw`^(?:(?<book>\d{1,2})${regExpEscape(bookSeparator)})?(?<number>\d+)(?:${regExpEscape(suffixSeparator)}(?<suffix>\p{L}+))?(?:${regExpEscape(superscriptSeparator)}(?<superscript>\d{1,3}))?$`,
+    String.raw`^(?:(?<book>\d{1,2})${regExpEscape(bookSeparator)})?(?<number>\d+)${(suffixAfterSuperscript === true ? inserted.toReversed() : inserted).join("")}$`,
     "u",
   );
   const groups = pattern.exec(value)?.groups;
@@ -341,6 +368,48 @@ export const readStatuteSectionDesignator = (
     superscript: groups["superscript"],
   };
   return statuteSectionDesignator(scheme, parts) === value ? parts : null;
+};
+
+const RAISED_INDEX_RE = new RegExp(RAISED_INDEX_SOURCE, "u");
+
+/**
+ * A subdivision's value in the scheme's spelling. Where a raised index numbers
+ * a provision it is written behind the scheme's superscript separator: `1¹` is
+ * `1_1`, `2¹a` is `2_1a`. The value itself keeps the printed index; only an
+ * anchor holds this form.
+ */
+export const statuteSubdivisionDesignator = (
+  scheme: ListedAnchorScheme,
+  value: string,
+): string =>
+  provisionNumberingOf(scheme) === "raised"
+    ? value.replace(
+        RAISED_INDEX_RE,
+        (index) =>
+          `${statuteSectionDesignatorOf(scheme).superscriptSeparator}${plainDigits(index)}`,
+      )
+    : value;
+
+/**
+ * The value a subdivision's anchor spelling names, with a raised index as
+ * printed. The inverse of `statuteSubdivisionDesignator`.
+ */
+export const readStatuteSubdivisionDesignator = (
+  scheme: ListedAnchorScheme,
+  spelled: string,
+): string => {
+  if (provisionNumberingOf(scheme) !== "raised") {
+    return spelled;
+  }
+  const { superscriptSeparator } = statuteSectionDesignatorOf(scheme);
+  return spelled.replace(
+    new RegExp(
+      String.raw`^(?<number>\d+)${regExpEscape(superscriptSeparator)}(?<index>[1-9]\d{0,2})(?=\p{Ll}*$)`,
+      "u",
+    ),
+    (_spelled, number: string, index: string) =>
+      `${number}${raisedDigits(index)}`,
+  );
 };
 
 /**
@@ -547,7 +616,8 @@ export const anchorListDepth = (
 
 /**
  * The designator value of the list item an anchor ends in (`a` for
- * `par_2-odst_1-pism_a`), or null when its last segment is no list item.
+ * `par_2-odst_1-pism_a`), as the act prints it (`2¹` for `pint_2_1`), or null
+ * when its last segment is no list item.
  */
 export const anchorListDesignator = (
   scheme: StatuteAnchorScheme,
@@ -557,9 +627,10 @@ export const anchorListDesignator = (
     return null;
   }
   const innermost = anchor.split(scheme.segmentSeparator).at(-1);
-  return innermost === undefined
+  const item = innermost === undefined ? null : listSegment(scheme, innermost);
+  return item === null
     ? null
-    : (listSegment(scheme, innermost)?.value ?? null);
+    : readStatuteSubdivisionDesignator(scheme, item.value);
 };
 
 /**

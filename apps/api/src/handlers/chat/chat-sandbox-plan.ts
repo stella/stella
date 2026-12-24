@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import type { StellaSandboxRunInput } from "@stll/agent-engine";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import { env } from "@/api/env";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -16,7 +17,15 @@ const MCP_SERVER_NAME = "stella";
 const SANDBOX_INSTRUCTIONS =
   "You are running as a stella agent. Use the stella MCP server (registered in this workspace) for all workspace actions — reading and writing matters, documents, and knowledge. Do not attempt network access outside those tools.";
 
+/**
+ * The levels an agent sandbox may run at. It writes to its workspace and calls
+ * stella's tools with nobody to ask, so there is none that only reads: a turn
+ * at Plan is refused where its place is decided (`decideChatTurnPlace`).
+ */
+export type AgentSandboxApprovals = Exclude<DesktopRunnerApprovalMode, "plan">;
+
 type ChatSandboxContext = {
+  approvals: AgentSandboxApprovals;
   dataClass: "customer";
   managedAIResidency: ManagedAIResidency;
   userId: SafeId<"user">;

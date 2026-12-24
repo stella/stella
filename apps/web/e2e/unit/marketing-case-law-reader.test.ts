@@ -39,6 +39,17 @@ const response = () => ({
   workspaces: [],
 });
 
+test("every filmed decision scripts a few distinct next steps", () => {
+  for (const { caseNumber, followUp, nextSteps, question } of Object.values(
+    MARKETING_CASE_LAW,
+  ).flat()) {
+    const asked = [question, followUp, ...nextSteps];
+    expect(new Set(asked).size, caseNumber).toBe(asked.length);
+    // The transcript shows three at most.
+    expect([2, 3], caseNumber).toContain(nextSteps.length);
+  }
+});
+
 describe("marketing readers resolve from publicly available thread badges", () => {
   test("resolves every shared scenario with its stored slug and language alternates", () => {
     const payload = response();

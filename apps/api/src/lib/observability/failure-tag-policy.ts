@@ -438,6 +438,7 @@ export const TAGGED_FAILURE_REASON = {
   McpProbeError: "tagged_failure",
   McpProxyRegistrationError: "tagged_failure",
   McpRunChatUnavailable: "not_found",
+  McpSessionEndError: "upstream_unavailable",
   McpTokenVerificationError: "tagged_failure",
   MemoryWriteRefusedError: "tagged_failure",
   MessageFilesZipFetchError: "tagged_failure",
@@ -790,6 +791,10 @@ export const TAGGED_FAILURE_REASON = {
   MultiplePrimaryJurisdictionsError: "request_invalid",
   XlsxRefusedError: "tagged_failure",
   EnvValidationError: "tagged_failure",
+  ErasedCopyAddressUnknownError: "tagged_failure",
+  ErasedCopyStillNamedError: "tagged_failure",
+  CorpusS3WriteOverdueError: "tagged_failure",
+  PriorSaveContendedError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

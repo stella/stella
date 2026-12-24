@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "يؤثر التعديل في {count, plural, zero {# مقطع} one {مقطع واحد} two {مقطعين} few {# مقاطع} many {# مقطعًا} other {# مقطع}} من مهارة «<bdi>{skillName}</bdi>»",
-      "openProposal": "فتح الاقتراح",
       "openSkill": "فتح المهارة",
       "transitional": "أحكام انتقالية"
     },
@@ -1347,7 +1346,6 @@
       "placeSignatureFirst": "ضع التوقيع على الصفحة أولًا.",
       "previousPage": "الصفحة السابقة",
       "selection": {
-        "explainPassagePrompt": "اشرح هذا المقطع من {citation}:\n\n«{quote}»",
         "pageLocator": "ص. {page}",
         "pageRangeLocator": "ص. {start}–{end}"
       },

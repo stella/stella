@@ -700,6 +700,10 @@ describe("reading a Polish entry", () => {
     ["art. 385^4 k.c.", { ...civilCode, provision: "Art. 385⁴" }],
     ["art. 385[4] k.c.", { ...civilCode, provision: "Art. 385⁴" }],
     ["art. 3854 k.c.", { ...civilCode, provision: "Art. 3854" }],
+    // A raised bracket marks a footnote call, which numbers nothing.
+    ["art. 54²⁾ k.c.", { ...civilCode, provision: "Art. 54" }],
+    ["art. 54² k.c.", { ...civilCode, provision: "Art. 54²" }],
+    ["art. 22¹ ²⁾ k.c.", { ...civilCode, provision: "Art. 22¹" }],
     [
       "art. 5a ust. 2 Dz. U. z 2024 r. poz. 1907",
       { collection: "DU", number: "1907", year: "2024", provision: "Art. 5a" },

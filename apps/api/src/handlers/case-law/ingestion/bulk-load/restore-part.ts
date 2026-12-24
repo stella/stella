@@ -110,11 +110,15 @@ export type BulkRestoreOptions = Pick<
 
 type ShardSaves = { shardId: string; keys: { key: string; order: bigint }[] };
 
-/** Each decision's newest save of the shard, in decision order. */
+/**
+ * Each decision's newest save of the shard, in decision order, and how many
+ * decisions of it were erased since. An erasure reaches a decision's saves one
+ * after the other, so one erased line speaks for all of them.
+ */
 const readShardSaves = async (
   { objects }: BulkRestoreOptions,
   { keys }: ShardSaves,
-): Promise<PriorDecision[]> => {
+): Promise<{ saves: PriorDecision[]; erased: number }> => {
   const read = await mapWithConcurrency({
     items: keys.toSorted((left, right) => (left.order < right.order ? -1 : 1)),
     limit: SAVE_READ_CONCURRENCY,
@@ -126,12 +130,21 @@ const readShardSaves = async (
     },
   });
   const newest = new Map<SafeId<"caseLawDecision">, PriorDecision>();
-  for (const decision of read.flat()) {
-    newest.set(decision.decisionId, decision);
+  for (const { decisions } of read) {
+    for (const decision of decisions) {
+      newest.set(decision.decisionId, decision);
+    }
   }
-  return [...newest.values()].toSorted((left, right) =>
-    left.decisionId < right.decisionId ? -1 : 1,
-  );
+  const erased = new Set(read.flatMap((save) => save.erased));
+  for (const decisionId of erased) {
+    newest.delete(decisionId);
+  }
+  return {
+    saves: [...newest.values()].toSorted((left, right) =>
+      left.decisionId < right.decisionId ? -1 : 1,
+    ),
+    erased: erased.size,
+  };
 };
 
 type RunContext = BulkRestoreOptions & {
@@ -615,17 +628,19 @@ export const restoreBulkLoadPart = async (
   for (const [shardId, replaced] of replacedOf) {
     signal.throwIfAborted();
     const shard = savesOf.get(shardId);
-    const saves =
-      shard === undefined ? [] : await readShardSaves(options, shard);
-    if (saves.length < replaced) {
-      return stopped({
-        type: "saves-missing",
-        shardId,
-        replaced,
-        saved: saves.length,
-      });
+    const { saves, erased } =
+      shard === undefined
+        ? { saves: [], erased: 0 }
+        : await readShardSaves(options, shard);
+    const saved = saves.length + erased;
+    if (saved < replaced) {
+      return stopped({ type: "saves-missing", shardId, replaced, saved });
     }
-    summary.decisions += saves.length;
+    summary.decisions += saved;
+    if (erased > 0) {
+      summary.left.redacted = (summary.left.redacted ?? 0) + erased;
+      log("case_law.bulk_restore.states_erased", { shardId, erased });
+    }
     const stop = await (options.dryRun ? surveyShard : restoreShard)(
       context,
       shardId,

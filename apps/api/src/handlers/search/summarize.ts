@@ -5,13 +5,12 @@ import {
   summarizeSearchBodySchema,
   summarizeSearchResults,
 } from "@/api/handlers/search/ai";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import {
   type CustomerCompletionDeps,
   customerCompletionDeps,
   type CustomerObjectDeps,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import {
   ACCOUNT_ACCESS,
   configuredModelAdmission,
@@ -53,10 +52,7 @@ export const createSummarizeSearchEndpoint = (
         managedAIResidency,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+      } = aiWorkSettings(await getOrgAISettings());
 
       const activeWorkspaceIds = yield* Result.await(
         Result.tryPromise(async () => await getActiveWorkspaceIds()),

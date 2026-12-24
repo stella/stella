@@ -362,6 +362,20 @@ describe("parseProvisionDesignation", () => {
     );
   });
 
+  test("a raised footnote call is no part of the number it follows", () => {
+    for (const [label, number] of [
+      ["Art. 54²⁾", "54"],
+      ["Art. 54²", "54²"],
+      ["Art. 22¹ ²⁾", "22¹"],
+      ["Art. 7*⁾", "7"],
+    ] as const) {
+      expect({
+        label,
+        number: parseProvisionDesignation(label, "raised")?.number,
+      }).toEqual({ label, number });
+    }
+  });
+
   test("reads the designation a publisher prints, spacing and all", () => {
     expect(parseProvisionDesignation("§ 265b", "plain")).toEqual({
       marker: "§",
@@ -508,4 +522,23 @@ test("an outline keeps a raised article number apart from the number it follows"
   expect(
     statuteOutlineFromHeadings([block], "raised").map(({ label }) => label),
   ).toEqual(["Art. 385¹"]);
+});
+
+test.each([
+  ["Art. 22¹ ²⁾", "Art. 22¹"],
+  ["Art. 54²⁾", "Art. 54"],
+  ["Art. 54²", "Art. 54²"],
+])("an outline shows the heading %s as %s, without its call", (text, label) => {
+  const block: HeadingBlock = {
+    type: "heading",
+    id: "arti",
+    anchorId: "arti",
+    level: 3,
+    inlines: [{ type: "text", text }],
+    plainText: text,
+  };
+
+  expect(
+    statuteOutlineFromHeadings([block], "raised").map((entry) => entry.label),
+  ).toEqual([label]);
 });

@@ -14,6 +14,7 @@ import { StellaMark } from "@stll/ui/stella-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import trayTile from "../../src-tauri/icons/32x32.png";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import type {
   MenuBarIcons,
@@ -36,7 +37,7 @@ const systemLocale = (locale: string) => {
 
 /** The computer's own clock, ticking, as the system bar writes it: one line
  *  in the menu bar, the time over the date in the Windows taskbar. */
-const Clock = () => {
+const Clock = ({ taskbarDate }: { taskbarDate: string | null }) => {
   const locale = systemLocale(useLocale());
   const now = useNow({ updateInterval: CLOCK_UPDATE_MS });
   const time = { hour: "numeric", minute: "2-digit" } as const;
@@ -45,7 +46,8 @@ const Clock = () => {
       <span className="ms-1.5 flex flex-col text-end text-xs leading-tight whitespace-nowrap tabular-nums">
         <span>{new Intl.DateTimeFormat(locale, time).format(now)}</span>
         <span>
-          {new Intl.DateTimeFormat(locale, { dateStyle: "short" }).format(now)}
+          {taskbarDate ??
+            new Intl.DateTimeFormat(locale, { dateStyle: "short" }).format(now)}
         </span>
       </span>
     );
@@ -99,9 +101,11 @@ const MenuBarSymbol = ({
 /** What sits between the app's icon and the end of the bar. */
 const SystemItems = ({
   icons,
+  taskbarDate,
   vertical,
 }: {
   icons: MenuBarIcons;
+  taskbarDate: string | null;
   vertical: boolean;
 }) => {
   if (DESKTOP_PLATFORM === "windows") {
@@ -110,7 +114,7 @@ const SystemItems = ({
         <WindowsSymbol name="wifi" />
         <WindowsSymbol name="volume" />
         <WindowsSymbol name="battery" />
-        {vertical ? null : <Clock />}
+        {vertical ? null : <Clock taskbarDate={taskbarDate} />}
       </>
     );
   }
@@ -138,7 +142,7 @@ const SystemItems = ({
             fallback={<Settings2Icon className="size-3.5" />}
             source={icons.controlCenter}
           />
-          <Clock />
+          <Clock taskbarDate={taskbarDate} />
         </>
       )}
     </>
@@ -198,12 +202,14 @@ export const TrayLocationPreview = ({
   icons,
   location,
   menu,
+  taskbarDate,
 }: {
   /** The feature the text beside points at. */
   highlighted: TrayMenuEntry["feature"];
   icons: MenuBarIcons;
   location: TrayLocation;
   menu: readonly (readonly TrayMenuEntry[])[];
+  taskbarDate: string | null;
 }) => {
   const {
     bar,
@@ -233,7 +239,7 @@ export const TrayLocationPreview = ({
           data-tray-icon=""
         >
           <span className="bg-accent grid size-6.5 place-items-center rounded-md">
-            <StellaMark className="size-4" />
+            <AppStatusIcon />
           </span>
           <TrayMenu
             className={menuPlace}
@@ -241,11 +247,24 @@ export const TrayLocationPreview = ({
             menu={menu}
           />
         </span>
-        <SystemItems icons={icons} vertical={vertical} />
+        <SystemItems
+          icons={icons}
+          taskbarDate={taskbarDate}
+          vertical={vertical}
+        />
       </div>
     </div>
   );
 };
+
+/** The icon as the app draws it there: the bare symbol in a Mac's menu bar,
+ *  the shipped tile everywhere else (`tauri.conf.json`). */
+const AppStatusIcon = () =>
+  DESKTOP_PLATFORM === "mac" ? (
+    <StellaMark className="size-4" />
+  ) : (
+    <img alt="" className="size-4" draggable={false} src={trayTile} />
+  );
 
 /** The app's menu, in the proportions the system draws its menus. */
 const TrayMenu = ({

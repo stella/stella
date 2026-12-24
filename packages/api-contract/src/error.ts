@@ -92,11 +92,13 @@ export const CHAT_MESSAGE_EMPTY_ERROR_CODE = "chat_message_empty" as const;
 
 /**
  * Why a chat turn was refused before its stream began, for a reason the person
- * can act on: change the model, the open file or the attachment.
+ * can act on: change the model, the permission level, the open file or the
+ * attachment.
  */
 export const CHAT_INPUT_REFUSAL_CODE = {
   activeFileNoText: "chat_active_file_no_text",
   activeFileTooLarge: "chat_active_file_too_large",
+  agentRunAtPlan: "chat_agent_run_at_plan",
   agentRunsDisabled: "chat_agent_runs_disabled",
   attachmentNoText: "chat_attachment_no_text",
   attachmentUnsupported: "chat_attachment_unsupported",
@@ -144,6 +146,32 @@ export const CHAT_MESSAGE_EDIT_ERROR_CODE = {
 
 export type ChatMessageEditErrorCode =
   (typeof CHAT_MESSAGE_EDIT_ERROR_CODE)[keyof typeof CHAT_MESSAGE_EDIT_ERROR_CODE];
+
+/**
+ * Why the server refused to answer a question of the chat again. The stored
+ * chat is unchanged after any of them. Only `turnRunning` and
+ * `historyChanged` pass by waiting or reloading.
+ * - `targetMissing`: no such question in this thread and organization
+ *   (another user's, another thread's, one already dropped, or one a
+ *   sub-agent asked).
+ * - `notAnswered`: the question has no answer to replace.
+ * - `answerInvalid`: the answer does not fit the questions as stored.
+ * - `messageIdTaken`: the id for the answered message names a stored one.
+ * - `turnRunning`: a turn of the thread still runs.
+ * - `historyChanged`: another turn changed the thread while the answer was
+ *   being saved.
+ */
+export const CHAT_ANSWER_AGAIN_ERROR_CODE = {
+  answerInvalid: "chat_answer_again_answer_invalid",
+  historyChanged: "chat_answer_again_history_changed",
+  messageIdTaken: "chat_answer_again_message_id_taken",
+  notAnswered: "chat_answer_again_not_answered",
+  targetMissing: "chat_answer_again_target_missing",
+  turnRunning: "chat_answer_again_turn_running",
+} as const;
+
+export type ChatAnswerAgainErrorCode =
+  (typeof CHAT_ANSWER_AGAIN_ERROR_CODE)[keyof typeof CHAT_ANSWER_AGAIN_ERROR_CODE];
 
 /**
  * A request needed an encrypted (password-protected) file's content: an

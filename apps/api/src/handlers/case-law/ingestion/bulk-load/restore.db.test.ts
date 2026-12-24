@@ -617,7 +617,7 @@ test("saved states the tables no longer take are left and named, and every other
     priors.set(
       key,
       await encodePriorSave(
-        (await decodePriorSave(bytes)).map((decision) => {
+        (await decodePriorSave(bytes)).decisions.map((decision) => {
           if (!refused.includes(decision.sourceDocumentId)) {
             return decision;
           }
@@ -754,7 +754,7 @@ test("of two saves of a decision the newest one is restored", async () => {
   priors.set(
     earlier,
     await encodePriorSave(
-      (await decodePriorSave(bytes)).map((decision) => ({
+      (await decodePriorSave(bytes)).decisions.map((decision) => ({
         ...decision,
         state: decision.state.replaceAll("Petitioner", "Claimant"),
       })),

@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { SetupAction } from "@stll/ui/setup-screen";
+
 import type { Permission } from "../shared/permissions";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import {
@@ -19,7 +21,7 @@ import type {
 import { ActivitySetupScreenBody } from "./ActivitySetupScreens";
 import { moveFrom, shownScreen } from "./setup-screens";
 import { Unread } from "./SetupScreenParts";
-import type { ScreenProgress, StepAction } from "./StepFooter";
+import type { ScreenProgress } from "./StepFooter";
 import type { ActivitySetupControls } from "./use-activity-setup";
 
 /** The step's own actions, for the footer the step draws them in. */
@@ -30,11 +32,11 @@ type ActivitySetupActions = {
   /** Whether recording has started, paused or not. */
   recording: boolean;
   /** None until the state is read. */
-  primary: StepAction | null;
+  primary: SetupAction | null;
   /** Where the screen on view is among the screens; none before they
    *  load. */
   screens: ScreenProgress | undefined;
-  secondary: StepAction | null;
+  secondary: SetupAction | null;
 };
 
 type ActivitySetupFlowProps = {

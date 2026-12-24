@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,6 +7,7 @@ import * as v from "valibot";
 
 import { TIME_ENTRY_BILLABLE_DEFAULT } from "@stll/api-contract/billing";
 import { EMPTY_LOCALE_INPUT_TEXT, type LocaleInputText } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
@@ -29,7 +30,7 @@ import { TimeEntryNarrativeField } from "@/components/billing/time-entry-narrati
 import { useResolvedRate } from "@/components/billing/use-time-entry-rate";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { useRateReadAccess } from "@/hooks/use-rate-read-access";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { localISODate } from "@/lib/local-iso-date";
@@ -134,6 +135,7 @@ export const TimeEntryForm = ({
   contextState = "available",
 }: TimeEntryFormProps) => {
   const t = useTranslations();
+  const id = useId();
   const {
     form,
     canReadBilling,
@@ -204,10 +206,14 @@ export const TimeEntryForm = ({
 
       <div className="flex gap-3">
         <div className="flex flex-1 flex-col gap-1.5">
-          <Label>{t("common.date")}</Label>
+          <Label id={`${id}-date`} render={<span />}>
+            {t("common.date")}
+          </Label>
           <form.Field name="dateWorked">
             {(field) => (
               <DatePickerPopover
+                day="personal"
+                labelledBy={`${id}-date`}
                 onChange={(value) => field.handleChange(value ?? "")}
                 value={field.state.value}
               />
@@ -263,10 +269,13 @@ export const TimeEntryForm = ({
       </form.Field>
 
       <div className="flex flex-col gap-1.5">
-        <Label>{t("billing.invoiceNarrative")}</Label>
+        <Label htmlFor={`${id}-narrative`}>
+          {t("billing.invoiceNarrative")}
+        </Label>
         <form.Field name="invoiceNarrative">
           {(field) => (
             <Textarea
+              id={`${id}-narrative`}
               onChange={(e) => field.handleChange(e.currentTarget.value)}
               placeholder={t("billing.invoiceNarrativePlaceholder")}
               rows={2}
@@ -305,10 +314,11 @@ export const TimeEntryForm = ({
         {(field) => (
           <div className="flex items-center gap-2">
             <Checkbox
+              id={`${id}-billable`}
               checked={field.state.value}
               onCheckedChange={(checked) => field.handleChange(checked)}
             />
-            <Label>{t("billing.billable")}</Label>
+            <Label htmlFor={`${id}-billable`}>{t("billing.billable")}</Label>
           </div>
         )}
       </form.Field>
@@ -347,15 +357,16 @@ const TimeEntryCodeSelect = ({
   onChange: (value: string) => void;
 }) => {
   const t = useTranslations();
+  const id = useId();
   const label = t(`billing.codes.${type}Code`);
   return (
     <div className="flex flex-col gap-1.5">
-      <Label>{label}</Label>
+      <Label htmlFor={id}>{label}</Label>
       <Select
         onValueChange={(selected) => onChange(selected ?? "")}
         value={value || null}
       >
-        <SelectTrigger aria-label={label} size="sm">
+        <SelectTrigger id={id} size="sm">
           <SelectValue placeholder={label} />
         </SelectTrigger>
         <SelectPopup>
@@ -380,7 +391,7 @@ const useTimeEntryFormState = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const queryClient = useQueryClient();
-  const access = useRateReadAccess();
+  const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
   const canReadBilling = access.type === "granted";
   const [pricingSelection, setPricingSelection] = useState(() =>
     initialPricingSelection(defaultValues, locale),
@@ -435,7 +446,8 @@ const useTimeEntryFormState = ({
             submittedLookup === null
               ? undefined
               : queryClient.getQueryState(
-                  resolvedRateOptions(submittedLookup).queryKey,
+                  resolvedRateOptions(submittedLookup.grant, submittedLookup)
+                    .queryKey,
                 ),
         });
         if (pricing.status !== "ready") {

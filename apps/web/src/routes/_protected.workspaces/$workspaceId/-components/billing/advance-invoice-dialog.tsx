@@ -1,7 +1,6 @@
 import { Suspense, useId, useState } from "react";
 
 import {
-  useIsMutating,
   useMutation,
   useQueryClient,
   useSuspenseQuery,
@@ -33,12 +32,14 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -64,14 +65,16 @@ type AdvanceInvoiceVars = {
   amountMinor: number;
 };
 
-/**
- * Creates the draft and its one line. The dialog holds it rather than the
- * form, so a retry after the form was closed repeats the same submission.
- */
-const useCreateAdvanceInvoice = () => {
+const advanceInvoiceKey = (workspaceId: string) => [
+  ...invoicesKeys.all(workspaceId),
+  "createAdvanceInvoice",
+];
+
+/** Creates the draft and its one line. */
+const useCreateAdvanceInvoice = (workspaceId: string) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const submit = useIdempotentSubmit();
+  const submit = useIdempotentSubmit(advanceInvoiceKey(workspaceId));
   return resourceMutation({
     mutation: "createAdvanceInvoice",
     queryClient,
@@ -151,6 +154,7 @@ const useCreateAdvanceInvoice = () => {
 };
 
 type AdvanceInvoiceDialogProps = {
+  grant: InvoicePrefillGrant;
   workspaceId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -162,12 +166,12 @@ type AdvanceInvoiceDialogProps = {
  * for review before it is issued.
  */
 export const AdvanceInvoiceDialog = ({
+  grant,
   workspaceId,
   open,
   onOpenChange,
 }: AdvanceInvoiceDialogProps) => {
   const t = useTranslations();
-  const createAdvanceInvoice = useCreateAdvanceInvoice();
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-md">
@@ -185,8 +189,8 @@ export const AdvanceInvoiceDialog = ({
             }
           >
             <AdvanceInvoiceForm
+              grant={grant}
               key={workspaceId}
-              createAdvanceInvoice={createAdvanceInvoice}
               onClose={() => onOpenChange(false)}
               workspaceId={workspaceId}
             />
@@ -198,12 +202,12 @@ export const AdvanceInvoiceDialog = ({
 };
 
 const AdvanceInvoiceForm = ({
+  grant,
   workspaceId,
   onClose,
-  createAdvanceInvoice,
 }: {
+  grant: InvoicePrefillGrant;
   workspaceId: string;
-  createAdvanceInvoice: ReturnType<typeof useCreateAdvanceInvoice>;
   onClose: () => void;
 }) => {
   const t = useTranslations();
@@ -212,7 +216,7 @@ const AdvanceInvoiceForm = ({
   const isMounted = useIsMounted();
   const queryClient = useQueryClient();
   const { data: prefill } = useSuspenseQuery(
-    invoicePrefillOptions(workspaceId),
+    invoicePrefillOptions(grant, { workspaceId }),
   );
   const descriptionId = useId();
   const amountId = useId();
@@ -227,13 +231,9 @@ const AdvanceInvoiceForm = ({
   const amountMinor =
     amount !== null && amount.isOk() && amount.value > 0 ? amount.value : null;
   const trimmed = description.trim();
-  const mutationKey = [
-    ...invoicesKeys.all(workspaceId),
-    "createAdvanceInvoice",
-  ];
-  const pending = useIsMutating({ mutationKey }) > 0;
+  const flight = useSharedFlight(advanceInvoiceKey(workspaceId));
+  const createAdvanceInvoice = useCreateAdvanceInvoice(workspaceId);
   const create = useMutation({
-    mutationKey,
     mutationFn: createAdvanceInvoice,
     onSuccess: async (created) => {
       // The write already started this read; the draft opens once it is in.
@@ -271,8 +271,7 @@ const AdvanceInvoiceForm = ({
     }
   };
   const submission = useBlockingSubmission({
-    busy: pending,
-    validate: () => queryClient.isMutating({ mutationKey }) === 0,
+    sharedFlight: flight,
     onSubmit: submitAdvance,
   });
 

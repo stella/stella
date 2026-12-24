@@ -34,6 +34,21 @@ import type { RunStateMarkContract } from "./run-state-mark.shared";
 import type { Separator } from "./separator";
 import type { Separator as NativeSeparator } from "./separator.native";
 import type { SeparatorContract } from "./separator.shared";
+import type { SetupArrival } from "./setup-arrival";
+import type { SetupArrival as NativeSetupArrival } from "./setup-arrival.native";
+import type { SetupArrivalContract } from "./setup-arrival.shared";
+import type { SetupCover } from "./setup-cover";
+import type { SetupCover as NativeSetupCover } from "./setup-cover.native";
+import type { SetupCoverContract } from "./setup-cover.shared";
+import type { SetupDone, SetupSurface } from "./setup-stage";
+import type {
+  SetupDone as NativeSetupDone,
+  SetupSurface as NativeSetupSurface,
+} from "./setup-stage.native";
+import type {
+  SetupDoneContract,
+  SetupSurfaceContract,
+} from "./setup-stage.shared";
 import type { Sheet } from "./sheet";
 import type { Sheet as NativeSheet } from "./sheet.native";
 import type { SheetContract } from "./sheet.shared";
@@ -53,6 +68,14 @@ type AnyComponent = JSXElementConstructor<any>;
 /** `true` when a renderer accepts every contract prop at the contract's type. */
 type Accepts<Component extends AnyComponent, Contract> = [Contract] extends [
   ComponentProps<Component>,
+]
+  ? true
+  : false;
+
+/** `Accepts`, for a renderer that also needs its platform's own props (a
+ *  phone's insets). */
+type TakesFrom<Component extends AnyComponent, Contract> = [Contract] extends [
+  Partial<ComponentProps<Component>>,
 ]
   ? true
   : false;
@@ -92,6 +115,22 @@ const CONTRACTS: Record<string, readonly [true, true]> = {
     Accepts<typeof Separator, SeparatorContract>,
     Accepts<typeof NativeSeparator, SeparatorContract>,
   ],
+  "setup-arrival": [true, true] satisfies [
+    TakesFrom<typeof SetupArrival, SetupArrivalContract>,
+    TakesFrom<typeof NativeSetupArrival, SetupArrivalContract>,
+  ],
+  "setup-cover": [true, true] satisfies [
+    TakesFrom<typeof SetupCover, SetupCoverContract>,
+    TakesFrom<typeof NativeSetupCover, SetupCoverContract>,
+  ],
+  "setup-done": [true, true] satisfies [
+    Accepts<typeof SetupDone, SetupDoneContract>,
+    Accepts<typeof NativeSetupDone, SetupDoneContract>,
+  ],
+  "setup-surface": [true, true] satisfies [
+    Accepts<typeof SetupSurface, SetupSurfaceContract>,
+    Accepts<typeof NativeSetupSurface, SetupSurfaceContract>,
+  ],
   sheet: [true, true] satisfies [
     Accepts<typeof Sheet, SheetContract>,
     Accepts<typeof NativeSheet, SheetContract>,
@@ -111,7 +150,7 @@ const CONTRACTS: Record<string, readonly [true, true]> = {
 };
 
 test("each web and React Native renderer accepts its shared contract", () => {
-  expect(Object.keys(CONTRACTS)).toHaveLength(12);
+  expect(Object.keys(CONTRACTS)).toHaveLength(16);
 });
 
 test("the web button sizes exactly the shared sizes", () => {

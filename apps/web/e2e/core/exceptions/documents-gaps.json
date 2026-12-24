@@ -1,0 +1,7 @@
+{
+  "id": "documents-gaps",
+  "owner": "jan-kubica",
+  "reason": "The documents area gets its journeys one by one; the open ones are listed in journey-gaps-baseline.json.",
+  "expiresAt": "2027-01-15T00:00:00.000Z",
+  "covers": ["area:documents"]
+}

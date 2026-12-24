@@ -15,6 +15,7 @@ import {
   responseByteFile,
   responseByteStream,
 } from "@/api/tests/helpers/response-byte-stream";
+import { wholeChatPrompt } from "@/api/tests/helpers/whole-prompt";
 
 import { buildChatSystemPromptParts } from "./chat-prompt";
 
@@ -50,14 +51,17 @@ describe.skipIf(!enabled)("active email storage boundaries", () => {
         requestedSkillNames: new Set(),
         skillBindingScope: NO_SKILL_BINDING_SCOPE,
         threadId: createSafeId<"chatThread">(),
-        toolAvailability: {
-          docxEditMode: null,
-          templateAuthoring: false,
-          documentReview: false,
-          webResearch: false,
-          folioAgentDocTools: false,
-          library: false,
-          subagents: false,
+        promptTarget: {
+          type: "cloud",
+          tools: {
+            docxEditMode: null,
+            templateAuthoring: false,
+            documentReview: false,
+            webResearch: false,
+            folioAgentDocTools: false,
+            library: false,
+            subagents: false,
+          },
         },
         userContext: undefined,
         workspaceId: fixture.workspaceId,
@@ -116,9 +120,11 @@ describe.skipIf(!enabled)("active email storage boundaries", () => {
           hold.release();
         }
         const result = await building;
-        expect(result.fullPrompt).toContain(fixture.source.fileName);
-        expect(result.fullPrompt).not.toContain("untrusted-client-name.eml");
-        expect(result.fullPrompt).not.toContain("#email:");
+        expect(wholeChatPrompt(result)).toContain(fixture.source.fileName);
+        expect(wholeChatPrompt(result)).not.toContain(
+          "untrusted-client-name.eml",
+        );
+        expect(wholeChatPrompt(result)).not.toContain("#email:");
         expect(analytics.exceptions()).toHaveLength(1);
         expect(
           analytics.exceptions().at(0)?.properties["$exception_fingerprint"],
@@ -155,11 +161,11 @@ describe.skipIf(!enabled)("active email storage boundaries", () => {
     const analytics = installRecordingAnalytics();
     try {
       const result = await prompt();
-      expect(result.fullPrompt).toContain("Budget-safe email body.");
-      expect(result.fullPrompt).toContain(
+      expect(wholeChatPrompt(result)).toContain("Budget-safe email body.");
+      expect(wholeChatPrompt(result)).toContain(
         `#email:${fixture.source.entityId}:${fixture.source.fieldId}:`,
       );
-      expect(result.fullPrompt).toContain(fixture.source.fileName);
+      expect(wholeChatPrompt(result)).toContain(fixture.source.fileName);
       expect(analytics.exceptions()).toEqual([]);
       expect(store.requests.map(({ method }) => method)).toEqual(["GET"]);
     } finally {

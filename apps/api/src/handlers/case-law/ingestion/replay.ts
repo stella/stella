@@ -184,7 +184,7 @@ import {
   storedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
-import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { sessionTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import {
   assertDecisionLanguageIdentity,
@@ -2810,10 +2810,7 @@ const readHeldDocument = async ({
       ...(corpus.readBytes === undefined
         ? {}
         : { readBytes: corpus.readBytes }),
-      readTombstones: async (locations) =>
-        await scopedDb(
-          async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
-        ),
+      readTombstones: sessionTombstoneReader(scopedDb),
       ...(signal === undefined ? {} : { signal }),
       ...(s3Policy === undefined ? {} : { s3Policy }),
       ...(underBrake === undefined ? {} : { underBrake }),

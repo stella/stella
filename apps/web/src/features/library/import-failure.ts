@@ -1,4 +1,5 @@
 import {
+  LIBRARY_EDITION_BEING_READ_CODE,
   LIBRARY_EDITION_CHANGED_CODE,
   LIBRARY_EDITION_FILES_INCOMPLETE_CODE,
 } from "@stll/api-contract/library";
@@ -20,6 +21,9 @@ export const importFailureMessage = (error: unknown) => {
   }
   if (error.code === LIBRARY_EDITION_FILES_INCOMPLETE_CODE) {
     return "internalLibrary.importEditionFilesIncomplete";
+  }
+  if (error.code === LIBRARY_EDITION_BEING_READ_CODE) {
+    return "internalLibrary.readAgainRunning";
   }
   return error.code === LIBRARY_EDITION_CHANGED_CODE
     ? "internalLibrary.importEditionChanged"

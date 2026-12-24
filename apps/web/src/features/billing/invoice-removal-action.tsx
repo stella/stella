@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -30,13 +30,16 @@ import { Textarea } from "@stll/ui/textarea";
 
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { localISODate } from "@/lib/local-iso-date";
+import { readOrganizationToday } from "@/lib/organization/organization-today";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
@@ -319,6 +322,10 @@ const DeleteIssuedInvoiceForm = ({
     errorOwner: "toast",
     onDeleted: onClose,
   });
+  const flight = useSharedFlight([
+    ...invoicesKeys.byId(workspaceId, invoice.id),
+    "deleteInvoice",
+  ]);
   const sent = removal.type === "deletable-sent-non-vat";
   const number = removal.invoiceNumber ?? invoice.invoiceNumber ?? "";
   const missing = (() => {
@@ -392,14 +399,23 @@ const DeleteIssuedInvoiceForm = ({
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={missing !== null || remove.isPending}
+          disabled={missing !== null || flight.pending}
           disabledReason={missing ?? t("common.loading")}
           onClick={() =>
-            remove.mutate({
-              type: "issued",
-              confirm: removal.type,
-              reason: reason.trim(),
-            })
+            detached(
+              flight.run(
+                async () =>
+                  await Result.tryPromise(
+                    async () =>
+                      await remove.mutateAsync({
+                        type: "issued",
+                        confirm: removal.type,
+                        reason: reason.trim(),
+                      }),
+                  ),
+              ),
+              "invoices.delete",
+            )
           }
           size="sm"
           variant="destructive"
@@ -419,6 +435,59 @@ const CorrectInvoiceButton = ({ onCorrect }: { onCorrect: () => void }) => {
       {t("billing.invoices.removal.correctInvoice")}
     </InvoiceActionButton>
   ) : null;
+};
+
+const correctInvoiceKey = (workspaceId: string, invoiceId: string) => [
+  ...invoicesKeys.byId(workspaceId, invoiceId),
+  "correctInvoice",
+];
+
+/**
+ * Creates the credit note and the new draft. A retry repeats the unconfirmed
+ * request with its day, also after the dialog or the page was left.
+ */
+const useCorrectInvoice = ({ invoice, workspaceId }: InvoiceRemovalProps) => {
+  const user = useAuthenticatedUser();
+  const queryClient = useQueryClient();
+  const submit = useIdempotentSubmit(
+    correctInvoiceKey(workspaceId, invoice.id),
+  );
+  return resourceMutation({
+    mutation: "correctInvoice",
+    queryClient,
+    mutationFn: async (variables: { workspaceId: string }) => {
+      const today = await readOrganizationToday(queryClient, {
+        organizationId: user.activeOrganizationId,
+        userId: user.id,
+      });
+      return unwrapApiResponse(
+        await submit.runDated({
+          operation: `invoices.${variables.workspaceId}.correct.${invoice.id}`,
+          day: { type: "automatic", today },
+          body: {},
+          send: async (_payload, replay) =>
+            await invokeCapability(
+              "invoices.corrections.create",
+              async (request) =>
+                api
+                  .invoices({
+                    workspaceId: toSafeId<"workspace">(variables.workspaceId),
+                  })({ invoiceId: toSafeId<"invoice">(invoice.id) })
+                  .corrections.post(
+                    { creditNoteDate: replay.day },
+                    {
+                      ...request,
+                      headers: {
+                        "Idempotency-Key": replay.headers["Idempotency-Key"],
+                        ...request.headers,
+                      },
+                    },
+                  ),
+            ),
+        }),
+      );
+    },
+  });
 };
 
 const CorrectInvoiceDialog = ({
@@ -456,36 +525,10 @@ const CorrectInvoiceForm = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isMounted = useIsMounted();
-  const submit = useIdempotentSubmit();
+  const flight = useSharedFlight(correctInvoiceKey(workspaceId, invoice.id));
+  const correctInvoice = useCorrectInvoice({ invoice, workspaceId });
   const number = invoice.invoiceNumber ?? "";
 
-  const correctInvoice = resourceMutation({
-    mutation: "correctInvoice",
-    queryClient,
-    mutationFn: async (variables: { workspaceId: string }) =>
-      unwrapApiResponse(
-        await submit.run({
-          operation: `invoices.${variables.workspaceId}.correct.${invoice.id}`,
-          body: { creditNoteDate: localISODate() },
-          send: async (payload, replay) =>
-            await invokeCapability(
-              "invoices.corrections.create",
-              async (request) =>
-                api
-                  .invoices({
-                    workspaceId: toSafeId<"workspace">(variables.workspaceId),
-                  })({ invoiceId: toSafeId<"invoice">(invoice.id) })
-                  .corrections.post(payload, {
-                    ...request,
-                    headers: {
-                      "Idempotency-Key": replay.headers["Idempotency-Key"],
-                      ...request.headers,
-                    },
-                  }),
-            ),
-        }),
-      ),
-  });
   const correct = useMutation({
     mutationFn: correctInvoice,
     onSuccess: async (corrected) => {
@@ -520,9 +563,19 @@ const CorrectInvoiceForm = ({
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={correct.isPending}
+          disabled={flight.pending}
           disabledReason={t("common.loading")}
-          onClick={() => correct.mutate({ workspaceId })}
+          onClick={() =>
+            detached(
+              flight.run(
+                async () =>
+                  await Result.tryPromise(
+                    async () => await correct.mutateAsync({ workspaceId }),
+                  ),
+              ),
+              "invoices.correct",
+            )
+          }
           size="sm"
         >
           {t("billing.invoices.removal.correctConfirm")}

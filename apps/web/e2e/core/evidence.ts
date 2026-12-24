@@ -1,6 +1,7 @@
 import type {
   APIResponse,
   BrowserContext,
+  Frame,
   Page,
   Request,
   Response,
@@ -8,6 +9,11 @@ import type {
 } from "@playwright/test";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
+
+import {
+  CHAT_TURN_INTENT,
+  type ChatTurnIntent,
+} from "@stll/api-contract/chat-turn-request";
 
 import type { ApiOk } from "../helpers/route-mock";
 import { accessArea } from "./areas/access";
@@ -20,6 +26,7 @@ import { emailArea } from "./areas/email";
 import { legalArea } from "./areas/legal";
 import { mattersArea } from "./areas/matters";
 import { moneyArea } from "./areas/money";
+import { screenResolver } from "./screens";
 
 // Only the product's browser traffic can supply writes. Only direct test
 // reads can supply readback, so a query the UI was already making never counts.
@@ -62,7 +69,20 @@ const reads = {
 type RouteWriteKind = keyof typeof writes;
 type AskKind = keyof typeof asks;
 type RouteReadKind = keyof typeof reads;
-type BrowserWriteKind = RouteWriteKind | "send-second-thread";
+/** A send that rewrites stored chat history, named by what it asks for. */
+type ChatRewriteKind = `send-${ChatTurnIntent}`;
+type BrowserWriteKind =
+  RouteWriteKind | ChatRewriteKind | "send-second-thread" | "upload-version";
+
+export const chatRewriteKind = (intent: ChatTurnIntent): ChatRewriteKind =>
+  `send-${intent}`;
+
+const chatRewrites = Object.values(CHAT_TURN_INTENT).map(chatRewriteKind);
+const isChatRewrite = (kind: string): kind is ChatRewriteKind =>
+  chatRewrites.some((rewrite) => rewrite === kind);
+
+/** Every registered write, for checks that read the registry as data. */
+export const WRITE_KINDS: WriteKinds = writes;
 
 const isRouteWrite = (kind: string): kind is RouteWriteKind =>
   Object.hasOwn(writes, kind);
@@ -75,11 +95,22 @@ const routeAsks = Object.keys(asks).filter(isAsk);
 const routeReads = Object.keys(reads).filter(isRouteRead);
 
 export const isBrowserWrite = (kind: string): kind is BrowserWriteKind =>
-  kind === "send-second-thread" || isRouteWrite(kind);
+  kind === "send-second-thread" ||
+  kind === "upload-version" ||
+  isChatRewrite(kind) ||
+  isRouteWrite(kind);
+
+/** The kinds that share a request with a registered one, by that kind. */
+const routeWriteOf = (kind: BrowserWriteKind): RouteWriteKind => {
+  if (kind === "send-second-thread" || isChatRewrite(kind)) {
+    return "send";
+  }
+  return kind === "upload-version" ? "upload" : kind;
+};
 
 /** The capability domain a write saves in, or null when it has none. */
 export const writeDomain = (kind: BrowserWriteKind) =>
-  writes[kind === "send-second-thread" ? "send" : kind].domain;
+  writes[routeWriteOf(kind)].domain;
 
 type IndependentRead =
   | RouteReadKind
@@ -91,7 +122,10 @@ type IndependentRead =
 type PageEvent = "navigation" | "matter-list";
 // One `keyof`, so an area map without a kind adds no `never` to the union.
 type BrowserActionKind =
-  keyof (typeof writes & typeof asks) | "send-second-thread";
+  | keyof (typeof writes & typeof asks)
+  | ChatRewriteKind
+  | "send-second-thread"
+  | "upload-version";
 type WorkflowEvidence = BrowserActionKind | IndependentRead | PageEvent;
 
 // Every registered sequence must end in an independent read after the last
@@ -108,6 +142,8 @@ export type WorkflowSequence =
 export const EVIDENCE_ANNOTATION = "core-evidence";
 export const OVERLAPPING_READ_ANNOTATION = "core-overlapping-read";
 export const MOCK_ANNOTATION = "core-mocked-response";
+/** Names a screen the journey opened, never the address it was opened at. */
+export const SCREEN_ANNOTATION = "core-screen";
 
 // A Playwright worker runs one test at a time. A test may have several
 // independently authenticated API contexts, including one created inside
@@ -120,7 +156,9 @@ type EvidenceOwner = {
   targets: Map<string, string>;
   uploadFields?: Set<string>;
   chatTurns: Map<string, Set<string>>;
+  chatRewriteRuns: Set<string>;
   observe: (response: BrowserResponse) => void;
+  open: (url: string) => void;
 };
 
 let current: EvidenceOwner | undefined;
@@ -185,19 +223,32 @@ const inOrder = (owner: EvidenceOwner, apply: () => void) => {
   }
 };
 
-const withIdentity = (
+const withIdentity = <T extends string | readonly string[]>(
   owner: EvidenceOwner,
-  identity: Promise<string | undefined>,
-  bind: (id: string) => void,
+  identity: Promise<T | undefined>,
+  bind: (id: T) => void,
 ) => {
   owner.pending = Promise.all([owner.pending, identity]).then(([, id]) => {
-    if (id) {
+    if (id !== undefined && id.length > 0) {
       bind(id);
     }
     return undefined;
   });
 };
 
+// One request finalizes a new document and a new version; its reply tells them
+// apart and names the document.
+const storedUpload = v.pipe(
+  v.object({
+    finalizedResult: v.object({
+      type: v.picklist(["entity_create", "entity_version"]),
+      entityId: identifier,
+    }),
+  }),
+  v.transform(
+    ({ finalizedResult: { type, entityId } }) => [type, entityId] as const,
+  ),
+);
 const uploadedTree = v.object({
   items: v.array(v.object({ entityId: v.string() })),
 });
@@ -366,11 +417,40 @@ const chatSend = v.object({
   }),
 });
 
+const chatRewrite = v.object({
+  forwardedProps: v.object({
+    threadId: identifier,
+    runId: identifier,
+    turnIntent: v.picklist(Object.values(CHAT_TURN_INTENT)),
+  }),
+});
+
+// A rewrite adds no user turn: it counts under its own kind, once per run,
+// and only in the conversation the journey opened first.
+const observeRewrite = (
+  owner: EvidenceOwner,
+  {
+    forwardedProps: { runId, threadId, turnIntent },
+  }: v.InferOutput<typeof chatRewrite>,
+) => {
+  const [first] = owner.chatTurns.keys();
+  if (threadId !== first || owner.chatRewriteRuns.has(runId)) {
+    return;
+  }
+  owner.chatRewriteRuns.add(runId);
+  inOrder(owner, () => record(owner, chatRewriteKind(turnIntent)));
+};
+
 // Keep submitted message IDs per thread in insertion order. A retried
 // command isn't another user turn. Only ordinal labels leave the worker.
 const observeSend = (owner: EvidenceOwner, request: BrowserWrite) => {
   const parsed = Result.try((): unknown => request.postDataJSON?.());
   if (Result.isError(parsed)) {
+    return;
+  }
+  const rewrite = v.safeParse(chatRewrite, parsed.value);
+  if (rewrite.success) {
+    observeRewrite(owner, rewrite.output);
     return;
   }
   const sent = v.safeParse(chatSend, parsed.value);
@@ -432,9 +512,26 @@ const openedSession = responseId(
   >,
 );
 
-const responseIdentity = async (
+const batchOutcome = v.object({
+  results: v.array(v.object({ id: v.string(), status: v.string() })),
+});
+
+const batchIdentities = async (response: BrowserResponse, status: string) => {
+  const decoded = await Result.tryPromise(async () => await response.json?.());
+  if (Result.isError(decoded)) {
+    return undefined;
+  }
+  const parsed = v.safeParse(batchOutcome, decoded.value);
+  return parsed.success
+    ? parsed.output.results
+        .filter((result) => result.status === status)
+        .map(({ id }) => id)
+    : undefined;
+};
+
+const responseIdentity = async <T>(
   response: BrowserResponse,
-  id: v.GenericSchema<unknown, string>,
+  id: v.GenericSchema<unknown, T>,
 ) => {
   const decoded = await Result.tryPromise(async () => await response.json?.());
   if (Result.isError(decoded)) {
@@ -517,12 +614,33 @@ const observeBrowserResponse = (
       observeSend(owner, request);
       return kind;
     }
-    const { creates } = write;
+    const { creates, moves } = write;
     const target = writeTarget(write.body, request, match);
     if (!target) {
       return kind;
     }
-    if (creates) {
+    if (kind === "upload") {
+      withIdentity(
+        owner,
+        responseIdentity(response, storedUpload),
+        ([type, entityId]) =>
+          bindWrite(
+            owner,
+            type === "entity_version" ? "upload-version" : kind,
+            {
+              ...target,
+              entityId,
+            },
+          ),
+      );
+    } else if (moves) {
+      withIdentity(owner, batchIdentities(response, moves.status), (moved) => {
+        const id = owner.targets.get(moves.target);
+        if (id !== undefined && moved.includes(id)) {
+          bindWrite(owner, kind, { ...target, [moves.target]: id });
+        }
+      });
+    } else if (creates) {
       withIdentity(owner, responseIdentity(response, creates.id), (id) => {
         bindWrite(owner, kind, { ...target, [creates.target]: id });
       });
@@ -557,6 +675,8 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
     return panic("Overlapping core workflow observers");
   }
   const checks: Promise<boolean>[] = [];
+  const screenAt = screenResolver();
+  const screens = new Set<string>();
   const owner: EvidenceOwner = {
     pending: undefined,
     sessions: new Map(),
@@ -564,6 +684,7 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
     boundary: 0,
     targets: new Map<string, string>(),
     chatTurns: new Map<string, Set<string>>(),
+    chatRewriteRuns: new Set<string>(),
     observe: (response) => {
       if (current === owner && observeBrowserResponse(owner, response)) {
         // Chromium has no network peer for a synthetic response (including
@@ -571,10 +692,21 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
         checks.push(hasNetworkPeer(response));
       }
     },
+    open: (url) => {
+      if (current !== owner || !/^https?:/u.test(url)) {
+        return;
+      }
+      const screen = screenAt(new URL(url).pathname);
+      if (screen !== undefined && !screens.has(screen)) {
+        screens.add(screen);
+        info.annotations.push({ type: SCREEN_ANNOTATION, description: screen });
+      }
+    },
   };
   current = owner;
   return {
     response: owner.observe,
+    open: owner.open,
     navigation: (response: Pick<Response, "ok" | "url">) => {
       if (
         current === owner &&
@@ -603,6 +735,30 @@ export const startWorkflow = (info: Pick<TestInfo, "tags" | "annotations">) => {
   };
 };
 
+/** Follows the address bar of every tab, including moves without a reload. */
+const watchScreens = (context: BrowserContext, open: (url: string) => void) => {
+  const watched = new Map<Page, (frame: Frame) => void>();
+  const watch = (page: Page) => {
+    const moved = (frame: Frame) => {
+      if (frame === page.mainFrame()) {
+        open(frame.url());
+      }
+    };
+    watched.set(page, moved);
+    page.on("framenavigated", moved);
+  };
+  for (const page of context.pages()) {
+    watch(page);
+  }
+  context.on("page", watch);
+  return () => {
+    context.off("page", watch);
+    for (const [page, moved] of watched) {
+      page.off("framenavigated", moved);
+    }
+  };
+};
+
 export const watchWorkflow = (page: Page, info: TestInfo) => {
   const workflow = startWorkflow(info);
   if (!workflow) {
@@ -621,18 +777,23 @@ export const watchWorkflow = (page: Page, info: TestInfo) => {
   };
   context.on("response", workflow.response);
   page.on("response", navigation);
+  const stopScreens = watchScreens(context, workflow.open);
   return async () => {
     context.off("response", workflow.response);
     page.off("response", navigation);
+    stopScreens();
     await workflow.stop();
   };
 };
 
-/** Counts the product writes a second person makes in a browser of their own. */
+/** Counts what a second person writes and opens in a browser of their own. */
 export const watchColleague = (context: BrowserContext) => {
-  const { observe } = current ?? panic("No core workflow is being observed");
+  const { observe, open } =
+    current ?? panic("No core workflow is being observed");
   context.on("response", observe);
+  const stopScreens = watchScreens(context, open);
   return () => {
     context.off("response", observe);
+    stopScreens();
   };
 };

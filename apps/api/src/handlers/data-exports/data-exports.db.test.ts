@@ -13,6 +13,7 @@ import * as v from "valibot";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { cents } from "@stll/money";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 import { dbClock } from "@stll/test-kit/db";
 
@@ -34,6 +35,7 @@ import {
   invoices,
   organizationDataExports,
   requestIdempotencyReceipts,
+  schedulerJobs,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
@@ -808,6 +810,107 @@ describe("data export maintenance", () => {
     const finalStatuses = await readStatuses();
     for (const exportId of exportIds) {
       expect(finalStatuses.get(exportId)).toBe("expired");
+    }
+  });
+
+  test("due exports in front keep none behind them", async () => {
+    const now = new Date("2026-10-14T12:00:00.000Z");
+    const jobId = "data-export-maintenance-lap-test";
+    const insertDue = async (offsetMs: number) =>
+      await insertExport({
+        organizationId: ids.orgA,
+        status: "ready",
+        expiresAt: new Date(now.getTime() - 9000 + offsetMs),
+      });
+    const exportIds = [
+      await insertDue(0),
+      await insertDue(1),
+      await insertDue(2000),
+      await insertDue(3000),
+    ];
+    const task = createMaintainDataExportsTask({
+      handoffPageSize: DATA_EXPORT_HANDOFF_PAGE_SIZE,
+      enqueue: async () => "requeued",
+    });
+    await testDb.insert(schedulerJobs).values(
+      createLeasedSchedulerJobFixture({
+        id: jobId,
+        task: "dataExports.maintain",
+        nextRunAt: now,
+        // None of these can be read, so the first run starts every lap anew.
+        payload: {
+          expiryCursor: "legacy-cursor",
+          heartbeatCursor: 7,
+          queuedCursor: { createdAt: "legacy", id: "legacy" },
+        },
+      }),
+    );
+    const run = async () => {
+      const [job] = await testDb
+        .select()
+        .from(schedulerJobs)
+        .where(eq(schedulerJobs.id, jobId));
+      if (job === undefined) {
+        return panic("The maintenance job row is missing");
+      }
+      const outcome = await task(
+        asTestRaw<SchedulerTaskContext>({
+          runId: createSafeId<"schedulerJobRun">(),
+          db: testDb,
+          dueAt: DueSlot.of({ nextRunAt: now }),
+          job,
+          logger: { info: () => {}, warn: () => {}, error: () => {} },
+          scheduleContinuation: () => {},
+          signal: new AbortController().signal,
+        }),
+      );
+      expect(outcome).toEqual(Result.ok(undefined));
+      return await testDb
+        .select({ id: organizationDataExports.id })
+        .from(organizationDataExports)
+        .where(
+          and(
+            inArray(organizationDataExports.id, exportIds),
+            eq(organizationDataExports.status, "ready"),
+          ),
+        );
+    };
+    try {
+      expect(await run()).toHaveLength(2);
+      // Two more due exports in front, as failed moves would leave them.
+      const inFront = [await insertDue(-10), await insertDue(-9)];
+      exportIds.push(...inFront);
+      expect((await run()).map(({ id }) => id).toSorted()).toEqual(
+        inFront.toSorted(),
+      );
+      expect(await run()).toEqual([]);
+
+      // The step after this one throws: the lap still moved on.
+      const front = [await insertDue(0), await insertDue(1)];
+      const behind = [await insertDue(2000), await insertDue(3000)];
+      exportIds.push(...front, ...behind);
+      await testDb.execute(
+        sql`ALTER TABLE organization_data_exports RENAME COLUMN heartbeat_at TO heartbeat_at_away`,
+      );
+      try {
+        expect(await rejectionOf(run())).toBeInstanceOf(Error);
+      } finally {
+        await testDb.execute(
+          sql`ALTER TABLE organization_data_exports RENAME COLUMN heartbeat_at_away TO heartbeat_at`,
+        );
+      }
+      const [stopped] = await testDb
+        .select({ payload: schedulerJobs.payload })
+        .from(schedulerJobs)
+        .where(eq(schedulerJobs.id, jobId));
+      expect(stopped?.payload?.["expiryCursor"]).toBeString();
+      const left = (await run()).map(({ id }) => id);
+      expect(left.filter((id) => behind.includes(id))).toEqual([]);
+    } finally {
+      await testDb.delete(schedulerJobs).where(eq(schedulerJobs.id, jobId));
+      await testDb
+        .delete(organizationDataExports)
+        .where(inArray(organizationDataExports.id, exportIds));
     }
   });
 

@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Změna se týká {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v dovednosti <bdi>{skillName}</bdi>",
-      "openProposal": "Otevřít návrh",
       "openSkill": "Otevřít dovednost",
       "transitional": "Přechodná ustanovení"
     },
@@ -1347,7 +1346,6 @@
       "placeSignatureFirst": "Nejprve umístěte podpis na stránku.",
       "previousPage": "Předchozí strana",
       "selection": {
-        "explainPassagePrompt": "Vysvětli tuto pasáž z {citation}:\n\n„{quote}“",
         "pageLocator": "s. {page}",
         "pageRangeLocator": "s. {start}–{end}"
       },

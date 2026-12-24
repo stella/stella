@@ -4,7 +4,10 @@
 //! logic is a pure function over a small context; this module also owns the
 //! device-level progress and the window.
 
-use std::sync::{LazyLock, Mutex};
+use std::sync::{
+  LazyLock, Mutex,
+  atomic::{AtomicBool, Ordering},
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, webview::PageLoadEvent};
@@ -382,6 +385,9 @@ pub struct OnboardingSnapshot {
   pub tray_menu: Vec<Vec<crate::tray::TrayMenuEntry>>,
   /// The symbols beside the icon; read for the last step only.
   pub menu_bar_icons: crate::menu_bar_icons::MenuBarIcons,
+  /// Today as the clock beside the icon writes it on Windows; read for the
+  /// last step only.
+  pub taskbar_date: Option<String>,
 }
 
 async fn permission_rows(app: &AppHandle) -> Result<Vec<PermissionRow>, String> {
@@ -481,6 +487,11 @@ async fn snapshot(app: &AppHandle) -> Result<OnboardingSnapshot, String> {
     } else {
       crate::menu_bar_icons::MenuBarIcons::default()
     },
+    taskbar_date: if step == Step::Done {
+      read_taskbar_date()
+    } else {
+      None
+    },
   })
 }
 
@@ -492,46 +503,53 @@ fn locked<'a>(
   ))
 }
 
-/// Opens the setup window at launch until setup is finished. A login launch
-/// stays in the background: setup waits for a launch the user started.
-pub fn show_if_pending(app: &AppHandle, background_launch: bool) {
-  if background_launch {
-    return;
-  }
+/// Whether the tour a new install starts with is behind the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirstRun {
+  Pending,
+  Finished,
+}
+
+pub fn first_run(app: &AppHandle) -> FirstRun {
   let state = app.state::<OnboardingState>();
   let pending = state
     .lock()
     .is_ok_and(|onboarding| !onboarding.progress.first_run_finished());
   if pending {
-    show(app);
+    FirstRun::Pending
   } else {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-      let rows = match permission_rows(&app).await {
-        Ok(rows) => rows,
-        Err(error) => {
-          tracing::warn!(error = %error, "onboarding permissions could not be read");
-          return;
-        }
-      };
-      let mode = {
-        let state = app.state::<OnboardingState>();
-        let Ok(mut onboarding) = state.lock() else {
-          return;
-        };
-        let mode = launch_mode(onboarding.progress, &onboarding.history, &rows);
-        onboarding
-          .update_history(|history| remember_granted(&mut history.granted, &rows));
-        if let Some(mode) = &mode {
-          onboarding.mode = mode.clone();
-        }
-        mode
-      };
-      if mode.is_some() {
-        show(&app);
-      }
-    });
+    FirstRun::Finished
   }
+}
+
+/// Opens setup after its first run for a permission turned off since.
+pub fn show_if_permission_lost(app: &AppHandle) {
+  let app = app.clone();
+  tauri::async_runtime::spawn(async move {
+    let rows = match permission_rows(&app).await {
+      Ok(rows) => rows,
+      Err(error) => {
+        tracing::warn!(error = %error, "onboarding permissions could not be read");
+        return;
+      }
+    };
+    let mode = {
+      let state = app.state::<OnboardingState>();
+      let Ok(mut onboarding) = state.lock() else {
+        return;
+      };
+      let mode = launch_mode(onboarding.progress, &onboarding.history, &rows);
+      onboarding
+        .update_history(|history| remember_granted(&mut history.granted, &rows));
+      if let Some(mode) = &mode {
+        onboarding.mode = mode.clone();
+      }
+      mode
+    };
+    if mode.is_some() {
+      show(&app);
+    }
+  });
 }
 
 /// Introduces a feature the server turned on after the tour, once.
@@ -544,7 +562,7 @@ pub fn feature_enabled(app: &AppHandle, feature: DesktopFeature) {
     | DesktopFeature::DictationRetainingModels
     | DesktopFeature::LocalAgents => return,
   };
-  if app.get_webview_window(ONBOARDING_WINDOW_LABEL).is_some() {
+  if window_state() == SetupWindow::Open {
     return;
   }
   let introduce = {
@@ -566,15 +584,75 @@ pub fn feature_enabled(app: &AppHandle, feature: DesktopFeature) {
   }
 }
 
-pub fn show(app: &AppHandle) {
-  #[cfg(target_os = "macos")]
-  crate::logging::best_effort(app.show(), "show onboarding application");
-  if let Some(window) = app.get_webview_window(ONBOARDING_WINDOW_LABEL) {
-    if window.show().and_then(|()| window.set_focus()).is_err() {
-      tracing::warn!("onboarding window could not be focused");
-    }
+/// Whether the setup window is open, minimized or behind another included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupWindow {
+  Open,
+  Closed,
+}
+
+/// The window itself is one per process, and so is this: the clipboard asks
+/// where no app handle is at hand.
+static WINDOW_OPEN: AtomicBool = AtomicBool::new(false);
+
+pub fn window_state() -> SetupWindow {
+  if WINDOW_OPEN.load(Ordering::Acquire) {
+    SetupWindow::Open
+  } else {
+    SetupWindow::Closed
+  }
+}
+
+fn set_window_state(app: &AppHandle, state: SetupWindow) {
+  let open = state == SetupWindow::Open;
+  if WINDOW_OPEN.swap(open, Ordering::AcqRel) == open {
     return;
   }
+  // The clipboard's welcome waits while setup is open, so its page reads
+  // again. Only that page: nothing in the history changed.
+  crate::logging::best_effort(
+    app.emit_to(
+      crate::clipboard_window::CLIPBOARD_WINDOW_LABEL,
+      crate::clipboard::HISTORY_EVENT,
+      (),
+    ),
+    "clipboard was not told about setup",
+  );
+}
+
+/// What bringing setup forward found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Raised {
+  Setup,
+  /// Setup is not open, and nothing opened.
+  NotOpen,
+}
+
+/// Brings an open setup window in front of whatever the person used
+/// meanwhile, such as the browser they signed in with.
+pub fn raise_if_open(app: &AppHandle) -> Raised {
+  let Some(window) = app.get_webview_window(ONBOARDING_WINDOW_LABEL) else {
+    return Raised::NotOpen;
+  };
+  #[cfg(target_os = "macos")]
+  crate::logging::best_effort(app.show(), "show onboarding application");
+  if window
+    .unminimize()
+    .and_then(|()| window.show())
+    .and_then(|()| window.set_focus())
+    .is_err()
+  {
+    tracing::warn!("onboarding window could not be focused");
+  }
+  Raised::Setup
+}
+
+pub fn show(app: &AppHandle) {
+  if raise_if_open(app) == Raised::Setup {
+    return;
+  }
+  #[cfg(target_os = "macos")]
+  crate::logging::best_effort(app.show(), "show onboarding application");
   let builder = crate::app_window::builder(
     app,
     ONBOARDING_WINDOW_LABEL,
@@ -584,8 +662,8 @@ pub fn show(app: &AppHandle) {
   .title("stella desktop")
   .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
   .resizable(false)
-  .maximizable(false)
-  .visible(false);
+  .maximizable(false);
+  let builder = crate::app_window::hidden(builder);
   let builder = crate::window_placement::centered_on_target_screen(
     app,
     builder,
@@ -603,17 +681,21 @@ pub fn show(app: &AppHandle) {
   let builder = builder
     .title_bar_style(tauri::TitleBarStyle::Overlay)
     .hidden_title(true);
+  // Before the window exists, so nothing comes up over it meanwhile.
+  set_window_state(app, SetupWindow::Open);
   match builder.build() {
     Ok(window) => {
       // The shortcut may have been paused by the recorder on Try it.
       let handle = app.clone();
       window.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Destroyed) {
+          set_window_state(&handle, SetupWindow::Closed);
           crate::clipboard_shortcut::resume_after_window_closed(&handle);
         }
       });
     }
     Err(error) => {
+      set_window_state(app, SetupWindow::Closed);
       tracing::error!(error = %error, "onboarding window could not be created")
     }
   }
@@ -630,7 +712,7 @@ fn close_window(app: &AppHandle) {
 /// Called by the shortcut handler. Only an open setup window on Try it takes
 /// the press; with setup closed the shortcut is ordinary use, not the tour.
 pub fn shortcut_pressed(app: &AppHandle) {
-  if app.get_webview_window(ONBOARDING_WINDOW_LABEL).is_none() {
+  if window_state() == SetupWindow::Closed {
     return;
   }
   let app = app.clone();
@@ -675,6 +757,57 @@ pub async fn onboarding_get_snapshot(
   app: AppHandle,
 ) -> Result<OnboardingSnapshot, String> {
   snapshot(&app).await
+}
+
+/// Who this computer is connected as, for the Connect step. The setup window
+/// reads nothing else about the account.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectedAccount {
+  /// The member's name, or their email when they have none.
+  name: String,
+  organization: String,
+}
+
+pub(crate) fn account_allowed(label: &str) -> bool {
+  label == ONBOARDING_WINDOW_LABEL
+}
+
+fn connected_account(config: &serde_json::Value) -> Result<ConnectedAccount, String> {
+  let account = crate::account::server_account(config)?;
+  let organization = config
+    .get("organizationName")
+    .and_then(serde_json::Value::as_str)
+    .ok_or("Invalid registry organization")?;
+  Ok(ConnectedAccount {
+    name: crate::account::display_name(account.name, account.email),
+    organization: organization.trim().to_owned(),
+  })
+}
+
+/// Asks the server, which is the one place that knows the organization's
+/// current name.
+#[tauri::command]
+pub async fn onboarding_get_account(
+  app: AppHandle,
+  window: tauri::WebviewWindow,
+  state: State<'_, crate::account::AccountState>,
+) -> Result<ConnectedAccount, String> {
+  if !account_allowed(window.label()) {
+    return Err("the connected account is not available in this window".into());
+  }
+  let saved = crate::account::request_account(&state)
+    .await?
+    .ok_or_else(crate::registry::not_connected)?;
+  let config = crate::registry::request_current(
+    &app,
+    &state,
+    &saved,
+    serde_json::json!({"type":"config"}),
+  )
+  .await?;
+  drop(saved);
+  connected_account(&config)
 }
 
 /// `from` is the step the window showed when the user acted.
@@ -846,9 +979,58 @@ fn read_tray_location(app: &AppHandle) -> Option<TrayLocation> {
   tray_location(placement.frame, placement.screen)
 }
 
+#[cfg(target_os = "windows")]
+fn read_taskbar_date() -> Option<String> {
+  let date = stella_desktop_macos::taskbar_date();
+  if date.is_none() {
+    tracing::warn!("Windows did not write today's date");
+  }
+  date
+}
+
+/// The Mac's menu bar has one format per language, which the window knows.
+#[cfg(not(target_os = "windows"))]
+const fn read_taskbar_date() -> Option<String> {
+  None
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn the_connect_step_names_the_member_and_the_organization_and_nothing_else() {
+    let config = |name: serde_json::Value| {
+      serde_json::json!({
+        "account": {
+          "email": "member@example.test",
+          "name": name,
+          "verifiedAt": "2026-10-01T00:00:00Z",
+        },
+        "identity": { "organizationId": "org_fixture", "userId": "user_fixture" },
+        "organizationName": "Horáková & Vrba",
+        "registries": [],
+      })
+    };
+    let shown = |config: &serde_json::Value| {
+      serde_json::to_value(connected_account(config).unwrap()).unwrap()
+    };
+    assert_eq!(
+      shown(&config("Tereza Horáková".into())),
+      serde_json::json!({
+        "name": "Tereza Horáková",
+        "organization": "Horáková & Vrba",
+      })
+    );
+    assert_eq!(
+      shown(&config(serde_json::Value::Null))["name"],
+      "member@example.test"
+    );
+    let mut unnamed = config("Tereza Horáková".into());
+    unnamed.as_object_mut().unwrap().remove("organizationName");
+    assert!(connected_account(&unnamed).is_err());
+    assert!(connected_account(&serde_json::json!({})).is_err());
+  }
 
   /// Every combination with clipboard history; its absence has its own test.
   const CONTEXTS: [FlowContext; 8] = {

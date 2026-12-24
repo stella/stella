@@ -159,6 +159,7 @@ const THREAD_ID = "thread-fixture";
 const turnTree = (
   queryClient: InstanceType<typeof QueryClient>,
   parts: readonly object[],
+  isGenerating: boolean,
 ) => (
   <ChatThreadTestRouter>
     <QueryClientProvider client={queryClient}>
@@ -175,6 +176,7 @@ const turnTree = (
                     activitySession={{
                       reportedUnknownActivityTypes: new Set<string>(),
                     }}
+                    isGenerating={isGenerating}
                     messages={[turnOf(parts)]}
                     onAskUserSubmit={() => {}}
                     onCreateDocumentResolve={() => {}}
@@ -233,11 +235,17 @@ type RenderOptions = {
   conversation?: LocalRunStepOutputView;
   /** What stella answers for the viewed image. */
   image?: LocalRunStepOutputView;
+  /** Whether the page still follows the turn. */
+  isGenerating?: boolean;
 };
 
 const renderTurn = (
   parts: readonly object[],
-  { conversation = NOT_STORED, image: viewed = NOT_STORED }: RenderOptions = {},
+  {
+    conversation = NOT_STORED,
+    image: viewed = NOT_STORED,
+    isGenerating = false,
+  }: RenderOptions = {},
 ) => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(
@@ -254,13 +262,13 @@ const renderTurn = (
       .queryKey,
     { canManageCustomConnectors: false, connectors: [], nativeTools: [] },
   );
-  const view = render(turnTree(queryClient, parts));
+  const view = render(turnTree(queryClient, parts, isGenerating));
   return {
     view,
     queryClient,
     /** The same turn, as it stands after more of it arrived. */
     show: (next: readonly object[]) => {
-      view.rerender(turnTree(queryClient, next));
+      view.rerender(turnTree(queryClient, next, isGenerating));
     },
   };
 };
@@ -379,6 +387,29 @@ test("a group opens while a step of it is under way, folds when it settles, and 
   });
   expect(toggle().getAttribute("aria-expanded")).toBe("true");
   queryClient.clear();
+});
+
+test("a subagent at work turns while the page follows its turn, and stands still once the page gave up", async () => {
+  for (const isGenerating of [true, false]) {
+    const { view, queryClient } = renderTurn(
+      [subagent({ state: "input-complete" })],
+      { isGenerating },
+    );
+    await view.findByText("Check the lease");
+    const group = groupOf(view.container);
+    expect(
+      within(group).queryAllByLabelText(
+        messages.tasks.statusValues.in_progress,
+      ),
+    ).toHaveLength(isGenerating ? 1 : 0);
+    expect(
+      group.querySelectorAll(
+        '[data-slot="status-mark"][data-status="pending"]',
+      ),
+    ).toHaveLength(isGenerating ? 0 : 1);
+    queryClient.clear();
+    view.unmount();
+  }
 });
 
 test("a subagent its turn cut off reads as stopped, and a step without its subagent stays on the turn", async () => {

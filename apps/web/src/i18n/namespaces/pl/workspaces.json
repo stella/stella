@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Zmiana dotyczy {count, plural, one {# fragmentu} few {# fragmentów} many {# fragmentów} other {# fragmentu}} w umiejętności „<bdi>{skillName}</bdi>”",
-      "openProposal": "Otwórz propozycję",
       "openSkill": "Otwórz umiejętność",
       "transitional": "Przepisy przejściowe"
     },
@@ -1347,7 +1346,6 @@
       "placeSignatureFirst": "Najpierw umieść podpis na stronie.",
       "previousPage": "Poprzednia strona",
       "selection": {
-        "explainPassagePrompt": "Wyjaśnij ten fragment {citation}:\n\n„{quote}”",
         "pageLocator": "s. {page}",
         "pageRangeLocator": "s. {start}–{end}"
       },

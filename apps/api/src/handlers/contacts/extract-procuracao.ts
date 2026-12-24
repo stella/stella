@@ -8,7 +8,6 @@ import { sha256Base64ToHex } from "@stll/sha256";
 import { Temporal } from "@stll/time";
 
 import { contactExtractionUploads } from "@/api/db/schema";
-import { contactExtractionUploadKey } from "@/api/handlers/contacts/contact-extraction-upload";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
@@ -37,6 +36,7 @@ import {
 } from "@/api/lib/search/extract-content";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
+import { contactExtractionUploadKey } from "@/api/lib/uploads/contact-extraction-upload";
 
 const MAX_SOURCE_CHARS = 30_000;
 const EXTRACT_TIMEOUT_MS = 60_000;
@@ -418,6 +418,7 @@ const extractProcuracao = createSafeRootHandler(
       );
     }
 
+    // recovered-by: contacts.sweepExtractionUploads
     detached(
       async () =>
         getS3()

@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Grozījumi skar {count, plural, zero {# fragmentu} one {# fragmentu} other {# fragmentus}} prasmē “<bdi>{skillName}</bdi>”",
-      "openProposal": "Atvērt priekšlikumu",
       "openSkill": "Atvērt prasmi",
       "transitional": "Pārejas noteikumi"
     },
@@ -1347,7 +1346,6 @@
       "placeSignatureFirst": "Vispirms novietojiet parakstu lapā.",
       "previousPage": "Iepriekšējā lappuse",
       "selection": {
-        "explainPassagePrompt": "Izskaidro šo {citation} fragmentu:\n\n„{quote}”",
         "pageLocator": "{page}. lpp.",
         "pageRangeLocator": "{start}.–{end}. lpp."
       },

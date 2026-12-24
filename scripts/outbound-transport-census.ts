@@ -168,7 +168,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "third-party",
     reason:
       "Requests identity assertions from the configured identity service.",
-    transports: ["module:@stll/fetch", "module:jose"],
+    transports: ["module:jose"],
   },
 
   {
@@ -194,12 +194,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/api/src/handlers/files/get.ts",
     class: "operator-configured-infrastructure",
     reason: "Streams file bytes from configured object storage URLs.",
-    transports: ["module:@stll/fetch"],
-  },
-  {
-    path: "apps/api/src/handlers/sharepoint/graph-client.ts",
-    class: "third-party",
-    reason: "Reads Microsoft Graph resources for connected accounts.",
     transports: ["module:@stll/fetch"],
   },
   {
@@ -630,6 +624,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "operator-configured-infrastructure",
     reason:
       "Sends the session read from an inline document script to the configured API, bounded by the auth request budget.",
+    transports: ["global:fetch"],
+  },
+  {
+    path: "apps/web/src/tear/chat-approvals.tear.ts",
+    class: "package-owned-client",
+    reason:
+      "Replaces the pages' fetch with the model's server for one run; it sends none.",
     transports: ["global:fetch"],
   },
   {
@@ -1110,6 +1111,11 @@ export type OutboundPermitGrantOwner = {
 /** Direct request boundaries allowed to create outbound permits. */
 export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
+    path: "apps/api/src/agent-auth/id-jag.ts",
+    reason:
+      "Reads the signing keys of a trusted issuer for an assertion presented to the token endpoint.",
+  },
+  {
     path: "apps/api/src/lib/auth.ts",
     reason:
       "Verified Entra sign-up callback reads the member's own Graph photo.",
@@ -1312,7 +1318,7 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/sharepoint/session.ts",
     reason:
-      "Direct route boundary for delegated Microsoft file reads and imports.",
+      "Session boundary for a member's delegated Microsoft file reads and writes.",
   },
   {
     path: "apps/api/src/handlers/reports/report-export-queue.ts",

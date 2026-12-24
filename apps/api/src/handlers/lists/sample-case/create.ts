@@ -249,7 +249,7 @@ const readLockedSample = async ({
         fileFieldId: list.sampleCase.fileFieldId,
       };
     }
-    await tx
+    const released = await tx
       .update(legalLists)
       .set({ sampleCase: null, updatedAt: new Date() })
       .where(
@@ -257,7 +257,11 @@ const readLockedSample = async ({
           eq(legalLists.workspaceId, workspaceId),
           eq(legalLists.id, list.id),
         ),
-      );
+      )
+      .returning({ id: legalLists.id });
+    if (released.length === 0) {
+      return panic("A sample list disappeared under its matter's lock");
+    }
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST,

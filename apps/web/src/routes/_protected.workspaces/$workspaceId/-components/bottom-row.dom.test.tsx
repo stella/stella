@@ -57,8 +57,10 @@ const renderBottomRow = async () => {
     { running: false, run: null },
   );
   client.setQueryData(
-    aiAvailabilityOptions({ organizationId: USER.activeOrganizationId })
-      .queryKey,
+    aiAvailabilityOptions({
+      organizationId: USER.activeOrganizationId,
+      userId: USER.id,
+    }).queryKey,
     {
       available: true,
       unavailableReason: null,
@@ -66,6 +68,8 @@ const renderBottomRow = async () => {
       deferredServiceTierAvailable: false,
       instanceProvisioned: false,
       mockAnswers: false,
+      computer: { status: "none" },
+      computerActionKinds: [],
       orgConfigured: true,
     },
   );

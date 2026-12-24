@@ -216,7 +216,6 @@
       "endpointDescription": "Használja az Azure OpenAI vagy Azure Foundry /openai/v1 végpontot. A stella a normalizált végpontot menti.",
       "googleApiNotEnabled": "Engedélyezze a Generative Language API-t abban a Google Cloud-projektben, amelyhez a kulcs tartozik, majd próbálja újra.",
       "googleKeyRestricted": "Ellenőrizze a kulcs API-, IP-cím- és hivatkozówebhely-korlátozásait a Google Cloudban. Engedélyezze a szükséges API-t és a kiszolgáló kéréseit, majd próbálja újra.",
-      "keepSavedKey": "Mentett kulcs megtartása",
       "keyFormatHint": "Ez a kulcs a(z) {provider} esetében szokatlan formátumú. Mentse a szolgáltatónál történő ellenőrzéshez.",
       "keyNeed": {
         "builtIn": "Nem kötelező. Saját kulcs nélkül a szervezet AI-funkciói a stella által biztosított modelleket használják.",
@@ -228,7 +227,6 @@
       "modelsDescription": "Válasszon szolgáltatót és egy felkínált multimodális modellt minden AI-kategóriához.",
       "modelsPanel": "Módok",
       "newApiKey": "Új API-kulcs",
-      "newApiKeyDescription": "Mentéskor lecseréli a mentett kulcsot.",
       "noModelResults": "Nincs egyező felkínált modell",
       "noProviders": "Még nincs szolgáltatói kulcs megadva.",
       "openAICompatible": {
@@ -291,7 +289,6 @@
       "removeProvider": "Szolgáltató eltávolítása",
       "removeProviderConfirm": "Eltávolítja a(z) {provider} szolgáltatót és a mentett hitelesítő adatait?",
       "replaceKey": "Kulcs cseréje",
-      "requireProvider": "Legalább egy szolgáltató maradjon beállítva.",
       "resolveErrorsBeforeSaving": "Mentés előtt javítsa ki a kiemelt beállítási hibákat.",
       "roleUnavailable": "A(z) {provider} nem támogatja ezt a szerepkört.",
       "roles": {
@@ -639,6 +636,7 @@
       "disconnectSuccess": "A(z) {clientName} leválasztva",
       "integrationsDescription": "Külső szolgáltatások, amelyeket az AI a nevedben használhat, például a dokumentumtárad.",
       "integrationsEmpty": "Add hozzá az első szolgáltatást",
+      "integrationsOverLimit": "Túl sok szolgáltatás van csatlakoztatva. Az AI csak az első {max} eszközeit használja; válasszon le egyet, amelyre nincs szüksége, hogy helyet adjon egy másiknak.",
       "integrationsTitle": "Csatlakoztatott szolgáltatások",
       "mcpAnonymizedLabel": "Anonimizált végpont",
       "mcpAnonymizedShortNote": "Ugyanazok az eszközök, maszkolt személyes adatokkal.",

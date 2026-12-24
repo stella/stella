@@ -80,6 +80,12 @@ const topLevelStatements = (program: Program): Node[] =>
 const importedName = (imported: ModuleExportName) =>
   imported.type === "Literal" ? imported.value : imported.name;
 
+/** The submit owner's methods, by whether they send or only prepare headers. */
+const SUBMIT_METHODS = {
+  send: ["run", "runDated"],
+  prepare: ["prepare"],
+} as const;
+
 type PlainFunction = ArrowFunctionExpression | FunctionNode;
 /**
  * Arrow functions, function expressions and function declarations; the
@@ -589,15 +595,18 @@ const createMutationViolations = ({
   };
   const ownedSubmitCall = (
     written: Node,
-    method: "run" | "prepare" = "run",
+    use: keyof typeof SUBMIT_METHODS = "send",
   ): boolean => {
     const node = unchain(written);
     if (
       node.type !== "CallExpression" ||
       node.callee.type !== "MemberExpression" ||
-      memberName(node.callee) !== method ||
       node.callee.object.type !== "Identifier"
     ) {
+      return false;
+    }
+    const called = memberName(node.callee);
+    if (!SUBMIT_METHODS[use].some((method) => method === called)) {
       return false;
     }
     const name = node.callee.object.name;
@@ -1077,6 +1086,23 @@ test("create census rejects unrelated options and includes unnamed component act
       creates: routes,
     }).violations,
   ).toHaveLength(2);
+});
+
+test("create census follows a dated submit of the owner and no other", () => {
+  const result = createMutationViolations({
+    file: "component.tsx",
+    text: `
+    import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+    const submit = useIdempotentSubmit();
+    submit.runDated({ body, day, operation: "create", send: (body, replay) =>
+      api.things.put({ ...body, date: replay.day }, { headers: replay.headers }) });
+    unrelated.runDated({ body, day, operation: "create", send: (body, replay) =>
+      api.things.put({ ...body, date: replay.day }, { headers: replay.headers }) });
+  `,
+    creates: new Set(["put:things"]),
+  });
+  expect(result.createCalls).toBe(2);
+  expect(result.violations).toHaveLength(1);
 });
 
 test("create census counts excluded calls while requiring keys only for replay-capable owners", () => {

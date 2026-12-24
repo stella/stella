@@ -17,6 +17,7 @@ import {
   THREAD_URL,
   transcript,
 } from "./computer";
+import { localRunTags } from "./scenarios";
 
 // The stand-in CLIs' `steered` scenario starts a command, waits for a
 // message written mid-turn (Codex `turn/steer`, Claude Code a user line it
@@ -83,128 +84,171 @@ test.beforeEach(async ({ request }) => {
 for (const agent of ["codex", "claude-code"] as const) {
   const { name } = AGENTS[agent];
 
-  test(`${name} takes a message tapped in while it works`, async ({ page }) => {
-    const log = agentLog(agent);
-    await openNewChat(page);
-    await chooseRunOn(page, { place: "computer", agent, model: "steered" });
-    await send(page, "Review the lease");
-    await waitForWorkingTurn(page);
+  test(
+    `${name} takes a message tapped in while it works`,
+    {
+      tag: localRunTags({
+        group: "capability",
+        scenario: "steer",
+        harnesses: [agent],
+        case: "while-working",
+      }),
+    },
+    async ({ page }) => {
+      const log = agentLog(agent);
+      await openNewChat(page);
+      await chooseRunOn(page, { place: "computer", agent, model: "steered" });
+      await send(page, "Review the lease");
+      await waitForWorkingTurn(page);
 
-    // While the agent works, the send beside Stop (a phone's only send)
-    // steers, as Enter does.
-    await typeIntoComposer(page, STEER_TEXT);
-    await expect(steerButton(page)).toBeVisible({
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    });
-    await steerButton(page).click();
+      // While the agent works, the send beside Stop (a phone's only send)
+      // steers, as Enter does.
+      await typeIntoComposer(page, STEER_TEXT);
+      await expect(steerButton(page)).toBeVisible({
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      });
+      await steerButton(page).click();
 
-    await expect(transcript(page)).toContainText("Checked the annex as well.", {
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    });
-    // The message sits in the answer as the member's own words, and the
-    // turn was not stopped and started again: one answer holds both.
-    await expectSteeredInAnswer(page);
-    expect(agentReceivedSteerText(log)).toBe(true);
-    await expect(steerButton(page)).toHaveCount(0);
-  });
+      await expect(transcript(page)).toContainText(
+        "Checked the annex as well.",
+        {
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        },
+      );
+      // The message sits in the answer as the member's own words, and the
+      // turn was not stopped and started again: one answer holds both.
+      await expectSteeredInAnswer(page);
+      expect(agentReceivedSteerText(log)).toBe(true);
+      await expect(steerButton(page)).toHaveCount(0);
+    },
+  );
 
-  test(`${name} takes a message typed while a new chat opens, as written`, async ({
-    page,
-  }) => {
-    const log = agentLog(agent);
-    await openNewChat(page);
-    await chooseRunOn(page, { place: "computer", agent, model: "steered" });
-    await send(page, "Review the lease");
-    // No wait for the chat's own page: the member writes on at once, while
-    // the first send moves the new chat there.
-    await typeIntoComposer(page, STEER_TEXT);
-    await expect(page).toHaveURL(THREAD_URL, {
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    });
-    await expect(composer(page)).toHaveText(STEER_TEXT);
-    await expect(steerButton(page)).toBeVisible({
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    });
-    await steerButton(page).click();
+  test(
+    `${name} takes a message typed while a new chat opens, as written`,
+    {
+      tag: localRunTags({
+        group: "capability",
+        scenario: "steer",
+        harnesses: [agent],
+        case: "while-the-chat-opens",
+      }),
+    },
+    async ({ page }) => {
+      const log = agentLog(agent);
+      await openNewChat(page);
+      await chooseRunOn(page, { place: "computer", agent, model: "steered" });
+      await send(page, "Review the lease");
+      // No wait for the chat's own page: the member writes on at once, while
+      // the first send moves the new chat there.
+      await typeIntoComposer(page, STEER_TEXT);
+      await expect(page).toHaveURL(THREAD_URL, {
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      });
+      await expect(composer(page)).toHaveText(STEER_TEXT);
+      await expect(steerButton(page)).toBeVisible({
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      });
+      await steerButton(page).click();
 
-    await expect(transcript(page)).toContainText("Checked the annex as well.", {
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    });
-    await expectSteeredInAnswer(page);
-    expect(agentReceivedSteerText(log)).toBe(true);
-  });
+      await expect(transcript(page)).toContainText(
+        "Checked the annex as well.",
+        {
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        },
+      );
+      await expectSteeredInAnswer(page);
+      expect(agentReceivedSteerText(log)).toBe(true);
+    },
+  );
 
-  test(`${name} is told no to its request when a message is sent over it, and goes on with the message`, async ({
-    page,
-  }) => {
-    const log = agentLog(agent);
+  test(
+    `${name} is told no to its request when a message is sent over it, and goes on with the message`,
+    {
+      tag: localRunTags({
+        group: "capability",
+        scenario: "steer",
+        harnesses: [agent],
+        case: "over-a-request",
+      }),
+    },
+    async ({ page }) => {
+      const log = agentLog(agent);
+      await openNewChat(page);
+      await chooseRunOn(page, {
+        place: "computer",
+        agent,
+        model: "steered_over_approval",
+      });
+      await send(page, "Remove the draft");
+      await expect(
+        transcript(page).getByRole("button", { name: "Allow once" }),
+      ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+
+      await typeIntoComposer(page, STEER_TEXT);
+      await composer(page).press("Enter");
+
+      // The request is declined in the transcript, as the member's own Deny
+      // would decline it, and the message follows it in the same answer.
+      await expect(
+        transcript(page).getByRole("img", { name: "Denied" }),
+      ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+      await expect(transcript(page)).toContainText(
+        "Left the draft and checked the annex.",
+        { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
+      );
+      await expectSteeredInAnswer(page);
+      await expect(
+        transcript(page).getByRole("button", { name: "Allow once" }),
+      ).toHaveCount(0);
+      // The agent heard the decision, then the message.
+      await expect
+        .poll(() => log.entries().some((entry) => "decision" in entry))
+        .toBe(true);
+      expect(agentReceivedSteerText(log)).toBe(true);
+    },
+  );
+}
+
+test(
+  "Cmd/Ctrl+Enter queues a message until the working turn ends",
+  {
+    tag: localRunTags({
+      group: "chat",
+      scenario: "queued-message",
+      harnesses: ["codex"],
+    }),
+  },
+  async ({ page }) => {
+    const log = agentLog("codex");
     await openNewChat(page);
     await chooseRunOn(page, {
       place: "computer",
-      agent,
-      model: "steered_over_approval",
+      agent: "codex",
+      model: "slow_text",
     });
-    await send(page, "Remove the draft");
-    await expect(
-      transcript(page).getByRole("button", { name: "Allow once" }),
-    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+    await send(page, "Answer slowly");
+    await waitForWorkingTurn(page);
 
     await typeIntoComposer(page, STEER_TEXT);
-    await composer(page).press("Enter");
-
-    // The request is declined in the transcript, as the member's own Deny
-    // would decline it, and the message follows it in the same answer.
-    await expect(
-      transcript(page).getByRole("img", { name: "Denied" }),
-    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
-    await expect(transcript(page)).toContainText(
-      "Left the draft and checked the annex.",
-      { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
+    await expect(steerButton(page)).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await composer(page).press("ControlOrMeta+Enter");
+    const queued = page.getByText(
+      "Queued: sends when the current response finishes",
     );
-    await expectSteeredInAnswer(page);
+    await expect(queued).toBeVisible();
+
+    // Sent as the next message once the turn ends, never into the turn.
+    await expect(queued).toHaveCount(0, {
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS * 2,
+    });
     await expect(
-      transcript(page).getByRole("button", { name: "Allow once" }),
-    ).toHaveCount(0);
-    // The agent heard the decision, then the message.
-    await expect
-      .poll(() => log.entries().some((entry) => "decision" in entry))
-      .toBe(true);
-    expect(agentReceivedSteerText(log)).toBe(true);
-  });
-}
-
-test("Cmd/Ctrl+Enter queues a message until the working turn ends", async ({
-  page,
-}) => {
-  const log = agentLog("codex");
-  await openNewChat(page);
-  await chooseRunOn(page, {
-    place: "computer",
-    agent: "codex",
-    model: "slow_text",
-  });
-  await send(page, "Answer slowly");
-  await waitForWorkingTurn(page);
-
-  await typeIntoComposer(page, STEER_TEXT);
-  await expect(steerButton(page)).toBeVisible({
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
-  await composer(page).press("ControlOrMeta+Enter");
-  const queued = page.getByText(
-    "Queued: sends when the current response finishes",
-  );
-  await expect(queued).toBeVisible();
-
-  // Sent as the next message once the turn ends, never into the turn.
-  await expect(queued).toHaveCount(0, {
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS * 2,
-  });
-  await expect(
-    transcript(page).getByText(STEER_TEXT, { exact: true }),
-  ).toBeVisible();
-  await expect(transcript(page).getByText(STEERED_LABEL)).toHaveCount(0);
-  expect(
-    messagesReceived(log).some((message) => message.includes("turn/steer")),
-  ).toBe(false);
-});
+      transcript(page).getByText(STEER_TEXT, { exact: true }),
+    ).toBeVisible();
+    await expect(transcript(page).getByText(STEERED_LABEL)).toHaveCount(0);
+    expect(
+      messagesReceived(log).some((message) => message.includes("turn/steer")),
+    ).toBe(false);
+  },
+);

@@ -164,6 +164,7 @@ const mountCard = (
         threadRef={THREAD}
         onAnswer={async (interruptId, given) =>
           await questionAnswers.send({
+            attempt: "first",
             content: JSON.stringify(given),
             deliver: async () => {
               answers.push({ interruptId, answers: given });
@@ -832,6 +833,7 @@ const serveThread = ({
         reasoningEffort: null,
         threadRevision: `revision-${String(revision)}`,
         activeSkill: null,
+        access: { type: "owner", sharing: "private" },
         threadExists: page.messages.length > 0,
         usedAnonymization: false,
         webSearchAvailable: false,

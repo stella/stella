@@ -288,6 +288,8 @@ for (const view of views) {
             providerConfiguration: "allowed",
             deferredServiceTierAvailable: false,
             mockAnswers: false,
+            computer: { status: "none" },
+            computerActionKinds: [],
           } satisfies OrganizationAIAvailability;
           await respond(
             route,

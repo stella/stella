@@ -108,6 +108,7 @@ beforeAll(async () => {
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
+      leftOutSha256: null,
       readExtractManifest,
     })
   ).unwrap("the recorded part is loadable");
@@ -361,6 +362,7 @@ test("a survey reads every shard and counts what a load would start from, writin
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
+      leftOutSha256: null,
       readExtractManifest,
     })
   ).unwrap("the part is loadable");
@@ -416,6 +418,7 @@ test("a survey refuses a part that names one publisher document in two shards", 
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
+      leftOutSha256: null,
       readExtractManifest,
     })
   ).unwrap("the part is loadable");

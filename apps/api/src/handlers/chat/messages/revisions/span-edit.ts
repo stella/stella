@@ -1,8 +1,9 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
   CHAT_MESSAGE_EDIT_INSTRUCTION_MAX_LENGTH,
+  type CHAT_MESSAGE_EDIT_KEY_SOURCES,
   CHAT_MESSAGE_EDIT_TYPE,
 } from "@stll/api-contract/chat-message-revisions";
 
@@ -22,9 +23,9 @@ import {
   isSpanReplacementBalanced,
   spliceSpanProposal,
 } from "@/api/handlers/chat/messages/revisions/span-proposal";
-import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { threadTenantWorkspaceIds } from "@/api/handlers/chat/thread-tenant-workspace-ids";
+import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -33,6 +34,7 @@ import {
   generateCustomerObject,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -45,6 +47,7 @@ import { resolveEffectiveChatModelSelection } from "@/api/lib/chat-model-selecti
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
+import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import {
   getTanStackTextModelInfoById,
@@ -91,27 +94,73 @@ const config = {
 type SpanGenerationOptions = Extract<
   Parameters<typeof generateTanStackObjectForTask<typeof outputSchema>>[0],
   { dataClass: "customer" }
->;
+> & { orgAIConfig: OrgAIConfig | null };
 
 type SpanEditCompletionDeps = (
   safeDb: SafeDb,
 ) => CustomerCompletionDeps &
   Partial<Pick<CustomerObjectDeps, "generateObject">>;
 
-/** The model that wrote a replacement: the member's computer's when it did. */
-const modelThatAnswered = (
-  execution: AIExecutionRecord,
-  configured: string,
-): string => (execution.target === "desktop" ? execution.model : configured);
+type CloudModelInfoOptions = {
+  readCloud: CustomerCompletionDeps["readCloud"];
+  orgAIConfigStatus: OrgAIConfigStatus;
+  modelId: string | undefined;
+  orgAIConfig: OrgAIConfig | null;
+  organizationId: SafeId<"organization">;
+  modelTier: ModelDispatchAdmission["modelTier"];
+};
 
-/** The matters a thread's model call may read: its own and its data scope. */
-const threadTenantWorkspaceIds = (thread: {
-  workspaceId: SafeId<"workspace"> | null;
-  dataWorkspaceIds: SafeId<"workspace">[];
-}) =>
-  thread.workspaceId
-    ? Array.from(new Set([thread.workspaceId, ...thread.dataWorkspaceIds]))
-    : thread.dataWorkspaceIds;
+/**
+ * The cloud model a rewrite is asked of: the thread's pick, or the chat's own;
+ * null when none is usable and only the member's computer can write it.
+ */
+const cloudModelInfo = ({
+  readCloud,
+  orgAIConfigStatus,
+  modelId,
+  orgAIConfig,
+  organizationId,
+  modelTier,
+}: CloudModelInfoOptions) => {
+  const cloud = readCloud({
+    orgAIConfig,
+    orgAIConfigStatus,
+    dataClass: "customer",
+    task: "chat",
+    modelId,
+  });
+  if (cloud.type !== "usable") {
+    return null;
+  }
+  return modelId === undefined
+    ? getTanStackTextModelInfoForTask("chat", orgAIConfig, {
+        dataClass: "customer",
+        organizationId,
+        modelTier,
+      })
+    : getTanStackTextModelInfoById(modelId, orgAIConfig, "chat", {
+        dataClass: "customer",
+        modelTier,
+      });
+};
+
+type CloudModelInfo = ReturnType<typeof cloudModelInfo>;
+
+/** What wrote a replacement: the model on the member's computer, or the cloud's. */
+const writtenBy = (
+  execution: AIExecutionRecord,
+  cloudModel: CloudModelInfo,
+): {
+  model: string;
+  keySource: (typeof CHAT_MESSAGE_EDIT_KEY_SOURCES)[number];
+} => {
+  if (execution.target === "desktop") {
+    return { model: execution.model, keySource: "member_computer" };
+  }
+  const { modelId, keySource } =
+    cloudModel ?? panic("A cloud rewrite requires a usable cloud model");
+  return { model: modelId, keySource };
+};
 
 export const createProposeMessageSpanEdit = ({
   generateObject = generateTanStackObjectForTask,
@@ -143,10 +192,7 @@ export const createProposeMessageSpanEdit = ({
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+      } = aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
       const read = yield* Result.await(
@@ -191,19 +237,15 @@ export const createProposeMessageSpanEdit = ({
         orgAIConfig,
       });
       const admission = configuredModelAdmission({ modelAdmission });
-      const modelInfo =
-        selection.modelId === undefined
-          ? getTanStackTextModelInfoForTask("chat", orgAIConfig, {
-              dataClass: "customer",
-              organizationId,
-              modelTier: admission.modelTier,
-            })
-          : getTanStackTextModelInfoById(
-              selection.modelId,
-              orgAIConfig,
-              "chat",
-              { dataClass: "customer", modelTier: admission.modelTier },
-            );
+      const completion = completionDeps(safeDb);
+      const cloudModel = cloudModelInfo({
+        readCloud: completion.readCloud,
+        orgAIConfigStatus,
+        modelId: selection.modelId,
+        orgAIConfig,
+        organizationId,
+        modelTier: admission.modelTier,
+      });
       const analytics = createTanStackAIAnalyticsCallbacks({
         dataClass: "customer",
         usageMetering: {
@@ -262,14 +304,17 @@ export const createProposeMessageSpanEdit = ({
       const answered = yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            await generateCustomerObject(spanOptions, {
-              generateObject: async (cloud) =>
-                await generateObject({
-                  ...spanOptions,
-                  deadlineMs: cloud.deadlineMs,
-                }),
-              ...completionDeps(safeDb),
-            }),
+            await generateCustomerObject(
+              { ...spanOptions, orgAIConfigStatus },
+              {
+                generateObject: async (cloud) =>
+                  await generateObject({
+                    ...spanOptions,
+                    deadlineMs: cloud.deadlineMs,
+                  }),
+                ...completion,
+              },
+            ),
           catch: (cause) => {
             analytics.captureError(cause);
             return aiHandlerError(cause, {
@@ -309,8 +354,7 @@ export const createProposeMessageSpanEdit = ({
           start: body.start,
           end: body.end,
           instruction,
-          model: modelThatAnswered(answered.execution, modelInfo.modelId),
-          keySource: modelInfo.keySource,
+          ...writtenBy(answered.execution, cloudModel),
         },
         ranOn: ranOnOf(answered.execution),
       });

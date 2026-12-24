@@ -673,9 +673,12 @@ type CaseLawQueryExpansion = Awaited<
   ReturnType<typeof api.case.decisions.search.expand.post>
 >["data"];
 
-/** Payment required, forbidden, and over quota: the organization's answer. */
+/**
+ * Payment required, forbidden, and over quota: the organization's answer.
+ * Conflict and too large: the member's own computer does not take it.
+ */
 const EXPANSION_DECLINED_STATUSES: ReadonlySet<number> = new Set([
-  402, 403, 429,
+  402, 403, 409, 413, 429,
 ]);
 
 const DECLINED_EXPANSION = {
@@ -722,8 +725,9 @@ export const caseLawQueryExpansionOptions = ({
       if (result.isOk()) {
         return result.value;
       }
-      // The organization declining the spend (no grant, no plan, no quota)
-      // is an answer, not a fault: settled, unreported, not asked again.
+      // The organization declining the spend (no grant, no plan, no quota),
+      // or nothing that can run it for this member, is an answer, not a
+      // fault: settled, unreported, not asked again.
       if (
         APIError.is(result.error) &&
         EXPANSION_DECLINED_STATUSES.has(result.error.status)

@@ -19,6 +19,11 @@ type WriteKind = {
   body?: v.GenericSchema<unknown, Record<string, string | undefined>>;
   /** The new object's identifier, taken from the response. */
   creates?: { target: string; id: v.GenericSchema<unknown, string> };
+  /**
+   * A batch answers 200 even when it refuses an entry. The write counts only
+   * when `results` gives the bound entry this status.
+   */
+  moves?: { target: string; status: string };
 };
 
 /**
@@ -39,6 +44,16 @@ export type ReadKinds = Readonly<Record<string, ReadKind>>;
 
 type AreaTags = Readonly<Record<string, `@core-${string}`>>;
 
+export type JourneyCover = {
+  /** Screens the journey opens, as `core/screens.ts` names them. */
+  screens?: readonly string[];
+  /**
+   * Queues whose finished work the journey reads back. The browser cannot see
+   * a queue, so only the read-back assertion in the spec proves this.
+   */
+  queues?: readonly string[];
+};
+
 /**
  * The journeys of one area and the evidence only they need. The order of
  * `required` is checked where the areas meet, in `workflows.ts`, so a journey
@@ -47,6 +62,8 @@ type AreaTags = Readonly<Record<string, `@core-${string}`>>;
  */
 export type WorkflowArea<Tags extends AreaTags = AreaTags> = {
   tags: Tags;
+  /** What a journey covers beyond the writes in its evidence, by tag. */
+  covers?: Readonly<Partial<Record<Tags[keyof Tags], JourneyCover>>>;
   required: Readonly<Record<Tags[keyof Tags], readonly string[]>>;
   writes: WriteKinds;
   asks: AskKinds;

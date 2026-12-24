@@ -23,7 +23,7 @@ export const DictationSystemKeyNote = ({ shortcut }: { shortcut: string }) => {
         className="text-muted-foreground min-w-0 flex-1 basis-64 text-xs"
         role="status"
       >
-        {t("systemResponds", { shortcut })}
+        {t("systemRespondsMac", { shortcut })}
       </p>
       <Button
         onClick={() => {

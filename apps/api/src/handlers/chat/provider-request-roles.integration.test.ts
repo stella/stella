@@ -35,6 +35,7 @@ import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-bo
 import { generateThreadRecapText } from "@/api/handlers/chat/thread-recap";
 import { createBrowserControlTool } from "@/api/handlers/chat/tools/browser-control-tool";
 import { applyChatToolPolicy } from "@/api/handlers/chat/tools/tool-policy";
+import { admitChatSideModels } from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import createSkillComment from "@/api/handlers/skills/comments/create";
 import generateSkillDraft from "@/api/handlers/skills/drafts/generate";
@@ -70,6 +71,7 @@ import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import {
   createTestHandlerContext,
+  createTestOrgAISettingsGetter,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import {
@@ -340,11 +342,18 @@ const TASK_REQUESTS = {
         initialTitle: "New chat",
         messages: [user, assistant],
         organizationId: ids.orgA,
-        orgAIConfig: run.orgAIConfig,
-        managedAIResidency: "eu" as const,
-        promptCachingEnabled: run.caching,
         recordAuditEvent: noAudit,
         safeDb: safeDbOf(),
+        sideModels: await admitChatSideModels({
+          organizationId: ids.orgA,
+          safeDb: safeDbOf(),
+          settings: await createTestOrgAISettingsGetter({
+            orgAIConfig: run.orgAIConfig,
+            promptCachingEnabled: run.caching,
+          })(),
+          thread: { chatModel: null, chatReasoningEffort: null },
+          userId: ids.userA1,
+        }),
         organizationStateDb: testOrganizationStateDb,
         threadId,
         threadWorkspaceId: null,
@@ -394,6 +403,7 @@ const TASK_REQUESTS = {
         organizationId: ids.orgA,
         admission: testModelAdmission(ids.orgA),
         orgAIConfig: run.orgAIConfig,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
         managedAIResidency: "eu" as const,
         promptCachingEnabled: run.caching,
         threadId: await seedThread(),

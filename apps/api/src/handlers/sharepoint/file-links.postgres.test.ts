@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
-import * as v from "valibot";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
@@ -29,7 +28,6 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
-import { secretSchema } from "@/api/lib/secret-brands";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import {
   type GatedTestClientScope,
@@ -44,8 +42,11 @@ import {
   FAKE_GRAPH_REQUEST,
 } from "@/api/tests/helpers/fake-graph";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import {
+  testGraphAccess,
+  withOutboundTestFetch,
+} from "@/api/tests/helpers/outbound-test-fetch";
 import { SHAREPOINT_TEST_ACCESS_TOKEN } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -530,14 +531,11 @@ if (!databaseUrl || !runPostgresTests) {
               }),
           );
           await Promise.race([linked.promise, earlier]);
-          const later = withTestFetch(
+          const later = withOutboundTestFetch(
             graph.fetch,
             async () =>
               await createLinkedFile({
-                accessToken: v.parse(
-                  secretSchema,
-                  SHAREPOINT_TEST_ACCESS_TOKEN,
-                ),
+                graphAccess: testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN),
                 accessWarning: { type: "clear" },
                 writer: {
                   safeDb: createSafeDb(

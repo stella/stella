@@ -379,6 +379,7 @@
       "Prepare environment",
       "Pull pinned browser runtime",
       "Setup Bun",
+      "Test Outlook task pane",
       "Test UI browser interactions",
       "Test UI playground visuals",
       "Test desktop browser interactions",
@@ -698,6 +699,7 @@
       "Bundle Android, iOS, and web",
       "Cancel merge group after failure in this job",
       "Checkout",
+      "Configure the Android project",
       "Install dependencies",
       "Setup Bun",
       "Validate Expo dependency graph"
@@ -1082,6 +1084,7 @@
       "Smoke native desktop transport against the local API contract",
       "Smoke test native Activity capture",
       "Test",
+      "Test clipboard turns",
       "Test signer against the certificate store",
       "Verify crate environment readers"
     ],

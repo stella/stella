@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -148,7 +148,7 @@ const createClientInvoice = createSafeRootHandler(
       if (made.isErr()) {
         return Result.err(made.error);
       }
-      await tx
+      const widened = await tx
         .update(invoices)
         .set({ workspaceId: null })
         .where(
@@ -157,7 +157,11 @@ const createClientInvoice = createSafeRootHandler(
             eq(invoices.organizationId, session.activeOrganizationId),
             eq(invoices.clientId, params.clientId),
           ),
-        );
+        )
+        .returning({ id: invoices.id });
+      if (widened.length === 0) {
+        return panic("A created client invoice kept its first matter");
+      }
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.INVOICE,

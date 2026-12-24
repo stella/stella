@@ -88,6 +88,9 @@ const user = {
 
 type SkillDetail = WebApiRoutes["skills"][":skillId"]["get"]["response"][200];
 
+type ProposalDetail =
+  WebApiRoutes["skills"][":skillId"]["proposals"][":proposalId"]["get"]["response"][200];
+
 type Invocation = SkillDetail["invocation"];
 
 const BOUND_MATTER_ID = toSafeId<"workspace">(
@@ -138,13 +141,42 @@ const written = (skill: SkillDetail): SkillDetail => ({
   updatedAt: new Date(Date.parse(skill.updatedAt) + 1000).toISOString(),
 });
 
-const instructionsIn = (patch: unknown) =>
-  typeof patch === "object" &&
-  patch !== null &&
-  "body" in patch &&
-  typeof patch.body === "string"
+/** What the skill's history answers with; null for any other address. */
+const historyAnswer = (
+  pathname: string,
+  proposal: ProposalDetail | undefined,
+) => {
+  const base = `/v1/skills/${SKILL_ID}`;
+  if (
+    [`${base}/revisions`, `${base}/comments`, `${base}/proposals`].includes(
+      pathname,
+    )
+  ) {
+    return Response.json({ items: [], nextCursor: null });
+  }
+  return proposal !== undefined &&
+    pathname === `${base}/proposals/${proposal.id}`
+    ? Response.json(proposal)
+    : null;
+};
+
+/** The instructions a save stores: the ones sent, or a proposal's. */
+const instructionsIn = (patch: unknown, proposal?: ProposalDetail) => {
+  if (
+    proposal !== undefined &&
+    typeof patch === "object" &&
+    patch !== null &&
+    "proposal" in patch
+  ) {
+    return { body: proposal.body };
+  }
+  return typeof patch === "object" &&
+    patch !== null &&
+    "body" in patch &&
+    typeof patch.body === "string"
     ? { body: patch.body }
     : {};
+};
 
 const textIn = (body: unknown, field: string) => {
   const value: unknown =
@@ -164,6 +196,8 @@ const AI_AVAILABLE: OrganizationAIAvailability = {
   providerConfiguration: "allowed",
   deferredServiceTierAvailable: false,
   mockAnswers: false,
+  computer: { status: "none" },
+  computerActionKinds: [],
 };
 
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -263,6 +297,8 @@ type MountOptions = {
   draftBody?: string;
   /** The files everybody gets, where the draft has others. */
   publishedFiles?: SkillDetail["resources"];
+  /** A change proposal of the skill, by its id at any address. */
+  proposal?: ProposalDetail;
   /** Opens the page at its address instead of the editor alone. */
   history?: ReturnType<typeof router.createMemoryHistory>;
 };
@@ -357,6 +393,7 @@ const mount = ({
   changes = null,
   draftBody,
   publishedFiles,
+  proposal,
   history,
 }: MountOptions = {}) => {
   const client = new QueryClient({
@@ -368,8 +405,10 @@ const mount = ({
   clients.push(client);
   client.setQueryData(roleOptions.queryKey, "member");
   client.setQueryData(
-    aiAvailabilityOptions({ organizationId: user.activeOrganizationId })
-      .queryKey,
+    aiAvailabilityOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
     aiAvailability,
   );
   client.setQueryData(
@@ -451,6 +490,8 @@ const mount = ({
   });
   const patches: PatchRequest[] = [];
   const posts: string[] = [];
+  /** Every request, in the order it was made. */
+  const calls: { method: string; pathname: string; text: string }[] = [];
   /** What the skill answers with from now on; a test may change it. */
   const answer = { patchStatus, readStatus: 200 };
   const boundary = spyOn(globalThis, "fetch").mockImplementation(
@@ -458,14 +499,17 @@ const mount = ({
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
         const pathname = new URL(request.url).pathname;
+        calls.push({
+          method: request.method,
+          pathname,
+          text: await request.clone().text(),
+        });
         if (request.method === "POST") {
           posts.push(pathname);
         }
-        if (
-          pathname === `/v1/skills/${SKILL_ID}/revisions` ||
-          pathname === `/v1/skills/${SKILL_ID}/proposals`
-        ) {
-          return Response.json({ items: [] });
+        const listed = historyAnswer(pathname, proposal);
+        if (listed !== null) {
+          return listed;
         }
         if (pathname === `/v1/skills/${SKILL_ID}/resources/archive`) {
           const body: unknown = await request.json();
@@ -600,7 +644,7 @@ const mount = ({
             ) {
               current = { ...current, invocation: body.invocation };
             }
-            const instructions = instructionsIn(body);
+            const instructions = instructionsIn(body, proposal);
             if ("body" in instructions) {
               current = { ...written(current), ...instructions };
             }
@@ -704,6 +748,7 @@ const mount = ({
   };
   return {
     answer,
+    calls,
     /** Takes the page off the screen; the rest of the window stays. */
     closePage: () => act(() => closer.current?.()),
     patches,
@@ -840,6 +885,14 @@ test("a skill bound to a matter names that matter", async () => {
   expect(screen.getByText("Novák v. Horák")).toBeTruthy();
 });
 
+const openReview = async () => {
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: new RegExp(`^${messages.skillHistory.proposals}`, "u"),
+    }),
+  );
+};
+
 test("shows inline Instructions, Context section, Preview button, Suggest improvements, and Monitor option for the skill owner", async () => {
   mount();
   const instructions = document.querySelector(
@@ -855,11 +908,13 @@ test("shows inline Instructions, Context section, Preview button, Suggest improv
       name: messages.common.preview,
     }),
   ).toBeTruthy();
+  await openReview();
   expect(
     await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
     }),
   ).toBeTruthy();
+  await press(document.body, "Escape");
   await openViewSelect();
   expect(
     await screen.findByRole("option", {
@@ -890,6 +945,7 @@ test("suggesting improvements without AI says why and sends no request", async (
       providerConfiguration: "permission_required",
     },
   });
+  await openReview();
   fireEvent.click(
     await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
@@ -906,6 +962,7 @@ test("suggesting improvements without AI says why and sends no request", async (
 
 test("suggesting improvements with AI available sends the request", async () => {
   const { posts } = mount();
+  await openReview();
   fireEvent.click(
     await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
@@ -1340,6 +1397,7 @@ const mockEditor = () => {
         currentMarkdown: () => text,
         captureForSave: () => text,
         resetMarkdown: setText,
+        revealRange: () => undefined,
       }));
       return (
         <textarea
@@ -2633,19 +2691,16 @@ test("a file that left the skill says so", async () => {
   ).toBeTruthy();
 });
 
-test("the header holds history, comments and proposals", async () => {
+test("proposals and notes open from the header, and no comments mode is left", async () => {
   mountWithEditor({ changes: instructionsChanged });
+  await openReview();
+  expect(await screen.findByText(messages.common.notes)).toBeTruthy();
+  await press(document.body, "Escape");
   fireEvent.click(
     screen.getByRole("button", { name: messages.common.actions }),
   );
-  expect(
-    await screen.findByRole("menuitemcheckbox", {
-      name: messages.skillHistory.comments,
-    }),
-  ).toBeTruthy();
-  expect(
-    screen.getByRole("menuitem", { name: messages.skillHistory.proposals }),
-  ).toBeTruthy();
+  expect(await screen.findAllByRole("menuitem")).not.toHaveLength(0);
+  expect(screen.queryAllByRole("menuitemcheckbox")).toHaveLength(0);
   await press(document.body, "Escape");
 });
 
@@ -3061,4 +3116,88 @@ test("the page says it is out of date only until it has read the skill again", a
     });
   });
   await waitFor(() => expect(Boolean(screen.queryByRole("alert"))).toBe(false));
+});
+
+const proposalFromNotes = {
+  id: toSafeId<"agentSkillProposal">("019a0000-0000-7000-8000-000000000201"),
+  skillId: toSafeId<"agentSkill">(SKILL_ID),
+  baseRevisionId: toSafeId<"agentSkillRevision">(
+    "019a0000-0000-7000-8000-000000000202",
+  ),
+  baseBody: "Instructions",
+  baseIsCurrent: true,
+  authorId: toSafeId<"user">(user.id),
+  body: "Instructions with sources",
+  canReview: true,
+  canSchedule: false,
+  createdAt: SAVED_AT,
+  decidedAt: null,
+  lawCountry: null,
+  lawSignalId: null,
+  publishAt: null,
+  resultRevisionId: null,
+  reviewerId: null,
+  status: "draft",
+  summary: "Asks for sources.",
+  takeOver: "available",
+  updatedAt: SAVED_AT,
+} satisfies ProposalDetail;
+
+test("taking a proposal over shows the draft with its text and publishes nothing", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?proposalId=${proposalFromNotes.id}`],
+  });
+  const { patches, requests } = mountWithEditor({
+    history,
+    proposal: proposalFromNotes,
+  });
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.skillHistory.takeOver }),
+  );
+
+  await screen.findByDisplayValue(proposalFromNotes.body);
+  expect(history.location.search).toBe("");
+  expect(patches.map(({ body }) => body)).toEqual([
+    {
+      expectedCopyVersion: "copy-1",
+      proposal: { expectedUpdatedAt: SAVED_AT, id: proposalFromNotes.id },
+    },
+  ]);
+  expect(requests).toEqual([]);
+});
+
+test("the last words typed into a proposal are saved before it is taken over", async () => {
+  const typed = "Instructions with sources and dates";
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?proposalId=${proposalFromNotes.id}`],
+  });
+  // The editor holds text it has not handed on yet.
+  const TypingEditor = ({
+    ref,
+  }: Parameters<typeof markdown.MarkdownHybridEditor>[0]) => {
+    useImperativeHandle(ref, () => ({
+      captureForSave: () => typed,
+      currentMarkdown: () => typed,
+      resetMarkdown: () => undefined,
+      revealRange: () => undefined,
+    }));
+    return <div />;
+  };
+  spies.push(
+    spyOn(markdown, "MarkdownHybridEditor").mockImplementation(TypingEditor),
+  );
+  const { calls } = mount({ history, proposal: proposalFromNotes });
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.skillHistory.takeOver }),
+  );
+
+  await waitFor(() => expect(history.location.search).toBe(""));
+  const writes = calls.filter(({ method }) => method === "PATCH");
+  expect(writes.map(({ pathname }) => pathname)).toEqual([
+    `/v1/skills/${SKILL_ID}/proposals/${proposalFromNotes.id}`,
+    `/v1/skills/${SKILL_ID}`,
+  ]);
+  expect(writes.at(0)?.text).toContain(typed);
 });

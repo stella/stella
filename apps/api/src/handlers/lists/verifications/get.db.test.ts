@@ -270,6 +270,7 @@ const seed = async (db: GatedTestDb) => {
             orgAIConfigStatus: "ok",
             promptCachingEnabled: false,
             managedAIResidency: "eu",
+            desktopAIActions: "preferred",
           }),
       },
     });

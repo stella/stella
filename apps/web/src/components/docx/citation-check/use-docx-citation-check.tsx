@@ -42,6 +42,8 @@ type UseDocxCitationCheckOptions = {
   editorRef: RefObject<DocxEditorRef | null>;
   /** The selection callback the editor already has; always still called. */
   onSelectionTextChange: (selection: TextSelection) => void;
+  /** How long a paragraph stands still before its check; tests shorten it. */
+  settleMs?: number;
 };
 
 type DocxCitationCheck = {
@@ -56,6 +58,7 @@ type DocxCitationCheck = {
 export const useDocxCitationCheck = ({
   editorRef,
   onSelectionTextChange,
+  settleMs,
 }: UseDocxCitationCheckOptions): DocxCitationCheck => {
   const enabled = useCallerFeatureEnabled(CALLER_FEATURE.citationCheck);
   const [menu, setMenu] = useState<CitationCheckMenu | null>(null);
@@ -83,6 +86,7 @@ export const useDocxCitationCheck = ({
           editorRef={editorRef}
           onMenuChange={setMenu}
           selectionRef={selectionRef}
+          settleMs={settleMs}
         />
       </Suspense>
     ),

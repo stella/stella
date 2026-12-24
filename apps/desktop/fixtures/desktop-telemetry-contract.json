@@ -12,6 +12,7 @@
     "takeoverDialog",
     "activity",
     "onboarding",
+    "pdfSignDialog",
     "transcribe"
   ],
   "operations": [
@@ -42,6 +43,7 @@
     "reactCaught",
     "reactRecoverable",
     "reactUncaught",
+    "typefaceUnavailable",
     "unhandledError",
     "unhandledRejection",
     "windowLabelMismatch"

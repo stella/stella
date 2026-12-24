@@ -21,13 +21,11 @@ import {
   HOLDER_SEEK_SIZE,
   keyReopenQuery,
 } from "@/api/lib/case-law/citation-key-reopen-drain";
-import {
-  BEFORE_FIRST_CITATION,
-  inCitationPageOrder,
-} from "@/api/lib/case-law/citation-page-read";
+import { BEFORE_FIRST_CITATION } from "@/api/lib/case-law/citation-page-read";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { hostReopenPageSql } from "@/api/lib/case-law/citation-resolution-transitions";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { readInIndexOrder } from "@/api/lib/db/index-order-read";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { isTimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { isRecord } from "@/api/lib/type-guards";
@@ -341,7 +339,7 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
               ? instant
               : expect.unreachable();
             const measurePage = async (query: SQL, index: string) =>
-              await inCitationPageOrder(
+              await readInIndexOrder(
                 tx,
                 async () => await measure(query, index, cursor !== null),
               );

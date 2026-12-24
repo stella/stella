@@ -55,7 +55,9 @@ if (import.meta.main) {
 
 // This tool only reads; the read-only session makes that a property of every
 // transaction rather than a promise, and takes no maintenance lane.
-const { rootDb } = await openCaseLawReadOnlySession({ reads: "whole-table" });
+const { rootDb } = await openCaseLawReadOnlySession({
+  reads: { listedFor: "src/scripts/adapter-health.ts" },
+});
 // ── Types ───────────────────────────────────────────────
 
 type FieldCoverage = {
@@ -271,12 +273,14 @@ const buildReport = async (
   scope: ReportScope,
   publisherGate: RegisteredPublisherGate,
 ): Promise<HealthReport> => {
-  const now = new Date();
-  const sinceDate = new Date(now.getTime() - windowHours * 3_600_000);
   const sources =
     scope.type === "all"
       ? await getSources()
       : [await getSource(scope.adapterKey)];
+  // Taken once the database admitted the first read: the wait for that can last
+  // hours, and the report is about the time it was read at.
+  const now = new Date();
+  const sinceDate = new Date(now.getTime() - windowHours * 3_600_000);
 
   const adapters: AdapterReport[] = [];
   const reportUnrecognizedSource = createUnrecognizedSourceReporter(

@@ -646,7 +646,10 @@ export function UiPlayground() {
                     <InputGroupAddon>
                       <SearchIcon />
                     </InputGroupAddon>
-                    <InputGroupInput placeholder="Search matters" />
+                    <InputGroupInput
+                      aria-label="Search matters"
+                      placeholder="Search matters"
+                    />
                     <InputGroupAddon align="inline-end">
                       <InputGroupText>⌘K</InputGroupText>
                     </InputGroupAddon>
@@ -656,7 +659,10 @@ export function UiPlayground() {
                     <InputGroupAddon align="block-start">
                       <InputGroupText>Internal summary</InputGroupText>
                     </InputGroupAddon>
-                    <InputGroupTextarea defaultValue="Longer text keeps the same frame and focus treatment." />
+                    <InputGroupTextarea
+                      aria-label="Internal summary"
+                      defaultValue="Longer text keeps the same frame and focus treatment."
+                    />
                   </InputGroup>
 
                   <Button className="w-fit" type="submit">
@@ -697,7 +703,7 @@ export function UiPlayground() {
                   }}
                   value={selectValue}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Select matter type">
                     <SelectValue placeholder="Select matter type" />
                   </SelectTrigger>
                   <SelectPopup>
@@ -716,6 +722,7 @@ export function UiPlayground() {
                   value={comboboxValue}
                 >
                   <ComboboxInput
+                    aria-label="Search contacts"
                     clearLabel={t("common.clearSelection")}
                     placeholder="Search contacts"
                     showClear={comboboxQuery.length > 0}
@@ -743,6 +750,7 @@ export function UiPlayground() {
                 </Combobox>
 
                 <InputOTP
+                  aria-label="Verification code"
                   maxLength={OTP_FIRST_GROUP.length + OTP_SECOND_GROUP.length}
                   onChange={setOtpValue}
                   value={otpValue}
@@ -762,6 +770,7 @@ export function UiPlayground() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <DatePickerPopover
+                    day="personal"
                     onChange={setDateValue}
                     value={dateValue}
                   />

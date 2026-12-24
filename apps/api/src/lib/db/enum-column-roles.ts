@@ -144,6 +144,9 @@ export const ENUM_COLUMN_ROLES = {
   case_law_decisions: {
     case_number_type: ATTRIBUTE,
   },
+  case_law_dropped_copies: {
+    kind: ATTRIBUTE,
+  },
   case_law_held_decision_attachments: {
     match_basis: ATTRIBUTE,
   },

@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { SetupAction } from "@stll/ui/setup-screen";
+
 import {
   shownCloudModel,
   suggestsCloud,
@@ -12,6 +14,7 @@ import {
 import type { Permission } from "../shared/permissions";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
 import {
+  applicableDictationScreens,
   DICTATION_SETUP_SCREENS,
   microphoneScreenPermissions,
   shownDestination,
@@ -20,18 +23,18 @@ import type { DictationSetupScreen } from "./dictation-setup-steps";
 import { DictationSetupScreenBody } from "./DictationSetupScreens";
 import { moveFrom, shownScreen } from "./setup-screens";
 import { Unread } from "./SetupScreenParts";
-import type { ScreenProgress, StepAction } from "./StepFooter";
+import type { ScreenProgress } from "./StepFooter";
 import type { DictationControls } from "./use-dictation";
 
 /** The step's own actions, for the footer the step draws them in. */
 type DictationSetupActions = {
   onBack: (() => void) | undefined;
   /** None until the state is read. */
-  primary: StepAction | null;
+  primary: SetupAction | null;
   /** Where the screen on view is among the screens; none before they
    *  load. */
   screens: ScreenProgress | undefined;
-  secondary: StepAction | null;
+  secondary: SetupAction | null;
 };
 
 type DictationSetupFlowProps = {
@@ -54,7 +57,7 @@ type DictationSetupFlowProps = {
 
 /**
  * Dictation set up one choice per screen: the microphone with its
- * permissions, then where speech is transcribed and whether AI cleans it
+ * permissions, then where speech is transcribed, then whether AI cleans it
  * up. Each screen writes the same stored preference as Settings → Dictation
  * the moment it changes, so leaving at any screen keeps what was chosen and
  * the rest keeps its default.
@@ -98,7 +101,7 @@ export const DictationSetupFlow = ({
     );
   }
 
-  const screens = DICTATION_SETUP_SCREENS;
+  const screens = applicableDictationScreens(snapshot);
   const screen = shownScreen({
     order: DICTATION_SETUP_SCREENS,
     screen: requested,
@@ -180,7 +183,9 @@ export const DictationSetupFlow = ({
     if (!snapshot.enabled) {
       return { label: skipLabel, onAct: onLeaveForward };
     }
-    if (!last) {
+    // Past the microphone a screen shows a choice as made, which only
+    // Continue saves: skipping there would leave without it.
+    if (screen === "microphone") {
       return { label: t("skipRest"), onAct: onLeaveForward };
     }
     // A choice that cannot be saved must not hold the setup up.

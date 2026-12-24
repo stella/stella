@@ -4,7 +4,6 @@
  */
 import { panic } from "better-result";
 import { and, count, eq, sql } from "drizzle-orm";
-import * as v from "valibot";
 
 import {
   SHAREPOINT_FILE_LINK_MODE,
@@ -31,13 +30,15 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { secretSchema } from "@/api/lib/secret-brands";
 import type { FakeGraph } from "@/api/tests/helpers/fake-graph";
+import {
+  testGraphAccess,
+  withOutboundTestFetch,
+} from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -130,11 +131,11 @@ export const importSharepointDocument = async (
     },
   }: ImportSharepointDocumentOptions,
 ) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await importSharepointFile({
-        accessToken: v.parse(secretSchema, SHAREPOINT_TEST_ACCESS_TOKEN),
+        graphAccess: testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN),
         ref: { driveId, itemId },
         target: {
           safeDb: executeRowsSafeDb(

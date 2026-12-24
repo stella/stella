@@ -1,9 +1,15 @@
 import { panic } from "better-result";
 
+import { normalizeCountry } from "@stll/agent-input/country";
 import type {
   LibraryCitationStatus,
   LibraryParseStatus,
+  LibraryWorkKind,
 } from "@stll/api-contract/library";
+
+import type { useFormatter } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
+import { caseLawCountryName } from "@/lib/case-law-route";
 
 type LibraryStatusPresentation = {
   markStatus: "pending" | "running" | "done" | "failed";
@@ -114,39 +120,53 @@ export const formatStatuteEliChip = (
   return eli.replace(/^https?:\/\/[^/]+\//iu, "");
 };
 
-export const formatWorkKindLabel = (kind: string): string => {
-  switch (kind) {
-    case "commentary":
-      return "Commentary";
-    case "monograph":
-      return "Monograph";
-    case "textbook":
-      return "Textbook";
-    case "manual":
-      return "Manual";
-    default:
-      return "Reference";
+/**
+ * A book's jurisdiction as a reader names it. It is entered by hand, so it can
+ * be any country, not only one with case law here; a value that names none stays
+ * as entered.
+ */
+export const libraryJurisdictionName = (
+  format: ReturnType<typeof useFormatter>,
+  jurisdiction: string,
+): string => {
+  const country = normalizeCountry(jurisdiction);
+  if (!country.ok) {
+    return jurisdiction;
   }
+  const { alpha2, alpha3 } = country.value;
+  return alpha2 === null
+    ? caseLawCountryName(format, alpha3)
+    : format.displayName(alpha2, { type: "region" });
 };
 
-export const formatMetadataSourceLabel = (source: string): string => {
-  switch (source) {
-    case "docx_properties":
-      return "DOCX properties";
-    case "epub_opf":
-      return "EPUB metadata";
-    case "front_matter":
-      return "Front matter";
-    case "pdf_info":
-      return "PDF metadata";
-    case "title_page":
-      return "Title page";
-    case "citation_scan":
-      return "Citation scan";
-    default:
-      return "Filename";
-  }
-};
+/** One wording for each kind of book, wherever the Library names it. */
+export const WORK_KIND_LABELS = {
+  commentary: "internalLibrary.backlinkMatchCommentary",
+  manual: "internalLibrary.kindManual",
+  monograph: "internalLibrary.kindMonograph",
+  other: "internalLibrary.kindOther",
+  textbook: "internalLibrary.kindTextbook",
+} as const satisfies Record<LibraryWorkKind, TranslationKey>;
+
+/** Where the import read a book's details, in the words of its badge. */
+export const METADATA_SOURCE_LABELS = {
+  citation_scan: "internalLibrary.metadataFromCitations",
+  docx_properties: "internalLibrary.metadataFromDocxProperties",
+  epub_opf: "internalLibrary.metadataFromEpub",
+  filename: "internalLibrary.metadataFromFilename",
+  front_matter: "internalLibrary.metadataFromFileHeader",
+  pdf_info: "internalLibrary.metadataFromPdfProperties",
+  title_page: "internalLibrary.metadataFromTitlePage",
+} as const satisfies Record<string, TranslationKey>;
+
+/** The import's answer is assigned to it, so a source without words fails. */
+export type LibraryMetadataSource = keyof typeof METADATA_SOURCE_LABELS;
+
+/** What the import found odd about the files; the API's own text is English. */
+export type LibraryImportWarning =
+  | { kind: "duplicate_file"; existingWorkTitle: string }
+  | { kind: "duplicate_number"; number: number }
+  | { kind: "missing_number"; number: number };
 
 export const formatByteSize = (bytes: number): string => {
   if (bytes < 1024) {

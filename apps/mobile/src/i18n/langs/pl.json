@@ -127,7 +127,6 @@
     "elsewhereReview": "Sprawdź proponowane zmiany w edytorze dokumentów. Następnie wróć tutaj i odśwież czat.",
     "elsewhereSecret": "Ten krok wymaga klucza. Ze względów bezpieczeństwa klucze dodaje się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
     "elsewhereUnreadable": "Aplikacja nie mogła wczytać kolejnego kroku. Odśwież czat lub otwórz go w przeglądarce, aby kontynuować.",
-    "emptyDescription": "Tutaj pojawią się nowe rozmowy i ostatnie wątki.",
     "emptyTitle": "Brak rozmów",
     "failure": {
       "aiDeadlineExceeded": "AI nie odpowiedziała na czas. Spróbuj ponownie za chwilę.",
@@ -837,6 +836,7 @@
     "warmTitle": "Trzymaj mikrofon w gotowości"
   },
   "law": {
+    "courtSentencesReadFailed": "Nie udało się wczytać tez sądu",
     "headnote": "Teza",
     "loadFailed": "Nie udało się wczytać orzecznictwa.",
     "newest": "Najnowsze orzeczenia",
@@ -1251,8 +1251,9 @@
     "continueWithEmail": "Kontynuuj przez e-mail",
     "continueWithGoogle": "Kontynuuj przez Google",
     "continueWithMicrosoft": "Kontynuuj przez Microsoft",
-    "continueWithSso": "Jednokrotne logowanie (SSO)",
+    "continueWithSso": "Kontynuuj przez SSO",
     "done": "Gotowe",
+    "email": "E-mail",
     "errors": {
       "address": "Wpisz adres https, na przykład stella.example.com.",
       "denied": "Logowanie nie zostało zatwierdzone.",
@@ -1260,14 +1261,21 @@
       "unreachable": "Pod tym adresem nie odpowiedział żaden serwer stella."
     },
     "options": "Opcje logowania",
+    "reason": "Czytaj i skanuj dokumenty i pytaj o nie aplikację stella.",
+    "scene": {
+      "matter": "Przedłużenie najmu Riverside",
+      "saved": "Zapisano w sprawie",
+      "scan": "Podpisana umowa najmu",
+      "scanDetail": "Skan, 4 strony"
+    },
     "serverDescription": "Aplikacja loguje się do stella. Podaj inny serwer tylko wtedy, gdy Twoja organizacja prowadzi własny.",
     "serverLabel": "Adres serwera",
     "serverPlaceholder": "stella.example.com",
     "serverTitle": "Serwer",
     "sessionEnded": "Twoja sesja wygasła. Zaloguj się ponownie.",
     "submit": "Zaloguj się",
-    "subtitle": "Dokumenty, orzecznictwo i przegląd pod kontrolą. Z pomocą AI.",
     "terms": "Kontynuując, akceptujesz nasze <terms>Warunki korzystania z usługi</terms>.",
+    "title": "Twoje sprawy zawsze pod ręką",
     "useStella": "Użyj stella"
   },
   "signedFile": {

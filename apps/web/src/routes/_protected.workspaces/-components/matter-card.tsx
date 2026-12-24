@@ -2,12 +2,11 @@ import { useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
-import { DAY_IN_MS, Temporal } from "@stll/time";
+import { DAY_IN_MS, parsePlainDate, Temporal } from "@stll/time";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { FileIcon } from "@stll/ui/icons";
 import { IdentityText } from "@stll/ui/identity-text";
@@ -29,16 +28,23 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { TeamAvatars } from "@/features/workspaces/team-avatars";
+import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { draggable } from "@/lib/drag-and-drop/element-registration";
+import { useOrganizationCalendar } from "@/lib/organization/organization-today";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
 import { queryView } from "@/lib/query-view.logic";
-import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
+import {
+  formatFullTimestamp,
+  formatRelativeTime,
+  UTC_MEDIUM_DATE_FORMAT,
+} from "@/lib/relative-time";
 import { overviewOptions } from "@/lib/workspaces/queries";
 import type { Workspace } from "@/lib/workspaces/types";
 import { toMatterCardDragData } from "@/routes/_protected.workspaces/-components/matter-client-drop.logic";
 
-import { matterCardPreviewEnabled } from "./matter-card.logic";
+import { deadlineUrgency, matterCardPreviewEnabled } from "./matter-card.logic";
+import type { DeadlineUrgency } from "./matter-card.logic";
 import {
   MATTER_CARD_CLASS,
   MATTER_CARD_META_ROW_CLASS,
@@ -96,7 +102,7 @@ export const MatterCard = ({
       preview.recentEntities.length > 0);
 
   const recencyClass = getRecencyClass(workspace.lastActivityAt);
-  const deadline = getDeadlineInfo(workspace.nextDeadline);
+  const deadline = useNextDeadline(workspace.nextDeadline);
   const isOverdue = deadline?.urgency === "overdue";
   const matterTintStyle: React.CSSProperties & { "--matter-tint": string } = {
     "--matter-tint": `color-mix(in srgb, ${getMatterColor(workspace.id)} 8%, transparent)`,
@@ -179,6 +185,7 @@ export const MatterCard = ({
               >
                 {rename.status === "editing" ? (
                   <InlineEdit
+                    inputAriaLabel={t("workspaces.create.matterName")}
                     maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
                     onChange={rename.setDraft}
                     onCancel={rename.cancel}
@@ -257,7 +264,9 @@ export const MatterCard = ({
                 {deadline && (
                   <>
                     <span>·</span>
-                    <TruncatedText className={deadline.className}>
+                    <TruncatedText
+                      className={cn(DEADLINE_CLASS_NAMES[deadline.urgency])}
+                    >
                       {deadline.label}
                     </TruncatedText>
                   </>
@@ -319,53 +328,48 @@ const getRecencyClass = (date: string): string => {
     : "text-muted-foreground text-xs";
 };
 
-type DeadlineUrgency = "overdue" | "soon" | "thisWeek" | "later";
-type DeadlineInfo = {
-  label: string;
-  className: string;
-  urgency: DeadlineUrgency;
+const DEADLINE_CLASS_NAMES = {
+  overdue: "text-destructive font-medium",
+  soon: "text-warning font-medium",
+  thisWeek: "text-foreground",
+  later: "text-muted-foreground",
+} as const satisfies Record<DeadlineUrgency, string>;
+
+type DescribeDeadlineOptions = {
+  deadline: Temporal.PlainDate;
+  timeZone: string;
+  /** The organization's calendar day, in `timeZone`. */
+  today: string;
 };
 
-/** Format deadline with urgency color. Returns null if no deadline. */
-const getDeadlineInfo = (deadline: string | null): DeadlineInfo | null => {
-  if (!deadline) {
+const describeDeadline = ({
+  deadline,
+  timeZone,
+  today,
+}: DescribeDeadlineOptions) => ({
+  label: formatRelativeTime(deadline.toZonedDateTime(timeZone).toInstant()),
+  urgency: deadlineUrgency({ deadline, today }),
+});
+
+/** The matter's next deadline as the card words it; null when it has none. */
+const useNextDeadline = (nextDeadline: string | null) => {
+  const calendar = useOrganizationCalendar();
+  const format = useFormatter();
+  const deadline = nextDeadline === null ? null : parsePlainDate(nextDeadline);
+  if (deadline === null) {
     return null;
   }
-
-  const dueDate = Result.try(() =>
-    Temporal.PlainDate.from(deadline).toZonedDateTime({
-      plainTime: Temporal.PlainTime.from("23:59:59"),
-      timeZone: Temporal.Now.timeZoneId(),
-    }),
-  ).unwrapOr(null);
-  if (dueDate === null) {
-    return null;
+  if (calendar.type === "items") {
+    return describeDeadline({ deadline, ...calendar.items });
   }
-  const now = Temporal.Now.instant().epochMilliseconds;
-  const diff = dueDate.toInstant().epochMilliseconds - now;
-  const label = formatRelativeTime(
-    Temporal.PlainDate.from(deadline)
-      .toZonedDateTime({
-        plainTime: Temporal.PlainTime.from("00:00"),
-        timeZone: Temporal.Now.timeZoneId(),
-      })
-      .toInstant(),
-  );
-
-  if (diff < 0) {
-    return {
-      label,
-      className: "text-destructive font-medium",
-      urgency: "overdue",
-    };
-  }
-  if (diff < 2 * DAY_IN_MS) {
-    return { label, className: "text-warning font-medium", urgency: "soon" };
-  }
-  if (diff < 7 * DAY_IN_MS) {
-    return { label, className: "text-foreground", urgency: "thisWeek" };
-  }
-  return { label, className: "text-muted-foreground", urgency: "later" };
+  // Before the organization's day is known the date stands for itself.
+  return {
+    label: format.dateTime(
+      deadline.toZonedDateTime("UTC").epochMilliseconds,
+      UTC_MEDIUM_DATE_FORMAT,
+    ),
+    urgency: "later",
+  } as const;
 };
 
 type PreviewPopupContentProps = {

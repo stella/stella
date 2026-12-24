@@ -5,6 +5,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
 import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -22,12 +23,19 @@ const { createRootRoute, createRouter, createMemoryHistory, RouterProvider } =
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { toSafeId } = await import("@/lib/safe-id");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { invoiceByIdOptions } =
   await import("@/lib/workspaces/queries/invoices");
 
+const GRANT = ownerGrant(BILLING_MATTER_READ_PERMISSION);
 const WORKSPACE_ID = toSafeId<"workspace">(
   "00000000-0000-4000-8000-000000000021",
 );
@@ -231,14 +239,33 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+const MEMBER = {
+  id: "billing-member",
+  activeOrganizationId: "organization-1",
+  email: "member@example.test",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+
 const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: MEMBER.activeOrganizationId,
+      userId: MEMBER.id,
+    }),
+    { timeZone: "UTC" },
+  );
   const root = createRootRoute({
     component: () => (
       <InvoiceComposer
+        grant={GRANT}
         pendingApprovalCount={0}
         prefill={prefill(issueBlockers)}
         workspaceId={WORKSPACE_ID}
@@ -255,9 +282,11 @@ const mountAtDetailsStep = async (issueBlockers: InvoiceIssueBlocker[]) => {
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <ToastProvider closeLabel="Close notification">
-            <RouterProvider router={router} />
-          </ToastProvider>
+          <AuthenticatedUserProvider user={MEMBER}>
+            <ToastProvider closeLabel="Close notification">
+              <RouterProvider router={router} />
+            </ToastProvider>
+          </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -624,7 +653,10 @@ test.each([null, "after_commit"] as const)(
 const cacheDraft = async () => {
   const client = clients.at(0) ?? panic("The composer mounts with a client");
   const cached = await client.query(
-    invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID),
+    invoiceByIdOptions(GRANT, {
+      workspaceId: WORKSPACE_ID,
+      invoiceId: INVOICE_ID,
+    }),
   );
   expect(cached.status).toBe("draft");
 };

@@ -6,7 +6,6 @@ import { sha256HexToBase64 } from "@stll/sha256";
 import { Temporal } from "@stll/time";
 
 import { contactExtractionUploads } from "@/api/db/schema";
-import { contactExtractionUploadKey } from "@/api/handlers/contacts/contact-extraction-upload";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -15,6 +14,7 @@ import { resolveUploadMime } from "@/api/lib/files/upload-mime";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { presignUploadUrl } from "@/api/lib/s3-presign";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
+import { contactExtractionUploadKey } from "@/api/lib/uploads/contact-extraction-upload";
 import { PRESIGN_URL_EXPIRY_SECONDS } from "@/api/lib/uploads/runtime";
 
 const bodySchema = v.object({

@@ -1569,28 +1569,78 @@ export const createInspectorTabsSlice = (
     })),
 });
 
+type ClosableTabsState = Pick<
+  InspectorTabsStore,
+  "activeId" | "groupAssignments" | "reviveSuggestion" | "tabs"
+>;
+
+/** The matter a tab shows something of; `null` for a tab outside matters. */
+const inspectorTabMatterId = (tab: InspectorTab): string | null => {
+  switch (tab.type) {
+    case "pdf":
+    case "task":
+    case "matter":
+    case "chat":
+      return tab.workspaceId ?? null;
+    case "external":
+    case "skill-resource":
+    case "view":
+      return null;
+    default: {
+      tab satisfies never;
+      return panic("Unhandled inspector tab");
+    }
+  }
+};
+
+/** The matters the tabs show something of, a closed tab on offer included. */
+export const inspectorTabMatterIds = ({
+  reviveSuggestion,
+  tabs,
+}: Pick<InspectorTabsState, "reviveSuggestion" | "tabs">): string[] => {
+  const kept = reviveSuggestion === null ? tabs : [...tabs, reviveSuggestion];
+  return [
+    ...new Set(
+      kept.map(inspectorTabMatterId).filter((matterId) => matterId !== null),
+    ),
+  ];
+};
+
 export const closeTabsForDeletedEntities = (
-  state: Pick<InspectorTabsStore, "activeId" | "reviveSuggestion" | "tabs"> &
-    Pick<InspectorTabsStore, "groupAssignments">,
+  state: ClosableTabsState,
   entityIds: readonly string[],
 ) => {
-  const deletedEntityIds = new Set(entityIds);
-  const isDeletedEntityTab = (tab: InspectorTab) =>
-    (tab.type === "pdf" && deletedEntityIds.has(tab.entityId)) ||
-    (tab.type === "task" && deletedEntityIds.has(tab.id));
+  const deleted = new Set(entityIds);
+  return closeTabsWhere(
+    state,
+    (tab) =>
+      (tab.type === "pdf" && deleted.has(tab.entityId)) ||
+      (tab.type === "task" && deleted.has(tab.id)),
+  );
+};
+
+export const closeTabsForMatters = (
+  state: ClosableTabsState,
+  workspaceIds: readonly string[],
+) => {
+  const ended = new Set<string | null>(workspaceIds);
+  return closeTabsWhere(state, (tab) => ended.has(inspectorTabMatterId(tab)));
+};
+
+const closeTabsWhere = (
+  state: ClosableTabsState,
+  isClosing: (tab: InspectorTab) => boolean,
+) => {
   const activeIndex = state.tabs.findIndex((tab) => tab.id === state.activeId);
   const activeTab = state.tabs[activeIndex];
   const activeId =
-    activeTab !== undefined && isDeletedEntityTab(activeTab)
-      ? (state.tabs
-          .slice(activeIndex + 1)
-          .find((tab) => !isDeletedEntityTab(tab))?.id ??
-        state.tabs
-          .slice(0, activeIndex)
-          .findLast((tab) => !isDeletedEntityTab(tab))?.id ??
+    activeTab !== undefined && isClosing(activeTab)
+      ? (state.tabs.slice(activeIndex + 1).find((tab) => !isClosing(tab))?.id ??
+        state.tabs.slice(0, activeIndex).findLast((tab) => !isClosing(tab))
+          ?.id ??
         null)
       : state.activeId;
-  const tabs = state.tabs.filter((tab) => !isDeletedEntityTab(tab));
+  const tabs = state.tabs.filter((tab) => !isClosing(tab));
   const remainingIds = new Set(tabs.map((tab) => tab.id));
   const groupAssignments = Object.fromEntries(
     Object.entries(state.groupAssignments).filter(([tabId]) =>
@@ -1598,8 +1648,7 @@ export const closeTabsForDeletedEntities = (
     ),
   );
   const reviveSuggestion =
-    state.reviveSuggestion !== null &&
-    isDeletedEntityTab(state.reviveSuggestion)
+    state.reviveSuggestion !== null && isClosing(state.reviveSuggestion)
       ? null
       : state.reviveSuggestion;
 

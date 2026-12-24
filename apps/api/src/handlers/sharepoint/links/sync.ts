@@ -114,9 +114,9 @@ const syncSharepointLink = createSafeHandler(
         safeDb,
         recordAuditEvent,
         signal: request.signal,
-        call: async (accessToken) =>
+        call: async (graphAccess) =>
           await pullLink({
-            accessToken,
+            graphAccess,
             link,
             writer: {
               safeDb,

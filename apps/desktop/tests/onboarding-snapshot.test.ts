@@ -24,6 +24,7 @@ const nativeSnapshot = (trayLocation: unknown): unknown => ({
     search: null,
     wifi: null,
   },
+  taskbarDate: null,
 });
 
 test("a snapshot carries the icon's place on a screen edge, or none", () => {

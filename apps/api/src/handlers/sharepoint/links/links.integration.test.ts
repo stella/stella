@@ -54,6 +54,7 @@ import {
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withOutboundTestFetch } from "@/api/tests/helpers/outbound-test-fetch";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -67,7 +68,6 @@ import {
   openDesktopEditSession,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -189,7 +189,7 @@ const changeEveryWay = async (
       Parameters<typeof updateSharepointLink.handler>[0]
     >(call({ mode: SHAREPOINT_FILE_LINK_MODE.synced })),
   ),
-  await withTestFetch(
+  await withOutboundTestFetch(
     graph.fetch,
     async () =>
       await syncSharepointLink.handler(
@@ -227,7 +227,7 @@ const syncLink = async (
   entityId: SafeId<"entity">,
   fetch: typeof globalThis.fetch = graph.fetch,
 ) =>
-  await withTestFetch(
+  await withOutboundTestFetch(
     fetch,
     async () =>
       await syncSharepointLink.handler(
@@ -944,7 +944,7 @@ describe("importing a file to keep it up to date", () => {
     const entityId = await seedDocument();
     const before = await storedLink(entityId);
 
-    const answer = await withTestFetch(
+    const answer = await withOutboundTestFetch(
       graph.fetch,
       async () =>
         await importSharepointFiles.handler(
@@ -975,7 +975,7 @@ describe("importing a file to keep it up to date", () => {
     testState.setConfig("FEATURE_SHAREPOINT_SYNC", false);
     graph.put(DRIVE_ID, ITEM_ID, TAGS.original);
 
-    const answer = await withTestFetch(
+    const answer = await withOutboundTestFetch(
       graph.fetch,
       async () =>
         await importSharepointFiles.handler(

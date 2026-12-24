@@ -1,4 +1,9 @@
-import { QueryClient, type QueryKey, skipToken } from "@tanstack/react-query";
+import {
+  QueryClient,
+  type QueryKey,
+  QueryObserver,
+  skipToken,
+} from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
@@ -60,6 +65,7 @@ import {
 } from "@/lib/knowledge/skill-blind-test-queries";
 import { threadSkillBuildOptions } from "@/lib/knowledge/skill-build-queries";
 import { notificationsOptions } from "@/lib/notifications/notification-queries";
+import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import {
@@ -69,6 +75,7 @@ import {
   searchPreviewOptions,
 } from "@/lib/search";
 import { usageLaneOptions } from "@/lib/usage-queries";
+import { dropEndedMatterAnswers } from "@/lib/workspaces/delete-matter-queries";
 import {
   DEFAULT_MATTER_ACTIVITY_FILTERS,
   overviewActivityOptions,
@@ -314,6 +321,15 @@ const PER_USER_READS: Record<string, PerUserRead> = {
         organizationId: null,
         userId: USER,
       }).queryKey,
+    ],
+  },
+  // Says what the member's own computers can run now.
+  "organization-settings/ai-availability/get.ts": {
+    kind: "keyed",
+    calls: ['api["organization-settings"]["ai-availability"].get'],
+    files: ["lib/organization/ai-config-queries.ts"],
+    keys: () => [
+      aiAvailabilityOptions({ organizationId: ORG, userId: USER }).queryKey,
     ],
   },
   "organization-settings/feature-enrolments/get.ts": {
@@ -1186,6 +1202,8 @@ const AUTH_CLIENT_READS: Record<string, PerUserRead> = {
       "lib/organization/queries.ts",
       // Signs in and picks an organization; nothing is cached.
       "routes/auth/-components/dev-quick-start-button.tsx",
+      // Read in the invitation's route loader; nothing is cached.
+      "routes/auth/-invitation-view.logic.ts",
     ],
     keys: () => [organizationListOptions(USER).queryKey],
   },
@@ -1913,6 +1931,40 @@ describe("per-user reads", () => {
           });
         }
       }
+    }
+  });
+
+  test("no answer keeps naming a matter closed to the reader", () => {
+    const ended = "matter-that-ended";
+    const answer = { pages: [{ items: [{ workspaceId: ended }] }] };
+    for (const watched of [false, true]) {
+      const queryClient = new QueryClient();
+      const stops: (() => void)[] = [];
+      const queryKeys = Object.values(ALL_READS).flatMap((read) =>
+        read.kind === "keyed" ? read.keys() : [],
+      );
+      expect(queryKeys.length).toBeGreaterThan(0);
+      for (const queryKey of queryKeys) {
+        queryClient.setQueryData(queryKey, answer);
+        if (watched) {
+          const observer = new QueryObserver(queryClient, {
+            queryKey,
+            queryFn: skipToken,
+          });
+          stops.push(observer.subscribe(() => undefined));
+        }
+      }
+
+      dropEndedMatterAnswers(queryClient, ended);
+
+      const kept = queryKeys.filter(
+        (queryKey) => queryClient.getQueryData(queryKey) !== undefined,
+      );
+      expect(kept).toEqual([]);
+      for (const stop of stops) {
+        stop();
+      }
+      queryClient.clear();
     }
   });
 

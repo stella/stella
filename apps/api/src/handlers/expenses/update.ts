@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -264,7 +264,7 @@ const updateExpense = createSafeHandler(
           updatedAt: new Date(),
         };
 
-        await tx
+        const [updated] = await tx
           .update(expenses)
           .set(updates)
           .where(
@@ -272,7 +272,11 @@ const updateExpense = createSafeHandler(
               eq(expenses.id, body.id),
               eq(expenses.workspaceId, workspaceId),
             ),
-          );
+          )
+          .returning({ id: expenses.id });
+        if (updated === undefined) {
+          return panic("An expense locked for update is gone");
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,

@@ -17,10 +17,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
-import { EVIDENCE_ANNOTATION } from "../apps/web/e2e/core/evidence";
 import {
   CORE_WORKFLOW,
-  REQUIRED_EVIDENCE,
+  requiredAnnotations,
   type WorkflowTag,
 } from "../apps/web/e2e/core/workflows";
 import { ANNOTATION_TITLE } from "./core-journeys";
@@ -76,15 +75,13 @@ export default defineConfig({ testDir: ".", fullyParallel: true, workers: 1, ret
     path.join(directory, "journeys.spec.ts"),
     `import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
-const evidence = ${JSON.stringify(REQUIRED_EVIDENCE)};
+const required = ${JSON.stringify(tags.map((tag) => [tag, requiredAnnotations(tag)]))};
 const faults = JSON.parse(readFileSync(new URL("faults.json", import.meta.url), "utf-8"));
-for (const [tag, kinds] of Object.entries(evidence)) {
+for (const [tag, annotations] of required) {
   test("journey " + tag.slice(1), { tag }, ({}, info) => {
     test.skip(faults[tag] === "${FAULT.skips}");
     if (faults[tag] !== "${FAULT.noEvidence}") {
-      for (const description of kinds) {
-        info.annotations.push({ type: "${EVIDENCE_ANNOTATION}", description });
-      }
+      info.annotations.push(...annotations);
     }
     expect(faults[tag]).not.toBe("${FAULT.fails}");
   });
@@ -237,6 +234,9 @@ for (const [tag, kinds] of Object.entries(evidence)) {
           commit,
           "--ref",
           "refs/heads/main",
+          // Before any gap's last day, so the clock never decides this test.
+          "--today",
+          "2026-12-24",
         ],
         root,
         {},

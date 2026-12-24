@@ -207,7 +207,9 @@ Tooltip, TruncatedText.
   which owns the scrollbar; `no-raw-overflow-scroll` rejects a raw
   `overflow-auto`/`overflow-scroll` utility outside the textareas,
   `<pre>` blocks, editor canvases and wide tables that need a native
-  scroller.
+  scroller. Content that can grow after it was drawn sits in
+  `ScrollAreaContent`: the area measures itself only, so its fade and its
+  thumb would otherwise stay as they were.
 - Text that may not fit renders through `TruncatedText`
   (`@stll/ui/truncated-text`), never `truncate` plus a `title=`: it
   shows the full text only when it was cut, and on touch as well.
@@ -330,8 +332,12 @@ When a screen needs a look the components lack, add it once here and in
 | Fixed-height text area in a row or cell                            | `Textarea fieldSizing="fixed"`                                                                                                                                                                                                     |
 | Number with a unit; stepping number                                | `NumberInput suffix`; it reads as a spin button with its bounds                                                                                                                                                                    |
 | Screen a finished flow ends on (connected, signed in, declined)    | `OutcomeScreen` (`tone`, `counterpart`, `details`), with `OutcomeScreenFace` while loading                                                                                                                                         |
+| Setup screen: title with its reason, picture, closing row          | `SetupHeading`, `SetupStage` with one `SetupScene`, `SetupFooter`; `SetupCover` on a phone's or a pane's first screen; held by `@stll/ui/setup-screen-checks`                                                                      |
+| Question whose few answers each say what they mean                 | `ChoiceGroup` with `ChoiceCard` (`details` only for the chosen answer)                                                                                                                                                             |
+| Row for a feature, an app or a permission in a card                | `IconRow` (`media`, `actions`)                                                                                                                                                                                                     |
 | Wide content (a table) on a phone held upright                     | `OrientationGate` (`fit`, `onReveal`), with `OrientationGateFace` while loading                                                                                                                                                    |
 | Effect, latest value, mount state, state reset on a key            | `@stll/ui/effects`: `useMountEffect`, `useExternalSyncEffect`, `useLayoutSyncEffect`, `useKeyedState`; DOM-observed state: `@stll/ui/effects-dom` (`useLayoutMeasurement`, `useObservedPixels`, `useIntersecting`, `useObjectUrl`) |
+| Time on screen                                                     | `@stll/ui/effects`: `useNow` for a running time, `useClockReading` for what the clock says and rarely changes, such as the day                                                                                                     |
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                                          |
 | A small control renders small type itself; do not add `text-xs` to |
 | a `sm` button, select, or input.                                   |
@@ -439,6 +445,8 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Loader` `variant`: `decorative`, `status`
 - `MatterIcon` `variant`: `all`, `none`
 - `MatterPickerPopover` `align`: `end`, `start`
+- `NotificationBellTrigger` `placement`: `sidebar`, `toolbar`
+- `NotificationPanel` `placement`: `sidebar`, `toolbar`
 - `OrientationGate`, `OrientationGateFace` `fit`: `container`, `free-space`
 - `OutcomeScreen` `surface`: `embedded`, `page`
 - `OutcomeScreen` `tone`: `error`, `success`
@@ -467,6 +475,10 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SettingsPanel` `inset`: `flush`, `padded`
 - `SettingsRow` `depth`: `nested`, `top`
 - `SettingsRow` `interaction`: `label`, `none`
+- `SetupActionButton` `kind`: `back`, `primary`, `secondary`
+- `SetupActionButton` `size`: `default`, `lg`
+- `SetupDocument` `clauseFocus`: `gone`, `hidden`, `shown`
+- `SetupFocus` `focus`: `gone`, `hidden`, `shown`
 - `SheetContent`, `SheetPopup` `side`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `SheetContent`, `SheetPopup` `variant`: `default`, `inset`
 - `Sidebar` `collapsible`: `icon`, `none`, `offcanvas`

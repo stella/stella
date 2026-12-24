@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { classifyFailure, readFailureBrand } from "@stll/errors";
 
 import { LOCAL_RUN_MCP_MODE } from "@/api/handlers/chat/local-run-plan";
+import type { LocalRunStellaTools } from "@/api/handlers/chat/local-run-prompt";
 import type { AvailableChatSkill } from "@/api/lib/agent-skills/skills";
 import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -11,6 +12,10 @@ import { agentRunScopes } from "@/api/mcp/agent-run-token";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import { loadServedSkillTools } from "@/api/mcp/gateway/skills";
+import {
+  loadOfferedStaticMcpToolDefinitions,
+  usableStaticMcpToolNames,
+} from "@/api/mcp/gateway/static-tool-visibility";
 
 /** One skill a run on the member's computer can load, as its prompt lists it. */
 export type LocalRunSkillTool = {
@@ -22,7 +27,13 @@ export type LocalRunSkillTool = {
   source: AvailableChatSkill["source"];
 };
 
-type LoadLocalRunSkillToolsOptions = {
+/** What the stella MCP server serves one run, as the run's prompt names it. */
+export type LocalRunMcpTools = {
+  skillTools: readonly LocalRunSkillTool[];
+  stellaTools: LocalRunStellaTools;
+};
+
+type LoadLocalRunMcpToolsOptions = {
   organizationId: SafeId<"organization">;
   /** The chat run the turn belongs to; it names the session, nothing is audited. */
   runId: string;
@@ -32,19 +43,19 @@ type LoadLocalRunSkillToolsOptions = {
 };
 
 /**
- * The skill tools the stella MCP server will serve this turn's run: the
- * session its agent-run token opens (`mcp/agent-run-token.ts`) on the surface
- * the run is handed (`LOCAL_RUN_MCP_MODE`), listed by the same function
- * `tools/list` uses. The run's prompt lists exactly these, so it never names a
- * skill its MCP server would refuse.
+ * The tools the stella MCP server will serve this turn's run: the session its
+ * agent-run token opens (`mcp/agent-run-token.ts`) on the surface the run is
+ * handed (`LOCAL_RUN_MCP_MODE`), listed by the same functions `tools/list`
+ * uses. The run's prompt names only these, so it never sends the agent to a
+ * tool or skill its MCP server would refuse.
  */
-export const loadLocalRunSkillTools = async ({
+export const loadLocalRunMcpTools = async ({
   organizationId,
   runId,
   userId,
   workspaceIds,
-}: LoadLocalRunSkillToolsOptions): Promise<
-  Result<readonly LocalRunSkillTool[], HandlerError<500>>
+}: LoadLocalRunMcpToolsOptions): Promise<
+  Result<LocalRunMcpTools, HandlerError<500>>
 > => {
   const session: AdmittedMcpSession = {
     credential: { type: "agent_run", runId },
@@ -56,7 +67,7 @@ export const loadLocalRunSkillTools = async ({
   return await Result.tryPromise({
     try: async () => {
       // The session is the run's own, not the chat request's: a turn's run
-      // outlives its request, and listing skills records nothing about it.
+      // outlives its request, and listing tools records nothing about it.
       const context = await resolveMcpSessionContext(session, {
         request: new Request(getMcpResourceUrl(LOCAL_RUN_MCP_MODE), {
           method: "POST",
@@ -67,12 +78,23 @@ export const loadLocalRunSkillTools = async ({
         mode: LOCAL_RUN_MCP_MODE,
         scopes: session.scopes,
       });
-      return served.map((skill): LocalRunSkillTool => ({
-        name: skill.name,
-        toolName: skill.exposedName,
-        description: skill.description,
-        source: skill.source,
-      }));
+      return {
+        skillTools: served.map((skill) => ({
+          name: skill.name,
+          toolName: skill.exposedName,
+          description: skill.description,
+          source: skill.source,
+        })),
+        stellaTools: usableStaticMcpToolNames(
+          await loadOfferedStaticMcpToolDefinitions({
+            audience: "model",
+            context,
+            mode: LOCAL_RUN_MCP_MODE,
+            scopes: session.scopes,
+          }),
+          session.scopes,
+        ),
+      };
     },
     // A failed read of the member's organization state; a cause that names
     // its own failure (a lost connection, a deadline) keeps that reason.
@@ -80,7 +102,7 @@ export const loadLocalRunSkillTools = async ({
       classifyFailure(
         new HandlerError({
           status: 500,
-          message: "Failed to load the skills for a run on a computer",
+          message: "Failed to load the tools for a run on a computer",
           cause,
         }),
         readFailureBrand(cause)?.reason ?? "organization_state_unreadable",

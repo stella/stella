@@ -247,6 +247,7 @@ const ChatTitleRenameSession = ({
         )}
       >
         <InlineEdit
+          inputAriaLabel={t("common.name")}
           action={
             <ChatTitleSuggestButton
               hasMessages={hasMessages}

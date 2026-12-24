@@ -13,7 +13,6 @@ import {
   workspaceViews,
 } from "@/api/db/schema";
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -34,7 +33,6 @@ import {
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -44,7 +42,10 @@ import {
 } from "@/api/lib/matter-reference";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import {
+  flushSearchRepairsAfterCommit,
+  flushWorkspaceSearchRepairs,
+} from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { buildDefaultViewRows } from "@/api/lib/views";
 import { parseViewLayoutSafe } from "@/api/lib/views-schema";
@@ -133,18 +134,12 @@ export type CreateWorkspaceHandlerProps = {
 const flushCreatedWorkspaceSearch = (
   workspaceId: Parameters<typeof flushWorkspaceSearchRepairs>[0][number],
 ) => {
-  afterCommit(() => {
-    detached(
-      async () =>
-        flushWorkspaceSearchRepairs([workspaceId]).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "createWorkspaceHandler.flushWorkspaceSearchRepairs",
-            ),
-          ),
-        ),
-      "workspaces-create.flush-workspace-search-repairs",
-    );
+  flushSearchRepairsAfterCommit({
+    flush: flushWorkspaceSearchRepairs,
+    ids: [workspaceId],
+    context: handlerErrorContext(
+      "createWorkspaceHandler.flushWorkspaceSearchRepairs",
+    ),
   });
 };
 

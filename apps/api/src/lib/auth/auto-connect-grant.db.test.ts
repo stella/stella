@@ -111,8 +111,8 @@ const { initAgentAuthTestDb, releaseAgentAuthTestDb } =
   await import("@/api/tests/helpers/mock-agent-auth-db");
 const { createOrganization, unique } =
   await import("@/api/tests/helpers/sso-identity-provider");
-const { createTestFetch } = await import("@/api/tests/helpers/test-fetch");
-const { asFetchMock } = await import("@/api/tests/helpers/test-tool-set");
+const { answerOutboundStreams } =
+  await import("@/api/tests/helpers/outbound-stream-answers");
 
 const testState = createTestState({ file: import.meta.path, config: env });
 // timeout: every case signs people in and walks the token endpoint on an
@@ -123,7 +123,7 @@ const ISSUER_ORIGIN = "https://identity.anthropic.com";
 
 type IssuerKeys = { privateKey: CryptoKey; publicJwk: JWK };
 
-/** Issuer URL to its key set; the stubbed fetch serves each one's documents. */
+/** Issuer URL to its key set; the stubbed request serves each one's documents. */
 const issuers = new Map<string, IssuerKeys>();
 
 /** Issuers whose discovery document names a key set on another origin. */
@@ -144,42 +144,34 @@ const discoveryFetches = new Map<string, number>();
 /** How often each issuer's key set was fetched. */
 const jwksFetches = new Map<string, number>();
 
-const realFetch = globalThis.fetch;
-const testFetch = createTestFetch();
-testFetch.set(
-  asFetchMock(
-    async (
-      input: Parameters<typeof fetch>[0],
-      init?: Parameters<typeof fetch>[1],
-    ): Promise<Response> => {
-      const url = input instanceof Request ? input.url : String(input);
-      for (const [issuer, keys] of issuers) {
-        if (url === `${issuer}/.well-known/openid-configuration`) {
-          discoveryFetches.set(issuer, (discoveryFetches.get(issuer) ?? 0) + 1);
-          if (failingDiscovery.has(issuer)) {
-            return new Response("unavailable", { status: 503 });
-          }
-          return Response.json({
-            issuer: discoveryNamingAnotherIssuer.has(issuer)
-              ? `${issuer}-moved`
-              : issuer,
-            jwks_uri: jwksElsewhere.has(issuer)
-              ? "https://keys.harbrook.example/jwks"
-              : `${issuer}/jwks`,
-          });
-        }
-        if (url === `${issuer}/jwks`) {
-          jwksFetches.set(issuer, (jwksFetches.get(issuer) ?? 0) + 1);
-          if (garbledJwks.has(issuer)) {
-            return new Response("<html>maintenance</html>", { status: 200 });
-          }
-          return Response.json({ keys: [keys.publicJwk] });
-        }
+const answerIssuer = (url: string): Response | undefined => {
+  for (const [issuer, keys] of issuers) {
+    if (url === `${issuer}/.well-known/openid-configuration`) {
+      discoveryFetches.set(issuer, (discoveryFetches.get(issuer) ?? 0) + 1);
+      if (failingDiscovery.has(issuer)) {
+        return new Response("unavailable", { status: 503 });
       }
-      return await realFetch(input, init);
-    },
-  ),
-);
+      return Response.json({
+        issuer: discoveryNamingAnotherIssuer.has(issuer)
+          ? `${issuer}-moved`
+          : issuer,
+        jwks_uri: jwksElsewhere.has(issuer)
+          ? "https://keys.harbrook.example/jwks"
+          : `${issuer}/jwks`,
+      });
+    }
+    if (url === `${issuer}/jwks`) {
+      jwksFetches.set(issuer, (jwksFetches.get(issuer) ?? 0) + 1);
+      if (garbledJwks.has(issuer)) {
+        return new Response("<html>maintenance</html>", { status: 200 });
+      }
+      return Response.json({ keys: [keys.publicJwk] });
+    }
+  }
+  return undefined;
+};
+
+let restoreOutbound: () => void;
 
 const newIssuer = async (): Promise<string> => {
   const issuer = `${ISSUER_ORIGIN}/issuers/${unique()}`;
@@ -198,10 +190,12 @@ const newIssuer = async (): Promise<string> => {
 };
 
 testState.beforeAll(async () => {
+  restoreOutbound = answerOutboundStreams(answerIssuer);
   await initAgentAuthTestDb();
 });
 
 afterAll(async () => {
+  restoreOutbound();
   await releaseAgentAuthTestDb();
 });
 

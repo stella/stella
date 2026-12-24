@@ -77,6 +77,7 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { withQueryLogger } from "@/api/tests/security/test-utils";
+import { API_TEST_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 // Whole conversations driven through the production path from both ends: the
 // web app's own chat runtime posts what its live view holds and answers only
@@ -1262,7 +1263,7 @@ const ACTION_COVERAGE: Record<string, ActionCoverage> = {
   ),
   deny: byCommands("ResolveCards, AnswerOnStaleTab", ResolveCards.allows),
   "edit-answer": notModelled(
-    "Edit and rerun lives in the session hook, which the harness does not render.",
+    "It cuts a message in the middle, which the ledger of whole turns does not follow; answer-again.integration.test.ts drives it through this web client, live and after a reload.",
   ),
   "edit-queued-message": QUEUE_ACTION,
   "edit-message": notModelled(
@@ -1783,7 +1784,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
     test(
       "keeps every card after an approval on a message that already holds a tool result",
@@ -1812,7 +1813,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -1837,7 +1838,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -1864,7 +1865,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test.each(["allow-in-conversation", "always-allow"] as const)(
@@ -1900,7 +1901,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await new ReloadPage().run(model, real);
         });
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     const failsBeforeAnswering: [
@@ -1952,7 +1953,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     // The model stopped with an empty message after the user answered its
@@ -1995,7 +1996,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           ).toEqual([ASK_USER_ANSWER]);
         });
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2016,7 +2017,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await new ReloadPage().run(model, real);
         });
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test.each(["approval", "ask-user"] as const)(
@@ -2037,7 +2038,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test.each(["after-tool-end", "before-tool-end"] as const)(
@@ -2112,7 +2113,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           }
         });
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test.each(["after-tool-end", "before-tool-end"] as const)(
@@ -2165,7 +2166,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2187,7 +2188,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2245,7 +2246,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2282,7 +2283,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2311,7 +2312,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2338,7 +2339,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2378,7 +2379,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation({ real });
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2412,7 +2413,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2527,7 +2528,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2576,7 +2577,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation({ real });
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2629,7 +2630,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation({ real });
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2687,7 +2688,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation({ real });
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test.each([
@@ -2711,7 +2712,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
@@ -2739,7 +2740,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test.each([
@@ -2753,7 +2754,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
       async (_label, calls, reasoning) => {
         await keepWaitingPastAMessage(calls, reasoning);
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test.each(["after-tool-end", "before-tool-end"] as const)(
@@ -2761,7 +2762,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
       async (quietAt) => {
         await stopWhileStreaming(quietAt);
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test.each([
@@ -2888,37 +2889,37 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           await closeConversation(conversation);
         }
       },
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
       "continues a fork taken while a question waits",
       forkWhileAQuestionWaits,
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
       "replays a denied call's answer before the later steps of its message",
       denyBeforeLaterSteps,
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
       "replays each step's signed thinking on its own step",
       replayThinkingPerStep,
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
       "stops a client call the page still runs",
       stopARunningClientCall,
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test(
       "leaves a thread whose client call the page still runs",
       leaveARunningClientCall,
-      propertyTestTimeout(30_000),
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
     test("maps every action the page offers to the model's commands", async () => {

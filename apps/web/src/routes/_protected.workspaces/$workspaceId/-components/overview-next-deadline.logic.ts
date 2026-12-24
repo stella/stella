@@ -6,18 +6,19 @@ export type NextDeadline<TTask> =
 
 /**
  * The agenda arrives ordered with the oldest deadline first and undated tasks
- * last, so a deadline already missed is the one the card leads with.
+ * last, so a deadline already missed is the one the card leads with. `isPast`
+ * judges the date on the organization's calendar.
  */
 export const resolveNextDeadline = <TTask extends DatedTask>(
   tasks: readonly TTask[],
-  today: string,
+  isPast: (date: string) => boolean,
 ): NextDeadline<TTask> => {
   for (const task of tasks) {
     if (task.dueDate !== null) {
       return {
         dueDate: task.dueDate,
         task,
-        type: task.dueDate < today ? "overdue" : "upcoming",
+        type: isPast(task.dueDate) ? "overdue" : "upcoming",
       };
     }
   }

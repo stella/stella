@@ -31,6 +31,13 @@ export const CHAT_DECISION_HREF_TEMPLATE = `${CHAT_RESOURCE_HREF_PREFIX.case_law
  */
 export const CHAT_USER_HREF_TEMPLATE = `${CHAT_RESOURCE_HREF_PREFIX.user}<userId>`;
 
+/**
+ * The document and matter links as a prompt shows them to an agent whose
+ * tools return ids: the placeholders stand where it puts those ids.
+ */
+export const CHAT_ENTITY_HREF_TEMPLATE = `${CHAT_RESOURCE_HREF_PREFIX.entity}<matter id>:<document id>`;
+export const CHAT_WORKSPACE_HREF_TEMPLATE = `${CHAT_RESOURCE_HREF_PREFIX.workspace}<matter id>`;
+
 type ChatResourceLinkDisposition =
   | {
       type: "supported";

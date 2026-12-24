@@ -10,6 +10,7 @@ import {
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   DOCUMENT_PROCESSING_MODE,
+  libraryEditions,
   libraryIngestionJobs,
   libraryRevisions,
   libraryWorks,
@@ -29,6 +30,7 @@ import {
 } from "@/api/tests/security/rls-fixture";
 
 import { assembleMultiPartLibraryRevision } from "./assemble-revision";
+import { searchLibraryEditionSections } from "./library-reads";
 import { recordLibraryRevision } from "./revision-files";
 
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
@@ -39,14 +41,37 @@ beforeAll(async () => {
 afterAll(releaseRlsFixture);
 
 const READINGS = [
-  { mimeType: MARKDOWN_MIME_TYPE, revision: "ready", job: "completed" },
+  {
+    mimeType: MARKDOWN_MIME_TYPE,
+    unitsMissingBefore: null,
+    revision: "ready",
+    job: "completed",
+  },
+  {
+    mimeType: MARKDOWN_MIME_TYPE,
+    unitsMissingBefore: 0,
+    revision: "ready",
+    job: "completed",
+  },
+  // Without one unit more than the text people read: nothing replaces it.
+  {
+    mimeType: MARKDOWN_MIME_TYPE,
+    unitsMissingBefore: -1,
+    revision: "incomplete",
+    job: "completed",
+  },
   // The words below are no archive, so they cannot be read as one.
-  { mimeType: DOCX_MIME_TYPE, revision: "failed", job: "failed" },
+  {
+    mimeType: DOCX_MIME_TYPE,
+    unitsMissingBefore: null,
+    revision: "failed",
+    job: "failed",
+  },
 ] as const;
 
 test.each(READINGS)(
   "a revision that ends $revision is shown as being read, once",
-  async ({ mimeType, revision, job }) => {
+  async ({ mimeType, unitsMissingBefore, revision, job }) => {
     const { testDb } = fixture;
     const { organizationId, userId, context } = libraryActor(fixture);
     const { safeDb, scopedDb, audit } = context({
@@ -127,6 +152,7 @@ test.each(READINGS)(
         editionId,
         revisionId,
         replacesRevisionId: null,
+        unitsMissingBefore,
         parts: [
           {
             ...part,
@@ -143,12 +169,31 @@ test.each(READINGS)(
         },
         recordAuditEvent: audit,
       });
-      expect(Result.isOk(result)).toBe(revision === "ready");
+      expect(Result.isOk(result)).toBe(revision !== "failed");
       expect(seen.slice(0, 2)).toEqual([
         { revision: "queued", job: "queued", attempts: 0 },
         { revision: "processing", job: "processing", attempts: 1 },
       ]);
       expect(await readState()).toEqual({ revision, job, attempts: 1 });
+      const [edition] = await testDb
+        .select({ activeRevisionId: libraryEditions.activeRevisionId })
+        .from(libraryEditions)
+        .where(eq(libraryEditions.id, editionId));
+      expect(edition).toEqual({
+        activeRevisionId: revision === "ready" ? revisionId : null,
+      });
+      // A book whose only reading brought no text will not get any by waiting.
+      const searched = await scope(
+        async (tx) =>
+          await searchLibraryEditionSections(tx, {
+            editionId,
+            organizationId,
+            query: "tráva",
+          }),
+      );
+      expect(searched.type).toBe(
+        revision === "ready" ? "searched" : "without_text",
+      );
     } finally {
       await testDb.delete(libraryWorks).where(eq(libraryWorks.id, workId));
     }

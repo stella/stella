@@ -1,25 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { memoryStorage } from "@/lib/memory-storage.test-fixtures";
 import {
   createGrantStore,
   grantStorageKey,
-  type KeyValueStorage,
   type StoredGrant,
 } from "@/lib/oauth/grant-store";
-
-const memoryStorage = (): KeyValueStorage & { values: Map<string, string> } => {
-  const values = new Map<string, string>();
-  return {
-    getItem: (key) => values.get(key) ?? null,
-    removeItem: (key) => {
-      values.delete(key);
-    },
-    setItem: (key, value) => {
-      values.set(key, value);
-    },
-    values,
-  };
-};
 
 const grant: StoredGrant = {
   clientId:

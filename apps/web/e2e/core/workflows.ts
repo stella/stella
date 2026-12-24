@@ -1,4 +1,5 @@
 import { accessArea } from "./areas/access";
+import type { WorkflowArea } from "./areas/area";
 import { chatArea } from "./areas/chat";
 import { contactsArea } from "./areas/contacts";
 import { documentsArea } from "./areas/documents";
@@ -9,6 +10,7 @@ import { moneyArea } from "./areas/money";
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
+  SCREEN_ANNOTATION,
   type WorkflowSequence,
 } from "./evidence";
 
@@ -42,6 +44,34 @@ export const REQUIRED_EVIDENCE = {
   ...moneyArea.required,
 } as const satisfies Record<WorkflowTag, WorkflowSequence>;
 
+const areas: readonly WorkflowArea[] = [
+  accessArea,
+  chatArea,
+  contactsArea,
+  documentsArea,
+  emailArea,
+  legalArea,
+  mattersArea,
+  moneyArea,
+];
+
+/** What each journey claims to cover beyond its writes, by tag. */
+export const JOURNEY_COVERS = new Map(
+  areas.flatMap(({ covers }) => Object.entries(covers ?? {})),
+);
+
+/** Every note a passing journey leaves, evidence first and in order. */
+export const requiredAnnotations = (tag: WorkflowTag) => [
+  ...REQUIRED_EVIDENCE[tag].map((description) => ({
+    type: EVIDENCE_ANNOTATION,
+    description,
+  })),
+  ...(JOURNEY_COVERS.get(tag)?.screens ?? []).map((description) => ({
+    type: SCREEN_ANNOTATION,
+    description,
+  })),
+];
+
 type WorkflowAnnotation = { type: string; description?: string | undefined };
 
 const evidenceFailures = (
@@ -68,6 +98,31 @@ const evidenceFailures = (
     : [`${tag} missing ordered evidence: ${missing.join(", ")}`];
 };
 
+const screenFailures = (
+  tag: WorkflowTag,
+  annotations: readonly WorkflowAnnotation[],
+) => {
+  const opened = new Set(
+    annotations
+      .filter(({ type }) => type === SCREEN_ANNOTATION)
+      .map(({ description }) => description),
+  );
+  const missing = (JOURNEY_COVERS.get(tag)?.screens ?? []).filter(
+    (screen) => !opened.has(screen),
+  );
+  return missing.length === 0
+    ? []
+    : [`${tag} never opened a screen it covers: ${missing.join(", ")}`];
+};
+
+const journeyFailures = (
+  tag: WorkflowTag,
+  annotations: readonly WorkflowAnnotation[],
+) => [
+  ...evidenceFailures(tag, annotations),
+  ...screenFailures(tag, annotations),
+];
+
 /** What a journey that just ran did not show, for the test to report itself. */
 export const missingEvidence = ({
   tags,
@@ -78,9 +133,10 @@ export const missingEvidence = ({
 }) =>
   Object.values(CORE_WORKFLOW)
     .filter((tag) => tags.includes(tag))
-    .flatMap((tag) => evidenceFailures(tag, annotations));
+    .flatMap((tag) => journeyFailures(tag, annotations));
 
-type WorkflowRun = {
+/** A test as Playwright reports it, with only what a verdict reads. */
+export type WorkflowRun = {
   title?: string | undefined;
   tags: readonly string[];
   expectedStatus: string;
@@ -98,6 +154,49 @@ export const WORKFLOW_OUTCOME = {
 
 type WorkflowOutcome = (typeof WORKFLOW_OUTCOME)[keyof typeof WORKFLOW_OUTCOME];
 
+export const FIRST_ATTEMPT = {
+  passed: "passed",
+  failed: "failed",
+  /** No test, or one the run never started. */
+  missing: "missing",
+  skipped: "skipped",
+  retried: "retried",
+  /** More than one test where one is expected. */
+  duplicate: "duplicate",
+} as const;
+
+export type FirstAttempt = (typeof FIRST_ATTEMPT)[keyof typeof FIRST_ATTEMPT];
+
+/** How the one test expected in `runs` did: only a first attempt can pass. */
+export const firstAttempt = (runs: readonly WorkflowRun[]): FirstAttempt => {
+  if (runs.length > 1) {
+    return FIRST_ATTEMPT.duplicate;
+  }
+  const run = runs.at(0);
+  const result = run?.results.at(0);
+  if (run === undefined || result === undefined) {
+    return FIRST_ATTEMPT.missing;
+  }
+  if (result.status === "skipped") {
+    return FIRST_ATTEMPT.skipped;
+  }
+  if (run.results.length > 1) {
+    return FIRST_ATTEMPT.retried;
+  }
+  return run.expectedStatus === "passed" && result.status === "passed"
+    ? FIRST_ATTEMPT.passed
+    : FIRST_ATTEMPT.failed;
+};
+
+const OUTCOME_OF_ATTEMPT = {
+  passed: WORKFLOW_OUTCOME.passed,
+  failed: WORKFLOW_OUTCOME.failed,
+  missing: WORKFLOW_OUTCOME.notRun,
+  skipped: WORKFLOW_OUTCOME.notRun,
+  retried: WORKFLOW_OUTCOME.failed,
+  duplicate: WORKFLOW_OUTCOME.failed,
+} as const satisfies Record<FirstAttempt, WorkflowOutcome>;
+
 export type WorkflowVerdict = {
   tag: WorkflowTag;
   outcome: WorkflowOutcome;
@@ -109,30 +208,21 @@ const workflowVerdict = (
   runs: readonly WorkflowRun[],
 ): WorkflowVerdict => {
   const matches = runs.filter((run) => run.tags.includes(tag));
-  const run = matches.at(0);
-  const result = run?.results.at(0);
-  if (!run || matches.length !== 1) {
+  const attempt = firstAttempt(matches);
+  if (attempt !== FIRST_ATTEMPT.passed) {
     return {
       tag,
-      outcome: run ? WORKFLOW_OUTCOME.failed : WORKFLOW_OUTCOME.notRun,
-      failures: [`${tag} matched ${matches.length} tests, expected one`],
+      outcome: OUTCOME_OF_ATTEMPT[attempt],
+      failures: [
+        matches.length === 1
+          ? `${tag} must pass on its first and only attempt`
+          : `${tag} matched ${matches.length} tests, expected one`,
+      ],
     };
   }
-  if (
-    run.expectedStatus !== "passed" ||
-    run.results.length !== 1 ||
-    result?.status !== "passed"
-  ) {
-    return {
-      tag,
-      outcome:
-        result === undefined || result.status === "skipped"
-          ? WORKFLOW_OUTCOME.notRun
-          : WORKFLOW_OUTCOME.failed,
-      failures: [`${tag} must pass on its first and only attempt`],
-    };
-  }
-  const failures = evidenceFailures(tag, result.annotations);
+  const failures = matches.flatMap(({ results }) =>
+    results.flatMap(({ annotations }) => journeyFailures(tag, annotations)),
+  );
   return {
     tag,
     outcome:

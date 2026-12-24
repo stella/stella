@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -19,8 +20,12 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { ownerGrant } =
+  await import("@/lib/organization/permissions/permission-grant.test-fixtures");
 const { AdvanceDeductionDialog } = await import("./advance-deduction-dialog");
 const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings-keys.logic");
 const { RecordPaymentDialog } = await import("./invoice-payments");
 const WORKSPACE = "matter-1";
 const INVOICE = "invoice-1";
@@ -50,6 +55,16 @@ const openDialog = (
     defaultOptions: { mutations: { retry: false } },
   });
   clients.push(client);
+  // The day comes from the organization's settings; no test here reads them.
+  for (const organizationId of ["organization-1", "organization-2"]) {
+    client.setQueryData(
+      organizationSettingsKeys.byCaller({
+        organizationId,
+        userId: "billing-member",
+      }),
+      { timeZone: "UTC" },
+    );
+  }
   const props = {
     workspaceId: WORKSPACE,
     open: true,
@@ -76,6 +91,7 @@ const openDialog = (
       <AdvanceDeductionDialog
         {...props}
         detail={detail}
+        grant={ownerGrant(BILLING_MATTER_READ_PERMISSION)}
         advances={[
           {
             id: ADVANCE,

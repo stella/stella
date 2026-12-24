@@ -222,6 +222,10 @@ import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpToolOutputContract } from "@/api/mcp/gateway/list-tools";
 import { normalizeObjectInputAtBoundary } from "@/api/mcp/input-normalization";
 import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/mcp/library-tools";
+import {
   deriveContactDisplayName,
   MATTER_TOOL_SET,
 } from "@/api/mcp/matter-tools";
@@ -11955,6 +11959,42 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry.decision).not.toHaveProperty("textFields");
   });
 
+  test("read_case_law_decision names a court's own sentences apart from the text, where their source allows a model", async () => {
+    const record = {
+      source: { name: "Court", url: "https://court.example/index" },
+      retrievedAt: "2026-12-22T10:00:00.000Z",
+      allowsDerivedAi: true,
+      sentences: [{ kind: "decision" as const, text: "A synthetic sentence." }],
+      keywords: ["synthetic"],
+    };
+    const base = createReadDecisionResult();
+    readDecisionHandlerMock.mockResolvedValue({
+      ...base,
+      courtLegalSentences: [
+        record,
+        {
+          ...record,
+          allowsDerivedAi: false,
+          sentences: [{ kind: "collection" as const, text: "Withheld." }],
+        },
+      ],
+    });
+    const entry = await readOne({ include: ["textFields"] });
+    expect(entry.decision).not.toHaveProperty("textFields");
+    expect(entry.decision?.["courtLegalSentences"]).toEqual([
+      {
+        source: "Court",
+        source_url: "https://court.example/index",
+        sentences: record.sentences,
+        keywords: record.keywords,
+      },
+    ]);
+    expect(JSON.stringify(entry)).not.toContain("Withheld.");
+
+    const metadataOnly = await readOne({ include: ["metadata"] });
+    expect(JSON.stringify(metadataOnly)).not.toContain("synthetic");
+  });
+
   test("read_case_law_decision pages text by number, the last page partial", async () => {
     serveFulltext("0123456789AB");
 
@@ -17306,6 +17346,72 @@ test("search_memory answers an outside client with a firm memory in full", async
       },
     ],
     nextCursor: null,
+  });
+});
+
+test("the library tools answer an outside client from its organization's books", async () => {
+  const context = createContext();
+  const editionId = "0197fb00-0000-7000-8000-000000000001";
+  const sectionId = "0197fb00-0000-7000-8000-000000000002";
+  const pageProvenance = [{ pdfPageIndex: 3, printedPage: "11" }];
+  const reads = [
+    {
+      items: [
+        {
+          sectionId,
+          title: "Penalties",
+          snippet: "the penalty is due",
+          editionId,
+          editionLabel: "2nd edition",
+          workTitle: "Commentary on leases",
+        },
+      ],
+      truncated: false,
+      unreadEditions: { beingRead: 0, withoutText: 0 },
+    },
+    new Map([
+      [sectionId, { path: ["Part one"], pageProvenance, matchOffset: 0 }],
+    ]),
+    {
+      type: "found",
+      title: "Penalties",
+      plainText: "Where rent is late, the penalty is due.",
+      pageProvenance,
+      editionId,
+      editionLabel: "2nd edition",
+      editorialCutoffDate: "2025-01-01",
+      workTitle: "Commentary on leases",
+      prevSection: null,
+      nextSection: null,
+    },
+  ];
+  const outside = {
+    context: {
+      ...context,
+      safeDb: asTestRaw<SafeDb>(async () => Result.ok(reads.shift())),
+    },
+    mode: "advanced",
+  } as const;
+
+  const found = await handleMcpToolCall({
+    ...outside,
+    args: { query: "penalty" },
+    toolName: SEARCH_LIBRARY_TOOL_NAME,
+  });
+  expect(found.isError).not.toBe(true);
+  expect(found.structuredContent).toMatchObject({
+    hits: [
+      { sectionId, book: "Commentary on leases", pages: { printed: "11" } },
+    ],
+  });
+  const read = await handleMcpToolCall({
+    ...outside,
+    args: { section_id: sectionId },
+    toolName: READ_LIBRARY_SECTION_TOOL_NAME,
+  });
+  expect(read.isError).not.toBe(true);
+  expect(read.structuredContent).toMatchObject({
+    text: expect.stringContaining("Where rent is late, the penalty is due."),
   });
 });
 

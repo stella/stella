@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
 import {
@@ -62,8 +63,10 @@ const listedAdvances = (listing: BoundedRows<DeductibleAdvance>) => {
 /** Opens the advance deductions of a draft final invoice that was never issued. */
 export const DeductAdvanceAction = ({
   detail,
+  grant,
   workspaceId,
 }: {
+  grant: BillingReadGrant;
   detail: DeductionDetail<DeductingInvoice>;
   workspaceId: string;
 }) => {
@@ -93,6 +96,7 @@ export const DeductAdvanceAction = ({
       <AdvanceDeductionDialog
         advances={advances}
         detail={detail}
+        grant={grant}
         onOpenChange={setOpen}
         open={open}
         workspaceId={workspaceId}

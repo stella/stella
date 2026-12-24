@@ -1,0 +1,7 @@
+{
+  "id": "matters-gaps",
+  "owner": "jan-kubica",
+  "reason": "The matters area gets its journeys one by one; the open ones are listed in journey-gaps-baseline.json.",
+  "expiresAt": "2027-01-14T00:00:00.000Z",
+  "covers": ["area:matters"]
+}

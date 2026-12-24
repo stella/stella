@@ -1,5 +1,6 @@
 import { panic, TaggedError } from "better-result";
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -25,6 +26,7 @@ import {
   planApiTestBatches,
   TEST_ROOTS,
 } from "./api-test-plan";
+import { mergeJunitReports, takeReportPath } from "./junit-batch-report";
 import {
   BATCH_MEMORY,
   batchMemoryVerdict,
@@ -83,6 +85,7 @@ const preloadPath = path.join(apiRoot, API_TEST_PRELOADS.environment);
 const rssMode = parseRssMeasurementArguments(Bun.argv.slice(2));
 const runnerArguments = rssMode.arguments;
 const measurements: TestRssMeasurement[] = [];
+const batchReports: { source: string; xml: string }[] = [];
 const propertyOnly = runnerArguments.includes(PROPERTY_FLAG);
 const forwardedArguments = runnerArguments.filter(
   (argument) => argument !== PROPERTY_FLAG,
@@ -156,7 +159,9 @@ if (strayTestPaths.length > 0) {
 
 // A positional pattern narrows each batch rather than joining it; see
 // scripts/test-path-filters.ts for why appending would defeat the batcher.
-const { bunArguments, patterns } = partitionRunnerArguments(forwardedArguments);
+const { reportPath: requestedReport, rest: runnerFlags } =
+  takeReportPath(forwardedArguments);
+const { bunArguments, patterns } = partitionRunnerArguments(runnerFlags);
 const selectedTestPaths = selectTestPaths(testPaths, patterns);
 // Every batch runs its files in full, so its JUnit report shows whether each
 // chat mutation matrix entry of those files still names a test that runs.
@@ -569,6 +574,16 @@ const runTests = async ({
     log.err(`No subprocess peak RSS reported for ${testFiles.join(", ")}`);
     return 1;
   }
+  if (
+    requestedReport !== undefined &&
+    junitPath !== undefined &&
+    existsSync(junitPath)
+  ) {
+    batchReports.push({
+      source: junitPath,
+      xml: readFileSync(junitPath, "utf-8"),
+    });
+  }
   if (exitCode === 0 && junitPath !== undefined) {
     const matrixFailure = verifyMatrixScenarios({
       junitPath,
@@ -664,6 +679,12 @@ if (rssMode.mode === "measure-rss") {
   );
   print(
     `Wrote ${measurements.length} per-file peak RSS measurements to ${rssMode.outputPath}`,
+  );
+}
+if (requestedReport !== undefined) {
+  writeFileSync(
+    path.resolve(apiRoot, requestedReport),
+    mergeJunitReports(batchReports),
   );
 }
 processSupervisor.dispose();

@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { CHAT_QUEUE_HOLD_REASON } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  chatCloudRunTarget,
   type ChatLocalRunApprovalCeiling,
   type ChatLocalRunTarget,
   type ChatRunTarget,
@@ -30,6 +32,7 @@ import { enqueueChatMessageOnTx } from "@/api/handlers/chat/queue/chat-queue-sto
 import { recordAccountProfessionalUse } from "@/api/lib/auth/professional-use";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { storedChatRunTarget } from "@/api/lib/chat/run-target";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import {
   mintAuthProviderId,
@@ -61,7 +64,7 @@ const CODEX: ChatLocalRunTarget = {
 };
 
 const seedThread = async (
-  runsOn: ChatLocalRunTarget | null,
+  runsOn: ChatRunTarget,
   ceiling: ChatLocalRunApprovalCeiling = "full_auto",
 ) => {
   const organizationId = mintAuthProviderId<"organization">();
@@ -106,7 +109,7 @@ const seedThread = async (
     userId,
     title: "Queue drain fixture",
     workspaceId: null,
-    chatLocalRunTarget: runsOn,
+    ...storedChatRunTarget(runsOn),
   });
   return {
     threadId,
@@ -125,12 +128,14 @@ const enqueue = async (
     userId,
   }: { threadId: SafeId<"chatThread">; userId: SafeId<"user"> },
   runTarget: ChatRunTarget | undefined,
+  consult?: ChatConsultRequest,
 ) => {
   const id = createSafeId<"chatMessage">();
   const send: QueuedChatSend = {
     sendMode: CHAT_SEND_MODE.rawOverride,
     message: { id, role: "user", parts: [{ type: "text", content: "next" }] },
     ...(runTarget === undefined ? {} : { runTarget }),
+    ...(consult === undefined ? {} : { consult }),
   };
   const queued = await db.transaction(
     async (tx) =>
@@ -162,18 +167,24 @@ const ROUTED: LocalRunRoute = {
 const NO_COMPUTER: LocalRunRoute = { type: "no_computer" };
 
 /**
- * A drainer whose send records the target it was handed and starts the turn,
- * and whose member's computers answer `route`.
+ * A drainer whose send records the target the member named and where the server
+ * placed the turn, and starts it, and whose member's computers answer `route`.
  */
 const drainerWith = (route: LocalRunRoute) => {
-  const sent: unknown[] = [];
+  const sent: { named: unknown; placed: unknown }[] = [];
   const routed: ChatLocalRunTarget[] = [];
   const dependencies: ChatQueueDrainDependencies = {
     send: asTestRaw<ChatQueueDrainDependencies["send"]>(
       async (context: {
         body: { forwardedProps: { runTarget?: unknown } };
+        session: {
+          serverStartedTurn?: { placement: { runTarget: unknown } };
+        };
       }) => {
-        sent.push(context.body.forwardedProps.runTarget);
+        sent.push({
+          named: context.body.forwardedProps.runTarget,
+          placed: context.session.serverStartedTurn?.placement.runTarget,
+        });
         return await Promise.resolve(new Response(null));
       },
     ),
@@ -209,29 +220,36 @@ if (!databaseUrl || !enabled) {
         await drainer.drain(fixture.threadId);
 
         expect(routed).toEqual([CODEX]);
-        expect(sent).toEqual([CODEX]);
+        expect(sent).toEqual([{ named: undefined, placed: CODEX }]);
       } finally {
         await fixture.cleanUp();
       }
     });
 
-    test("a message queued without a target runs at the thread's level, held to the ceiling", async () => {
-      const fixture = await seedThread(
-        { ...CODEX, approvals: "full_auto" },
-        "ask",
-      );
-      try {
-        await enqueue(fixture, undefined);
-        const { drainer, routed, sent } = drainerWith(ROUTED);
+    test.each<{ runsOn: ChatRunTarget; placed: ChatRunTarget }>([
+      { runsOn: { ...CODEX, approvals: "full_auto" }, placed: CODEX },
+      {
+        runsOn: chatCloudRunTarget("full_auto"),
+        placed: chatCloudRunTarget("ask"),
+      },
+    ])(
+      "a message queued without a target is placed within the ceiling and names nothing ($runsOn.kind)",
+      async ({ placed, runsOn }) => {
+        const fixture = await seedThread(runsOn, "ask");
+        try {
+          await enqueue(fixture, undefined);
+          const { drainer, routed, sent } = drainerWith(ROUTED);
 
-        await drainer.drain(fixture.threadId);
+          await drainer.drain(fixture.threadId);
 
-        expect(routed).toEqual([{ ...CODEX, approvals: "ask" }]);
-        expect(sent).toEqual([{ ...CODEX, approvals: "ask" }]);
-      } finally {
-        await fixture.cleanUp();
-      }
-    });
+          // A computer is asked for the level the turn then runs at.
+          expect(routed).toEqual(placed.kind === "local" ? [placed] : []);
+          expect(sent).toEqual([{ named: undefined, placed }]);
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
 
     test("a message queued without a target waits while the thread's computer is away", async () => {
       const fixture = await seedThread(CODEX);
@@ -259,14 +277,42 @@ if (!databaseUrl || !enabled) {
         await drainer.drain(fixture.threadId);
 
         expect(routed).toEqual([]);
-        expect(sent).toEqual([CHAT_CLOUD_RUN_TARGET]);
+        expect(sent).toEqual([
+          { named: CHAT_CLOUD_RUN_TARGET, placed: CHAT_CLOUD_RUN_TARGET },
+        ]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a consult queued without a target runs on stella while the thread's computer is away", async () => {
+      const fixture = await seedThread({ ...CODEX, approvals: "full_auto" });
+      try {
+        await enqueue(fixture, undefined, {
+          workers: [
+            {
+              kind: "local",
+              harness: "claude-code",
+              modelId: "claude-sonnet-4-6",
+            },
+            { kind: "local", harness: CODEX.harness, modelId: CODEX.model },
+          ],
+        });
+        const { drainer, routed, sent } = drainerWith(NO_COMPUTER);
+
+        await drainer.drain(fixture.threadId);
+
+        expect(routed).toEqual([]);
+        expect(sent).toEqual([
+          { named: undefined, placed: CHAT_CLOUD_RUN_TARGET },
+        ]);
       } finally {
         await fixture.cleanUp();
       }
     });
 
     test("a message queued without a target on a thread that runs on stella runs there", async () => {
-      const fixture = await seedThread(null);
+      const fixture = await seedThread(CHAT_CLOUD_RUN_TARGET);
       try {
         await enqueue(fixture, undefined);
         const { drainer, routed, sent } = drainerWith(ROUTED);
@@ -274,7 +320,9 @@ if (!databaseUrl || !enabled) {
         await drainer.drain(fixture.threadId);
 
         expect(routed).toEqual([]);
-        expect(sent).toEqual([CHAT_CLOUD_RUN_TARGET]);
+        expect(sent).toEqual([
+          { named: undefined, placed: CHAT_CLOUD_RUN_TARGET },
+        ]);
       } finally {
         await fixture.cleanUp();
       }

@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Betrifft {count, plural, one {# Passage} other {# Passagen}} im Skill „<bdi>{skillName}</bdi>“",
-      "openProposal": "Vorschlag öffnen",
       "openSkill": "Skill öffnen",
       "transitional": "Übergangsbestimmungen"
     },
@@ -1347,7 +1346,6 @@
       "placeSignatureFirst": "Platzieren Sie zuerst die Unterschrift auf der Seite.",
       "previousPage": "Vorherige Seite",
       "selection": {
-        "explainPassagePrompt": "Erkläre diese Passage aus {citation}:\n\n„{quote}“",
         "pageLocator": "S. {page}",
         "pageRangeLocator": "S. {start}–{end}"
       },

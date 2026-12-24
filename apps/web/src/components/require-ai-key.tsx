@@ -112,9 +112,10 @@ const AIAvailabilityRoot = ({ children }: PropsWithChildren) => {
   const [open, setOpen] = useState(false);
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const availabilityOptions = aiAvailabilityOptions({
     organizationId: activeOrganizationId,
+    userId,
   });
   const dataQuery = useChromeQuery(availabilityOptions);
   const dataView = queryView(dataQuery);
@@ -466,9 +467,9 @@ export const AIKeyRequiredDialog = ({
   const tSuccess = useTranslations("success");
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const availabilityQuery = useChromeQuery(
-    aiAvailabilityOptions({ organizationId: activeOrganizationId }),
+    aiAvailabilityOptions({ organizationId: activeOrganizationId, userId }),
   );
   const availabilityView = queryView(availabilityQuery);
   useQueryViewError(availabilityView, "AIKeyRequiredDialog:availability-query");
@@ -587,7 +588,7 @@ export const AIKeyRequiredDialog = ({
       const savedProviders = providerDraftsFromStoredProviders(data.providers);
       setProviders(savedProviders);
       queryClient.setQueryData(
-        aiAvailabilityOptions({ organizationId: activeOrganizationId })
+        aiAvailabilityOptions({ organizationId: activeOrganizationId, userId })
           .queryKey,
         (current) =>
           updateCachedAIAvailability({
@@ -683,7 +684,6 @@ export const AIKeyRequiredDialog = ({
             <div className="grid gap-3">
               <QueryViewFeedback view={configView} />
               <AIConfigProvidersEditor
-                compact
                 disabled={saveMutation.isPending}
                 onProvidersChange={(next) => {
                   saveMutation.reset();

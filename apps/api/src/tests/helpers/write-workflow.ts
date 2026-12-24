@@ -76,8 +76,9 @@ type Attempt<Input, Replay = "same-success" | "stored-response" | Refusal> =
 type CreatedResponse = {
   /** The key of the created ID, or of its row for `readStoredRows`. */
   idKey: string;
-  /** The property holding the created record, or a list of just it. */
-  idIn?: string;
+  /** The property holding the created record, or a list of just it. A path
+   *  names a record nested deeper. */
+  idIn?: string | readonly string[];
   expected: (id: string) => unknown;
   /** The answer holds whole rows: their generated columns, by response key. */
   readStoredRows?: (
@@ -85,6 +86,9 @@ type CreatedResponse = {
   ) => Promise<Record<string, Record<string, unknown>>>;
   readStoredFileId?: (entityId: string) => Promise<string>;
   readStoredFieldId?: (entityId: string) => Promise<string>;
+  /** Further records the answer names beside the created one: their
+   *  generated IDs, by response key. */
+  readStoredIds?: (id: string) => Promise<Record<string, string>>;
   /** The size of the generated file, whose bytes differ per run. */
   readStoredSizeBytes?: (id: string) => Promise<number>;
   timestampFormat?: "date" | "iso";
@@ -100,6 +104,8 @@ type Scenario<Input> = {
   before: unknown;
   refused: Input;
   refusal: Refusal;
+  /** What the refusal tells the person to do, done before the second attempt. */
+  recover?: () => Promise<void>;
 } & (
   | (Attempt<Input> & {
       success: unknown;
@@ -175,13 +181,14 @@ type Setup<Input> = (
 
 const createdRecordOf = (
   answer: unknown,
-  { idIn }: { idIn?: string | undefined } = {},
+  { idIn = [] }: { idIn?: CreatedResponse["idIn"] | undefined } = {},
 ) => {
-  if (idIn === undefined) {
-    return answer;
+  const path = typeof idIn === "string" ? [idIn] : idIn;
+  let held = answer;
+  for (const key of path) {
+    held = isRecord(held) ? held[key] : undefined;
   }
-  const held = isRecord(answer) ? answer[idIn] : undefined;
-  if (!Array.isArray(held)) {
+  if (path.length === 0 || !Array.isArray(held)) {
     return held;
   }
   const records: readonly unknown[] = held;
@@ -242,6 +249,22 @@ const withStoredFields = async ({
       "expected a distinct persisted file ID",
     );
     response = { ...response, fileId };
+  }
+  if (createdResponse.readStoredIds) {
+    const stored = await createdResponse.readStoredIds(id);
+    ok(isRecord(response), "expected an answer naming its records");
+    const declaredKeys = new Set(Object.keys(response));
+    const keys = Object.keys(stored);
+    ok(
+      keys.length > 0 && keys.every((key) => !declaredKeys.has(key)),
+      "omit the generated IDs from the static response",
+    );
+    const recordIds = [id, ...Object.values(stored)];
+    ok(
+      recordIds.every(isUuid) && new Set(recordIds).size === recordIds.length,
+      "expected distinct persisted IDs",
+    );
+    response = { ...response, ...stored };
   }
   if (createdResponse.readStoredSizeBytes) {
     ok(
@@ -359,6 +382,7 @@ export const verifyWrite = async <Input>(
       before,
       refused,
       refusal,
+      recover,
       retry,
       replay,
       success,
@@ -445,6 +469,15 @@ export const verifyWrite = async <Input>(
         expected.before,
         "refusal changed saved state",
       );
+      if (recover) {
+        await recover();
+        // Otherwise the way out could make the change the retry must make.
+        deepStrictEqual(
+          await read(),
+          expected.before,
+          "recovery changed saved state",
+        );
+      }
       const first = replay === undefined ? retry : retry();
       const receipt = receipts ? prepareReceipt(first) : undefined;
       const result = unwrapStatus(await run(first));

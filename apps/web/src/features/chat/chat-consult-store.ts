@@ -2,8 +2,8 @@ import { create } from "zustand";
 
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 
-import type { ChatThreadRef } from "@/lib/chat-thread-ref";
-import { getChatThreadKey } from "@/lib/chat-thread-ref";
+import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
+import { getChatThreadKey, matchesChatThreadKey } from "@/lib/chat-thread-ref";
 
 type ChatConsultStore = {
   pendingByThread: Map<string, ChatConsultRequest>;
@@ -11,6 +11,7 @@ type ChatConsultStore = {
     threadKey: string,
     consult: ChatConsultRequest | null,
   ) => void;
+  clearThreadIdConsults: (threadId: ChatThreadId) => void;
   takeThreadConsult: (threadKey: string) => ChatConsultRequest | null;
 };
 
@@ -27,6 +28,18 @@ const useChatConsultStore = create<ChatConsultStore>((set, get) => ({
         next.set(threadKey, consult);
       }
       return { pendingByThread: next };
+    }),
+  clearThreadIdConsults: (threadId) =>
+    set((state) => {
+      let changed = false;
+      const next = new Map(state.pendingByThread);
+      for (const key of next.keys()) {
+        if (matchesChatThreadKey(key, threadId)) {
+          next.delete(key);
+          changed = true;
+        }
+      }
+      return changed ? { pendingByThread: next } : state;
     }),
   takeThreadConsult: (threadKey) => {
     const existing = get().pendingByThread.get(threadKey) ?? null;
@@ -63,3 +76,7 @@ export const takeChatConsult = (
   threadRef: ChatThreadRef,
 ): ChatConsultRequest | null =>
   useChatConsultStore.getState().takeThreadConsult(getChatThreadKey(threadRef));
+
+export const clearChatConsultForThreadId = (threadId: ChatThreadId): void => {
+  useChatConsultStore.getState().clearThreadIdConsults(threadId);
+};

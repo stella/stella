@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
+import { MOCK_CHAT_REPLY } from "@stll/api-contract/chat-mock-prompts";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import {
@@ -44,6 +45,14 @@ describe("marketing capture text collection", () => {
     expect(
       markersOn("<main><p>Draft <strong><em>TODO</em></strong></p></main>"),
     ).toEqual([{ element: "main", marker: "TODO" }]);
+  });
+
+  test("reads the general reply where the suggestions show it", () => {
+    expect(
+      markersOn(
+        `<section><h3>Next steps</h3><ul><li><button><svg></svg><span>${MOCK_CHAT_REPLY}</span></button></li></ul></section>`,
+      ),
+    ).toEqual([{ element: "button", marker: "mock chat reply" }]);
   });
 
   test("does not join text across separate blocks", () => {
@@ -90,7 +99,9 @@ describe("marketing capture text collection", () => {
 });
 
 const scan = (text: string) =>
-  findCaptureTextViolations([{ descriptor: "main > article", text }]);
+  findCaptureTextViolations([
+    { descriptor: "main > article", inFrame: true, text },
+  ]);
 
 describe("marketing capture text guard", () => {
   test("rejects a synthetic decision and names its element and text", () => {
@@ -135,11 +146,38 @@ describe("marketing capture text guard", () => {
   test("reports every hit across elements, each with its own element", () => {
     expect(
       findCaptureTextViolations([
-        { descriptor: "nav", text: "Case Law" },
-        { descriptor: "main > li:nth-of-type(1)", text: "TODO" },
-        { descriptor: "main > li:nth-of-type(2)", text: "Lorem" },
+        { descriptor: "nav", inFrame: true, text: "Case Law" },
+        {
+          descriptor: "main > li:nth-of-type(1)",
+          inFrame: true,
+          text: "TODO",
+        },
+        {
+          descriptor: "main > li:nth-of-type(2)",
+          inFrame: false,
+          text: "Lorem",
+        },
       ]).map(({ element }) => element),
     ).toEqual(["main > li:nth-of-type(1)", "main > li:nth-of-type(2)"]);
+  });
+
+  test("rejects the development model's general reply inside the frame only", () => {
+    const suggestion = {
+      descriptor: "section",
+      text: `Next steps ${MOCK_CHAT_REPLY}`,
+    };
+    expect(
+      findCaptureTextViolations([{ ...suggestion, inFrame: true }]),
+    ).toEqual([
+      {
+        element: "section",
+        marker: "mock chat reply",
+        matchedText: MOCK_CHAT_REPLY,
+      },
+    ]);
+    expect(
+      findCaptureTextViolations([{ ...suggestion, inFrame: false }]),
+    ).toEqual([]);
   });
 
   test("accepts representative visible text from every capture scene", () => {
@@ -163,7 +201,7 @@ describe("marketing capture text guard", () => {
     for (const [scene, text] of Object.entries(sceneSamples)) {
       expect(
         findCaptureTextViolations([
-          { descriptor: `main[data-scene="${scene}"]`, text },
+          { descriptor: `main[data-scene="${scene}"]`, inFrame: true, text },
         ]),
       ).toEqual([]);
     }

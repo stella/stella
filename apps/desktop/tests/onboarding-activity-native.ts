@@ -41,6 +41,7 @@ const ACTIVITY_STEP = {
     search: null,
     wifi: null,
   },
+  taskbarDate: null,
 } as const satisfies OnboardingSnapshot;
 
 export const ACTIVITY_INTRODUCTION = {

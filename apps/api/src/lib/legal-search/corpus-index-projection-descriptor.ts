@@ -7,11 +7,7 @@ import {
 } from "@stll/legal-morphology/corpus-language";
 import { morphologyKey } from "@stll/legal-morphology/stem";
 
-import {
-  publisherHeadnoteOf,
-  publisherKeywordsOf,
-  publisherSummaryOf,
-} from "@/api/lib/case-law/publisher-summary";
+import { publisherKeywordsOf } from "@/api/lib/case-law/publisher-summary";
 import type { CaseLawRankingSignals } from "@/api/lib/legal-search/case-law-ranking-signals";
 import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-content-hash";
 import { UNDATED_DECISION_TIMESTAMP } from "@/api/lib/legal-search/corpus-index-config";
@@ -35,6 +31,10 @@ import {
   type LegislationExpressionClassification,
   typedLegislationClassification,
 } from "@/api/lib/legal-search/legislation-expression-classification";
+import {
+  projectedHeadnoteOf,
+  projectedSummaryOf,
+} from "@/api/lib/legal-search/projected-publisher-text";
 
 type ProjectionInputBase = {
   documentId: string;
@@ -83,6 +83,13 @@ export type CaseLawProjectionInput = ProjectionInputBase & {
    * is assembled per row inside the canonical transaction.
    */
   metadata: Record<string, unknown> | null;
+  /**
+   * The courts' own legal sentences about the decision that may be shown
+   * (`readCaseLawCourtSentences`). Written and fingerprinted as part of the
+   * publisher's headnote, so a sentence added or withdrawn re-projects the
+   * decision, and one without any keeps its fingerprint.
+   */
+  courtSentences: readonly string[];
   /**
    * The provision keys of the decision's recorded provision links, distinct
    * and sorted (`@/api/lib/case-law/provision-keys`). Empty for a decision of
@@ -196,17 +203,20 @@ type PublisherFingerprintFields = {
  */
 const publisherFingerprintFields = (
   publisher: CorpusIndexPublisherFields,
-  metadata: Record<string, unknown> | null,
+  {
+    metadata,
+    courtSentences,
+  }: Pick<CaseLawProjectionInput, "metadata" | "courtSentences">,
 ): PublisherFingerprintFields => {
-  const input = { documentAst: null, metadata };
+  const input = { documentAst: null, metadata, courtSentences };
   switch (publisher.kind) {
     case "none":
       return {};
     case "summary":
-      return { publisherSummary: publisherSummaryOf(input) };
+      return { publisherSummary: projectedSummaryOf(input) };
     case "summary_and_keywords":
       return {
-        publisherSummary: publisherHeadnoteOf(input),
+        publisherSummary: projectedHeadnoteOf(input),
         keywords: publisherKeywordsOf(input),
       };
     default:
@@ -401,10 +411,7 @@ export const deriveCorpusIndexProjectionDescriptor = (
       // so a generation carrying a publisher field folds its metadata reading
       // in and re-projects when a publisher edits it. A generation without the
       // fields keeps the fingerprints it already has.
-      const publisherFields = publisherFingerprintFields(
-        publisher,
-        input.metadata,
-      );
+      const publisherFields = publisherFingerprintFields(publisher, input);
       return {
         action: "upsert",
         indexId,

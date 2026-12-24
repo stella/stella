@@ -76,7 +76,7 @@
       "default": {"title": 17, "description": 258, "inputSchema": 356, "outputSchema": 352, "annotations": 117, "payloadUtf8Bytes": 1247}
     },
     "describe_capability": {
-      "advanced": {"title": 19, "description": 393, "inputSchema": 230, "outputSchema": 1556, "annotations": 97, "payloadUtf8Bytes": 2444}
+      "advanced": {"title": 19, "description": 393, "inputSchema": 256, "outputSchema": 1556, "annotations": 97, "payloadUtf8Bytes": 2470}
     },
     "fetch": {
       "advanced": {"title": 5, "description": 413, "inputSchema": 585, "outputSchema": 1458, "annotations": 83, "payloadUtf8Bytes": 2707},
@@ -152,9 +152,9 @@
       "default": {"title": 23, "description": 269, "inputSchema": 847, "outputSchema": 880, "annotations": 101, "payloadUtf8Bytes": 2273}
     },
     "list_tasks": {
-      "advanced": {"title": 10, "description": 257, "inputSchema": 1540, "outputSchema": 1295, "annotations": 88, "payloadUtf8Bytes": 3332},
-      "anonymized": {"title": 10, "description": 257, "inputSchema": 1540, "outputSchema": 1295, "annotations": 88, "payloadUtf8Bytes": 3332},
-      "default": {"title": 10, "description": 257, "inputSchema": 1540, "outputSchema": 1295, "annotations": 88, "payloadUtf8Bytes": 3332}
+      "advanced": {"title": 10, "description": 206, "inputSchema": 1540, "outputSchema": 1339, "annotations": 88, "payloadUtf8Bytes": 3325},
+      "anonymized": {"title": 10, "description": 206, "inputSchema": 1540, "outputSchema": 1339, "annotations": 88, "payloadUtf8Bytes": 3325},
+      "default": {"title": 10, "description": 206, "inputSchema": 1540, "outputSchema": 1339, "annotations": 88, "payloadUtf8Bytes": 3325}
     },
     "list_templates": {
       "advanced": {"title": 14, "description": 466, "inputSchema": 632, "outputSchema": 2502, "annotations": 92, "payloadUtf8Bytes": 3852},
@@ -277,6 +277,9 @@
       "default": {"title": 23, "description": 555, "inputSchema": 438, "outputSchema": 1767, "annotations": 101, "payloadUtf8Bytes": 3027},
       "law": {"title": 23, "description": 555, "inputSchema": 438, "outputSchema": 1767, "annotations": 101, "payloadUtf8Bytes": 3027}
     },
+    "read_library_section": {
+      "advanced": {"title": 22, "description": 181, "inputSchema": 286, "outputSchema": 778, "annotations": 100, "payloadUtf8Bytes": 1517}
+    },
     "read_provision_history": {
       "advanced": {"title": 22, "description": 668, "inputSchema": 1586, "outputSchema": 1560, "annotations": 100, "payloadUtf8Bytes": 4141},
       "anonymized": {"title": 22, "description": 668, "inputSchema": 1586, "outputSchema": 1560, "annotations": 100, "payloadUtf8Bytes": 4141},
@@ -370,8 +373,8 @@
       "default": {"title": 9, "description": 371, "inputSchema": 1859, "outputSchema": 396, "annotations": 110, "payloadUtf8Bytes": 2884}
     },
     "save_time_entry": {
-      "advanced": {"title": 15, "description": 484, "inputSchema": 2142, "outputSchema": 406, "annotations": 116, "payloadUtf8Bytes": 3308},
-      "default": {"title": 15, "description": 484, "inputSchema": 2142, "outputSchema": 406, "annotations": 116, "payloadUtf8Bytes": 3308}
+      "advanced": {"title": 15, "description": 484, "inputSchema": 2140, "outputSchema": 406, "annotations": 116, "payloadUtf8Bytes": 3306},
+      "default": {"title": 15, "description": 484, "inputSchema": 2140, "outputSchema": 406, "annotations": 116, "payloadUtf8Bytes": 3306}
     },
     "search": {
       "advanced": {"title": 6, "description": 520, "inputSchema": 276, "outputSchema": 947, "annotations": 84, "payloadUtf8Bytes": 1997},
@@ -407,8 +410,11 @@
       "default": {"title": 18, "description": 596, "inputSchema": 2431, "outputSchema": 2100, "annotations": 96, "payloadUtf8Bytes": 5389},
       "law": {"title": 18, "description": 596, "inputSchema": 2431, "outputSchema": 2100, "annotations": 96, "payloadUtf8Bytes": 5389}
     },
+    "search_library": {
+      "advanced": {"title": 18, "description": 159, "inputSchema": 368, "outputSchema": 1091, "annotations": 96, "payloadUtf8Bytes": 1876}
+    },
     "search_memory": {
-      "advanced": {"title": 21, "description": 397, "inputSchema": 771, "outputSchema": 694, "annotations": 99, "payloadUtf8Bytes": 2125}
+      "advanced": {"title": 21, "description": 397, "inputSchema": 765, "outputSchema": 691, "annotations": 99, "payloadUtf8Bytes": 2116}
     },
     "set_field_value": {
       "advanced": {"title": 15, "description": 299, "inputSchema": 2837, "outputSchema": 315, "annotations": 116, "payloadUtf8Bytes": 3727},
@@ -424,8 +430,8 @@
       "default": {"title": 15, "description": 576, "inputSchema": 2374, "outputSchema": 869, "annotations": 114, "payloadUtf8Bytes": 4093}
     },
     "update_organization_settings": {
-      "advanced": {"title": 28, "description": 163, "inputSchema": 1223, "outputSchema": 976, "annotations": 129, "payloadUtf8Bytes": 2677},
-      "default": {"title": 28, "description": 163, "inputSchema": 1223, "outputSchema": 976, "annotations": 129, "payloadUtf8Bytes": 2677}
+      "advanced": {"title": 28, "description": 163, "inputSchema": 1223, "outputSchema": 1019, "annotations": 129, "payloadUtf8Bytes": 2720},
+      "default": {"title": 28, "description": 163, "inputSchema": 1223, "outputSchema": 1019, "annotations": 129, "payloadUtf8Bytes": 2720}
     },
     "update_reader_annotation": {
       "advanced": {"title": 24, "description": 202, "inputSchema": 1590, "outputSchema": 418, "annotations": 124, "payloadUtf8Bytes": 2512},

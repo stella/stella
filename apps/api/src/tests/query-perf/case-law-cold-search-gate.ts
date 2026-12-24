@@ -234,6 +234,7 @@ const decisionDocuments = ({ profile, serial }: DecisionDocumentsOptions) => {
     redacted: false,
     listingOnly: false,
     retired: false,
+    courtSentences: [],
     provisionKeys: [],
     rankingSignals: {
       citationAuthorityBucket: 0,

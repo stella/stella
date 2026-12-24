@@ -461,6 +461,7 @@ const ViewRenameEditor = ({
 
   return (
     <InlineEdit
+      inputAriaLabel={t("common.name")}
       maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
       onCancel={() => {
         onStop();

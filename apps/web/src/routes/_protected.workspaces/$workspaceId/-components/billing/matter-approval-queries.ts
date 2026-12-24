@@ -1,5 +1,6 @@
 import { BILLING_STATUS } from "@stll/api-contract";
 
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { expensesOptions } from "@/lib/workspaces/queries/expenses";
 import { timeEntriesOptions } from "@/lib/workspaces/queries/time-entries";
 
@@ -19,10 +20,22 @@ export const approvedMatterTimeOptions = (
     status: BILLING_STATUS.APPROVED,
   });
 
-export const draftMatterExpensesOptions = (workspaceId: string) =>
-  expensesOptions(workspaceId, { status: BILLING_STATUS.DRAFT });
+type MatterExpensesOptions = { grant: BillingReadGrant; workspaceId: string };
 
-export const approvedMatterExpensesOptions = (workspaceId: string) =>
-  expensesOptions(workspaceId, {
-    status: BILLING_STATUS.APPROVED,
+export const draftMatterExpensesOptions = ({
+  grant,
+  ...options
+}: MatterExpensesOptions) =>
+  expensesOptions(grant, {
+    ...options,
+    filters: { status: BILLING_STATUS.DRAFT },
+  });
+
+export const approvedMatterExpensesOptions = ({
+  grant,
+  ...options
+}: MatterExpensesOptions) =>
+  expensesOptions(grant, {
+    ...options,
+    filters: { status: BILLING_STATUS.APPROVED },
   });

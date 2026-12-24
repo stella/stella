@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl";
 
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { Button } from "@stll/ui/button";
-import { SparklesIcon, XIcon } from "@stll/ui/icons";
+import { CpuIcon, XIcon } from "@stll/ui/icons";
 
 import { InviteMemberDialog } from "@/components/organization/invite-member-dialog";
 import { useUserStorageState } from "@/lib/account/use-user-storage-state";
@@ -26,7 +26,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
  */
 export const OrganizationSetupNudge = () => {
   const t = useTranslations();
-  const { activeOrganizationId } = useAuthenticatedUser();
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const { value: pending, updateValue } = useUserStorageState({
     baseKey: ORGANIZATION_SETUP_PENDING_KEY,
     area: "local",
@@ -34,7 +34,9 @@ export const OrganizationSetupNudge = () => {
     encode: encodeSetupPending,
   });
   const availabilityView = queryView(
-    useQuery(aiAvailabilityOptions({ organizationId: activeOrganizationId })),
+    useQuery(
+      aiAvailabilityOptions({ organizationId: activeOrganizationId, userId }),
+    ),
   );
   useQueryViewError(availabilityView, "OrganizationSetupNudge:availability");
 
@@ -100,7 +102,7 @@ const AISetupLine = ({
         size="sm"
         variant="outline"
       >
-        <SparklesIcon className="size-4" />
+        <CpuIcon className="size-4" />
         {t("organizationSetup.aiAction")}
       </Button>
     </div>

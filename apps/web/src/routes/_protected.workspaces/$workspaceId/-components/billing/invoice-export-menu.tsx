@@ -22,6 +22,7 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 
 import { downloadInvoiceFile, PRODUCT_NAMES } from "./invoice-download";
@@ -75,6 +76,7 @@ true satisfies Exclude<
   : never;
 
 type InvoiceExportMenuProps = {
+  grant: BillingReadGrant;
   workspaceId: string;
   /** Export just this invoice; omit to export every issued invoice. */
   invoiceId?: string;
@@ -82,6 +84,7 @@ type InvoiceExportMenuProps = {
 
 /** Downloads issued invoices as a spreadsheet or an accounting import file. */
 export const InvoiceExportMenu = ({
+  grant,
   workspaceId,
   invoiceId,
 }: InvoiceExportMenuProps) => {
@@ -161,7 +164,10 @@ export const InvoiceExportMenu = ({
         </MenuPopup>
       </Menu>
       {monthlyOpen && (
-        <MonthlyReportDialog onClose={() => setMonthlyOpen(false)} />
+        <MonthlyReportDialog
+          grant={grant}
+          onClose={() => setMonthlyOpen(false)}
+        />
       )}
     </>
   );

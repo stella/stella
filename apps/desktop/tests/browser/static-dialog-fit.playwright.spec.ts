@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 
+import { delayTypefaces } from "./app-typeface";
 import { installTauriIpc } from "./tauri-ipc";
 
 const localeRoot = new URL("../../src/i18n/langs/", import.meta.url);
@@ -48,10 +49,12 @@ for (const file of locales) {
     test(`${locale} ${kind} fits its localized content`, async ({ page }) => {
       // Shorter than any dialog, so only its own fit can give it room.
       await page.setViewportSize({ width: 420, height: 100 });
+      const measured = Promise.withResolvers<undefined>();
       await page.exposeFunction(
         "resizeDialog",
         async ({ width, height }: { width: number; height: number }) => {
           await page.setViewportSize({ width, height });
+          measured.resolve(undefined);
           return { maxWidth: 720, maxHeight: 704 };
         },
       );
@@ -60,7 +63,23 @@ for (const file of locales) {
           availHeight: { value: 768 },
           availWidth: { value: 1440 },
         });
+        // The height each frame that showed the dialog had too little of.
+        const missing: number[] = [];
+        Object.assign(window, { missing });
+        const look = () => {
+          const shown = document
+            .querySelector(".dialog")
+            ?.checkVisibility({ opacityProperty: true });
+          const { scrollHeight } = document.documentElement;
+          if (shown === true && scrollHeight > innerHeight) {
+            missing.push(scrollHeight - innerHeight);
+          }
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
       });
+      // The dialog is measured once before they are there.
+      await delayTypefaces(page, async () => await measured.promise);
       await installTauriIpc(page, {
         windowLabel: kind,
         unhandled: "resolveUndefined",
@@ -106,6 +125,7 @@ for (const file of locales) {
             }
             const rect = dialog.getBoundingClientRect();
             return (
+              dialog.checkVisibility({ opacityProperty: true }) &&
               rect.bottom <= innerHeight &&
               rect.width <= innerWidth &&
               innerHeight !== 100
@@ -121,6 +141,9 @@ for (const file of locales) {
             ?.getBoundingClientRect().top ?? 0,
       }));
       expect(layout.scrolling).toBe(false);
+      expect(
+        await page.evaluate((): unknown => Reflect.get(window, "missing")),
+      ).toEqual([]);
       // The takeover request keeps the system's own title bar.
       if (kind !== "takeover") {
         expect(layout.firstContentTop).toBeGreaterThanOrEqual(

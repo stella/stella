@@ -81,6 +81,8 @@ const { SKILL_BUILDER_SKILL_NAME } =
   await import("@/features/chat/thread-active-skill-store");
 const { TemplateStudioChat } =
   await import("@/routes/knowledge/-components/template-studio-chat");
+const { createTemplateStudio, TemplateStudioContext } =
+  await import("@/routes/knowledge/-components/template-studio-store");
 const { ChatThreadPage } =
   await import("@/routes/_protected.chat/-components/chat-thread.page");
 
@@ -272,17 +274,21 @@ const SURFACES: readonly { surface: string; element: () => ReactNode }[] = [
   {
     surface: "the template studio's chat",
     element: () => (
-      <TemplateStudioChat
-        awaitView={async () => await Promise.resolve(null)}
-        documentChangeRef={{ current: null }}
-        editorRef={{ current: null }}
-        editorView={null}
-        ensureView={() => undefined}
-        fileName="lease.docx"
-        getView={() => null}
-        templateId={TEMPLATE_ID}
-        write={() => false}
-      />
+      <TemplateStudioContext
+        value={createTemplateStudio({ templateId: TEMPLATE_ID, fields: [] })}
+      >
+        <TemplateStudioChat
+          awaitView={async () => await Promise.resolve(null)}
+          documentChangeRef={{ current: null }}
+          editorRef={{ current: null }}
+          editorView={null}
+          ensureView={() => undefined}
+          fileName="lease.docx"
+          getView={() => null}
+          templateId={TEMPLATE_ID}
+          write={() => false}
+        />
+      </TemplateStudioContext>
     ),
   },
 ];

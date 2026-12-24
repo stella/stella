@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Muudatus puudutab oskuse „<bdi>{skillName}</bdi>“ {count, plural, one {# tekstilõiku} other {# tekstilõiku}}",
-      "openProposal": "Ava ettepanek",
       "openSkill": "Ava oskus",
       "transitional": "Üleminekusätted"
     },
@@ -1347,7 +1346,6 @@
       "placeSignatureFirst": "Paigutage esmalt allkiri lehele.",
       "previousPage": "Eelmine leht",
       "selection": {
-        "explainPassagePrompt": "Selgita seda {citation} lõiku:\n\n„{quote}“",
         "pageLocator": "lk {page}",
         "pageRangeLocator": "lk {start}–{end}"
       },

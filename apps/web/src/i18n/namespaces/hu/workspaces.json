@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "A(z) „<bdi>{skillName}</bdi>” készség {count, plural, one {# szövegrészét} other {# szövegrészét}} érinti",
-      "openProposal": "Javaslat megnyitása",
       "openSkill": "Készség megnyitása",
       "transitional": "Átmeneti rendelkezések"
     },
@@ -1347,7 +1346,6 @@
       "placeSignatureFirst": "Először helyezze el az aláírást az oldalon.",
       "previousPage": "Előző oldal",
       "selection": {
-        "explainPassagePrompt": "Magyarázd el a(z) {citation} alábbi részletét:\n\n„{quote}”",
         "pageLocator": "{page}. o.",
         "pageRangeLocator": "{start}–{end}. o."
       },

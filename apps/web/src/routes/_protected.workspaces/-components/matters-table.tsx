@@ -276,6 +276,7 @@ const MattersTableRow = ({
   columns,
   focusIndex,
 }: MattersTableRowProps) => {
+  const t = useTranslations();
   const navigate = useNavigate();
   const ctx = useMatterContextMenu({
     id: workspace.id,
@@ -341,6 +342,7 @@ const MattersTableRow = ({
                 style={{ backgroundColor: getMatterColor(workspace.id) }}
               />
               <InlineEdit
+                inputAriaLabel={t("workspaces.create.matterName")}
                 className="font-medium"
                 maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
                 onCancel={ctx.rename.cancel}

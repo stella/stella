@@ -33,6 +33,7 @@ import {
 import { KNOWLEDGE_TOOL_HANDLERS } from "@/api/mcp/knowledge-tools";
 import { LEGAL_RESOLVE_TOOL_HANDLERS } from "@/api/mcp/legal-resolve-tools";
 import { LEGISLATION_TOOL_HANDLERS } from "@/api/mcp/legislation-tools";
+import { LIBRARY_TOOL_HANDLERS } from "@/api/mcp/library-tools";
 import { MATTER_TOOL_HANDLERS } from "@/api/mcp/matter-tools";
 import { MEMORY_TOOL_HANDLERS } from "@/api/mcp/memory-tools";
 import { READER_ANNOTATION_TOOL_HANDLERS } from "@/api/mcp/reader-annotation-tools";
@@ -154,6 +155,8 @@ export const REGISTRY_READ_TOOL_HANDLERS = {
   // the browser tool. Wired only to keep this map exhaustive.
   read_site_notes: SITE_NOTES_TOOL_HANDLERS.read_site_notes,
   search_memory: MEMORY_TOOL_HANDLERS.search_memory,
+  search_library: LIBRARY_TOOL_HANDLERS.search_library,
+  read_library_section: LIBRARY_TOOL_HANDLERS.read_library_section,
 } satisfies Record<RegistryReadToolName, McpToolHandler>;
 
 type ProjectableRegistryReadToolName = ChatProjectableToolName<

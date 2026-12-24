@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { SESSION_END } from "@/lib/account/session-owner";
 import {
+  failedBeforeMember,
   frameVisitor,
+  resolveLiveMemberUser,
   selectAppFrame,
   visitorChanged,
 } from "@/routes/-app-frame.logic";
@@ -254,5 +257,65 @@ describe("pages that show the same to every visitor", () => {
 
   test("the neutral frame names no visitor", () => {
     expect(frameVisitor("neutral", MEMBER_A)).toBeNull();
+  });
+});
+
+describe("resolveLiveMemberUser", () => {
+  const user = { id: "user-1", activeOrganizationId: "org-a" };
+
+  test.each([
+    { owner: undefined, why: "not read yet" },
+    { owner: { userId: "user-1", organizationId: "org-a" }, why: "unchanged" },
+    {
+      owner: { userId: null, organizationId: null, end: SESSION_END.observed },
+      why: "found to have ended",
+    },
+  ])("keeps the member while the session is $why", ({ owner }) => {
+    expect(resolveLiveMemberUser(user, owner)).toBe(user);
+  });
+
+  test.each([
+    { owner: { userId: "user-1", organizationId: null } },
+    { owner: { userId: "user-1", organizationId: "org-b" } },
+    { owner: { userId: "user-2", organizationId: "org-a" } },
+    {
+      owner: { userId: null, organizationId: null, end: SESSION_END.signedOut },
+    },
+  ])("shows nobody once the session belongs to $owner", ({ owner }) => {
+    expect(resolveLiveMemberUser(user, owner)).toBeUndefined();
+  });
+
+  test("names nobody the routes did not", () => {
+    expect(
+      resolveLiveMemberUser(undefined, {
+        userId: "user-1",
+        organizationId: "org-a",
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe("failedBeforeMember", () => {
+  const root = { status: "success" };
+  const member = { status: "success", context: "member" };
+  const failed = { status: "error" };
+  const hasMember = ({ context }: { context?: unknown }) =>
+    context === "member";
+
+  test.each([
+    { name: "no guard failed", matches: [root, member], expected: false },
+    { name: "a guard failed", matches: [root, failed], expected: true },
+    {
+      name: "the failed guard still holds its last member",
+      matches: [root, { ...member, status: "error" }],
+      expected: true,
+    },
+    {
+      name: "a page failed inside a member's route",
+      matches: [root, member, failed],
+      expected: false,
+    },
+  ])("$name: $expected", ({ matches, expected }) => {
+    expect(failedBeforeMember(matches, hasMember)).toBe(expected);
   });
 });

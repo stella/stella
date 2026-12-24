@@ -4,7 +4,6 @@ import * as v from "valibot";
 
 import {
   CHAT_CONSULT_ERROR_CODE,
-  CHAT_CONSULT_MAX_ANSWER_CHARS,
   type ChatConsultErrorCode,
   type ChatConsultLocalTarget,
 } from "@stll/api-contract/chat-consult";
@@ -14,7 +13,7 @@ import { Temporal } from "@stll/time";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import type {
   DesktopRunnerControl,
-  LocalRunAttachment,
+  MessageFileAttachment,
   StartLocalRunInput,
 } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
@@ -146,7 +145,7 @@ export type LocalConsultDeps = {
   runBell: Pick<DesktopRunnerRunBell, "listen">;
   owner: RunOwner;
   /** Audited attachments forwarded to harnesses that report `completion_attachments` or tool subagents. */
-  attachments?: readonly LocalRunAttachment[] | undefined;
+  attachments?: readonly MessageFileAttachment[] | undefined;
   /** Optional config enabling detached read-only (`plan`) tool-using local subagents. */
   toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
@@ -197,7 +196,7 @@ export const createDefaultLocalConsultDeps = ({
   recordAudit,
 }: {
   owner: RunOwner;
-  attachments?: readonly LocalRunAttachment[] | undefined;
+  attachments?: readonly MessageFileAttachment[] | undefined;
   toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
 }): LocalConsultDeps => {
@@ -354,7 +353,6 @@ const mapFailedFinishedOutcome = (
 
 const finalizeFinishedLocalRun = async ({
   deps,
-  role,
   target,
   desktopId,
   runId,
@@ -366,7 +364,6 @@ const finalizeFinishedLocalRun = async ({
   emitAudit,
 }: {
   deps: LocalConsultDeps;
-  role: "worker" | "synthesizer";
   target: ChatConsultLocalTarget;
   desktopId: string;
   runId: string;
@@ -423,8 +420,8 @@ const finalizeFinishedLocalRun = async ({
       runId,
     };
   }
-  const rawText = drained.value.text.trim();
-  if (rawText.length === 0) {
+  const text = drained.value.text.trim();
+  if (text.length === 0) {
     await emitAudit(CHAT_CONSULT_ERROR_CODE.emptyResponse, desktopId, runId);
     return {
       outcome: "failed",
@@ -434,10 +431,6 @@ const finalizeFinishedLocalRun = async ({
       runId,
     };
   }
-  const text =
-    role === "worker" && rawText.length > CHAT_CONSULT_MAX_ANSWER_CHARS
-      ? rawText.slice(0, CHAT_CONSULT_MAX_ANSWER_CHARS)
-      : rawText;
   await emitAudit("completed", desktopId, runId);
   return {
     outcome: "completed",
@@ -450,7 +443,6 @@ const finalizeFinishedLocalRun = async ({
 
 const awaitLocalCompletionRun = async ({
   deps,
-  role,
   target,
   desktopId,
   runId,
@@ -462,7 +454,6 @@ const awaitLocalCompletionRun = async ({
   emitAudit,
 }: {
   deps: LocalConsultDeps;
-  role: "worker" | "synthesizer";
   target: ChatConsultLocalTarget;
   desktopId: string;
   runId: string;
@@ -546,7 +537,6 @@ const awaitLocalCompletionRun = async ({
       if (run.state === "finished") {
         return await finalizeFinishedLocalRun({
           deps,
-          role,
           target,
           desktopId,
           runId,
@@ -780,7 +770,6 @@ const executeLocalConsultCompletionOnce = async ({
     case "assigned":
       return await awaitLocalCompletionRun({
         deps,
-        role,
         target,
         desktopId: picked.desktopId,
         runId: startOutcome.runId,
@@ -1119,7 +1108,6 @@ export const executeLocalConsultToolSubagent = async ({
     case "assigned":
       return await awaitLocalCompletionRun({
         deps,
-        role: "worker",
         target,
         desktopId: picked.desktopId,
         runId: startOutcome.runId,

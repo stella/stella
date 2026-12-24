@@ -67,6 +67,10 @@ import {
   activeLegalDocumentRef,
 } from "@/components/ai-suggestions/active-legal-document";
 import {
+  captureApprovedDocument,
+  makeApprovedChange,
+} from "@/components/ai-suggestions/approved-document-change";
+import {
   CREATE_DOCX_SUGGESTIONS_ERROR,
   createDocxSuggestionsRequest,
   rejectPendingDocxSuggestionsRequest,
@@ -154,21 +158,30 @@ import {
 import { DockedComposerPending } from "@/components/chat/docked-composer";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
 import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
-import { createDocxAgentBridge } from "@/components/docx/docx-agent-bridge";
+import {
+  createDocxAgentBridge,
+  openDocxForComments,
+} from "@/components/docx/docx-agent-bridge";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
+import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { getLiveEditor } from "@/components/live-editor";
 import { isPageEscape } from "@/components/page-escape";
 import { useAIKeyGate } from "@/components/require-ai-key";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
   type ChatSendDestination,
   THREAD_MESSAGE,
 } from "@/features/chat/chat-question-reply";
-import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import {
+  currentChatRuntime,
+  useChatThreadAnonymization,
+} from "@/features/chat/chat-runtime-registry";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
+import { useQueuedChatSend } from "@/features/chat/hooks/use-queued-chat-send";
 import { useSuggestedFollowupPrompts } from "@/features/chat/hooks/use-suggested-followup-prompts";
 import { legalDocumentChatContext } from "@/features/chat/legal-document-chat-context";
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
@@ -186,6 +199,7 @@ import {
   useMakeSkillFromChat,
   useSaveDraftedSkill,
 } from "@/features/chat/use-make-skill-from-chat";
+import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { getTranslator } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { ChatAnonymizationLayer } from "@/lib/anonymize/use-chat-anonymization-layer";
@@ -1170,6 +1184,17 @@ const useOverlayComposerModels = ({
   return { composer, composerModels, readerTargetPending };
 };
 
+/** The document and the chat that a change is approved in. */
+const documentChatKey = (
+  activeFile: ActiveFile | undefined,
+  threadRef: ChatThreadRef,
+): string =>
+  JSON.stringify([
+    activeFile?.entityId ?? null,
+    activeFile?.fileFieldId ?? null,
+    getChatThreadKey(threadRef),
+  ]);
+
 const FileChatOverlayInner = ({
   workspaceId,
   chatThreadId,
@@ -1185,6 +1210,7 @@ const FileChatOverlayInner = ({
   onActiveDraftChatBound,
   onNewThread,
   presets,
+  requestDocxEditMode,
 }: FileChatOverlayInnerProps) => {
   const t = useTranslations();
   const saveDraftedSkill = useSaveDraftedSkill();
@@ -1214,6 +1240,7 @@ const FileChatOverlayInner = ({
   // `getChatSendMode(threadRef)`, and `ChatAnonymizationLayer` drives the
   // in-editor highlight cue — one source, so display and send agree.
   const anonymized = useChatAnonymized(threadRef);
+  const documentOwner = useAsyncOwner(documentChatKey(activeFile, threadRef));
   const [composerFocused, setComposerFocused] = useState(false);
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
   // Context matters this file chat draws on. Same plumbing as the main
@@ -1646,6 +1673,11 @@ const FileChatOverlayInner = ({
       });
     },
   );
+  useQueuedChatSend({
+    ensureAIAvailable,
+    submit: handlePromptSubmit,
+    threadRef,
+  });
 
   useExternalSyncEffect(() => {
     openIfAIUnavailable();
@@ -1739,15 +1771,12 @@ const FileChatOverlayInner = ({
   });
 
   // The document tools act on the live editor. Null before it mounts.
+  const createEditorBridge = useLatestCallback((editor: DocxEditorRef) =>
+    createDocxAgentBridge({ author: userContext.wordEditAuthorName, editor }),
+  );
   const createFolioAgentBridge = useLatestCallback(() => {
     const editor = docxEditorRef?.current;
-    if (!editor) {
-      return null;
-    }
-    return createDocxAgentBridge({
-      author: userContext.wordEditAuthorName,
-      editor,
-    });
+    return editor ? createEditorBridge(editor) : null;
   });
 
   // `suggest_changes` runs through a review-queue bridge: the live editor
@@ -1808,12 +1837,20 @@ const FileChatOverlayInner = ({
   const runFolioAgentCommentMutationTool = async (
     part: ApprovalToolPart &
       RegisteredFolioAgentToolCallPart<FolioAgentCommentMutationToolName>,
+    target:
+      | { type: "refused"; error: string }
+      | { type: "editor"; editor: DocxEditorRef | null },
   ) => {
     try {
-      const bridge = createFolioAgentBridge();
-      const output = bridge
-        ? await Promise.resolve(executeTypedFolioToolCall(part, bridge))
-        : { ok: false, error: "No document is open." };
+      const output = (() => {
+        if (target.type === "refused") {
+          return { ok: false, error: target.error };
+        }
+        const bridge = target.editor && createEditorBridge(target.editor);
+        return bridge
+          ? executeTypedFolioToolCall(part, bridge)
+          : { ok: false, error: "No document is open." };
+      })();
       await addToolResult({ output, tool: part.name, toolCallId: part.id });
     } catch (toolCallError) {
       getAnalytics().captureError(toolCallError, {
@@ -1856,7 +1893,7 @@ const FileChatOverlayInner = ({
     toolName,
   }: {
     approvalId: string;
-    approve: () => Promise<void>;
+    approve: () => Promise<ChatAnswerDelivery>;
     toolName: ApprovalToolName;
   }) => {
     if (!isFolioAgentCommentMutationToolName(toolName)) {
@@ -1865,12 +1902,64 @@ const FileChatOverlayInner = ({
     }
 
     const part = findFolioAgentApprovalPart(approvalId, toolName);
-
-    await approve();
     if (!part) {
+      await approve();
       return;
     }
-    await runFolioAgentCommentMutationTool(part);
+
+    // The document and the chat the person approved in. They may have moved on
+    // by the time the document is open; the approval then waits for them.
+    const readApproved = captureApprovedDocument({
+      editorRef: docxEditorRef,
+      isPlaceCurrent: documentOwner.isCurrent,
+    });
+    await makeApprovedChange({
+      approvalKey: `${getChatThreadKey(threadRef)}:${approvalId}`,
+      queryClient,
+      open: async () => {
+        // The document opens before the approval is spent: when it cannot yet,
+        // the card asks again. Meanwhile the card takes no other answer.
+        const opening = openDocxForComments(requestDocxEditMode);
+        await currentChatRuntime(chat).holdToolApproval(
+          approvalId,
+          async () => {
+            await opening;
+          },
+        );
+        const opened = await opening;
+        const approved = readApproved();
+        if (approved.type === "left") {
+          return { type: "left" };
+        }
+        if (opened.type === "later") {
+          notifyEditModeBlocked(opened.reason, t);
+          return { type: "kept" };
+        }
+        if (approved.type === "reloaded") {
+          notifyEditModeBlocked("opening", t);
+          return { type: "kept" };
+        }
+        return { type: "opened", document: opened };
+      },
+      approve,
+      change: async (opened) => {
+        if (opened.type === "refused") {
+          await runFolioAgentCommentMutationTool(part, opened);
+          return;
+        }
+        const approved = readApproved();
+        await runFolioAgentCommentMutationTool(
+          part,
+          approved.type === "shown"
+            ? { type: "editor", editor: approved.editor }
+            : {
+                type: "refused",
+                error:
+                  "The document was closed or loaded again before the change was made. Nothing was changed.",
+              },
+        );
+      },
+    });
   };
 
   const handleApproveWithDocxUnlock = useLatestCallback(

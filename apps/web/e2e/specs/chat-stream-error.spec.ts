@@ -33,12 +33,12 @@ test("a first-turn stream error surfaces retry UI without a render storm", async
   const errorBoundary = page.getByRole("heading", {
     name: ROUTE_ERROR_HEADING,
   });
-  await expect(errorBoundary).toHaveCount(0);
 
   const composer = page.getByRole("textbox", { name: /type your question/iu });
   await expect(composer).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
+  await expect(errorBoundary).toHaveCount(0);
 
   await composer.click();
   await composer.pressSequentially(MOCK_CHAT_PROMPT.emptyCompletion);

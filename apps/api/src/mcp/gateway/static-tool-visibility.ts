@@ -31,8 +31,8 @@ import {
  * confirmation. Discriminator tools stay listed: their other actions run
  * without it, and dispatch refuses only the confirmation-gated ones.
  */
-const isStaticToolAvailableToConfirmation = (
-  context: McpRequestResources,
+export const isStaticToolAvailableToConfirmation = (
+  context: Pick<McpRequestResources, "toolConfirmation">,
   definition: McpToolDefinition,
 ): boolean => {
   if (context.toolConfirmation !== TOOL_CONFIRMATION.unavailable) {

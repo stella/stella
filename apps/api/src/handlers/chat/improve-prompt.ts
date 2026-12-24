@@ -8,8 +8,6 @@ import { CHAT_PROMPT_IMPROVEMENT_STRATEGIES } from "@stll/api-contract/chat-prom
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { buildPromptImprovementModelInput } from "@/api/handlers/chat/improve-prompt-instructions";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   type CustomerCompletionDeps,
@@ -18,6 +16,7 @@ import {
   generateCustomerText,
   ranOnOf,
 } from "@/api/lib/ai-execution/customer-completion";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -76,10 +75,7 @@ export const createImprovePrompt = (
         orgAIConfig,
         orgAIConfigStatus,
         promptCachingEnabled,
-      } = await getOrgAISettings();
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
+      } = aiWorkSettings(await getOrgAISettings());
 
       if (body.sendMode === CHAT_SEND_MODE.anonymized) {
         return Result.err(
@@ -144,6 +140,7 @@ export const createImprovePrompt = (
                 organizationId: session.activeOrganizationId,
                 admission: configuredModelAdmission({ modelAdmission }),
                 orgAIConfig,
+                orgAIConfigStatus,
                 managedAIResidency,
                 task: "short-text",
                 serviceTier: "standard",

@@ -41,6 +41,7 @@ import {
 import type { SupplementTargetKey } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { eraseCaseLawCopiesTx } from "@/api/lib/case-law/dropped-copies";
 import {
   replayWrite,
   replayWriteOutcome,
@@ -149,6 +150,10 @@ export const placeSupplementTx = async (
           eq(caseLawDecisionSupplements.sourceDocumentId, sourceDocumentId),
         ),
       );
+    await eraseCaseLawCopiesTx(tx, {
+      decisionId: erasedOwn.id,
+      documents: [{ sourceId, sourceDocumentId }],
+    });
     return { type: "erased" as const, decisionId: erasedOwn.id };
   }
   // audit: skip — background case-law ingestion; public case-law data
@@ -236,6 +241,10 @@ export const placeSupplementTx = async (
           eq(caseLawDecisionSupplements.sourceDocumentId, sourceDocumentId),
         ),
       );
+    await eraseCaseLawCopiesTx(tx, {
+      decisionId: judgment.id,
+      documents: [{ sourceId, sourceDocumentId }],
+    });
   }
   return {
     type: "placed" as const,

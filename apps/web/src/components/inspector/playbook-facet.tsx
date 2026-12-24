@@ -657,11 +657,9 @@ export const PlaybookFacet = ({
     }
     const getEditor = captureDocxEditor(registration.editorRef);
     const application = await Result.tryPromise(async () => {
-      if (!registration.editable) {
-        const editMode = await registration.requestEditMode();
-        if (editMode.type === "blocked") {
-          return { type: "blocked", reason: editMode.reason } as const;
-        }
+      const editMode = await registration.requestEditMode();
+      if (editMode.type === "blocked") {
+        return { type: "blocked", reason: editMode.reason } as const;
       }
       const active =
         useActiveDocxStore.getState().byKey[

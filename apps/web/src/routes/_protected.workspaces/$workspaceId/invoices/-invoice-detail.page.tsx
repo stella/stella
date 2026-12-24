@@ -1,4 +1,4 @@
-import { Suspense, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
@@ -7,17 +7,19 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { CURRENCY_CODE_LENGTH } from "@stll/api-contract";
 import { applyMarkupCents, timeEntryAmount } from "@stll/money";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {
@@ -59,6 +61,7 @@ import {
   InvoiceTransitionNotice,
 } from "@/features/billing/invoice-transition";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -71,6 +74,7 @@ import {
 } from "@/lib/organization/feature-access/access";
 import type { FeatureAdmission } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import {
   schemaFormOptions,
@@ -112,6 +116,7 @@ import {
   InvoiceDocumentTypeBadge,
   InvoiceStatusBadge,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import {
   InfoCell,
@@ -156,7 +161,25 @@ export function InvoiceDetailPage() {
       }
     >
       <Suspense fallback={<InvoiceDetailSkeleton />}>
-        <InvoiceDetail invoiceId={invoiceId} workspaceId={workspaceId} />
+        <PermissionGate
+          denied={
+            <Navigate
+              params={{ workspaceId }}
+              replace
+              to="/workspaces/$workspaceId"
+            />
+          }
+          pending={<InvoiceDetailSkeleton />}
+          permissions={BILLING_MATTER_READ_PERMISSION}
+        >
+          {(grant) => (
+            <InvoiceDetail
+              grant={grant}
+              invoiceId={invoiceId}
+              workspaceId={workspaceId}
+            />
+          )}
+        </PermissionGate>
       </Suspense>
     </InvoiceDetailShell>
   );
@@ -204,9 +227,11 @@ const GatedDetailBody = ({
 );
 
 const InvoiceDetail = ({
+  grant,
   workspaceId,
   invoiceId,
 }: {
+  grant: BillingReadGrant;
   workspaceId: string;
   invoiceId: string;
 }) => {
@@ -220,7 +245,9 @@ const InvoiceDetail = ({
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
 
-  const detail = useSuspenseQuery(invoiceByIdOptions(workspaceId, invoiceId));
+  const detail = useSuspenseQuery(
+    invoiceByIdOptions(grant, { workspaceId, invoiceId }),
+  );
   const { data: invoice } = detail;
 
   const invalidateAll = () => {
@@ -241,6 +268,7 @@ const InvoiceDetail = ({
   const { handleLineDirtyChange, hasUnsavedLineEdits } = useDirtyLineTracker();
 
   const transition = useInvoiceTransition({
+    grant,
     workspaceId,
     invoiceId,
     read: detail,
@@ -321,12 +349,17 @@ const InvoiceDetail = ({
           />
           {invoice.status !== "draft" && invoice.status !== "void" && (
             <InvoiceExportMenu
+              grant={grant}
               invoiceId={invoiceId}
               workspaceId={workspaceId}
             />
           )}
           <IssueCreditNoteAction invoice={invoice} workspaceId={workspaceId} />
-          <DeductAdvanceAction detail={detail} workspaceId={workspaceId} />
+          <DeductAdvanceAction
+            detail={detail}
+            grant={grant}
+            workspaceId={workspaceId}
+          />
           <InvoiceActions
             hasUnsavedLineEdits={hasUnsavedLineEdits}
             invoiceStatus={invoiceStatus}
@@ -440,7 +473,10 @@ const InvoiceDetail = ({
 
       {/* Edit dialog */}
       <Dialog onOpenChange={setEditOpen} open={editOpen}>
-        <DialogPopup className="max-w-md">
+        <DialogPopup
+          aria-label={t("billing.invoices.editInvoice")}
+          className="max-w-md"
+        >
           <div className="p-4">
             <EditInvoiceForm
               currency={invoice.currency}
@@ -924,6 +960,7 @@ function InvoiceLinkControls({
   setSendDialog,
   workspaceId,
 }: InvoiceLinkControlsProps) {
+  const t = useTranslations();
   const admission = useCallerFeatureAdmission(CALLER_FEATURE.invoiceLinks);
   if (!canUpdateInvoice) {
     return null;
@@ -955,7 +992,14 @@ function InvoiceLinkControls({
         }}
         open={admission !== undefined && sendDialog.type === "open"}
       >
-        <DialogPopup className="max-w-md">
+        <DialogPopup
+          aria-label={
+            invoiceNumber === null
+              ? undefined
+              : t("billing.invoices.sending.title", { number: invoiceNumber })
+          }
+          className="max-w-md"
+        >
           {admission !== undefined &&
           sendDialog.type === "open" &&
           invoiceNumber !== null ? (
@@ -1141,8 +1185,14 @@ const EditInvoiceForm = ({
   notes: string;
   onClose: () => void;
 }) => {
+  const id = useId();
   const t = useTranslations();
   const queryClient = useQueryClient();
+  const isMounted = useIsMounted();
+  const flight = useSharedFlight([
+    ...invoicesKeys.byId(workspaceId, invoiceId),
+    "editInvoice",
+  ]);
   // Held for as long as the form is open: an edit is a difference from what the
   // form opened with, not from a newer invoice that arrived meanwhile.
   const [openingValues] = useState({
@@ -1203,7 +1253,10 @@ const EditInvoiceForm = ({
             }),
             "invoices.invalidate",
           );
-          onClose();
+          // A dialog closed during the save may have been opened again.
+          if (isMounted()) {
+            onClose();
+          }
         });
       },
     }),
@@ -1221,7 +1274,10 @@ const EditInvoiceForm = ({
       errors={formErrors}
       onSubmit={(e) => {
         e.preventDefault();
-        detached(form.handleSubmit(), "invoices.submit");
+        detached(
+          flight.run(async () => await form.handleSubmit()),
+          "invoices.submit",
+        );
       }}
     >
       <DialogTitle size="sm">{t("billing.invoices.editInvoice")}</DialogTitle>
@@ -1242,8 +1298,12 @@ const EditInvoiceForm = ({
         <form.Field name="invoiceDate">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("billing.invoices.invoiceDate")}</Label>
+              <Label id={`${id}-invoiceDate`} render={<span />}>
+                {t("billing.invoices.invoiceDate")}
+              </Label>
               <DatePickerPopover
+                day="organization"
+                labelledBy={`${id}-invoiceDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
               />
@@ -1254,8 +1314,12 @@ const EditInvoiceForm = ({
         <form.Field name="dueDate">
           {(field) => (
             <Field name={field.name}>
-              <Label>{t("billing.invoices.dueDate")}</Label>
+              <Label id={`${id}-dueDate`} render={<span />}>
+                {t("billing.invoices.dueDate")}
+              </Label>
               <DatePickerPopover
+                day="organization"
+                labelledBy={`${id}-dueDate`}
                 onChange={(val) => field.handleChange(val ?? "")}
                 value={field.state.value}
               />
@@ -1310,13 +1374,9 @@ const EditInvoiceForm = ({
         <Button onClick={onClose} type="button" variant="ghost">
           {t("common.cancel")}
         </Button>
-        <form.Subscribe selector={(s) => s.isSubmitting}>
-          {(isSubmitting) => (
-            <Button loading={isSubmitting} type="submit">
-              {t("common.save")}
-            </Button>
-          )}
-        </form.Subscribe>
+        <Button loading={flight.pending} type="submit">
+          {t("common.save")}
+        </Button>
       </div>
     </Form>
   );

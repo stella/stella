@@ -100,6 +100,16 @@ export const SelectionCommentComposer = ({
     draft.type === "edit" ? draft.visibility : "private",
   );
   const empty = body.trim() === "";
+  const words =
+    item.targetType === "skill"
+      ? {
+          label: t("common.note"),
+          placeholder: t("skillHistory.notePlaceholder"),
+        }
+      : {
+          label: t("folio.comment"),
+          placeholder: t("legalReader.annotations.commentPlaceholder"),
+        };
   const submission = useCommentSubmission({
     body,
     save: async (trimmed) =>
@@ -118,7 +128,7 @@ export const SelectionCommentComposer = ({
             style={{ borderInlineStartColor: "var(--option-sky)" }}
           >
             <Textarea
-              aria-label={t("folio.comment")}
+              aria-label={words.label}
               autoFocus
               className="min-h-14"
               size="sm"
@@ -138,7 +148,7 @@ export const SelectionCommentComposer = ({
                   submission.submit(event);
                 }
               }}
-              placeholder={t("legalReader.annotations.commentPlaceholder")}
+              placeholder={words.placeholder}
               value={body}
             />
             <div className="flex items-center justify-between gap-1">

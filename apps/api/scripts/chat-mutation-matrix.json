@@ -823,7 +823,7 @@
       "behaviour": "The reaper ends a turn whose owner stopped renewing its lease, without waiting for a next message.",
       "status": "active",
       "file": "src/lib/scheduler/tasks/chat-turn-reaper.ts",
-      "search": "async (tx) =>\n                await reapOwnerlessChatTurnOnTx({ pings, threadId, tx }),",
+      "search": "async (tx) =>\n                        await reapOwnerlessChatTurnOnTx({\n                          pings,\n                          threadId,\n                          tx,\n                        }),",
       "replace": "async () => await Promise.resolve(),",
       "scenario": {
         "file": "src/handlers/chat/live-reload-parity-3.integration.test.ts",

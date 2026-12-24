@@ -13,32 +13,33 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
-import {
-  EVIDENCE_ANNOTATION,
-  isBrowserWrite,
-  writeDomain,
-} from "../apps/web/e2e/core/evidence";
+import { isBrowserWrite, writeDomain } from "../apps/web/e2e/core/evidence";
 import {
   CORE_WORKFLOW,
   REQUIRED_EVIDENCE,
+  requiredAnnotations,
   unregisteredWorkflows,
   type WorkflowTag,
   workflowVerdicts,
 } from "../apps/web/e2e/core/workflows";
+import { writeCapabilities } from "./capability-document";
 import {
   journeyReport,
   parseFirstRun,
   parseSecondRun,
   uncoveredDomains,
 } from "./core-journeys";
-import { LOCAL_RUN_SUITE, ownSuiteResult } from "./core-journeys-own-suites";
+import {
+  LOCAL_RUN_SUITE,
+  localRunGapResult,
+  ownSuiteResult,
+} from "./core-journeys-own-suites";
 import {
   attemptsOfParts,
   type JourneyPart,
   selectReports,
 } from "./core-journeys-parts";
 import { parseRegistry } from "./flaky-test-quarantine";
-import { writeCapabilities } from "./workflow-evidence";
 
 const root = path.resolve(import.meta.dir, "..");
 const tags = Object.values(CORE_WORKFLOW);
@@ -73,12 +74,7 @@ const journeyRun = (
     {
       status: outcome === "failed" ? "failed" : "passed",
       annotations:
-        outcome === "passed without evidence"
-          ? []
-          : REQUIRED_EVIDENCE[tag].map((description) => ({
-              type: EVIDENCE_ANNOTATION,
-              description,
-            })),
+        outcome === "passed without evidence" ? [] : requiredAnnotations(tag),
     },
   ],
 });
@@ -251,6 +247,26 @@ test("a journey that passed without its evidence fails the night", () => {
   const unproven = judge([{ 1: { first }, 2: green }]);
   expect(unproven.passed).toBe(false);
   expect(unproven.headline).toBe(`Failed: ${nameOf(broken)}`);
+});
+
+test("a gap of the local run suite fails the night only once its last day is over", () => {
+  const gap = {
+    group: "chat",
+    scenario: "steps",
+    harness: "codex",
+    type: "open",
+    reason: "no-test",
+    until: "2026-03-10",
+  } as const;
+  const on = (day: string) => localRunGapResult([gap], day);
+  expect(on("2026-03-10")).toMatchObject({
+    passed: true,
+    detail: "1 open gaps, none past its last day",
+  });
+  expect(on("2026-03-11")).toMatchObject({
+    passed: false,
+    detail: "gaps past their last day: chat steps @agent-codex (2026-03-10)",
+  });
 });
 
 describe("a suite with its own workflow", () => {

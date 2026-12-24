@@ -405,6 +405,13 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-raw-e2e-router-push.fixture.ts", [
     "no-raw-e2e-router-push/no-raw-e2e-router-push",
   ]),
+  fixtureRuleOverride("no-raw-e2e-mcp-call.fixture.ts", [
+    "no-raw-e2e-mcp-call/no-raw-e2e-mcp-call",
+  ]),
+  fixtureRuleOverride("e2e-proven-presence.fixture.ts", [
+    "e2e-proven-presence/no-absence-before-render",
+    "e2e-proven-presence/no-assertion-behind-visibility",
+  ]),
   fixtureRuleOverride("no-raw-e2e-route-fulfill.fixture.ts", [
     "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill",
   ]),
@@ -536,11 +543,13 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-ambient-nondeterminism.fixture.ts", [
     "no-ambient-nondeterminism/no-ambient-nondeterminism",
   ]),
-  ...[
-    "calendar-day.fixture.ts",
-    "calendar-day.fixture.legacy.ts",
-    "calendar-day.fixture.stale.ts",
-  ].map((file) => fixtureRuleOverride(file, ["calendar-day/no-utc-user-day"])),
+  fixtureRuleOverride("calendar-day.fixture.ts", [
+    "calendar-day/no-utc-user-day",
+    "calendar-day/no-viewer-day-comparison",
+  ]),
+  ...["calendar-day.fixture.legacy.ts", "calendar-day.fixture.stale.ts"].map(
+    (file) => fixtureRuleOverride(file, ["calendar-day/no-utc-user-day"]),
+  ),
   fixtureRuleOverride("calendar-day.fixture.scheduler.ts", [
     "calendar-day/no-wall-clock-scheduler-decision",
   ]),
@@ -839,8 +848,14 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-hand-rolled-setup-choice.fixture.tsx", [
     "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice",
   ]),
+  fixtureRuleOverride("detached-work-durable-source.fixture.ts", [
+    "detached-work-durable-source/detached-work-durable-source",
+  ]),
   fixtureRuleOverride("no-hand-drawn-voice.fixture.tsx", [
     "no-hand-drawn-voice/no-hand-drawn-voice",
+  ]),
+  fixtureRuleOverride("form-control-name.fixture.tsx", [
+    "form-control-name/form-control-name",
   ]),
   fixtureRuleOverride("no-coloured-gradient.fixture.tsx", [
     "no-coloured-gradient/no-coloured-gradient",
@@ -859,6 +874,12 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("review-decision-map-owner.fixture.ts", [
     "review-decision-map-owner/review-decision-map-owner",
+  ]),
+  fixtureRuleOverride("due-rows-in-laps.fixture.ts", [
+    "due-rows-in-laps/due-rows-in-laps",
+  ]),
+  fixtureRuleOverride("stored-cursor-owner.fixture.ts", [
+    "stored-cursor-owner/stored-cursor-owner",
   ]),
   fixtureRuleOverride("text-mark-not-in-button.fixture.tsx", [
     "text-mark-not-in-button/text-mark-not-in-button",
@@ -1377,6 +1398,15 @@ const workspaceUiUseIntlFormattingImport = {
   importNames: ["useFormatter", "useLocale"],
   message:
     "Import useFormatter or useFormattingLocale from './formatting', which format in the host's formatting locale rather than the UI language.",
+};
+
+// A `PermissionGrant` proves the signed-in member's own standing, so only the
+// modules that read that standing may issue one.
+const webPermissionGrantIssuerImport = {
+  name: "@/lib/organization/permissions/permission-grant",
+  importNames: ["permissionGrantFor"],
+  message:
+    "Take the grant from PermissionGate or usePermissionGrant in a component, or from ensurePermissionGrant in a loader.",
 };
 
 const apiSafeIdBrandingImport = {
@@ -2610,6 +2640,8 @@ const config = {
     "./.oxlint-plugins/require-stable-geometry.ts",
     "./.oxlint-plugins/no-raw-e2e-router-push.ts",
     "./.oxlint-plugins/no-raw-e2e-route-fulfill.ts",
+    "./.oxlint-plugins/e2e-proven-presence.ts",
+    "./.oxlint-plugins/no-raw-e2e-mcp-call.ts",
     "./.oxlint-plugins/no-direct-cli-transport.ts",
     "./.oxlint-plugins/no-workspace-field-value-drift.ts",
     "./.oxlint-plugins/icon-button-requires-tooltip.ts",
@@ -2631,12 +2663,16 @@ const config = {
     "./.oxlint-plugins/no-raw-reader-scroll.ts",
     "./.oxlint-plugins/no-sm-breakpoint-in-desktop.ts",
     "./.oxlint-plugins/no-hand-rolled-setup-choice.ts",
+    "./.oxlint-plugins/detached-work-durable-source.ts",
     "./.oxlint-plugins/no-hand-drawn-voice.ts",
+    "./.oxlint-plugins/form-control-name.ts",
     "./.oxlint-plugins/no-coloured-gradient.ts",
     "./.oxlint-plugins/dialog-footer-owns-actions.ts",
     "./.oxlint-plugins/field-parts-inside-field.ts",
     "./.oxlint-plugins/no-dom-node-poll-assertion.ts",
     "./.oxlint-plugins/review-decision-map-owner.ts",
+    "./.oxlint-plugins/due-rows-in-laps.ts",
+    "./.oxlint-plugins/stored-cursor-owner.ts",
     "./.oxlint-plugins/text-mark-not-in-button.ts",
     "./.oxlint-plugins/require-safe-window-open.ts",
     "./.oxlint-plugins/require-safe-outbound-target.ts",
@@ -3012,6 +3048,23 @@ const config = {
       excludeFiles: ["apps/web/e2e/helpers/route-mock.ts"],
       rules: {
         "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill": "error",
+      },
+    },
+    {
+      // A failed tool answers with HTTP 200; the owner reads the body.
+      files: ["apps/web/e2e/**/*.ts"],
+      excludeFiles: ["apps/web/e2e/helpers/mcp.ts"],
+      rules: {
+        "no-raw-e2e-mcp-call/no-raw-e2e-mcp-call": "error",
+      },
+    },
+    {
+      // A check that passes on an empty page, or that a late element skips,
+      // reads as proof and is none.
+      files: ["apps/web/e2e/**/*.ts"],
+      rules: {
+        "e2e-proven-presence/no-absence-before-render": "error",
+        "e2e-proven-presence/no-assertion-behind-visibility": "error",
       },
     },
     {
@@ -3900,12 +3953,6 @@ const config = {
             // same file still fails.
             allowedFiles: [
               {
-                path: "apps/web/src/routes/onboarding/-components/globe.tsx",
-                reason:
-                  "Decorative globe canvas fades in once after it draws; nothing waits on it.",
-                utilities: ["duration-700"],
-              },
-              {
                 path: "apps/web/src/routes/knowledge/-components/template-studio-selection-gesture.tsx",
                 reason:
                   "Teaching animation: a one-shot cross-fade from the template to its filled result, slow enough to follow.",
@@ -3916,12 +3963,6 @@ const config = {
                 reason:
                   "Decorative backdrop: the glass glides to the next arrangement behind a preview; nothing waits on it.",
                 utilities: ["duration-1000"],
-              },
-              {
-                path: "apps/web/src/routes/onboarding/-components/sidebar-preview.tsx",
-                reason:
-                  "Onboarding preview: a status dot pulses slowly to show a connection in progress.",
-                utilities: ["duration-500"],
               },
               {
                 path: "apps/web/src/routes/_protected.workspaces/-components/alphabet-index.tsx",
@@ -4542,6 +4583,15 @@ const config = {
       ],
       rules: {
         "calendar-day/no-utc-user-day": "error",
+      },
+    },
+    {
+      // What is past or due is decided on the calendar of whoever keeps the
+      // date, not on the day of the person's device.
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: ["apps/web/src/**/*.test.{ts,tsx}"],
+      rules: {
+        "calendar-day/no-viewer-day-comparison": "error",
       },
     },
     {
@@ -5352,11 +5402,11 @@ const config = {
     {
       // Setup screens offer a choice through the shared `ChoiceGroup` and
       // `ChoiceCard`; only their owner draws radios and choice cards.
-      files: ["apps/desktop/src/onboarding/**/*.tsx"],
-      excludeFiles: [
-        "apps/desktop/src/onboarding/SetupScreenParts.tsx",
-        "**/*.test.tsx",
+      files: [
+        "apps/desktop/src/onboarding/**/*.tsx",
+        "apps/web/src/routes/onboarding/**/*.tsx",
       ],
+      excludeFiles: ["**/*.test.tsx"],
       rules: {
         "no-hand-rolled-setup-choice/no-hand-rolled-setup-choice": "error",
       },
@@ -5371,6 +5421,44 @@ const config = {
       ],
       rules: {
         "no-hand-drawn-voice/no-hand-drawn-voice": "error",
+      },
+    },
+    {
+      // Work a request handler detaches names what makes up for its loss, also
+      // where the module that owns the repair starts it for the handlers.
+      files: [
+        "apps/api/src/handlers/**/*.ts",
+        "apps/api/src/lib/document-processing-handoff.ts",
+        "apps/api/src/lib/file-derivative-queue.ts",
+        "apps/api/src/lib/search/index-chat.ts",
+        "apps/api/src/lib/search/projection-repair-flush.ts",
+        "apps/api/src/mcp/tool-freshness.ts",
+      ],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "detached-work-durable-source/detached-work-durable-source": "error",
+      },
+    },
+    {
+      // A job gets past the rows that stay due.
+      files: [
+        "apps/api/src/lib/scheduler/tasks/**/*.ts",
+        "apps/api/src/lib/**/*{sweep,reconcile,reconciliation,recovery,retention,cleanup,expiry,reaper,repair}*.ts",
+      ],
+      excludeFiles: ["**/*.test.ts"],
+      rules: {
+        "due-rows-in-laps/due-rows-in-laps": "error",
+      },
+    },
+    {
+      // A job reads the cursor it stored through one owner.
+      files: ["apps/api/src/lib/scheduler/**/*.ts"],
+      excludeFiles: [
+        "apps/api/src/lib/scheduler/due-row-walk.ts",
+        "**/*.test.ts",
+      ],
+      rules: {
+        "stored-cursor-owner/stored-cursor-owner": "error",
       },
     },
     {
@@ -5676,6 +5764,12 @@ const config = {
       },
     },
     {
+      files: productUiComponentFiles,
+      rules: {
+        "form-control-name/form-control-name": "error",
+      },
+    },
+    {
       files: [
         ...productUiComponentFiles,
         ".oxlint-plugins/__fixtures__/ui-accessibility.fixture.tsx",
@@ -5931,7 +6025,21 @@ const config = {
           "error",
           { allowedFiles: ["apps/web/src/hooks/use-unsaved-work.ts"] },
         ],
-        "@tanstack/query/exhaustive-deps": "error",
+        // A `PermissionGrant` proves the caller may read; it does not change
+        // what the read returns, so it is no part of a query's key.
+        "@tanstack/query/exhaustive-deps": [
+          "error",
+          {
+            allowlist: {
+              types: [
+                "PermissionGrant",
+                "BillingReadGrant",
+                "InvoicePrefillGrant",
+                "RateCardReadGrant",
+              ],
+            },
+          },
+        ],
         "@tanstack/query/infinite-query-property-order": "error",
         "@tanstack/query/mutation-property-order": "error",
         "@tanstack/query/no-rest-destructuring": "error",
@@ -6149,6 +6257,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6184,7 +6293,47 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
+            ],
+            patterns: [
+              {
+                group: webLocalApiImportGroup,
+                message: "Use '@/lib/api-contract' instead of '@/api/'.",
+              },
+              ...webCrossWorkspaceImports,
+              webDatePickerImport,
+              webCitationChipImport,
+              pragmaticDragAdapterDeepImportBan,
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // The modules that read the member's standing and issue its grants. Every
+      // other apps/web import restriction still applies.
+      files: [
+        "apps/web/src/hooks/use-permission-grant.ts",
+        "apps/web/src/lib/auth-queries.ts",
+        "apps/web/src/lib/organization/permissions/permission-grant.test-fixtures.ts",
+      ],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              noZodImport,
+              noFastXmlParserImport,
+              noCheerioImport,
+              noClassicTypeScriptImport,
+              ...noRetiredHttpFrameworkImports,
+              ...noRetiredZipImports,
+              ...noReactEmailImports,
+              webPragmaticDragAdapterImport,
+              ...webFolioAllLocalesImports,
+              webUseIntlFormatterImport,
+              webUseIntlLocaleImport,
             ],
             patterns: [
               {
@@ -6226,6 +6375,7 @@ const config = {
               ...noRetiredZipImports,
               ...noReactEmailImports,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6508,6 +6658,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6548,6 +6699,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6583,6 +6735,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
               {
@@ -6626,6 +6779,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
             ],
@@ -6680,6 +6834,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
               {
@@ -6732,6 +6887,7 @@ const config = {
               ...noReactEmailImports,
               webPragmaticDragAdapterImport,
               ...webFolioAllLocalesImports,
+              webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
               {
