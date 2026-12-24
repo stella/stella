@@ -21,15 +21,26 @@ const healthOf = (kind: Verdict["kind"], onRead: () => void = () => {}) => ({
 
 /** The process as `openScriptStop` listens to it. */
 const signalTarget = () => {
-  const listeners: (() => void)[] = [];
+  const listeners = {
+    SIGINT: new Set<() => void>(),
+    SIGTERM: new Set<() => void>(),
+  };
+  /** Whether anything caught it; a signal nothing catches ends the process. */
+  const send = (signal: keyof typeof listeners): boolean => {
+    const caughtBy = [...listeners[signal]];
+    for (const listener of caughtBy) {
+      listener();
+    }
+    return caughtBy.length > 0;
+  };
   return {
-    once: (_signal: "SIGTERM", listener: () => void) => {
-      listeners.push(listener);
-    },
+    on: (signal: keyof typeof listeners, listener: () => void) =>
+      listeners[signal].add(listener),
+    removeListener: (signal: keyof typeof listeners, listener: () => void) =>
+      listeners[signal].delete(listener),
+    send,
     terminate: () => {
-      for (const listener of listeners.splice(0)) {
-        listener();
-      }
+      send("SIGTERM");
     },
   };
 };
@@ -110,4 +121,39 @@ test("a stopped script admits no further page, before or after its verdict", asy
     expect(await rejectionOf(admission)).toEqual(isStop);
     expect(read).toBe(when === "before" ? 0 : 1);
   }
+});
+
+test("a signal sent twice is caught both times, until the script gives its stop back", () => {
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    const target = signalTarget();
+    const stop = openScriptStop(target, ["SIGINT", "SIGTERM"]);
+    expect([target.send(signal), target.send(signal)]).toEqual([true, true]);
+    expect(stop.signal.reason).toEqual(isStop);
+    stop[Symbol.dispose]();
+    expect([target.send("SIGINT"), target.send("SIGTERM")]).toEqual([
+      false,
+      false,
+    ]);
+  }
+});
+
+test("a script that fails gives its signals back", async () => {
+  const target = signalTarget();
+  const failure = new TypeError("the script failed");
+  const script = async () => {
+    using stop = openScriptStop(target);
+    await stop.sleep(0);
+    throw failure;
+  };
+  expect(await rejectionOf(script())).toBe(failure);
+  expect(target.send("SIGTERM")).toBe(false);
+});
+
+test("a script that names no signals catches SIGTERM only", () => {
+  const target = signalTarget();
+  const stop = openScriptStop(target);
+  expect(target.send("SIGINT")).toBe(false);
+  expect(stop.signal.aborted).toBe(false);
+  expect(target.send("SIGTERM")).toBe(true);
+  expect(stop.signal.aborted).toBe(true);
 });

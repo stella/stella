@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import { useTranslations } from "use-intl";
 
@@ -107,12 +107,15 @@ export const SelectionCopyMenu = ({
         return;
       }
       event.stopPropagation();
-      if (menuRef.current?.contains(doc.activeElement) === true) {
+      const heldFocus = menuRef.current?.contains(doc.activeElement) === true;
+      // Closed before the focus returns: the chevron's tooltip stays shut only
+      // for a menu that is gone, and an open one would take the next Escape.
+      flushSync(close);
+      if (heldFocus) {
         barRef.current
           ?.querySelector<HTMLElement>(COPY_MENU_TRIGGER_SELECTOR)
           ?.focus();
       }
-      close();
     };
     // Pressing a choice must not collapse the selected words.
     const onMouseDown = (event: MouseEvent) => {

@@ -124,6 +124,7 @@ macro_rules! with_stella_commands {
       permissions::permissions_request => "permissions_request",
       permissions::permissions_open_settings => "permissions_open_settings",
       onboarding::onboarding_get_snapshot => "onboarding_get_snapshot",
+      onboarding::onboarding_get_account => "onboarding_get_account",
       onboarding::onboarding_advance => "onboarding_advance",
       onboarding::onboarding_complete => "onboarding_complete",
       onboarding::onboarding_later => "onboarding_later",

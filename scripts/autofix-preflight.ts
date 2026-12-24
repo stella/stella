@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { stellaPrepositionCatalogLocale } from "../packages/scripts/src/i18n-catalog-paths";
+import { sourceCatalogLocale } from "../packages/scripts/src/i18n-catalog-paths";
 import { requiresTauriAlignment } from "./check-tauri-package-alignment";
 
 // Decides, before the workspace install, whether the autofix pipeline can
@@ -84,7 +84,7 @@ if (import.meta.main) {
       formatPaths,
       lintPaths: readNullSeparatedPaths(lintPathsFile),
       stellaCatalogPaths: formatPaths.filter(
-        (file) => stellaPrepositionCatalogLocale(file) !== undefined,
+        (file) => sourceCatalogLocale(file) !== undefined,
       ),
     },
     {

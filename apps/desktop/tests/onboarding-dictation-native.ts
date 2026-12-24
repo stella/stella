@@ -64,6 +64,7 @@ export const DICTATION_STEP = {
     search: null,
     wifi: null,
   },
+  taskbarDate: null,
 } satisfies OnboardingSnapshot;
 
 const PERMISSION_ROWS = {

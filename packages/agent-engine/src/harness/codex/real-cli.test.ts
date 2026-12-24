@@ -34,7 +34,6 @@ import {
   runCodex,
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
-import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import {
   approvalMessage,
@@ -199,6 +198,8 @@ type Computer = {
   otherChatDir: string;
   /** What the run asked of the stella server's tools. */
   stellaCalls: readonly unknown[];
+  /** Settles once Codex answered the first steer: it holds the message. */
+  steerAnswered: Promise<void>;
   startTurn: (overrides?: Partial<HarnessTurnInput>) => Promise<HarnessTurn>;
 };
 
@@ -206,10 +207,27 @@ type Script =
   | readonly ProviderReply[]
   | ((folders: { otherChatDir: string }) => readonly ProviderReply[]);
 
-/** A computer with the pinned Codex, new homes and `script` as its model. */
+/** Tells from the protocol log when Codex answered the first `turn/steer`. */
+const steerWatch = () => {
+  const answered = deferred();
+  let requestId: string | undefined;
+  const log = (line: string) => {
+    requestId ??= / out method=turn\/steer (id=\d+) /u.exec(line)?.[1];
+    if (requestId !== undefined && line.includes(` in ${requestId} `)) {
+      answered.resolve();
+    }
+  };
+  return { answered: answered.promise, log };
+};
+
+/**
+ * A computer with the pinned Codex, new homes and `script` as its model. A
+ * turn the model had no capacity for tries again once `nextTry` settles.
+ */
 const onComputer = async (
   script: Script,
   body: (computer: Computer) => Promise<void>,
+  nextTry: Promise<void> = Promise.resolve(),
 ) => {
   const { executable } =
     pinnedCodex.status === "installed"
@@ -232,6 +250,7 @@ const onComputer = async (
   writeFileSync(path.join(workspaceDir, "lease.txt"), LEASE);
   writeFileSync(path.join(otherChatDir, "settlement.txt"), OTHER_CHAT);
   const stellaCalls: unknown[] = [];
+  const steer = steerWatch();
 
   await withFakeServer(stellaServer(stellaCalls), async (stella) => {
     await withLocalProvider(
@@ -240,7 +259,11 @@ const onComputer = async (
         writeLocalCodexConfig(codexHome, provider.baseUrl);
         const adapter = createCodexHarnessAdapter({
           launch: { executable, args: ["app-server"] },
-          protocolLog: PROTOCOL_LOG_OFF,
+          protocolLog: {
+            type: "redacted",
+            log: steer.log,
+            fingerprintKey: new Uint8Array(32),
+          },
           codexHome,
           environment: {
             HOME: home,
@@ -250,6 +273,14 @@ const onComputer = async (
           clientVersion: "0.0.1",
           gracePeriodMs: 5000,
           requestTimeoutMs: HANG_GUARD_MS,
+          capacityRetry: {
+            maxAttempts: 1,
+            baseDelayMs: 0,
+            maxDelayMs: 0,
+            sleep: async () => {
+              await nextTry;
+            },
+          },
           onBackgroundError: (error) => {
             backgroundErrors.push(error);
           },
@@ -259,6 +290,7 @@ const onComputer = async (
           workspaceDir,
           otherChatDir,
           stellaCalls,
+          steerAnswered: steer.answered,
           startTurn: async (overrides) => {
             const started = await adapter.startTurn({
               runId: "run-1",
@@ -302,6 +334,7 @@ const onComputer = async (
 type Attended = {
   onText?: (delta: string) => Promise<void> | void;
   onApproval?: (request: HarnessApprovalRequest) => Promise<void>;
+  onNotice?: () => Promise<void>;
 };
 
 /**
@@ -310,7 +343,7 @@ type Attended = {
  */
 const eventsOf = async (
   turn: HarnessTurn,
-  { onText, onApproval }: Attended = {},
+  { onText, onApproval, onNotice }: Attended = {},
 ) => {
   const events: HarnessEvent[] = [];
   try {
@@ -318,6 +351,9 @@ const eventsOf = async (
       events.push(event);
       if (event.type === "text.delta") {
         await onText?.(event.delta);
+      }
+      if (event.type === "notice") {
+        await onNotice?.();
       }
       if (event.type === "approval.requested") {
         await (onApproval?.(event.request) ??
@@ -399,14 +435,12 @@ describe.skipIf(skipReason !== null)(
           const turn = await startTurn();
           const firstWord = deferred<string>();
           const collected = eventsOf(turn, { onText: firstWord.resolve });
-          const endedEarly = collected.then((events) =>
-            panic(
-              `The turn ended before its first word: ${JSON.stringify(events.at(-1))}`,
-            ),
+          const turnsEnd = collected.then(
+            (events) => `the turn's end: ${JSON.stringify(events.at(-1))}`,
           );
           // The reply goes on only once its first word came through.
           expect(
-            await settledWithin(Promise.race([firstWord.promise, endedEarly]), {
+            await settledWithin(Promise.race([firstWord.promise, turnsEnd]), {
               description: "the first word of a reply still being written",
               timeoutMs: HANG_GUARD_MS,
             }),
@@ -663,45 +697,128 @@ describe.skipIf(skipReason !== null)(
       );
     });
 
-    test("a message steers the running turn, which answers it before it ends", async () => {
-      const rest = deferred();
-      await onComputer(
-        [
-          {
-            type: "answer",
-            text: "Reading every lease.",
-            heldUntil: rest.promise,
+    // The reply the message arrives in is held: let go once the message was
+    // handed over, it may end first; never let go, Codex leaves it unfinished.
+    test.each([
+      { reply: "goes on", released: true },
+      { reply: "stays unfinished", released: false },
+    ])(
+      "a message steers the running turn while its reply $reply, and is answered after it",
+      async ({ released }) => {
+        const rest = deferred();
+        await onComputer(
+          [
+            {
+              type: "answer",
+              text: "Reading every lease.",
+              heldUntil: rest.promise,
+            },
+            DONE,
+          ],
+          async ({ provider, startTurn, steerAnswered }) => {
+            const turn = await startTurn();
+            const events = await eventsOf(turn, {
+              onText: async () => {
+                const steered = await turn.steer({
+                  inputId: "input-1",
+                  text: "Only the garage.",
+                });
+                expect(Result.isOk(steered)).toBe(true);
+                // Let go before Codex holds the message, the reply could end
+                // the turn first.
+                await steerAnswered;
+                if (released) {
+                  rest.resolve();
+                }
+              },
+            });
+
+            expect(textsOf(provider.requests[0])).not.toContain(
+              "Only the garage.",
+            );
+            expect(textsOf(provider.requests[1]).at(-1)).toBe(
+              "Only the garage.",
+            );
+            const taken = events.findIndex(
+              ({ type }) => type === "input.settled",
+            );
+            expect(events[taken]).toEqual({
+              type: "input.settled",
+              inputId: "input-1",
+              status: "accepted",
+            });
+            // Codex may still leave a reply that goes on. Either way it ends
+            // before the message, with every word that was shown.
+            const before = events.slice(0, taken);
+            const shown = ofType(before, "text.delta")
+              .map(({ delta }) => delta)
+              .join("");
+            expect("Reading every lease.").toStartWith(shown);
+            expect(shown).not.toBe("");
+            expect(ofType(before, "text.completed")).toEqual([
+              expect.objectContaining({ text: shown }),
+            ]);
+            const after = events.slice(taken);
+            expect(
+              ofType(after, "text.completed").map(({ text }) => text),
+            ).toEqual([DONE.text]);
+            expect(events.at(-1)).toEqual(COMPLETED);
           },
-          DONE,
-        ],
+        );
+      },
+    );
+
+    const ANNEX = { inputId: "input-1", text: "Also check the annex." };
+
+    test("a message Codex holds as the model is at capacity is answered once", async () => {
+      const capacity = deferred();
+      await onComputer(
+        [{ type: "overloaded", heldUntil: capacity.promise }, DONE],
+        async ({ provider, startTurn, steerAnswered }) => {
+          const turn = await startTurn();
+          const collected = eventsOf(turn);
+          await turn.steer(ANNEX);
+          await steerAnswered;
+          capacity.resolve();
+          const events = await collected;
+          expect(ofType(events, "input.settled")).toEqual([
+            {
+              type: "input.settled",
+              inputId: ANNEX.inputId,
+              status: "accepted",
+            },
+          ]);
+          expect(
+            textsOf(provider.requests.at(-1)).filter(
+              (text) => text === ANNEX.text,
+            ),
+          ).toHaveLength(1);
+          expect(events.at(-1)).toEqual(COMPLETED);
+        },
+      );
+    });
+
+    test("a message sent between two tries of a model at capacity is handed back, and the turn goes on without it", async () => {
+      const nextTry = deferred();
+      await onComputer(
+        [{ type: "overloaded" }, DONE],
         async ({ provider, startTurn }) => {
           const turn = await startTurn();
           const events = await eventsOf(turn, {
-            onText: async () => {
-              if (rest.settled()) {
-                return;
-              }
-              const steered = await turn.steer({
-                inputId: "input-1",
-                text: "Only the garage.",
-              });
-              expect(Result.isOk(steered)).toBe(true);
-              rest.resolve();
+            onNotice: async () => {
+              await turn.steer(ANNEX);
+              nextTry.resolve();
             },
           });
-
-          expect(ofType(events, "input.settled")).toEqual([
-            { type: "input.settled", inputId: "input-1", status: "accepted" },
+          expect(events.map(({ type }) => type).slice(1, 3)).toEqual([
+            "notice",
+            "input.settled",
           ]);
-          expect(textsOf(provider.requests[0])).not.toContain(
-            "Only the garage.",
-          );
-          expect(textsOf(provider.requests[1]).at(-1)).toBe("Only the garage.");
-          // Codex may drop the reply it was steered in or let it end first; the
-          // answer to the message is the turn's last word either way.
-          expect(ofType(events, "text.completed").at(-1)?.text).toBe(DONE.text);
+          expect(events[2]).toMatchObject({ status: "rejected" });
+          expect(textsOf(provider.requests.at(-1))).not.toContain(ANNEX.text);
           expect(events.at(-1)).toEqual(COMPLETED);
         },
+        nextTry.promise,
       );
     });
 

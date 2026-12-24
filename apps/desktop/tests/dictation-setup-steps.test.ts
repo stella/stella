@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  applicableDictationScreens,
   DICTATION_SETUP_SCREENS,
   microphoneScreenPermissions,
   shownDestination,
@@ -8,11 +9,35 @@ import {
 import { moveFrom, shownScreen } from "../src/onboarding/setup-screens";
 
 describe("the screens of the Dictation step", () => {
-  test("ask only what dictation needs to start: the microphone, then where speech goes", () => {
+  test("go from the microphone to where speech goes, then to what cleans it up", () => {
     expect([...DICTATION_SETUP_SCREENS]).toEqual([
       "microphone",
       "transcription",
+      "cleanup",
     ]);
+  });
+
+  test("leave cleanup out for a role that may not use AI, which has nothing to decide", () => {
+    expect(
+      applicableDictationScreens({ cleanupComputerMiss: "notPermitted" }),
+    ).toEqual(["microphone", "transcription"]);
+  });
+
+  test("keep cleanup when only this computer cannot do it", () => {
+    for (const cleanupComputerMiss of [
+      null,
+      "notOffered",
+      "notConnected",
+      "usageLimit",
+      "notReady",
+      "slower",
+      "answerRefused",
+      "failed",
+    ] as const) {
+      expect(applicableDictationScreens({ cleanupComputerMiss })).toEqual(
+        DICTATION_SETUP_SCREENS,
+      );
+    }
   });
 });
 

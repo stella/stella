@@ -677,7 +677,11 @@ describe("replay runtime boundaries", () => {
             source: scoped ? source : null,
             heldTooLong,
           };
-          const record = replayTickReportRecord(tick, 456);
+          const record = replayTickReportRecord({
+            report: tick,
+            timestamp: 456,
+            peakMemoryMiB: 789,
+          });
           const unscoped = scoped
             ? {}
             : {
@@ -688,6 +692,7 @@ describe("replay runtime boundaries", () => {
             ...tick,
             ...unscoped,
             event: "case_law.replay.tick",
+            peakMemoryMiB: 789,
             "case_law.replay.tick.failed": Number(status === "failed"),
           });
           expect(record._aws).toEqual({

@@ -3517,7 +3517,7 @@ const ClipboardApp = () => {
                   <TooltipTrigger
                     render={
                       <a
-                        aria-label="Stella"
+                        aria-label="stella"
                         className="text-foreground grid size-11 place-items-center"
                         href={STELLA_WEB_APP_URL}
                         onClick={(event) => {
@@ -3543,7 +3543,7 @@ const ClipboardApp = () => {
                   >
                     <StellaMark className="size-5" />
                   </TooltipTrigger>
-                  <TooltipPopup>Stella</TooltipPopup>
+                  <TooltipPopup>stella</TooltipPopup>
                 </Tooltip>
                 {dictationAvailability === "available" ? (
                   <Button

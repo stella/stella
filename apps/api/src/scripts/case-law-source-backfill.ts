@@ -132,7 +132,9 @@ export const runCaseLawSourceBackfill = async <
         scopedDb: ingestionDb,
         sourceId: source.id,
         sourceLease,
-        readStoredRaw: createStoredRawCliReader(readAdmittedCaseLawPayload),
+        readStoredRaw: createStoredRawCliReader(readAdmittedCaseLawPayload, {
+          reads: { listedFor: "src/scripts/case-law-source-backfill.ts" },
+        }),
         requestBudget,
       }),
   );

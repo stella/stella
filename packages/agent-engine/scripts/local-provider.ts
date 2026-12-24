@@ -202,6 +202,38 @@ export const callEvents = ({
   );
 };
 
+const isItem = ({ type }: StreamEvent) =>
+  type.startsWith("response.output_item.");
+
+/**
+ * The recorded answer's opening, then the failure of a model at capacity. No
+ * recording holds one: the code is the one Codex itself reads, and a Codex
+ * that stops reading it fails the capacity tests.
+ */
+const overloadedEvents = (ids: ReplyIds): StreamEvent[] => {
+  const events = answerEvents("", ids);
+  const opening = events.slice(0, events.findIndex(isItem));
+  const { response } = v.parse(
+    v.looseObject({ response: v.looseObject({}) }),
+    opening.at(-1),
+  );
+  return [
+    ...opening,
+    {
+      type: "response.failed",
+      sequence_number: opening.length,
+      response: {
+        ...response,
+        status: "failed",
+        error: {
+          code: "server_is_overloaded",
+          message: "The model is at capacity.",
+        },
+      },
+    },
+  ];
+};
+
 /** One reply of the model. */
 export type ProviderReply =
   | {
@@ -217,6 +249,8 @@ export type ProviderReply =
     }
   /** The stream ends inside the answer, without its closing events. */
   | { type: "cut_off"; text: string }
+  /** The model is at capacity; it says so once `heldUntil` settles. */
+  | { type: "overloaded"; heldUntil?: Promise<void> }
   /** The plan's allowance is used up until `resetsAt`, in Unix seconds. */
   | { type: "usage_limit"; resetsAt: number };
 
@@ -326,6 +360,11 @@ const respond = (
         closing,
       });
     }
+    case "overloaded":
+      return streamed(overloadedEvents(ids), {
+        until: reply.heldUntil,
+        closing,
+      });
     case "usage_limit":
       return {
         response: usageLimit(reply.resetsAt),

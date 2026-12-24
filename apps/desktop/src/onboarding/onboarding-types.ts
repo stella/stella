@@ -74,13 +74,25 @@ export type OnboardingSnapshot = {
    *  last step. */
   trayMenu: TrayMenuEntry[][];
   menuBarIcons: MenuBarIcons;
+  /** Today as the Windows taskbar writes it, in the format the user set;
+   *  `null` elsewhere, before the last step and when Windows cannot tell. */
+  taskbarDate: string | null;
 };
+
+/** Who this computer is connected as (`onboarding_get_account`); `name` is
+ *  the email of a member without a name. */
+export type ConnectedAccount = { name: string; organization: string };
 
 /** Mirrors `CHANGED_EVENT`; payload-free. */
 export const ONBOARDING_CHANGED_EVENT = "onboarding-changed";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+export const isConnectedAccount = (value: unknown): value is ConnectedAccount =>
+  isRecord(value) &&
+  typeof value["name"] === "string" &&
+  typeof value["organization"] === "string";
 
 const isStep = (value: unknown): value is OnboardingStep =>
   typeof value === "string" &&
@@ -152,6 +164,7 @@ export const isOnboardingSnapshot = (
   value["dictationPermissions"].every(isPermission) &&
   (value["trayLocation"] === null || isTrayLocation(value["trayLocation"])) &&
   isMenuBarIcons(value["menuBarIcons"]) &&
+  (value["taskbarDate"] === null || typeof value["taskbarDate"] === "string") &&
   Array.isArray(value["trayMenu"]) &&
   value["trayMenu"].every(
     (group) => Array.isArray(group) && group.every(isTrayMenuEntry),

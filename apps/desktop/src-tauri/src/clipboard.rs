@@ -1687,7 +1687,7 @@ impl ClipboardManager {
       source_app_exclusion_limit: MAX_CAPTURE_EXCLUSIONS,
       source_app_exclusions: self.source_app_exclusions.clone(),
       source_app_visuals,
-      welcome_status: self.welcome.status(),
+      welcome_status: self.welcome.status(crate::onboarding::window_state()),
     }
   }
 

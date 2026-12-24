@@ -55,7 +55,7 @@ if (!databaseUrl || !runPostgresTests) {
 
     test("the export's session gives it one snapshot under the schema lane", async () => {
       const { rootDb } = await openCaseLawReadOnlySession({
-        reads: "whole-table",
+        reads: { listedFor: "src/scripts/export-corpus-slice.ts" },
         isolationLevel: "repeatable read",
       });
       const written: string[] = [];

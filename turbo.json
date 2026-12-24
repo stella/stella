@@ -2578,6 +2578,7 @@
         "$TURBO_ROOT$/apps/desktop/src/activity/preview-apps.json",
         "$TURBO_ROOT$/apps/desktop/src/activity/password-managers.json",
         "$TURBO_ROOT$/apps/desktop/src/activity/detail-scrub.json",
+        "$TURBO_ROOT$/apps/desktop/src/shared/key-names.json",
         "src/clipboard/clipboard-types.ts",
         "src/mainview/settings-pages.ts",
         "$TURBO_ROOT$/packages/agent-engine/src/sidecar/protocol.fixtures.json",

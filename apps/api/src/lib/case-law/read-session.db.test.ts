@@ -76,12 +76,16 @@ const oneConnection = () => {
   return { handles, state };
 };
 
+const SELF_GOVERNED = {
+  listedFor: "src/scripts/link-source-twins.ts",
+} as const;
+
 const STATEMENT_TIMEOUT = sql`SELECT setting::int AS ms FROM pg_settings WHERE name = 'statement_timeout'`;
 
 test("every read of both handles goes through the one brake; a self-governed session has none", async () => {
   for (const [reads, admitted] of [
     ["interactive", 3],
-    ["self-governed", 0],
+    [SELF_GOVERNED, 0],
   ] as const) {
     const { handles } = oneConnection();
     let passes = 0;
@@ -106,7 +110,7 @@ test("a kind only tightens the connection's own limit, and leaves nothing behind
   const own = async () =>
     (await client.query<{ ms: number }>("SHOW statement_timeout")).rows;
   const limitMs = async (
-    reads: "interactive" | "whole-table" | "self-governed",
+    reads: Parameters<typeof openCaseLawReadOnlySession>[0]["reads"],
   ) => {
     const { handles } = oneConnection();
     const { rootDb, ingestionDb } = await openCaseLawReadOnlySession({
@@ -142,8 +146,10 @@ test("a kind only tightens the connection's own limit, and leaves nothing behind
       const before = await own();
       expect({
         interactive: await limitMs("interactive"),
-        "whole-table": await limitMs("whole-table"),
-        "self-governed": await limitMs("self-governed"),
+        "whole-table": await limitMs({
+          listedFor: "src/scripts/adapter-health.ts",
+        }),
+        "self-governed": await limitMs(SELF_GOVERNED),
       }).toEqual(expected);
       expect(await own()).toEqual(before);
     }
@@ -263,6 +269,27 @@ test("a managed database without metrics holds the read and says why", async () 
       expect.objectContaining({ reads: "interactive", verdict: "unknown" }),
     ],
   ]);
+});
+
+test("a stop the script passes on its own ends the wait for the load", async () => {
+  signalSource("configured");
+  spyOn(backfillRuntime, "createDatabaseLoadVerdictReader").mockReturnValue(
+    async () => await Promise.resolve({ kind: "stop", signals: [] }),
+  );
+  const stop = new AbortController();
+  spyOn(logger, "info").mockImplementation(() => {
+    stop.abort();
+  });
+  const { handles, state } = oneConnection();
+  const { rootDb } = await openCaseLawReadOnlySession({
+    reads: "interactive",
+    handles,
+    signal: stop.signal,
+  });
+  expect(await rejectionOf(rootDb.execute(sql`SELECT 1`))).toMatchObject({
+    name: "AbortError",
+  });
+  expect(state.transactions).toBe(0);
 });
 
 test("a turn answers with the refusal its work swallowed, and the next turn reads again", async () => {
