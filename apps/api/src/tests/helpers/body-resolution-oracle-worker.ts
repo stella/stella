@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { mkdir } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst, ParagraphBlock } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 import { sha256Hex } from "@stll/sha256/bun";
-import { createTestState } from "@stll/test-state";
+import { withTestConfig } from "@stll/test-state";
 
 import { corpusStorageMode, envBase } from "@/api/env-base";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
@@ -28,9 +28,6 @@ import { mcpPageOf } from "./decision-mcp-response";
 import { mobileCaptureOf } from "./decision-mobile-response";
 import { webViewsOf } from "./decision-web-response";
 
-const fixture = createTestState({ file: import.meta.path, config: envBase });
-fixture.setConfig("CORPUS_STORAGE_MODE", "dual-write");
-fixture.setConfig("PUBLIC_LAW_DATABASE_URL", undefined);
 const fullReference = await readFullOutputReference();
 
 const { databaseRelations } = await import("@/api/db/database-relations");
@@ -485,7 +482,7 @@ const sourceIds = {
   inline: toSafeId<"caseLawSource">(uuid(2)),
 };
 // timeout: constructs one fresh embedded database and synthetic object server.
-fixture.beforeAll(async () => {
+beforeAll(async () => {
   client = await createTestPglite();
   db = makeDb(client);
   store = startFakeS3();
@@ -1340,8 +1337,7 @@ const addGeneratedCollisionCells = async () => {
   expect(variants).toHaveLength(7);
 };
 
-// timeout: the synthetic matrix replays embedded database reads and spawns web and mobile renderers.
-test("current real resolver and hydration gate over the synthetic matrix", async () => {
+const checkSyntheticMatrix = async () => {
   expect(corpusStorageMode()).toBe("dual-write");
   expect(owner.readsSharedPublicLawCorpus()).toBe(false);
   expect(cells.filter((cell) => cell.family === "matrix")).toHaveLength(216);
@@ -1450,4 +1446,12 @@ test("current real resolver and hydration gate over the synthetic matrix", async
     cells.filter((_cell, cellIndex) => bodyOracleShardOf(cellIndex) === shard)
       .length,
   );
+};
+
+// timeout: the synthetic matrix replays embedded database reads and spawns web and mobile renderers.
+test("current real resolver and hydration gate over the synthetic matrix", async () => {
+  await withTestConfig(envBase, async ({ setConfig }) => {
+    setConfig("CORPUS_STORAGE_MODE", "dual-write");
+    await checkSyntheticMatrix();
+  });
 }, 210_000);

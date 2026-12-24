@@ -1806,6 +1806,9 @@ const config = {
   },
   rules: {
     "confine-aggregate-lock/confine-aggregate-lock": "error",
+    // The rule holds test code to its writes and every module to how it
+    // creates a state fixture.
+    "no-direct-test-state/no-direct-test-state": "error",
     "count-gated-completion/count-gated-completion": "error",
     "no-object-shape-mutation/no-object-shape-mutation": "error",
     "require-static-timeout-label/require-static-timeout-label": "error",
@@ -8604,7 +8607,6 @@ const config = {
         ".oxlint-plugins/__fixtures__/no-shared-checkout-mutation.fixture.ts",
       ],
       rules: {
-        "no-direct-test-state/no-direct-test-state": "error",
         "no-ambient-time-in-tests/no-ambient-time-in-tests": "error",
         "no-real-timers-in-tests/no-real-timers-in-tests": "error",
         "no-wallclock-assertions-in-tests/no-wallclock-assertions-in-tests":
@@ -8614,11 +8616,8 @@ const config = {
       },
     },
     {
-      // Helpers write the same process state as the tests that call them;
-      // the rule itself exempts the registered preloads.
       files: ["apps/api/src/tests/**/*.{ts,tsx}"],
       rules: {
-        "no-direct-test-state/no-direct-test-state": "error",
         "no-unmigrated-test-grant/no-unmigrated-test-grant": "error",
       },
     },
