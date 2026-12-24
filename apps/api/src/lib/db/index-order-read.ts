@@ -14,7 +14,7 @@ export type IndexLead = { column: SQLWrapper; value: SQL | null };
 const underIndexLead = ({ column, value }: IndexLead): SQL =>
   value === null
     ? sql`${column} IS NULL`
-    : sql`${column} = ANY(ARRAY[${value}])`;
+    : sql`${column} = ${value}`;
 
 const INDEX_DIRECTIONS = { ascending: asc, descending: desc } as const;
 
