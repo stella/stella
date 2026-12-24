@@ -1,9 +1,12 @@
-import type { WorkflowArea } from "./area";
+import * as v from "valibot";
+
+import { identifier, type WorkflowArea } from "./area";
 
 const tags = {
   organizationLogin: "@core-organization-login",
   professionalUse: "@core-professional-use",
   inviteAccept: "@core-invite-accept",
+  permissionsTwoPeople: "@core-permissions-two-people",
   memberRemoved: "@core-member-removed",
   signUp: "@core-sign-up",
   legalHold: "@core-legal-hold",
@@ -16,6 +19,7 @@ export const accessArea = {
       screens: ["/auth/accept-invitation/$invitationId", "/auth/joined"],
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
+    [tags.permissionsTwoPeople]: { screens: ["/workspaces", "/chat"] },
   },
   required: {
     [tags.organizationLogin]: ["activate", "navigation", "session"],
@@ -25,6 +29,14 @@ export const accessArea = {
       "join",
       "session",
       "organization-members",
+      "navigation",
+    ],
+    [tags.permissionsTwoPeople]: [
+      "add-member",
+      "matter-members",
+      "matter",
+      "remove-member",
+      "matter-members",
       "navigation",
     ],
     [tags.memberRemoved]: [
@@ -68,6 +80,19 @@ export const accessArea = {
       pattern: /^POST \/v1\/organizations$/u,
       domain: "organizations",
     },
+    "add-member": {
+      pattern: /^PUT \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
+      domain: "matters",
+      body: v.pipe(
+        v.object({ userId: identifier }),
+        v.transform(({ userId }) => ({ memberUserId: userId })),
+      ),
+    },
+    "remove-member": {
+      pattern:
+        /^DELETE \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members\/(?<memberUserId>[^/]+)$/u,
+      domain: "matters",
+    },
     "end-membership": {
       pattern: /^POST \/api\/auth\/organization\/remove-member$/u,
       domain: null,
@@ -75,6 +100,9 @@ export const accessArea = {
   },
   asks: {},
   reads: {
+    "matter-members": {
+      pattern: /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/members$/u,
+    },
     acceptance: { pattern: /^GET \/v1\/me\/professional-use$/u },
     "organization-members": {
       pattern: /^GET \/api\/auth\/organization\/list-members$/u,

@@ -3,6 +3,18 @@ import { expect, type Page } from "@playwright/test";
 const INTERACTION_TIMEOUT_MS = 1000;
 const HYDRATION_TIMEOUT_MS = 30_000;
 
+/** Opens the global search from the keyboard and returns its input. */
+export const openGlobalSearch = async (page: Page) => {
+  await expect(page.locator('[data-slot="sidebar"]')).toBeVisible({
+    timeout: HYDRATION_TIMEOUT_MS,
+  });
+  await page.keyboard.press("ControlOrMeta+k");
+
+  const input = page.getByRole("combobox").first();
+  await expect(input).toBeVisible({ timeout: HYDRATION_TIMEOUT_MS });
+  return input;
+};
+
 /** Opens the global-search date picker despite a public route's hydration remount. */
 export const openGlobalSearchDatePicker = async (page: Page) => {
   const searchButton = page

@@ -50,13 +50,20 @@ export const openBrowserOf = async ({
     storageState:
       api === null ? { cookies: [], origins: [] } : await api.storageState(),
   });
-  const page = await context.newPage();
-  const detachErrors = browserErrors.trackPage(page);
+  const detachErrors: (() => void)[] = [];
+  const openTab = async () => {
+    const tab = await context.newPage();
+    detachErrors.push(browserErrors.trackPage(tab));
+    return tab;
+  };
   return {
     context,
-    page,
+    openTab,
+    page: await openTab(),
     close: async () => {
-      detachErrors();
+      for (const detach of detachErrors) {
+        detach();
+      }
       await context.close();
     },
   };
