@@ -45,6 +45,7 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
   preconnect: previousFetch.preconnect,
 });
 
+const { Editor } = await import("@tiptap/core");
 const testing = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -66,8 +67,7 @@ const { WebReaderPresentationProvider } =
 const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
-const { getChatThreadKey, toChatThreadId } =
-  await import("@/lib/chat-thread-ref");
+const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
 const { citationCheckCatalog } =
@@ -79,8 +79,8 @@ const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const {
   claimQueuedChatSend,
-  hasQueuedChatSend,
   queueChatSend,
+  queuedChatSendStatus,
   settleQueuedChatSend,
 } = await import("@/features/chat/queued-chat-sends");
 const { rememberRunTarget, useChatRunOnPreferenceStore } =
@@ -105,6 +105,8 @@ const { createTemplateStudio, TemplateStudioContext } =
   await import("@/routes/knowledge/-components/template-studio-store");
 const { ChatThreadPage } =
   await import("@/routes/_protected.chat/-components/chat-thread.page");
+const { ChatIndexPage } =
+  await import("@/routes/_protected.chat/-components/chat-index.page");
 
 const user = {
   activeOrganizationId: "00000000-0000-7000-8000-00000000ffff",
@@ -213,18 +215,14 @@ const serve = ({
     async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
-      if (
-        [THREAD_ID, NEXT_THREAD_ID].some((id) =>
-          pathname.endsWith(`/chat/threads/${id}/messages`),
-        )
-      ) {
+      if (/\/chat\/threads\/[^/]+\/messages$/u.test(pathname)) {
         return Response.json(
           thread.type === "new"
             ? newThread()
             : storedThread(thread.usedAnonymization),
         );
       }
-      if (pathname.endsWith(`/chat/threads/${THREAD_ID}/queue`)) {
+      if (/\/chat\/threads\/[^/]+\/queue$/u.test(pathname)) {
         return Response.json({ hold: null, items: [] });
       }
       if (
@@ -271,9 +269,12 @@ afterEach(() => {
   __resetChatRequestStateForTests();
   useChatDraftStore.setState({ draftsByThreadKey: {} });
   useChatRunOnPreferenceStore.setState({ byOrganization: {} });
-  // What a failed case left waiting is not the next one's question.
-  claimQueuedChatSend(threadRef);
-  settleQueuedChatSend(threadRef, "sent");
+  // What a case left waiting or refused is not the next one's question.
+  queueChatSend(threadRef, "");
+  const left = claimQueuedChatSend(threadRef);
+  if (left !== null) {
+    settleQueuedChatSend(left, "sent");
+  }
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
   globalThis.fetch = previousFetch;
 });
@@ -349,7 +350,10 @@ const StudioChat = () => {
   );
 };
 
-const SURFACES: readonly { surface: string; element: () => ReactNode }[] = [
+type Surface = { surface: string; element: () => ReactNode };
+
+/** The surfaces that show a stored chat. */
+const STORED_CHAT_SURFACES: readonly Surface[] = [
   {
     surface: "the chat page",
     element: () => (
@@ -392,6 +396,30 @@ const SURFACES: readonly { surface: string; element: () => ReactNode }[] = [
     element: () => <StudioChat />,
   },
 ];
+
+/** Every surface with a composer that sends to a chat. */
+const COMPOSER_SURFACES: readonly Surface[] = [
+  ...STORED_CHAT_SURFACES,
+  { surface: "the new-chat page", element: () => <ChatIndexPage /> },
+];
+
+/** Type into the surface's composer; a document beside it is a textbox too. */
+const write = async (words: string) => {
+  const composers = await testing.waitFor(() => {
+    const mounted = testing.screen
+      .queryAllByRole("textbox")
+      .flatMap((textbox) =>
+        "editor" in textbox && textbox.editor instanceof Editor
+          ? [textbox.editor]
+          : [],
+      );
+    expect(mounted.length).toBe(1);
+    return mounted;
+  });
+  for (const composer of composers) {
+    composer.commands.insertContent(words);
+  }
+};
 
 const openSurface = async (element: () => ReactNode) => {
   const client = new QueryClient({
@@ -497,7 +525,7 @@ const openCard = async () => {
   );
 };
 
-test.each(SURFACES)(
+test.each(STORED_CHAT_SURFACES)(
   "a plain chat on $surface offers the check and names itself",
   async ({ element }) => {
     serve({ thread: { type: "stored", usedAnonymization: false } });
@@ -520,7 +548,7 @@ test.each(SURFACES)(
   },
 );
 
-test.each(SURFACES)(
+test.each(STORED_CHAT_SURFACES)(
   "an anonymized chat on $surface offers no check",
   async ({ element }) => {
     serve({ thread: { type: "stored", usedAnonymization: true } });
@@ -531,7 +559,7 @@ test.each(SURFACES)(
   },
 );
 
-test.each(SURFACES)(
+test.each(COMPOSER_SURFACES)(
   "$surface says that AI cannot be reached, and sends once a retry reaches it",
   async ({ element }) => {
     let availability: "read" | "failed" = "failed";
@@ -539,12 +567,8 @@ test.each(SURFACES)(
       thread: { type: "stored", usedAnonymization: false },
       availability: () => availability,
     });
-    useChatDraftStore
-      .getState()
-      .insertInlineContent(getChatThreadKey(threadRef), [
-        { type: "text", text: "When does the lease end?" },
-      ]);
     await openSurface(element);
+    await write("When does the lease end?");
     const send = () =>
       testing.screen.getByRole("button", { name: messages.chat.sendPrompt });
     // Send says the same for a screen reader; the notice is the status.
@@ -610,11 +634,20 @@ const OFFLINE = {
   ],
 } as const satisfies ChatLocalRunReadiness;
 
+const QUESTION = "Which leases end in May?";
+const NEXT_QUESTION = "And which in June?";
+
+/** The server took no turn, so the page reports the question as not sent. */
+const refusal = async () =>
+  await testing.waitFor(() =>
+    expect(queuedChatSendStatus(threadRef)).toBe("refused"),
+  );
+
 test("a question asked into a new chat tab waits for the chat's place, and goes there once", async () => {
   rememberRunTarget(user.activeOrganizationId, CODEX);
   const computers = Promise.withResolvers<ChatLocalRunReadiness>();
   serve({ thread: { type: "new" }, computers: computers.promise });
-  queueChatSend(threadRef, "<p>Which leases end in May?</p>");
+  queueChatSend(threadRef, `<p>${QUESTION}</p>`);
   await openSurface(() => (
     <ChatTabPanel
       onClose={() => undefined}
@@ -623,7 +656,7 @@ test("a question asked into a new chat tab waits for the chat's place, and goes 
     />
   ));
   await testing.screen.findByRole("textbox");
-  expect(hasQueuedChatSend(threadRef)).toBe(true);
+  expect(queuedChatSendStatus(threadRef)).toBe("queued");
   expect(turns).toEqual([]);
 
   computers.resolve(OFFLINE);
@@ -633,36 +666,31 @@ test("a question asked into a new chat tab waits for the chat's place, and goes 
   });
 
   // The next turn is the next question: the first one went once.
-  await testing.waitFor(() => expect(hasQueuedChatSend(threadRef)).toBe(true));
-  queueChatSend(threadRef, "<p>And which in June?</p>");
+  await refusal();
+  queueChatSend(threadRef, `<p>${NEXT_QUESTION}</p>`);
   await testing.waitFor(() => expect(turns).toHaveLength(2));
-  expect(JSON.stringify(turns.at(1))).toContain("And which in June?");
+  expect(JSON.stringify(turns.at(1))).toContain(NEXT_QUESTION);
 });
 
-test("a question whose tab was left while the AI check ran is not sent into the next chat", async () => {
-  const check = Promise.withResolvers<"read">();
-  serve({
-    thread: { type: "stored", usedAnonymization: false },
-    availability: async () => await check.promise,
-  });
-  queueChatSend(threadRef, "<p>Which leases end in May?</p>");
-  useChatDraftStore
-    .getState()
-    .insertInlineContent(
-      getChatThreadKey({ scope: "global", threadId: NEXT_THREAD_ID }),
-      [{ type: "text", text: "Who signs the lease?" }],
-    );
-  const openTab = (id: string) => `Open ${id}`;
+/**
+ * Two chat tabs of the inspector. One panel shows each chat tab in turn; it is
+ * gone while a tab of another kind is shown, as a panel of the tab's own is.
+ */
+const PANELS = [{ panel: "shared" }, { panel: "own" }] as const;
+
+const openTabs = async (panel: (typeof PANELS)[number]["panel"]) => {
+  const label = (id: string) => `Open ${id}`;
   const Tabs = () => {
     const [shown, setShown] = useState(THREAD_ID);
     return (
       <>
         {[THREAD_ID, NEXT_THREAD_ID].map((id) => (
           <button key={id} onClick={() => setShown(id)} type="button">
-            {openTab(id)}
+            {label(id)}
           </button>
         ))}
         <ChatTabPanel
+          key={panel === "own" ? shown : panel}
           onClose={() => undefined}
           onLabelContextMenu={() => undefined}
           tab={{ type: "chat", id: shown, label: shown, contextMatterIds: [] }}
@@ -670,33 +698,96 @@ test("a question whose tab was left while the AI check ran is not sent into the 
       </>
     );
   };
+  const isShown = async (id: string) =>
+    await testing.waitFor(() => {
+      const shown = document.querySelector(`[data-chat-thread-id="${id}"]`);
+      expect(shown?.querySelector('[role="textbox"]') instanceof Element).toBe(
+        true,
+      );
+    });
   await openSurface(() => <Tabs />);
-  await testing.screen.findByRole("textbox");
-  testing.fireEvent.click(testing.screen.getByText(openTab(NEXT_THREAD_ID)));
-  const send = () =>
-    testing.screen.getByRole("button", { name: messages.chat.sendPrompt });
-  await testing.waitFor(() =>
-    expect(testing.screen.getByRole("textbox").textContent).toBe(
-      "Who signs the lease?",
-    ),
-  );
-  expect(isDisabledControl(send())).toBe(true);
-  check.resolve("read");
-  await testing.waitFor(() => expect(isDisabledControl(send())).toBe(false));
+  await isShown(THREAD_ID);
+  return async (id: string) => {
+    testing.fireEvent.click(testing.screen.getByText(label(id)));
+    await isShown(id);
+  };
+};
 
-  // The next chat's first turn is its own message.
-  testing.fireEvent.click(send());
-  await testing.waitFor(() => expect(turns).toHaveLength(1));
-  expect(turns.at(0)).toMatchObject({
-    forwardedProps: { threadId: NEXT_THREAD_ID },
-  });
-  expect(JSON.stringify(turns.at(0))).toContain("Who signs the lease?");
-  expect(hasQueuedChatSend(threadRef)).toBe(true);
+test.each(PANELS)(
+  "a question whose tab was left while the AI check ran waits for its tab ($panel panel)",
+  async ({ panel }) => {
+    const check = Promise.withResolvers<"read">();
+    serve({
+      thread: { type: "stored", usedAnonymization: false },
+      availability: async () => await check.promise,
+    });
+    queueChatSend(threadRef, `<p>${QUESTION}</p>`);
+    const show = await openTabs(panel);
+    await show(NEXT_THREAD_ID);
+    await write("Who signs the lease?");
+    const send = () =>
+      testing.screen.getByRole("button", { name: messages.chat.sendPrompt });
+    expect(isDisabledControl(send())).toBe(true);
+    check.resolve("read");
+    await testing.waitFor(() => expect(isDisabledControl(send())).toBe(false));
 
-  testing.fireEvent.click(testing.screen.getByText(openTab(THREAD_ID)));
-  await testing.waitFor(() => expect(turns).toHaveLength(2));
-  expect(turns.at(1)).toMatchObject({
-    forwardedProps: { threadId: THREAD_ID },
-  });
-  expect(JSON.stringify(turns.at(1))).toContain("Which leases end in May?");
-});
+    // The first turn is the next chat's own message.
+    testing.fireEvent.click(send());
+    await testing.waitFor(() => expect(turns).toHaveLength(1));
+    expect(turns.at(0)).toMatchObject({
+      forwardedProps: { threadId: NEXT_THREAD_ID },
+    });
+    expect(JSON.stringify(turns.at(0))).toContain("Who signs the lease?");
+    expect(queuedChatSendStatus(threadRef)).toBe("queued");
+
+    await show(THREAD_ID);
+    await testing.waitFor(() => expect(turns).toHaveLength(2));
+    expect(turns.at(1)).toMatchObject({
+      forwardedProps: { threadId: THREAD_ID },
+    });
+    expect(JSON.stringify(turns.at(1))).toContain(QUESTION);
+  },
+);
+
+test.each([
+  { asked: "the refused question", question: QUESTION },
+  { asked: "another question", question: NEXT_QUESTION },
+])(
+  "$asked, asked while another tab is shown, goes once its own tab is",
+  async ({ question }) => {
+    serve({ thread: { type: "stored", usedAnonymization: false } });
+    queueChatSend(threadRef, `<p>${QUESTION}</p>`);
+    const show = await openTabs("shared");
+    await testing.waitFor(() => expect(turns).toHaveLength(1));
+    await refusal();
+
+    await show(NEXT_THREAD_ID);
+    queueChatSend(threadRef, `<p>${question}</p>`);
+    await show(THREAD_ID);
+    await testing.waitFor(() => expect(turns).toHaveLength(2));
+    expect(turns.at(1)).toMatchObject({
+      forwardedProps: { threadId: THREAD_ID },
+    });
+    expect(JSON.stringify(turns.at(1))).toContain(question);
+    await refusal();
+    expect(turns).toHaveLength(2);
+  },
+);
+
+test.each(PANELS)(
+  "a refused question does not go again because its tab is shown again ($panel panel)",
+  async ({ panel }) => {
+    serve({ thread: { type: "stored", usedAnonymization: false } });
+    queueChatSend(threadRef, `<p>${QUESTION}</p>`);
+    const show = await openTabs(panel);
+    await testing.waitFor(() => expect(turns).toHaveLength(1));
+    await refusal();
+
+    await show(NEXT_THREAD_ID);
+    await show(THREAD_ID);
+    // The next turn is the next question.
+    queueChatSend(threadRef, `<p>${NEXT_QUESTION}</p>`);
+    await testing.waitFor(() => expect(turns).toHaveLength(2));
+    expect(JSON.stringify(turns.at(1))).toContain(NEXT_QUESTION);
+  },
+);

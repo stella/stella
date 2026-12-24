@@ -4,8 +4,11 @@ import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 
 const QUEUED_CHAT_SEND_STATUS = {
+  /** Asked, and not taken yet. */
   QUEUED: "queued",
   SENDING: "sending",
+  /** Taken and not sent. Only asking again queues it. */
+  REFUSED: "refused",
 } as const;
 type QueuedChatSendStatus =
   (typeof QUEUED_CHAT_SEND_STATUS)[keyof typeof QUEUED_CHAT_SEND_STATUS];
@@ -35,9 +38,10 @@ const setEntry = (key: string, entry: QueuedChatSend): void => {
 };
 
 /**
- * Queue `html` for the chat thread `threadRef`. A message already being sent
- * for that thread stays the one in flight: pressing again while it sends must
- * not send it twice.
+ * Queue `html` for the chat thread `threadRef`: the one way a message comes to
+ * wait, a refused one included. A message already being sent for that thread
+ * stays the one in flight: pressing again while it sends must not send it
+ * twice.
  */
 export const queueChatSend = (threadRef: ChatThreadRef, html: string): void => {
   const key = getChatThreadKey(threadRef);
@@ -52,8 +56,8 @@ export const queueChatSend = (threadRef: ChatThreadRef, html: string): void => {
 };
 
 /**
- * The thread already holding this exact message, waiting or being sent. A
- * second press joins that thread instead of asking twice.
+ * The thread already holding this exact message, waiting, being sent or
+ * refused. A second press joins that thread instead of asking twice.
  */
 export const findQueuedChatSend = (html: string): ChatThreadRef | undefined =>
   Object.values(useQueuedChatSendStore.getState().byThreadKey).find(
@@ -61,9 +65,10 @@ export const findQueuedChatSend = (html: string): ChatThreadRef | undefined =>
   )?.threadRef;
 
 /**
- * Call `listener` whenever the thread's message is queued again, so a tab that
- * is already open can retry a send its AI check held back. Returns the
- * unsubscribe.
+ * Call `listener` whenever a message is asked for the thread, so a tab that is
+ * already open sends it. A refusal is no ask: the listener does not hear it,
+ * so two composers on one thread cannot pass a refused message back and forth.
+ * Returns the unsubscribe.
  */
 export const subscribeQueuedChatSend = (
   threadRef: ChatThreadRef,
@@ -81,10 +86,12 @@ export const subscribeQueuedChatSend = (
   });
 };
 
-/** Whether the thread has a message waiting to be claimed. */
-export const hasQueuedChatSend = (threadRef: ChatThreadRef): boolean =>
+/** Where the thread's message stands; undefined when it holds none. */
+export const queuedChatSendStatus = (
+  threadRef: ChatThreadRef,
+): QueuedChatSendStatus | undefined =>
   useQueuedChatSendStore.getState().byThreadKey[getChatThreadKey(threadRef)]
-    ?.status === QUEUED_CHAT_SEND_STATUS.QUEUED;
+    ?.status;
 
 /**
  * Take the thread's waiting message for sending; null when none waits. The
@@ -92,35 +99,36 @@ export const hasQueuedChatSend = (threadRef: ChatThreadRef): boolean =>
  */
 export const claimQueuedChatSend = (
   threadRef: ChatThreadRef,
-): string | null => {
+): QueuedChatSend | null => {
   const key = getChatThreadKey(threadRef);
   const entry = useQueuedChatSendStore.getState().byThreadKey[key];
   if (entry?.status !== QUEUED_CHAT_SEND_STATUS.QUEUED) {
     return null;
   }
-  setEntry(key, { ...entry, status: QUEUED_CHAT_SEND_STATUS.SENDING });
-  return entry.html;
+  const claimed = { ...entry, status: QUEUED_CHAT_SEND_STATUS.SENDING };
+  setEntry(key, claimed);
+  return claimed;
 };
 
 /**
- * Finish a claimed send: a sent message leaves the queue, one that did not go
- * through waits again for the next attempt.
+ * Finish a claimed send: a sent message leaves the queue, a refused one stays
+ * for the next ask. A claim whose message another one has replaced meanwhile
+ * settles nothing.
  */
 export const settleQueuedChatSend = (
-  threadRef: ChatThreadRef,
-  sent: "sent" | "not-sent",
+  claimed: QueuedChatSend,
+  outcome: "sent" | "refused",
 ): void => {
-  const key = getChatThreadKey(threadRef);
-  const entry = useQueuedChatSendStore.getState().byThreadKey[key];
-  if (entry?.status !== QUEUED_CHAT_SEND_STATUS.SENDING) {
+  const key = getChatThreadKey(claimed.threadRef);
+  if (useQueuedChatSendStore.getState().byThreadKey[key] !== claimed) {
     return;
   }
-  if (sent === "sent") {
+  if (outcome === "sent") {
     useQueuedChatSendStore.setState((state) => {
       const { [key]: _sent, ...byThreadKey } = state.byThreadKey;
       return { byThreadKey };
     });
     return;
   }
-  setEntry(key, { ...entry, status: QUEUED_CHAT_SEND_STATUS.QUEUED });
+  setEntry(key, { ...claimed, status: QUEUED_CHAT_SEND_STATUS.REFUSED });
 };

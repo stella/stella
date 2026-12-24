@@ -47,6 +47,7 @@ import {
   ConversationContent,
   ConversationScrollProvider,
 } from "@/components/ai-elements/conversation";
+import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { PromptBar } from "@/components/ai-suggestions/host";
 import { useMainLegalDocument } from "@/components/ai-suggestions/use-main-legal-document";
 import {
@@ -803,9 +804,10 @@ const LoadedChatTabPanel = ({
         >
           <ChatDraftSkillNote skill={tabActiveSkill} />
           <Conversation className="min-h-0 flex-1">
-            {/* Bottom padding keeps the last messages readable above the
-                floating composer block (veil + pill + status row). */}
-            <ConversationContent className="gap-3 pb-32">
+            <ConversationContent
+              className="gap-3"
+              {...DOCKED_COMPOSER_CLEARANCE}
+            >
               {messages.length === 0 && !isGenerating && !error ? (
                 <ChatEmptyState
                   activeSkill={tabActiveSkill}
@@ -1193,7 +1195,7 @@ const ChatTabPanelShell = ({
       tab={tab}
     >
       <Conversation className="min-h-0 flex-1">
-        <ConversationContent className="gap-3 pb-32">
+        <ConversationContent className="gap-3" {...DOCKED_COMPOSER_CLEARANCE}>
           <ChatEmptyState
             activeSkill={tab.activeSkill}
             onSelectPrompt={noop}

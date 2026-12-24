@@ -127,7 +127,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { ensureLegalDocumentChatThread, useLegalDocumentChatThreads } =
   await import("@/features/chat/legal-document-chat-threads");
-const { hasQueuedChatSend, queueChatSend } =
+const { queueChatSend, queuedChatSendStatus } =
   await import("@/features/chat/queued-chat-sends");
 const { activeLegalDocumentRef } =
   await import("@/components/ai-suggestions/active-legal-document");
@@ -166,17 +166,26 @@ type ActiveLegal = Parameters<typeof LegalReaderAIChat>[0]["activeLegal"];
  * The law route as the app mounts a member's reader: neither the AI key gate
  * nor a chat editor above it.
  */
-const mountReader = async (activeLegal: ActiveLegal) => {
+const mountReader = async (
+  activeLegal: ActiveLegal,
+  /** Two where a provision is open beside its own act. */
+  readers: readonly string[] = ["text"],
+) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () => (
-        <LegalReaderAIChat activeLegal={activeLegal} aiMode="enabled">
-          <p>{READER_CONTENT}</p>
-        </LegalReaderAIChat>
-      ),
+      component: () =>
+        readers.map((reader) => (
+          <LegalReaderAIChat
+            activeLegal={activeLegal}
+            aiMode="enabled"
+            key={reader}
+          >
+            <p>{READER_CONTENT}</p>
+          </LegalReaderAIChat>
+        )),
     }),
     history: createMemoryHistory({ initialEntries: ["/law/cz/statutes"] }),
   });
@@ -345,7 +354,7 @@ const askInItsChat = async (question: string) => {
   await act(async () => {
     queueChatSend(statuteThread, `<p>${question}</p>`);
   });
-  return { isWaiting: () => hasQueuedChatSend(statuteThread) };
+  return { status: () => queuedChatSendStatus(statuteThread) };
 };
 const FIRST_QUESTION = "Explain section 2235.";
 const NEXT_QUESTION = "Explain section 2236.";
@@ -358,7 +367,7 @@ test("a question asked before the chat's place is known goes there once", async 
   try {
     await screen.findByRole("textbox");
     const asked = await askInItsChat(FIRST_QUESTION);
-    expect(asked.isWaiting()).toBe(true);
+    expect(asked.status()).toBe("queued");
     expect(submittedTurns).toEqual([]);
 
     readiness.resolve(undefined);
@@ -371,7 +380,7 @@ test("a question asked before the chat's place is known goes there once", async 
     });
 
     // The next turn is the next question: the first one went once.
-    await waitFor(() => expect(asked.isWaiting()).toBe(true));
+    await waitFor(() => expect(asked.status()).toBe("refused"));
     await askInItsChat(NEXT_QUESTION);
     await waitFor(() => expect(submittedTurns).toHaveLength(2));
     expect(JSON.stringify(submittedTurns.at(1))).toContain(NEXT_QUESTION);
@@ -401,12 +410,12 @@ test("a question the failed AI check held back goes after a retry, and again onl
   };
   await screen.findByRole("textbox");
   const asked = await askInItsChat(FIRST_QUESTION);
-  expect(asked.isWaiting()).toBe(true);
+  expect(asked.status()).toBe("queued");
   expect(submittedTurns).toEqual([]);
 
   await retryCheck();
   await waitFor(() => expect(submittedTurns).toHaveLength(1));
-  await waitFor(() => expect(asked.isWaiting()).toBe(true));
+  await waitFor(() => expect(asked.status()).toBe("refused"));
 
   // The server refused that turn. The check failing and opening again is no
   // reason to send it once more; asking again is.
@@ -420,10 +429,26 @@ test("a question the failed AI check held back goes after a retry, and again onl
     });
   });
   await retryCheck();
-  expect(asked.isWaiting()).toBe(true);
+  expect(asked.status()).toBe("refused");
   await askInItsChat(NEXT_QUESTION);
   await waitFor(() => expect(submittedTurns).toHaveLength(2));
   expect(JSON.stringify(submittedTurns.at(1))).toContain(NEXT_QUESTION);
+  queryClient.clear();
+});
+
+test("two composers on one conversation send a question the server refuses once", async () => {
+  const queryClient = await mountReader(CIVIL_CODE, ["act", "provision"]);
+  await waitFor(() => expect(screen.queryAllByRole("textbox").length).toBe(2));
+  const asked = await askInItsChat(FIRST_QUESTION);
+  await waitFor(() => expect(asked.status()).toBe("refused"));
+
+  // The next turn is the next question: neither took the refusal for an ask.
+  await askInItsChat(NEXT_QUESTION);
+  await waitFor(() =>
+    expect(JSON.stringify(submittedTurns.at(-1))).toContain(NEXT_QUESTION),
+  );
+  await waitFor(() => expect(asked.status()).toBe("refused"));
+  expect(submittedTurns).toHaveLength(2);
   queryClient.clear();
 });
 

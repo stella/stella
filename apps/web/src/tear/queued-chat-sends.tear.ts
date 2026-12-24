@@ -10,8 +10,8 @@ import {
 import {
   claimQueuedChatSend,
   findQueuedChatSend,
-  hasQueuedChatSend,
   queueChatSend,
+  queuedChatSendStatus,
   settleQueuedChatSend,
   subscribeQueuedChatSend,
 } from "../features/chat/queued-chat-sends";
@@ -34,12 +34,25 @@ const HTML_BODY: Record<HtmlKey, string> = {
 };
 
 type ExpectedEntry = {
+  /** The ask this entry stands for: every one that queues a message has its own. */
+  ask: number;
   html: HtmlKey;
-  status: "queued" | "sending";
+  status: "queued" | "sending" | "refused";
+};
+
+/** A send under way, and the ask it was claimed for. */
+type OpenClaim = {
+  ask: number;
+  claimed: NonNullable<ReturnType<typeof claimQueuedChatSend>>;
 };
 
 type QueuedSendsHarness = {
+  asks: number;
+  claimsByAsk: Map<number, number>;
+  mostClaimsForOneAsk: number;
   expected: Record<ThreadKey, ExpectedEntry | null>;
+  /** In the order they were claimed: a send may outlive the next one. */
+  openClaims: Record<ThreadKey, OpenClaim[]>;
   notifications: Record<ThreadKey, number>;
   expectedNotifications: Record<ThreadKey, number>;
   unexpectedClaims: number;
@@ -49,13 +62,19 @@ type QueuedSendsHarness = {
 type Act =
   | { op: "queue"; thread: ThreadKey; html: HtmlKey }
   | { op: "claim"; thread: ThreadKey }
-  | { op: "settle"; thread: ThreadKey; outcome: "sent" | "not-sent" };
+  | {
+      op: "settle";
+      thread: ThreadKey;
+      which: "oldest" | "newest";
+      outcome: "sent" | "refused";
+    };
 
 type Reply = { op: Act["op"]; ok: boolean };
 
 type Snap = {
   expected: Record<ThreadKey, ExpectedEntry | null>;
-  actualHasQueued: Record<ThreadKey, boolean>;
+  actualStatus: Record<ThreadKey, ExpectedEntry["status"] | null>;
+  mostClaimsForOneAsk: number;
   actualFoundForH1: ThreadKey | null;
   actualFoundForH2: ThreadKey | null;
   notifications: Record<ThreadKey, number>;
@@ -79,8 +98,12 @@ const threadKeyOfRef = (ref: ChatThreadRef | undefined): ThreadKey | null => {
 const resetGlobalStore = () => {
   for (const key of THREAD_KEYS) {
     const ref = THREAD_REFS[key];
-    claimQueuedChatSend(ref);
-    settleQueuedChatSend(ref, "sent");
+    // Asked anew, so whatever a run left there can be claimed and leaves.
+    queueChatSend(ref, "<p>Cleared</p>");
+    const claimed = claimQueuedChatSend(ref);
+    if (claimed !== null) {
+      settleQueuedChatSend(claimed, "sent");
+    }
   }
 };
 
@@ -88,6 +111,10 @@ const queuedSendsHost = host<QueuedSendsHarness, Act, Reply, Snap>({
   open: () => {
     resetGlobalStore();
     const h: QueuedSendsHarness = {
+      asks: 0,
+      claimsByAsk: new Map(),
+      mostClaimsForOneAsk: 0,
+      openClaims: { t1: [], t2: [] },
       expected: { t1: null, t2: null },
       notifications: { t1: 0, t2: 0 },
       expectedNotifications: { t1: 0, t2: 0 },
@@ -111,7 +138,8 @@ const queuedSendsHost = host<QueuedSendsHarness, Act, Reply, Snap>({
       queueChatSend(ref, HTML_BODY[a.html]);
       // Pressing again while the exact same message is in flight is a no-op.
       if (!(current?.status === "sending" && current.html === a.html)) {
-        h.expected[a.thread] = { html: a.html, status: "queued" };
+        h.asks += 1;
+        h.expected[a.thread] = { ask: h.asks, html: a.html, status: "queued" };
         h.expectedNotifications[a.thread] += 1;
       }
       return { op: "queue", ok: true };
@@ -119,37 +147,46 @@ const queuedSendsHost = host<QueuedSendsHarness, Act, Reply, Snap>({
 
     if (a.op === "claim") {
       const claimed = claimQueuedChatSend(ref);
+      if (claimed !== null && current !== null) {
+        const claims = (h.claimsByAsk.get(current.ask) ?? 0) + 1;
+        h.claimsByAsk.set(current.ask, claims);
+        h.mostClaimsForOneAsk = Math.max(h.mostClaimsForOneAsk, claims);
+        h.openClaims[a.thread].push({ ask: current.ask, claimed });
+      }
       if (current?.status === "queued") {
-        if (claimed !== HTML_BODY[current.html]) {
+        if (claimed?.html !== HTML_BODY[current.html]) {
           h.unexpectedClaims += 1;
         }
-        h.expected[a.thread] = { html: current.html, status: "sending" };
+        h.expected[a.thread] = { ...current, status: "sending" };
       } else if (claimed !== null) {
         h.unexpectedClaims += 1;
       }
       return { op: "claim", ok: claimed !== null };
     }
 
-    settleQueuedChatSend(ref, a.outcome);
-    if (current?.status === "sending") {
-      if (a.outcome === "sent") {
-        h.expected[a.thread] = null;
-      } else {
-        h.expected[a.thread] = { html: current.html, status: "queued" };
-        h.expectedNotifications[a.thread] += 1;
-      }
+    const claims = h.openClaims[a.thread];
+    const claim = a.which === "oldest" ? claims.shift() : claims.pop();
+    if (claim === undefined) {
+      return { op: "settle", ok: false };
     }
-    return { op: "settle", ok: current?.status === "sending" };
+    settleQueuedChatSend(claim.claimed, a.outcome);
+    // One asked after it is another message: this send says nothing of it.
+    if (current?.ask === claim.ask) {
+      h.expected[a.thread] =
+        a.outcome === "sent" ? null : { ...current, status: "refused" };
+    }
+    return { op: "settle", ok: true };
   },
   observe: (h) => ({
     expected: {
       t1: h.expected.t1 === null ? null : { ...h.expected.t1 },
       t2: h.expected.t2 === null ? null : { ...h.expected.t2 },
     },
-    actualHasQueued: {
-      t1: hasQueuedChatSend(THREAD_REFS.t1),
-      t2: hasQueuedChatSend(THREAD_REFS.t2),
+    actualStatus: {
+      t1: queuedChatSendStatus(THREAD_REFS.t1) ?? null,
+      t2: queuedChatSendStatus(THREAD_REFS.t2) ?? null,
     },
+    mostClaimsForOneAsk: h.mostClaimsForOneAsk,
     actualFoundForH1: threadKeyOfRef(findQueuedChatSend(HTML_BODY.h1)),
     actualFoundForH2: threadKeyOfRef(findQueuedChatSend(HTML_BODY.h2)),
     notifications: { ...h.notifications },
@@ -182,10 +219,24 @@ export default test<
       choice<Act>({ op: "queue", thread: "t2", html: "h2" }, 2),
       choice<Act>({ op: "claim", thread: "t1" }, 3),
       choice<Act>({ op: "claim", thread: "t2" }, 2),
-      choice<Act>({ op: "settle", thread: "t1", outcome: "sent" }, 2),
-      choice<Act>({ op: "settle", thread: "t1", outcome: "not-sent" }, 2),
-      choice<Act>({ op: "settle", thread: "t2", outcome: "sent" }, 2),
-      choice<Act>({ op: "settle", thread: "t2", outcome: "not-sent" }, 2),
+      ...THREAD_KEYS.flatMap((thread) => [
+        choice<Act>(
+          { op: "settle", thread, which: "oldest", outcome: "sent" },
+          1,
+        ),
+        choice<Act>(
+          { op: "settle", thread, which: "oldest", outcome: "refused" },
+          1,
+        ),
+        choice<Act>(
+          { op: "settle", thread, which: "newest", outcome: "sent" },
+          1,
+        ),
+        choice<Act>(
+          { op: "settle", thread, which: "newest", outcome: "refused" },
+          1,
+        ),
+      ]),
     ];
   },
   act(w, a) {
@@ -196,18 +247,25 @@ export default test<
 
     // Every claim returns either the exact queued html or null when not queued.
     expect(snap.unexpectedClaims, "claim-matches-model").toEqual(0);
+    assert(
+      snap.mostClaimsForOneAsk <= 1,
+      "one-claim-for-one-ask",
+      `an ask was claimed ${snap.mostClaimsForOneAsk} times`,
+    );
 
     for (const key of THREAD_KEYS) {
       const exp = snap.expected[key];
-      expect(snap.actualHasQueued[key], `${key}-has-queued-matches`).toEqual(
-        exp?.status === "queued",
+      // An ask not yet sent is waiting, being sent or refused: never gone.
+      expect(snap.actualStatus[key], `${key}-status-matches`).toEqual(
+        exp?.status ?? null,
       );
+      // Heard once for every ask, and for nothing else: a refusal is no ask.
       expect(snap.notifications[key], `${key}-notifications-match`).toEqual(
         snap.expectedNotifications[key],
       );
     }
 
-    // findQueuedChatSend discovers any thread currently holding that html (queued or sending), and null if none holds it.
+    // findQueuedChatSend discovers any thread currently holding that html (queued, sending or refused), and null if none holds it.
     for (const [html, found] of [
       ["h1", snap.actualFoundForH1],
       ["h2", snap.actualFoundForH2],
